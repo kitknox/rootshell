@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 
 /// Canonicalises paths coming from WASM against a sandbox root, refusing any
@@ -97,3 +100,5 @@ struct WasmPathSandbox: Sendable {
         canonical(url)
     }
 }
+
+#endif // ENABLE_WASM

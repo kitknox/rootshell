@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 import dnssd
 
@@ -195,3 +198,5 @@ nonisolated final class WasmBonjourLookup: @unchecked Sendable {
         return rc == 0 ? WasmUDPSocket.cString(host) : nil
     }
 }
+
+#endif // ENABLE_WASM

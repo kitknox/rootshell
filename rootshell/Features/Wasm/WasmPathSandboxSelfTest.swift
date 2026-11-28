@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 
 /// Self-test runner for `WasmPathSandbox`. Invoked by the in-app `wasm test`
@@ -96,3 +99,5 @@ enum WasmPathSandboxSelfTest {
         )
     }
 }
+
+#endif // ENABLE_WASM

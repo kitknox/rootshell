@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 
 /// One in-flight `.wasm` invocation. Held by `WasmRuntime` and exposed to
@@ -127,3 +130,5 @@ final class WasmProcess {
         }
     }
 }
+
+#endif // ENABLE_WASM

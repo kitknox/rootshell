@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 import WebKit
 import OSLog
@@ -451,3 +454,5 @@ private final class MessageProxy: NSObject, WKScriptMessageHandler {
 // schemes never qualify as secure contexts, so `crossOriginIsolated` was
 // always false and SharedArrayBuffer unavailable. See `WasmLocalServer`
 // for the loopback HTTP path that replaces it.
+
+#endif // ENABLE_WASM

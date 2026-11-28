@@ -2,6 +2,8 @@
 
 import Foundation
 
+#if ENABLE_WASM
+
 struct WasmLaunchPlan: Sendable {
     let wasmURL: URL
     let argv: [String]
@@ -564,7 +566,37 @@ extension LocalShellSession {
         }
         throw NSError(domain: "wasm", code: 2, userInfo: [NSLocalizedDescriptionKey: "no such file"])
     }
+}
 
+#else
+
+// WASM is compiled out (ROOTSHELL_ENABLE_WASM=NO). The shell still recognizes
+// `wasm` and `*.wasm` so it can explain why instead of "command not found".
+extension LocalShellSession {
+    nonisolated static let wasmDisabledMessage =
+        "wasm: WebAssembly support has been disabled to comply with App Store " +
+        "Review Guideline 2.5.2. We hope to bring it back in a future release.\n"
+
+    func handleWasmCommand(_ command: String) {
+        onOutput?(normalizeLineEndings(Self.wasmDisabledMessage))
+        lastCommandSucceeded = false
+        scriptCommandExitCode = 1
+        displayPrompt()
+    }
+
+    nonisolated func streamWasmCommand(
+        _ command: String,
+        inputProvider: (@Sendable () -> Data?)?,
+        outputSink: @escaping @Sendable (Data) -> Bool
+    ) -> Int32 {
+        self.outputSink.emitString(Self.wasmDisabledMessage)
+        return 1
+    }
+}
+
+#endif // ENABLE_WASM
+
+extension LocalShellSession {
     /// Classification of a raw command line for wasm dispatch. Used by the
     /// input dispatcher to recognise `FOO=bar wasm tool.wasm`-style commands
     /// where the literal first token isn't `wasm` / `*.wasm` but a leading

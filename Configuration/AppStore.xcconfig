@@ -12,7 +12,8 @@ CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = rootshell/Entitlements/AppStore-MacCatalys
 
 // Exclude the bundled rootshell-helper app for App Store builds.
 // Also exclude UpdateManager.swift (Sparkle integration - Standalone only)
-EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app UpdateManager.swift rootshellvpn.app
+// and the Wasm resources unless ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app UpdateManager.swift rootshellvpn.app $(ROOTSHELL_WASM_EXCLUDED_RESOURCES)
 
 // Swift conditional compilation flag
 // Keep aligned with the pinned YubiKit fork release. Restoring Lightning requires

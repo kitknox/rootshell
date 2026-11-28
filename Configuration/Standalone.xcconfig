@@ -26,8 +26,8 @@ INFOPLIST_KEY_NSRemindersFullAccessUsageDescription[sdk=macosx*] = Programs you 
 INFOPLIST_KEY_NSSpeechRecognitionUsageDescription[sdk=macosx*] = Programs you run in rootshell may use speech recognition.
 INFOPLIST_KEY_NSSystemAdministrationUsageDescription[sdk=macosx*] = Programs you run in rootshell may request permission to change system configuration.
 
-// Include rootshell-helper.app (no exclusions)
-EXCLUDED_SOURCE_FILE_NAMES =
+// Include rootshell-helper.app (only the WASM resources, when disabled)
+EXCLUDED_SOURCE_FILE_NAMES = $(ROOTSHELL_WASM_EXCLUDED_RESOURCES)
 
 // Swift conditional compilation flag
 // Keep aligned with the pinned YubiKit fork release. Restoring Lightning requires
