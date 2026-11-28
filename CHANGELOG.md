@@ -3,6 +3,16 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.17-184 - November 28, 2026
+
+### Git Diff
+
+- **Git Diff colors** follow your terminal theme for additions, deletions, file badges, and syntax highlighting. Git Diff adjusts contrast to keep changes readable and uses all 16 ANSI colors from custom themes.
+
+### Local Shell
+
+- **WebAssembly** is disabled in the local shell on iOS, iPadOS, and visionOS. Running `wasm` or opening a `.wasm` program from the local shell displays a message explaining the change.
+
 ## 1.0.17-183 - November 27, 2026
 
 ### Git Diff
