@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 import Network
 import OSLog
@@ -256,3 +259,5 @@ final class WasmLocalServer {
         return nil
     }
 }
+
+#endif // ENABLE_WASM

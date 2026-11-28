@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 
 /// Per-session storage for `WasmRuntime` instances. Swift extensions cannot
@@ -24,3 +27,5 @@ final class WasmRuntimeRegistry {
         runtimes.removeValue(forKey: owner)
     }
 }
+
+#endif // ENABLE_WASM

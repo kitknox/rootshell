@@ -1,6 +1,6 @@
 // LocalShellSession is iOS/visionOS-only (Mac Catalyst uses CatalystLocalShellSession,
 // which doesn't host the WasmRuntime). Skip this file on Catalyst.
-#if !targetEnvironment(macCatalyst)
+#if !targetEnvironment(macCatalyst) && ENABLE_WASM
 
 import Foundation
 import Network
@@ -192,4 +192,4 @@ private nonisolated final class AtomicResumeFlag: @unchecked Sendable {
     }
 }
 
-#endif
+#endif // !targetEnvironment(macCatalyst) && ENABLE_WASM

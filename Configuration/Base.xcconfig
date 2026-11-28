@@ -15,6 +15,18 @@ ROOTSHELL_IPINFO_TOKEN_KEY =
 // contributor override that redirects all of it.
 #include "Identity.xcconfig"
 
+// WebAssembly in the iOS local shell. Off by default so shipped builds carry no
+// WASM runtime (App Store Review Guideline 2.5.2): the Swift sources compile to
+// nothing and the Wasm resource folder is left out of the bundle. Opt back in
+// with `xcodebuild ... ROOTSHELL_ENABLE_WASM=YES`.
+ROOTSHELL_ENABLE_WASM = NO
+ROOTSHELL_WASM_CONDITION_YES = ENABLE_WASM
+ROOTSHELL_WASM_CONDITION_NO =
+ROOTSHELL_WASM_EXCLUDED_RESOURCES_YES =
+ROOTSHELL_WASM_EXCLUDED_RESOURCES_NO = Wasm
+ROOTSHELL_WASM_EXCLUDED_RESOURCES = $(ROOTSHELL_WASM_EXCLUDED_RESOURCES_$(ROOTSHELL_ENABLE_WASM))
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(ROOTSHELL_WASM_CONDITION_$(ROOTSHELL_ENABLE_WASM))
+
 // Swift Settings
 SWIFT_VERSION = 5.0
 SWIFT_APPROACHABLE_CONCURRENCY = YES

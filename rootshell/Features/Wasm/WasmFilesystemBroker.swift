@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 import OSLog
 
@@ -825,3 +828,5 @@ struct FdFlags: OptionSet {
     static let rsync = FdFlags(rawValue: 1 << 3)
     static let sync = FdFlags(rawValue: 1 << 4)
 }
+
+#endif // ENABLE_WASM

@@ -39,7 +39,9 @@ ROOTSHELL_APP_GROUP = $(ROOTSHELL_DEFAULT_APP_GROUP).cn
 //     exclusions for these).
 //   - AIAgentSettingsView.swift: the one AI Agent settings view that lives under
 //     Settings/ rather than AIAgent/.
-EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app UpdateManager.swift rootshell/Features/AIAgent/**/*.swift rootshell/Features/VPN/*.swift rootshell/Features/VPN/**/*.swift *VPN*.swift AIAgentSettingsView.swift
+//   - ROOTSHELL_WASM_EXCLUDED_RESOURCES: the Wasm resource folder, unless
+//     ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app UpdateManager.swift rootshell/Features/AIAgent/**/*.swift rootshell/Features/VPN/*.swift rootshell/Features/VPN/**/*.swift *VPN*.swift AIAgentSettingsView.swift $(ROOTSHELL_WASM_EXCLUDED_RESOURCES)
 
 // Swift conditional compilation flags
 //   - CHINA_BUILD: gates cross-reference sites in mixed files

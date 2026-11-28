@@ -1,3 +1,6 @@
+// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+#if ENABLE_WASM
+
 import Foundation
 import Network
 import Security
@@ -963,3 +966,5 @@ final class ListenerBox: NSObject, @unchecked Sendable {
     }
 }
 
+
+#endif // ENABLE_WASM

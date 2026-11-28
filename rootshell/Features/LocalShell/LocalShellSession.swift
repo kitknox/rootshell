@@ -824,6 +824,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             return
         }
 
+        #if ENABLE_WASM
         // WASM running: tell the runtime to abort. It'll fire onExit which
         // restores .localShell and the prompt.
         if case .wasmRunning = sessionMode {
@@ -831,6 +832,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             cancelRunningWasm()
             return
         }
+        #endif
 
         // Check for mtr mode - forward Ctrl-C as input (mtr handles quit internally)
         if case .mtrRunning = sessionMode {
@@ -1149,6 +1151,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             return
         }
 
+        #if ENABLE_WASM
         // WASM running. Two modes:
         //
         // Raw mode (rootshell_terminal_set_raw(1)): every byte forwarded
@@ -1173,6 +1176,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             }
             return
         }
+        #endif
 
         // Script running: forward Ctrl-C to interrupt, buffer everything else
         if case .scriptRunning = sessionMode {
