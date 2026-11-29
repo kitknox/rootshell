@@ -3,6 +3,26 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.18-185 - November 29, 2026
+
+### Bookmarked Locations
+
+- **Bookmark names** can contain spaces, such as iCloud Downloads. In the local shell, use `cd ~projects` or `cd ~"iCloud Downloads"` to jump to a bookmark. Append a subfolder after the bookmark name, or press Tab after `~` to see matching bookmarks.
+- **`rf`** accepts the same bookmark syntax. For example, `rf ~"iCloud Downloads"` opens that location in File Manager.
+
+### Local Shell
+
+- **Backslash escapes** keep paths such as `My\ Folder` in a single argument and treat escaped characters such as `*` and `$` literally.
+- **Built-in commands** such as `echo`, `printf`, `read`, and `eval` now honor input, output, and error redirection (`<`, `>`, `>>`, `2>`, and `2>&1`).
+
+### Appearance
+
+- **Startup appearance** follows the system while settings load, fixing a black flash in Light Mode when rootshell opens before the first device unlock.
+
+### Local Networking on iPhone and iPad
+
+- **Local networking** no longer uses multicast or broadcast. Croc uses its relay for transfers that previously relied on local peer discovery. Wake-on-LAN to a local broadcast address is unavailable. Bonjour discovery for SSH and Screen Sharing still works.
+
 ## 1.0.17-184 - November 28, 2026
 
 ### Git Diff
