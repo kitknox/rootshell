@@ -22,9 +22,9 @@ import OSLog
 /// BSD sockets give explicit SO_REUSEPORT, per-interface group joins and
 /// send fan-out (IP_MULTICAST_IF), and immediate port release on close().
 ///
-/// Requires `com.apple.developer.networking.multicast` entitlement on iOS
-/// (the entitlement covers BSD sockets the same as Network.framework).
-/// Falls back gracefully if entitlement is unavailable.
+/// Needs `com.apple.developer.networking.multicast` on a device, which the
+/// app deliberately no longer signs with. iOS drops the traffic, discovery
+/// finds nobody, and croc uses the relay. Only the simulator still discovers.
 nonisolated enum CrocPeerDiscovery {
 
     private nonisolated static let logger = Logger(subsystem: "com.rootshell.croc", category: "CrocPeerDiscovery")

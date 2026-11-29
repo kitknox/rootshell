@@ -7,10 +7,7 @@
 # team D97ZME3ET2). See docs/contributor-signing.md for how the override
 # mechanism works.
 #
-# Without Apple's multicast grant it also derives a stripped copy of the App
-# Store configuration's entitlements.
-#
-# Both files are gitignored, like Configuration/Secrets.xcconfig, so your Team
+# The file is gitignored, like Configuration/Secrets.xcconfig, so your Team
 # ID and org identifier stay out of commits and PRs.
 #
 # Runs interactively by default. Every value can also be passed as a flag,
@@ -45,15 +42,7 @@ OPTIONS
   -i, --icloud CONTAINER_ID     iCloud container ID to register.
                                 Default: iCloud.<org_id>.rootshell
 
-  -m, --multicast yes|no        Whether Apple has granted this team the
-                                multicast networking entitlement. "no"
-                                (default) writes a derived
-                                AppStore-dev.entitlements with that one
-                                capability stripped, so the App Store
-                                configuration still signs. Re-run with "yes"
-                                once the grant arrives.
-
-  -y, --yes                     Overwrite an existing DeveloperSettings.xcconfig
+  -y, --yes                    Overwrite an existing DeveloperSettings.xcconfig
                                 without prompting.
 
   -h, --help                    Print this message and exit 0.
@@ -65,12 +54,11 @@ NON-INTERACTIVE MODE
   human's paid developer account and cannot be inferred from the repo. If
   stdin is not a terminal (e.g. an agent invoking this as a subprocess) and
   either is missing, the script exits 1 immediately naming the missing flag,
-  rather than hanging on a read. --icloud and --multicast fall back
-  to their defaults instead of prompting when stdin is not a terminal.
+  rather than hanging on a read. --icloud falls back to its default
+  instead of prompting when stdin is not a terminal.
 
 EXIT STATUS
-  0  DeveloperSettings.xcconfig (and, if needed, the derived App Store
-     entitlements) were written.
+  0  DeveloperSettings.xcconfig was written.
   1  Bad input, a required value is missing in non-interactive mode, or the
      existing settings file was left in place (declined overwrite, or
      --yes was not passed in non-interactive mode).
@@ -81,13 +69,7 @@ EXAMPLES
 
   # Fully non-interactive, e.g. an agent that already gathered the answers
   # from its operator:
-  scripts/setup-dev-signing.sh --team ABCDE12345 --org org.yourname \
-      --multicast no --yes
-
-  # Re-run to pick up the multicast grant once Apple approves it, keeping
-  # the same team/org:
-  scripts/setup-dev-signing.sh --team ABCDE12345 --org org.yourname \
-      --multicast yes --yes
+  scripts/setup-dev-signing.sh --team ABCDE12345 --org org.yourname --yes
 USAGE
 }
 
@@ -100,18 +82,12 @@ fi
 settings_file="$repo_root/Configuration/DeveloperSettings.xcconfig"
 relative_path="Configuration/DeveloperSettings.xcconfig"
 
-app_entitlements="$repo_root/rootshell/Entitlements/AppStore.entitlements"
-app_dev_entitlements="$repo_root/rootshell/Entitlements/AppStore-dev.entitlements"
-app_dev_relative="rootshell/Entitlements/AppStore-dev.entitlements"
-
-for path in "$relative_path" "$app_dev_relative"; do
-    if ! git -C "$repo_root" check-ignore -q "$path"; then
-        echo "error: $path is not gitignored -- refusing to write" >&2
-        echo "       account-specific settings into a trackable file. Restore" >&2
-        echo "       the .gitignore entry first." >&2
-        exit 1
-    fi
-done
+if ! git -C "$repo_root" check-ignore -q "$relative_path"; then
+    echo "error: $relative_path is not gitignored -- refusing to write" >&2
+    echo "       account-specific settings into a trackable file. Restore" >&2
+    echo "       the .gitignore entry first." >&2
+    exit 1
+fi
 
 validate_team_id() {
     printf '%s' "$1" | grep -Eq '^[A-Z0-9]{10}$'
@@ -126,7 +102,6 @@ validate_org_id() {
 team_id=""
 org_id=""
 icloud_container=""
-mc_answer=""
 assume_yes=0
 
 while [ $# -gt 0 ]; do
@@ -143,10 +118,6 @@ while [ $# -gt 0 ]; do
             icloud_container="${2:?--icloud requires a value}"; shift 2 ;;
         --icloud=*)
             icloud_container="${1#*=}"; shift ;;
-        -m|--multicast)
-            mc_answer="${2:?--multicast requires yes or no}"; shift 2 ;;
-        --multicast=*)
-            mc_answer="${1#*=}"; shift ;;
         -y|--yes)
             assume_yes=1; shift ;;
         -h|--help)
@@ -166,15 +137,6 @@ if [ -n "$org_id" ] && ! validate_org_id "$org_id"; then
     echo "error: --org must be two or more dot-separated parts of letters," >&2
     echo "       digits, and hyphens only (no underscores)" >&2
     exit 1
-fi
-if [ -n "$mc_answer" ]; then
-    case "$mc_answer" in
-        y|Y|yes|YES|Yes) mc_answer="yes" ;;
-        n|N|no|NO|No)    mc_answer="no" ;;
-        *)
-            echo "error: --multicast must be 'yes' or 'no'" >&2
-            exit 1 ;;
-    esac
 fi
 
 interactive=0
@@ -231,29 +193,6 @@ if [ -z "$icloud_container" ]; then
     icloud_container="${icloud_container:-$default_icloud}"
 fi
 
-if [ -z "$mc_answer" ]; then
-    if [ "$interactive" -eq 1 ]; then
-        # AppStore.entitlements asks for
-        # com.apple.developer.networking.multicast, the only capability in
-        # this project that Apple grants by request rather than by checkbox.
-        # Without it the whole app fails to sign under the App Store
-        # configuration, so default to the stripped-down entitlements: the
-        # cost is croc's LAN peer discovery, nothing else.
-        read -r -p "4. Has Apple granted your team the multicast entitlement? [y/N] " has_mc
-        case "$has_mc" in
-            y|Y) mc_answer="yes" ;;
-            *)   mc_answer="no" ;;
-        esac
-    else
-        mc_answer="no"
-    fi
-fi
-if [ "$mc_answer" = "yes" ]; then
-    app_suffix=""
-else
-    app_suffix="-dev"
-fi
-
 cat <<EOF
 
 About to write:
@@ -261,7 +200,6 @@ About to write:
   Team ID:           $team_id
   Org identifier:    $org_id
   iCloud container:  $icloud_container
-  App entitlements:  $([ -n "$app_suffix" ] && echo "a derived copy with multicast dropped" || echo "AppStore.entitlements, unchanged")
   App Store Connect: not touched -- this only affects local builds
 EOF
 
@@ -290,32 +228,9 @@ fi
     echo "ROOTSHELL_DEVELOPMENT_TEAM = $team_id"
     echo "ROOTSHELL_ORG_IDENTIFIER = $org_id"
     echo "ROOTSHELL_ICLOUD_CONTAINER = $icloud_container"
-    if [ -n "$app_suffix" ]; then
-        echo
-        echo "// Signs AppStore$app_suffix.entitlements, which drops the"
-        echo "// request-gated multicast capability so the App Store"
-        echo "// configuration still signs. Clear this line once you have"
-        echo "// the grant."
-        echo "ROOTSHELL_APP_ENTITLEMENTS_SUFFIX = $app_suffix"
-    fi
 } > "$settings_file"
 echo
 echo "Wrote $relative_path"
-
-# AppStore-dev.entitlements is derived, not tracked: a copy of the real file
-# with the one request-gated capability removed. Every other value in it is a
-# $(VARIABLE) reference, so it keeps tracking upstream renames without being
-# regenerated.
-if [ -n "$app_suffix" ]; then
-    cp "$app_entitlements" "$app_dev_entitlements"
-    plutil -remove 'com\.apple\.developer\.networking\.multicast' \
-        "$app_dev_entitlements"
-    echo "Wrote $app_dev_relative"
-elif [ -e "$app_dev_entitlements" ]; then
-    # You have the grant now; the stripped copy is no longer referenced.
-    rm "$app_dev_entitlements"
-    echo "Removed the stale $app_dev_relative"
-fi
 
 cat <<EOF
 
@@ -326,11 +241,3 @@ Next steps:
     container on first build.
   - "git status" in this repo should show nothing new.
 EOF
-
-if [ -n "$app_suffix" ]; then
-    cat <<'EOF'
-  - Re-run this script if the app ever fails to sign after a pull. The
-    derived copy holds variable references, not literals, so it survives
-    renames -- only a changed set of capabilities calls for regenerating it.
-EOF
-fi

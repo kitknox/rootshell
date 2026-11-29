@@ -37,16 +37,6 @@ ROOTSHELL_KEYCHAIN_ACCESS_GROUP = $(ROOTSHELL_DEVELOPMENT_TEAM).$(ROOTSHELL_KEYC
 // it wholesale instead of composing with it.
 ROOTSHELL_ICLOUD_CONTAINER = iCloud.rootshell
 
-// Selects which App Store entitlements file gets signed. Empty (default)
-// signs the real one, including com.apple.developer.networking.multicast --
-// the one capability here that Apple grants by request rather than by
-// checkbox. A contributor without that grant sets this to "-dev" to sign
-// AppStore-dev.entitlements instead -- a gitignored copy that
-// scripts/setup-dev-signing.sh derives by dropping that one capability -- so
-// the App Store configuration still signs. It costs croc's LAN peer
-// discovery and nothing else; clearing the override restores it.
-ROOTSHELL_APP_ENTITLEMENTS_SUFFIX =
-
 // Personal Apple Developer team, org identifier, and iCloud container for a
 // contributor building under their own paid account instead of upstream's.
 // Untracked (see .gitignore), like Secrets.xcconfig alongside it. Set only the

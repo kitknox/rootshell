@@ -15,9 +15,7 @@ scripts/setup-dev-signing.sh
 ```
 
 Writes `Configuration/DeveloperSettings.xcconfig`, gitignored like
-`Secrets.xcconfig` beside it, and — without the multicast grant below —
-derives `rootshell/Entitlements/AppStore-dev.entitlements`. Delete both to
-build as upstream again.
+`Secrets.xcconfig` beside it. Delete it to build as upstream again.
 
 Then build the `rootshell-Standalone` (macOS) or `rootshell-AppStore`
 (iOS/iPadOS/visionOS) scheme in Xcode, signed in as your team. Automatic
@@ -51,10 +49,6 @@ Defined in `Configuration/Identity.xcconfig`. Override any of them in
 | `ROOTSHELL_DEVELOPMENT_TEAM` | `D97ZME3ET2` | `DEVELOPMENT_TEAM`, every target |
 | `ROOTSHELL_ORG_IDENTIFIER` | `com.kk2` | every `PRODUCT_BUNDLE_IDENTIFIER`, the app groups, the keychain group |
 | `ROOTSHELL_ICLOUD_CONTAINER` | `iCloud.rootshell` | the CloudKit container |
-| `ROOTSHELL_APP_ENTITLEMENTS_SUFFIX` | empty | which App Store entitlements file is signed |
-
-Set `ROOTSHELL_APP_ENTITLEMENTS_SUFFIX` only alongside a matching derived
-entitlements file; the script writes the two together.
 
 `ROOTSHELL_ICLOUD_CONTAINER` is set wholesale rather than derived from the org
 identifier: changing it repoints the shipping container, which is a user-data
@@ -100,39 +94,22 @@ own copy of that lookup rather than importing one.
 
 ## Multicast
 
-`AppStore.entitlements` asks for `com.apple.developer.networking.multicast`,
-the one capability here that Apple grants by
+No entitlements file asks for `com.apple.developer.networking.multicast`. It is
+left out on purpose, so that the iOS app cannot send or receive multicast or
+broadcast traffic. Don't add it back. It was also the only capability here that
+Apple grants by
 [request](https://developer.apple.com/help/account/capabilities/capability-requests)
-rather than by checkbox — it isn't in the [supported-capabilities
-table](https://developer.apple.com/help/account/reference/supported-capabilities-ios)
-at all. Without the grant the whole app fails to sign under the App Store
-configuration — clearing the override below and building for a device gives:
+rather than by checkbox, so the App Store configuration now signs under any
+paid team with no derived entitlements file.
 
-```
-error: Provisioning profile "iOS Team Provisioning Profile: <your bundle id>"
-doesn't include the Multicast Networking capability.
-error: Entitlement com.apple.developer.networking.multicast requires approval
-from Apple to include in a profile. Please request access to the associated
-capability. To continue building for device during request processing, remove
-entitlement and add upon approval.
-```
+On iOS this costs croc's LAN peer discovery, which falls back to the relay, and
+`wol` to a local broadcast address. Finding SSH and Screen Sharing hosts on the
+local network goes through system Bonjour and is unaffected.
 
-Removing it until approval is what Apple's own message prescribes, and is what
-the override does.
-
-`ROOTSHELL_APP_ENTITLEMENTS_SUFFIX = -dev` signs `AppStore-dev.entitlements`,
-which the script derives from the real file by dropping that one capability.
-It is gitignored, not tracked. Clear the variable and delete the file once you
-have the grant.
-
-The derived copy holds `$(VARIABLE)` references, not literals, so upstream
-renaming the app group or keychain group flows through with no regeneration.
-Re-run the script only if the app starts failing to sign, or to pick up a
-capability upstream has added. Note that the script strips exactly one key: a
-second request-gated capability would need this mechanism revisited.
-
-`Standalone.entitlements` and `China.entitlements` don't ask for multicast, so
-those configurations need no derived file.
+An earlier version of the setup script wrote
+`rootshell/Entitlements/AppStore-dev.entitlements` and a
+`ROOTSHELL_APP_ENTITLEMENTS_SUFFIX` line in `DeveloperSettings.xcconfig`.
+Nothing reads either any more; delete them if you have them.
 
 ## VPN
 
@@ -212,9 +189,6 @@ for a device requires.
 
 ## What still won't work
 
-- **croc's LAN peer discovery** — `com.apple.developer.networking.multicast` is
-  what the override drops, so anything depending on it is gone until you have
-  the grant.
 - **Push and associated domains** — the entitlements name `push.rootshell.com`
   and `beta.rootshell.com`, which are upstream's domains.
 
