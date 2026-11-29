@@ -95,7 +95,8 @@ struct LaunchGate<Content: View>: View {
         if let app = LaunchReadiness.shared.ghosttyApp {
             content(app)
         } else {
-            Color.black.ignoresSafeArea()
+            // Settings are unreadable here; match the system launch screen.
+            Color(uiColor: .systemBackground).ignoresSafeArea()
         }
     }
 }
