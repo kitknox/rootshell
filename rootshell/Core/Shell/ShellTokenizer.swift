@@ -33,6 +33,12 @@ nonisolated final class ShellTokenizer: @unchecked Sendable {
     static let fieldSeparator: Character = "\u{E005}"
     static let emptyAtMarker:  Character = "\u{E006}"
 
+    /// A backslash-escaped character becomes a one-character single-quoted
+    /// region, so it is never field-split, globbed or expanded.
+    private static func quotedEscape(_ c: UnicodeScalar) -> String {
+        String(singleQuoteStart) + String(Character(c)) + String(singleQuoteEnd)
+    }
+
     private let source: String
     private var chars: String.UnicodeScalarView
     private var index: String.UnicodeScalarView.Index
@@ -418,7 +424,7 @@ nonisolated final class ShellTokenizer: @unchecked Sendable {
             if let next = currentChar(), next == ">" {
                 advance()
                 let target = readRedirectTarget()
-                return .redirect(Redirection(op: .duplicateOutput, target: target))
+                return .redirect(Redirection(op: .outputAndError, target: target))
             }
             inCommandPosition = true
             seenNonAssignment = false
@@ -543,7 +549,7 @@ nonisolated final class ShellTokenizer: @unchecked Sendable {
             if c == "\\" {
                 advance()
                 if let escaped = advance() {
-                    result.append(String(escaped))
+                    result += Self.quotedEscape(escaped)
                 }
             } else if c == "'" {
                 result += String(Self.singleQuoteStart) + readSingleQuotedRaw() + String(Self.singleQuoteEnd)
@@ -647,7 +653,7 @@ nonisolated final class ShellTokenizer: @unchecked Sendable {
                         advance()
                         continue
                     }
-                    currentPart.append(String(advance()!))
+                    currentPart += Self.quotedEscape(advance()!)
                 }
             } else if c == "'" {
                 // Single-quoted string — wrap in PUA markers so the parser

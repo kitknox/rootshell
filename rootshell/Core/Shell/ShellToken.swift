@@ -87,7 +87,8 @@ nonisolated enum RedirectOp: Equatable, Sendable {
     case appendTo           // >>
     case errorTo            // 2>
     case errorAppendTo      // 2>>
-    case duplicateOutput    // >&N  or  &>
+    case duplicateOutput    // >&N  (or >& file)
+    case outputAndError     // &> file
     case duplicateInput     // <&N
     case mergeStderrStdout  // 2>&1
     case heredocOp          // <<

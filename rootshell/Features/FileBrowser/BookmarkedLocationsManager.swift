@@ -47,7 +47,7 @@ enum BookmarkedLocationError: LocalizedError {
         case .emptyName:
             return "Name cannot be empty"
         case .invalidCharacters:
-            return "Name cannot contain /, \\, or whitespace"
+            return "Name cannot contain /, :, \\, tabs, or line breaks"
         case .reservedName:
             return "Name cannot be . or .., or start with a dot"
         case .nameTooLong:
@@ -102,6 +102,7 @@ final class BookmarkedLocationsManager: ObservableObject {
     // MARK: - Public API
 
     func addLocation(name: String, folderURL: URL) throws {
+        let name = name.trimmingCharacters(in: .whitespaces)
         try validateName(name)
 
         // Start accessing the security-scoped resource
@@ -318,8 +319,8 @@ final class BookmarkedLocationsManager: ObservableObject {
                 bookmarkDict[location.name] = resolvedPath
             }
         }
-        UserDefaults.standard.set(bookmarkDict, forKey: "ghosttyBookmarkNames")
-        ios_setBookmarkDictionaryName("ghosttyBookmarkNames")
+        UserDefaults.standard.set(bookmarkDict, forKey: ShellTilde.bookmarkDefaultsKey)
+        ios_setBookmarkDictionaryName(ShellTilde.bookmarkDefaultsKey)
     }
 
     // MARK: - Path Resolution for File Access
@@ -420,7 +421,10 @@ final class BookmarkedLocationsManager: ObservableObject {
             throw BookmarkedLocationError.nameTooLong
         }
 
-        if trimmed.contains("/") || trimmed.contains("\\") || trimmed.contains(" ") || trimmed.contains("\t") {
+        // Spaces are fine: the shell expands ~"My Folder" and ~My\ Folder.
+        // `:` ends a name in ios_system's PATH-style tilde expansion.
+        if trimmed.contains(where: { $0 == "/" || $0 == ":" || $0 == "\\" })
+            || trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
             throw BookmarkedLocationError.invalidCharacters
         }
 
@@ -459,8 +463,8 @@ final class BookmarkedLocationsManager: ObservableObject {
                 bookmarkDict[location.name] = resolvedPath
             }
         }
-        UserDefaults.standard.set(bookmarkDict, forKey: "ghosttyBookmarkNames")
-        ios_setBookmarkDictionaryName("ghosttyBookmarkNames")
+        UserDefaults.standard.set(bookmarkDict, forKey: ShellTilde.bookmarkDefaultsKey)
+        ios_setBookmarkDictionaryName(ShellTilde.bookmarkDefaultsKey)
     }
 
     private func save() {

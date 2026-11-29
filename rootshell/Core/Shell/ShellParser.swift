@@ -645,8 +645,9 @@ nonisolated final class ShellParser: @unchecked Sendable {
     /// - `\u{E001}...\u{E002}` → `.singleQuoted(content)` — no expansion inside
     /// - `\u{E003}...\u{E004}` → `.doubleQuoted(parts)` — `$` expansions parsed inside, but no glob
     /// - Unquoted text → `.literal` with `$` expansions parsed normally
-    func parseShellWord(from text: String) -> ShellWord {
-        let scalars = Array(text.unicodeScalars)
+    /// - A leading `~` prefix → `.tilde` (off for here-doc lines)
+    func parseShellWord(from text: String, tildeExpansion: Bool = true) -> ShellWord {
+        var scalars = Array(text.unicodeScalars)
         guard !scalars.isEmpty else { return .literal("") }
 
         let sqStart = ShellTokenizer.singleQuoteStart.unicodeScalars.first!
@@ -657,6 +658,17 @@ nonisolated final class ShellParser: @unchecked Sendable {
         var parts: [ShellWord] = []
         var literal = ""
         var i = 0
+
+        if tildeExpansion, let (tilde, rest) = Self.parseTildePrefix(scalars) {
+            parts.append(tilde)
+            scalars = rest
+        } else if tildeExpansion, let eq = Self.assignmentPrefixLength(scalars),
+                  let (tilde, rest) = Self.parseTildePrefix(Array(scalars[eq...])) {
+            // `export dir=~/work`: bash expands a tilde after `name=` in any word.
+            parts.append(.literal(String(String.UnicodeScalarView(scalars[..<eq]))))
+            parts.append(tilde)
+            scalars = rest
+        }
 
         func flushLiteral() {
             if !literal.isEmpty {
@@ -740,6 +752,77 @@ nonisolated final class ShellParser: @unchecked Sendable {
         if parts.isEmpty { return .literal("") }
         if parts.count == 1 { return parts[0] }
         return .concat(parts)
+    }
+
+    /// Length of a leading `name=`, where name is a shell identifier.
+    private static func assignmentPrefixLength(_ scalars: [UnicodeScalar]) -> Int? {
+        func isIdentifier(_ c: UnicodeScalar, first: Bool) -> Bool {
+            c == "_" || (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (!first && c >= "0" && c <= "9")
+        }
+        guard let first = scalars.first, isIdentifier(first, first: true) else { return nil }
+        var i = 1
+        while i < scalars.count, isIdentifier(scalars[i], first: false) { i += 1 }
+        return i < scalars.count && scalars[i] == "=" ? i + 1 : nil
+    }
+
+    /// The tilde prefix runs from a leading `~` to the first `/`. Quoted text
+    /// may be part of the name so `~"My Folder"/x` and `~"My Folder/x"` can
+    /// name a bookmark; any expansion inside the prefix disables it, as in
+    /// POSIX. Returns the tilde and the scalars left to parse.
+    private static func parseTildePrefix(_ scalars: [UnicodeScalar]) -> (ShellWord, [UnicodeScalar])? {
+        guard scalars.first == "~" else { return nil }
+        let sqStart = ShellTokenizer.singleQuoteStart.unicodeScalars.first!
+        let sqEnd   = ShellTokenizer.singleQuoteEnd.unicodeScalars.first!
+        let dqStart = ShellTokenizer.doubleQuoteStart.unicodeScalars.first!
+        let dqEnd   = ShellTokenizer.doubleQuoteEnd.unicodeScalars.first!
+
+        var name = String.UnicodeScalarView()
+        var quoted = false
+        // The prefix as written: unquoted runs and quoted runs, for when it
+        // doesn't resolve and must keep its own quoting.
+        var segments: [ShellWord] = []
+        var unquoted = String.UnicodeScalarView(["~"])
+
+        func tilde() -> ShellWord {
+            if !unquoted.isEmpty { segments.append(.literal(String(unquoted))) }
+            let literal: ShellWord = segments.count == 1 ? segments[0] : .concat(segments)
+            return .tilde(name: String(name), quoted: quoted, literal: literal)
+        }
+
+        var i = 1
+        while i < scalars.count, scalars[i] != "/" {
+            let c = scalars[i]
+            if c == sqStart || c == dqStart {
+                if !unquoted.isEmpty { segments.append(.literal(String(unquoted))) }
+                unquoted = String.UnicodeScalarView()
+                let close = c == sqStart ? sqEnd : dqEnd
+                var run = String.UnicodeScalarView()
+                var j = i + 1
+                while j < scalars.count, scalars[j] != close {
+                    let q = scalars[j]
+                    if q == "/" {
+                        // The name ends inside the quotes; reopen them for the rest.
+                        if !run.isEmpty { segments.append(.singleQuoted(String(run))) }
+                        return (tilde(), [c] + scalars[j...])
+                    }
+                    if c == dqStart, q == "$" || q == "`" || q == "\\" { return nil }
+                    name.append(q)
+                    run.append(q)
+                    quoted = true
+                    j += 1
+                }
+                guard j < scalars.count else { return nil }
+                segments.append(.singleQuoted(String(run)))
+                quoted = true
+                i = j + 1
+                continue
+            }
+            if c == "$" || c == "`" { return nil }
+            name.append(c)
+            unquoted.append(c)
+            i += 1
+        }
+        return (tilde(), Array(scalars[i...]))
     }
 
     /// Parse `$`-expansion sequences from a scalar array (used for both unquoted

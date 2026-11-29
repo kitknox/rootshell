@@ -381,9 +381,20 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
             let result = try interp.evaluateArithmetic(expr)
             return String(result)
 
+        case .tilde(let name, let quoted, let literal):
+            if let path = expandTilde(name: name, quoted: quoted) { return path }
+            return try expandWord(literal, interpreter: interpreter)
+
         case .concat(let parts):
             return try parts.map { try expandWord($0, interpreter: interpreter) }.joined()
         }
+    }
+
+    /// `~` is HOME and `~name` a bookmarked location; nil leaves the prefix
+    /// literal. A quoted name only matches a bookmark.
+    func expandTilde(name: String, quoted: Bool) -> String? {
+        if name.isEmpty { return quoted ? nil : getVariable("HOME") }
+        return ShellTilde.bookmarkPath(name)
     }
 
     /// Expand a strip/replace pattern (`${v#$p}`, `${v/"l"/L}`) with bash

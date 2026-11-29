@@ -136,6 +136,13 @@ nonisolated enum ShellConformanceTest {
         let environment = ShellEnvironment(sessionID: Self.suiteSessionID, allowProcessEnvWrites: false)
         environment.setPositionalParams([], scriptName: "shelltest")
 
+        // Per-case scratch directory for redirection cases, removed afterwards.
+        let scratch = (NSTemporaryDirectory() as NSString)
+            .appendingPathComponent("shelltest-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: scratch) }
+        environment.setVariable("SHELLTEST_TMP", value: scratch)
+
         let token = CancellationToken()
         let outputLock = UnfairLock()
         // outputLock is what serializes access; the compiler can't see that.
@@ -456,7 +463,112 @@ nonisolated enum ShellConformanceTest {
              script: "echo -e 'A\\0102C'",
              expect: .exact("ABC\n"), expectedExit: 0),
 
+        // --- Backslash escapes: one field, never globbed or expanded ---
+        Case(id: "escape.space-one-field",
+             script: "printf '[%s]\\n' a\\ b c",
+             expect: .exact("[a b]\n[c]\n"), expectedExit: 0),
+        Case(id: "escape.for-word",
+             script: "for w in a\\ b; do echo \"[$w]\"; done",
+             expect: .exact("[a b]\n"), expectedExit: 0),
+        Case(id: "escape.dollar-literal",
+             script: "x=1; echo \\$x",
+             expect: .exact("$x\n"), expectedExit: 0),
+        Case(id: "escape.glob-literal",
+             script: "echo \\*",
+             expect: .exact("*\n"), expectedExit: 0),
+        Case(id: "escape.assignment",
+             script: "v=a\\ b; echo \"[$v]\"",
+             expect: .exact("[a b]\n"), expectedExit: 0),
+        Case(id: "escape.unquoted-part-globs",
+             script: "printf '[%s]\\n' \\/us* \"/\"us* \"/us*\"",
+             expect: .exact("[/usr/]\n[/usr/]\n[/us*]\n"), expectedExit: 0),
+        Case(id: "escape.expansion-still-splits",
+             script: "x='one two'; printf '[%s]\\n' prefix\\-$x \"q\"$x",
+             expect: .exact("[prefix-one]\n[two]\n[qone]\n[two]\n"), expectedExit: 0),
+
+        // --- Tilde expansion (bookmark names resolve from the app's map) ---
+        Case(id: "tilde.home",
+             script: "HOME=/h; echo ~ ~/x a~ '~' \"~\" \\~ ~''",
+             expect: .exact("/h /h/x a~ ~ ~ ~ ~\n"), expectedExit: 0),
+        Case(id: "tilde.assignment",
+             script: "HOME=/h; x=~/b; echo $x",
+             expect: .exact("/h/b\n"), expectedExit: 0),
+        Case(id: "tilde.unknown-name-literal",
+             script: "echo ~no_such_bookmark_shelltest/a",
+             expect: .exact("~no_such_bookmark_shelltest/a\n"), expectedExit: 0),
+        Case(id: "tilde.expansion-disables",
+             script: "HOME=/h; x=1; echo ~$x",
+             expect: .exact("~1\n"), expectedExit: 0),
+        Case(id: "tilde.path-not-split",
+             script: "HOME='/a b'; printf '[%s]\\n' ~/c",
+             expect: .exact("[/a b/c]\n"), expectedExit: 0),
+        Case(id: "tilde.rest-still-splits",
+             script: "HOME=/h; x='c d'; printf '[%s]\\n' ~/$x",
+             expect: .exact("[/h/c]\n[d]\n"), expectedExit: 0),
+        Case(id: "tilde.braces",
+             script: "HOME=/h; echo ~/{a,b}",
+             expect: .exact("/h/a /h/b\n"), expectedExit: 0),
+        Case(id: "tilde.after-name-equals",
+             script: "HOME=/h; export d=~/w; echo \"$d\" a=~/x",
+             expect: .exact("/h/w a=/h/x\n"), expectedExit: 0),
+        Case(id: "tilde.unresolved-stays-pattern",
+             script: "[[ '~draft' == ~* ]] && echo yes; [[ '~draft' == ~'d'* ]] && echo yes; [[ '~d*' == ~'d*' ]] && echo yes",
+             expect: .exact("yes\nyes\nyes\n"), expectedExit: 0),
+
+        // --- Builtin redirections ($SHELLTEST_TMP is a per-case scratch dir) ---
+        Case(id: "redir.builtin-out",
+             script: "X=1; echo $X > \"$SHELLTEST_TMP/out1.txt\"; read y < \"$SHELLTEST_TMP/out1.txt\"; echo \"got:$y\"",
+             expect: .exact("got:1\n"), expectedExit: 0),
+        Case(id: "redir.builtin-append",
+             script: "echo 'echo a' > \"$SHELLTEST_TMP/s\"; echo 'echo b' >> \"$SHELLTEST_TMP/s\"; . \"$SHELLTEST_TMP/s\"",
+             expect: .exact("a\nb\n"), expectedExit: 0),
+        Case(id: "redir.builtin-merge-stderr",
+             script: "cd /definitely/not/here > \"$SHELLTEST_TMP/e\" 2>&1; echo \"rc:$?\"; read l < \"$SHELLTEST_TMP/e\"; echo \"[$l]\"",
+             expect: .exact("rc:1\n[cd: /definitely/not/here: No such file or directory]\n"), expectedExit: 0),
+        Case(id: "redir.builtin-merge-order",
+             script: "cd /definitely/not/here 2>&1 > \"$SHELLTEST_TMP/o\"",
+             expect: .exact("cd: /definitely/not/here: No such file or directory\n"), expectedExit: 1),
+        Case(id: "redir.builtin-stderr-file",
+             script: "cd /definitely/not/here 2> \"$SHELLTEST_TMP/e\"; read l < \"$SHELLTEST_TMP/e\"; echo \"[$l]\"",
+             expect: .exact("[cd: /definitely/not/here: No such file or directory]\n"), expectedExit: 0),
+        Case(id: "redir.builtin-stderr-devnull",
+             script: "cd /definitely/not/here 2>/dev/null; echo \"rc:$?\"",
+             expect: .exact("rc:1\n"), expectedExit: 0),
+        Case(id: "redir.builtin-open-failure",
+             script: "echo hi > /definitely/not/here/x; echo \"rc:$?\"",
+             expect: .exact("sh: /definitely/not/here/x: No such file or directory\nrc:1\n"), expectedExit: 0),
+        Case(id: "redir.builtin-heredoc-read",
+             script: "read x <<EOF\nhello\nEOF\necho \"got:$x\"",
+             expect: .exact("got:hello\n"), expectedExit: 0),
+        Case(id: "redir.quoted-tilde-literal",
+             script: "HOME=/nonexistent_shelltest; PWD=$SHELLTEST_TMP; printf x > '~/r'",
+             expect: .contains("/~/r: No such file or directory"), expectedExit: 1),
+        Case(id: "redir.unset-target-fails",
+             script: "PWD=$SHELLTEST_TMP; set -u; printf x > $missing_shelltest",
+             expect: .contains("missing_shelltest"), expectedExit: 1),
+        Case(id: "redir.fd-number-not-file",
+             script: "PWD=$SHELLTEST_TMP; echo keep > 3; printf x >&3; echo \"rc:$?\"; read y < 3; echo \"got:$y\"",
+             expect: .exact("sh: 3: bad file descriptor\nrc:1\ngot:keep\n"), expectedExit: 0),
+        Case(id: "redir.fd-from-variable",
+             script: "PWD=$SHELLTEST_TMP; echo keep > 3; fd=3; printf x >&$fd; echo \"rc:$?\"; read y < 3; echo \"got:$y\"",
+             expect: .exact("sh: 3: bad file descriptor\nrc:1\ngot:keep\n"), expectedExit: 0),
+        Case(id: "redir.ampersand-gt-names-file",
+             script: "PWD=$SHELLTEST_TMP; echo hi &>3; read y < 3; echo \"got:$y\"",
+             expect: .exact("got:hi\n"), expectedExit: 0),
+        Case(id: "redir.function-out",
+             script: "f() { echo inner; }; f > \"$SHELLTEST_TMP/f\"; read y < \"$SHELLTEST_TMP/f\"; echo \"got:$y\"",
+             expect: .exact("got:inner\n"), expectedExit: 0, xfail: true),
+
         // --- External tier (needs ios_system; `shelltest external`) ---
+        // Known limits of externals inside `eval`/`source` with redirections.
+        // This harness has no streaming executor, so these can't XPASS here
+        // until it gets one; check a fix in the app itself.
+        Case(id: "ext.eval-read-then-external",
+             script: "printf 'a\\nb\\n' > \"$SHELLTEST_TMP/i\"; eval 'read h; cat' < \"$SHELLTEST_TMP/i\" > \"$SHELLTEST_TMP/o\"; read l < \"$SHELLTEST_TMP/o\"; echo \"[$l]\"",
+             expect: .exact("[b]\n"), xfail: true, tier: .external),
+        Case(id: "ext.eval-pipeline-stdin",
+             script: "printf 'abc' > \"$SHELLTEST_TMP/i\"; eval 'cat | wc -c' < \"$SHELLTEST_TMP/i\" > \"$SHELLTEST_TMP/o\"; read n < \"$SHELLTEST_TMP/o\"; echo \"[$n]\"",
+             expect: .exact("[3]\n"), xfail: true, tier: .external),
         Case(id: "ext.capture-basic",
              script: "x=$(ls /); echo \"len:${#x}\"",
              expect: .contains("len:"), expectedExit: 0, tier: .external),

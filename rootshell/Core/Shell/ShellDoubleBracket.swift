@@ -158,6 +158,10 @@ nonisolated extension ShellInterpreter {
             return s
         case .singleQuoted(let s):
             return Self.globEscape(s)
+        case .tilde(let name, let quoted, let literal):
+            // Only a resolved path is literal; `~*` and `~'d'*` stay patterns.
+            if let path = environment.expandTilde(name: name, quoted: quoted) { return Self.globEscape(path) }
+            return try dbPattern(literal)
         case .doubleQuoted(let parts):
             return Self.globEscape(try parts.map { try dbString($0) }.joined())
         case .concat(let parts):
@@ -175,6 +179,11 @@ nonisolated extension ShellInterpreter {
             return s
         case .singleQuoted(let s):
             return NSRegularExpression.escapedPattern(for: s)
+        case .tilde(let name, let quoted, let literal):
+            if let path = environment.expandTilde(name: name, quoted: quoted) {
+                return NSRegularExpression.escapedPattern(for: path)
+            }
+            return try dbRegex(literal)
         case .doubleQuoted(let parts):
             return NSRegularExpression.escapedPattern(for: try parts.map { try dbString($0) }.joined())
         case .concat(let parts):

@@ -224,6 +224,8 @@ nonisolated extension ShellInterpreter {
         case .doubleQuoted(let parts), .concat(let parts):
             guard let first = parts.first else { return "" }
             return staticWordPrefixText(first)
+        case .tilde(let name, _, _):
+            return "~" + name
         case .variable, .paramExpansion, .commandSub, .arithmetic:
             return nil
         }

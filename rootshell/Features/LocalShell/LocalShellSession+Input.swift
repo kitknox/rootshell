@@ -1265,11 +1265,16 @@ extension LocalShellSession {
 
     /// Detect POSIX command substitution (`$(...)`, backticks) or parameter
     /// expansion (`$VAR`, `${VAR}`, `$@`, `$?`, etc.) that ios_system won't
-    /// expand. Honours single-quote, double-quote, and backslash context so
+    /// expand, or a `~name` bookmark tilde that native handlers can't resolve.
+    /// Honours single-quote, double-quote, and backslash context so
     /// that `echo '$(date)'`, `echo '$VAR'`, and `echo \$VAR` are treated as
     /// literal.
     static func commandHasShellExpansion(_ command: String) -> Bool {
         let scalars = Array(command.unicodeScalars)
+        let firstWord = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).first.map(String.init) ?? ""
+        // `sh -c … ~work` needs the expansion too: the plain sh route passes it literally.
+        let nativeRouted = nativeRoutedCommandNames.contains(firstWord.lowercased())
+            || firstWord == "sh" || firstWord == "bash"
         var i = 0
         var inSingleQuote = false
         var inDoubleQuote = false
@@ -1295,6 +1300,16 @@ extension LocalShellSession {
                 continue
             }
             if c == "`" { return true }
+            // ~name (a bookmark): ios_system expands it itself, but native
+            // handlers resolve ~ through Foundation, and ios_system splits
+            // ~"My Folder" at the space. Only those two need the interpreter;
+            // bare ~ and ~/ work everywhere.
+            if c == "~", !inDoubleQuote, i + 1 < scalars.count,
+               !"/ \t;|&)<>".unicodeScalars.contains(scalars[i + 1]),
+               i == 0 || scalars[i - 1] == " " || scalars[i - 1] == "\t",
+               nativeRouted || scalars[i + 1] == "\"" || scalars[i + 1] == "'" {
+                return true
+            }
             if c == "$", i + 1 < scalars.count {
                 let next = scalars[i + 1]
                 // $(…) command/arithmetic substitution.
@@ -1414,14 +1429,26 @@ extension LocalShellSession {
         // the heap on long inputs (Homebrew `install.sh` repro).
         let normalizedName = (commandName as NSString).lastPathComponent.lowercased()
         if (normalizedName == "bash" || normalizedName == "sh"),
-           let scriptBody = Self.dashCScriptBody(argv: argv) {
+           let script = Self.dashCScript(argv: argv) {
             Task { @MainActor [weak self] in
                 await publishedThrowaway.value
                 guard let self else { return }
                 self.activeShellInterpreter = nil
                 self.sessionMode = .localShell
                 if self.isRunning { self.scriptCancellationToken.reset() }
-                self.executeInteractiveScript(scriptBody, scriptName: normalizedName)
+                self.executeInteractiveScript(script.body, scriptName: script.name, arguments: script.arguments)
+            }
+            return
+        }
+        if (normalizedName == "bash" || normalizedName == "sh"),
+           let script = Self.shScriptFile(argv: argv) {
+            Task { @MainActor [weak self] in
+                await publishedThrowaway.value
+                guard let self else { return }
+                self.activeShellInterpreter = nil
+                self.sessionMode = .localShell
+                if self.isRunning { self.scriptCancellationToken.reset() }
+                self.executeScript(at: script.path, arguments: script.arguments)
             }
             return
         }
@@ -1670,9 +1697,10 @@ extension LocalShellSession {
     ]).union(vpnCommandNames)
 
     /// If `argv` is a `bash`/`sh -c <body> [name [args…]]` invocation, return
-    /// the script body. Skips POSIX flag bundles (`-eu`, `-l`, etc.) up to the
-    /// `-c`. Mirrors the flag handling at `handleCommandSubmission` line 459.
-    nonisolated static func dashCScriptBody(argv: [String]) -> String? {
+    /// the body, `$0` (default `sh`) and the positional parameters. Skips POSIX
+    /// flag bundles (`-eu`, `-l`, etc.) up to the `-c`. Mirrors the flag
+    /// handling in `handleCommandSubmission`.
+    nonisolated static func dashCScript(argv: [String]) -> (body: String, name: String, arguments: [String])? {
         var i = 1
         while i < argv.count {
             let arg = argv[i]
@@ -1680,7 +1708,10 @@ extension LocalShellSession {
             if arg.hasPrefix("-"), arg != "-" {
                 if arg.dropFirst().contains("c") {
                     let bodyIdx = i + 1
-                    return bodyIdx < argv.count ? argv[bodyIdx] : nil
+                    guard bodyIdx < argv.count else { return nil }
+                    let name = bodyIdx + 1 < argv.count ? argv[bodyIdx + 1] : "sh"
+                    let arguments = bodyIdx + 2 < argv.count ? Array(argv[(bodyIdx + 2)...]) : []
+                    return (argv[bodyIdx], name, arguments)
                 }
                 i += 1
                 continue
@@ -1688,6 +1719,22 @@ extension LocalShellSession {
             return nil
         }
         return nil
+    }
+
+    /// `sh [flags] script [args...]` without `-c`: the script path and its
+    /// arguments, for the same `executeScript(at:arguments:)` route as the
+    /// unexpanded form.
+    nonisolated static func shScriptFile(argv: [String]) -> (path: String, arguments: [String])? {
+        var i = 1
+        while i < argv.count {
+            let arg = argv[i]
+            if arg == "--" { i += 1; break }
+            guard arg.hasPrefix("-"), arg != "-" else { break }
+            if arg.dropFirst().contains("c") { return nil }
+            i += 1
+        }
+        guard i < argv.count else { return nil }
+        return (argv[i], Array(argv[(i + 1)...]))
     }
 
     /// Subcommands that route through `bat` for auto-paging when the output

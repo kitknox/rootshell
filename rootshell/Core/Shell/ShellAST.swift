@@ -128,6 +128,12 @@ nonisolated indirect enum ShellWord: Sendable, Equatable {
     /// The string is the raw expression — evaluated at execution time.
     case arithmetic(String)
 
+    /// Leading tilde prefix: `~` (empty name) or `~name`. `quoted` means part of
+    /// the name was quoted or escaped (`~"My Folder"`), which only expands for a
+    /// bookmark name. `literal` is the prefix as written, quoting kept, for
+    /// when it doesn't resolve.
+    case tilde(name: String, quoted: Bool, literal: ShellWord)
+
     /// Concatenation of adjacent word parts (e.g., `"hello "$name`).
     case concat([ShellWord])
 }

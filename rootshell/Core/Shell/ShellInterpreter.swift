@@ -28,12 +28,35 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     let captureExternal: @Sendable (String) -> (Int32, String)
 
     /// Write output to the terminal (→ OutputBatcher.enqueue).
-    let writeOutput: @Sendable (Data) -> Void
+    /// Swapped while a builtin's redirections are in effect.
+    private(set) var writeOutput: @Sendable (Data) -> Void
+
+    /// Stderr sink for builtin diagnostics; nil follows `writeOutput`.
+    private var writeErrorOutput: (@Sendable (Data) -> Void)?
+
+    /// Redirections of an enclosing builtin (`eval`, `source`) that external
+    /// commands run inside it must also honour.
+    private struct BuiltinRedirect {
+        enum Stderr {
+            /// `2>&1` / `2>&-`: ios_system handles these spellings itself.
+            case native(String)
+            /// A file: ios_system has no `2>>`, so the external writes a temp
+            /// file that is copied into this sink when it exits.
+            case sink(@Sendable (Data) -> Void)
+        }
+        var stdoutRedirected = false
+        var stdin: (@Sendable () -> Data?)?
+        var stderr: Stderr?
+        var files: [RedirectFile] = []
+
+        var isActive: Bool { stdoutRedirected || stdin != nil || stderr != nil }
+    }
+    private var activeRedirect = BuiltinRedirect()
 
     /// Read a line from the terminal for the `read` builtin.
     /// Parameters: prompt string (optional), silent flag (suppresses echo for `read -s`).
     /// Returns the line, or nil on EOF/cancellation.
-    let readLine: @Sendable (String?, Bool) -> String?
+    private(set) var readLine: @Sendable (String?, Bool) -> String?
 
     /// Execute an external command with streaming I/O for pipeline stages.
     /// Parameters: command string, optional stdin provider, output sink (returns false to stop/SIGPIPE).
@@ -153,17 +176,26 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     // MARK: - Output Helpers
 
     func writeString(_ s: String) {
-        let data = Data(s.utf8)
-        writeOutput(data)
-        if outputThrottle.recordOutput(bytes: data.count) {
-            Thread.sleep(forTimeInterval: 0.005)
-        }
+        emit(s, to: writeOutput)
     }
 
     func writeLine(_ s: String) {
         // Pure LF: the terminal-bound writeOutput sink converts lone LF to
         // CRLF at the boundary, so captures/pipes/files receive clean LF.
         writeString(s + "\n")
+    }
+
+    /// Builtin diagnostics: honours `2>` / `2>&1` on the builtin.
+    func writeErrorLine(_ s: String) {
+        emit(s + "\n", to: writeErrorOutput ?? writeOutput)
+    }
+
+    private func emit(_ s: String, to sink: @Sendable (Data) -> Void) {
+        let data = Data(s.utf8)
+        sink(data)
+        if outputThrottle.recordOutput(bytes: data.count) {
+            Thread.sleep(forTimeInterval: 0.005)
+        }
     }
 
     // MARK: - Command Substitution
@@ -445,55 +477,37 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         if let builtin = ShellBuiltins.lookup(commandName) {
             let args = Array(expandedWords.dropFirst())
 
-            // Pre-command assignments: temporarily set for this command.
-            // Save: (name, oldShellValue, wasExported, oldEnvValue)
-            // We capture the ios_system env value separately so we can restore
-            // inherited env vars (like PATH) that aren't in our exportedNames set.
-            var savedVars: [(String, String?, Bool, String?)] = []
-            for (name, rawValue) in cmd.assignments {
-                let value = try environment.expandScalarWord(
-                    ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
-                    interpreter: self
-                )
-                let oldEnvValue = environment.getExportedEnvValue(name)
-                savedVars.append((name, environment.getVariable(name), environment.isExported(name), oldEnvValue))
-                environment.exportVariable(name, value: value)
-            }
-
-            let exitCode: Int32
-            do {
-                exitCode = try builtin(args, environment, self)
-            } catch {
-                // Restore pre-command assignments before rethrowing
-                for (name, oldValue, wasExported, oldEnvValue) in savedVars {
-                    if let old = oldValue {
-                        environment.setVariable(name, value: old)
-                    } else {
-                        environment.unsetVariable(name)
-                    }
-                    if !wasExported {
-                        environment.removeFromExportedSet(name)
-                    }
-                    if oldEnvValue != nil || !wasExported {
-                        environment.restoreExportedEnvValue(name, value: oldEnvValue)
+            let exitCode = try withBuiltinRedirections(cmd, commandName: commandName) { () throws -> Int32 in
+                // Pre-command assignments: temporarily set for this command.
+                // Save: (name, oldShellValue, wasExported, oldEnvValue)
+                // We capture the ios_system env value separately so we can restore
+                // inherited env vars (like PATH) that aren't in our exportedNames set.
+                var savedVars: [(String, String?, Bool, String?)] = []
+                defer {
+                    for (name, oldValue, wasExported, oldEnvValue) in savedVars {
+                        if let old = oldValue {
+                            environment.setVariable(name, value: old)
+                        } else {
+                            environment.unsetVariable(name)
+                        }
+                        if !wasExported {
+                            environment.removeFromExportedSet(name)
+                        }
+                        if oldEnvValue != nil || !wasExported {
+                            environment.restoreExportedEnvValue(name, value: oldEnvValue)
+                        }
                     }
                 }
-                throw error
-            }
-
-            // Restore pre-command assignments
-            for (name, oldValue, wasExported, oldEnvValue) in savedVars {
-                if let old = oldValue {
-                    environment.setVariable(name, value: old)
-                } else {
-                    environment.unsetVariable(name)
+                for (name, rawValue) in cmd.assignments {
+                    let value = try environment.expandScalarWord(
+                        ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
+                        interpreter: self
+                    )
+                    let oldEnvValue = environment.getExportedEnvValue(name)
+                    savedVars.append((name, environment.getVariable(name), environment.isExported(name), oldEnvValue))
+                    environment.exportVariable(name, value: value)
                 }
-                if !wasExported {
-                    environment.removeFromExportedSet(name)
-                }
-                if oldEnvValue != nil || !wasExported {
-                    environment.restoreExportedEnvValue(name, value: oldEnvValue)
-                }
+                return try builtin(args, environment, self)
             }
 
             environment.setLastExitCode(exitCode)
@@ -588,13 +602,17 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         // Unquoted here-docs (heredocQuoted == false) undergo variable expansion;
         // quoted here-docs are passed through literally (POSIX spec).
         let exitCode: Int32
+        let heredocText: String?
         if let heredocContent = cmd.heredocContent {
-            let expandedContent: String
-            if cmd.heredocQuoted == true {
-                expandedContent = heredocContent
-            } else {
-                expandedContent = try expandHeredocContent(heredocContent)
+            heredocText = cmd.heredocQuoted == true ? heredocContent : try expandHeredocContent(heredocContent)
+        } else {
+            heredocText = nil
+        }
+        if activeRedirect.isActive {
+            exitCode = environment.withTemporaryChildProcessEnvironment(childEnvironment) {
+                executeExternalUnderBuiltinRedirect(fullCommand, redirections: cmd.redirections, stdinText: heredocText)
             }
+        } else if let expandedContent = heredocText {
             exitCode = environment.withTemporaryChildProcessEnvironment(childEnvironment) {
                 executeExternalWithStdin(fullCommand, expandedContent)
             }
@@ -710,24 +728,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         var outputFD: Int32 = -1
         defer { for fd in openedFDs { close(fd) } }
 
-        func expandTarget(_ raw: String) -> String {
-            let expanded: String
-            do {
-                let word = ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: raw)
-                expanded = try environment.expandScalarWord(word, interpreter: self)
-            } catch {
-                expanded = raw
-            }
-            // Resolve against the session's PWD (tracked in the shell env)
-            // rather than the process-global cwd — that cwd can flip between
-            // sessions and would let `wasm foo > out` write into the wrong
-            // tab's directory.
-            return environment.resolvePath(expanded)
-        }
-
         for redir in redirections {
             if redir.op == .heredocOp || redir.op == .heredocStripOp { continue }
-            let target = expandTarget(redir.target)
+            let target = try expandRedirectionTarget(redir.target)
             switch redir.op {
             case .outputTo:
                 let fd = open(target, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
@@ -797,16 +800,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         if outputFD >= 0 {
             let capturedFD = outputFD
             outputSink = { data in
-                data.withUnsafeBytes { raw in
-                    guard let base = raw.baseAddress else { return }
-                    var written = 0
-                    while written < raw.count {
-                        let n = write(capturedFD, base.advanced(by: written), raw.count - written)
-                        if n > 0 { written += n; continue }
-                        if n < 0 && errno == EINTR { continue }
-                        return
-                    }
-                }
+                Self.writeAll(data, to: capturedFD)
                 return true
             }
         } else {
@@ -841,6 +835,303 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             inErrTrap = false
         }
         return exitCode
+    }
+
+    // MARK: - Builtin Redirections
+
+    /// Expand a redirection target the way `reconstructRedirection` does, then
+    /// join a relative result to the session's PWD rather than the
+    /// process-global cwd, which can belong to another tab. Expansion errors
+    /// (`set -u`) propagate; a quoted `~` is never expanded a second time.
+    private func expandRedirectionTarget(_ raw: String) throws -> String {
+        resolveRedirectionPath(try expandRedirectionWord(raw))
+    }
+
+    private func expandRedirectionWord(_ raw: String) throws -> String {
+        let word = ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: raw)
+        return try environment.expandScalarWord(word, interpreter: self)
+    }
+
+    private func resolveRedirectionPath(_ expanded: String) -> String {
+        if expanded.hasPrefix("/") { return expanded }
+        let pwd = environment.getVariable("PWD") ?? FileManager.default.currentDirectoryPath
+        return (pwd as NSString).appendingPathComponent(expanded)
+    }
+
+    /// Write all of `data` to `fd`, retrying partial writes and EINTR.
+    /// Returns false when a write fails.
+    @discardableResult
+    private static func writeAll(_ data: Data, to fd: Int32) -> Bool {
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return true }
+            var written = 0
+            while written < raw.count {
+                let n = write(fd, base.advanced(by: written), raw.count - written)
+                if n > 0 { written += n; continue }
+                if n < 0 && errno == EINTR { continue }
+                return false
+            }
+            return true
+        }
+    }
+
+    /// A redirection's open file. Closed when the last closure holding it is
+    /// released, so a background job started under `> log` keeps a valid fd.
+    private final class RedirectFile: @unchecked Sendable {
+        let fd: Int32
+        private let lock = UnfairLock()
+        private var failed = false
+        init(fd: Int32) { self.fd = fd }
+        deinit { close(fd) }
+
+        func write(_ data: Data) {
+            if !ShellInterpreter.writeAll(data, to: fd) { lock.withLock { failed = true } }
+        }
+        var writeFailed: Bool { lock.withLock { failed } }
+
+        func readChunk() -> Data? {
+            var buf = [UInt8](repeating: 0, count: 8192)
+            let n = buf.withUnsafeMutableBufferPointer { bp -> Int in
+                guard let base = bp.baseAddress else { return -1 }
+                return read(fd, base, 8192)
+            }
+            return n > 0 ? Data(buf[0..<n]) : nil
+        }
+    }
+
+    /// Line reader over a chunked byte source, standing in for `readLine`
+    /// while a builtin's stdin is redirected.
+    private final class ChunkLineReader: @unchecked Sendable {
+        private let lock = UnfairLock()
+        private let next: @Sendable () -> Data?
+        private var buffer = Data()
+        private var atEOF = false
+        init(next: @escaping @Sendable () -> Data?) { self.next = next }
+
+        func readLine() -> String? {
+            lock.withLock {
+                while true {
+                    if let nl = buffer.firstIndex(of: 0x0A) {
+                        let line = buffer[buffer.startIndex..<nl]
+                        buffer.removeSubrange(buffer.startIndex...nl)
+                        return String(decoding: line, as: UTF8.self)
+                    }
+                    if !atEOF, let chunk = next(), !chunk.isEmpty {
+                        buffer.append(chunk)
+                        continue
+                    }
+                    atEOF = true
+                    guard !buffer.isEmpty else { return nil }
+                    let rest = buffer
+                    buffer = Data()
+                    return String(decoding: rest, as: UTF8.self)
+                }
+            }
+        }
+    }
+
+    /// Run a builtin with its redirections applied to the interpreter's
+    /// stdout, stderr, and stdin sinks, restoring them on every exit path.
+    /// Redirections apply left to right, so `> f 2>&1` and `2>&1 > f` differ.
+    /// A target that can't be opened fails the command with status 1.
+    private func withBuiltinRedirections(_ cmd: SimpleCommand,
+                                         commandName: String,
+                                         _ body: () throws -> Int32) throws -> Int32 {
+        guard !cmd.redirections.isEmpty || cmd.heredocContent != nil else {
+            return try body()
+        }
+
+        var stdout = writeOutput
+        var stderr = writeErrorOutput ?? writeOutput
+        var stdin: (@Sendable () -> Data?)?
+        var state = activeRedirect
+
+        let discard: @Sendable (Data) -> Void = { _ in }
+        func fileSink(_ file: RedirectFile) -> @Sendable (Data) -> Void {
+            { data in file.write(data) }
+        }
+        func fail(_ message: String) -> Int32 {
+            stderr(Data("sh: \(message)\n".utf8))
+            return 1
+        }
+        func openPath(_ path: String, _ flags: Int32) -> RedirectFile? {
+            let fd = open(path, flags, 0o644)
+            guard fd >= 0 else {
+                _ = fail("\(path): \(String(cString: strerror(errno)))")
+                return nil
+            }
+            let file = RedirectFile(fd: fd)
+            if flags & O_WRONLY != 0 { state.files.append(file) }
+            return file
+        }
+        // `2>&1 > out`: stderr keeps the stdout it was duplicated from, so a
+        // later stdout change pins the child's stderr to that earlier target.
+        func setStdout(_ sink: @escaping @Sendable (Data) -> Void) {
+            if case .native("2>&1")? = state.stderr {
+                state.stderr = state.stdoutRedirected ? .sink(stdout) : nil
+            }
+            stdout = sink
+            state.stdoutRedirected = true
+        }
+        func redirectStdoutToFile(_ path: String, bothStreams: Bool) -> Bool {
+            guard let file = openPath(path, O_WRONLY | O_CREAT | O_TRUNC) else { return false }
+            setStdout(fileSink(file))
+            if bothStreams {
+                stderr = stdout
+                state.stderr = .native("2>&1")
+            }
+            return true
+        }
+
+        for redir in cmd.redirections {
+            switch redir.op {
+            case .heredocOp, .heredocStripOp:
+                continue
+            case .outputTo, .appendTo, .errorTo, .errorAppendTo:
+                let append = redir.op == .appendTo || redir.op == .errorAppendTo
+                let flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC)
+                let path = try expandRedirectionTarget(redir.target)
+                guard let file = openPath(path, flags) else { return 1 }
+                if redir.op == .errorTo || redir.op == .errorAppendTo {
+                    stderr = fileSink(file)
+                    state.stderr = .sink(stderr)
+                } else {
+                    setStdout(fileSink(file))
+                }
+            case .mergeStderrStdout:
+                switch redir.target {
+                case "1": stderr = stdout; state.stderr = .native("2>&1")
+                case "2": break
+                case "-": stderr = discard; state.stderr = .native("2>/dev/null")
+                default: return fail("\(commandName): unsupported redirection 2>&\(redir.target)")
+                }
+            case .duplicateOutput:
+                // `>&N` is a descriptor once expanded (`>&$fd` too); only a
+                // non-numeric word is the `>& file` spelling of `&> file`.
+                let target = try expandRedirectionWord(redir.target)
+                switch target {
+                case "1": break
+                case "2": setStdout(stderr)
+                case "-": setStdout(discard)
+                case _ where !target.isEmpty && target.allSatisfy(\.isNumber):
+                    return fail("\(target): bad file descriptor")
+                default:
+                    guard redirectStdoutToFile(resolveRedirectionPath(target), bothStreams: true) else { return 1 }
+                }
+            case .outputAndError:
+                let path = try expandRedirectionTarget(redir.target)
+                guard redirectStdoutToFile(path, bothStreams: true) else { return 1 }
+            case .inputFrom:
+                let path = try expandRedirectionTarget(redir.target)
+                guard let file = openPath(path, O_RDONLY) else { return 1 }
+                stdin = { file.readChunk() }
+            case .duplicateInput:
+                guard redir.target == "0" else {
+                    return fail("\(commandName): unsupported redirection <&\(redir.target)")
+                }
+            }
+        }
+
+        if let heredocContent = cmd.heredocContent {
+            let expanded = cmd.heredocQuoted == true ? heredocContent : try expandHeredocContent(heredocContent)
+            let pending = HeredocStdinBox(data: Data(expanded.utf8))
+            stdin = { pending.take() }
+        }
+        if let stdin { state.stdin = stdin }
+
+        let savedOutput = writeOutput
+        let savedErrorOutput = writeErrorOutput
+        let savedReadLine = readLine
+        let savedRedirect = activeRedirect
+        defer {
+            writeOutput = savedOutput
+            writeErrorOutput = savedErrorOutput
+            readLine = savedReadLine
+            activeRedirect = savedRedirect
+        }
+        writeOutput = stdout
+        writeErrorOutput = stderr
+        activeRedirect = state
+        if let stdin {
+            let reader = ChunkLineReader(next: stdin)
+            readLine = { _, _ in reader.readLine() }
+        }
+        let status = try body()
+        if status == 0, state.files.contains(where: \.writeFailed) {
+            (savedErrorOutput ?? savedOutput)(Data("sh: \(commandName): write error\n".utf8))
+            return 1
+        }
+        return status
+    }
+
+    /// An external command run inside a builtin with redirections
+    /// (`eval 'cat' < in > out 2> err`): it reads the builtin's stdin, writes
+    /// to the redirected stdout sink, and gets the stderr redirect appended
+    /// for ios_system. Streaming stops once a redirect write fails. Redirects
+    /// the command makes itself take precedence.
+    private func executeExternalUnderBuiltinRedirect(_ command: String,
+                                                     redirections: [Redirection],
+                                                     stdinText: String?) -> Int32 {
+        let state = activeRedirect
+        let ownsStdout = redirections.contains { [.outputTo, .appendTo, .duplicateOutput, .outputAndError].contains($0.op) }
+        let ownsStderr = redirections.contains { [.errorTo, .errorAppendTo, .mergeStderrStdout, .outputAndError].contains($0.op) }
+        let ownsStdin = stdinText != nil || redirections.contains { $0.op == .inputFrom }
+
+        var command = command
+        var stderrCopy: (path: String, sink: @Sendable (Data) -> Void)?
+        if !ownsStderr {
+            switch state.stderr {
+            case .native(let spelling):
+                command += " " + spelling
+            case .sink(let sink):
+                let path = (NSTemporaryDirectory() as NSString)
+                    .appendingPathComponent("rootshell-stderr-\(UUID().uuidString)")
+                command += " 2> " + shellEscape(path)
+                stderrCopy = (path, sink)
+            case nil:
+                break
+            }
+        }
+        defer {
+            if let stderrCopy {
+                if let data = FileManager.default.contents(atPath: stderrCopy.path), !data.isEmpty {
+                    stderrCopy.sink(data)
+                }
+                try? FileManager.default.removeItem(atPath: stderrCopy.path)
+            }
+        }
+
+        let routeStdout = state.stdoutRedirected && !ownsStdout
+        let stdinSource: (@Sendable () -> Data?)?
+        if let stdinText {
+            let pending = HeredocStdinBox(data: Data(stdinText.utf8))
+            stdinSource = { pending.take() }
+        } else {
+            stdinSource = ownsStdin ? nil : state.stdin
+        }
+
+        guard routeStdout || stdinSource != nil else {
+            return executeExternal(command)
+        }
+
+        let sink = writeOutput
+        let files = state.files
+        let forward: @Sendable (Data) -> Bool = { data in
+            sink(data)
+            return !files.contains(where: \.writeFailed)
+        }
+        if let streamExternal, canStreamExternalCommand?(command) ?? true {
+            return streamExternal(command, stdinSource, forward)
+        }
+        // Native handlers (ssh, …) can't stream; the background executor runs
+        // them without native routing and still forwards stdin and raw bytes.
+        if let backgroundStreamExternal {
+            return backgroundStreamExternal(command, stdinSource, forward)
+        }
+        if let stdinText { return executeExternalWithStdin(command, stdinText) }
+        let (status, output) = captureExternal(command)
+        sink(Data(output.utf8))
+        return status
     }
 
     private func executePipeline(_ commands: [ShellCommand]) throws -> Int32 {
@@ -1139,6 +1430,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         switch command {
         case .simple(let simple):
             guard simple.assignments.allSatisfy({ rawWordCanRunWithoutExternal($0.1) }) else { return false }
+            guard simple.redirections.allSatisfy({
+                $0.op == .heredocOp || $0.op == .heredocStripOp || rawWordCanRunWithoutExternal($0.target)
+            }) else { return false }
             if let heredoc = simple.heredocContent, simple.heredocQuoted != true {
                 guard !rawWordContainsExternalExpansion(heredoc) else { return false }
             }
@@ -1207,7 +1501,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return true
         case .doubleQuoted(let parts), .concat(let parts):
             return parts.allSatisfy(wordCanRunWithoutExternal)
-        case .variable, .arithmetic:
+        case .variable, .arithmetic, .tilde:
             return true
         case .commandSub:
             return false
@@ -1235,7 +1529,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                 result += text
             }
             return result
-        case .variable, .paramExpansion, .commandSub, .arithmetic:
+        case .variable, .paramExpansion, .commandSub, .arithmetic, .tilde:
             return nil
         }
     }
@@ -1714,7 +2008,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         var expanded: [String] = []
         for line in lines {
             let processed = preprocessHeredocEscapes(String(line))
-            let word = parser.parseShellWord(from: processed)
+            let word = parser.parseShellWord(from: processed, tildeExpansion: false)
             let expandedLine = try environment.expandScalarWord(word, interpreter: self)
             let final = postprocessHeredocEscapes(expandedLine)
             expanded.append(final)
@@ -1826,6 +2120,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         case .errorTo:         return "2> \(escaped)"
         case .errorAppendTo:   return "2>> \(escaped)"
         case .duplicateOutput: return "\(fdPrefix)>&\(expandedTarget)"
+        case .outputAndError:  return "> \(escaped) 2>&1"
         case .duplicateInput:  return "\(fdPrefix)<&\(expandedTarget)"
         case .mergeStderrStdout: return "2>&1"
         case .heredocOp:       return "<<\(redir.target)"
@@ -1843,6 +2138,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return true
         case .concat(let parts):
             return parts.contains { wordContainsQuotedParts($0) }
+        case .tilde(_, let quoted, _):
+            return quoted
         case .literal, .variable, .paramExpansion, .commandSub, .arithmetic:
             return false
         }
@@ -1981,10 +2278,17 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         var expandedWords: [String] = []
 
         for word in words {
+            if let fields = try expandTildeWordFields(word) {
+                expandedWords.append(contentsOf: fields)
+                continue
+            }
             let isQuoted = wordContainsQuotedParts(word)
+            if isQuoted {
+                expandedWords.append(contentsOf: try expandQuotedWordFields(word))
+                continue
+            }
 
-            if !isQuoted,
-               environment.getVariable("IFS") == nil,
+            if environment.getVariable("IFS") == nil,
                bareCommandSubstitutionText(in: word) != nil {
                 let expanded = try environment.expandWord(word, interpreter: self)
                 let fields = splitForLoopLines(expanded)
@@ -1995,29 +2299,158 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             }
 
             let expanded = try environment.expandWord(word, interpreter: self)
-            let fields = splitExpandedWord(expanded, isQuoted: isQuoted)
+            let fields = splitExpandedWord(expanded, isQuoted: false)
             expandedWords.append(
-                contentsOf: try expandPathnamePatterns(fields, quoted: isQuoted).flatMap(expandBraces)
+                contentsOf: try expandPathnamePatterns(fields, quoted: false).flatMap(expandBraces)
             )
         }
 
         return expandedWords
     }
 
+    /// A word led by a tilde (or `name=~`) that resolves. The expansion joins
+    /// the first field after the rest is split, brace-expanded and globbed, so
+    /// a path with spaces or glob characters stays literal, as POSIX requires.
+    /// Nil means the word takes the normal path.
+    private func expandTildeWordFields(_ word: ShellWord) throws -> [String]? {
+        var parts: [ShellWord]
+        switch word {
+        case .tilde: parts = [word]
+        case .concat(let p): parts = p
+        default: return nil
+        }
+        var lead = ""
+        if parts.count > 1, case .literal(let text) = parts[0], text.hasSuffix("="), case .tilde = parts[1] {
+            lead = text
+            parts.removeFirst()
+        }
+        guard case .tilde(let name, let quoted, _)? = parts.first,
+              let path = environment.expandTilde(name: name, quoted: quoted) else { return nil }
+        let prefix = lead + path
+
+        let rest = ShellWord.concat(Array(parts.dropFirst()))
+        if wordContainsQuotedParts(rest) {
+            return try expandQuotedWordFields(rest, literalPrefix: prefix)
+        }
+        let expandedRest = try environment.expandWord(rest, interpreter: self)
+        var fields = splitExpandedWord(expandedRest, isQuoted: false)
+        if fields.isEmpty { fields = [""] }
+
+        var result: [String] = []
+        for (index, field) in fields.enumerated() {
+            for piece in try expandBraces(field) {
+                guard index == 0 else {
+                    result.append(contentsOf: expandPathnamePatterns([piece], quoted: false))
+                    continue
+                }
+                if piece.contains(where: { $0 == "*" || $0 == "?" || $0 == "[" }) {
+                    let matches = expandGlob(ShellGlob.escape(prefix) + piece)
+                    if !matches.isEmpty {
+                        result.append(contentsOf: matches)
+                        continue
+                    }
+                }
+                result.append(prefix + piece)
+            }
+        }
+        return result
+    }
+
+    /// A word with quoted parts, expanded part by part as POSIX does: quoted
+    /// text never splits or globs, unquoted expansions still field-split, and
+    /// unquoted text keeps its glob power. So `My\ Folder/*.txt` and
+    /// `"My Folder"/*.txt` glob, and `pre\-$x` splits `$x`. No brace
+    /// expansion. Each part is expanded once.
+    private func expandQuotedWordFields(_ word: ShellWord, literalPrefix: String = "") throws -> [String] {
+        struct Field {
+            var value = ""
+            var pattern = ""
+            var globbing = false
+            var touched = false
+        }
+        var fields = [Field(value: literalPrefix, pattern: ShellGlob.escape(literalPrefix), touched: !literalPrefix.isEmpty)]
+        var breakPending = false
+        let ifs = environment.getVariable("IFS") ?? " \t\n"
+
+        func add(_ text: String, active: Bool) {
+            if breakPending, fields[fields.count - 1].touched { fields.append(Field()) }
+            breakPending = false
+            let last = fields.count - 1
+            fields[last].touched = true
+            fields[last].value += text
+            if active {
+                fields[last].pattern += text
+                if text.contains(where: { $0 == "*" || $0 == "?" || $0 == "[" }) { fields[last].globbing = true }
+            } else {
+                fields[last].pattern += ShellGlob.escape(text)
+            }
+        }
+        // An unquoted expansion splits on IFS; its pieces join the text around it.
+        func addExpansion(_ text: String) {
+            guard !ifs.isEmpty, text.contains(where: { ifs.contains($0) }) else {
+                add(text, active: true)
+                return
+            }
+            if let first = text.first, ifs.contains(first) { breakPending = true }
+            for (index, piece) in splitFields(text).enumerated() {
+                if index > 0 { breakPending = true }
+                add(piece, active: true)
+            }
+            if let last = text.last, ifs.contains(last) { breakPending = true }
+        }
+        func walk(_ part: ShellWord) throws {
+            switch part {
+            case .concat(let parts):
+                for p in parts { try walk(p) }
+            case .singleQuoted(let text):
+                add(text, active: false)
+            case .doubleQuoted:
+                add(try environment.expandWord(part, interpreter: self), active: false)
+            case .tilde(let name, let quoted, let literal):
+                if let path = environment.expandTilde(name: name, quoted: quoted) {
+                    add(path, active: false)
+                } else {
+                    try walk(literal)
+                }
+            case .literal(let text):
+                add(text, active: true)
+            case .variable, .paramExpansion, .commandSub, .arithmetic:
+                addExpansion(try environment.expandWord(part, interpreter: self))
+            }
+        }
+        try walk(word)
+
+        let kept = fields.filter(\.touched)
+        // `"$@"` markers need the field-splitting path; never glob those.
+        if kept.contains(where: { $0.value.contains(ShellTokenizer.fieldSeparator) || $0.value.contains(ShellTokenizer.emptyAtMarker) }) {
+            return kept.flatMap { splitExpandedWord($0.value, isQuoted: true) }
+        }
+        return kept.flatMap { field -> [String] in
+            if field.globbing {
+                let matches = expandGlob(field.pattern)
+                if !matches.isEmpty { return matches }
+            }
+            return [field.value]
+        }
+    }
+
     private func expandCommandWords(_ words: [ShellWord]) throws -> [String] {
         var expandedWords: [String] = []
         for word in words {
-            let expanded = try environment.expandWord(word, interpreter: self)
+            if let fields = try expandTildeWordFields(word) {
+                expandedWords.append(contentsOf: fields)
+                continue
+            }
             let isQuoted = wordContainsQuotedParts(word)
-            let fields = splitExpandedWord(expanded, isQuoted: isQuoted)
             // Brace expansion applies to unquoted words only (same rule as
             // for-loop words) so quoted literals like `rg 'x{2,3}'` survive.
             if isQuoted {
-                expandedWords.append(contentsOf: expandPathnamePatterns(fields, quoted: true))
-            } else {
-                let braced = try fields.flatMap(expandBraces)
-                expandedWords.append(contentsOf: expandPathnamePatterns(braced, quoted: false))
+                expandedWords.append(contentsOf: try expandQuotedWordFields(word))
+                continue
             }
+            let expanded = try environment.expandWord(word, interpreter: self)
+            let braced = try splitExpandedWord(expanded, isQuoted: false).flatMap(expandBraces)
+            expandedWords.append(contentsOf: expandPathnamePatterns(braced, quoted: false))
         }
         return expandedWords
     }

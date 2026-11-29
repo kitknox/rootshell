@@ -12,30 +12,31 @@ enum RFParseResult {
 /// Parses "rf [path] [flags]" command line arguments.
 enum RFCommandParser {
     static func parse(command: String, workingDirectory: String) -> RFParseResult {
-        let args = tokenize(command)
+        let tokens = tokenize(command)
 
         // Skip the command name itself
-        let flags = args.dropFirst()
+        let flags = tokens.dropFirst()
 
         if flags.isEmpty {
             return .launch(path: workingDirectory)
         }
 
         for arg in flags {
-            if arg == "--help" || arg == "-h" {
+            if arg.text == "--help" || arg.text == "-h" {
                 return .help
             }
         }
 
         // First non-flag argument is the path
-        if let pathArg = flags.first(where: { !$0.hasPrefix("-") }) {
+        if let pathToken = flags.first(where: { !$0.text.hasPrefix("-") }) {
+            let pathArg = pathToken.text
             var path = pathArg
 
-            // Expand ~ (use Documents directory — matches shell's $HOME and
-            // BookmarkedLocationsManager symlinks for ~BookmarkName)
-            if path.hasPrefix("~") {
-                let home = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
-                path = home + path.dropFirst()
+            // ~ is Documents (the shell's $HOME); ~name is a bookmarked location.
+            // A quoted or escaped leading ~ is a literal name.
+            let home = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
+            if !pathToken.quotedStart, let expanded = ShellTilde.expand(path, home: home) {
+                path = expanded
             }
 
             // Resolve relative paths
@@ -62,31 +63,52 @@ enum RFCommandParser {
         return .launch(path: workingDirectory)
     }
 
-    /// Simple tokenizer that handles quoted strings.
-    private static func tokenize(_ command: String) -> [String] {
-        var tokens: [String] = []
-        var current = ""
+    private struct Token {
+        var text = ""
+        /// The first character came from quotes or a backslash escape.
+        var quotedStart = false
+    }
+
+    /// Simple tokenizer that handles quoted strings and backslash escapes.
+    private static func tokenize(_ command: String) -> [Token] {
+        var tokens: [Token] = []
+        var current = Token()
         var inQuote: Character? = nil
+        var escaped = false
+
+        func append(_ char: Character, quoted: Bool) {
+            if current.text.isEmpty { current.quotedStart = quoted }
+            current.text.append(char)
+        }
 
         for char in command {
-            if let q = inQuote {
+            if escaped {
+                // In double quotes, backslash escapes only $ ` " and \ (POSIX).
+                if inQuote == "\"", !"$`\"\\".contains(char) {
+                    append("\\", quoted: true)
+                }
+                append(char, quoted: true)
+                escaped = false
+            } else if char == "\\" && inQuote != "'" {
+                escaped = true
+            } else if let q = inQuote {
                 if char == q {
                     inQuote = nil
                 } else {
-                    current.append(char)
+                    append(char, quoted: true)
                 }
             } else if char == "\"" || char == "'" {
                 inQuote = char
             } else if char == " " {
-                if !current.isEmpty {
+                if !current.text.isEmpty {
                     tokens.append(current)
-                    current = ""
+                    current = Token()
                 }
             } else {
-                current.append(char)
+                append(char, quoted: false)
             }
         }
-        if !current.isEmpty {
+        if !current.text.isEmpty {
             tokens.append(current)
         }
         return tokens

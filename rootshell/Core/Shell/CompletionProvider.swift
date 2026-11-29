@@ -55,6 +55,7 @@ class CompletionProvider {
         let range: Range<Int>       // Buffer range to replace (includes quotes/escapes)
         let quoteChar: Character?   // nil, '"', or '\'' if inside a quote
         let type: CompletionType    // .command or .path
+        let unquotedTilde: Bool     // Argument starts with a `~` the shell expands
     }
 
     private struct CompletionMatch {
@@ -85,14 +86,8 @@ class CompletionProvider {
             encoded = matches.map { $0 + " " }
             displayNames = matches
         case .path:
-            let matches = completePath(prefix: context.matchPrefix, workingDirectory: workingDirectory)
-            encoded = matches.map {
-                encodeForInsertion(
-                    rawPath: $0.relativePath,
-                    isDirectory: $0.isDirectory,
-                    quoteChar: context.quoteChar
-                )
-            }
+            let matches = completePath(context, workingDirectory: workingDirectory)
+            encoded = matches.map { encode($0, context) }
             // Display names: short filenames (last path component), dirs get trailing /
             displayNames = matches.map { match in
                 let name = (match.relativePath as NSString).lastPathComponent
@@ -132,7 +127,7 @@ class CompletionProvider {
         case .command:
             return completeCommand(prefix: context.matchPrefix)
         case .path:
-            return completePath(prefix: context.matchPrefix, workingDirectory: workingDirectory).map(\.relativePath)
+            return completePath(context, workingDirectory: workingDirectory).map(\.relativePath)
         }
     }
 
@@ -148,13 +143,9 @@ class CompletionProvider {
         let context = parseCompletionContext(line: line, cursorPosition: cursorPosition)
         guard context.type == .path else { return [] }
 
-        let matches = completePath(prefix: context.matchPrefix, workingDirectory: workingDirectory)
+        let matches = completePath(context, workingDirectory: workingDirectory)
         return matches.map { match in
-            let insertText = encodeForInsertion(
-                rawPath: match.relativePath,
-                isDirectory: match.isDirectory,
-                quoteChar: context.quoteChar
-            )
+            let insertText = encode(match, context)
             let shortName = (match.relativePath as NSString).lastPathComponent
             let displayName = match.isDirectory ? shortName + "/" : shortName
             return (insertText: insertText, displayName: displayName, rawPath: match.relativePath)
@@ -214,10 +205,10 @@ class CompletionProvider {
         let matchPrefix = unescapeForMatching(rawArg)
 
         // Position 0 is normally command completion, but if the prefix looks like
-        // a path (starts with ./, /, or ~/), use path completion instead.
+        // a path (starts with ./, /, or ~), use path completion instead.
         // This enables tab-completing script files like ./test.sh
         let type: CompletionType
-        if argIndex == 0 && (matchPrefix.hasPrefix("./") || matchPrefix.hasPrefix("/") || matchPrefix.hasPrefix("~/")) {
+        if argIndex == 0 && (matchPrefix.hasPrefix("./") || matchPrefix.hasPrefix("/") || matchPrefix.hasPrefix("~")) {
             type = .path
         } else {
             type = argIndex == 0 ? .command : .path
@@ -227,7 +218,8 @@ class CompletionProvider {
             matchPrefix: matchPrefix,
             range: argStart..<cursorPosition,
             quoteChar: inQuote,
-            type: type
+            type: type,
+            unquotedTilde: rawArg.hasPrefix("~")
         )
     }
 
@@ -283,15 +275,21 @@ class CompletionProvider {
 
     // MARK: - Path Completion
 
-    private func completePath(prefix: String, workingDirectory: String? = nil) -> [CompletionMatch] {
+    private func completePath(_ context: CompletionContext, workingDirectory: String? = nil) -> [CompletionMatch] {
+        let prefix = context.matchPrefix
         // Use HOME env var (set to Documents by LocalShellSession) rather than
         // NSHomeDirectory() which returns the app sandbox root on iOS.
         let homeDir = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         var expandedPrefix = prefix
 
-        // Expand leading ~ only
-        if expandedPrefix.hasPrefix("~") {
-            expandedPrefix = homeDir + expandedPrefix.dropFirst()
+        // Expand a leading ~ (home) or ~name (bookmarked location). A quoted or
+        // escaped ~ is a literal name relative to the working directory.
+        if context.unquotedTilde {
+            if !prefix.contains("/") {
+                return completeTildeNames(String(prefix.dropFirst()))
+            }
+            guard let expanded = ShellTilde.expand(prefix, home: homeDir) else { return [] }
+            expandedPrefix = expanded
         }
 
         // Separate directory from filename prefix using last "/"
@@ -313,15 +311,7 @@ class CompletionProvider {
             }
 
             // Reconstruct user's original directory prefix for output
-            if prefix.hasPrefix("~") {
-                // User typed ~/..., preserve that
-                let afterTilde = String(prefix[prefix.index(after: prefix.startIndex)...])
-                if let userSlash = afterTilde.lastIndex(of: "/") {
-                    userDirPrefix = "~" + String(afterTilde[...userSlash])
-                } else {
-                    userDirPrefix = "~/"
-                }
-            } else if let userSlash = prefix.lastIndex(of: "/") {
+            if let userSlash = prefix.lastIndex(of: "/") {
                 userDirPrefix = String(prefix[...userSlash])
             } else {
                 userDirPrefix = ""
@@ -362,7 +352,29 @@ class CompletionProvider {
         return matches
     }
 
+    /// `~` and `~partial`: home plus the bookmark names, like bash's user names.
+    private func completeTildeNames(_ partial: String) -> [CompletionMatch] {
+        var matches = partial.isEmpty ? [CompletionMatch(relativePath: "~", isDirectory: true)] : []
+        for name in ShellTilde.bookmarks().keys.sorted() where name.hasPrefix(partial) {
+            matches.append(CompletionMatch(relativePath: "~" + name, isDirectory: true))
+        }
+        return matches
+    }
+
     // MARK: - Encoding Helpers
+
+    /// A leading unquoted `~` stays outside any quote so the shell expands it;
+    /// a literal one stays escaped so it doesn't start expanding.
+    private func encode(_ match: CompletionMatch, _ context: CompletionContext) -> String {
+        if match.relativePath.hasPrefix("~"), context.unquotedTilde || context.quoteChar == nil {
+            return (context.unquotedTilde ? "~" : "\\~") + encodeForInsertion(
+                rawPath: String(match.relativePath.dropFirst()),
+                isDirectory: match.isDirectory,
+                quoteChar: context.quoteChar
+            )
+        }
+        return encodeForInsertion(rawPath: match.relativePath, isDirectory: match.isDirectory, quoteChar: context.quoteChar)
+    }
 
     /// Backslash-escape characters that are special in shell contexts
     private func shellEscape(_ name: String) -> String {
