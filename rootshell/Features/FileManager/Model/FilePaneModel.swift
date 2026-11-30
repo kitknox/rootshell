@@ -167,6 +167,8 @@ final class FilePaneModel: Identifiable {
         if let retainedEndpoint { pool.release(retainedEndpoint) }
         pool.retain(endpoint)
         retainedEndpoint = endpoint
+        // An explicit target wins over a remembered one still waiting to connect.
+        pendingRestore = nil
 
         self.endpoint = endpoint
         backStack = []
@@ -265,21 +267,138 @@ final class FilePaneModel: Identifiable {
             let fs = try await fileSystem()
             let resolved = try await fs.canonicalPath(trimmed, relativeTo: path.isEmpty ? "/" : path)
             let info = try await fs.info(resolved)
-            if info.isDirectory {
-                navigate(to: resolved)
-            } else {
-                let targetID = FileEntryID(path: resolved, isDirectory: false)
-                navigate(to: FileTransferLogic.parent(of: resolved), focus: targetID)
-            }
+            show(resolved, isDirectory: info.isDirectory)
         } catch {
             status = .failed(error.localizedDescription)
         }
+    }
+
+    @ObservationIgnored private var revealTask: Task<Void, Never>?
+
+    /// Shows a path detected in terminal output. A relative path is tried against
+    /// each of `baseDirectories` (the shell's folder first, then earlier ones),
+    /// then home; the first place it exists wins. When it exists nowhere, the
+    /// nearest existing folder above the first guess opens instead. A newer
+    /// reveal, a navigation or a host change in the meantime drops the result.
+    func reveal(terminalPath: String, baseDirectories: @escaping @MainActor () async -> [String]) {
+        revealTask?.cancel()
+        let generation = loadGeneration
+        let endpoint = endpoint
+        revealTask = Task { [weak self] in
+            let directories = await baseDirectories()
+            await self?.performReveal(terminalPath, relativeTo: directories, generation: generation, endpoint: endpoint)
+        }
+    }
+
+    private func performReveal(
+        _ terminalPath: String,
+        relativeTo directories: [String],
+        generation: UInt64,
+        endpoint: FileEndpoint
+    ) async {
+        let isCurrent = { !Task.isCancelled && self.loadGeneration == generation && self.endpoint == endpoint }
+        let target = Self.terminalLinkTarget(terminalPath)
+        guard !target.isEmpty, isCurrent() else { return }
+        do {
+            let fs = try await fileSystem()
+            let home = try await fs.homeDirectory()
+            let isRelative = !target.hasPrefix("/") && target != "~" && !target.hasPrefix("~/")
+            var bases: [String] = []
+            for base in (isRelative ? directories : []) + [home] where !bases.contains(base) {
+                bases.append(base)
+            }
+            // Only a confirmed missing path moves on; anything else is shown, not
+            // papered over with a same-named file somewhere else.
+            for base in bases {
+                guard isCurrent() else { return }
+                do {
+                    let resolved = try await fs.canonicalPath(target, relativeTo: base)
+                    let info = try await fs.info(resolved)
+                    guard isCurrent() else { return }
+                    show(resolved, isDirectory: info.isDirectory)
+                    return
+                } catch where Self.isMissingPath(error) {
+                    continue
+                }
+            }
+            var folder = FileTransferLogic.normalize(
+                Self.lexicalTarget(target, base: bases.first ?? home, home: home))
+            while folder != "/" {
+                guard isCurrent() else { return }
+                do {
+                    if try await fs.info(folder).isDirectory { break }
+                } catch where Self.isMissingPath(error) {
+                } catch {
+                    // Exists but unreadable: open it so the listing says why.
+                    break
+                }
+                folder = FileTransferLogic.parent(of: folder)
+            }
+            guard isCurrent() else { return }
+            navigate(to: folder)
+        } catch {
+            guard isCurrent() else { return }
+            status = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Ghostty's match with a compiler-style `:line[:column]` dropped and a
+    /// leading `$HOME/` or `$PWD/` expanded.
+    private static func terminalLinkTarget(_ link: String) -> String {
+        var target = link.trimmingCharacters(in: .whitespaces)
+        for _ in 0..<2 {
+            guard let colon = target.lastIndex(of: ":") else { break }
+            let suffix = target[target.index(after: colon)...]
+            guard !suffix.isEmpty, suffix.allSatisfy({ $0.isASCII && $0.isNumber }) else { break }
+            target = String(target[..<colon])
+        }
+        if target.hasPrefix("$HOME/") {
+            target = "~/" + target.dropFirst(6)
+        } else if target.hasPrefix("$PWD/") {
+            target = "./" + target.dropFirst(5)
+        }
+        return target
+    }
+
+    /// Reveals run on the local disk or SFTP, which report a missing path these ways.
+    private static func isMissingPath(_ error: Error) -> Bool {
+        if let sftp = error as? SFTPError, case .fileNotFound = sftp { return true }
+        if let posix = error as? POSIXError { return posix.code == .ENOENT || posix.code == .ENOTDIR }
+        return false
+    }
+
+    /// Absolute form of `target` without asking the host, for a path that may not exist.
+    private static func lexicalTarget(_ target: String, base: String, home: String) -> String {
+        if target.hasPrefix("/") { return target }
+        if target == "~" { return home }
+        if target.hasPrefix("~/") { return FileTransferLogic.join(home, String(target.dropFirst(2))) }
+        return FileTransferLogic.join(base, target)
+    }
+
+    /// A hidden file asked for by name, listed despite `showHidden` until the next load.
+    @ObservationIgnored private var revealedHiddenID: FileEntryID?
+
+    /// A folder opens; a file is focused in its folder.
+    private func show(_ resolved: String, isDirectory: Bool) {
+        if isDirectory {
+            navigate(to: resolved)
+            return
+        }
+        let targetID = FileEntryID(path: resolved, isDirectory: false)
+        navigate(to: FileTransferLogic.parent(of: resolved), focus: targetID)
+        guard !showHidden, FileTransferLogic.lastComponent(of: resolved).hasPrefix(".") else { return }
+        // Set after navigate, whose load clears it. Already in that folder, no
+        // load runs, so list and focus the file now.
+        revealedHiddenID = targetID
+        applyFilter()
+        if visibleRowIDs.contains(targetID) { selection.setCursor(targetID) }
     }
 
     @ObservationIgnored private var pendingCursor: FileEntryID?
 
     private func load(_ requested: String?, focus: FileEntryID? = nil, resolvingHome: Bool = false) {
         loadTask?.cancel()
+        revealedHiddenID = nil
         requestedPath = requested.flatMap { $0.isEmpty ? nil : $0 }
         resetPaginationState()
         loadGeneration &+= 1
@@ -631,7 +750,8 @@ final class FilePaneModel: Identifiable {
     private func applyFilter() {
         let query = trimmedFilterQuery
         let matchesEntry: (RFEntry) -> Bool = { entry in
-            (self.showHidden || !entry.isHidden || (!query.isEmpty && query.hasPrefix(".")))
+            (self.showHidden || !entry.isHidden || (!query.isEmpty && query.hasPrefix("."))
+                || entry.rowID == self.revealedHiddenID)
                 && (query.isEmpty
                     || entry.name.localizedCaseInsensitiveContains(query)
                     || entry.name.utf8.starts(with: query.utf8))

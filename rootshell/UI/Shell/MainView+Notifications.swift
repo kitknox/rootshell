@@ -649,6 +649,15 @@ extension MainView {
             self.toggleFileManager()
         }
 
+        observerBag.observeOnMainActor(.revealInFileManager) { [self] notification in
+            guard self.shouldHandleNotification(notification),
+                  let terminal = notification.object as? Ghostty.TerminalView,
+                  let path = notification.userInfo?[Notification.Name.revealInFileManagerPathKey] as? String
+            else { return }
+            if !self.showFileManager, self.isSheetPresentedBesidesFloatingTabSidebar { return }
+            self.revealInFileManager(path, from: terminal)
+        }
+
         // Needs the VPN: not on China builds or the sandboxed Catalyst App Store build.
         #if !CHINA_BUILD && (!targetEnvironment(macCatalyst) || STANDALONE)
         observerBag.observeOnMainActor(.toggleHTTPCapture) { [self] notification in

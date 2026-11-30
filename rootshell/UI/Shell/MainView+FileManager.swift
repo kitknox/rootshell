@@ -73,6 +73,49 @@ extension MainView {
         revealFileManager(model)
     }
 
+    /// Open Link on a path detected in `terminal`'s output: shows it on that pane's host.
+    func revealInFileManager(_ path: String, from terminal: Ghostty.TerminalView) {
+        let model = fileManagerModel ?? makeFileManagerModel()
+        fileManagerModel = model
+        model.showFiles()
+        let target = terminal === focusedTerminalForFileManager ? captureOpenInFolderTarget() : nil
+        let source = FileEndpoint.PaneSource(terminal: terminal, openInFolderTarget: target)
+        let directory = terminal.pwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
+        model.present(from: source, directory: directory)
+        // A reused pane may still hold a saved folder; opening it later would count
+        // as a navigation and drop the reveal.
+        model.activePane.activatePendingRestore()
+        let isRelative = !path.hasPrefix("/") && !path.hasPrefix("~") && !path.hasPrefix("$HOME/")
+        model.activePane.reveal(terminalPath: path) { [weak terminal] in
+            guard isRelative, let terminal else { return [] }
+            return await Self.linkBaseDirectories(for: terminal)
+        }
+        if showFileManager {
+            model.requestFocus()
+        } else {
+            revealFileManager(model)
+        }
+    }
+
+    /// Where a relative path in `terminal`'s output was likely printed from: the
+    /// shell's folder now (asked of the host when the shell doesn't report it),
+    /// then folders it reported earlier.
+    private static func linkBaseDirectories(for terminal: Ghostty.TerminalView) async -> [String] {
+        var directories: [String] = []
+        if let live = await GitDiffSource.liveDirectory(of: terminal) {
+            directories.append(live)
+        } else if !terminal.isMultiplexerPane,
+                  let owner = TerminalConnectionOwner.resolve(for: terminal),
+                  owner.connectionConfig.underlyingSSHConfig != nil,
+                  ProjectProbeRunner.canProbe(owner),
+                  let probed = try? await ProjectProbeRunner.probe(
+                      paths: [], paneToken: terminal.uuid.uuidString, on: owner
+                  ).paneWorkingDirectory {
+            directories.append(probed)
+        }
+        return directories + terminal.recentWorkingDirectories.filter { !directories.contains($0) }
+    }
+
     /// Opens (or retargets) the manager on `endpoint`, reusing a pane already on that file system.
     func openFileManager(at endpoint: FileEndpoint, presentation: PanelPresentation?) {
         let model = fileManagerModel ?? makeFileManagerModel()

@@ -411,18 +411,55 @@ extension Ghostty.TerminalView {
     }
     #endif
 
-    /// Open Link / Copy Link for a probed hyperlink; empty without one.
+    /// Ghostty's link regex matches file paths as well as URLs; a path has no scheme.
+    private static func isFilePathLink(_ link: String) -> Bool {
+        URL(string: link)?.scheme == nil
+    }
+
+    /// Paths can open in the file manager only for a local shell or an SSH-backed
+    /// pane; a console reaches a host the file manager has no access to.
+    private var canRevealPathsInFileManager: Bool {
+        // A multiplexer pane whose gateway is gone carries only a `.local` placeholder.
+        guard let config = TerminalConnectionOwner.resolve(for: self)?.connectionConfig else { return false }
+        if case .local = config { return true }
+        return config.underlyingSSHConfig != nil
+    }
+
+    /// URLs go to the system; paths open the file manager on this pane's host.
+    func openLink(_ link: String) {
+        if !Self.isFilePathLink(link), let url = URL(string: link) {
+            UIApplication.shared.open(url)
+            return
+        }
+        guard canRevealPathsInFileManager else { return }
+        NotificationCenter.default.post(
+            name: .revealInFileManager,
+            object: self,
+            userInfo: [Notification.Name.revealInFileManagerPathKey: link]
+        )
+    }
+
+    /// Open / Copy for a probed link or path; empty without one.
     private func linkMenuItems(for linkURL: String?) -> [UIMenuElement] {
-        guard let linkURL, let url = URL(string: linkURL) else { return [] }
-        return [
-            UIAction(title: String(localized: "Open Link"), image: UIImage(systemName: "safari")) { _ in
-                UIApplication.shared.open(url)
-            },
-            UIAction(title: String(localized: "Copy Link"), image: UIImage(systemName: "link")) { _ in
-                UIPasteboard.general.string = linkURL
-                ClipboardHistoryManager.shared.record(linkURL, source: .copyLink)
-            },
-        ]
+        guard let linkURL, !linkURL.isEmpty else { return [] }
+        let isPath = Self.isFilePathLink(linkURL)
+        var items: [UIMenuElement] = []
+        if !isPath || canRevealPathsInFileManager {
+            items.append(UIAction(
+                title: isPath ? String(localized: "Show in File Manager") : String(localized: "Open Link"),
+                image: UIImage(systemName: isPath ? "folder" : "safari")
+            ) { [weak self] _ in
+                self?.openLink(linkURL)
+            })
+        }
+        items.append(UIAction(
+            title: isPath ? String(localized: "Copy Path") : String(localized: "Copy Link"),
+            image: UIImage(systemName: isPath ? "doc.on.doc" : "link")
+        ) { _ in
+            UIPasteboard.general.string = linkURL
+            ClipboardHistoryManager.shared.record(linkURL, source: .copyLink)
+        })
+        return items
     }
 
     func scheduleDoubleTapContextMenu(at point: CGPoint) {
@@ -2559,12 +2596,11 @@ extension Ghostty.TerminalView {
         // it dispatches to ghosttyAPIQueue (async), and by the time the mailbox processes the
         // button event the synchronous link state from mouse_pos is gone.
         let ghosttyMods = Ghostty.Input.Mods(cMods: mods)
-        if ghosttyMods.contains(.cmd), let linkURL = lastProbedLinkURL,
-           let url = URL(string: linkURL) {
+        if ghosttyMods.contains(.cmd), let linkURL = lastProbedLinkURL, !linkURL.isEmpty {
             lastProbedLinkURL = nil
             // Reset modifier state so link underline doesn't persist
             ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, Ghostty.Input.Mods.none.cMods)
-            UIApplication.shared.open(url)
+            openLink(linkURL)
             return
         }
 
@@ -2786,22 +2822,9 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
     ) -> UIMenu {
         var menuItems: [UIMenuElement] = []
 
-        // Link actions (if probed URL exists)
-        if let linkURL, let url = URL(string: linkURL) {
-            let openLink = UIAction(
-                title: String(localized: "Open Link"),
-                image: UIImage(systemName: "safari")
-            ) { _ in
-                UIApplication.shared.open(url)
-            }
-            let copyLink = UIAction(
-                title: String(localized: "Copy Link"),
-                image: UIImage(systemName: "link")
-            ) { _ in
-                UIPasteboard.general.string = linkURL
-                ClipboardHistoryManager.shared.record(linkURL, source: .copyLink)
-            }
-            menuItems.append(UIMenu(title: "", options: .displayInline, children: [openLink, copyLink]))
+        let linkItems = linkMenuItems(for: linkURL)
+        if !linkItems.isEmpty {
+            menuItems.append(UIMenu(title: "", options: .displayInline, children: linkItems))
         }
 
         if !suggestedEditActions.isEmpty {

@@ -352,7 +352,25 @@ extension Ghostty {
         /// `Ghostty.isAppBackgroundedAtomic`). On foreground return,
         /// `replayCachedSessionStateOnForeground()` pushes this into the
         /// `@Published pwd` so the UI catches up.
-        var sessionProvidedPwd: String?
+        var sessionProvidedPwd: String? {
+            didSet {
+                guard let directory = sessionProvidedPwd, directory.hasPrefix("/"), directory != oldValue else { return }
+                // Tagged by host: a local shell that runs ssh keeps this view.
+                let target = TerminalConnectionOwner.targetKey(for: connectionConfig)
+                workingDirectoryHistory.removeAll { $0.target == target && $0.directory == directory }
+                workingDirectoryHistory.insert((target, directory), at: 0)
+                if workingDirectoryHistory.count > 12 { workingDirectoryHistory.removeLast() }
+            }
+        }
+
+        private var workingDirectoryHistory: [(target: String, directory: String)] = []
+
+        /// Folders the shell has reported on its current host, newest first.
+        /// Relative paths in older output were printed from one of these.
+        var recentWorkingDirectories: [String] {
+            let target = TerminalConnectionOwner.targetKey(for: connectionConfig)
+            return workingDirectoryHistory.compactMap { $0.target == target ? $0.directory : nil }
+        }
 
         /// The current working directory
         @Published var pwd: String? = nil

@@ -100,6 +100,12 @@ enum GitDiffSource {
         return localFallbackDirectory(of: terminal, owner: owner)
     }
 
+    /// `terminal`'s live directory as `load` resolves it, short of the pane-token probe.
+    static func liveDirectory(of terminal: Ghostty.TerminalView) async -> String? {
+        guard let owner = TerminalConnectionOwner.resolve(for: terminal) else { return nil }
+        return await resolveDirectory(of: terminal, owner: owner)
+    }
+
     /// Resolves the live directory of `terminal` on its host, asking the
     /// multiplexer directly for herdr and tmux -CC panes so stale or missing
     /// OSC 7 never points git at an old directory.

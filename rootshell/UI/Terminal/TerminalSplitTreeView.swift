@@ -2419,6 +2419,9 @@ extension Notification.Name {
     static let toggleQuickSettings = Notification.Name("com.rootshell.toggleQuickSettings")
     static let openInFolder = Notification.Name("com.rootshell.openInFolder")
     static let toggleFileManager = Notification.Name("com.rootshell.toggleFileManager")
+    /// Posted by a terminal with a detected path under `revealInFileManagerPathKey`.
+    static let revealInFileManager = Notification.Name("com.rootshell.revealInFileManager")
+    static let revealInFileManagerPathKey = "path"
     static let toggleIPLookup = Notification.Name("com.rootshell.toggleIPLookup")
     static let toggleHTTPCapture = Notification.Name("com.rootshell.toggleHTTPCapture")
     static let toggleAgentInbox = Notification.Name("com.rootshell.toggleAgentInbox")
