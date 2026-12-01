@@ -210,6 +210,12 @@ final class SSHAgentManager: ObservableObject {
                 Self.logger.info("Sign request denied for key: \(keyMeta.name)")
                 return nil
             }
+            // The caller gave up while the sheet was up (tssh bridge cancel);
+            // don't record session approval or prompt for a dead request.
+            guard !Task.isCancelled else {
+                Self.logger.info("Sign request cancelled while awaiting approval for key: \(keyMeta.name)")
+                return nil
+            }
             if config.approvalMode == .sessionApprove {
                 sessionApprovedKeys.insert(keyMeta.id)
             }

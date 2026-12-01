@@ -2048,6 +2048,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         adHocTrzszPortForwardManager = nil
 
         agentManager = nil
+        agentBridge?.close()
         agentBridge = nil
 
         // Tear down GPG stream-local forward before the transport
