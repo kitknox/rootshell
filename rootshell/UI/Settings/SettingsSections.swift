@@ -774,7 +774,8 @@ struct SettingsTerminalSection: View {
     }
 }
 
-/// Connections section detail (SSH Keys, Passwords, Known Hosts, SSH Shortcuts, Cloud, K8s, etc.)
+/// Settings → Connections: hub rows grouped into keys, sessions, sharing,
+/// accounts, and history.
 struct SettingsConnectionsSection: View {
     @ObservedObject var sshKeyManager = SSHKeyManager.shared
     @ObservedObject var sshHistoryManager = SSHConnectionHistoryManager.shared
@@ -786,6 +787,7 @@ struct SettingsConnectionsSection: View {
     @Setting(Settings.Multiplexer.tmuxCustomCommand) private var tmuxCustomCommand
     @Setting(Settings.Transfer.attachmentUploadConfirm) private var attachmentUploadConfirm
     @Setting(Settings.Transfer.attachmentUploadFormat) private var attachmentUploadFormat
+    @Setting(Settings.Roam.holePunch) private var roamHolePunch
     @State private var showClearHistoryAlert = false
 
     private var uploadSettingsSummary: String {
@@ -802,306 +804,11 @@ struct SettingsConnectionsSection: View {
 
     var body: some View {
         List {
-            Section {
-                NavigationLink(value: SettingsSearchDestination.sshKeys) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "key")
-                        Text("SSH Keys")
-                        Spacer()
-                        if sshKeyManager.savedKeys.isEmpty {
-                            Text("None")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(sshKeyManager.savedKeys.count)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.gpgKeys) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "lock.shield")
-                        Text("GPG Keys")
-                        Spacer()
-                        let gpgCount = GPGKeyManager.shared.savedKeys.count
-                        if gpgCount == 0 {
-                            Text("None")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(gpgCount)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.savedPasswords) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "lock")
-                        Text("Saved Passwords")
-                        Spacer()
-                        if SSHPasswordManager.shared.savedPasswords.isEmpty {
-                            Text("None")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(SSHPasswordManager.shared.savedPasswords.count)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.knownHosts) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "checkmark.shield")
-                        Text("Known Hosts")
-                        Spacer()
-                        Text("\(KnownHostsManager.shared.count)")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.hostCertificateAuthorities) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "checkmark.seal")
-                        Text("Certificate Authorities")
-                        Spacer()
-                        Text("\(HostCAManager.shared.count)")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.sshShortcuts) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "bolt.horizontal")
-                        Text("SSH Shortcuts")
-                        Spacer()
-                        HSSConfigStatusBadge(status: hssConfigManager.status)
-                    }
-                }
-                .themedRow()
-
-                #if targetEnvironment(macCatalyst) && STANDALONE
-                NavigationLink(value: SettingsSearchDestination.localSSHAgent) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "point.3.connected.trianglepath.dotted")
-                        Text(String(localized: "Local SSH Agent", comment: "Settings row: local SSH agent"))
-                        Spacer()
-                        Text(LocalAgentPolicyStore.shared.config.enabled
-                            ? String(localized: "On", comment: "Settings status: enabled")
-                            : String(localized: "Off", comment: "Settings status: disabled"))
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.externalSSHAgents) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "key.radiowaves.forward")
-                        Text(String(localized: "SSH Agents", comment: "Settings row: external SSH agents"))
-                        Spacer()
-                        let agentCount = ExternalSSHAgentRegistry.shared.agents.count
-                        if agentCount == 0 {
-                            Text(String(localized: "None", comment: "Settings status: none configured"))
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(agentCount)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-                #endif
-
-                NavigationLink(value: SettingsSearchDestination.cloudProviders) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "cloud")
-                        Text("Cloud Providers")
-                        Spacer()
-                        if cloudAccountManager.accounts.isEmpty {
-                            Text("None")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(cloudAccountManager.accounts.count)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.storageProviders) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "externaldrive.connected.to.line.below")
-                        Text(String(localized: "Storage Providers", comment: "Settings row: S3-compatible storage accounts"))
-                        Spacer()
-                        let storageCount = StorageProviderStore.shared.providers.count
-                        Text(storageCount == 0 ? String(localized: "None", comment: "Settings status: none configured") : "\(storageCount)")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.wifiAPProviders) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "wifi.router")
-                        Text("WiFi AP Providers")
-                        Spacer()
-                        if wifiAPAccountManager.accounts.isEmpty {
-                            Text("None")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(wifiAPAccountManager.accounts.count)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.kubernetesClusters) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "helm")
-                        Text("Kubernetes Clusters")
-                        Spacer()
-                        if kubernetesManager.clusters.isEmpty {
-                            Text("None")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(kubernetesManager.clusters.count)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.backgroundTunnels) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "arrow.triangle.swap")
-                        Text("Background Tunnels")
-                        Spacer()
-                        if BackgroundTunnelManager.shared.runningCount > 0 {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(.green)
-                                    .frame(width: 8, height: 8)
-                                Text("\(BackgroundTunnelManager.shared.runningCount) Active")
-                                    .foregroundColor(.secondary)
-                                    .font(.subheadline)
-                            }
-                        } else {
-                            Text("None")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .themedRow()
-
-                NavigationLink(value: SettingsSearchDestination.roam) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "antenna.radiowaves.left.and.right")
-                        Text("Roam")
-                        SettingPinTag(group: .roam)
-                        Spacer()
-                        Text(SettingsStore.shared.get(Settings.Roam.holePunch) ? String(localized: "On", comment: "Toggle state: enabled") : String(localized: "Off", comment: "Toggle state: disabled"))
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
-                }
-                .themedRow()
-                .settingGroupContextMenu(.roam)
-
-                NavigationLink(value: SettingsSearchDestination.screenSharing) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "display.2")
-                        Text("Screen Sharing")
-                        SettingPinTag(group: .screenSharing)
-                    }
-                }
-                .themedRow()
-                .settingGroupContextMenu(.screenSharing)
-
-                NavigationLink(value: SettingsSearchDestination.uploads) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "arrow.up.doc")
-                        Text("Uploads")
-                        SettingPinTag(group: .transfer)
-                        Spacer()
-                        Text(uploadSettingsSummary)
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                            .lineLimit(1)
-                    }
-                }
-                .themedRow()
-                .settingGroupContextMenu(.transfer)
-
-                NavigationLink(value: SettingsSearchDestination.sshTransport) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "shield.lefthalf.filled")
-                        Text("SSH Transport")
-                        SettingPinTag(group: .connections)
-                    }
-                }
-                .themedRow()
-                .settingGroupContextMenu(.connections)
-
-                NavigationLink(value: SettingsSearchDestination.multiplexers) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "rectangle.split.2x1")
-                        Text("Multiplexers")
-                        SettingPinTag(group: .multiplexer)
-                        Spacer()
-                        Text(multiplexerSettingsSummary)
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                            .lineLimit(1)
-                    }
-                }
-                .themedRow()
-                .settingGroupContextMenu(.multiplexer)
-
-                Button(role: .destructive) {
-                    showClearHistoryAlert = true
-                } label: {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "trash")
-                        Text("Clear Connection History")
-                        Spacer()
-                        if sshHistoryManager.entries.isEmpty {
-                            Text("Empty")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        } else {
-                            Text("\(sshHistoryManager.entries.count)")
-                                .foregroundColor(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                }
-                .disabled(sshHistoryManager.entries.isEmpty)
-                .themedRow()
-            }
+            keysSection
+            sessionsSection
+            sharingSection
+            accountsSection
+            historySection
         }
         .themedList()
         .navigationTitle("Connections")
@@ -1113,6 +820,205 @@ struct SettingsConnectionsSection: View {
             }
         } message: {
             Text("This will remove all saved SSH connection history used for auto-completion. This action cannot be undone.")
+        }
+    }
+
+    // MARK: Sections
+
+    private var keysSection: some View {
+        Section {
+            NavigationLink(value: SettingsSearchDestination.sshKeys) {
+                hubRow("key", Text("SSH Keys"), value: count(sshKeyManager.savedKeys.count))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.gpgKeys) {
+                hubRow("lock.shield", Text("GPG Keys"), value: count(GPGKeyManager.shared.savedKeys.count))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.savedPasswords) {
+                hubRow("lock", Text("Saved Passwords"), value: count(SSHPasswordManager.shared.savedPasswords.count))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.knownHosts) {
+                hubRow("checkmark.shield", Text("Known Hosts"), value: count(KnownHostsManager.shared.count))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.hostCertificateAuthorities) {
+                hubRow("checkmark.seal", Text("Certificate Authorities"), value: count(HostCAManager.shared.count))
+            }
+            .themedRow()
+
+            #if targetEnvironment(macCatalyst) && STANDALONE
+            NavigationLink(value: SettingsSearchDestination.localSSHAgent) {
+                hubRow("point.3.connected.trianglepath.dotted",
+                       Text(String(localized: "Local SSH Agent", comment: "Settings row: local SSH agent")),
+                       value: LocalAgentPolicyStore.shared.config.enabled
+                        ? String(localized: "On", comment: "Settings status: enabled")
+                        : String(localized: "Off", comment: "Settings status: disabled"))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.externalSSHAgents) {
+                hubRow("key.radiowaves.forward",
+                       Text(String(localized: "SSH Agents", comment: "Settings row: external SSH agents")),
+                       value: count(ExternalSSHAgentRegistry.shared.agents.count))
+            }
+            .themedRow()
+            #endif
+        } header: {
+            Text("Keys & Trust")
+        } footer: {
+            Text("How you sign in to servers, and how rootshell checks that a server is the one you expect.")
+        }
+    }
+
+    private var sessionsSection: some View {
+        Section {
+            NavigationLink(value: SettingsSearchDestination.sshShortcuts) {
+                hubRow("bolt.horizontal", Text("SSH Shortcuts")) {
+                    HSSConfigStatusBadge(status: hssConfigManager.status)
+                }
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.sshTransport) {
+                hubRow("shield.lefthalf.filled", Text("SSH Transport"), pin: .connections)
+            }
+            .themedRow()
+            .settingGroupContextMenu(.connections)
+
+            NavigationLink(value: SettingsSearchDestination.multiplexers) {
+                hubRow("rectangle.split.2x1", Text("Multiplexers"), pin: .multiplexer, value: multiplexerSettingsSummary)
+            }
+            .themedRow()
+            .settingGroupContextMenu(.multiplexer)
+
+            NavigationLink(value: SettingsSearchDestination.roam) {
+                hubRow("antenna.radiowaves.left.and.right", Text("Roam"), pin: .roam,
+                       value: roamHolePunch
+                        ? String(localized: "On", comment: "Toggle state: enabled")
+                        : String(localized: "Off", comment: "Toggle state: disabled"))
+            }
+            .themedRow()
+            .settingGroupContextMenu(.roam)
+
+            NavigationLink(value: SettingsSearchDestination.backgroundTunnels) {
+                hubRow("arrow.triangle.swap", Text("Background Tunnels")) {
+                    let running = BackgroundTunnelManager.shared.runningCount
+                    if running > 0 {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(.green)
+                                .frame(width: 8, height: 8)
+                            summary(String(localized: "\(running) Active"))
+                        }
+                    } else {
+                        summary(String(localized: "None", comment: "Settings status: none configured"))
+                    }
+                }
+            }
+            .themedRow()
+        } header: {
+            Text("Sessions")
+        } footer: {
+            Text("How connections are made, kept alive across networks, and resumed.")
+        }
+    }
+
+    private var sharingSection: some View {
+        Section {
+            NavigationLink(value: SettingsSearchDestination.screenSharing) {
+                hubRow("display.2", Text("Screen Sharing"), pin: .screenSharing)
+            }
+            .themedRow()
+            .settingGroupContextMenu(.screenSharing)
+
+            NavigationLink(value: SettingsSearchDestination.uploads) {
+                hubRow("arrow.up.doc", Text("Uploads"), pin: .transfer, value: uploadSettingsSummary)
+            }
+            .themedRow()
+            .settingGroupContextMenu(.transfer)
+        } header: {
+            Text("Screens & Files")
+        }
+    }
+
+    private var accountsSection: some View {
+        Section {
+            NavigationLink(value: SettingsSearchDestination.cloudProviders) {
+                hubRow("cloud", Text("Cloud Providers"), value: count(cloudAccountManager.accounts.count))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.storageProviders) {
+                hubRow("externaldrive.connected.to.line.below",
+                       Text(String(localized: "Storage Providers", comment: "Settings row: S3-compatible storage accounts")),
+                       value: count(StorageProviderStore.shared.providers.count))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.kubernetesClusters) {
+                hubRow("helm", Text("Kubernetes Clusters"), value: count(kubernetesManager.clusters.count))
+            }
+            .themedRow()
+
+            NavigationLink(value: SettingsSearchDestination.wifiAPProviders) {
+                hubRow("wifi.router", Text("WiFi AP Providers"), value: count(wifiAPAccountManager.accounts.count))
+            }
+            .themedRow()
+        } header: {
+            Text("Accounts")
+        } footer: {
+            Text("Providers whose servers, buckets, clusters, and access points you can browse and connect to.")
+        }
+    }
+
+    private var historySection: some View {
+        Section {
+            Button(role: .destructive) {
+                showClearHistoryAlert = true
+            } label: {
+                hubRow("trash", Text("Clear Connection History"),
+                       value: sshHistoryManager.entries.isEmpty ? String(localized: "Empty") : "\(sshHistoryManager.entries.count)")
+            }
+            .disabled(sshHistoryManager.entries.isEmpty)
+            .themedRow()
+        } footer: {
+            Text("Recent hosts suggested as you type a new connection.")
+        }
+    }
+
+    // MARK: Rows
+
+    private func count(_ value: Int) -> String {
+        value == 0 ? String(localized: "None", comment: "Settings status: none configured") : "\(value)"
+    }
+
+    private func summary(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .font(.subheadline)
+            .lineLimit(1)
+    }
+
+    private func hubRow(_ icon: String, _ title: Text, pin: SettingGroup? = nil, value: String) -> some View {
+        hubRow(icon, title, pin: pin) { summary(value) }
+    }
+
+    private func hubRow<Trailing: View>(_ icon: String, _ title: Text, pin: SettingGroup? = nil,
+                                        @ViewBuilder trailing: () -> Trailing = { EmptyView() }) -> some View {
+        HStack(spacing: 12) {
+            SettingsIcon(systemName: icon)
+            title
+            if let pin {
+                SettingPinTag(group: pin)
+            }
+            Spacer()
+            trailing()
         }
     }
 }
