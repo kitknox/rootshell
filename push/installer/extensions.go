@@ -34,6 +34,12 @@ func ConfigDir(t Tool, project bool) (string, error) {
 		dotDir = ".omp"
 	case Hermes:
 		dotDir = ".hermes"
+	case Agy:
+		// User hooks are shared by the CLI and Antigravity's own backend.
+		dotDir = filepath.Join(".gemini", "config")
+		if project {
+			dotDir = ".agents"
+		}
 	default:
 		return "", fmt.Errorf("unknown tool %q", t)
 	}

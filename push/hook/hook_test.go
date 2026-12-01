@@ -44,6 +44,13 @@ func TestParse(t *testing.T) {
 		{"codex_stop.json", Codex, "codex", "done", "Codex · app", "Deployed the fix. Token=[redacted] was rotated.", false},
 		{"codex_legacy.json", Codex, "codex", "done", "Codex · app", "完成了所有的修改。请检查结果！然后继续。", false},
 		{"codex_nocwd.json", Codex, "codex", "done", "Codex", "", false},
+		{"agy_stop.json", Antigravity, "agy", "done", "Antigravity · site", "Fixed the missing import. The build passes now.", false},
+		{"agy_stop_error.json", Antigravity, "agy", "failed", "Antigravity · site", "", false},
+		{"agy_canceled.json", Antigravity, "", "", "", "", true},
+		{"agy_continuation.json", Antigravity, "", "", "", "", true},
+		{"agy_pretooluse.json", Antigravity, "", "", "", "", true},
+		{"agy_busy.json", Antigravity, "", "", "", "", true},
+		{"agy_failed_new_turn.json", Antigravity, "agy", "failed", "Antigravity · site", "", false},
 	}
 	for _, tc := range cases {
 		e, err := Parse(tc.agent, fixture(t, tc.file))
@@ -202,5 +209,33 @@ esac
 		r.TmuxServer != "dev:/tmp/tmux-1000/default,42410,1788022920" ||
 		r.TmuxSession != "work" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestLastAgyResponseReadsOnlyTheTail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	var b strings.Builder
+	b.WriteString(`{"type":"PLANNER_RESPONSE","content":"old reply"}` + "\n")
+	for b.Len() < agyTranscriptTail+1024 {
+		b.WriteString(`{"type":"GENERIC","content":"` + strings.Repeat("x", 200) + `"}` + "\n")
+	}
+	b.WriteString(`{"type":"PLANNER_RESPONSE","content":"","tool_calls":null}` + "\n")
+	b.WriteString(`{"type":"PLANNER_RESPONSE","content":"new reply","tool_calls":[]}` + "\n")
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastAgyResponse(path); got != "new reply" {
+		t.Fatalf("got %q", got)
+	}
+	if got := lastAgyResponse(filepath.Join(t.TempDir(), "missing")); got != "" {
+		t.Fatalf("missing transcript: %q", got)
+	}
+}
+
+func TestAgyEventIDsDifferWithoutTranscript(t *testing.T) {
+	a, _ := Parse(Antigravity, fixture(t, "agy_stop_error.json"))
+	b, _ := Parse(Antigravity, fixture(t, "agy_stop_error.json"))
+	if a == nil || b == nil || a.EID == b.EID || a.Thread != b.Thread {
+		t.Fatalf("ids %+v %+v", a, b)
 	}
 }

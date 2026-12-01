@@ -14,6 +14,7 @@ import (
 	"github.com/kitknox/rootshell/push/client"
 	"github.com/kitknox/rootshell/push/config"
 	"github.com/kitknox/rootshell/push/envelope"
+	"github.com/kitknox/rootshell/push/hook"
 	"github.com/kitknox/rootshell/push/installer"
 )
 
@@ -62,10 +63,24 @@ func TestCodexHookHandsDeliveryToDetachedChild(t *testing.T) {
 		t.Fatal(code)
 	}
 	mu.Lock()
-	if delivered != 0 || strings.Join(gotArgs, " ") != "--agent codex" || string(gotData) != payload {
+	var handed hook.Event
+	if err := json.Unmarshal(gotData, &handed); err != nil || delivered != 0 || strings.Join(gotArgs, " ") != "--agent codex --parsed" || handed.Body != "Done." {
 		t.Fatalf("detached hand-off: delivered %d, args %v, data %q", delivered, gotArgs, gotData)
 	}
 	mu.Unlock()
+
+	// The child delivers the event it was handed without reparsing.
+	t.Setenv(hookChildEnv, "1")
+	if code := run(append([]string{"hook"}, gotArgs...), bytes.NewReader(gotData), &out, &errb); code != exitOK {
+		t.Fatal(code)
+	}
+	mu.Lock()
+	if delivered != 1 {
+		t.Fatalf("child delivered %d", delivered)
+	}
+	delivered = 0
+	mu.Unlock()
+	t.Setenv(hookChildEnv, "")
 
 	detachErr = os.ErrPermission
 	if code := run([]string{"hook", "--agent", "codex"}, strings.NewReader(payload), &out, &errb); code != exitOK {
@@ -679,5 +694,73 @@ func TestUpgradeCheck(t *testing.T) {
 	}
 	if s := updateStatus("http://127.0.0.1:1"); s != "unknown" {
 		t.Fatal(s)
+	}
+}
+
+func TestAgyHookAlwaysPrintsEmptyResultAndDetaches(t *testing.T) {
+	t.Setenv(config.EnvPath, filepath.Join(t.TempDir(), "config.json"))
+	stop := `{"conversationId":"c","cwd":"/srv/app","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}`
+	// Without devices, garbage and empty input still answer {}.
+	for _, in := range []string{"", "garbage", stop} {
+		var out, errb bytes.Buffer
+		if code := run([]string{"hook", "--agent", "agy"}, strings.NewReader(in), &out, &errb); code != exitOK {
+			t.Fatal(code)
+		}
+		if out.String() != "{}" || errb.Len() != 0 {
+			t.Fatalf("%q: stdout %q stderr %q", in, out.String(), errb.String())
+		}
+	}
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	cfg := &config.Config{Devices: []config.Device{testDevice(t, "phone", "rsc1.phone", srv.URL, true)}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(hookChildEnv, "")
+	var gotArgs []string
+	oldDetach := detachHook
+	detachHook = func(args []string, data []byte) error {
+		gotArgs = args
+		return nil
+	}
+	t.Cleanup(func() { detachHook = oldDetach })
+	for _, in := range []string{stop, `{"conversationId":"c","hookEventName":"Stop","terminationReason":"USER_CANCELED"}`} {
+		var out, errb bytes.Buffer
+		if code := run([]string{"hook", "--agent", "agy"}, strings.NewReader(in), &out, &errb); code != exitOK {
+			t.Fatal(code)
+		}
+		if out.String() != "{}" {
+			t.Fatalf("stdout %q", out.String())
+		}
+	}
+	if strings.Join(gotArgs, " ") != "--agent agy --parsed" {
+		t.Fatalf("detach args %v", gotArgs)
+	}
+}
+
+func TestHookToolsAutoDetectsAgyOnlyFromItsCLI(t *testing.T) {
+	clearAgentOverrides(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	// A repo using shared .agents/ skills is not evidence of Antigravity.
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Join(".agents", "skills"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if tools, _, err := hookTools("auto", true); err != nil || len(tools) != 0 {
+		t.Fatalf("auto without the agy CLI: %v %v", tools, err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity-cli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tools, _, err := hookTools("auto", true)
+	if err != nil || len(tools) != 1 || tools[0] != installer.Agy {
+		t.Fatalf("auto with the agy CLI: %v %v", tools, err)
 	}
 }

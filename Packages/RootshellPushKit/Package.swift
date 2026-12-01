@@ -27,6 +27,7 @@ let package = Package(
                 .copy("Resources/OMPLogo.png"),
                 .copy("Resources/DeepSeekLogo.png"),
                 .copy("Resources/HermesLogo.png"),
+                .copy("Resources/AntigravityLogo.png"),
             ]
         ),
         .testTarget(

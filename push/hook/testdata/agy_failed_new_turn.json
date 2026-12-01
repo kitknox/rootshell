@@ -1,0 +1,1 @@
+{"conversationId":"conv-1","cwd":"/srv/site","transcriptPath":"testdata/agy_transcript_failed.jsonl","hookEventName":"Stop","terminationReason":"ERROR","error":"quota exceeded"}

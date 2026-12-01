@@ -32,16 +32,17 @@ const (
 	Pi         Tool = "pi"
 	OMP        Tool = "omp"
 	Hermes     Tool = "hermes"
+	Agy        Tool = "agy"
 )
 
-var Tools = []Tool{ClaudeCode, Codex, Pi, OMP, Hermes}
+var Tools = []Tool{ClaudeCode, Codex, Pi, OMP, Hermes, Agy}
 
 func ParseTool(s string) (Tool, error) {
 	switch Tool(s) {
-	case ClaudeCode, Codex, Pi, OMP, Hermes:
+	case ClaudeCode, Codex, Pi, OMP, Hermes, Agy:
 		return Tool(s), nil
 	}
-	return "", fmt.Errorf("unknown tool %q (want claude-code, codex, pi, omp or hermes)", s)
+	return "", fmt.Errorf("unknown tool %q (want claude-code, codex, pi, omp, hermes or agy)", s)
 }
 
 func (t Tool) Name() string {
@@ -54,6 +55,8 @@ func (t Tool) Name() string {
 		return "OMP"
 	case Hermes:
 		return "Hermes"
+	case Agy:
+		return "Antigravity"
 	}
 	return "Claude Code"
 }
@@ -89,7 +92,7 @@ func Path(t Tool, project bool) (string, error) {
 		return filepath.Join(dir, "plugins", "rootshell-push", "__init__.py"), nil
 	case Pi, OMP:
 		return filepath.Join(dir, "extensions", "rootshell-push.ts"), nil
-	case Codex:
+	case Codex, Agy:
 		return filepath.Join(dir, "hooks.json"), nil
 	default:
 		return filepath.Join(dir, "settings.json"), nil
@@ -117,6 +120,9 @@ func Install(t Tool, project bool) (Result, error) {
 	if isExtension(t) {
 		return applyExtension(t, project, false)
 	}
+	if t == Agy {
+		return apply(t, project, installAgy)
+	}
 	return apply(t, project, func(doc map[string]any) bool { return install(doc, t) })
 }
 
@@ -126,6 +132,9 @@ func Uninstall(t Tool, project bool) (Result, error) {
 	}
 	if isExtension(t) {
 		return applyExtension(t, project, true)
+	}
+	if t == Agy {
+		return apply(t, project, uninstallAgy)
 	}
 	return apply(t, project, uninstall)
 }
@@ -171,6 +180,12 @@ func GetStatus(t Tool, project bool) (Status, error) {
 		return st, err
 	}
 	st.Exists = exists
+	if t == Agy {
+		_, ours := doc[AgyHookName]
+		st.Installed = agyIsCurrent(doc)
+		st.Outdated = ours && !st.Installed
+		return st, nil
+	}
 	st.Installed = installed(doc, t)
 	st.Outdated = !st.Installed && hasOurs(doc)
 	return st, nil
@@ -235,6 +250,9 @@ func load(path string) (map[string]any, bool, error) {
 	dec.UseNumber()
 	if err := dec.Decode(&doc); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", path, err)
+	}
+	if doc == nil {
+		return nil, true, fmt.Errorf("%s: top-level value must be a JSON object", path)
 	}
 	return doc, true, nil
 }

@@ -2,7 +2,7 @@
 
 End-to-end encrypted push notifications from your computers to the rootshell
 app. `rootshell-notify` is a small, dependency-free Go binary that AI coding
-agents (Claude Code, Codex, Pi, Oh My Pi and Hermes) call from their hooks, extensions or plugins
+agents (Claude Code, Codex, Pi, Oh My Pi, Hermes and Antigravity) call from their hooks, extensions or plugins
 when a turn finishes. Supported input requests also notify when the agent is
 waiting on you. It works as a plain `send` command from scripts too.
 
@@ -24,7 +24,7 @@ curl -fsSL https://push.rootshell.com/install.sh | sh -s -- --pair 'rspair1....'
 This installs `rootshell-notify` into `~/.local/bin`, pairs with the device,
 sends a test notification, and installs the hook for every agent it finds
 (`~/.claude` for Claude Code, `~/.codex` for Codex, `~/.pi/agent` for Pi,
-`~/.omp/agent` for Oh My Pi, `~/.hermes` for Hermes). If the binary is already at the current version
+`~/.omp/agent` for Oh My Pi, `~/.hermes` for Hermes, `~/.gemini/antigravity-cli` for Antigravity). If the binary is already at the current version
 the download is skipped.
 
 Installer options:
@@ -32,8 +32,8 @@ Installer options:
 | Flag              | Effect                                                |
 |-------------------|-------------------------------------------------------|
 | `--pair <bundle>` | Run `rootshell-notify setup` after installing         |
-| `--hooks <spec>`  | `auto` (default), a comma-separated list of `claude-code,codex,pi,omp,hermes`, or `none` |
-| `--project`       | Install into `./.claude`, `./.codex`, `./.pi`, `./.omp` or `./.hermes` |
+| `--hooks <spec>`  | `auto` (default), a comma-separated list of `claude-code,codex,pi,omp,hermes,agy`, or `none` |
+| `--project`       | Install into `./.claude`, `./.codex`, `./.pi`, `./.omp`, `./.hermes` or `./.agents` |
 | `--system`        | Install to `/usr/local/bin` (sudo if needed)          |
 
 The script downloads one binary, verifies its SHA-256 against a table
@@ -113,6 +113,7 @@ rootshell-notify install pi              # ~/.pi/agent/extensions/rootshell-push
 rootshell-notify install omp             # ~/.omp/agent/extensions/rootshell-push.ts
 rootshell-notify install hermes          # ~/.hermes/plugins/rootshell-push/
 hermes plugins enable rootshell-push     # Hermes plugins require explicit activation
+rootshell-notify install agy             # merges into ~/.gemini/config/hooks.json
 ```
 
 Add `--project` for project-local installation. Claude Code and Codex use
@@ -154,6 +155,8 @@ Plugin bundles for both tools live in [plugins/](plugins/).
 | Hermes      | `on_session_end`, completed interactive turn       | done    |
 | Hermes      | Failed or incomplete interactive turn             | failed  |
 | Hermes      | Human input request (questions and approval)       | blocked |
+| Antigravity | Stop, normal completion                            | done    |
+| Antigravity | Stop after an error or an invocation/token limit   | failed  |
 
 Claude Code subagent stops, re-entrant stop hooks, other PreToolUse tools and other
 notification types are ignored. The hooks never answer or approve anything;
@@ -212,6 +215,27 @@ sender's existing pane/tmux/herdr environment. Without a matching terminal
 route the notification can still arrive, but a tap cannot recreate a session.
 Pi/OMP thumbnails require a rootshell app release bundling the new logo
 resources; older apps can still decrypt and display the notification text.
+
+### Antigravity hooks
+
+`rootshell-notify install agy` adds a hook named `rootshell-push` to
+`~/.gemini/config/hooks.json`, which the Antigravity CLI shares with
+Antigravity's own backend. Hooks there are keyed by name, so other named hooks
+are left alone and uninstall removes only that key. Refreshes keep a
+`"enabled": false` you set on it. Project installation uses
+`./.agents/hooks.json`, which the CLI loads only in trusted folders.
+
+Only `Stop` is hooked. Antigravity has no permission or notification hook, so
+waiting-on-you alerts for it come from rootshell's terminal state detection,
+as they do for Codex. The Stop payload carries no reply text; the summary is
+the current turn's last model response in the conversation transcript, or
+empty if the turn produced none. Cancelled turns, hook-terminated turns,
+re-entrant stops (`continuationActive`) and completions reported with
+`fullyIdle: false` (background work still running) are ignored.
+
+Antigravity runs hooks synchronously and expects JSON on stdout. The sender
+always prints `{}`, hands the parsed event to a detached child and returns at
+once, so the child never rereads a transcript a later turn has appended to.
 
 ### Hermes plugin
 
@@ -309,7 +333,7 @@ to GitHub releases), verifies its SHA-256, replaces the running binary in
 place, runs the new binary's `version` to confirm it works, and then
 refreshes the agent hooks the same way `setup --no-pair` does. Pairings are
 never touched. Options: `--version x.y.z` pins a release, `--hooks
-auto|claude-code,codex,pi,omp,hermes|none` controls the hook refresh, `--server URL`
+auto|claude-code,codex,pi,omp,hermes,agy|none` controls the hook refresh, `--server URL`
 overrides the release server.
 
 If the binary lives in `/usr/local/bin` (installed with `--system`), the
@@ -331,6 +355,7 @@ rootshell-notify uninstall pi
 rootshell-notify uninstall omp
 hermes plugins disable rootshell-push
 rootshell-notify uninstall hermes
+rootshell-notify uninstall agy
 rootshell-notify uninstall claude-code --purge   # also deletes ~/.config/rootshell-push
 rm ~/.local/bin/rootshell-notify
 ```

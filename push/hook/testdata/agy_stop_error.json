@@ -1,0 +1,1 @@
+{"conversationId":"conv-1","workspacePaths":["/srv/site"],"transcriptPath":"testdata/missing.jsonl","hookEventName":"Stop","executionNum":0,"terminationReason":"ERROR","error":"quota exceeded"}

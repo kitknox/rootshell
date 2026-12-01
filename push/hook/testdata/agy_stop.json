@@ -1,0 +1,1 @@
+{"conversationId":"conv-1","workspacePaths":["/srv/site"],"transcriptPath":"testdata/agy_transcript.jsonl","modelName":"auto","lastUserInput":"fix the build","hookEventName":"Stop","cwd":"/srv/site","executionNum":0,"terminationReason":"NO_TOOL_CALL","fullyIdle":true,"continuationActive":false}

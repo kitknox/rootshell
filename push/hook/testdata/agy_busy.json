@@ -1,0 +1,1 @@
+{"conversationId":"conv-1","cwd":"/srv/site","transcriptPath":"testdata/agy_transcript.jsonl","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL","fullyIdle":false}

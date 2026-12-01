@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -52,7 +53,7 @@ Commands:
   test [label]             Send a test notification to one or all devices
   send --title T [opts]    Send a custom notification
   hook --agent TOOL        Agent hook entry point (reads JSON on stdin)
-  install <tool>           Install a hook (claude-code | codex | pi | omp | hermes) [--project]
+  install <tool>           Install a hook (claude-code | codex | pi | omp | hermes | agy) [--project]
   uninstall <tool>         Remove the hook [--project] [--purge] [--yes]
   status                   Show hook and pairing status
   upgrade                  Download and install the latest release
@@ -67,13 +68,13 @@ devices actions:
 setup options:
   --pair BUNDLE            Pairing bundle (or pipe it on stdin)
   --no-pair                Skip pairing; only install or refresh agent hooks
-  --hooks SPEC             auto (default) | claude-code,codex,pi,omp,hermes | none
+  --hooks SPEC             auto (default) | claude-code,codex,pi,omp,hermes,agy | none
   --project                Install project-local hooks or extensions
 
 upgrade options:
   --check                  Only report; exit 3 if an update is available
   --version X.Y.Z          Install a specific version
-  --hooks SPEC             Refresh hooks afterwards: auto (default) | claude-code,codex,pi,omp,hermes | none
+  --hooks SPEC             Refresh hooks afterwards: auto (default) | claude-code,codex,pi,omp,hermes,agy | none
   --server URL             Release server (default https://push.rootshell.com/releases)
 
 send options:
@@ -100,7 +101,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cmd, rest := args[0], args[1:]
 	switch cmd {
 	case "hook":
-		return cmdHook(rest, stdin)
+		return cmdHook(rest, stdin, stdout)
 	case "setup":
 		return cmdSetup(rest, stdin, stdout, stderr)
 	case "pair":
@@ -498,8 +499,9 @@ func cmdSend(args []string, stdout, stderr io.Writer) int {
 	return sendTo(ctx, newClient(), devs, newEID(), h, client.Options{Priority: priority}, stdout, stderr)
 }
 
-func cmdHook(args []string, stdin io.Reader) int {
-	// Fail-open: never block the agent, never write to stdout.
+func cmdHook(args []string, stdin io.Reader, stdout io.Writer) int {
+	// Fail-open: never block the agent, never write to stdout except the empty
+	// result object Antigravity expects from every hook.
 	logger := log.New(io.Discard, "", log.LstdFlags)
 	if f, err := config.OpenLog(); err == nil {
 		defer f.Close()
@@ -516,15 +518,18 @@ func cmdHook(args []string, stdin io.Reader) int {
 			logger.Printf("panic: %v", r)
 		}
 	}()
-	f, err := parseFlags(args)
+	f, err := parseFlags(args, "parsed")
 	if err != nil || len(f.args) != 0 || !f.has("agent") {
-		logger.Printf("usage: rootshell-notify hook --agent claude-code|codex|pi|omp|hermes")
+		logger.Printf("usage: rootshell-notify hook --agent claude-code|codex|pi|omp|hermes|agy")
 		return exitOK
 	}
 	agent, err := hook.ParseAgent(f.vals["agent"])
 	if err != nil {
 		logger.Printf("agent: %v", err)
 		return exitOK
+	}
+	if agent == hook.Antigravity {
+		defer fmt.Fprint(stdout, "{}")
 	}
 
 	cfg, err := config.Load()
@@ -544,7 +549,13 @@ func cmdHook(args []string, stdin io.Reader) int {
 		logger.Printf("stdin: %v", err)
 		return exitOK
 	}
-	ev, err := hook.Parse(agent, data)
+	var ev *hook.Event
+	if f.has("parsed") && os.Getenv(hookChildEnv) != "" {
+		ev = new(hook.Event)
+		err = json.Unmarshal(data, ev)
+	} else {
+		ev, err = hook.Parse(agent, data)
+	}
 	if errors.Is(err, hook.ErrIgnore) {
 		return exitOK
 	}
@@ -552,10 +563,14 @@ func cmdHook(args []string, stdin io.Reader) int {
 		logger.Printf("parse: %v", err)
 		return exitOK
 	}
-	// Codex waits for this hook so one-shot exec keeps its notification;
-	// a detached child does the delivery so interactive turns never wait.
-	if agent == hook.Codex && os.Getenv(hookChildEnv) == "" {
-		err := detachHook(args, data)
+	// Codex and Antigravity wait for this hook (one-shot exec keeps its
+	// notification); a detached child delivers so interactive turns never wait.
+	// The child gets the parsed event: a reparse could read a later transcript.
+	if (agent == hook.Codex || agent == hook.Antigravity) && os.Getenv(hookChildEnv) == "" {
+		parsed, err := json.Marshal(ev)
+		if err == nil {
+			err = detachHook(append(append([]string{}, args...), "--parsed"), parsed)
+		}
 		if err == nil {
 			return exitOK
 		}
@@ -581,7 +596,7 @@ func toolArg(args []string, stderr io.Writer, bools ...string) (installer.Tool, 
 		return "", nil, exitUsage
 	}
 	if len(f.args) != 1 {
-		fmt.Fprintln(stderr, "usage: rootshell-notify install|uninstall claude-code|codex|pi|omp|hermes [--project]")
+		fmt.Fprintln(stderr, "usage: rootshell-notify install|uninstall claude-code|codex|pi|omp|hermes|agy [--project]")
 		return "", nil, exitUsage
 	}
 	t, err := installer.ParseTool(f.args[0])
@@ -686,6 +701,9 @@ func hookTools(spec string, project bool) ([]installer.Tool, []string, error) {
 }
 
 func agentPresent(t installer.Tool, project bool) bool {
+	if t == installer.Agy {
+		return installer.AgyInstalled()
+	}
 	scopes := []bool{false}
 	if project {
 		scopes = append(scopes, true)
@@ -742,7 +760,7 @@ func cmdSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 		}
-		fmt.Fprintln(stderr, "usage: rootshell-notify setup (--pair <bundle> | --no-pair) [--hooks auto|claude-code,codex,pi,omp,hermes|none] [--project]")
+		fmt.Fprintln(stderr, "usage: rootshell-notify setup (--pair <bundle> | --no-pair) [--hooks auto|claude-code,codex,pi,omp,hermes,agy|none] [--project]")
 		return exitUsage
 	}
 	spec := f.vals["hooks"]
@@ -779,7 +797,7 @@ func refreshHooks(tools []installer.Tool, skipped []string, project bool, stdout
 		fmt.Fprintln(stdout, note)
 	}
 	if len(tools) == 0 {
-		fmt.Fprintln(stdout, "No agent config found; run `rootshell-notify install <claude-code|codex|pi|omp|hermes>` later.")
+		fmt.Fprintln(stdout, "No agent config found; run `rootshell-notify install <claude-code|codex|pi|omp|hermes|agy>` later.")
 		return
 	}
 	for _, t := range tools {
@@ -796,7 +814,7 @@ func cmdUpgrade(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 		}
-		fmt.Fprintln(stderr, "usage: rootshell-notify upgrade [--check] [--version x.y.z] [--hooks auto|claude-code,codex,pi,omp,hermes|none] [--server URL]")
+		fmt.Fprintln(stderr, "usage: rootshell-notify upgrade [--check] [--version x.y.z] [--hooks auto|claude-code,codex,pi,omp,hermes,agy|none] [--server URL]")
 		return exitUsage
 	}
 	spec := f.vals["hooks"]
