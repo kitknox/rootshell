@@ -862,7 +862,8 @@ extension Ghostty {
         private func prepareHerdrThemeDelivery(
             _ surface: ghostty_surface_t, config: ghostty_config_t
         ) -> (@Sendable () -> Void)? {
-            guard let view = surfaceView(for: surface), view.herdrPaneBinding != nil else { return nil }
+            guard let view = surfaceView(for: surface),
+                  view.herdrPaneBinding != nil || view.herdrCorePaneBinding != nil else { return nil }
             let (themeName, _) = ThemeOverrideManager.shared.resolveTheme(
                 tabId: view.containingTabID, windowId: view.windowId)
             guard let theme = HerdrHostTheme(config: config, themeName: themeName) else { return nil }
@@ -883,6 +884,7 @@ extension Ghostty {
                     view.herdrHostTheme = theme
                     view.herdrEndpointPane?.refreshAppearance()
                     HerdrController.controller(for: view)?.synchronizeEndpointTheme()
+                    HerdrCoreController.controller(for: view)?.displayDidChange(for: view)
                 }
             }
         }

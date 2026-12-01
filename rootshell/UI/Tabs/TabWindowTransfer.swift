@@ -538,6 +538,8 @@ final class TabTransferCoordinator {
             // projected tabs. Detach first.
             && !tab.isHerdrWindow
             && !tab.isHerdrGateway
+            && !tab.isHerdrCoreWindow
+            && !tab.isHerdrCoreGateway
     }
 
     /// A tmux family member that may move under the relaxed (hidden /

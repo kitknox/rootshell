@@ -95,6 +95,8 @@ struct SSHConnectionView: View {
 
     // zmx auto-attach (mutually exclusive with the others via the picker)
     @State private var enableZmx: Bool = false
+    // herdr-core gateway (mutually exclusive with the others via the picker)
+    @State private var enableHerdrCore: Bool = false
 
     // Launch command
     @State private var launchCommand: String = ""
@@ -1148,11 +1150,13 @@ struct SSHConnectionView: View {
         Binding(
             get: { TmuxLaunchSelection(tmuxEnabled: enableTmux, mode: effectiveTmuxAutoMode,
                                        herdrEnabled: enableHerdr, zmxEnabled: enableZmx,
-                                       herdrMode: effectiveHerdrAutoMode) },
+                                       herdrMode: effectiveHerdrAutoMode,
+                                       herdrCoreEnabled: enableHerdrCore && connectionProtocol != .mosh) },
             set: { sel in
                 enableTmux = sel.tmuxEnabled
                 enableHerdr = sel.herdrEnabled
                 enableZmx = sel.zmxEnabled
+                enableHerdrCore = sel.herdrCoreEnabled
                 if sel.tmuxEnabled { tmuxAutoMode = sel.mode }
                 if sel.herdrEnabled { herdrAutoMode = sel.herdrMode }
             }
@@ -1176,6 +1180,9 @@ struct SSHConnectionView: View {
                 if connectionProtocol != .mosh {
                     Text("herdr (control)").tag(TmuxLaunchSelection.herdrControl)
                 }
+                if connectionProtocol != .mosh {
+                    Text("herdr-core").tag(TmuxLaunchSelection.herdrCore)
+                }
                 Text("zmx").tag(TmuxLaunchSelection.zmx)
             }
             .pickerStyle(.menu)
@@ -1190,6 +1197,10 @@ struct SSHConnectionView: View {
                     .foregroundColor(.secondary)
             } else if enableHerdr {
                 Text("Attach to or create herdr session \"\(multiplexerCaptionSessionName)\" on connect")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else if tmuxLaunchSelection.wrappedValue == .herdrCore {
+                Text("List the terminals in herdr-core session \"\(multiplexerCaptionSessionName)\" on connect")
                     .font(.caption)
                     .foregroundColor(.secondary)
             } else if enableZmx {
@@ -1814,6 +1825,7 @@ struct SSHConnectionView: View {
             enableHerdr = config.herdrAutoEnable
             herdrAutoMode = config.herdrAutoMode
             enableZmx = config.zmxAutoEnable
+            enableHerdrCore = config.herdrCoreAutoEnable
             launchCommand = config.launchCommand ?? ""
             launchCommandMode = config.launchCommandMode
             restoreCarriedOverrides(terminalType: config.terminalType,
@@ -2004,6 +2016,7 @@ struct SSHConnectionView: View {
             keyResolutionHints: hints
         )
         entry.tsshRelay = relays ? firstHop?.tsshRelay : nil
+        entry.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh ? true : nil
         let extraHops = jumpHops.dropFirst().map { $0.historyHop(relays: relays) }
         entry.extraJumpHops = extraHops.isEmpty ? nil : extraHops
         return entry
@@ -2179,6 +2192,7 @@ struct SSHConnectionView: View {
         config.herdrAutoEnable = enableHerdr
         config.herdrAutoMode = effectiveHerdrAutoMode
         config.zmxAutoEnable = enableZmx
+        config.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh
 
         // Apply the GPG agent config after the SSHConfig is built —
         // the convenience initializers above don't carry it.
@@ -2630,6 +2644,7 @@ struct SSHConnectionView: View {
         enableHerdr = entry.herdrAutoEnable ?? false
         herdrAutoMode = entry.herdrAutoMode ?? .regular
         enableZmx = entry.zmxAutoEnable ?? false
+        enableHerdrCore = entry.herdrCoreAutoEnable ?? false
 
         // Restore launch command if present
         launchCommand = entry.launchCommand ?? ""
@@ -2720,6 +2735,7 @@ struct SSHConnectionView: View {
         enableHerdr = config.herdrAutoEnable
         herdrAutoMode = config.herdrAutoMode
         enableZmx = config.zmxAutoEnable
+        enableHerdrCore = config.herdrCoreAutoEnable
 
         // Set launch command
         launchCommand = config.launchCommand ?? ""

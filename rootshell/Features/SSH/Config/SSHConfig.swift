@@ -56,12 +56,15 @@ enum TmuxLaunchSelection: Hashable, CaseIterable {
     case control
     case herdr
     case herdrControl
+    case herdrCore
     case zmx
 
     init(tmuxEnabled: Bool, mode: TmuxAutoMode, herdrEnabled: Bool, zmxEnabled: Bool,
-         herdrMode: HerdrAutoMode = .regular) {
+         herdrMode: HerdrAutoMode = .regular, herdrCoreEnabled: Bool = false) {
         if tmuxEnabled {
             self = (mode == .control) ? .control : .regular
+        } else if herdrCoreEnabled {
+            self = .herdrCore
         } else if herdrEnabled {
             self = (herdrMode == .control) ? .herdrControl : .herdr
         } else if zmxEnabled {
@@ -76,6 +79,9 @@ enum TmuxLaunchSelection: Hashable, CaseIterable {
 
     /// Whether herdr auto-start is on.
     var herdrEnabled: Bool { self == .herdr || self == .herdrControl }
+
+    /// Whether the gateway lists a herdr-core session.
+    var herdrCoreEnabled: Bool { self == .herdrCore }
 
     /// Whether zmx auto-start is on.
     var zmxEnabled: Bool { self == .zmx }
@@ -171,11 +177,21 @@ struct SSHConfig: Codable, Hashable {
     /// Only meaningful when `herdrAutoEnable` is true.
     var herdrAutoMode: HerdrAutoMode = .regular
     var zmxAutoEnable: Bool = false
+    /// herdr-core: the pty keeps the user's shell and the gateway lists the
+    /// core's terminals over an `hc connect` exec channel. A separate flag so
+    /// older versions, which decode `HerdrAutoMode` strictly, ignore it.
+    var herdrCoreAutoEnable: Bool = false
 
     /// herdr control mode wanted and possible: the pty must be a raw byte
     /// transport (Mosh cannot carry the exec channel).
     var herdrControlModeEnabled: Bool {
         herdrAutoEnable && herdrAutoMode == .control
+    }
+
+    /// `hc connect --session` for this connection; nil is the default session.
+    var herdrCoreSessionNameForConnection: String? {
+        let name = multiplexerSessionName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return HerdrCoreLaunchCommand.isValidSessionName(name) ? name : nil
     }
 
     /// Session name for whichever multiplexer the auto-start picker selects.
@@ -616,7 +632,7 @@ struct SSHConfig: Codable, Hashable {
         case host, port, username, authMethod, cachedIP, jumpHost, extraJumpHosts
         case hssShorthand, cloudInstanceLabel, agentConfig, gpgAgentConfig, askpassConfig, portForwardConfig
         case tmuxAutoEnable, tmuxAutoMode, herdrAutoEnable, herdrAutoMode, zmxAutoEnable, launchCommand, launchCommandMode, fallbackKeyIDs, keyResolutionHints
-        case terminalType, multiplexerSessionName
+        case terminalType, multiplexerSessionName, herdrCoreAutoEnable
     }
 
     init(from decoder: Decoder) throws {
@@ -640,6 +656,7 @@ struct SSHConfig: Codable, Hashable {
         herdrAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrAutoEnable) ?? false
         herdrAutoMode = try container.decodeIfPresent(HerdrAutoMode.self, forKey: .herdrAutoMode) ?? .regular
         zmxAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .zmxAutoEnable) ?? false
+        herdrCoreAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrCoreAutoEnable) ?? false
         launchCommand = try container.decodeIfPresent(String.self, forKey: .launchCommand)
         launchCommandMode = try container.decodeIfPresent(LaunchCommandMode.self, forKey: .launchCommandMode) ?? .afterConnect
         fallbackKeyIDs = try container.decodeIfPresent([UUID].self, forKey: .fallbackKeyIDs)
@@ -982,6 +999,8 @@ struct SSHConfig: Codable, Hashable {
             }
             let raw = pinned ?? herdrGlobalSessionName
             return isEmbeddableHerdrSessionName(raw) ? raw : "default"
+        case .herdrCore:
+            return pinned.flatMap { HerdrCoreLaunchCommand.isValidSessionName($0) ? $0 : nil } ?? "default"
         case .zmx:
             if zmxGlobalCustomCommand != nil {
                 return "custom"
@@ -1112,6 +1131,7 @@ extension SSHConfig {
         config.herdrAutoEnable = target.type == .herdr
         config.herdrAutoMode = target.controlMode ? .control : .regular
         config.zmxAutoEnable = target.type == .zmx
+        config.herdrCoreAutoEnable = false
         config.multiplexerSessionName = target.sessionName
         config.remoteCommand = nil
         config.launchCommand = nil

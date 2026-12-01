@@ -214,6 +214,10 @@ extension Ghostty.TerminalView {
     /// gateway. Panes and unrelated splits have no controller and are unaffected.
     @discardableResult
     func detachHerdrGatewayIfCovered() -> Bool {
+        if let controller = herdrCoreController, controller.showsGatewayCard {
+            controller.detach()
+            return true
+        }
         guard let controller = herdrController, controller.showsGatewayStatus else { return false }
         controller.detach(closeGateway: false)
         return true

@@ -95,7 +95,7 @@ private struct TabGroupHeaderIcon: View {
         switch groupID.kind {
         case .remoteDomain, .remoteHost:
             return domainCandidate(groupID.value)
-        case .local, .remoteNetwork, .tmux, .herdr, .other:
+        case .local, .remoteNetwork, .tmux, .herdr, .herdrCore, .other:
             return nil
         }
     }
@@ -361,6 +361,8 @@ struct VerticalTabSidebar: View {
         /// (id=tmux-hidden-windows)
         case hiddenHeader(ownerID: UUID, count: Int, expanded: Bool)
         case hiddenWindowRow
+        /// A herdr-core terminal that is not open as a tab; `tab` is the gateway.
+        case herdrCoreTerminal(ownerID: UUID, address: String)
         /// Only when the session has several workspaces; `tab` is the first one's.
         case herdrWorkspaceHeader(ownerID: UUID, workspaceId: String, title: String, count: Int, collapsed: Bool)
         /// `rollup` is the worst attention state, shown while collapsed.
@@ -402,6 +404,9 @@ struct VerticalTabSidebar: View {
         var id: String {
             if case .groupHeader(let groupID, _, _, _, _) = kind { return "group-\(groupID.rawValue)" }
             if case .hiddenHeader = kind { return "hidden-\(tab.id.uuidString)" }
+            if case .herdrCoreTerminal(let ownerID, let address) = kind {
+                return "herdr-core-\(ownerID.uuidString)-\(address)"
+            }
             if case .projectHeader(let key, _, _, _, _) = kind { return "project-\(key)" }
             if case .herdrWorkspaceHeader(let ownerID, let workspaceId, _, _, _) = kind {
                 return "herdr-ws-\(ownerID.uuidString)-\(workspaceId)"
@@ -419,7 +424,7 @@ struct VerticalTabSidebar: View {
             case .flat:
                 return .local
             case .gatewayHeader, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
-                    .herdrWorkspaceHeader:
+                    .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return .none
             case .windowRow:
                 // Placeholders have no server window to move yet.
@@ -439,7 +444,7 @@ struct VerticalTabSidebar: View {
             case .gatewayHeader(_, _, let ownerID):
                 return tab.isHerdrGateway ? .herdr(ownerID: ownerID) : .tmux(ownerID: ownerID)
             case .flat, .windowRow, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
-                    .herdrWorkspaceHeader:
+                    .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return nil
             }
         }
@@ -1050,6 +1055,11 @@ struct VerticalTabSidebar: View {
         case .agentPane(let paneID):
             selectionRevealSkipID = row.tab.id
             onSelectPane(row.tab.id, paneID)
+        case .herdrCoreTerminal(let ownerID, let address):
+            // The normal selection path, so the switcher closes as for any tab.
+            if let tabID = HerdrCoreController.controller(forGateway: ownerID)?.open(address) {
+                onSelectTab(tabID)
+            }
         case .flat, .windowRow:
             onSelectTab(row.tab.id)
         }
@@ -1248,6 +1258,10 @@ struct VerticalTabSidebar: View {
                     }
                 }
                 .equatable()
+            case .herdrCoreTerminal(let ownerID, let address):
+                herdrCoreTerminalRow(
+                    row: row, ownerID: ownerID, address: address, isHighlighted: isHighlighted
+                )
             case .hiddenHeader(let ownerID, let count, let expanded):
                 hiddenGroupHeaderRow(
                     isHighlighted: isHighlighted,
@@ -1490,7 +1504,7 @@ struct VerticalTabSidebar: View {
                     accentTint: accentTint,
                     onClose: {}
                 )
-            case .agentPane, .hiddenHeader, .projectHeader, .herdrWorkspaceHeader:
+            case .agentPane, .hiddenHeader, .projectHeader, .herdrWorkspaceHeader, .herdrCoreTerminal:
                 EmptyView()
             }
         }
@@ -1529,7 +1543,7 @@ struct VerticalTabSidebar: View {
             case .projectHeader, .flat, .windowRow:
                 return true
             case .groupHeader, .gatewayHeader, .agentPane, .hiddenHeader,
-                    .hiddenWindowRow, .herdrWorkspaceHeader:
+                    .hiddenWindowRow, .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return false
             }
         }
@@ -1730,6 +1744,7 @@ struct VerticalTabSidebar: View {
         case .remoteHost, .remoteDomain, .remoteNetwork: return "network"
         case .tmux: return "rectangle.stack"
         case .herdr: return MultiplexerType.herdr.iconName
+        case .herdrCore: return "server.rack"
         case .other: return "square.stack.3d.up"
         }
     }
@@ -1899,6 +1914,61 @@ struct VerticalTabSidebar: View {
         }
     }
 
+    /// A herdr-core terminal that is not open: status, name and address, and
+    /// a click opens it as a tab.
+    @ViewBuilder
+    private func herdrCoreTerminalRow(
+        row: SidebarRow, ownerID: UUID, address: String, isHighlighted: Bool
+    ) -> some View {
+        let controller = HerdrCoreController.controller(forGateway: ownerID)
+        if let controller, let terminal = controller.terminal(address) {
+            HStack(spacing: 8) {
+                HerdrCoreStatusIcon(terminal: terminal)
+                    .font(.system(size: metrics.rowIconSize - 1))
+                    .frame(width: metrics.rowButtonTarget, height: metrics.rowButtonTarget)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(terminal.displayName)
+                            .font(.system(size: metrics.subtitleSize + 1, weight: .medium))
+                            .lineLimit(1)
+                        Text(address)
+                            .font(.system(size: metrics.subtitleSize - 1, design: .monospaced))
+                            .foregroundColor(.secondary)
+                    }
+                    if let message = terminal.status?.msg, !message.isEmpty {
+                        Text(message)
+                            .font(.system(size: metrics.subtitleSize - 1))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+            }
+            .opacity(0.75)
+            .padding(.horizontal, 8)
+            .padding(.leading, CGFloat(row.visualIndentLevel) * 20)
+            .frame(minHeight: max(32, metrics.rowHeight - 12))
+            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isHighlighted ? accentTint.opacity(0.22) : .clear)
+            )
+            .onTapGesture {
+                highlightedRowID = row.id
+                activateRow(row)
+            }
+            .contextMenu {
+                Button("Open", systemImage: "rectangle.portrait.and.arrow.right") { activateRow(row) }
+                Button(terminal.keep == true ? "Don’t Keep" : "Keep After Loss",
+                       systemImage: terminal.keep == true ? "pin.slash" : "pin") {
+                    controller.setKeep(address, keep: terminal.keep != true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(Text("Opens the herdr-core terminal in a tab"))
+        }
+    }
+
     private func hiddenGroupHeaderRow(
         isHighlighted: Bool,
         indentLevel: Int,
@@ -2034,7 +2104,7 @@ struct VerticalTabSidebar: View {
                     toTargetID: target.tab.id
                 )
             case .groupHeader, .gatewayHeader, .agentPane, .hiddenHeader,
-                    .hiddenWindowRow, .projectHeader, .herdrWorkspaceHeader:
+                    .hiddenWindowRow, .projectHeader, .herdrWorkspaceHeader, .herdrCoreTerminal:
                 break
             }
             return
@@ -2102,7 +2172,7 @@ struct VerticalTabSidebar: View {
                 case .flat, .gatewayHeader, .windowRow:
                     moveDraggedTab(draggingID, near: target.tab.id)
                 case .groupHeader, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
-                        .herdrWorkspaceHeader:
+                        .herdrWorkspaceHeader, .herdrCoreTerminal:
                     return
                 }
                 return
@@ -2113,7 +2183,7 @@ struct VerticalTabSidebar: View {
             case .flat, .gatewayHeader:
                 break
             case .groupHeader, .windowRow, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
-                    .herdrWorkspaceHeader:
+                    .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return
             }
             moveDraggedTab(draggingID, near: target.tab.id)
@@ -2806,6 +2876,48 @@ struct VerticalTabSidebar: View {
         return rows
     }
 
+    /// The gateway, then every live herdr-core terminal in parent order: open
+    /// ones as their tab, the rest as rows that open them. Reading the
+    /// controller's rows here keeps the sidebar observing them.
+    private func buildHerdrCoreGatewayRows(
+        gateway: TabModel, ownerID: UUID, flatIndex: Int, tabs: [TabModel]
+    ) -> [SidebarRow] {
+        let filter = normalizedSearchFilter
+        let gatewayMatches = filter.isEmpty || searchFilterMatches(gateway)
+        var children: [SidebarRow] = []
+        var listed = Set<UUID>()
+        if let controller = HerdrCoreController.controller(forGateway: ownerID) {
+            let openTabs = Dictionary(
+                tabs.filter { $0.isHerdrCoreWindow && $0.owningGatewayTerminalUUID == ownerID }
+                    .compactMap { tab in tab.herdrCoreAddress.map { ($0, tab) } },
+                uniquingKeysWith: { first, _ in first })
+            // Live only: Open and Keep have no meaning for a finished program.
+            for row in controller.rows where row.terminal.isLive {
+                let depth = 1 + min(row.depth, 4)
+                if let tab = openTabs[row.id], let index = tabsModel.index(of: tab.id) {
+                    listed.insert(tab.id)
+                    guard gatewayMatches || searchFilterMatches(tab) else { continue }
+                    children.append(SidebarRow(tab: tab, kind: .flat, flatIndex: index, indentLevel: depth))
+                } else {
+                    let name = row.terminal.displayName.lowercased()
+                    guard gatewayMatches || name.contains(filter) || row.id.lowercased().contains(filter) else { continue }
+                    children.append(SidebarRow(
+                        tab: gateway, kind: .herdrCoreTerminal(ownerID: ownerID, address: row.id),
+                        flatIndex: flatIndex, indentLevel: depth))
+                }
+            }
+        }
+        // Open tabs the list no longer shows (finished, or not yet listed).
+        for tab in tabs where tab.isHerdrCoreWindow && tab.owningGatewayTerminalUUID == ownerID
+            && !listed.contains(tab.id) {
+            guard gatewayMatches || searchFilterMatches(tab),
+                  let index = tabsModel.index(of: tab.id) else { continue }
+            children.append(SidebarRow(tab: tab, kind: .flat, flatIndex: index, indentLevel: 1))
+        }
+        guard gatewayMatches || !children.isEmpty else { return [] }
+        return [SidebarRow(tab: gateway, kind: .flat, flatIndex: flatIndex)] + children
+    }
+
     private func buildRows(from tabs: [TabModel]) -> [SidebarRow] {
         let filter = normalizedSearchFilter
         let isFiltering = !filter.isEmpty
@@ -2849,12 +2961,23 @@ struct VerticalTabSidebar: View {
                herdrGatewayByOwner[owner] != nil {
                 continue
             }
+            // Emitted in its gateway's terminal list below.
+            if tab.isHerdrCoreWindow,
+               let owner = tab.owningGatewayTerminalUUID,
+               tabs.contains(where: { $0.isHerdrCoreGateway && TabsModel.herdrCoreOwnerID(for: $0) == owner }) {
+                continue
+            }
 
             guard let flatIndex = tabsModel.index(of: tab.id) else { continue }
 
             if tab.isHerdrGateway, let ownerID = TmuxTabBadgeResolver.herdrOwnerID(for: tab) {
                 let family = [tab] + tabs.filter { $0.isHerdrWindow && $0.owningGatewayTerminalUUID == ownerID }
                 rows.append(contentsOf: buildHerdrGatewayGroupRows(from: family, ownerID: ownerID))
+                continue
+            }
+
+            if tab.isHerdrCoreGateway, let ownerID = TabsModel.herdrCoreOwnerID(for: tab) {
+                rows.append(contentsOf: buildHerdrCoreGatewayRows(gateway: tab, ownerID: ownerID, flatIndex: flatIndex, tabs: tabs))
                 continue
             }
 

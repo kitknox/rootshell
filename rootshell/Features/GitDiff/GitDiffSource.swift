@@ -24,6 +24,7 @@ enum GitDiffSource {
 
     /// Whether `terminal` could answer a diff request at all.
     static func supports(_ terminal: Ghostty.TerminalView) -> Bool {
+        guard !terminal.isHerdrCoreMachinePane else { return false }
         guard let owner = TerminalConnectionOwner.resolve(for: terminal) else { return false }
         switch owner.connectionConfig {
         case .local, .ssh, .mosh, .trzsz, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz: return true
@@ -65,7 +66,7 @@ enum GitDiffSource {
 
         // Only a pane that owns a remote connection can be found by its
         // token; a multiplexer pane reports its own directory instead.
-        let paneScript = !isLocal && !terminal.isMultiplexerPane
+        let paneScript = !isLocal && !terminal.isMultiplexerPane && !terminal.isHerdrCorePane
             ? ProjectProbeCommand.paneDirectoryScript(paneToken: terminal.uuid.uuidString)
             : nil
         let (command, nonce) = GitDiffProbeCommand.command(
@@ -95,9 +96,20 @@ enum GitDiffSource {
            path.hasPrefix("/") {
             return path
         }
+        if let path = herdrCoreDirectory(of: terminal) { return path }
         if let pwd = terminal.pwd, pwd.hasPrefix("/") { return pwd }
         guard let owner = TerminalConnectionOwner.resolve(for: terminal) else { return nil }
         return localFallbackDirectory(of: terminal, owner: owner)
+    }
+
+    /// herdr-core tracks each terminal's foreground directory itself, so a
+    /// shell without OSC 7 still has one.
+    private static func herdrCoreDirectory(of terminal: Ghostty.TerminalView) -> String? {
+        guard let binding = terminal.herdrCorePaneBinding,
+              let path = HerdrCoreController.controller(forGateway: binding.gatewayUUID)?
+                .terminal(binding.address)?.workingDirectory,
+              path.hasPrefix("/") else { return nil }
+        return path
     }
 
     /// `terminal`'s live directory as `load` resolves it, short of the pane-token probe.
@@ -126,6 +138,7 @@ enum GitDiffSource {
            let path = paths[binding.paneId], path.hasPrefix("/") {
             return path
         }
+        if let path = herdrCoreDirectory(of: terminal) { return path }
         if let pwd = terminal.pwd, pwd.hasPrefix("/") { return pwd }
         return localFallbackDirectory(of: terminal, owner: owner)
     }

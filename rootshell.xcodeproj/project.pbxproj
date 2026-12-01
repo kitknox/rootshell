@@ -294,6 +294,11 @@
 		47WASM00000000000000003 /* Wasm in Resources */ = {isa = PBXBuildFile; fileRef = 47WASM00000000000000001 /* Wasm */; platformFilters = (ios, xros, ); };
 		47XZ00012F6A0000AA000001 /* xz_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47XZPKG12FF00000AABB0001 /* xz_ios */; };
 		49A64D82640818B24D1124DF /* RFBTransport in Frameworks */ = {isa = PBXBuildFile; productRef = 47564E4300000000000000B2 /* RFBTransport */; };
+		4E8C080100000000000000A1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */; };
+		4E8C080100000000000000A2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */; };
+		4E8C080100000000000000A3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */; };
+		4E8C080100000000000000A4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift */; };
+		4E8C080100000000000000A5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift */; };
 		5198F795D57004F4C6322178 /* bat_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47BTP0012F680000AABB0001 /* bat_ios */; };
 		56DC6F220B1EEFB3D6E09182 /* GhosttyKitAppStore in Frameworks */ = {isa = PBXBuildFile; productRef = 1F83B189B33FFF1BDDA28F6B /* GhosttyKitAppStore */; };
 		578D6F01AF094AFD41054637 /* ripgrep_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47RGP0012F680000AABB0001 /* ripgrep_ios */; };
@@ -776,6 +781,11 @@
 		47TINFO012F0000AABB000001 /* terminfo */ = {isa = PBXFileReference; lastKnownFileType = folder; name = terminfo; path = Resources/terminfo; sourceTree = "<group>"; };
 		47VPN0032F460000BBCC0003 /* VPNTunnelExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VPNTunnelExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		47WASM00000000000000001 /* Wasm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Wasm; path = Resources/Wasm; sourceTree = "<group>"; };
+		4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreWire.swift; sourceTree = SOURCE_ROOT; };
+		4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreProtocol.swift; sourceTree = SOURCE_ROOT; };
+		4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift; sourceTree = SOURCE_ROOT; };
+		4E8C080100000000000000B4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift; sourceTree = SOURCE_ROOT; };
+		4E8C080100000000000000B5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreChannel.swift; sourceTree = SOURCE_ROOT; };
 		992A6D1173F54B70A4EDBA3E /* joe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = joe; path = Resources/joe; sourceTree = "<group>"; };
 		DD1249A5776E91521A4BEA8A /* rootshell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = rootshell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/TSSH/Transport/TSSHResizeController.swift; sourceTree = SOURCE_ROOT; };
@@ -1389,6 +1399,11 @@
 				47AC7E5700000000000000B7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift */,
 				47AC7E5700000000000000B8 /* rootshell/Core/Terminal/TerminalGridReports.swift */,
 				47AC7E5700000000000000B9 /* rootshell/Core/Foundation/ByteSearch.swift */,
+				4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */,
+				4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */,
+				4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */,
+				4E8C080100000000000000B4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift */,
+				4E8C080100000000000000B5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift */,
 				F210A5E40000000000000013 /* rootshell/Features/Herdr/HerdrControlChannel.swift */,
 				F210A5E40000000000000012 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift */,
 				47AC7E57000000000000F7B1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift */,
@@ -2466,6 +2481,11 @@
 				47AC7E5700000000000000A7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift in Sources */,
 				47AC7E5700000000000000A8 /* rootshell/Core/Terminal/TerminalGridReports.swift in Sources */,
 				47AC7E5700000000000000A9 /* rootshell/Core/Foundation/ByteSearch.swift in Sources */,
+				4E8C080100000000000000A1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift in Sources */,
+				4E8C080100000000000000A2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift in Sources */,
+				4E8C080100000000000000A3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift in Sources */,
+				4E8C080100000000000000A4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift in Sources */,
+				4E8C080100000000000000A5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift in Sources */,
 				F210A5E40000000000000003 /* rootshell/Features/Herdr/HerdrControlChannel.swift in Sources */,
 				F210A5E40000000000000002 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift in Sources */,
 				47AC7E57000000000000F7A1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift in Sources */,

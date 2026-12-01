@@ -176,6 +176,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
 
         // herdr control mode rides its own exec channel beside the shell.
         self.startHerdrControlModeIfConfigured()
+        self.startHerdrCoreIfConfigured()
 
         // Discover multiplexer sessions in the background (if configured)
         self.discoverSessionsIfConfigured()
@@ -217,6 +218,9 @@ extension Ghostty.TerminalView {
     }
     var terminalHasTmuxController: Bool { tmuxController != nil }
     func terminalMakeHerdrPaneSession() -> TerminalSession? {
+        if let binding = herdrCorePaneBinding {
+            return HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.makePaneSession(for: binding)
+        }
         guard let binding = herdrPaneBinding else { return nil }
         return HerdrController.controller(forGateway: binding.gatewayUUID)?.makePaneSession(for: binding)
     }

@@ -69,7 +69,8 @@ extension MainView {
             if tab.webPreview != nil { continue }
             // herdr control-mode tabs are rebuilt from the server on the next
             // attach; their panes are not sessions of their own.
-            if tab.isHerdrWindow || tab.splitTree.contains(where: { $0.asTerminal?.isHerdrPane == true }) {
+            if tab.isHerdrWindow || tab.isHerdrCoreWindow
+                || tab.splitTree.contains(where: { $0.asTerminal?.isHerdrPane == true || $0.asTerminal?.isHerdrCorePane == true }) {
                 continue
             }
             let hasLivePane = tab.splitTree.contains { $0.asTerminal?.tmuxPaneBinding != nil }

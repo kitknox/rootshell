@@ -214,6 +214,17 @@ enum SessionDiscoveryCommand {
             )
         }
 
+        if SettingsStore.shared.value(Settings.Multiplexer.herdrCoreSessionDiscovery) {
+            // Detection only: every hc command but `connect` autostarts a
+            // stopped core, and discovery must not spawn daemons.
+            parts.append(
+                "echo \"::HC_START_\(nonce)::\";"
+                + " _hc=$(command -v herdr-core 2>/dev/null) || _hc=\"$HOME/.local/bin/herdr-core\";"
+                + " if [ -x \"$_hc\" ]; then echo \"::HC:INSTALLED::\"; fi;"
+                + " echo \"::HC_END_\(nonce)::\""
+            )
+        }
+
         let body = parts.joined(separator: " ; ")
         return ("sh -lc '\(SSHConfig.remoteExecPathPrefix)\(body)'", nonce)
     }
@@ -346,11 +357,18 @@ enum SessionDiscoveryParser {
             zmxSessions = ZmxDiscoveryParser.parse(output: zmxOutput)
         }
 
+        var herdrCoreInstalled = false
+        if let start = output.range(of: "::HC_START_\(nonce)::"),
+           let end = output.range(of: "::HC_END_\(nonce)::"), start.upperBound <= end.lowerBound {
+            herdrCoreInstalled = output[start.upperBound..<end.lowerBound].contains("::HC:INSTALLED::")
+        }
+
         return merge(
             tmux: tmuxSessions,
             zellij: zellijSessions,
             herdr: herdrSessions,
             zmx: zmxSessions,
+            herdrCoreInstalled: herdrCoreInstalled,
             swipeBindings: swipeBindings
         )
     }
@@ -360,6 +378,7 @@ enum SessionDiscoveryParser {
         zellij: [ZellijSessionInfo],
         herdr: [HerdrSessionInfo],
         zmx: [ZmxSessionInfo],
+        herdrCoreInstalled: Bool = false,
         swipeBindings: MultiplexerSwipeBindings
     ) -> SessionDiscoveryResult {
         var types = Set<MultiplexerType>()
@@ -383,6 +402,11 @@ enum SessionDiscoveryParser {
         if !zmx.isEmpty {
             types.insert(.zmx)
             sessions.append(contentsOf: zmx.map { MultiplexerSession.from(zmx: $0) })
+        }
+
+        if herdrCoreInstalled {
+            types.insert(.herdrCore)
+            sessions.append(.herdrCore())
         }
 
         let order = SettingsStore.shared.value(Settings.Multiplexer.sessionDiscoverySortOrder)

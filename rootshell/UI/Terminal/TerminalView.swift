@@ -564,6 +564,23 @@ extension Ghostty {
             }
         }
         var isHerdrPane: Bool { herdrPaneBinding != nil }
+
+        /// When set, this view shows one herdr-core terminal attached through
+        /// the gateway's HerdrCoreController. Keyed by the core's address.
+        struct HerdrCorePaneBinding: Equatable {
+            let gatewayUUID: UUID
+            let address: String
+        }
+        var herdrCorePaneBinding: HerdrCorePaneBinding?
+        var isHerdrCorePane: Bool { herdrCorePaneBinding != nil }
+        /// A terminal on a machine added to the core (`box/t7`): no file or
+        /// exec route from here reaches its host.
+        var isHerdrCoreMachinePane: Bool { herdrCorePaneBinding?.address.contains("/") == true }
+        /// Set on the gateway view while it lists a herdr-core session.
+        var herdrCoreController: HerdrCoreController?
+        var herdrCoreGatewayHost: UIHostingController<HerdrCoreGatewayView>?
+        /// The user detached; a transport reconnect leaves the shell alone.
+        var herdrCoreAutoAttachSuppressed = false
         var herdrTitleState = HerdrPaneTitleState()
         var herdrTitlePublicationUptime: TimeInterval?
 
@@ -695,6 +712,7 @@ extension Ghostty {
         /// it never identifies a single pane.
         var isLiveMultiplexerGateway: Bool {
             tmuxController?.isActive == true || herdrController?.didEnd == false
+                || herdrCoreController?.didEnd == false
         }
         var herdrGatewayHost: UIHostingController<HerdrGatewayView>?
         /// Covers a projected pane another herdr client holds (single-owner servers).
@@ -1004,6 +1022,8 @@ extension Ghostty {
 
         // Attachment upload state
         var activeUploader: AttachmentUploader?
+        /// A herdr-core `terminal.put` upload; it has no AttachmentUploader.
+        var herdrCoreUploadTask: Task<Void, Never>?
 
         // Multiplexer session discovery state (tmux + zellij)
         var discoveredSessions: [MultiplexerSession]?
@@ -1784,6 +1804,11 @@ extension Ghostty {
                         // server for a fresh snapshot instead of guessing.
                         HerdrController.controller(forGateway: binding.gatewayUUID)?
                             .pipelineDidOverflow(terminalId: binding.terminalId)
+                    } else if let binding = self.herdrCorePaneBinding {
+                        // Dropped bytes leave the screen wrong; herdr-core
+                        // repaints on a resumed attach.
+                        HerdrCoreController.controller(forGateway: binding.gatewayUUID)?
+                            .repaint(binding.address)
                     } else if self.isTmuxGatewaySurfaceActive
                                 || self.restoredWasTmuxGateway || self.isRestoringLocalTmux
                                 || self.tmuxResumeRequested {
@@ -1944,6 +1969,8 @@ extension Ghostty {
             // 3. Cancel async tasks and timers
             activeUploader?.cancel()
             activeUploader = nil
+            herdrCoreUploadTask?.cancel()
+            herdrCoreUploadTask = nil
             outputMonitorTask?.cancel()
             outputMonitorTask = nil
             localMultiplexerRecoveryTask?.cancel()
@@ -2032,6 +2059,10 @@ extension Ghostty {
             if let controller = herdrController {
                 controller.stop()
                 herdrController = nil
+            }
+            if let controller = herdrCoreController {
+                controller.stop()
+                herdrCoreController = nil
             }
             // Loss stashed for a controller that never got created belongs to
             // the surface generation being torn down; don't let it fire a
@@ -2652,6 +2683,9 @@ extension Ghostty {
         
         // MARK: - Window Focus Management
         
+        /// Whether this view's window currently owns focus (for herdr-core claims).
+        var isInFocusedWindow: Bool { windowIsActiveForFocus() }
+
         private func windowIsActiveForFocus() -> Bool {
             // The override may only NARROW focus, never claim it while the scene
             // is not foreground-active. `updateWindowFocusState` leaves it armed
@@ -2711,6 +2745,9 @@ extension Ghostty {
             }
             windowActiveOverride = active
             syncFocusForWindowStateChange()
+            if herdrCorePaneBinding != nil {
+                HerdrCoreController.controller(for: self)?.windowFocusDidChange()
+            }
         }
 
         /// Per-window keyboard-ownership gate, driven synchronously by MainView
@@ -5036,7 +5073,7 @@ extension Ghostty {
         var shouldUseOutputCoalescer: Bool {
             // Multiplexer streams drive pane rendering. Herdr already frames
             // synchronized output; batching it again adds latency to typed echo.
-            if tmuxController != nil || herdrController != nil || isMultiplexerPane { return false }
+            if tmuxController != nil || herdrController != nil || isMultiplexerPane || isHerdrCorePane { return false }
             switch connectionConfig {
             case .ssh, .local:
                 return true
@@ -6267,7 +6304,7 @@ extension Ghostty.TerminalView {
         invalidateWritingAssistance()
         // Covered herdr gateway: Ghostty would encode straight into the hidden
         // shell. Escape already detached upstream; swallow the rest as handled.
-        if herdrController?.showsGatewayStatus == true { return true }
+        if coversGatewayShell { return true }
         if let state = herdrEndpointPane {
             emitAfterDictation { _ in
                 state.sendKey(keyCode, action: action, mods: mods,
@@ -6498,7 +6535,7 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
     /// Sending straight to the session could overtake an asynchronous key write.
     func sendSequenceData(_ data: Data) {
         // Preserve semantic Escape handling (discovery dismissal/gateway detach).
-        if herdrController?.showsGatewayStatus == true
+        if coversGatewayShell
             || (data == Data([0x1B]) && (discoveredSessions != nil
                 || tmuxController?.isActive == true || isTmuxGatewaySurfaceActive)) {
             sendRawData(data)
@@ -6530,7 +6567,7 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         // A lone-ESC combo (Shift+Esc, Ctrl+[) keeps the raw path's discovery
         // dismissal and herdr/tmux gateway detach.
         if combo.terminalData() == Data([0x1B]),
-           discoveredSessions != nil || herdrController?.showsGatewayStatus == true
+           discoveredSessions != nil || coversGatewayShell
             || tmuxController?.isActive == true || isTmuxGatewaySurfaceActive { return false }
         var modifiers: KeyModifiers = []
         if combo.modifiers.contains(.ctrl) { modifiers.insert(.control) }

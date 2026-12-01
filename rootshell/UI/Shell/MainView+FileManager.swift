@@ -59,6 +59,8 @@ extension MainView {
 
     private var focusedTerminalForFileManager: Ghostty.TerminalView? {
         guard terminals.indices.contains(selectedTabIndex) else { return nil }
+        // Its host is reachable only through herdr-core, never the gateway.
+        if terminals[selectedTabIndex].focusedTerminal?.isHerdrCoreMachinePane == true { return nil }
         return terminals[selectedTabIndex].focusedTerminal
     }
 
@@ -75,6 +77,7 @@ extension MainView {
 
     /// Open Link on a path detected in `terminal`'s output: shows it on that pane's host.
     func revealInFileManager(_ path: String, from terminal: Ghostty.TerminalView) {
+        guard !terminal.isHerdrCoreMachinePane else { return }
         let model = fileManagerModel ?? makeFileManagerModel()
         fileManagerModel = model
         model.showFiles()
@@ -104,7 +107,7 @@ extension MainView {
         var directories: [String] = []
         if let live = await GitDiffSource.liveDirectory(of: terminal) {
             directories.append(live)
-        } else if !terminal.isMultiplexerPane,
+        } else if !terminal.isMultiplexerPane, !terminal.isHerdrCorePane,
                   let owner = TerminalConnectionOwner.resolve(for: terminal),
                   owner.connectionConfig.underlyingSSHConfig != nil,
                   ProjectProbeRunner.canProbe(owner),

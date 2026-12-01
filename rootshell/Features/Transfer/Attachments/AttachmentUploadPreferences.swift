@@ -64,9 +64,10 @@ enum AttachmentUploadPreferences {
     }
 
     /// "Don't ask again": these choices become the defaults and the sheet stops appearing.
-    static func persistDefaults(destination: String, format: PasteInsertFormat) {
-        let trimmed = destination.trimmed
-        if !trimmed.isEmpty {
+    /// A nil destination (a herdr-core upload, which has none) keeps the
+    /// SFTP directory as it is.
+    static func persistDefaults(destination: String?, format: PasteInsertFormat) {
+        if let trimmed = destination?.trimmed, !trimmed.isEmpty {
             SettingsStore.shared.set(Settings.Transfer.attachmentUploadDirectory, trimmed)
         }
         SettingsStore.shared.set(Settings.Transfer.attachmentUploadFormat, format)

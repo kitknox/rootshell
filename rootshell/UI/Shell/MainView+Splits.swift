@@ -167,6 +167,8 @@ extension MainView {
             focusedTerminal.requestHerdrSplit(direction, cwd: startDirectory)
             return
         }
+        // herdr-core terminals are single surfaces; the core has no layout.
+        if focusedTerminal.isHerdrCorePane { return }
 
         guard let app = ghosttyApp.app else { return }
 
@@ -455,6 +457,15 @@ extension MainView {
         // Closing a herdr gateway pane ends control mode first so the
         // projected tabs go with it instead of lingering without a stream.
         if let controller = paneToClose.asTerminal?.herdrController {
+            controller.stop()
+            guard let reindexed = terminals.firstIndex(where: {
+                $0.splitTree.contains(where: { $0 === paneToClose })
+            }) else { return }
+            tabIndex = reindexed
+        }
+        // Same for a herdr-core gateway: its opened tabs leave before this tab
+        // index is used.
+        if let controller = paneToClose.asTerminal?.herdrCoreController {
             controller.stop()
             guard let reindexed = terminals.firstIndex(where: {
                 $0.splitTree.contains(where: { $0 === paneToClose })

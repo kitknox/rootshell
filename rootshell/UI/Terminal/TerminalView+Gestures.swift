@@ -124,7 +124,7 @@ extension Ghostty.TerminalView {
         // A hosted gateway is a descendant of this view, so hover events
         // still reach us. Let its controls own the pointer instead of sending
         // positions to the covered shell and reapplying its terminal cursor.
-        guard herdrController?.showsGatewayStatus != true else {
+        guard !coversGatewayShell else {
             #if targetEnvironment(macCatalyst)
             clearCursorRegistration()
             #endif
@@ -1547,6 +1547,8 @@ extension Ghostty.TerminalView {
     /// applies bracketed-paste markers when the running program requests them.
     @discardableResult
     func insertPastedText(_ text: String, recordHistory: Bool = true) -> Bool {
+        // A gateway card hides the shell; text must not run there unseen.
+        guard !coversGatewayShell else { return false }
         noteUserInput()
         invalidateWritingAssistance(resetDocument: true)
         guard surface != nil, !text.isEmpty else { return false }
@@ -1582,7 +1584,7 @@ extension Ghostty.TerminalView {
         if action == #selector(menuChoosePaneToZoom(_:)) {
             return enclosingSplitHost?.canChoosePaneToZoom == true
         }
-        if herdrController?.showsGatewayStatus == true,
+        if coversGatewayShell,
            [#selector(copy(_:)), #selector(paste(_:)), #selector(selectAll(_:))].contains(action) {
             return false
         }
@@ -1734,7 +1736,7 @@ extension Ghostty.TerminalView {
         noteUserInput()
         // herdr gateway: lone ESC detaches; anything else typed at the covered
         // shell is dropped rather than landing in a pane the user cannot see.
-        if herdrController?.showsGatewayStatus == true {
+        if coversGatewayShell {
             if data.count == 1, data.first == 0x1b { detachHerdrGatewayIfCovered() }
             return
         }
@@ -1932,6 +1934,16 @@ extension Ghostty.TerminalView {
             guard let gateway = HerdrController.controller(forGateway: binding.gatewayUUID)?.gateway else { return nil }
             return Self.attachmentUploadSSHConfig(forGateway: gateway)
         }
+        if let binding = herdrCorePaneBinding {
+            guard let controller = HerdrCoreController.controller(forGateway: binding.gatewayUUID),
+                  let gateway = controller.gateway else { return nil }
+            let gatewayConfig = Self.attachmentUploadSSHConfig(forGateway: gateway)
+            // `terminal.put` writes beside the terminal wherever it runs
+            // (`box/t7` on an added machine), so a local gateway's path would
+            // be wrong. The upload goes to the core; the config only names it.
+            guard herdrCoreUploadTarget != nil else { return gatewayConfig }
+            return gatewayConfig ?? SSHConfig(host: controller.coreName ?? "herdr-core", username: "", authMethod: .none)
+        }
         return nil
     }
 
@@ -1962,6 +1974,11 @@ extension Ghostty.TerminalView {
             effectiveTerminal = gateway
         } else if let binding = herdrPaneBinding {
             guard let gateway = HerdrController.controller(forGateway: binding.gatewayUUID)?.gateway else { return false }
+            effectiveTerminal = gateway
+        } else if let binding = herdrCorePaneBinding {
+            // A terminal on an added machine cannot read a path on this device.
+            guard !binding.address.contains("/"),
+                  let gateway = HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.gateway else { return false }
             effectiveTerminal = gateway
         } else {
             effectiveTerminal = self
@@ -1997,6 +2014,7 @@ extension Ghostty.TerminalView {
             attachments: attachments,
             host: host,
             defaultDestination: defaultDest,
+            coreManaged: herdrCoreUploadTarget != nil,
             onUpload: { [weak self] destination, format in
                 presenter.dismiss(animated: true)
                 self?.becomeFirstResponder()
@@ -2031,8 +2049,20 @@ extension Ghostty.TerminalView {
         destination: String,
         format: PasteInsertFormat
     ) {
+        // herdr-core writes the file beside the terminal itself, which also
+        // reaches terminals on the core's added machines. A terminal on an
+        // added machine never falls back to SFTP: the gateway is the wrong
+        // host, so a lost connection fails the upload instead.
+        if let target = herdrCoreUploadTarget {
+            activeUploader?.cancel()
+            activeUploader = nil
+            putHerdrCoreAttachments(attachments, controller: target.controller, address: target.address, format: format)
+            return
+        }
         // Cancel any existing upload
         activeUploader?.cancel()
+        herdrCoreUploadTask?.cancel()
+        herdrCoreUploadTask = nil
 
         let uploader = AttachmentUploader(
             config: sshConfig,
@@ -2082,7 +2112,7 @@ extension Ghostty.TerminalView {
     }
 
     /// Insert uploaded file paths into the terminal using bracketed paste
-    private func handleUploadCompletion(paths: [String], format: PasteInsertFormat) {
+    func handleUploadCompletion(paths: [String], format: PasteInsertFormat) {
         let text = paths
             .map { format.format(Ghostty.Shell.escape($0)) }
             .joined(separator: " ")
@@ -2124,6 +2154,8 @@ extension Ghostty.TerminalView {
     func cancelAttachmentUpload() {
         activeUploader?.cancel()
         activeUploader = nil
+        herdrCoreUploadTask?.cancel()
+        herdrCoreUploadTask = nil
         NotificationCenter.default.post(
             name: .ghosttyAttachmentUploadStateChanged,
             object: self,
@@ -2540,7 +2572,7 @@ extension Ghostty.TerminalView {
         dropPointerClickIfMoved(to: point)
         guard pointerClickStartPoint != nil else { return }
         pointerClickStartPoint = nil
-        guard !isMouseCaptured, herdrController?.showsGatewayStatus != true else { return }
+        guard !isMouseCaptured, !coversGatewayShell else { return }
         // The press usually posts this too, but not before a surface or
         // herdr pane is ready.
         NotificationCenter.default.post(name: .focusSplit, object: self)
@@ -2646,7 +2678,7 @@ extension Ghostty.TerminalView {
 
 extension Ghostty.TerminalView: UIPointerInteractionDelegate {
     public func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
-        guard herdrController?.showsGatewayStatus != true else { return nil }
+        guard !coversGatewayShell else { return nil }
         #if targetEnvironment(macCatalyst)
         // On Mac Catalyst, return nil to let NSCursor handle cursor management.
         // UIPointerInteraction cursors "leak" beyond view bounds on Catalyst.
@@ -3264,7 +3296,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         // Covered herdr gateway: the overlay is a subview, so every recognizer
         // here still sees its touches. Keep the tab/app navigation gestures and
         // refuse the ones that would click, select, or scroll the hidden shell.
-        if gestureRecognizer.view === self, herdrController?.showsGatewayStatus == true,
+        if gestureRecognizer.view === self, coversGatewayShell,
            !herdrGatewayAllowsGesture(gestureRecognizer) {
             return false
         }
