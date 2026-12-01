@@ -831,6 +831,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         var drawerDrag: KeyboardToolbarDrawerDrag?
         var originalDrawerState: Model.ToolbarDrawerState?
         weak var drawerSelection: TerminalTouchDrawerButton?
+        /// Set once the touch slid off a page key: the page to return to after typing.
+        var pageSlide: Model.Page?
         init(key: TerminalTouchKeycap, point: CGPoint, order: UInt64, selection: Model.TouchSelection?) {
             initial = key; current = key; origin = point; anchor = point
             self.order = order; self.selection = selection
@@ -1533,7 +1535,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 self.publishModifiers()
             } else if key.action == .joystick {
                 self.showPage(.navigation)
-            } else { self.perform(cap.key) }
+            } else {
+                self.perform(cap.key)
+                if self.rows.contains(where: { $0.contains { $0 === cap } }) { self.returnToLetters(after: cap.key) }
+            }
         }
         if case .text(let text) = key.action, let variants = layout.variants(for: text, shifted: false) {
             cap.accessibilityCustomActions = variants.filter { $0 != text }.map { variant in
@@ -2061,7 +2066,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if midWord, controls.contains(where: { $0 === key }), !Model.isClearlyInside(point, key.frame) { return }
         // Tablet touches remain cancellable until release so a pinch can take over.
         if traitCollection.userInterfaceIdiom != .pad {
+            let shownPage = page
             commitPrecedingContacts(before: nextContactOrder &+ 1)
+            // A committed Space can change pages; this touch lands on the new caps.
+            if page != shownPage {
+                guard let landed = cap(at: point) else { return }
+                key = landed
+            }
         }
         var selection: Model.TouchSelection?
         if !isToolbarOnly, key.key.isText {
@@ -2167,16 +2178,15 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
 
     /// Types the lifted key at its last position, then presses the landing one.
     private func rollOver(_ contact: Contact, touch: UITouch) {
-        contacts.removeValue(forKey: ObjectIdentifier(touch))
         contact.task?.cancel()
-        contact.current?.pressed = false
-        contact.initial.pressed = false
         // Held-back movement was part of the merge, never a slide: keep the original key.
         contact.deferredPoint = nil
-        if canSend {
-            commitPrecedingContacts(before: contact.order)
-            commit(contact)
-        }
+        // Still registered here, so a page change from an earlier Space re-matches it.
+        if canSend { commitPrecedingContacts(before: contact.order) }
+        contacts.removeValue(forKey: ObjectIdentifier(touch))
+        contact.current?.pressed = false
+        contact.initial.pressed = false
+        if canSend { commit(contact) }
         beginContact(touch)
     }
 
@@ -2256,6 +2266,21 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 }
                 continue
             }
+            if contact.pageSlide == nil, contact.initial.key.action == .page,
+               !releases(contact.initial, at: point), canSend {
+                beginPageSlide(contact, touch: touch)
+            }
+            if contact.pageSlide != nil {
+                // Only text keys type from a slide; releasing anywhere else just keeps the page.
+                let next = cap(at: point).flatMap { $0.key.isText ? $0 : nil }
+                if next !== contact.current {
+                    contact.current?.pressed = false
+                    contact.current = next
+                    next?.pressed = true
+                    if let next { showPreview(next) } else { preview.isHidden = true }
+                }
+                continue
+            }
             let next = cap(at: point)
             // Sliding adjusts the typed key, never activates a nearby action or modifier.
             let compatible: TerminalTouchKeycap? = {
@@ -2328,13 +2353,24 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         contact.consumed = true
         contact.task?.cancel()
         guard let index else { return }
-        perform(typingGeometry.targets[index].key, modifiers: KeyModifiers(rawValue: contact.selection!.modifiers))
+        let key = typingGeometry.targets[index].key
+        perform(key, modifiers: KeyModifiers(rawValue: contact.selection!.modifiers))
+        returnToLetters(after: key)
+    }
+
+    /// As on Apple's keyboard, Space and the apostrophe leave the number and symbol pages.
+    /// Typing-row keys only, so the toolbar's own apostrophe keeps the page.
+    private func returnToLetters(after key: Model.Key) {
+        guard page != .letters, key.action == .text(" ") || key.action == .text("'") else { return }
+        showKeyPage(.letters, preservingSuggestions: true, carryingTouches: true)
+        updatePrediction()
     }
 
     private func commitPrecedingContacts(before order: UInt64) {
-        for contact in contacts.values.sorted(by: { $0.order < $1.order })
-            where contact.order < order && !contact.consumed && !contact.trackpad
-                && !contact.accent && contact.selection != nil {
+        // Re-read each time: a commit can change pages and drop or re-match the rest.
+        while let contact = contacts.values.filter({
+            $0.order < order && !$0.consumed && !$0.trackpad && !$0.accent && $0.selection != nil
+        }).min(by: { $0.order < $1.order }) {
             commit(contact)
         }
     }
@@ -2408,6 +2444,12 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                             modifiers: contact.selection.map { KeyModifiers(rawValue: $0.modifiers) })
                 } else if !contact.consumed, contact.selection != nil {
                     commit(contact, at: touch.location(in: self))
+                } else if let origin = contact.pageSlide {
+                    // The lift point decides: the last move event can lag behind it.
+                    if let landed = cap(at: touch.location(in: self)), landed.key.isText {
+                        perform(landed.key)
+                        showKeyPage(origin, carryingTouches: true)
+                    }
                 } else if !contact.consumed, let current = contact.current, releases(current, at: touch.location(in: self)) {
                     perform(current.key)
                 }
@@ -2566,11 +2608,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             modifierState.consume(mods.rawValue); publishModifiers(); updateSuggestions(); updatePrediction()
         case .key(let value): keyPressed(value, modifiers: [])
         case .page:
-            cancelInteraction()
-            if key.title == "#+=" { page = .symbols }
-            else if key.title == "123" { page = .numbers }
-            else { page = .letters }
-            rebuildKeys()
+            if key.title == "#+=" { showKeyPage(.symbols) }
+            else if key.title == "123" { showKeyPage(.numbers) }
+            else { showKeyPage(.letters) }
         case .switchKeyboard: cancelInteraction(); onSwitchKeyboard?()
         case .drawer:
             toggleToolbarDrawer()
@@ -2601,6 +2641,43 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             if isToolbarOnly { toggleToolbarDrawer() } else { showPage(.navigation) }
         case .modifier: break
         }
+    }
+
+    /// Changing pages keeps latched and locked modifiers, so Ctrl then 123 then [ is one chord.
+    /// Lays out at once: a touch landing in the same event must hit the new caps.
+    private func showKeyPage(_ newPage: Model.Page, preservingSuggestions: Bool = false, carryingTouches: Bool = false) {
+        let pending = carryingTouches ? contacts.filter {
+            !$0.value.consumed && !$0.value.trackpad && !$0.value.accent && $0.value.selection != nil
+        } : [:]
+        cancelInteraction(preservingModifiers: true, preservingSuggestions: preservingSuggestions)
+        page = newPage
+        rebuildKeys()
+        layoutIfNeeded()
+        // iPad types on release, so a finger already down types the new page's key under it.
+        // Re-matched in place: callers may still hold the contact.
+        for (id, contact) in pending {
+            let point = contact.deferredPoint ?? contact.selection?.latestPoint ?? contact.origin
+            guard let selection = contact.selection,
+                  let index = typingGeometry.predictedHit(at: point, prior: nil) else {
+                contact.consumed = true
+                continue
+            }
+            contact.deferredPoint = nil
+            contact.selection = Model.TouchSelection(point: point, selected: index, modifiers: selection.modifiers)
+            contact.current = rows.flatMap { $0 }[index]
+            contact.current?.pressed = true
+            contacts[id] = contact
+        }
+    }
+
+    /// Sliding off a page key shows that page under the finger; release types one key and returns.
+    private func beginPageSlide(_ contact: Contact, touch: UITouch) {
+        let origin = page
+        perform(contact.initial.key)
+        guard page != origin else { return }
+        contact.pageSlide = origin
+        contact.current = nil
+        contacts[ObjectIdentifier(touch)] = contact
     }
 
     func keyPressed(_ key: String, modifiers: KeyModifiers) {
@@ -2782,6 +2859,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         #endif
         // A stroke that starts mid-word is typing, never a page change.
         guard touch.timestamp - lastTextDown >= Model.typingBurst else { return false }
+        // A page key's stroke is a slide onto the next page's keys.
+        if cap(at: point)?.key.action == .page { return false }
         return !contacts.values.contains { $0.trackpad || $0.accent || $0.consumed }
     }
 
