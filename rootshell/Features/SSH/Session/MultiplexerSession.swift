@@ -109,6 +109,25 @@ extension MultiplexerSession {
     }
 }
 
+// MARK: - Factory: herdr-core
+
+extension MultiplexerSession {
+    /// herdr-core is installed on the host. Its terminals are listed once
+    /// the gateway connects, since listing would start a stopped core.
+    static func herdrCore() -> MultiplexerSession {
+        MultiplexerSession(
+            type: .herdrCore,
+            name: "herdr-core",
+            isAttached: false,
+            detail: String(localized: "Terminals", comment: "herdr-core discovery row detail"),
+            subtitle: String(localized: "Persistent terminals and agents", comment: "herdr-core discovery row subtitle"),
+            workingDirectory: nil,
+            capturedContent: nil,
+            isExited: false
+        )
+    }
+}
+
 // MARK: - Factory: from HerdrSessionInfo
 
 extension MultiplexerSession {

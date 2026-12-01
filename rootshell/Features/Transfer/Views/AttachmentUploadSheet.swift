@@ -13,6 +13,9 @@ import UniformTypeIdentifiers
 struct AttachmentUploadSheet: View {
     let attachments: [PasteAttachment]
     let host: String
+    /// herdr-core stores the file itself (`terminal.put`); there is no
+    /// destination to choose or remember.
+    let coreManaged: Bool
     let onUpload: (String, PasteInsertFormat) -> Void
     let onCancel: () -> Void
 
@@ -25,11 +28,13 @@ struct AttachmentUploadSheet: View {
         attachments: [PasteAttachment],
         host: String,
         defaultDestination: String,
+        coreManaged: Bool = false,
         onUpload: @escaping (String, PasteInsertFormat) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.attachments = attachments
         self.host = host
+        self.coreManaged = coreManaged
         self.onUpload = onUpload
         self.onCancel = onCancel
         self._destination = State(initialValue: defaultDestination)
@@ -55,16 +60,26 @@ struct AttachmentUploadSheet: View {
                 }
 
                 // Destination section
-                Section {
-                    TextField("Remote path", text: $destination)
-                        .font(.system(.body, design: .monospaced))
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
-                        .themedRow()
-                } header: {
-                    Text("Upload to")
-                } footer: {
-                    Text("Directory on \(host) where the file will be uploaded")
+                if coreManaged {
+                    Section {
+                        Text("herdr-core stores the file beside the terminal and inserts the path it chose.")
+                            .foregroundStyle(.secondary)
+                            .themedRow()
+                    } header: {
+                        Text("Upload to")
+                    }
+                } else {
+                    Section {
+                        TextField("Remote path", text: $destination)
+                            .font(.system(.body, design: .monospaced))
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                            .themedRow()
+                    } header: {
+                        Text("Upload to")
+                    } footer: {
+                        Text("Directory on \(host) where the file will be uploaded")
+                    }
                 }
 
                 // Insert format section
@@ -102,14 +117,16 @@ struct AttachmentUploadSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Upload") {
                         let destination = trimmedDestination
-                        AttachmentUploadPreferences.remember(destination: destination, for: host)
+                        if !coreManaged {
+                            AttachmentUploadPreferences.remember(destination: destination, for: host)
+                        }
                         if dontAskAgain {
-                            AttachmentUploadPreferences.persistDefaults(destination: destination, format: insertFormat)
+                            AttachmentUploadPreferences.persistDefaults(destination: coreManaged ? nil : destination, format: insertFormat)
                         }
                         onUpload(destination, insertFormat)
                     }
                     .fontWeight(.semibold)
-                    .disabled(trimmedDestination.isEmpty)
+                    .disabled(!coreManaged && trimmedDestination.isEmpty)
                 }
             }
         }

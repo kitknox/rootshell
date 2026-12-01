@@ -108,6 +108,7 @@ final class MultiplexerExposeFeed: MuxPreviewFrameSource {
         case .zellij: mux = "zellij"
         case .herdr: mux = "herdr"
         case .zmx: mux = "zmx"
+        case .herdrCore: mux = "herdr-core"
         case nil: mux = ""
         }
         if let sessionName, !sessionName.isEmpty { return "\(mux) · \(sessionName)" }
@@ -141,6 +142,7 @@ final class MultiplexerExposeFeed: MuxPreviewFrameSource {
         case .tmux: TmuxExposeAdapter()
         case .zellij: ZellijExposeAdapter()
         case .zmx: ZmxExposeAdapter(paneToken: paneToken)
+        case .herdrCore: nil
         }
     }
 
@@ -149,7 +151,8 @@ final class MultiplexerExposeFeed: MuxPreviewFrameSource {
         // Projected panes are already native tabs. Their synthetic local
         // session has no TTY to probe, so process discovery can find our own
         // herdr bridge and incorrectly replace native selection with CLI focus.
-        !terminal.isMultiplexerPane && terminal.herdrController == nil && terminal.tmuxController == nil
+        !terminal.isMultiplexerPane && !terminal.isHerdrCorePane && terminal.herdrController == nil
+            && terminal.herdrCoreController == nil && terminal.tmuxController == nil
             && RemoteExecProbe.canProbe(terminal)
     }
 

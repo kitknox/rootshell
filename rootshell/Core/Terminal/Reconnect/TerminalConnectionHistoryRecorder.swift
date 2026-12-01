@@ -106,6 +106,7 @@ final class TerminalConnectionHistoryRecorder {
                 herdrAutoEnable: sshConfig.herdrAutoEnable,
                 herdrAutoMode: sshConfig.herdrAutoMode,
                 zmxAutoEnable: sshConfig.zmxAutoEnable,
+                herdrCoreAutoEnable: sshConfig.herdrCoreAutoEnable,
                 launchCommand: sshConfig.launchCommand,
                 launchCommandMode: sshConfig.launchCommandMode,
                 terminalType: sshConfig.terminalType,

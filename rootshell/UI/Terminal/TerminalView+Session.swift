@@ -747,8 +747,15 @@ extension Ghostty.TerminalView {
             guard !Task.isCancelled else { return }
 
             do {
-                let result = try await operation()
+                var result = try await operation()
                 self.discoveredMultiplexerSwipeBindings = result.swipeBindings
+                // herdr-core rides an exec channel this terminal may not have (Mosh).
+                if !self.allowsHerdrControlDiscoveryAttach, result.types.contains(.herdrCore) {
+                    result = SessionDiscoveryResult(
+                        sessions: result.sessions.filter { $0.type != .herdrCore },
+                        types: result.types.subtracting([.herdrCore]),
+                        swipeBindings: result.swipeBindings)
+                }
 
                 guard !Task.isCancelled else { return }
                 guard allowSessionPickerOverlay else { return }
@@ -829,8 +836,9 @@ extension Ghostty.TerminalView {
         let zellijEnabled = store.value(Settings.Multiplexer.zellijSessionDiscovery)
         let herdrEnabled = store.value(Settings.Multiplexer.herdrSessionDiscovery)
         let zmxEnabled = store.value(Settings.Multiplexer.zmxSessionDiscovery)
+        let herdrCoreEnabled = store.value(Settings.Multiplexer.herdrCoreSessionDiscovery)
 
-        guard tmuxEnabled || zellijEnabled || herdrEnabled || zmxEnabled else {
+        guard tmuxEnabled || zellijEnabled || herdrEnabled || zmxEnabled || herdrCoreEnabled else {
             if manual { presentManualSessionDiscovery(.disabled) }
             return
         }
@@ -891,6 +899,7 @@ extension Ghostty.TerminalView {
         // already-started multiplexer or launch command must not swallow it.
         let multiplexerAutoStart = sshConfig.muxResumeTarget != nil
             || sshConfig.tmuxAutoEnable || sshConfig.herdrAutoEnable || sshConfig.zmxAutoEnable
+            || sshConfig.herdrCoreAutoEnable
         let allowSessionPickerOverlay = manual
             || (!hasLaunchCommand && !hasRemoteCommand && !wasResumed && !multiplexerAutoStart)
         let skipTmuxSessions = !tmuxEnabled || !allowSessionPickerOverlay
@@ -901,7 +910,8 @@ extension Ghostty.TerminalView {
         let discoverZellijBindings = zellijEnabled
 
         guard discoverTmuxBindings || discoverZellijBindings || !skipTmuxSessions
-            || !skipZellijSessions || !skipHerdrSessions || !skipZmxSessions else {
+            || !skipZellijSessions || !skipHerdrSessions || !skipZmxSessions
+            || (herdrCoreEnabled && allowSessionPickerOverlay) else {
             return
         }
 
@@ -1076,6 +1086,14 @@ extension Ghostty.TerminalView {
             // server. "default" is the literal name of the default session.
             attachCommand = "herdr session attach \"\(escapedName)\""
             bindRawMultiplexer(.herdr, sessionName: session.name)
+        case .herdrCore:
+            // Like herdr control mode: the shell stays, the list rides its
+            // own exec channel.
+            if allowsHerdrControlDiscoveryAttach {
+                startHerdrCore(sessionName: nil)
+            }
+            dismissSessionDiscovery()
+            return
         case .zmx:
             // zmx is transparent, so preserve its identity without suppressing
             // the inner program's agent state. Clear the prefix because the

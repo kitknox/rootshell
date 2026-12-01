@@ -409,9 +409,11 @@ extension Ghostty {
         // The gateway replaces the terminal's input surface. Route clicks and
         // scrolling to its hosted controls before capture, scrollbar, or
         // Catalyst's transparent-scroll-view routing can claim the event.
-        if let gatewayView = terminalView.herdrGatewayHost?.view,
-           let hitView = gatewayView.hitTest(convert(point, to: gatewayView), with: event) {
-            return hitView
+        for gatewayView in [terminalView.herdrGatewayHost?.view, terminalView.herdrCoreGatewayHost?.view] {
+            if let gatewayView,
+               let hitView = gatewayView.hitTest(convert(point, to: gatewayView), with: event) {
+                return hitView
+            }
         }
 
         // Query Ghostty directly for capture state (don't rely on cached isMouseCaptured)

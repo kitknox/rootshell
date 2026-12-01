@@ -147,6 +147,8 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
 
     // zmx auto-enable (optional for backward compatibility)
     var zmxAutoEnable: Bool?
+    /// Separate from `herdrAutoMode` so older versions decode the entry.
+    var herdrCoreAutoEnable: Bool?
 
     // Launch command to run when the session is ready/started (optional for backward compatibility)
     var launchCommand: String?
@@ -275,7 +277,7 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
         case jumpHost, jumpPort, jumpUsername, jumpAuthType, tsshRelay, extraJumpHops
         case hssShorthand, agentConfig, gpgAgentConfig, askpassConfig, portForwardConfig, tmuxAutoEnable, tmuxAutoMode, herdrAutoEnable, herdrAutoMode, zmxAutoEnable, launchCommand, launchCommandMode
         case connectionProtocol, keyResolutionHints
-        case terminalType, multiplexerSessionName
+        case terminalType, multiplexerSessionName, herdrCoreAutoEnable
         case modifiedAt, isDeleted
     }
 
@@ -309,6 +311,7 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
         herdrAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrAutoEnable)
         herdrAutoMode = try container.decodeIfPresent(HerdrAutoMode.self, forKey: .herdrAutoMode)
         zmxAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .zmxAutoEnable)
+        herdrCoreAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrCoreAutoEnable)
         launchCommand = try container.decodeIfPresent(String.self, forKey: .launchCommand)
         launchCommandMode = try container.decodeIfPresent(SSHConfig.LaunchCommandMode.self, forKey: .launchCommandMode)
         terminalType = try container.decodeIfPresent(String.self, forKey: .terminalType)
@@ -515,6 +518,7 @@ class SSHConnectionHistoryManager: ObservableObject {
         herdrAutoEnable: Bool? = nil,
         herdrAutoMode: HerdrAutoMode? = nil,
         zmxAutoEnable: Bool? = nil,
+        herdrCoreAutoEnable: Bool? = nil,
         launchCommand: String? = nil,
         launchCommandMode: SSHConfig.LaunchCommandMode? = nil,
         terminalType: String? = nil,
@@ -563,6 +567,9 @@ class SSHConnectionHistoryManager: ObservableObject {
             }
             if let zmxAutoEnable = zmxAutoEnable {
                 updated.zmxAutoEnable = zmxAutoEnable
+            }
+            if let herdrCoreAutoEnable {
+                updated.herdrCoreAutoEnable = herdrCoreAutoEnable
             }
             updated.launchCommand = launchCommand
             updated.launchCommandMode = launchCommandMode
@@ -630,6 +637,9 @@ class SSHConnectionHistoryManager: ObservableObject {
             if let zmxAutoEnable = zmxAutoEnable {
                 updated.zmxAutoEnable = zmxAutoEnable
             }
+            if let herdrCoreAutoEnable {
+                updated.herdrCoreAutoEnable = herdrCoreAutoEnable
+            }
             updated.launchCommand = launchCommand
             updated.launchCommandMode = launchCommandMode
             // Always write, like launchCommand: nil means the user cleared the
@@ -673,6 +683,7 @@ class SSHConnectionHistoryManager: ObservableObject {
                 multiplexerSessionName: multiplexerSessionName,
                 keyResolutionHints: keyResolutionHints
             )
+            newEntry.herdrCoreAutoEnable = herdrCoreAutoEnable
             newEntry.tsshRelay = tsshRelay
             newEntry.extraJumpHops = extraJumpHops
             try? TSSHRelayStore.shared.update(owner: .history, key: newEntry.connectionIdentity,
@@ -806,7 +817,7 @@ class SSHConnectionHistoryManager: ObservableObject {
                     envelopeVersion >= HistoryExtensionPayload.extraJumpHopsVersion
                         ? remote.extraJumpHops
                         : (remote.extraJumpHops ?? existing.extraJumpHops)
-                let updated = SSHConnectionHistoryEntry(
+                var updated = SSHConnectionHistoryEntry(
                     id: existingUUID,  // Keep local UUID for consistency
                     username: remote.username,
                     host: remote.host,
@@ -845,6 +856,8 @@ class SSHConnectionHistoryManager: ObservableObject {
                     modifiedAt: remote.modifiedAt,
                     isDeleted: remote.isDeleted
                 )
+                // Not synced yet; keep this device's choice.
+                updated.herdrCoreAutoEnable = remote.herdrCoreAutoEnable ?? existing.herdrCoreAutoEnable
                 do {
                     try store.save(updated, updateTimestamp: false, notifySync: false)
                     applied += 1

@@ -183,6 +183,15 @@ nonisolated extension Settings {
         static let herdrControlHistoryLimitBytes = SettingKey(
             "herdrControlHistoryLimitBytes", default: 1_048_576, group: .multiplexer, configKey: "herdr-control-history-limit-bytes",
             title: String(localized: "herdr Control Scrollback Limit", comment: "Setting title"))
+        static let herdrCoreSessionDiscovery = SettingKey(
+            "herdrCoreSessionDiscoveryEnabled", default: true, group: .multiplexer, configKey: "herdr-core-session-discovery-enabled",
+            title: String(localized: "Discover herdr-core Terminals", comment: "Setting title"))
+        static let herdrCoreHistoryLines = SettingKey(
+            "herdrCoreHistoryLines", default: 2000, group: .multiplexer, configKey: "herdr-core-history-lines",
+            title: String(localized: "herdr-core Scrollback Lines", comment: "Setting title"))
+        static let herdrCoreShowFinished = SettingKey(
+            "herdrCoreShowFinished", default: false, group: .multiplexer, configKey: "herdr-core-show-finished",
+            title: String(localized: "Show Finished herdr-core Terminals", comment: "Setting title"))
         static let zmxSessionName = SettingKey(
             "zmxSessionName", default: "", group: .multiplexer, configKey: "zmx-session-name",
             title: String(localized: "zmx Session Name", comment: "Setting title"))
@@ -221,6 +230,7 @@ nonisolated extension Settings {
             tabCloseAction.erased, zellijSessionDiscovery.erased, herdrSessionName.erased,
             herdrCustomCommand.erased, herdrSessionDiscovery.erased,
             herdrDiscoveryAttachMode.erased, herdrAutoHideGatewayOnAttach.erased, herdrControlHistoryLimitBytes.erased,
+            herdrCoreSessionDiscovery.erased, herdrCoreHistoryLines.erased, herdrCoreShowFinished.erased,
             zmxSessionName.erased, zmxCustomCommand.erased, zmxSessionDiscovery.erased, localSessionDiscovery.erased,
             remoteSessionDiscovery.erased, sessionDiscoverySortOrder.erased, tabExposeMultiplexer.erased,
             detachBanner.erased, tmuxHiddenWindowsBySession, tmuxLastSessionByConnection,

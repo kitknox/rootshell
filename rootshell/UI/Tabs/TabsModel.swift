@@ -28,6 +28,7 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
         case remoteNetwork
         case tmux
         case herdr
+        case herdrCore
         case other
     }
 
@@ -44,6 +45,7 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
         case .remoteNetwork: return "network:\(value)"
         case .tmux: return "tmux:\(value)"
         case .herdr: return "herdr:\(value)"
+        case .herdrCore: return "herdr-core:\(value)"
         case .other: return "other:\(value)"
         }
     }
@@ -54,6 +56,10 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
 
     var herdrOwnerID: UUID? {
         kind == .herdr ? UUID(uuidString: value) : nil
+    }
+
+    static func herdrCore(ownerID: UUID) -> TabGroupID {
+        TabGroupID(kind: .herdrCore, value: ownerID.uuidString.lowercased())
     }
 
     static let local = TabGroupID(kind: .local, value: "local")
@@ -92,6 +98,8 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
             return "tmux"
         case .herdr:
             return "herdr"
+        case .herdrCore:
+            return "herdr-core"
         case .other:
             return value.isEmpty ? String(localized: "Other", comment: "Tab group title for uncategorized terminals") : value
         }
@@ -259,6 +267,17 @@ final class TabModel: Identifiable {
     var isHerdrWindow: Bool = false {
         didSet { markGroupingChanged(oldValue, isHerdrWindow) }
     }
+
+    var isHerdrCoreGateway: Bool = false {
+        didSet { markGroupingChanged(oldValue, isHerdrCoreGateway) }
+    }
+
+    /// An opened herdr-core terminal. Never persisted: the terminal keeps
+    /// running in the core and is reopened from the gateway's list.
+    var isHerdrCoreWindow: Bool = false {
+        didSet { markGroupingChanged(oldValue, isHerdrCoreWindow) }
+    }
+    var herdrCoreAddress: String?
 
     /// Another herdr client sizes this tab or holds its panes. Display only.
     var herdrIsControlledElsewhere = false
@@ -845,6 +864,7 @@ final class TabsModel {
             if !isRapidTabSwitching {
                 AgentAttentionCenter.shared.visibilityDidChange()
                 HerdrController.selectedTabDidChange(in: self)
+                HerdrCoreController.selectedTabDidChange(in: self)
             }
         }
     }
@@ -1219,6 +1239,7 @@ final class TabsModel {
         syncDisplayedTab()
         AgentAttentionCenter.shared.visibilityDidChange()
         HerdrController.selectedTabDidChange(in: self)
+        HerdrCoreController.selectedTabDidChange(in: self)
         onRapidTabSwitchSettled?(origin, selectedTabID)
     }
 
@@ -1998,6 +2019,16 @@ final class TabsModel {
             let components = gateway.map { gatewayNaming(for: $0).menuComponents(session: session) } ?? [session]
             return TabOrderRules.scopeTitle(components: components, fallback: id.title)
         }
+        if id.kind == .herdrCore {
+            // Several hosts each have a herdr-core family; name them apart.
+            guard let gateway = tabIDs.compactMap({ byID[$0] }).first(where: { $0.isHerdrCoreGateway }),
+                  let ownerID = Self.herdrCoreOwnerID(for: gateway) else { return id.title }
+            let session = HerdrCoreController.controller(forGateway: ownerID)?.sessionName
+            return TabOrderRules.scopeTitle(
+                components: gatewayNaming(for: gateway).menuComponents(session: session),
+                fallback: id.title
+            )
+        }
         guard id.kind == .tmux else { return id.title }
         if let gateway = tabIDs.compactMap({ byID[$0] }).first(where: { $0.isTmuxGateway }) {
             return TabOrderRules.scopeTitle(
@@ -2143,7 +2174,9 @@ final class TabsModel {
 
         var ids: [UUID: TabGroupID] = [:]
         for tab in groupableTabs {
-            if let ownerID = TmuxTabBadgeResolver.herdrOwnerID(for: tab) {
+            if let ownerID = Self.herdrCoreOwnerID(for: tab) {
+                ids[tab.id] = .herdrCore(ownerID: ownerID)
+            } else if let ownerID = TmuxTabBadgeResolver.herdrOwnerID(for: tab) {
                 ids[tab.id] = .herdr(ownerID: ownerID)
             } else if let ownerID = Self.tmuxOwnerID(for: tab) {
                 ids[tab.id] = .tmux(ownerID: ownerID)
@@ -2164,6 +2197,13 @@ final class TabsModel {
             }
         }
         return ids
+    }
+
+    /// The gateway terminal UUID a herdr-core tab family hangs off.
+    static func herdrCoreOwnerID(for tab: TabModel) -> UUID? {
+        if tab.isHerdrCoreWindow { return tab.owningGatewayTerminalUUID }
+        guard tab.isHerdrCoreGateway else { return nil }
+        return tab.splitTree.terminalLeaves.first(where: { $0.herdrCoreController != nil })?.uuid
     }
 
     private static func isLocal(_ tab: TabModel) -> Bool {

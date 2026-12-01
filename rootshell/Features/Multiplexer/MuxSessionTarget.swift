@@ -7,12 +7,14 @@ nonisolated enum MultiplexerType: String, Codable, Sendable, Equatable, Hashable
     case zellij
     case herdr
     case zmx
+    /// herdr-core: never an attach target; the gateway lists its terminals.
+    case herdrCore
 
     /// Whether the multiplexer, rather than its inner program, owns the screen.
     var ownsAlternateScreen: Bool {
         switch self {
         case .tmux, .zellij, .herdr: return true
-        case .zmx: return false
+        case .zmx, .herdrCore: return false
         }
     }
 
@@ -24,6 +26,7 @@ nonisolated enum MultiplexerType: String, Codable, Sendable, Equatable, Hashable
         case .zellij: return "rectangle.split.3x1"
         case .herdr: return "square.grid.2x2"
         case .zmx: return "rectangle"
+        case .herdrCore: return "server.rack"
         }
     }
 }
@@ -43,6 +46,7 @@ nonisolated struct MuxSessionTarget: Codable, Equatable, Hashable, Sendable {
           tmuxSocket: TmuxSocketIdentity? = .defaultServer,
           tmuxSocketSelector: TmuxSocketIdentity? = nil) {
         guard let sessionName, !sessionName.isEmpty else { return nil }
+        guard type != .herdrCore else { return nil }
         guard type != .tmux || tmuxSocket != nil else { return nil }
         self.type = type
         self.sessionName = sessionName
@@ -79,6 +83,8 @@ nonisolated struct MuxSessionTarget: Codable, Equatable, Hashable, Sendable {
         case .zmx:
             // An inherited ZMX_SESSION turns attach into a leader-routed switch.
             command = "ZMX_SESSION= ZMX_SESSION_PREFIX= exec zmx attach \(name)"
+        case .herdrCore:
+            return nil
         }
         return LoginShellCommand.runInPOSIXShell(LoginShellCommand.pathPrefix + command)
     }

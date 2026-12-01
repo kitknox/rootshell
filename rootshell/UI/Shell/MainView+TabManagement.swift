@@ -430,6 +430,9 @@ extension MainView {
         if let controller = newTabTmuxController(for: terminal), controller.isActive {
             return NewTabRequest(target: .tmux(terminal.uuid, controller), localDirectory: terminal.inheritableLocalDirectory)
         }
+        if let controller = HerdrCoreController.controller(for: terminal), controller.isActive {
+            return NewTabRequest(target: .herdrCore(controller), localDirectory: nil)
+        }
         if let controller = HerdrController.controller(for: terminal), controller.isActive {
             let target = controller.newTabTarget(inWorkspaceOf: terminals[selectedTabIndex])
             return NewTabRequest(
@@ -440,7 +443,7 @@ extension MainView {
         switch terminal.connectionConfig {
         case .local:
             // A stale multiplexer surface is not a real local shell.
-            guard !terminal.isMultiplexerPane else {
+            guard !terminal.isMultiplexerPane, !terminal.isHerdrCorePane else {
                 return NewTabRequest(target: .connections, localDirectory: nil)
             }
             let directory = terminal.inheritableLocalDirectory
@@ -507,6 +510,12 @@ extension MainView {
         case .herdr(let controller, let workspaceID, let afterTabID):
             if controller.requestNewTab(workspaceID: workspaceID, afterTabID: afterTabID) { return }
             unavailableNewTabRequest = request
+        case .herdrCore(let controller):
+            guard controller.isActive else {
+                unavailableNewTabRequest = request
+                return
+            }
+            controller.newTerminal()
         case .connection(let original, let profileID):
             // Never reuse roam/cloud session IDs. Keep the effective config and
             // profile provenance rather than re-reading an edited saved profile.
@@ -1017,6 +1026,15 @@ extension MainView {
         if handleHerdrWindowTabClose(closingTab) {
             return
         }
+        // herdr-core: closing the gateway ends the connection and the tabs it
+        // opened; the terminals keep running in the core.
+        if closingTab.isHerdrCoreGateway,
+           let controller = closingTab.splitTree.terminalLeaves.first(where: { $0.herdrCoreController != nil })?.herdrCoreController {
+            controller.stop()
+            guard let resolved = terminals.firstIndex(where: { $0.id == closingTab.id }) else { return }
+            closeTab(at: resolved)
+            return
+        }
         if closingTab.isHerdrGateway,
            let controller = closingTab.splitTree.terminalLeaves.first(where: { $0.herdrController != nil })?.herdrController {
             controller.stop()
@@ -1237,6 +1255,7 @@ struct NewTabRequest {
         case tmux(UUID, TmuxController)
         /// New herdr tab beside the captured tab, even if the chooser changes focus.
         case herdr(HerdrController, workspaceID: String?, afterTabID: String?)
+        case herdrCore(HerdrCoreController)
         case connections
     }
 
@@ -1248,6 +1267,7 @@ struct NewTabRequest {
         case .local, .connections: return nil
         case .tmux: return String(localized: "New tmux Window")
         case .herdr: return String(localized: "New herdr Tab")
+        case .herdrCore: return String(localized: "New herdr-core Terminal")
         case .connection(let config, _):
             return String(localized: "Duplicate “\(config.hostDisplayName)”")
         }

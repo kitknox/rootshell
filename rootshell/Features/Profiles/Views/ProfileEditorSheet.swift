@@ -173,6 +173,7 @@ struct ProfileEditorSheet: View {
     // herdr auto-attach (mutually exclusive with enableTmux via the picker)
     @State private var enableHerdr: Bool = false
     @State private var enableZmx: Bool = false
+    @State private var enableHerdrCore: Bool = false
 
     // Globals the multiplexer captions fall back to. Observed rather than read
     // directly so the captions refresh when Settings change; the values
@@ -1457,11 +1458,13 @@ struct ProfileEditorSheet: View {
         Binding(
             get: { TmuxLaunchSelection(tmuxEnabled: enableTmux, mode: effectiveTmuxAutoMode,
                                        herdrEnabled: enableHerdr, zmxEnabled: enableZmx,
-                                       herdrMode: effectiveHerdrAutoMode) },
+                                       herdrMode: effectiveHerdrAutoMode,
+                                       herdrCoreEnabled: enableHerdrCore && connectionProtocol != .mosh) },
             set: { sel in
                 enableTmux = sel.tmuxEnabled
                 enableHerdr = sel.herdrEnabled
                 enableZmx = sel.zmxEnabled
+                enableHerdrCore = sel.herdrCoreEnabled
                 if sel.tmuxEnabled { tmuxAutoMode = sel.mode }
                 if sel.herdrEnabled { herdrAutoMode = sel.herdrMode }
             }
@@ -1508,6 +1511,9 @@ struct ProfileEditorSheet: View {
                 if connectionProtocol != .mosh {
                     Text("herdr (control)").tag(TmuxLaunchSelection.herdrControl)
                 }
+                if connectionProtocol != .mosh {
+                    Text("herdr-core").tag(TmuxLaunchSelection.herdrCore)
+                }
                 Text("zmx").tag(TmuxLaunchSelection.zmx)
             }
             .pickerStyle(.menu)
@@ -1541,6 +1547,11 @@ struct ProfileEditorSheet: View {
                     .themedRow()
             } else if enableHerdr {
                 Text("Attach to or create herdr session \"\(multiplexerCaptionSessionName)\" on connect")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .themedRow()
+            } else if tmuxLaunchSelection.wrappedValue == .herdrCore {
+                Text("List the terminals in herdr-core session \"\(multiplexerCaptionSessionName)\" on connect")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .themedRow()
@@ -1971,6 +1982,7 @@ struct ProfileEditorSheet: View {
             enableHerdr = config.herdrAutoEnable
             herdrAutoMode = config.herdrAutoMode
             enableZmx = config.zmxAutoEnable
+            enableHerdrCore = config.herdrCoreAutoEnable
 
             // Load launch command
             launchCommand = config.launchCommand ?? ""
@@ -2063,6 +2075,7 @@ struct ProfileEditorSheet: View {
             enableHerdr = entry.herdrAutoEnable ?? false
             herdrAutoMode = entry.herdrAutoMode ?? .regular
             enableZmx = entry.zmxAutoEnable ?? false
+            enableHerdrCore = entry.herdrCoreAutoEnable ?? false
 
             // Launch command from history
             launchCommand = entry.launchCommand ?? ""
@@ -2203,6 +2216,7 @@ struct ProfileEditorSheet: View {
         finalConfig.herdrAutoEnable = enableHerdr
         finalConfig.herdrAutoMode = effectiveHerdrAutoMode
         finalConfig.zmxAutoEnable = enableZmx
+        finalConfig.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh
 
         // TERM override. Empty (or malformed) means inherit the global default
         // rather than pinning a value that would silently fall back anyway.
@@ -2663,6 +2677,7 @@ private struct ProfileMultiplexerSessionEditor: View {
 
     private var isHerdr: Bool { selection.herdrEnabled }
     private var isZmx: Bool { selection == .zmx }
+    private var isHerdrCore: Bool { selection == .herdrCore }
 
     private var trimmed: String {
         sessionName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2671,6 +2686,7 @@ private struct ProfileMultiplexerSessionEditor: View {
     /// The global this profile inherits when no override is set, shown as the
     /// detail on the "Use Global Default" row.
     private var globalDetail: String {
+        if isHerdrCore { return "default" }
         if isHerdr {
             let name = herdrSessionNameSetting.trimmingCharacters(in: .whitespacesAndNewlines)
             return SSHConfig.isEmbeddableHerdrSessionName(name) ? name : "default"
@@ -2687,6 +2703,8 @@ private struct ProfileMultiplexerSessionEditor: View {
     /// selected. Reading the wrong one here would disable the field for a
     /// command the connection will never run.
     private var customCommandSetting: String {
+        // hc connect has no auto-start command override.
+        if isHerdrCore { return "" }
         if isHerdr { return herdrCustomCommandSetting }
         if isZmx { return zmxCustomCommandSetting }
         return tmuxCustomCommandSetting
@@ -2754,6 +2772,8 @@ private struct ProfileMultiplexerSessionEditor: View {
                     Text("Ignored when a custom auto-start command is set in Settings.")
                 } else if isHerdr {
                     Text("The herdr session this profile attaches to on connect. Leave on the global default to use the session name from Settings. Names may use letters, numbers, '.', '_' and '-' (\".\" and \"..\" alone are reserved).")
+                } else if isHerdrCore {
+                    Text("The herdr-core session (`hc connect --session`) this connection lists. Leave on the global default for the default session. Names may use letters, numbers, '.', '_' and '-'.")
                 } else if isZmx {
                     Text("The zmx session this profile attaches to or creates on connect. Leave on the global default to use the session name from Settings. Names may use letters, numbers, '.', '_' and '-', and may not start with '-'.")
                 } else {
