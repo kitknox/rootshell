@@ -171,9 +171,6 @@ struct SSHKeyRow: View {
     /// Legacy-encrypted key that needs a one-time manual unlock on this device
     let needsUnlock: Bool
 
-    /// Fixed width for badge alignment (accommodates "ED25519")
-    private static let badgeWidth: CGFloat = 62
-
     /// Backward-compatible initializer
     init(key: SSHKey, isDefault: Bool) {
         self.key = key
@@ -189,10 +186,7 @@ struct SSHKeyRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            // Key type badge with fixed width for alignment
-            Text(key.keyType.shortName).font(.caption.bold()).foregroundStyle(keyTypeColor).frame(width: Self.badgeWidth).padding(.vertical, 4).background(
-                keyTypeColor.opacity(0.18)
-            ).cornerRadius(6)
+            KeyTypeBadge(label: key.keyType.shortName, tint: key.keyType.badgeTint)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -236,23 +230,6 @@ struct SSHKeyRow: View {
 
             Spacer()
         }.padding(.vertical, 4).contentShape(Rectangle())
-    }
-
-    private var keyTypeColor: Color {
-        switch key.keyType {
-        case .rsa: return .red
-        case .ed25519: return .blue
-        case .ecdsaP256: return .green
-        case .ecdsaP384: return .orange
-        case .ecdsaP521: return .purple
-        case .yubiKeyPIV: return .yellow
-        case .yubiKeyFIDO2: return .cyan
-        case .appleFIDO2: return .teal
-        case .applePasskey: return .blue
-        case .secureEnclaveP256: return .indigo
-        case .externalAgent: return .mint
-        case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: return .pink
-        }
     }
 
     private func certificateBadgeColor(_ cert: SSHUserCertificateInfo) -> Color {

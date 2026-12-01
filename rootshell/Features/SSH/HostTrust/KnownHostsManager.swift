@@ -70,6 +70,7 @@ final class KnownHostsManager: ObservableObject {
 
     /// Add or update a known host
     func addHost(_ host: KnownHost) {
+        objectWillChange.send()
         // Check if host already exists by legacy ID
         if let existingUUID = legacyIdToUUID[host.legacyId],
            var existing = store.record(for: existingUUID) {
@@ -102,6 +103,7 @@ final class KnownHostsManager: ObservableObject {
         let legacyId = "\(hostname):\(port)"
         guard let uuid = legacyIdToUUID[legacyId],
               var host = store.record(for: uuid) else { return }
+        objectWillChange.send()
 
         host.updateLastSeen()
         try? store.save(host)
@@ -112,6 +114,7 @@ final class KnownHostsManager: ObservableObject {
         let legacyId = "\(hostname):\(port)"
         guard let uuid = legacyIdToUUID[legacyId] else { return }
 
+        objectWillChange.send()
         try? store.softDelete(id: uuid)
         legacyIdToUUID.removeValue(forKey: legacyId)
         logger.info("Removed known host: \(hostname):\(port)")
@@ -122,6 +125,7 @@ final class KnownHostsManager: ObservableObject {
     func removeHost(id: UUID) {
         guard let host = store.record(for: id) else { return }
 
+        objectWillChange.send()
         try? store.softDelete(id: id)
         legacyIdToUUID.removeValue(forKey: host.legacyId)
         logger.info("Removed known host: \(host.hostname):\(host.port)")
@@ -130,6 +134,7 @@ final class KnownHostsManager: ObservableObject {
 
     /// Remove all known hosts
     func removeAll() {
+        objectWillChange.send()
         for host in store.activeRecords {
             try? store.softDelete(id: host.id)
         }
@@ -181,6 +186,7 @@ final class KnownHostsManager: ObservableObject {
     func applyRemoteChangesWithFailures(
         _ remoteHosts: [KnownHost]
     ) -> (applied: Int, failures: [(id: UUID, error: Error)]) {
+        objectWillChange.send()
         var applied = 0
         var failures: [(id: UUID, error: Error)] = []
 
@@ -246,6 +252,7 @@ final class KnownHostsManager: ObservableObject {
     /// Apply remote deletions from CloudKit change sets
     func applyRemoteDeletions(recordNames: Set<String>) {
         guard !recordNames.isEmpty else { return }
+        objectWillChange.send()
 
         var deletedCount = 0
 
@@ -277,6 +284,7 @@ final class KnownHostsManager: ObservableObject {
 
     /// Reload hosts from disk
     func reload() {
+        objectWillChange.send()
         store.reload()
         rebuildLegacyIdLookup()
     }
