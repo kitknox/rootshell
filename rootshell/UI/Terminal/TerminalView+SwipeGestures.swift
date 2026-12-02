@@ -38,6 +38,11 @@ extension Ghostty.TerminalView {
 
     private func performPreset(_ preset: SwipeGesturePreset) {
         if preset == .none { return }
+        if preset == .toggleTrackpadCursor {
+            triggerHapticFeedback()
+            toggleTrackpadCursor()
+            return
+        }
         // App-action presets post a notification; sequence presets write to the terminal.
         if let name = preset.notificationName {
             triggerHapticFeedback()

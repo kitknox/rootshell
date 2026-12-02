@@ -637,6 +637,9 @@ extension VNCKeyboardAccessoryCoordinator: TerminalKeyboardAccessoryHost {
         keyboardCapture.toggleCaptureMode()
     }
 
+    /// Screen Sharing has its own trackpad pointer in the HUD.
+    func keyboardToggleTrackpadCursor() {}
+
     func keyboardToggleBrightnessHUD() {
         pane?.toggleBrightnessHUD()
     }

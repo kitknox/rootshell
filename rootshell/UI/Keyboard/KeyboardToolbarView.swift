@@ -615,6 +615,9 @@ class KeyboardToolbarView: UIView {
     /// Callback when toggle mouse capture button is tapped
     var onToggleMouseCaptureRequested: (() -> Void)?
 
+    /// Callback when the trackpad cursor button is tapped
+    var onTrackpadCursorRequested: (() -> Void)?
+
     /// Callback when AI agent button is tapped
     var onAIAgentRequested: (() -> Void)?
 
@@ -682,6 +685,9 @@ class KeyboardToolbarView: UIView {
     private var modifierButtons: [KeyboardModifierButton] = []
     private var dismissButton: KeyboardSymbolButton?
     private var mouseCaptureToggleButton: KeyboardSymbolButton?
+    private var trackpadCursorButton: KeyboardSymbolButton?
+    /// Survives rebuilds so a recreated button keeps its lit state.
+    private var trackpadCursorActive = false
     #if os(visionOS)
     private var arrowToggleButton: KeyboardSymbolButton?
     #else
@@ -1260,6 +1266,7 @@ class KeyboardToolbarView: UIView {
         // Reset tracked references
         dismissButton = nil
         mouseCaptureToggleButton = nil
+        trackpadCursorButton = nil
         arrowToggleButton = nil
         extraKeysToggleButton = nil
 
@@ -1560,6 +1567,8 @@ class KeyboardToolbarView: UIView {
             return createAppSettingsButton()
         case .toggleMouseCapture:
             return createToggleMouseCaptureButton()
+        case .trackpadCursor:
+            return createTrackpadCursorButton()
         case .aiAgent:
             return createAIAgentButton()
         case .brightnessBoost:
@@ -1869,6 +1878,19 @@ class KeyboardToolbarView: UIView {
         )
         button.delegate = self
         mouseCaptureToggleButton = button
+        return button
+    }
+
+    private func createTrackpadCursorButton() -> KeyboardSymbolButton {
+        let button = KeyboardSymbolButton(
+            key: KeyID.trackpadCursor.keyValue,
+            display: .icon(KeyID.trackpadCursor.iconName ?? "cursorarrow"),
+            sizes: sizes
+        )
+        button.accessibilityLabel = KeyID.trackpadCursor.displayName
+        button.isActive = trackpadCursorActive
+        button.delegate = self
+        trackpadCursorButton = button
         return button
     }
 
@@ -2349,6 +2371,11 @@ class KeyboardToolbarView: UIView {
         mouseCaptureToggleButton?.isActive = active
     }
 
+    func setTrackpadCursorActive(_ active: Bool) {
+        trackpadCursorActive = active
+        trackpadCursorButton?.isActive = active
+    }
+
     func updateSizes(_ newSizes: KeyboardSizes) {
         extraKeysToggleButton?.cancelTouchInteraction()
         sizes = newSizes
@@ -2505,6 +2532,10 @@ extension KeyboardToolbarView: KeyboardButtonDelegate {
         }
         if key == "__toggleMouseCapture__" {
             onToggleMouseCaptureRequested?()
+            return
+        }
+        if key == KeyID.trackpadCursor.keyValue {
+            onTrackpadCursorRequested?()
             return
         }
         if key == "__aiAgent__" {

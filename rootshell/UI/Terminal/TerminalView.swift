@@ -403,6 +403,9 @@ extension Ghostty {
                 if oldValue && !isMouseCaptured {
                     multiplexerScrollObserver?.reset()
                 }
+                #if !targetEnvironment(macCatalyst)
+                trackpadCursor?.refresh()
+                #endif
             }
         }
 
@@ -885,6 +888,8 @@ extension Ghostty {
         // MARK: Mouse Interaction Overlay
         private var mouseInteractionOverlayHost: UIHostingController<InputModeOverlayView>?
         private var mouseInteractionOverlayDismissTask: Task<Void, Never>?
+        /// Lifts the toast out of the band drawn under the toolbar and keyboard.
+        private var mouseInteractionOverlayCenterY: NSLayoutConstraint?
 
         /// Timestamp of last space insertion for double-space-for-period detection
         private var lastSpaceInsertTime: Date?
@@ -1297,6 +1302,10 @@ extension Ghostty {
         var captureScrollPanGesture: UIPanGestureRecognizer?
         /// Long press gesture for mouse click during mouse capture + scroll mode
         var captureLongPressGesture: UILongPressGestureRecognizer?
+        #if !targetEnvironment(macCatalyst)
+        /// Set while trackpad cursor mode is on for this terminal.
+        var trackpadCursor: TrackpadCursorController?
+        #endif
         /// Start point for a direct-finger short tap in mouse capture + scroll mode.
         var captureTapStartPoint: CGPoint?
         /// Touch timestamp for the capture-mode tap candidate.
@@ -3883,12 +3892,15 @@ extension Ghostty {
                 host.view.isUserInteractionEnabled = false
 
                 addSubview(host.view)
+                let centerY = host.view.centerYAnchor.constraint(equalTo: centerYAnchor)
                 NSLayoutConstraint.activate([
                     host.view.centerXAnchor.constraint(equalTo: centerXAnchor),
-                    host.view.centerYAnchor.constraint(equalTo: centerYAnchor),
+                    centerY,
                 ])
+                mouseInteractionOverlayCenterY = centerY
                 mouseInteractionOverlayHost = host
             }
+            updateMouseInteractionOverlayPlacement()
 
             // Start the fade only after a full visible interval, rather than
             // immediately animating alpha back to zero with an animation delay.
@@ -3897,6 +3909,10 @@ extension Ghostty {
                 guard !Task.isCancelled, let self else { return }
                 self.hideMouseInteractionOverlay()
             }
+        }
+
+        func updateMouseInteractionOverlayPlacement() {
+            mouseInteractionOverlayCenterY?.constant = -bottomUnderlap / 2
         }
 
         private func hideMouseInteractionOverlay() {
@@ -4029,6 +4045,10 @@ extension Ghostty {
         override func layoutSubviews() {
             super.layoutSubviews()
             updateBrightnessHUDPlacement()
+            updateMouseInteractionOverlayPlacement()
+            #if !targetEnvironment(macCatalyst)
+            trackpadCursor?.boundsDidChange()
+            #endif
 
             // On Mac Catalyst, batch the sublayer-frame change with the
             // surface-size update inside one CATransaction so Core Animation
@@ -5310,6 +5330,10 @@ extension Ghostty.TerminalView: TerminalKeyboardAccessoryHost {
 
     func keyboardToggleMouseCapture() {
         toggleMouseReporting()
+    }
+
+    func keyboardToggleTrackpadCursor() {
+        toggleTrackpadCursor()
     }
 
     func keyboardToggleBrightnessHUD() {

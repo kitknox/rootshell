@@ -1019,9 +1019,13 @@ extension Ghostty.TerminalView {
             // This allows momentum to continue if user quickly swipes again
             interruptMomentumAnimation()
 
-            // Update mouse position so scroll events target correct tmux split
-            let location = gesture.location(in: self)
-            lastMousePosition = location
+            // Update mouse position so scroll events target correct tmux split;
+            // with the trackpad cursor showing, that is the pointer, not the fingers.
+            if let cursor = trackpadCursor, cursor.isShowing {
+                lastMousePosition = cursor.pointerPosition
+            } else {
+                lastMousePosition = gesture.location(in: self)
+            }
 
         case .changed:
             let translation = gesture.translation(in: self)

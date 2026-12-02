@@ -29,7 +29,13 @@ extension UITouch {
 #if !targetEnvironment(macCatalyst)
 class TouchOnlyGestureDelegate: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        touch.type != .indirectPointer
+        // The trackpad cursor owns fingers; a tap waiting on its double tap
+        // would hold back the touchesEnded the cursor times clicks by.
+        if touch.type == .direct,
+           (gestureRecognizer.view as? Ghostty.TerminalView)?.trackpadCursor?.isShowing == true {
+            return false
+        }
+        return touch.type != .indirectPointer
     }
 }
 #endif
@@ -2283,6 +2289,13 @@ extension Ghostty.TerminalView {
             Self.lastPencilContactView = self
         }
 
+        #if !targetEnvironment(macCatalyst)
+        if touch.type == .direct, let cursor = trackpadCursor, cursor.isShowing {
+            cursor.touchesBegan(touches, with: event)
+            return
+        }
+        #endif
+
         if touch.type == .direct {
             updateSelectionSuppressionForDirectTouches(touches, event: event)
         }
@@ -2388,6 +2401,13 @@ extension Ghostty.TerminalView {
             return
         }
 
+        #if !targetEnvironment(macCatalyst)
+        if touch.type == .direct, let cursor = trackpadCursor, cursor.isShowing {
+            cursor.touchesMoved(touches, with: event)
+            return
+        }
+        #endif
+
         if touch.type == .direct {
             updateSelectionSuppressionForDirectTouches(touches, event: event)
             updateCaptureTapCandidate(touch)
@@ -2430,6 +2450,13 @@ extension Ghostty.TerminalView {
             super.touchesEnded(touches, with: event)
             return
         }
+
+        #if !targetEnvironment(macCatalyst)
+        if touch.type == .direct, let cursor = trackpadCursor, cursor.isShowing {
+            cursor.touchesEnded(touches, with: event)
+            return
+        }
+        #endif
 
         if touch.type == .direct {
             updateSelectionSuppressionForDirectTouches(touches, event: event)
@@ -2503,6 +2530,13 @@ extension Ghostty.TerminalView {
             super.touchesCancelled(touches, with: event)
             return
         }
+
+        #if !targetEnvironment(macCatalyst)
+        if touch.type == .direct, let cursor = trackpadCursor, cursor.isShowing {
+            cursor.touchesCancelled(touches, with: event)
+            return
+        }
+        #endif
 
         if touch.type == .direct {
             updateSelectionSuppressionForDirectTouches(touches, event: event)
@@ -2704,8 +2738,13 @@ extension Ghostty.TerminalView: UIEditMenuInteractionDelegate {
         menuFor configuration: UIEditMenuConfiguration,
         suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
-        // Don't show edit menu in capture mode (unless scroll mode is active)
-        if isMouseCaptured && !isTouchScrollMode {
+        // Don't show edit menu in capture mode (unless scroll mode or the trackpad cursor is active)
+        #if targetEnvironment(macCatalyst)
+        let trackpadCursorShowing = false
+        #else
+        let trackpadCursorShowing = trackpadCursor?.isShowing == true
+        #endif
+        if isMouseCaptured && !isTouchScrollMode && !trackpadCursorShowing {
             return nil
         }
 
@@ -3259,6 +3298,13 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
            touchView === hud || touchView.isDescendant(of: hud) {
             return false
         }
+        // Refused here rather than at begin, so none of them hold touches back from the cursor.
+        #if !targetEnvironment(macCatalyst)
+        if gestureRecognizer.view === self, let cursor = trackpadCursor, cursor.isShowing,
+           !cursor.allows(gestureRecognizer) {
+            return false
+        }
+        #endif
         return true
     }
 
@@ -3300,6 +3346,14 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
            !herdrGatewayAllowsGesture(gestureRecognizer) {
             return false
         }
+        // Trackpad cursor: covers recognizers without this view as their delegate.
+        // Its own taps would otherwise fall to the capture-mode tap gate below.
+        #if !targetEnvironment(macCatalyst)
+        if gestureRecognizer.view === self, let cursor = trackpadCursor, cursor.isShowing {
+            if cursor.owns(gestureRecognizer) { return true }
+            if !cursor.allows(gestureRecognizer) { return false }
+        }
+        #endif
         if let shouldBegin = shouldBeginTrackpadTabSwipeGesture(gestureRecognizer) {
             return shouldBegin
         }

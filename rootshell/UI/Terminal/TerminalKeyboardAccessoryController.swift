@@ -41,6 +41,7 @@ protocol TerminalKeyboardAccessoryHost: AnyObject {
     func keyboardPaste()
     func keyboardToggleCompose()
     func keyboardToggleMouseCapture()
+    func keyboardToggleTrackpadCursor()
     func keyboardToggleBrightnessHUD()
     /// Two bare presses of one modifier. Only a remote screen has a use for them.
     func keyboardSendModifierDoublePress(_ modifier: KeyModifiers)
@@ -1623,6 +1624,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
         keyboardAccessory?.onToggleMouseCaptureRequested = { [weak self] in
             self?.host?.keyboardToggleMouseCapture()
+        }
+
+        keyboardAccessory?.onTrackpadCursorRequested = { [weak self] in
+            self?.host?.keyboardToggleTrackpadCursor()
         }
 
         keyboardAccessory?.onBrightnessBoostRequested = { [weak self] in

@@ -315,6 +315,9 @@ private struct SwipeBindingPickerView: View {
             panePresetsSection
             tmuxPresetsSection
             zellijPresetsSection
+            #if !targetEnvironment(macCatalyst)
+            mousePresetsSection
+            #endif
             if !toolbarManager.customKeys.isEmpty {
                 customKeysSection
             }
@@ -369,6 +372,16 @@ private struct SwipeBindingPickerView: View {
             }
         } header: {
             Text("Zellij")
+        }
+    }
+
+    private var mousePresetsSection: some View {
+        Section {
+            presetRow(.toggleTrackpadCursor)
+        } header: {
+            Text("Mouse")
+        } footer: {
+            Text("While the trackpad cursor is on, swipe with two fingers instead of one.")
         }
     }
 
@@ -492,6 +505,7 @@ private struct SwipeBindingPickerView: View {
         case .tmuxPreviousWindow, .zellijPreviousTab: return "rectangle.stack.badge.minus"
         case .tmuxNextSession: return "macwindow.badge.plus"
         case .tmuxPreviousSession: return "macwindow"
+        case .toggleTrackpadCursor: return "cursorarrow.motionlines"
         }
     }
 }

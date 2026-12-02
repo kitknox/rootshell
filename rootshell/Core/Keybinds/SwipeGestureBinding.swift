@@ -135,6 +135,7 @@ enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, 
     case tmuxPreviousSession
     case zellijNextTab
     case zellijPreviousTab
+    case toggleTrackpadCursor
 
     var id: String { rawValue }
 
@@ -162,6 +163,8 @@ enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, 
             return String(localized: "Zellij: Next Tab", comment: "Swipe preset: enter zellij tab mode and move to next tab")
         case .zellijPreviousTab:
             return String(localized: "Zellij: Previous Tab", comment: "Swipe preset: enter zellij tab mode and move to previous tab")
+        case .toggleTrackpadCursor:
+            return String(localized: "Toggle Trackpad Cursor", comment: "Swipe preset: turn the trackpad cursor on or off")
         }
     }
 

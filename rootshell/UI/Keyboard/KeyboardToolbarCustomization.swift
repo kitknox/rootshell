@@ -74,6 +74,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
     case newConnection
     case appSettings
     case toggleMouseCapture
+    case trackpadCursor
     case aiAgent
     case brightnessBoost
     case typePassword
@@ -146,6 +147,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .newConnection: return String(localized: "New Connection")
         case .appSettings: return String(localized: "App Settings")
         case .toggleMouseCapture: return String(localized: "Toggle Mouse Capture")
+        case .trackpadCursor: return String(localized: "Trackpad Cursor")
         case .aiAgent: return String(localized: "AI Agent")
         case .brightnessBoost: return String(localized: "Brightness Boost")
         case .typePassword: return String(localized: "Type Password")
@@ -186,6 +188,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .newConnection: return "plus"
         case .appSettings: return "slider.horizontal.3"
         case .toggleMouseCapture: return "computermouse"
+        case .trackpadCursor: return "cursorarrow.motionlines"
         case .aiAgent: return "sparkles"
         case .brightnessBoost: return "sun.max"
         case .typePassword: return "key.fill"
@@ -255,6 +258,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .newConnection: return "__newConnection__"
         case .appSettings: return "__appSettings__"
         case .toggleMouseCapture: return "__toggleMouseCapture__"
+        case .trackpadCursor: return "__trackpadCursor__"
         case .aiAgent: return "__aiAgent__"
         case .brightnessBoost: return "__brightnessBoost__"
         case .typePassword: return "__typePassword__"
@@ -312,6 +316,13 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
     var isAvailable: Bool {
         switch self {
         case .dictation: return DictationSupport.isEnabled
+        case .trackpadCursor:
+            // A Mac always has a real pointer.
+            #if targetEnvironment(macCatalyst)
+            return false
+            #else
+            return true
+            #endif
         case .httpCapture:
             #if !CHINA_BUILD && (!targetEnvironment(macCatalyst) || STANDALONE)
             return true
@@ -338,7 +349,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .arrowDrawerToggle, .arrowUp, .arrowDown, .arrowLeft, .arrowRight: return .navigation
         case .dismiss, .tabSwitcher, .compose, .writingAssistance, .toolbarSettings, .paste, .voiceAgent,
              .toggleFullScreen, .toggleTabBar, .newConnection, .appSettings,
-             .toggleMouseCapture, .aiAgent, .brightnessBoost, .typePassword, .clipboardManager, .fileManager, .httpCapture, .dictation,
+             .toggleMouseCapture, .trackpadCursor, .aiAgent, .brightnessBoost, .typePassword, .clipboardManager, .fileManager, .httpCapture, .dictation,
              .choosePaneToZoom, .togglePaneZoom, .gitDiff: return .action
         case .drawerToggle: return .toggle
         default: return .symbol
@@ -650,7 +661,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
 
     // MARK: - Defaults
 
-    static let currentVersion = 20
+    static let currentVersion = 21
 
     static func defaultConfig(for idiom: UIUserInterfaceIdiom) -> ToolbarLayoutConfig {
         switch idiom {
@@ -716,6 +727,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.togglePaneZoom),
             .builtIn(.newConnection),
             .builtIn(.toggleMouseCapture),
+            .builtIn(.trackpadCursor),
             .builtIn(.aiAgent),
             .builtIn(.brightnessBoost),
             .builtIn(.clipboardManager),
@@ -774,6 +786,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.togglePaneZoom),
             .builtIn(.newConnection),
             .builtIn(.toggleMouseCapture),
+            .builtIn(.trackpadCursor),
             .builtIn(.aiAgent),
             .builtIn(.brightnessBoost),
             .builtIn(.clipboardManager),

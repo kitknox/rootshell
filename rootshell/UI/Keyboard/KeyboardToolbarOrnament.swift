@@ -119,6 +119,10 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
             coordinator?.focusedTerminal?.toggleMouseReporting()
         }
 
+        toolbar.onTrackpadCursorRequested = { [weak coordinator] in
+            coordinator?.focusedTerminal?.toggleTrackpadCursor()
+        }
+
         toolbar.onAIAgentRequested = { [weak toolbar] in
             NotificationCenter.default.post(name: .toggleAIAgent, object: toolbar)
         }

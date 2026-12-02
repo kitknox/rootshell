@@ -127,6 +127,13 @@ class KeyboardAccessoryView: UIInputView {
         }
     }
 
+    /// Callback when the trackpad cursor button is tapped
+    var onTrackpadCursorRequested: (() -> Void)? {
+        didSet {
+            toolbarView.onTrackpadCursorRequested = onTrackpadCursorRequested
+        }
+    }
+
     /// Callback when AI agent button is tapped
     var onAIAgentRequested: (() -> Void)? {
         didSet {
