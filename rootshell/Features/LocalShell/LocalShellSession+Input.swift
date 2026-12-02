@@ -402,6 +402,13 @@ extension LocalShellSession {
             return
         }
 
+        #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        if lowerCommand == "merry" || lowerCommand.hasPrefix("merry ") {
+            handleMerryCommand(trimmedCommand)
+            return
+        }
+        #endif
+
         // Route rf command to native file browser
         if lowerCommand == "rf" || lowerCommand.hasPrefix("rf ") {
             handleRFCommand(trimmedCommand)

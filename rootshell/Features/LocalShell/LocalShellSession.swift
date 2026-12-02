@@ -69,6 +69,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         case pingRunning                   // Native ping command running
         case mtrRunning                    // Native mtr (rootshell traceroute) running
         case helixRunning                  // Native Helix editor running
+        case merryRunning                  // Merry coding agent TUI running
         case rfBrowserRunning              // Native rf file browser running
         case gitRunning                    // Native git command running
         case crocRunning                   // Native croc file transfer running
@@ -108,7 +109,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     /// Excludes SSH/Mosh/Trzsz which are tracked separately via onEmbeddedConnectionConfigChanged.
     var hasActiveLongRunningTask: Bool {
         switch sessionMode {
-        case .helixRunning, .rfBrowserRunning, .sftpSession, .scpTransfer, .sshCopyIDTransfer, .pingRunning, .mtrRunning, .gitRunning, .crocRunning, .rexCopyRunning, .wasmRunning:
+        case .helixRunning, .merryRunning, .rfBrowserRunning, .sftpSession, .scpTransfer, .sshCopyIDTransfer, .pingRunning, .mtrRunning, .gitRunning, .crocRunning, .rexCopyRunning, .wasmRunning:
             return true
         case .localShell:
             // Only count full-screen commands (vim, less, nano) that use cursor control sequences.
@@ -171,6 +172,9 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     var activePingCommand: PingCommand?
     var activeMtrCommand: MtrCommand?
     var activeHelixCommand: HelixCommand?
+    #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+    var activeMerryCommand: MerryCommand?
+    #endif
     var activeRFCommand: RFCommand?
     var rfShellSuspended = false
     var activeGitCommand: GitCommand?
@@ -663,6 +667,11 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             activeHelixCommand = nil
         }
 
+        #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        activeMerryCommand?.cancel()
+        activeMerryCommand = nil
+        #endif
+
         // Cancel any running rf file browser
         if activeRFCommand != nil {
             activeRFCommand?.cancel()
@@ -856,6 +865,13 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             activeHelixCommand?.sendInput(Data([0x03]))
             return
         }
+
+        #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        if case .merryRunning = sessionMode {
+            activeMerryCommand?.sendInput(Data([0x03]))
+            return
+        }
+        #endif
 
         // Check for rf file browser mode - forward Ctrl-C as input (rf handles quit internally)
         if case .rfBrowserRunning = sessionMode {
@@ -1326,6 +1342,13 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             return
         }
 
+        #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        if case .merryRunning = sessionMode {
+            activeMerryCommand?.sendInput(data)
+            return
+        }
+        #endif
+
         // rf file browser gets ALL input forwarded directly (raw mode).
         // rf handles its own keybindings including Ctrl-C.
         if case .rfBrowserRunning = sessionMode {
@@ -1637,6 +1660,12 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         if case .helixRunning = sessionMode {
             activeHelixCommand?.resize(cols: size.cols, rows: size.rows)
         }
+
+        #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        if case .merryRunning = sessionMode {
+            activeMerryCommand?.resize(cols: size.cols, rows: size.rows)
+        }
+        #endif
 
         // Forward to rf file browser if active
         if case .rfBrowserRunning = sessionMode {
