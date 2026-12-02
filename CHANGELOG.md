@@ -3,6 +3,35 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.19-186 - December 2, 2026
+
+### herdr-core
+
+- **Persistent terminals and coding agents** open as native rootshell tabs. Choose herdr-core in the session picker or set it to auto-start in a connection or profile. It works over SSH and tssh, or locally on Mac through the rootshell helper.
+- **The gateway** lists terminals, including those on machines added to the core. Start a shell or choose a host template, show finished terminals, or use Keep After Loss to restart a shell if its program is lost. Closing a tab leaves its program running. Open tabs reattach automatically after a connection drop.
+- **Agent status** appears in the gateway and sidebar. Your notification settings control alerts when an unopened terminal needs input, finishes, or fails.
+- **File uploads** from a paste or drop save the file beside the terminal and insert its path, including on machines added to the core.
+
+### Terminal and Keyboard
+
+- **Trackpad Cursor** on iPhone and iPad can be added to the keyboard toolbar or toggled with an assigned swipe gesture. In an app that captures the mouse, slide one finger to move the pointer, tap to click, or hold and move to drag. Tap with two fingers to right-click, slide vertically with two fingers to scroll, or swipe sideways with two fingers to use your swipe shortcuts. To select text, tap, then touch again and slide.
+- **Terminal Keyboard modifiers** stay active across letter, number, and symbol pages. Space or the apostrophe in the typing area returns to letters. Slide from a page key onto a character and release to type it and return to the previous page.
+
+### File Manager
+
+- **Show in File Manager** opens detected paths from local and SSH-backed terminals. Folders open directly, and files are selected in their containing folder, including hidden files. Relative paths are checked against the current and recent working directories. Compiler paths with line and column numbers work too. If a path is missing, File Manager opens the nearest existing folder.
+
+### Connections and SSH
+
+- **Connections settings** group options under Keys & Trust, Sessions, Screens & Files, and Accounts. Rows show counts for saved items and summaries of active settings.
+- **Known Hosts** has a passport-stamp overview and groups hosts by when they were last verified. Each row shows the key type and a fingerprint preview. You can remove hosts that haven’t been seen in six months in one step.
+- **DNS host-key verification and saved-password security** explain their choices directly in Settings.
+- **Forwarded SSH agent requests over tssh** allow up to two minutes for approval and Face ID. Pending requests are canceled when the app goes into the background or the session closes.
+
+### Agent Notifications
+
+- **rootshell-notify 0.2.12** adds Antigravity CLI push notifications when a turn finishes or fails, with a summary when a reply is available. Upgrade `rootshell-notify` on the host to refresh the integration and keep existing pairings. For manual setup, run `rootshell-notify install agy`.
+
 ## 1.0.18-185 - November 29, 2026
 
 ### Bookmarked Locations
