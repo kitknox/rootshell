@@ -1969,7 +1969,7 @@ extension Ghostty {
                         // occlusion/render call behind it.
                         let saveCompleted = ScrollbackPersistenceManager.waitForSurfaceSave(surfacePtr)
                         if saveCompleted {
-                            ghostty_surface_free(surfacePtr)
+                            SurfaceCallbackContext.freeSurface(surfacePtr)
                             MallocPressureRelief.request()
                         }
                     }
@@ -3273,14 +3273,18 @@ extension Ghostty {
                 noteUserScrollForScrollIndicator()
             }
 
-            Self.ghosttyAPIQueue.async { [weak self] in
+            // The action's callbacks take the unretained userdata; a release on
+            // the API queue could deallocate this view (and its gestures) there.
+            let owner = Unmanaged.passRetained(self)
+            Self.ghosttyAPIQueue.async {
                 let performed = action.withCString { cString in
                     ghostty_surface_binding_action(surface, cString, UInt(len - 1))
                 }
 
-                guard performed else { return }
-                DispatchQueue.main.async { [weak self] in
-                    self?.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
+                DispatchQueue.main.async {
+                    let view = owner.takeRetainedValue()
+                    guard performed, view.surface != nil else { return }
+                    view.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
                 }
             }
         }

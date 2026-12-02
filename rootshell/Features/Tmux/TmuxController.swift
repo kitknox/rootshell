@@ -3682,11 +3682,12 @@ extension Ghostty.TerminalView {
     }
 }
 
-/// Carries a reconcile batch to the main actor. `owner` is strong so the gateway
-/// view survives the hop; free `payload` only after apply, since its refcounts
-/// keep the viewer pointers alive (Zig id=viewer-snapshot-refcount).
+/// Carries a reconcile batch to the main actor. `owner` is weak: a superseded
+/// held delivery is dropped off-main and must never free a closed view there.
+/// Free `payload` only after apply, since its refcounts keep the viewer
+/// pointers alive (Zig id=viewer-snapshot-refcount).
 nonisolated struct TmuxReconcileDelivery: @unchecked Sendable {
-    let owner: Ghostty.TerminalView
+    weak var owner: Ghostty.TerminalView?
     let ops: [TmuxReconcileOp]
     let payload: UnsafeMutableRawPointer
 }

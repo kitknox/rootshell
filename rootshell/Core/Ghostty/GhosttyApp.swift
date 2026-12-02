@@ -2264,7 +2264,7 @@ extension Ghostty {
         /// owner. Preview surfaces (`TmuxPreviewView`) render untrusted captured
         /// output, so clipboard and tmux callbacks must never act for them.
         nonisolated static func terminalView(fromSurfaceUserdata userdata: UnsafeMutableRawPointer) -> TerminalView? {
-            Unmanaged<AnyObject>.fromOpaque(userdata).takeUnretainedValue() as? TerminalView
+            SurfaceCallbackContext.owner(fromUserdata: userdata) as? TerminalView
         }
 
         // MARK: - Runtime Callbacks
@@ -2444,7 +2444,9 @@ extension Ghostty {
             let item: [String: String]
             let text: String?
             let isSelection: Bool
-            let terminalView: TerminalView?
+            /// Weak: a later write displaces this one off-main, and a strong
+            /// hold could be a closed view's last reference.
+            weak var terminalView: TerminalView?
         }
 
         /// Tmux reconciles that arrived while backgrounded, coalesced per gateway
@@ -2495,7 +2497,7 @@ extension Ghostty {
             for entry in reconciles {
                 let delivery = entry.element
                 TmuxReconcileSerializer.shared.enqueue {
-                    delivery.owner.applyTmuxReconcile(delivery.ops)
+                    delivery.owner?.applyTmuxReconcile(delivery.ops)
                     ghostty_tmux_reconcile_free(delivery.payload)
                 }
             }
@@ -2675,12 +2677,9 @@ extension Ghostty {
                     // Route to the viewer-owner surface's TerminalView, which
                     // owns the per-connection TmuxController. The payload's
                     // refcounts keep the viewer pane boxes alive across this hop,
-                    // so applying on the next main-actor turn is safe.
-                    // Take a STRONG ref to the owner here, while the surface
-                    // (and its userdata owner) is still alive, and carry it
-                    // across the hop. The payload refcounts protect the viewer
-                    // panes but NOT this Swift owner; closing the tab/surface
-                    // before the task runs would otherwise use freed memory.
+                    // so applying on the next main-actor turn is safe. The
+                    // owner is held weakly; a tab closed before the apply
+                    // runs just skips it.
                     if let userdata = ghostty_surface_userdata(surface),
                        let owner = Self.terminalView(fromSurfaceUserdata: userdata) {
                         let delivery = TmuxReconcileDelivery(owner: owner, ops: ops, payload: payload)
@@ -2697,7 +2696,7 @@ extension Ghostty {
                         // resurrect a closed pane / stale layout. See
                         // id=tmux-reconcile-serialize.
                         TmuxReconcileSerializer.shared.enqueue {
-                            delivery.owner.applyTmuxReconcile(delivery.ops)
+                            delivery.owner?.applyTmuxReconcile(delivery.ops)
                             // Release the payload (and its viewer-pane holds) only
                             // now that apply has consumed the raw pointers.
                             ghostty_tmux_reconcile_free(delivery.payload)
