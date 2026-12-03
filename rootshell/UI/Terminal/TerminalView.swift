@@ -1449,6 +1449,10 @@ extension Ghostty {
 
         // Mouse/trackpad state
         var mousePressed = false
+        /// Set when handleMouseDown opened a Cmd-clicked link itself and sent
+        /// libghostty no press, so the matching release must not reach it
+        /// either: Ghostty opens links on release and would open it again.
+        var mouseReleaseSuppressedForLink = false
         var selectionMouseDragActive = false {
             didSet { if selectionMouseDragActive { cancelHerdrReturnToLive() } }
         }
