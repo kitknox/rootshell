@@ -832,14 +832,16 @@ extension Ghostty.TerminalView {
         floatingCursorStartPoint = point
         floatingCursorCumulativeCol = 0
         floatingCursorCumulativeRow = 0
+        floatingCursorSpeedScale = TerminalTouchKeyboardModel.cursorSpeed(
+            SettingsStore.shared.value(Settings.Keyboard.spaceCursorSpeed))
     }
 
     func updateFloatingCursor(at point: CGPoint) {
         guard let start = floatingCursorStartPoint else { return }
         guard cellSize.width > 0, cellSize.height > 0 else { return }
 
-        let dx = point.x - start.x
-        let dy = point.y - start.y
+        let dx = (point.x - start.x) * floatingCursorSpeedScale
+        let dy = (point.y - start.y) * floatingCursorSpeedScale
         let targetCol = Int((dx / cellSize.width).rounded(.towardZero))
         let targetRow = Int((dy / cellSize.height).rounded(.towardZero))
 

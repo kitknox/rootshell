@@ -75,7 +75,7 @@ struct GestureHelpView: View {
             helpRow(
                 .spaceCursor,
                 "Spacebar cursor",
-                "Hold Space, then drag left, right, up, or down to send arrow keys and move the terminal cursor. Release to return to typing.",
+                "Hold Space, then drag left, right, up, or down to send arrow keys and move the terminal cursor. Drag faster to move farther. Release to return to typing. Change Cursor Speed in Terminal settings.",
                 requirement: "Requires the built-in Terminal Keyboard."
             )
             helpRow(

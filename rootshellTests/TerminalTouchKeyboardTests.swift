@@ -1461,6 +1461,52 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.joystickArrow(dx: 5, dy: -25), "\u{1b}[A")
     }
 
+    func testCursorDragSendsEveryStepInOneMove() {
+        var drag = Model.CursorDrag(at: .zero, time: 0, speedScale: 1)
+        let step = drag.move(to: CGPoint(x: 36, y: 0), at: 1)
+        XCTAssertEqual(step?.arrow, "\u{1b}[C")
+        XCTAssertEqual(step?.count, 3)
+    }
+
+    func testCursorDragCarriesPartialStepsAndDropsThemOnReversal() {
+        var drag = Model.CursorDrag(at: .zero, time: 0, speedScale: 1)
+        XCTAssertNil(drag.move(to: CGPoint(x: 8, y: 0), at: 1))
+        XCTAssertEqual(drag.move(to: CGPoint(x: 20, y: 0), at: 2)?.count, 1)
+        let back = drag.move(to: CGPoint(x: 8, y: 0), at: 3)
+        XCTAssertEqual(back?.arrow, "\u{1b}[D")
+        XCTAssertEqual(back?.count, 1)
+    }
+
+    func testCursorDragDiscardsCrossAxisDrift() {
+        var drag = Model.CursorDrag(at: .zero, time: 0, speedScale: 1)
+        XCTAssertEqual(drag.move(to: CGPoint(x: 12, y: 10), at: 1)?.arrow, "\u{1b}[C")
+        XCTAssertNil(drag.move(to: CGPoint(x: 12, y: 20), at: 2))
+        XCTAssertEqual(drag.move(to: CGPoint(x: 12, y: 38), at: 3)?.arrow, "\u{1b}[B")
+    }
+
+    func testCursorDragAcceleratesFastSwipes() {
+        func arrows(frames: Int, scale: Double) -> Int {
+            var drag = Model.CursorDrag(at: .zero, time: 0, speedScale: scale)
+            var total = 0
+            for frame in 1...frames {
+                let x = 300 * Double(frame) / Double(frames)
+                total += drag.move(to: CGPoint(x: x, y: 0), at: Double(frame) / 120)?.count ?? 0
+            }
+            return total
+        }
+        // 300 pt over 2.5 s stays 1:1; over 0.1 s it travels several times as far.
+        XCTAssertEqual(arrows(frames: 300, scale: 1), 25)
+        XCTAssertGreaterThan(arrows(frames: 12, scale: 1), 75)
+        XCTAssertEqual(arrows(frames: 300, scale: 2), 50)
+    }
+
+    func testCursorSpeedIsClamped() {
+        XCTAssertEqual(Model.cursorSpeed(0.1), 0.5)
+        XCTAssertEqual(Model.cursorSpeed(1.5), 1.5)
+        XCTAssertEqual(Model.cursorSpeed(9), 3)
+        XCTAssertEqual(Model.cursorSpeed(.nan), 1)
+    }
+
     func testSuggestionReplacementDoesNotEraseComplexGraphemes() {
         var document = TerminalCorrectionContext()
         document.apply(.text("🙂 teh", eligible: true))

@@ -811,9 +811,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let initial: TerminalTouchKeycap
         var current: TerminalTouchKeycap?
         let origin: CGPoint
+        /// The finger's latest position, where a Space-hold cursor drag starts.
+        var latest: CGPoint
         var windowOrigin = CGPoint.zero
         var interactionMode: KeyboardToolbarInteractionMode = .accessory
-        var anchor: CGPoint
+        var cursorDrag: Model.CursorDrag?
         var task: Task<Void, Never>?
         var consumed = false
         var trackpad = false
@@ -834,7 +836,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         /// Set once the touch slid off a page key: the page to return to after typing.
         var pageSlide: Model.Page?
         init(key: TerminalTouchKeycap, point: CGPoint, order: UInt64, selection: Model.TouchSelection?) {
-            initial = key; current = key; origin = point; anchor = point
+            initial = key; current = key; origin = point; latest = point
             self.order = order; self.selection = selection
         }
     }
@@ -2143,6 +2145,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 case .text(" ") where !self.isToolbarOnly:
                     contact.trackpad = true
                     contact.consumed = true
+                    contact.cursorDrag = Model.CursorDrag(at: contact.latest, time: ProcessInfo.processInfo.systemUptime,
+                        speedScale: Model.cursorSpeed(SettingsStore.shared.value(Settings.Keyboard.spaceCursorSpeed)))
                     self.preview.isHidden = true
                     key.label.text = "↔  cursor  ↕"
                     self.feedback()
@@ -2199,6 +2203,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 continue
             }
             let point = touch.location(in: self)
+            contact.latest = point
             if contact.selection != nil, !contact.trackpad, !contact.accent,
                touchJumped(touch, with: event, in: self) || (contact.fastTyping && typingGeometry.splitsMergedDrift(
                    from: contact.origin, to: point, elapsed: touch.timestamp - contact.began,
@@ -2213,11 +2218,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 continue
             }
             if contact.trackpad {
-                let dx = point.x - contact.anchor.x, dy = point.y - contact.anchor.y
-                if abs(dx) >= 12 || abs(dy) >= 18 {
-                    let horizontal = abs(dx) >= abs(dy)
-                    keyPressed(horizontal ? (dx > 0 ? "\u{1b}[C" : "\u{1b}[D") : (dy > 0 ? "\u{1b}[B" : "\u{1b}[A"), modifiers: [])
-                    contact.anchor = point
+                guard var drag = contact.cursorDrag else { continue }
+                let step = drag.move(to: point, at: touch.timestamp)
+                contact.cursorDrag = drag
+                if let step {
+                    for _ in 0..<step.count { keyPressed(step.arrow, modifiers: []) }
                 }
                 continue
             }

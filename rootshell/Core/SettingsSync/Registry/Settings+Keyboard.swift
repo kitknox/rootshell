@@ -83,6 +83,10 @@ nonisolated extension Settings {
         static let touchClickSound = SettingKey(
             "terminalTouchKeyboardClickSound", default: false, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-click-sound", title: String(localized: "Key Click Sounds"))
+        /// Scales the Space-hold cursor drag on both the Terminal Keyboard and Apple's keyboard.
+        static let spaceCursorSpeed = SettingKey(
+            "spaceCursorSpeed", default: 1.0, group: .keyboard, policy: .localByDefault,
+            configKey: "space-cursor-speed", range: 0.5...3, title: String(localized: "Cursor Speed"))
         static let touchSystemFloating = SettingKey(
             "terminalTouchKeyboardSystemFloating", default: true, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-system-floating", title: String(localized: "Use System Detached Keyboard"))
@@ -120,7 +124,7 @@ nonisolated extension Settings {
             writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
             touchHeight.erased, touchHeightDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchClickSound.erased,
-            touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,
+            spaceCursorSpeed.erased, touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,
             touchChooserPresented.erased,
         ]
     }

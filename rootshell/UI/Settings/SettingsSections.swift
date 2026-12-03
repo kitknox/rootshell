@@ -239,6 +239,7 @@ struct SettingsAppearanceSection: View {
 /// Terminal section detail (Toolbar Keys, Keyboard Shortcuts, ModTap, Option Key, Session Restore, etc.)
 struct SettingsTerminalSection: View {
     @Setting(Settings.Keyboard.writingAssistance) private var writingAssistance
+    @Setting(Settings.Keyboard.spaceCursorSpeed) private var spaceCursorSpeed
     @Setting(Settings.Dictation.enabled) private var dictationEnabled
     @Setting(Settings.Prompt.useStarship) private var useStarshipPrompt
     @Setting(Settings.Prompt.starshipTheme) private var starshipTheme
@@ -261,6 +262,13 @@ struct SettingsTerminalSection: View {
     @Setting(Settings.Gestures.scrollMode) private var scrollModeEnabled
     @Setting(Settings.Gestures.twoFingerLongPressDuration) private var twoFingerLongPressDuration
     #endif
+
+    private var spaceCursorSpeedValue: Binding<Double> {
+        Binding(
+            get: { TerminalTouchKeyboardModel.cursorSpeed(spaceCursorSpeed) },
+            set: { spaceCursorSpeed = $0 }
+        )
+    }
 
     /// Unset falls back to `GeoProviderType.defaultProvider`, which can differ from the registry default.
     private var geoProviderRawValue: String? {
@@ -405,6 +413,27 @@ struct SettingsTerminalSection: View {
                     .themedRow()
 
                 #if !os(visionOS)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "arrow.left.and.right")
+                        Text("Cursor Speed")
+                        Spacer()
+                        Text(spaceCursorSpeedValue.wrappedValue.formatted(.number.precision(.fractionLength(0...2))) + "×")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    .settingRow(Settings.Keyboard.spaceCursorSpeed)
+                    Slider(value: spaceCursorSpeedValue, in: 0.5...3, step: 0.25) {
+                        Text("Cursor Speed")
+                    }
+                }
+                .themedRow()
+
+                Text("Hold Space on the on-screen keyboard and drag to move the cursor. Drag faster to move farther. Cursor Speed sets how far each drag moves, on the Terminal Keyboard and on Apple's.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .themedRow()
+
                 SettingToggle(Settings.KeyboardToolbar.persistent, title: "Persistent Toolbar", icon: "arrow.up.and.down.text.horizontal")
                     .themedRow()
 

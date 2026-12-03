@@ -797,6 +797,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 available: !isCatalyst),
             row("double-space-period", String(localized: "\"\u{200B}.\u{200B}\" Shortcut"), in: .terminal, icon: "character.cursor.ibeam",
                 keywords: ["double", "space", "period", "shortcut", "keyboard"], available: !isCatalyst),
+            row("space-cursor-speed", String(localized: "Cursor Speed"), in: .terminal, icon: "arrow.left.and.right",
+                keywords: ["spacebar", "space bar", "trackpad", "cursor", "sensitivity", "arrow keys", "keyboard"], available: isTouch),
             row("persistent-toolbar", String(localized: "Persistent Toolbar"), in: .terminal, icon: "arrow.up.and.down.text.horizontal",
                 keywords: ["toolbar", "keyboard dismissed", "keep visible"], available: isTouch),
             row("toolbar-hardware-keyboard", String(localized: "Show Toolbar with Hardware Keyboard"), in: .terminal, icon: "keyboard.badge.ellipsis",

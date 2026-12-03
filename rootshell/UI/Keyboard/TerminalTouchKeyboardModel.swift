@@ -749,6 +749,60 @@ nonisolated enum TerminalTouchKeyboardModel {
         return abs(dx) > abs(dy) ? (dx > 0 ? "\u{1b}[C" : "\u{1b}[D") : (dy > 0 ? "\u{1b}[B" : "\u{1b}[A")
     }
 
+    static func cursorSpeed(_ value: Double) -> Double {
+        value.isFinite ? min(3, max(0.5, value)) : 1
+    }
+
+    /// Turns a Space-hold drag into arrow keys. Slow drags move one cell per
+    /// `step`; faster ones accelerate. Travel short of a step carries over,
+    /// and arrows on one axis discard drift on the other.
+    struct CursorDrag {
+        static let step = CGSize(width: 12, height: 18)
+        static let maxArrowsPerMove = 64
+
+        let speedScale: Double
+        private var last: CGPoint
+        private var lastTime: TimeInterval
+        private var speed: Double = 0
+        private var pending = CGVector.zero
+
+        init(at point: CGPoint, time: TimeInterval, speedScale: Double) {
+            last = point; lastTime = time; self.speedScale = speedScale
+        }
+
+        /// 1x up to 250 pt/s, rising to 4.5x by about 1800 pt/s.
+        static func gain(speed: Double) -> Double {
+            min(4.5, max(1, 1 + (speed - 250) / 450))
+        }
+
+        mutating func move(to point: CGPoint, at time: TimeInterval) -> (arrow: String, count: Int)? {
+            let dx = point.x - last.x, dy = point.y - last.y
+            let dt = max(time - lastTime, 1.0 / 240)
+            last = point; lastTime = time
+            // ~50 ms smoothing keeps one jittery sample from spiking the gain.
+            speed += (hypot(dx, dy) / dt - speed) * min(1, dt / 0.05)
+            let gain = Self.gain(speed: speed) * speedScale
+            // Reversing drops the carried remainder so the first arrow back is one step away.
+            if dx * pending.dx < 0 { pending.dx = 0 }
+            if dy * pending.dy < 0 { pending.dy = 0 }
+            pending.dx += dx * gain / Self.step.width
+            pending.dy += dy * gain / Self.step.height
+            let horizontal = abs(pending.dx) >= abs(pending.dy)
+            let value = horizontal ? pending.dx : pending.dy
+            // The tolerance keeps twelve 1/12 steps from summing just short of one.
+            let count = Int(abs(value) + 1e-9)
+            guard count > 0 else { return nil }
+            let taken = value < 0 ? -Double(count) : Double(count)
+            if horizontal {
+                pending.dx -= taken; pending.dy = 0
+            } else {
+                pending.dy -= taken; pending.dx = 0
+            }
+            let arrow = horizontal ? (value > 0 ? "\u{1b}[C" : "\u{1b}[D") : (value > 0 ? "\u{1b}[B" : "\u{1b}[A")
+            return (arrow, min(count, Self.maxArrowsPerMove))
+        }
+    }
+
     /// A letter this recent means the user is mid-word (LatinIME's 350ms).
     /// Merged-touch splitting and page swipes both use it, so no touch can be both.
     static let typingBurst: TimeInterval = 0.35

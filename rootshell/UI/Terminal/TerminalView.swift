@@ -1553,6 +1553,8 @@ extension Ghostty {
         var floatingCursorStartPoint: CGPoint?
         var floatingCursorCumulativeCol: Int = 0
         var floatingCursorCumulativeRow: Int = 0
+        /// Cursor Speed, read once per drag.
+        var floatingCursorSpeedScale: CGFloat = 1
 
         /// Notifies iOS's text input system that our document changed externally.
         /// Must wrap every mutation of documentBuffer that happens OUTSIDE of
