@@ -314,6 +314,12 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         return keyType.sshKeyTypeString
     }
 
+    /// Hybrid key under the pre-10.6 experimental name. OpenSSH 10.6 renamed
+    /// the algorithm and says such keys must be regenerated.
+    var usesExperimentalHybridName: Bool {
+        keyType == .mldsa44Ed25519 && effectiveSSHKeyTypeString == LegacyMLDSA44Ed25519SSH.algorithmName
+    }
+
     init(
         id: UUID = UUID(),
         name: String,
@@ -432,7 +438,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         case externalAgent = "SSH Agent"
 
         // Post-quantum key types. Raw values are persisted in key
-        // metadata — never change them. mldsa44Ed25519 is the OpenSSH 10.4+
+        // metadata — never change them. mldsa44Ed25519 is the OpenSSH 10.6+
         // composite; the pure ML-DSA types interop with OQS-style servers.
         case mldsa44Ed25519 = "ML-DSA-44 + Ed25519"
         case mldsa44 = "ML-DSA-44"

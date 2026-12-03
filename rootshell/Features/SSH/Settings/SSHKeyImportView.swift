@@ -223,7 +223,8 @@ struct SSHKeyImportView: View {
                             .font(.caption.bold())
 
                         Text("• RSA (widely compatible)")
-                        Text("• Ed25519 (recommended)")
+                        Text("• ML-DSA-44 + Ed25519 (post-quantum, recommended)")
+                        Text("• Ed25519")
                         Text("• ECDSA P-256, P-384, P-521")
 
                         Text("\nEncrypted keys with passphrases are supported")

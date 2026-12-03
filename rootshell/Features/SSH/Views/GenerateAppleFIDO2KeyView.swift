@@ -72,7 +72,7 @@ struct GenerateAppleFIDO2KeyView: View {
             } header: {
                 Text("Key Type")
             } footer: {
-                Text("Authentication Services creates WebAuthn credentials using ECDSA P-256, which OpenSSH exposes as an sk-ecdsa key.")
+                Text("Authentication Services creates WebAuthn credentials using ECDSA P-256, which OpenSSH exposes as an sk-ecdsa key. This is a classical algorithm, not post-quantum.")
             }
 
             // Security notice

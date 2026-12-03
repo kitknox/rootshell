@@ -73,7 +73,7 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
 
     /// Pure ML-DSA types interop only with experimental servers (OQS builds) —
     /// standard OpenSSH rejects them. Drives the separate picker section and
-    /// warning badge. The hybrid is NOT experimental: it's in stock OpenSSH 10.4+.
+    /// warning badge. The hybrid is NOT experimental: it's in stock OpenSSH 10.6+.
     var isExperimental: Bool {
         switch self {
         case .mldsa44, .mldsa65, .mldsa87: return true
@@ -95,22 +95,22 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
 
     var displayName: String {
         switch self {
-        case .ed25519:   return String(localized: "Ed25519 (recommended)", comment: "SSH key generation: type Ed25519 with recommended tag")
-        case .mldsa44Ed25519: return String(localized: "ML-DSA-44 + Ed25519 (post-quantum)", comment: "SSH key generation: type hybrid ML-DSA-44 + Ed25519")
+        case .ed25519:   return String(localized: "Ed25519", comment: "SSH key generation: type Ed25519")
+        case .mldsa44Ed25519: return String(localized: "ML-DSA-44 + Ed25519 (post-quantum, recommended)", comment: "SSH key generation: type hybrid ML-DSA-44 + Ed25519 with recommended tag")
         case .mldsa44:   return String(localized: "ML-DSA-44 (post-quantum)", comment: "SSH key generation: type pure ML-DSA-44")
         case .mldsa65:   return String(localized: "ML-DSA-65 (post-quantum)", comment: "SSH key generation: type pure ML-DSA-65")
         case .mldsa87:   return String(localized: "ML-DSA-87 (post-quantum)", comment: "SSH key generation: type pure ML-DSA-87")
         case .ecdsaP256: return String(localized: "ECDSA P-256", comment: "SSH key generation: type ECDSA P-256")
         case .ecdsaP384: return String(localized: "ECDSA P-384", comment: "SSH key generation: type ECDSA P-384")
         case .ecdsaP521: return String(localized: "ECDSA P-521", comment: "SSH key generation: type ECDSA P-521")
-        case .rsa2048:   return String(localized: "RSA 2048", comment: "SSH key generation: type RSA 2048-bit")
+        case .rsa2048:   return String(localized: "RSA 2048 (legacy)", comment: "SSH key generation: type RSA 2048-bit with legacy tag")
         case .rsa3072:   return String(localized: "RSA 3072", comment: "SSH key generation: type RSA 3072-bit")
         case .rsa4096:   return String(localized: "RSA 4096", comment: "SSH key generation: type RSA 4096-bit")
         }
     }
 
     /// Compact label used on the picker trigger row where horizontal space is tight.
-    /// Drops the "(recommended)" tag; the pushed selection list uses the full `displayName`.
+    /// Drops the "(recommended)" and "(legacy)" tags; the pushed selection list uses the full `displayName`.
     var shortDisplayName: String {
         switch self {
         case .ed25519:   return String(localized: "Ed25519", comment: "SSH key generation: short label for Ed25519")
@@ -144,14 +144,18 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
     var footerDescription: String {
         switch self {
         case .ed25519:
-            return String(localized: "Modern elliptic-curve key. Fast, compact, and supported by OpenSSH 6.5+ (2014) and every current SSH server.", comment: "SSH key generation: Ed25519 footer")
+            return String(localized: "Modern elliptic-curve key. Fast, compact, and supported by OpenSSH 6.5+ (2014) and every current SSH server. Not post-quantum: for servers running OpenSSH 10.6 or later, ML-DSA-44 + Ed25519 is the stronger choice.", comment: "SSH key generation: Ed25519 footer")
         case .mldsa44Ed25519:
-            return String(localized: "Hybrid post-quantum key combining ML-DSA-44 with Ed25519 — secure as long as either algorithm holds. Requires OpenSSH 10.4+ on the server.", comment: "SSH key generation: hybrid ML-DSA-44 + Ed25519 footer")
+            return String(localized: "Hybrid post-quantum key combining ML-DSA-44 with Ed25519, secure as long as either algorithm holds. Requires OpenSSH 10.6 or later on the server; some servers also need it added to PubkeyAcceptedAlgorithms. Use Ed25519 for older servers.", comment: "SSH key generation: hybrid ML-DSA-44 + Ed25519 footer")
         case .mldsa44, .mldsa65, .mldsa87:
             return String(localized: "Pure post-quantum ML-DSA key (FIPS 204). Experimental: standard OpenSSH servers do not accept these — only servers with ML-DSA support (e.g. OQS builds). For OpenSSH interop, use ML-DSA-44 + Ed25519 instead.", comment: "SSH key generation: pure ML-DSA footer")
-        case .ecdsaP256, .ecdsaP384, .ecdsaP521:
-            return String(localized: "NIST elliptic-curve key. Required by some compliance regimes (e.g. FIPS); widely supported by modern SSH servers.", comment: "SSH key generation: ECDSA footer")
-        case .rsa2048, .rsa3072, .rsa4096:
+        case .ecdsaP256:
+            return String(localized: "NIST P-256 elliptic-curve key, widely supported by modern SSH servers. P-256 is not a CNSA-approved curve: where that compliance matters, use P-384 instead.", comment: "SSH key generation: ECDSA P-256 footer")
+        case .ecdsaP384, .ecdsaP521:
+            return String(localized: "NIST elliptic-curve key approved under the CNSA suite and required by some compliance regimes. Widely supported by modern SSH servers. Not post-quantum.", comment: "SSH key generation: ECDSA P-384/P-521 footer")
+        case .rsa2048:
+            return String(localized: "Classic RSA key at the smallest size servers still accept. Use it only for old servers that cannot take a larger key; RSA 3072 or larger is preferred for new keys.", comment: "SSH key generation: RSA 2048 footer")
+        case .rsa3072, .rsa4096:
             return String(localized: "Classic RSA key. Slowest to generate (especially at 4096 bits) but works with the broadest range of servers, including very old ones.", comment: "SSH key generation: RSA footer")
         }
     }
@@ -226,7 +230,7 @@ nonisolated enum SSHKeyGenerator {
     // MARK: - ML-DSA-44 + Ed25519 hybrid generation
 
     /// Generate an ssh-mldsa44-ed25519 composite key (OpenSSH
-    /// 10.4+). Private material is the two 32-byte seeds; the public key is
+    /// 10.6+). Private material is the two 32-byte seeds; the public key is
     /// mldsaPK(1312) || ed25519PK(32) in a single SSH string.
     static func generateMLDSA44Ed25519(comment: String = "") throws -> GeneratedSSHKey {
         let privateKey: MLDSA44Ed25519SSH.PrivateKey

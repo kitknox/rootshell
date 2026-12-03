@@ -103,7 +103,7 @@ struct SSHKeyGenerateView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Hardware-protected")
                                     .font(.subheadline.bold())
-                                Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced — not even by this app. P-256 only.")
+                                Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced — not even by this app. P-256 only, which is a classical algorithm rather than post-quantum.")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -301,7 +301,7 @@ struct SSHKeyGenerateView: View {
         switch selection {
         case .software(let type): return type.footerDescription
         case .secureEnclave:
-            return String(localized: "P-256 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced.", comment: "SSH key generation: Secure Enclave footer")
+            return String(localized: "P-256 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum.", comment: "SSH key generation: Secure Enclave footer")
         }
     }
 
@@ -437,7 +437,7 @@ private struct SSHKeyTypeSelectionList: View {
                                         .foregroundStyle(.primary)
                                     HardwarePill()
                                 }
-                                Text("Private key never leaves this device. P-256 only.")
+                                Text("Private key never leaves this device. P-256 only, not post-quantum.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
