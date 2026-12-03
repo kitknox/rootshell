@@ -689,12 +689,23 @@ final class HerdrController {
                 do {
                     try await channel.request("ping", HerdrControl.EmptyParams(), timeout: .seconds(10))
                 } catch {
+                    if self.pingTimedOutDuringTransportOutage(error) { continue }
                     Self.logger.warning("herdr health ping failed: \(error.localizedDescription)")
                     await self.streamDidFail(channel, error: error)
                     return
                 }
             }
         }
+    }
+
+    /// tssh carries this stream across a roam and redelivers once the
+    /// transport is back, so a ping lost to a known outage is no verdict.
+    private func pingTimedOutDuringTransportOutage(_ error: Error) -> Bool {
+        guard let channelError = error as? HerdrChannelError,
+              case .timedOut = channelError,
+              let gateway,
+              let trzsz = TmuxController.gatewayTrzszSession(for: gateway.session) else { return false }
+        return !trzsz.transportBelievesHealthy
     }
 
     /// Closes a stream we decided is dead. `close()` suppresses the reader's
@@ -802,10 +813,19 @@ final class HerdrController {
         refreshTopology()
         Task { [weak self] in
             guard let self, let channel = self.channel else { return }
-            do {
-                try await channel.request("ping", HerdrControl.EmptyParams(), timeout: .seconds(5))
-            } catch {
-                await self.streamDidFail(channel, error: error)
+            // Each retry waits out a full timeout. A new background cycle
+            // hands the stream back to the health ping. Not the Ghostty
+            // atomic: it stays set until the foreground drain finishes.
+            while self.channel === channel, UIApplication.shared.applicationState != .background {
+                do {
+                    try await channel.request("ping", HerdrControl.EmptyParams(), timeout: .seconds(5))
+                    return
+                } catch {
+                    guard self.channel === channel else { return }
+                    if self.pingTimedOutDuringTransportOutage(error) { continue }
+                    await self.streamDidFail(channel, error: error)
+                    return
+                }
             }
         }
     }
