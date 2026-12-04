@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/Citadel-rootshell.git",
       "state" : {
-        "revision" : "a02f080e020299f166f7f7dc2128ccedc63f4f50",
-        "version" : "0.12.14"
+        "revision" : "258a695f1a5e3c8e3466172934431173a6bf18e4",
+        "version" : "0.12.15"
       }
     },
     {
@@ -320,8 +320,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/swift-nio-ssh-rootshell.git",
       "state" : {
-        "revision" : "e9ddeef70d346891227c10fd6e1b715a36c4b51f",
-        "version" : "0.1.7"
+        "revision" : "c6056763ace7e760d172b08944d687532acb92eb",
+        "version" : "0.1.8"
       }
     },
     {
