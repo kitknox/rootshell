@@ -989,6 +989,26 @@ extension Ghostty.TerminalView {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// Re-checks the link under a resting pointer after a modifier key goes
+    /// down or up. Ghostty re-checks links on a pointer event only when the
+    /// pointer was already over a link or moved to another cell, so pressing
+    /// Command over an OSC 8 link without moving never underlines it. A
+    /// negative position clears Ghostty's last link point (as when the pointer
+    /// leaves), then the real position with the new modifiers makes it check
+    /// that cell again. This applies when a program captures the mouse too:
+    /// Ghostty still underlines links there, and reports neither position to
+    /// the program (the first is outside the grid, the second repeats the
+    /// cell it last reported).
+    func refreshLinkHoverForRestingPointer(mods: ghostty_input_mods_e) {
+        guard isMouseInsideView, !mousePressed, herdrEndpointPane == nil,
+              let surface = surface else { return }
+        let pixelPoint = viewToPixelCoordinates(lastMousePosition)
+        ghostty_surface_mouse_pos(surface, -1, -1, mods)
+        ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, mods)
+    }
+    #endif
+
     // MARK: - Link Probing
 
     /// Query current keyboard modifier state for pointer events.
@@ -4939,5 +4959,46 @@ private final class TouchLiftObserver: UIGestureRecognizer {
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+#endif
+
+#if targetEnvironment(macCatalyst)
+/// Reports AppKit's flags-changed events. On Mac a modifier key pressed or
+/// released on its own reaches neither `pressesBegan` nor `pressesEnded`, so
+/// UIKit gives no other way to notice Command going down over a link.
+@MainActor
+enum ModifierFlagsMonitor {
+    static let didChange = Notification.Name("rootshell.modifierFlagsDidChange")
+    static let flagsKey = "modifierFlags"
+    private static var monitor: AnyObject?
+
+    static func installIfNeeded() {
+        guard monitor == nil,
+              let eventClass = NSClassFromString("NSEvent"),
+              let metaclass = object_getClass(eventClass) else { return }
+        let selector = NSSelectorFromString("addLocalMonitorForEventsMatchingMask:handler:")
+        guard let implementation = class_getMethodImplementation(metaclass, selector) else { return }
+        typealias Handler = @convention(block) (NSObject) -> NSObject?
+        typealias AddMonitor = @convention(c) (AnyClass, Selector, UInt64, Handler) -> AnyObject?
+        let handler: Handler = { event in
+            let flags = event.value(forKey: "modifierFlags") as? UInt ?? 0
+            MainActor.assumeIsolated {
+                NotificationCenter.default.post(name: didChange, object: nil, userInfo: [flagsKey: flags])
+            }
+            return event
+        }
+        // NSEventTypeFlagsChanged is 12.
+        monitor = unsafeBitCast(implementation, to: AddMonitor.self)(eventClass, selector, 1 << 12, handler)
+    }
+
+    /// NSEvent modifier flags to Ghostty's binding modifiers.
+    static func ghosttyMods(_ flags: UInt) -> ghostty_input_mods_e {
+        var mods = Ghostty.Input.Mods.none
+        if flags & (1 << 17) != 0 { mods.insert(.shift) }
+        if flags & (1 << 18) != 0 { mods.insert(.ctrl) }
+        if flags & (1 << 19) != 0 { mods.insert(.alt) }
+        if flags & (1 << 20) != 0 { mods.insert(.cmd) }
+        return mods.cMods
+    }
 }
 #endif

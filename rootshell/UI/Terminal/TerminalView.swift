@@ -2379,6 +2379,9 @@ extension Ghostty {
             setupASCIIKeyboardObserver()
             setupWritingAssistance()
             setupTypingPrediction()
+            #if targetEnvironment(macCatalyst)
+            setupModifierFlagsObserver()
+            #endif
 
             #if !targetEnvironment(macCatalyst) && !os(visionOS)
             // Re-evaluate the home-indicator bottom inset live when the
@@ -2548,6 +2551,25 @@ extension Ghostty {
             }
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
         }
+
+        #if targetEnvironment(macCatalyst)
+        /// Command pressed or released over a resting pointer changes whether
+        /// the link under it is underlined.
+        private func setupModifierFlagsObserver() {
+            ModifierFlagsMonitor.installIfNeeded()
+            let observer = NotificationCenter.default.addObserver(
+                forName: ModifierFlagsMonitor.didChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                let flags = note.userInfo?[ModifierFlagsMonitor.flagsKey] as? UInt ?? 0
+                MainActor.assumeIsolated {
+                    self?.refreshLinkHoverForRestingPointer(mods: ModifierFlagsMonitor.ghosttyMods(flags))
+                }
+            }
+            cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
+        }
+        #endif
 
         #if !targetEnvironment(macCatalyst) && !os(visionOS)
         private func setupBottomInsetObserver() {
