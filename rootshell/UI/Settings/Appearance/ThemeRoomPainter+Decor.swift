@@ -14,7 +14,7 @@ nonisolated extension ThemeRoomPainter {
         let x = 164.0
         let cord = p.foreground.mix(p.background, 0.45)
         c.fill(Path(CGRect(x: x - 0.35, y: ceiling, width: 0.7, height: 16 - ceiling)), with: solid(cord))
-        c.fill(rounded(CGRect(x: x - 3.4, y: ceiling - 1.4, width: 6.8, height: 3), 1.4), with: solid(cord.mix(.black, 0.25)))
+        c.fill(rounded(CGRect(x: x - 3.6, y: ceiling - 1.4, width: 7.2, height: 3.2), 1.5), with: vertical([cord.mix(.white, 0.12), cord.mix(.black, 0.35)], ceiling - 1.4, ceiling + 1.8))
         // A spun-metal dome, open underneath.
         let metal = p.cyan.mix(p.background, 0.25)
         var shade = Path()
@@ -27,10 +27,18 @@ nonisolated extension ThemeRoomPainter {
         c.fill(Path(ellipseIn: CGRect(x: x - 12.4, y: 28.2, width: 24.8, height: 4.6)),
                with: solid(night ? lampLight.mix(.white, 0.25) : metal.mix(.white, 0.55).mix(p.background, 0.25)))
         c.fill(Path(ellipseIn: CGRect(x: x - 3.6, y: 29.4, width: 7.2, height: 4.4)), with: solid(night ? .white : PreviewRGB(0.97, 0.96, 0.9)))
-        c.fill(shade, with: horizontal([metal.mix(.black, 0.28), metal.mix(.white, 0.32), metal, metal.mix(.black, 0.32)], x - 13.6, x + 13.6))
-        c.fill(rounded(CGRect(x: x - 2.3, y: 15.2, width: 4.6, height: 2.8), 0.9), with: solid(metal.mix(.black, 0.4)))
-        c.fill(rounded(CGRect(x: x - 13.9, y: 29.2, width: 27.8, height: 1.4), 0.7), with: solid(metal.mix(.black, 0.34)))
-        c.fill(rounded(CGRect(x: x - 9, y: 21.4, width: 1, height: 5.4), 0.5), with: .color(.white.opacity(night ? 0.14 : 0.3)))
+        c.fill(shade, with: lit([metal.mix(.black, 0.28), metal.mix(.white, 0.34), metal, metal.mix(.black, 0.34)], x - 13.6, x + 13.6))
+        // Spun ridges, a soft crown of light, and the rolled rim.
+        var spun = c
+        spun.clip(to: shade)
+        spun.fill(Path(CGRect(x: x - 14, y: 21.6, width: 28, height: 0.4)), with: .color(.black.opacity(0.13)))
+        spun.fill(Path(CGRect(x: x - 14, y: 25.6, width: 28, height: 0.4)), with: .color(.black.opacity(0.1)))
+        spun.fill(Path(CGRect(x: x - 14, y: 17.6, width: 28, height: 13)), with: verticalFade(.white, [night ? 0.06 : 0.2, 0, 0], 17.6, 30))
+        spun.fill(Path(CGRect(x: x - 14, y: 26, width: 28, height: 4)), with: verticalFade(night ? lampLight : .black, [0, night ? 0.3 : 0.14], 26, 30))
+        c.fill(rounded(CGRect(x: x - 2.3, y: 15.2, width: 4.6, height: 2.8), 0.9), with: vertical([metal.mix(.black, 0.25), metal.mix(.black, 0.5)], 15.2, 18))
+        c.fill(rounded(CGRect(x: x - 13.9, y: 29.2, width: 27.8, height: 1.4), 0.7), with: vertical([metal.mix(.white, 0.12), metal.mix(.black, 0.42)], 29.2, 30.6))
+        let glint = keyLight.x > x ? x + 8 : x - 9
+        c.fill(rounded(CGRect(x: glint, y: 21, width: 1, height: 5.8), 0.5), with: .color(.white.opacity(night ? 0.16 : 0.4)))
         if night {
             glow(&c, pt(x, 32.5), 17, lampLight, 0.38)
             glow(&c, pt(x, 32), 6, .white, 0.55)
@@ -43,8 +51,10 @@ nonisolated extension ThemeRoomPainter {
         let rug = CGRect(x: 92, y: 124, width: 172, height: 20)
         let field = p.magenta.mix(p.background, 0.45)
         let gold = p.yellow.mix(p.background, 0.3), teal = p.cyan.mix(p.background, 0.3)
-        softEllipse(&c, rug.insetBy(dx: -6, dy: -2.6).offsetBy(dx: 0, dy: 1.8), .black, 0.34, core: 0.8)
-        c.fill(Path(ellipseIn: rug.offsetBy(dx: 0, dy: 1.1)), with: solid(field.mix(.black, 0.45)))
+        softEllipse(&c, rug.insetBy(dx: -6, dy: -2.6).offsetBy(dx: 0, dy: 2), .black, 0.36, core: 0.8)
+        // The pile's thickness shows along the near edge.
+        c.fill(Path(ellipseIn: rug.offsetBy(dx: 0, dy: 1.5)), with: solid(field.mix(.black, 0.55)))
+        c.fill(Path(ellipseIn: rug.offsetBy(dx: 0, dy: 0.8)), with: solid(field.mix(.black, 0.32)))
         c.fill(Path(ellipseIn: rug), with: vertical([field.mix(.black, 0.14), field.mix(.white, 0.05)], rug.minY, rug.maxY))
 
         // The weave is drawn on a round rug laid flat, so its bands thin toward the far edge.
@@ -52,7 +62,9 @@ nonisolated extension ThemeRoomPainter {
         weave.translateBy(x: rug.midX, y: rug.midY)
         weave.scaleBy(x: 1, y: rug.height / rug.width)
         let radius = rug.width / 2
-        weave.stroke(circle(.zero, radius - 2.5), with: solid(field.mix(.white, 0.3), 0.8), lineWidth: 1.4)
+        // A whipped edge, then the bands working inward.
+        weave.stroke(circle(.zero, radius - 0.9), with: solid(field.mix(.white, 0.42)), style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 1.7]))
+        weave.stroke(circle(.zero, radius - 3.2), with: solid(field.mix(.white, 0.3), 0.8), lineWidth: 1.2)
         weave.stroke(circle(.zero, radius - 9), with: solid(gold, 0.9), lineWidth: 5)
         weave.stroke(circle(.zero, radius - 14.5), with: solid(field.mix(.black, 0.35), 0.8), lineWidth: 1.6)
         var lozenges = Path()
@@ -85,10 +97,17 @@ nonisolated extension ThemeRoomPainter {
             weave.fill(circle(.zero, 10), with: solid(teal))
         }
 
-        // The far side falls into shade; window light crosses the near side.
+        // The nap, in rings; then the far side in shade and window light across the near side.
         var lit = c
         lit.clip(to: Path(ellipseIn: rug))
-        lit.fill(Path(rug), with: verticalFade(.black, [0.2, 0], rug.minY, rug.midY + 2))
+        var nap = lit
+        nap.translateBy(x: rug.midX, y: rug.midY)
+        nap.scaleBy(x: 1, y: rug.height / rug.width)
+        var rings = Path()
+        for ring in stride(from: 6.0, to: radius, by: 3.2) { rings.addPath(circle(.zero, ring)) }
+        nap.stroke(rings, with: .color(.black.opacity(0.05)), style: StrokeStyle(lineWidth: 0.9, dash: [1, 1.3]))
+        lit.fill(Path(rug), with: verticalFade(.black, [0.24, 0], rug.minY, rug.midY + 2))
+        softEllipse(&lit, CGRect(x: keyLight.x - 60, y: rug.midY - 4, width: 120, height: 22), .white, night ? 0.04 : 0.09)
         fillWindowLight(&lit, strength: 0.85)
     }
 
@@ -115,8 +134,14 @@ nonisolated extension ThemeRoomPainter {
         }
         c.fill(Path(ellipseIn: CGRect(x: x - 9.5, y: 115.4, width: 19, height: 5)), with: solid(brass.mix(.black, 0.45)))
         c.fill(Path(ellipseIn: CGRect(x: x - 9.5, y: 114.4, width: 19, height: 4.4)),
-               with: horizontal([brass.mix(.white, 0.38), brass, brass.mix(.black, 0.25)], x - 9.5, x + 9.5))
-        c.fill(Path(CGRect(x: x - 0.9, y: 47, width: 1.8, height: 69.6)), with: horizontal([brass.mix(.white, 0.42), brass, brass.mix(.black, 0.35)], x - 0.9, x + 0.9))
+               with: lit([brass.mix(.white, 0.38), brass, brass.mix(.black, 0.25)], x - 9.5, x + 9.5))
+        c.fill(Path(ellipseIn: CGRect(x: x - 5.6, y: 114.9, width: 11.2, height: 2.2)), with: solid(brass.mix(.white, 0.3), 0.5))
+        c.fill(Path(CGRect(x: x - 0.9, y: 47, width: 1.8, height: 69.6)), with: lit([brass.mix(.white, 0.42), brass, brass.mix(.black, 0.35)], x - 0.9, x + 0.9))
+        for y in [70.0, 96.0] {
+            c.fill(rounded(CGRect(x: x - 1.5, y: y, width: 3, height: 1.8), 0.7), with: lit([brass.mix(.white, 0.4), brass.mix(.black, 0.3)], x - 1.5, x + 1.5))
+        }
+        c.fill(Path(CGRect(x: x - 0.4, y: 26.2, width: 0.8, height: 3)), with: solid(brass.mix(.black, 0.1)))
+        c.fill(circle(pt(x, 25.8), 1.1), with: solid(brass.mix(.white, 0.3)))
         c.fill(rounded(CGRect(x: x - 1.7, y: 47.6, width: 3.4, height: 2.6), 0.8), with: solid(brass.mix(.black, 0.15)))
         c.fill(Path(CGRect(x: x + 5.8, y: 48, width: 0.4, height: 6.2)), with: solid(brass))
         c.fill(circle(pt(x + 6, 54.8), 0.8), with: solid(brass.mix(.white, 0.25)))
@@ -130,8 +155,16 @@ nonisolated extension ThemeRoomPainter {
             bulb.clip(to: shade)
             softEllipse(&bulb, CGRect(x: x - 9, y: 30, width: 18, height: 24), .white, 0.55)
         } else {
-            c.fill(shade, with: horizontal([linen.mix(.white, 0.35), linen, linen.mix(.black, 0.17)], x - 14.5, x + 14.5))
+            c.fill(shade, with: lit([linen.mix(.white, 0.35), linen, linen.mix(.black, 0.17)], x - 14.5, x + 14.5))
         }
+        // Pleats fanning down the shade.
+        var pleats = Path()
+        for pleat in 1..<11 {
+            let across = Double(pleat) / 11
+            pleats.move(to: pt(x - 8 + 16 * across, 29))
+            pleats.addLine(to: pt(x - 14.5 + 29 * across, 48))
+        }
+        c.stroke(pleats, with: .color(.black.opacity(night ? 0.07 : 0.06)), lineWidth: 0.35)
         c.fill(poly([pt(x - 8, 29), pt(x + 8, 29), pt(x + 8.45, 30.3), pt(x - 8.45, 30.3)]), with: .color(.black.opacity(0.14)))
         c.fill(poly([pt(x - 14.05, 46.7), pt(x + 14.05, 46.7), pt(x + 14.5, 48), pt(x - 14.5, 48)]), with: .color(.black.opacity(0.16)))
         if night {
@@ -143,9 +176,11 @@ nonisolated extension ThemeRoomPainter {
     }
 
     private func drawMonstera(_ c: inout GraphicsContext) {
-        let base = pt(34, 99)
+        let base = pt(34, 99), pot = CGRect(x: 22, y: 98, width: 24, height: 20)
+        // Only the pot sits low enough to show in the floor.
+        if isReflection { return drawPot(&c, pot) }
         groundShadow(&c, x: 34, y: 119, width: 36, height: 6)
-        softEllipse(&c, CGRect(x: -2, y: 50, width: 64, height: 56), .black, night ? 0.18 : 0.08, core: 0.5)
+        wallShade(&c, CGRect(x: -2, y: 50, width: 64, height: 56), opacity: night ? 0.18 : 0.08)
         let sway = reduceMotion ? 0 : sin(time * 0.8) * 2
         // Back to front: where each leaf sits from the pot, and how big it is.
         let leaves: [(angle: Double, reach: Double, size: Double)] = [
@@ -171,29 +206,54 @@ nonisolated extension ThemeRoomPainter {
             layer.translateBy(x: spot.center.x, y: spot.center.y)
             layer.rotate(by: .radians(spot.turn))
             let tone = green.mix(.black, Double(index % 3) * 0.1)
-            layer.fill(monsteraLeaf(size: size), with: horizontal([tone.mix(.white, 0.2), tone, tone.mix(.black, 0.26)], -size * 0.46, size * 0.46),
+            let leaf = monsteraLeaf(size: size)
+            layer.fill(leaf, with: horizontal([tone.mix(.white, 0.22), tone, tone.mix(.black, 0.2)], -size * 0.46, size * 0.46),
                        style: FillStyle(eoFill: true))
+            // One half folds away from the light; veins run out between the slits.
+            var blade = layer
+            blade.clip(to: leaf, style: FillStyle(eoFill: true))
+            blade.fill(Path(CGRect(x: 0, y: -size * 0.6, width: size * 0.5, height: size)), with: .color(.black.opacity(0.13)))
+            blade.fill(Path(ellipseIn: CGRect(x: -size * 0.4, y: -size * 0.42, width: size * 0.34, height: size * 0.56)), with: .color(.white.opacity(night ? 0.04 : 0.1)))
+            var veins = Path()
+            for side in [-1.0, 1.0] {
+                for (from, out, to) in [(0.26, 0.3, 0.37), (0.13, 0.45, 0.12), (-0.05, 0.42, -0.18), (-0.26, 0.2, -0.44)] {
+                    veins.move(to: pt(0, size * from))
+                    veins.addQuadCurve(to: pt(side * size * out, size * to), control: pt(side * size * out * 0.45, size * (from + (to - from) * 0.3)))
+                }
+            }
+            blade.stroke(veins, with: solid(tone.mix(.white, 0.3), 0.45), style: StrokeStyle(lineWidth: 0.3, lineCap: .round))
             var midrib = Path()
             midrib.move(to: pt(0, size * 0.3))
             midrib.addLine(to: pt(0, -size * 0.54))
-            layer.stroke(midrib, with: solid(tone.mix(.white, 0.35), 0.6), style: StrokeStyle(lineWidth: 0.45, lineCap: .round))
+            layer.stroke(midrib, with: solid(tone.mix(.white, 0.35), 0.7), style: StrokeStyle(lineWidth: 0.5, lineCap: .round))
         }
-        drawPot(&c, CGRect(x: 22, y: 98, width: 24, height: 20))
+        drawPot(&c, pot)
     }
 
-    /// A heart-shaped leaf `size` tall, stalk at the bottom, with holes beside its midrib; fill it even-odd.
+    /// A heart-shaped leaf `size` tall, stalk at the bottom: slits cut in from the margin and
+    /// holes beside the midrib. Fill it even-odd.
     private func monsteraLeaf(size s: Double) -> Path {
+        func cubic(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint, _ t: Double) -> CGPoint {
+            let u = 1 - t
+            return pt(u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
+                      u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y)
+        }
+        // One half's margin from stalk to tip; the slits are cut where it is sampled.
+        var margin: [CGPoint] = []
+        for step in 0...10 { margin.append(cubic(pt(0, 0.3), pt(0.16, 0.5), pt(0.5, 0.38), pt(0.46, 0.04), Double(step) / 10)) }
+        for step in 1...10 { margin.append(cubic(pt(0.46, 0.04), pt(0.44, -0.28), pt(0.14, -0.5), pt(0, -0.58), Double(step) / 10)) }
+        let slits = [7: 0.2, 11: 0.05, 14: -0.17]
         var path = Path()
-        path.move(to: pt(0, s * 0.3))
-        path.addCurve(to: pt(s * 0.46, s * 0.04), control1: pt(s * 0.16, s * 0.5), control2: pt(s * 0.5, s * 0.38))
-        path.addCurve(to: pt(0, -s * 0.58), control1: pt(s * 0.44, -s * 0.28), control2: pt(s * 0.14, -s * 0.5))
-        path.addCurve(to: pt(-s * 0.46, s * 0.04), control1: pt(-s * 0.14, -s * 0.5), control2: pt(-s * 0.44, -s * 0.28))
-        path.addCurve(to: pt(0, s * 0.3), control1: pt(-s * 0.5, s * 0.38), control2: pt(-s * 0.16, s * 0.5))
-        path.closeSubpath()
         for side in [-1.0, 1.0] {
-            for (y, length, out) in [(0.14, 0.26, 0.24), (-0.06, 0.27, 0.23), (-0.26, 0.18, 0.18)] {
-                let hole = Path(ellipseIn: CGRect(x: -s * length / 2, y: -s * 0.034, width: s * length, height: s * 0.068))
-                path.addPath(hole, transform: CGAffineTransform(translationX: side * s * out, y: s * y).rotated(by: -side * 0.5))
+            path.move(to: pt(0, s * 0.3))
+            for (index, point) in margin.enumerated() {
+                path.addLine(to: pt(side * point.x * s, point.y * s))
+                if let depth = slits[index] { path.addLine(to: pt(side * s * 0.08, s * depth)) }
+            }
+            path.closeSubpath()
+            for (x, y) in [(0.2, 0.125), (0.18, -0.09)] {
+                let hole = Path(ellipseIn: CGRect(x: -s * 0.055, y: -s * 0.02, width: s * 0.11, height: s * 0.04))
+                path.addPath(hole, transform: CGAffineTransform(translationX: side * s * x, y: s * y).rotated(by: -side * 0.35))
             }
         }
         return path
@@ -205,17 +265,18 @@ nonisolated extension ThemeRoomPainter {
         let taper = rect.width * 0.12, lip = max(1.2, rect.height * 0.17)
         c.fill(poly([pt(rect.minX + 0.6, rect.minY + lip * 0.6), pt(rect.maxX - 0.6, rect.minY + lip * 0.6),
                      pt(rect.maxX - taper, rect.maxY), pt(rect.minX + taper, rect.maxY)]),
-               with: horizontal([clay.mix(.white, 0.16), clay, clay.mix(.black, 0.3)], rect.minX, rect.maxX))
+               with: lit([clay.mix(.white, 0.16), clay, clay.mix(.black, 0.3)], rect.minX, rect.maxX))
         c.fill(Path(CGRect(x: rect.minX + 0.8, y: rect.minY + lip, width: rect.width - 1.6, height: lip * 0.55)), with: .color(.black.opacity(0.16)))
         c.fill(rounded(CGRect(x: rect.minX - 1, y: rect.minY, width: rect.width + 2, height: lip), lip * 0.3),
-               with: horizontal([clay.mix(.white, 0.28), clay.mix(.white, 0.05), clay.mix(.black, 0.2)], rect.minX, rect.maxX))
-        c.fill(rounded(CGRect(x: rect.minX + rect.width * 0.2, y: rect.minY + lip * 1.8, width: rect.width * 0.07, height: rect.height * 0.42), rect.width * 0.035),
+               with: lit([clay.mix(.white, 0.28), clay.mix(.white, 0.05), clay.mix(.black, 0.2)], rect.minX, rect.maxX))
+        let glint = keyLight.x > rect.midX ? 0.73 : 0.2
+        c.fill(rounded(CGRect(x: rect.minX + rect.width * glint, y: rect.minY + lip * 1.8, width: rect.width * 0.07, height: rect.height * 0.42), rect.width * 0.035),
                with: .color(.white.opacity(0.22)))
     }
 
     private func drawBonsai(_ c: inout GraphicsContext) {
         groundShadow(&c, x: 34, y: 119, width: 48, height: 6)
-        softEllipse(&c, CGRect(x: 4, y: 52, width: 54, height: 42), .black, night ? 0.16 : 0.07, core: 0.5)
+        wallShade(&c, CGRect(x: 4, y: 52, width: 54, height: 42), opacity: night ? 0.16 : 0.07)
         // A low stand.
         let wood = p.wood
         for x in [16.5, 48.7] {
@@ -277,7 +338,7 @@ nonisolated extension ThemeRoomPainter {
         let wood = p.wood
         groundShadow(&c, x: 33, y: 118.8, width: 60, height: 5)
         wallShadow(&c, shelf, radius: 1, opacity: night ? 0.5 : 0.3)
-        c.fill(Path(shelf), with: horizontal([wood.mix(.white, 0.08), wood.mix(.black, 0.1), wood.mix(.black, 0.28)], shelf.minX, shelf.maxX))
+        c.fill(Path(shelf), with: lit([wood.mix(.white, 0.08), wood.mix(.black, 0.1), wood.mix(.black, 0.28)], shelf.minX, shelf.maxX))
         let inside = shelf.insetBy(dx: 3, dy: 3)
         c.fill(Path(inside), with: solid(wood.mix(.black, 0.54)))
 

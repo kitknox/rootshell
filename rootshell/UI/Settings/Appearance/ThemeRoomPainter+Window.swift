@@ -53,6 +53,11 @@ nonisolated extension ThemeRoomPainter {
         c.fill(Path(CGRect(x: rail.minX, y: rail.minY, width: rail.width, height: 0.5)), with: .color(edgeLight))
         c.fill(Path(CGRect(x: rail.minX, y: rail.maxY - 0.5, width: rail.width, height: 0.5)), with: .color(.black.opacity(0.14)))
 
+        // A sash lock where the rails meet.
+        c.fill(rounded(CGRect(x: glass.midX - 2.3, y: glass.midY - 1, width: 4.6, height: 2), 0.7),
+               with: vertical([brass.mix(.white, 0.45), brass.mix(.black, 0.25)], glass.midY - 1, glass.midY + 1))
+        c.fill(circle(CGPoint(x: glass.midX, y: glass.midY), 0.5), with: solid(brass.mix(.black, 0.45)))
+
         let sill = CGRect(x: casing.minX - 4, y: casing.maxY - 1.2, width: casing.width + 8, height: 3.8)
         c.fill(Path(CGRect(x: sill.minX + 2, y: sill.maxY, width: sill.width - 4, height: 4)),
                with: verticalFade(.black, [night ? 0.36 : 0.18, 0], sill.maxY, sill.maxY + 4))
@@ -98,11 +103,11 @@ nonisolated extension ThemeRoomPainter {
         var stops: [Gradient.Stop] = []
         for pleat in 0..<pleats {
             let start = Double(pleat) / Double(pleats), width = 1 / Double(pleats)
-            stops.append(.init(color: fabric.mix(.black, 0.26).color(), location: start))
-            stops.append(.init(color: fabric.mix(.white, 0.16).color(), location: start + width * 0.4))
+            stops.append(.init(color: fabric.mix(.black, 0.32).color(), location: start))
+            stops.append(.init(color: fabric.mix(.white, 0.2).color(), location: start + width * 0.4))
             stops.append(.init(color: fabric.mix(.black, 0.03).color(), location: start + width * 0.74))
         }
-        stops.append(.init(color: fabric.mix(.black, 0.26).color(), location: 1))
+        stops.append(.init(color: fabric.mix(.black, 0.32).color(), location: 1))
         c.fill(panel, with: .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: outer, y: 0), endPoint: CGPoint(x: inner, y: 0)))
         var cloth = c
         cloth.clip(to: panel)
@@ -111,11 +116,34 @@ nonisolated extension ThemeRoomPainter {
             // Daylight catches the edge nearest the glass.
             cloth.fill(panel, with: horizontalFade(windowLight, dir > 0 ? [0, 0.14] : [0.14, 0], min(inner, inner - dir * 7), max(inner, inner - dir * 7)))
         }
-        // The stitched heading and hem.
+        // A crease down each valley and a glint down each crown.
+        var creases = Path(), crowns = Path(), tucks = Path()
+        for pleat in 0..<pleats {
+            let valley = outer + dir * Double(pleat) * breadth / Double(pleats) + sway * 0.5
+            let crown = valley + dir * 0.4 * breadth / Double(pleats)
+            if pleat > 0 {
+                creases.move(to: CGPoint(x: valley, y: top + 4))
+                creases.addLine(to: CGPoint(x: valley + sway * 0.5, y: hem))
+            }
+            crowns.move(to: CGPoint(x: crown, y: top + 9))
+            crowns.addLine(to: CGPoint(x: crown + sway * 0.5, y: hem - 12))
+            // The heading is pinched under each ring.
+            let ring = outer + dir * (Double(pleat) + 0.5) * breadth / Double(pleats)
+            tucks.addPath(poly([CGPoint(x: ring - 1.1, y: top), CGPoint(x: ring + 1.1, y: top), CGPoint(x: ring, y: top + 5)]))
+        }
+        cloth.stroke(creases, with: .color(.black.opacity(0.13)), lineWidth: 0.4)
+        cloth.stroke(crowns, with: .color(.white.opacity(night ? 0.05 : 0.12)), style: StrokeStyle(lineWidth: 0.5, lineCap: .round))
         cloth.fill(Path(CGRect(x: min(outer, inner), y: top, width: breadth, height: 2.6)), with: .color(.black.opacity(0.14)))
+        cloth.fill(tucks, with: .color(.black.opacity(0.16)))
+        // The hem, turned up and stitched.
+        var turned = Path()
+        turned.addLines((0...60).map { hemPoint(Double($0) / 60, lift: 3.4) })
+        for step in stride(from: 60, through: 0, by: -1) { turned.addLine(to: hemPoint(Double(step) / 60, lift: -2)) }
+        turned.closeSubpath()
+        cloth.fill(turned, with: .color(.black.opacity(0.09)))
         var stitch = Path()
-        stitch.addLines((0...60).map { hemPoint(Double($0) / 60, lift: 3.2) })
-        cloth.stroke(stitch, with: .color(.white.opacity(night ? 0.1 : 0.24)), lineWidth: 0.4)
+        stitch.addLines((0...60).map { hemPoint(Double($0) / 60, lift: 3.4) })
+        cloth.stroke(stitch, with: .color(.white.opacity(night ? 0.07 : 0.16)), style: StrokeStyle(lineWidth: 0.35, dash: [0.9, 0.7]))
 
         var rings = Path()
         for pleat in 0..<pleats {

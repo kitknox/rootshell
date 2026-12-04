@@ -20,45 +20,113 @@ nonisolated extension ThemeRoomPainter {
 
     private func drawSofa(_ c: inout GraphicsContext) {
         let fabric = p.blue.mix(p.background, 0.2)
-        let shade = fabric.mix(.black, 0.22)
+        let hi = fabric.mix(.white, 0.2), lo = fabric.mix(.black, 0.24), deep = fabric.mix(.black, 0.46)
         let sheen = Color.white.opacity(night ? 0.08 : 0.24)
-        softEllipse(&c, CGRect(x: 110, y: 68, width: 136, height: 46), .black, night ? 0.24 : 0.1, core: 0.6)
-        groundShadow(&c, x: 180, y: 119.6, width: 152, height: 9, opacity: 0.42)
+        let piping = Color.white.opacity(night ? 0.07 : 0.18)
+        wallShade(&c, CGRect(x: 104, y: 64, width: 148, height: 54), opacity: night ? 0.26 : 0.13, core: 0.6)
+        groundShadow(&c, x: 180, y: 119.8, width: 158, height: 9, opacity: 0.46)
 
         for x in [131.0, 226.8] {
             c.fill(Path(CGRect(x: x, y: 112, width: 2.2, height: 6.4)), with: solid(p.wood.mix(.black, 0.58)))
         }
         for x in [120.6, 236.0] {
             c.fill(poly([pt(x, 112.6), pt(x + 3.4, 112.6), pt(x + 2.6, 120), pt(x + 0.8, 120)]),
-                   with: horizontal([p.wood.mix(.black, 0.1), p.wood.mix(.black, 0.45)], x, x + 3.4))
+                   with: lit([p.wood.mix(.white, 0.06), p.wood.mix(.black, 0.45)], x, x + 3.4))
             c.fill(Path(CGRect(x: x + 0.75, y: 118.7, width: 1.9, height: 1.3)), with: solid(brass))
         }
-        c.fill(rounded(CGRect(x: 120, y: 105, width: 120, height: 9.4), 2.6), with: vertical([shade, fabric.mix(.black, 0.42)], 105, 114.4))
+        // The apron under the seat, in the cushions' shade.
+        let apron = CGRect(x: 119, y: 104, width: 122, height: 10.6)
+        c.fill(rounded(apron, 2.8), with: vertical([lo, deep], apron.minY, apron.maxY))
+        c.fill(Path(CGRect(x: apron.minX + 3, y: apron.maxY - 1.3, width: apron.width - 6, height: 0.4)), with: .color(piping))
+        // Nothing higher sits low enough to show in the floor.
+        guard !isReflection else { return }
 
-        // The back and its three cushions.
-        let back = CGRect(x: 125, y: 75, width: 110, height: 30)
-        c.fill(rounded(back, 8), with: vertical([fabric.mix(.white, 0.06), shade], back.minY, back.maxY))
+        // The back, then its three tufted cushions.
+        let back = CGRect(x: 124, y: 74, width: 112, height: 32)
+        c.fill(rounded(back, 9), with: vertical([fabric.mix(.white, 0.1), lo], back.minY, back.maxY))
+        c.fill(rounded(CGRect(x: back.minX + 9, y: back.minY + 0.5, width: back.width - 18, height: 0.8), 0.4), with: .color(sheen))
         for index in 0..<3 {
-            let cushion = CGRect(x: back.minX + 2.4 + Double(index) * 35.2, y: back.minY + 1.8, width: 34.8, height: 27)
-            c.fill(rounded(cushion, 6.5), with: vertical([fabric.mix(.white, 0.22), fabric, fabric.mix(.black, 0.16)], cushion.minY, cushion.maxY))
-            c.fill(rounded(CGRect(x: cushion.minX + 5, y: cushion.minY + 1.2, width: cushion.width - 10, height: 1.3), 0.65), with: .color(sheen))
-            c.fill(rounded(CGRect(x: cushion.maxX - 1.1, y: cushion.minY + 5, width: 1.1, height: 20), 0.5), with: .color(.black.opacity(index < 2 ? 0.16 : 0)))
-            c.fill(circle(pt(cushion.midX, cushion.minY + 11), 0.9), with: .color(.black.opacity(0.2)))
-            c.fill(circle(pt(cushion.midX - 0.2, cushion.minY + 10.7), 0.45), with: .color(sheen))
+            let cushion = CGRect(x: back.minX + 2.2 + Double(index) * 36, y: back.minY + 2.2, width: 35.6, height: 28)
+            let shape = rounded(cushion, 7)
+            c.fill(shape, with: vertical([hi, fabric, fabric.mix(.black, 0.14)], cushion.minY, cushion.maxY))
+            volume(&c, shape, in: cushion, highlight: 0.15, shadow: 0.17)
+            c.stroke(rounded(cushion.insetBy(dx: 1.1, dy: 1.1), 6), with: .color(piping), lineWidth: 0.35)
+            // The button dimples the cover.
+            let button = pt(cushion.midX, cushion.minY + 11)
+            softEllipse(&c, CGRect(x: button.x - 4.4, y: button.y - 2.8, width: 8.8, height: 6.4), .black, 0.17)
+            c.fill(circle(button, 0.95), with: solid(fabric.mix(.black, 0.22)))
+            c.fill(circle(pt(button.x - 0.25, button.y - 0.3), 0.42), with: .color(sheen))
+        }
+        for gap in 1..<3 {
+            let x = back.minX + 2 + Double(gap) * 36
+            c.fill(Path(CGRect(x: x - 1.8, y: back.minY + 6, width: 3.6, height: 23)), with: horizontalFade(.black, [0, 0.2, 0], x - 1.8, x + 1.8))
         }
 
-        // Throw pillows, each resting its shadow on the cushion behind.
-        for (index, x) in [137.0, 205.0].enumerated() {
+        // Two seat cushions: a lit top face rolling over a welt into the front.
+        for index in 0..<2 {
+            let seat = CGRect(x: 126.4 + Double(index) * 53.8, y: 97.4, width: 53.4, height: 12.8)
+            let shape = rounded(seat, 4.2)
+            c.fill(shape, with: .linearGradient(
+                Gradient(stops: [.init(color: fabric.mix(.white, 0.3).color(), location: 0), .init(color: fabric.mix(.white, 0.15).color(), location: 0.3),
+                                 .init(color: fabric.mix(.white, 0.02).color(), location: 0.38), .init(color: lo.color(), location: 1)]),
+                startPoint: pt(0, seat.minY), endPoint: pt(0, seat.maxY)))
+            volume(&c, shape, in: seat, highlight: 0.1, shadow: 0.14)
+            var welt = Path()
+            welt.move(to: pt(seat.minX + 2.6, seat.minY + 4.5))
+            welt.addQuadCurve(to: pt(seat.maxX - 2.6, seat.minY + 4.5), control: pt(seat.midX, seat.minY + 5.4))
+            c.stroke(welt, with: .color(.black.opacity(night ? 0.26 : 0.16)), style: StrokeStyle(lineWidth: 0.45, lineCap: .round))
+            c.stroke(welt.offsetBy(dx: 0, dy: 0.5), with: .color(piping), style: StrokeStyle(lineWidth: 0.35, lineCap: .round))
+            c.fill(rounded(CGRect(x: seat.minX + 4, y: seat.minY + 0.8, width: seat.width - 8, height: 1), 0.5), with: .color(sheen))
+        }
+        c.fill(Path(CGRect(x: 127, y: 97.4, width: 106, height: 4.2)), with: verticalFade(.black, [0.2, 0], 97.4, 101.6))
+        c.fill(Path(CGRect(x: 178.2, y: 99, width: 3.6, height: 10.6)), with: horizontalFade(.black, [0, 0.2, 0], 178.2, 181.8))
+
+        // Rolled arms with piped fronts, each shading the seat beside it.
+        var upholstery = rounded(back, 9)
+        upholstery.addPath(rounded(apron, 2.8))
+        for (x, inner) in [(113.0, 127.0), (233.0, 233.0)] {
+            let arm = CGRect(x: x, y: 86.4, width: 14, height: 28.6)
+            let shape = rounded(arm, 6.6)
+            let reach = inner < 180 ? 4.0 : -4.0
+            c.fill(Path(CGRect(x: min(inner, inner + reach), y: 91, width: 4, height: 21)),
+                   with: horizontalFade(.black, reach > 0 ? [0.22, 0] : [0, 0.22], min(inner, inner + reach), max(inner, inner + reach)))
+            c.fill(shape, with: vertical([hi, fabric, lo], arm.minY, arm.maxY))
+            volume(&c, shape, in: arm, highlight: 0.16, shadow: 0.2)
+            c.stroke(rounded(arm.insetBy(dx: 2.2, dy: 2.2), 4.6), with: .color(piping), lineWidth: 0.45)
+            c.stroke(rounded(arm.insetBy(dx: 2.75, dy: 2.75), 4.1), with: .color(.black.opacity(0.1)), lineWidth: 0.4)
+            c.fill(rounded(CGRect(x: arm.minX + 3.6, y: arm.minY + 0.9, width: arm.width - 7.2, height: 1), 0.5), with: .color(sheen))
+            upholstery.addPath(shape)
+        }
+
+        // The cloth's weave, fine enough to read as texture rather than lines.
+        var cloth = c
+        cloth.clip(to: upholstery)
+        var warp = Path(), weft = Path()
+        for x in stride(from: 112.0, to: 248, by: 1) {
+            warp.move(to: pt(x, 74))
+            warp.addLine(to: pt(x, 115))
+        }
+        for y in stride(from: 74.0, to: 115, by: 1) {
+            weft.move(to: pt(112, y))
+            weft.addLine(to: pt(248, y))
+        }
+        cloth.stroke(warp, with: .color(.white.opacity(night ? 0.014 : 0.03)), lineWidth: 0.3)
+        cloth.stroke(weft, with: .color(.black.opacity(0.024)), lineWidth: 0.3)
+
+        // Throw pillows resting on the seat, each leaving its shadow behind and beneath.
+        for (index, x) in [136.5, 205.0].enumerated() {
             let color = (index == 0 ? p.yellow : p.red).mix(p.background, 0.15)
-            let pillow = CGRect(x: x, y: 84.5, width: 18.5, height: 17)
+            let pillow = CGRect(x: x, y: 83.2, width: 18.5, height: 17)
+            let shape = rounded(pillow, 5.5)
+            softEllipse(&c, CGRect(x: pillow.minX - 1, y: pillow.maxY - 2.6, width: pillow.width + 2, height: 5), .black, 0.3, core: 0.5)
             var layer = c
             layer.translateBy(x: pillow.midX, y: pillow.midY)
             layer.rotate(by: .degrees(index == 0 ? -9 : 8))
             layer.translateBy(x: -pillow.midX, y: -pillow.midY)
-            layer.fill(rounded(pillow.offsetBy(dx: index == 0 ? 1.4 : -1.4, dy: 1.4), 5.5), with: .color(.black.opacity(0.2)))
-            layer.fill(rounded(pillow, 5.5), with: vertical([color.mix(.white, 0.24), color, color.mix(.black, 0.2)], pillow.minY, pillow.maxY))
+            layer.fill(rounded(pillow.offsetBy(dx: index == 0 ? 1.6 : -1.6, dy: 1), 5.5), with: .color(.black.opacity(0.2)))
+            layer.fill(shape, with: vertical([color.mix(.white, 0.24), color, color.mix(.black, 0.2)], pillow.minY, pillow.maxY))
             var pattern = layer
-            pattern.clip(to: rounded(pillow, 5.5))
+            pattern.clip(to: shape)
             if index == 0 {
                 for stripe in 0..<3 {
                     pattern.fill(Path(CGRect(x: pillow.minX + 4 + Double(stripe) * 4.4, y: pillow.minY, width: 1.5, height: pillow.height)), with: .color(.white.opacity(0.3)))
@@ -72,22 +140,9 @@ nonisolated extension ThemeRoomPainter {
                 }
                 pattern.fill(dots, with: .color(.white.opacity(0.34)))
             }
-            layer.stroke(rounded(pillow.insetBy(dx: 0.3, dy: 0.3), 5.2), with: .color(.white.opacity(night ? 0.07 : 0.2)), lineWidth: 0.4)
-        }
-
-        // Two seat cushions, their fronts rolling over the frame.
-        for index in 0..<2 {
-            let seat = CGRect(x: 126.6 + Double(index) * 53.6, y: 98.4, width: 53.2, height: 11.6)
-            c.fill(rounded(seat, 4), with: vertical([fabric.mix(.white, 0.28), fabric.mix(.white, 0.06), fabric.mix(.black, 0.2)], seat.minY, seat.maxY))
-            c.fill(rounded(CGRect(x: seat.minX + 4, y: seat.minY + 0.9, width: seat.width - 8, height: 1.1), 0.55), with: .color(sheen))
-        }
-        c.fill(Path(CGRect(x: 128, y: 98.4, width: 104, height: 3.4)), with: verticalFade(.black, [0.2, 0], 98.4, 101.8))
-
-        // Arms with piped fronts.
-        for x in [113.0, 233.0] {
-            let arm = CGRect(x: x, y: 86.4, width: 14, height: 28.6)
-            c.fill(rounded(arm, 6.6), with: vertical([fabric.mix(.white, 0.2), fabric, shade], arm.minY, arm.maxY))
-            c.stroke(rounded(arm.insetBy(dx: 2.3, dy: 2.3), 4.6), with: .color(.white.opacity(night ? 0.07 : 0.2)), lineWidth: 0.5)
+            volume(&layer, shape, in: pillow, highlight: 0.2, shadow: 0.24)
+            layer.stroke(rounded(pillow.insetBy(dx: 0.3, dy: 0.3), 5.2), with: solid(color.mix(.black, 0.3), 0.55), lineWidth: 0.5)
+            layer.stroke(rounded(pillow.insetBy(dx: 0.95, dy: 0.95), 4.6), with: .color(.white.opacity(night ? 0.08 : 0.22)), lineWidth: 0.35)
         }
 
         // A throw over the near arm, fringed.
@@ -98,12 +153,14 @@ nonisolated extension ThemeRoomPainter {
         throwPath.addCurve(to: pt(127.8, 92.6), control1: pt(115.8, 84.4), control2: pt(127.6, 83.6))
         throwPath.addLine(to: pt(127.8, 103.4))
         throwPath.closeSubpath()
+        c.fill(throwPath.offsetBy(dx: 0.5, dy: 0.9), with: .color(.black.opacity(0.16)))
         c.fill(throwPath, with: vertical([wool.mix(.white, 0.22), wool, wool.mix(.black, 0.18)], 85.6, 103.4))
         var bands = c
         bands.clip(to: throwPath)
         for y in [90.4, 94.6, 98.8] {
             bands.fill(Path(CGRect(x: 110, y: y, width: 20, height: 1.2)), with: .color(.white.opacity(0.26)))
         }
+        bands.fill(Path(CGRect(x: 124.4, y: 84, width: 3.6, height: 20)), with: horizontalFade(.black, [0, 0.16], 124.4, 128))
         var fringe = Path()
         for strand in 0..<8 {
             let fx = 116.4 + Double(strand) * 1.55
@@ -121,12 +178,17 @@ nonisolated extension ThemeRoomPainter {
         groundShadow(&c, x: 180, y: 119.6, width: 132, height: 8, opacity: 0.38)
         for x in [130.4, 226.0] {
             c.fill(poly([pt(x, 96), pt(x + 3.6, 96), pt(x + 2.8, 119.6), pt(x + 0.8, 119.6)]),
-                   with: horizontal([wood.mix(.black, 0.12), wood.mix(.black, 0.44)], x, x + 3.6))
+                   with: lit([wood.mix(.white, 0.04), wood.mix(.black, 0.44)], x, x + 3.6))
+            c.fill(Path(CGRect(x: x + 0.8, y: 118.4, width: 2, height: 1.2)), with: solid(brass))
         }
         c.fill(Path(CGRect(x: 133, y: 96, width: 94, height: 2.6)), with: solid(wood.mix(.black, 0.38)))
+        // Of the rest, only the chair sits low enough to show in the floor.
+        if isReflection { return drawTaskChair(&c) }
         let drawer = CGRect(x: 196, y: 96, width: 29, height: 13)
         c.fill(rounded(drawer, 1), with: vertical([wood.mix(.black, 0.08), wood.mix(.black, 0.26)], drawer.minY, drawer.maxY))
         c.stroke(rounded(drawer.insetBy(dx: 1.7, dy: 1.7), 0.6), with: .color(.black.opacity(0.24)), lineWidth: 0.4)
+        c.stroke(rounded(drawer.insetBy(dx: 2.2, dy: 2.2), 0.4), with: .color(.white.opacity(night ? 0.04 : 0.1)), lineWidth: 0.3)
+        c.fill(Path(CGRect(x: drawer.minX, y: drawer.maxY, width: drawer.width, height: 2.4)), with: verticalFade(.black, [0.2, 0], drawer.maxY, drawer.maxY + 2.4))
         c.fill(rounded(CGRect(x: 206.5, y: 101.7, width: 8, height: 1.6), 0.8), with: vertical([brass.mix(.white, 0.4), brass.mix(.black, 0.2)], 101.7, 103.3))
 
         if retro { drawBeigeBox(&c) } else { drawFlatPanel(&c) }
@@ -136,6 +198,15 @@ nonisolated extension ThemeRoomPainter {
         c.fill(Path(CGRect(x: top.minX + 3, y: top.maxY, width: top.width - 6, height: 3.4)), with: verticalFade(.black, [0.32, 0], top.maxY, top.maxY + 3.4))
         c.fill(rounded(top, 1.4), with: vertical([wood.mix(.white, 0.22), wood.mix(.white, 0.04), wood.mix(.black, 0.16)], top.minY, top.maxY))
         c.fill(Path(CGRect(x: top.minX + 1, y: top.minY, width: top.width - 2, height: 0.5)), with: .color(.white.opacity(night ? 0.14 : 0.42)))
+        // Grain along the edge, and the light catching it under the window side.
+        var grain = Path()
+        for line in 0..<5 {
+            let from = top.minX + 4 + hash(line, 81) * 60
+            grain.move(to: pt(from, top.minY + 1.2 + Double(line) * 0.7))
+            grain.addLine(to: pt(from + 18 + hash(line, 82) * 30, top.minY + 1.2 + Double(line) * 0.7))
+        }
+        c.stroke(grain, with: .color(.black.opacity(0.1)), lineWidth: 0.3)
+        volume(&c, rounded(top, 1.4), in: top, highlight: 0.14, shadow: 0.12)
 
         // A cup of pens at the far end.
         for (index, color) in [p.red, p.yellow, p.blue].enumerated() {
@@ -156,7 +227,7 @@ nonisolated extension ThemeRoomPainter {
         let screen = body.insetBy(dx: 2, dy: 2)
         let aluminum = PreviewRGB(0.66, 0.68, 0.72).mix(.black, night ? 0.25 : 0)
         if night { glow(&c, pt(screen.midX, screen.midY), 50, p.foreground.mix(p.blue, 0.4), 0.1) }
-        softEllipse(&c, CGRect(x: body.minX - 6, y: body.minY - 2, width: body.width + 6, height: body.height + 8), .black, night ? 0.2 : 0.1, core: 0.7)
+        wallShade(&c, CGRect(x: body.minX - 6, y: body.minY - 2, width: body.width + 6, height: body.height + 8), opacity: night ? 0.2 : 0.1, core: 0.7)
         c.fill(poly([pt(175.2, 87), pt(180.8, 87), pt(182, 90.6), pt(174, 90.6)]), with: horizontal([aluminum.mix(.white, 0.2), aluminum.mix(.black, 0.25)], 174, 182))
         c.fill(rounded(CGRect(x: 166.5, y: 89.8, width: 23, height: 1.9), 0.9), with: vertical([aluminum.mix(.white, 0.3), aluminum.mix(.black, 0.2)], 89.8, 91.7))
         c.fill(rounded(body, 3), with: vertical([PreviewRGB(0.2, 0.2, 0.23), PreviewRGB(0.1, 0.1, 0.12)], body.minY, body.maxY))
@@ -209,7 +280,7 @@ nonisolated extension ThemeRoomPainter {
         let body = CGRect(x: 151, y: 45.6, width: 54, height: 39)
         let screen = CGRect(x: 156.4, y: 50, width: 43.2, height: 27)
         if night { glow(&c, pt(screen.midX, screen.midY), 46, phosphor, 0.13) }
-        softEllipse(&c, CGRect(x: body.minX - 7, y: body.minY - 2, width: body.width + 8, height: body.height + 10), .black, night ? 0.2 : 0.1, core: 0.7)
+        wallShade(&c, CGRect(x: body.minX - 7, y: body.minY - 2, width: body.width + 8, height: body.height + 10), opacity: night ? 0.2 : 0.1, core: 0.7)
 
         // System unit: floppy slot, badge, power light.
         let unit = CGRect(x: 147, y: 84, width: 62, height: 7.2)
@@ -313,14 +384,19 @@ nonisolated extension ThemeRoomPainter {
         feet.move(to: pt(x, 113.6))
         feet.addLine(to: pt(x, 120.2))
         c.stroke(feet, with: solid(wood.mix(.black, 0.36)), style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
-        let turned = [wood.mix(.white, 0.12), wood.mix(.black, 0.4)]
-        c.fill(Path(CGRect(x: x - 1.3, y: 97, width: 2.6, height: 17.6)), with: horizontal(turned, x - 1.3, x + 1.3))
-        c.fill(Path(ellipseIn: CGRect(x: x - 2.6, y: 103.4, width: 5.2, height: 3.6)), with: horizontal(turned, x - 2.6, x + 2.6))
-        c.fill(Path(ellipseIn: CGRect(x: x - 2, y: 110, width: 4, height: 2.6)), with: horizontal(turned, x - 2, x + 2))
+        let turned = [wood.mix(.white, 0.16), wood.mix(.black, 0.4)]
+        c.fill(Path(CGRect(x: x - 1.3, y: 97, width: 2.6, height: 17.6)), with: lit(turned, x - 1.3, x + 1.3))
+        c.fill(Path(ellipseIn: CGRect(x: x - 2.6, y: 103.4, width: 5.2, height: 3.6)), with: lit(turned, x - 2.6, x + 2.6))
+        c.fill(Path(ellipseIn: CGRect(x: x - 2, y: 110, width: 4, height: 2.6)), with: lit(turned, x - 2, x + 2))
+        c.fill(Path(ellipseIn: CGRect(x: x - 3.4, y: 96.6, width: 6.8, height: 2.4)), with: lit(turned, x - 3.4, x + 3.4))
         // The top: a disc seen nearly edge-on.
         c.fill(rounded(CGRect(x: x - 16, y: top + 0.4, width: 32, height: 3.4), 1.7), with: vertical([wood.mix(.black, 0.14), wood.mix(.black, 0.36)], top + 0.4, top + 3.8))
         c.fill(Path(ellipseIn: CGRect(x: x - 16, y: top - 2, width: 32, height: 5)),
-               with: horizontal([wood.mix(.white, 0.26), wood.mix(.white, 0.08), wood.mix(.black, 0.08)], x - 16, x + 16))
+               with: lit([wood.mix(.white, 0.26), wood.mix(.white, 0.08), wood.mix(.black, 0.08)], x - 16, x + 16))
+        // A polished top: a ring of grain and the window in the finish.
+        c.stroke(Path(ellipseIn: CGRect(x: x - 11, y: top - 1.2, width: 22, height: 3.4)), with: .color(.black.opacity(0.07)), lineWidth: 0.3)
+        c.fill(Path(ellipseIn: CGRect(x: x - 12.5, y: top - 1.5, width: 9, height: 1.5)), with: .color(.white.opacity(night ? 0.07 : 0.22)))
+        guard !isReflection else { return }
 
         switch room.table {
         case .succulent: drawSucculent(&c, x: x, top: top)
