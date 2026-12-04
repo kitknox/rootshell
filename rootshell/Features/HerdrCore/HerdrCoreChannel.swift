@@ -84,9 +84,15 @@ actor HerdrCoreChannel {
     private static let helloID = 1
     private static let helloTimeout: Duration = .seconds(20)
     static let defaultTimeout: Duration = .seconds(15)
-    /// Frames for a channel nobody has claimed yet: the attach reply arrives
-    /// before the caller can register, and the core may already be painting.
-    private static let maxUnclaimedBytes = 4 * 1024 * 1024
+    /// Frames for a channel nobody has claimed yet: the core paints right
+    /// after the attach reply, before the caller can register, and events can
+    /// beat the subscribe reply. The budget is per stream this side asked
+    /// for, pooled: a reconnect reattaching every tab fits, and memory stays
+    /// bounded by what we requested. A frame costs its header too, so empty
+    /// frames count. A core's 256 KiB credit window keeps it inside; passing
+    /// either limit closes the connection.
+    private static let unclaimedBytesPerStream = 512 * 1024
+    static let unclaimedFramesPerStream = 4096
     private static let creditBatch = 64 * 1024
 
     private let pipe: AsyncBytePipe
@@ -94,9 +100,20 @@ actor HerdrCoreChannel {
 
     private var nextRequestID = 2
     private var pending: [Int: CheckedContinuation<Data, Error>] = [:]
+    /// Pending ids whose reply names a new stream channel.
+    private var streamRequests: Set<Int> = []
+    private static let streamMethods: Set<String> = ["terminal.attach", "events.subscribe"]
+    /// The channel each answered stream request claimed, until its caller
+    /// picks it up.
+    private var claims: [Int: UInt32] = [:]
     private var handlers: [UInt32: HerdrCoreStreamHandler] = [:]
+    /// Channels claimed by a stream reply and not yet registered or detached.
+    /// Frames for other unhandled channels are kept only while a stream
+    /// request is in flight.
+    private var awaiting: Set<UInt32> = []
     private var unclaimed: [UInt32: [HerdrCoreWire.Frame]] = [:]
-    private var unclaimedBytes: [UInt32: Int] = [:]
+    private var unclaimedBytes = 0
+    private var unclaimedFrames = 0
     /// Channels this side closed; their late frames are dropped.
     private var retired: Set<UInt32> = []
     private var owedCredit: [UInt32: Int] = [:]
@@ -208,7 +225,11 @@ actor HerdrCoreChannel {
         failPending(error ?? HerdrCoreError.closed)
         let streams = handlers
         handlers.removeAll()
+        awaiting.removeAll()
+        claims.removeAll()
         unclaimed.removeAll()
+        unclaimedBytes = 0
+        unclaimedFrames = 0
         readerTask?.cancel()
         writerTask?.cancel()
         if wasOpen {
@@ -222,6 +243,7 @@ actor HerdrCoreChannel {
     private func failPending(_ error: Error) {
         let waiting = pending
         pending.removeAll()
+        streamRequests.removeAll()
         for (_, continuation) in waiting { continuation.resume(throwing: error) }
     }
 
@@ -234,23 +256,7 @@ actor HerdrCoreChannel {
         _ params: P,
         timeout: Duration = HerdrCoreChannel.defaultTimeout
     ) async throws -> Data {
-        guard isOpen else { throw HerdrCoreError.closed }
-        let id = nextRequestID
-        nextRequestID += 1
-        let json = try HerdrCore.encoder.encode(HerdrCore.Request(id: id, method: method, params: params))
-        let reply: Data = try await withCheckedThrowingContinuation { continuation in
-            pending[id] = continuation
-            send(HerdrCoreWire.rpc(json))
-            Task { [weak self] in
-                try? await Task.sleep(for: timeout)
-                await self?.timeOut(id: id, method: method)
-            }
-        }
-        let head = try? HerdrCore.decoder.decode(HerdrCore.MessageHead.self, from: reply)
-        if let error = head?.error {
-            throw HerdrCoreError.remote(kind: error.data?.kind, message: error.message, hint: error.data?.hint)
-        }
-        return reply
+        try await perform(method, params, timeout: timeout).reply
     }
 
     func request<P: Encodable, R: Decodable>(
@@ -259,16 +265,47 @@ actor HerdrCoreChannel {
         as: R.Type,
         timeout: Duration = HerdrCoreChannel.defaultTimeout
     ) async throws -> R {
-        let reply = try await request(method, params, timeout: timeout)
+        let (reply, claimed) = try await perform(method, params, timeout: timeout)
         do {
             return try HerdrCore.decoder.decode(HerdrCore.Response<R>.self, from: reply).result
         } catch {
+            // The caller never learns this channel, so would neither claim nor close it.
+            if let claimed { detach(channel: claimed) }
             throw HerdrCoreError.malformed("\(method) result: \(error)")
         }
     }
 
+    /// The raw reply and the stream channel it claimed, if any.
+    private func perform<P: Encodable>(
+        _ method: String,
+        _ params: P,
+        timeout: Duration
+    ) async throws -> (reply: Data, claimed: UInt32?) {
+        guard isOpen else { throw HerdrCoreError.closed }
+        let id = nextRequestID
+        nextRequestID += 1
+        let json = try HerdrCore.encoder.encode(HerdrCore.Request(id: id, method: method, params: params))
+        let reply: Data = try await withCheckedThrowingContinuation { continuation in
+            pending[id] = continuation
+            if Self.streamMethods.contains(method) { streamRequests.insert(id) }
+            send(HerdrCoreWire.rpc(json))
+            Task { [weak self] in
+                try? await Task.sleep(for: timeout)
+                await self?.timeOut(id: id, method: method)
+            }
+        }
+        let claimed = claims.removeValue(forKey: id)
+        let head = try? HerdrCore.decoder.decode(HerdrCore.MessageHead.self, from: reply)
+        if let error = head?.error {
+            throw HerdrCoreError.remote(kind: error.data?.kind, message: error.message, hint: error.data?.hint)
+        }
+        return (reply, claimed)
+    }
+
     private func timeOut(id: Int, method: String) {
         guard let continuation = pending.removeValue(forKey: id) else { return }
+        streamRequests.remove(id)
+        dropUnnamed()
         if method == "terminal.attach" { abandonedAttaches.insert(id) }
         continuation.resume(throwing: HerdrCoreError.timedOut(method: method))
     }
@@ -283,9 +320,10 @@ actor HerdrCoreChannel {
         }
         retired.remove(channel)
         handlers[channel] = handler
-        let early = unclaimed.removeValue(forKey: channel) ?? []
-        unclaimedBytes.removeValue(forKey: channel)
+        let early = releaseUnclaimed(channel)
         for frame in early { deliver(frame, to: handler) }
+        // As in `dispatch`: a stream closes once.
+        if early.contains(where: { $0.knownKind == .close }) { handlers.removeValue(forKey: channel) }
         flushCredit()
     }
 
@@ -294,8 +332,7 @@ actor HerdrCoreChannel {
     func detach(channel: UInt32) {
         guard isOpen, !retired.contains(channel) else { return }
         handlers.removeValue(forKey: channel)
-        unclaimed.removeValue(forKey: channel)
-        unclaimedBytes.removeValue(forKey: channel)
+        releaseUnclaimed(channel)
         owedCredit.removeValue(forKey: channel)
         retired.insert(channel)
         send(HerdrCoreWire.close(channel: channel))
@@ -329,7 +366,7 @@ actor HerdrCoreChannel {
             do {
                 while !Task.isCancelled {
                     while let frame = try decoder.next() {
-                        await self?.dispatch(frame)
+                        try await self?.dispatch(frame)
                     }
                     await self?.flushCredit()
                     guard let chunk = try await pipe.read(maxBytes: 256 * 1024) else { break }
@@ -342,7 +379,7 @@ actor HerdrCoreChannel {
         }
     }
 
-    private func dispatch(_ frame: HerdrCoreWire.Frame) {
+    private func dispatch(_ frame: HerdrCoreWire.Frame) throws {
         if frame.channel == HerdrCoreWire.rpcChannel {
             guard frame.knownKind == .data else { return }
             dispatchRPC(frame.payload)
@@ -357,13 +394,42 @@ actor HerdrCoreChannel {
             if frame.knownKind == .close { retired.remove(frame.channel) }
             return
         }
-        let total = (unclaimedBytes[frame.channel] ?? 0) + frame.payload.count
-        guard total <= Self.maxUnclaimedBytes else {
-            Self.logger.warning("herdr-core channel \(frame.channel) unclaimed past \(Self.maxUnclaimedBytes) bytes; dropping")
-            return
+        // Event streams open unpaused, so events can beat the subscribe reply.
+        guard awaiting.contains(frame.channel) || !streamRequests.isEmpty else { return }
+        // Adjacent DATA merges: output a byte at a time is many small frames
+        // within one credit window.
+        let last = unclaimed[frame.channel]?.indices.last
+        let merges = frame.knownKind == .data && last.map { unclaimed[frame.channel]![$0].knownKind == .data } == true
+        let cost = (merges ? 0 : HerdrCoreWire.headerSize) + frame.payload.count
+        let streams = awaiting.count + streamRequests.count
+        guard unclaimedBytes + cost <= streams * Self.unclaimedBytesPerStream,
+              merges || unclaimedFrames < streams * Self.unclaimedFramesPerStream else {
+            throw HerdrCoreError.malformed("frames on unclaimed channels past the buffer limit")
         }
-        unclaimedBytes[frame.channel] = total
-        unclaimed[frame.channel, default: []].append(frame)
+        unclaimedBytes += cost
+        if merges, let last {
+            unclaimed[frame.channel]![last].payload.append(frame.payload)
+        } else {
+            unclaimedFrames += 1
+            unclaimed[frame.channel, default: []].append(frame)
+        }
+    }
+
+    /// Drops frames kept ahead of replies once no reply is left to name them.
+    private func dropUnnamed() {
+        guard streamRequests.isEmpty else { return }
+        for channel in Array(unclaimed.keys) where !awaiting.contains(channel) {
+            releaseUnclaimed(channel)
+        }
+    }
+
+    @discardableResult
+    private func releaseUnclaimed(_ channel: UInt32) -> [HerdrCoreWire.Frame] {
+        awaiting.remove(channel)
+        let frames = unclaimed.removeValue(forKey: channel) ?? []
+        unclaimedFrames -= frames.count
+        unclaimedBytes -= frames.reduce(0) { $0 + HerdrCoreWire.headerSize + $1.payload.count }
+        return frames
     }
 
     private func deliver(_ frame: HerdrCoreWire.Frame, to handler: HerdrCoreStreamHandler) {
@@ -395,6 +461,12 @@ actor HerdrCoreChannel {
         let channel: UInt32
     }
 
+    /// A stream reply's `result.channel`.
+    private struct ChannelReply: Decodable {
+        struct Result: Decodable { let channel: UInt32? }
+        let result: Result?
+    }
+
     private func dispatchRPC(_ json: Data) {
         guard let head = try? HerdrCore.decoder.decode(HerdrCore.MessageHead.self, from: json) else {
             Self.logger.warning("herdr-core: undecodable channel-0 message")
@@ -402,10 +474,34 @@ actor HerdrCoreChannel {
         }
         guard let id = head.id else { return }
         if let continuation = pending.removeValue(forKey: id) {
-            continuation.resume(returning: json)
+            var refused: UInt32?
+            if streamRequests.remove(id) != nil, head.error == nil,
+               let channel = (try? HerdrCore.decoder.decode(ChannelReply.self, from: json))?.result?.channel {
+                if isUnowned(channel) {
+                    awaiting.insert(channel)
+                    claims[id] = channel
+                } else {
+                    refused = channel
+                }
+            }
+            dropUnnamed()
+            if let refused {
+                // Registering it would take the stream from its owner.
+                continuation.resume(throwing: HerdrCoreError.malformed("a reply named channel \(refused), already in use"))
+            } else {
+                continuation.resume(returning: json)
+            }
         } else if abandonedAttaches.remove(id) != nil,
-                  let late = try? HerdrCore.decoder.decode(HerdrCore.Response<LateAttach>.self, from: json) {
+                  let late = try? HerdrCore.decoder.decode(HerdrCore.Response<LateAttach>.self, from: json),
+                  isUnowned(late.result.channel) {
             detach(channel: late.result.channel)
         }
+    }
+
+    /// Whether a reply may take `channel`: one claimed, handled or retired
+    /// stays with its owner. The core numbers channels upward, never reusing one.
+    private func isUnowned(_ channel: UInt32) -> Bool {
+        channel != HerdrCoreWire.rpcChannel && handlers[channel] == nil
+            && !awaiting.contains(channel) && !retired.contains(channel)
     }
 }

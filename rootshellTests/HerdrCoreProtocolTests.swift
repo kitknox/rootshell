@@ -8,7 +8,7 @@ private actor FakeCorePipe: AsyncBytePipe {
     private var readers: [CheckedContinuation<Data?, Error>] = []
     private var closed = false
     private(set) var written = Data()
-    private var writeWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
+    private var writeWaiters: [(Int, CheckedContinuation<Void, Error>)] = []
 
     func feed(_ data: Data) {
         if let reader = readers.first {
@@ -23,6 +23,9 @@ private actor FakeCorePipe: AsyncBytePipe {
         closed = true
         for reader in readers { reader.resume(returning: nil) }
         readers.removeAll()
+        // Nothing more can be written: a test waiting for a write fails instead of hanging.
+        for (_, waiter) in writeWaiters { waiter.resume(throwing: HerdrCoreError.closed) }
+        writeWaiters.removeAll()
     }
 
     func read(maxBytes: Int) async throws -> Data? {
@@ -43,10 +46,11 @@ private actor FakeCorePipe: AsyncBytePipe {
         finish()
     }
 
-    /// Waits until at least `count` bytes were written.
-    func waitForWritten(_ count: Int) async {
+    /// Waits until at least `count` bytes were written; throws once closed.
+    func waitForWritten(_ count: Int) async throws {
         if written.count >= count { return }
-        await withCheckedContinuation { writeWaiters.append((count, $0)) }
+        guard !closed else { throw HerdrCoreError.closed }
+        try await withCheckedThrowingContinuation { writeWaiters.append((count, $0)) }
     }
 }
 
@@ -241,10 +245,14 @@ final class HerdrCoreStoreTests: XCTestCase {
 
 final class HerdrCoreChannelTests: XCTestCase {
 
-    private func open(_ pipe: FakeCorePipe, trailing: Data = Data()) async throws -> HerdrCoreChannel {
-        let channel = HerdrCoreChannel(pipe: pipe, onClosed: { _ in })
+    private func open(
+        _ pipe: FakeCorePipe,
+        trailing: Data = Data(),
+        onClosed: @escaping @Sendable (Error?) -> Void = { _ in }
+    ) async throws -> HerdrCoreChannel {
+        let channel = HerdrCoreChannel(pipe: pipe, onClosed: onClosed)
         async let hello = channel.open()
-        await pipe.waitForWritten(1)
+        try await pipe.waitForWritten(1)
         await pipe.feed(Data("Last login: today\n".utf8) + Data((helloReply + "\n").utf8) + trailing)
         let result = try await hello
         XCTAssertEqual(result.core.name, "box")
@@ -267,7 +275,7 @@ final class HerdrCoreChannelTests: XCTestCase {
         let pipe = FakeCorePipe()
         let channel = HerdrCoreChannel(pipe: pipe, onClosed: { _ in })
         async let hello = channel.open()
-        await pipe.waitForWritten(1)
+        try await pipe.waitForWritten(1)
         await pipe.feed(Data("\(HerdrCoreWire.missingMarker)\n".utf8))
         do {
             _ = try await hello
@@ -280,7 +288,7 @@ final class HerdrCoreChannelTests: XCTestCase {
         let channel = try await open(pipe)
         let helloBytes = await pipe.written.count
         async let reply = channel.request("terminal.list", HerdrCore.ListParams(), as: HerdrCore.ListResult.self)
-        await pipe.waitForWritten(helloBytes + HerdrCoreWire.headerSize)
+        try await pipe.waitForWritten(helloBytes + HerdrCoreWire.headerSize)
         var decoder = HerdrCoreWire.FrameDecoder()
         await decoder.append(pipe.written.dropFirst(helloBytes))
         let frame = try XCTUnwrap(decoder.next())
@@ -298,7 +306,7 @@ final class HerdrCoreChannelTests: XCTestCase {
         let channel = try await open(pipe)
         let helloBytes = await pipe.written.count
         async let reply = channel.request("terminal.attach", HerdrCore.AttachParams(terminal: "t9", cols: 80, rows: 24))
-        await pipe.waitForWritten(helloBytes + HerdrCoreWire.headerSize)
+        try await pipe.waitForWritten(helloBytes + HerdrCoreWire.headerSize)
         let json = #"{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no terminal t9","data":{"kind":"not_found","hint":"hc ls"}}}"#
         await pipe.feed(HerdrCoreWire.rpc(Data(json.utf8)))
         do {
@@ -334,29 +342,258 @@ final class HerdrCoreChannelTests: XCTestCase {
         XCTAssertTrue(closed)
     }
 
-    /// Stream bytes that arrive before the attach caller registers are
-    /// replayed on registration, and consumed bytes are credited back.
+    /// The id of the first channel-0 request written after `offset`.
+    private func requestID(_ pipe: FakeCorePipe, after offset: Int) async throws -> Int {
+        try await requestIDs(pipe, after: offset, count: 1)[0]
+    }
+
+    /// The ids of the first `count` channel-0 requests written after
+    /// `offset`. Other frames (CLOSE, CREDIT) can be written first, so this
+    /// waits past them.
+    private func requestIDs(_ pipe: FakeCorePipe, after offset: Int, count: Int) async throws -> [Int] {
+        var needed = offset + HerdrCoreWire.headerSize
+        while true {
+            try await pipe.waitForWritten(needed)
+            let written = await pipe.written
+            var decoder = HerdrCoreWire.FrameDecoder()
+            decoder.append(written.dropFirst(offset))
+            var ids: [Int] = []
+            while ids.count < count, let frame = try decoder.next() {
+                guard frame.channel == HerdrCoreWire.rpcChannel else { continue }
+                let object = try XCTUnwrap(JSONSerialization.jsonObject(with: frame.payload) as? [String: Any])
+                ids.append(try XCTUnwrap(object["id"] as? Int))
+            }
+            if ids.count == count { return ids }
+            needed = written.count + 1
+        }
+    }
+
+    private func answer(_ id: Int, result: String) -> Data {
+        HerdrCoreWire.rpc(Data(#"{"jsonrpc":"2.0","id":\#(id),"result":\#(result)}"#.utf8))
+    }
+
+    /// Feeds `trailing` ahead of a round trip's reply: once that returns,
+    /// the reader has dispatched `trailing`.
+    private func sync(_ channel: HerdrCoreChannel, _ pipe: FakeCorePipe, trailing: Data = Data()) async throws {
+        let before = await pipe.written.count
+        async let reply = channel.request("terminal.list", HerdrCore.ListParams())
+        let id = try await requestID(pipe, after: before)
+        await pipe.feed(trailing + answer(id, result: "{}"))
+        _ = try await reply
+    }
+
+    /// Sends `terminal.attach` and answers it with `result`, between
+    /// `leading` and `trailing` in one read. Returns once all are dispatched.
+    private func call(
+        _ channel: HerdrCoreChannel, _ pipe: FakeCorePipe, result: String,
+        leading: Data = Data(), trailing: Data = Data()
+    ) async throws {
+        let before = await pipe.written.count
+        async let reply = channel.request("terminal.attach", HerdrCore.AttachParams(terminal: "t1", cols: 80, rows: 24))
+        let id = try await requestID(pipe, after: before)
+        await pipe.feed(leading + answer(id, result: result) + trailing)
+        _ = try await reply
+        try await sync(channel, pipe)
+    }
+
+    /// Waits for this side to send a frame matching `predicate`.
+    private func sentFrame(
+        _ pipe: FakeCorePipe, attempts: Int = 200, where predicate: (HerdrCoreWire.Frame) -> Bool
+    ) async throws -> HerdrCoreWire.Frame? {
+        for attempt in 0..<attempts {
+            let written = await pipe.written
+            let helloRequestBytes = try XCTUnwrap(written.firstIndex(of: 0x0A)) + 1
+            var decoder = HerdrCoreWire.FrameDecoder()
+            decoder.append(written[(written.startIndex + helloRequestBytes)...])
+            while let frame = try decoder.next() {
+                if predicate(frame) { return frame }
+            }
+            if attempt + 1 < attempts { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        return nil
+    }
+
+    private func register(_ channel: HerdrCoreChannel, _ stream: UInt32) async -> (data: OSAllocatedUnfairLockBox, closes: OSAllocatedUnfairLockBox) {
+        let received = OSAllocatedUnfairLockBox()
+        let closes = OSAllocatedUnfairLockBox()
+        await channel.register(channel: stream, handler: HerdrCoreStreamHandler(
+            onData: { received.append($0) },
+            onClose: { _ in closes.append(Data([1])) }
+        ))
+        return (received, closes)
+    }
+
+    /// Stream bytes that follow the attach reply but arrive before the
+    /// caller registers are replayed on registration and credited back.
     func testEarlyStreamBytesReplayAndEarnCredit() async throws {
         let pipe = FakeCorePipe()
+        let channel = try await open(pipe)
         let paint = HerdrCoreWire.encode(channel: 5, kind: .data, payload: Data("\u{18}hello".utf8))
-        let channel = try await open(pipe, trailing: paint)
-        let received = OSAllocatedUnfairLockBox()
-        await channel.register(channel: 5, handler: HerdrCoreStreamHandler(
-            onData: { received.append($0) },
-            onClose: { _ in }
-        ))
-        XCTAssertEqual(received.value, Data("\u{18}hello".utf8))
-        let sent = await pipe.written
-        let helloRequestBytes = try XCTUnwrap(sent.firstIndex(of: 0x0A)) + 1
-        await pipe.waitForWritten(helloRequestBytes + HerdrCoreWire.headerSize + 4)
-        var decoder = HerdrCoreWire.FrameDecoder()
-        let written = await pipe.written
-        let afterHello = written.startIndex + helloRequestBytes
-        decoder.append(written[afterHello...])
-        let credit = try XCTUnwrap(decoder.next())
-        XCTAssertEqual(credit.knownKind, .credit)
-        XCTAssertEqual(credit.channel, 5)
-        XCTAssertEqual(HerdrCoreWire.creditBytes(credit.payload), 6)
+        try await call(channel, pipe, result: #"{"channel":5}"#, trailing: paint)
+        let stream = await register(channel, 5)
+        XCTAssertEqual(stream.data.value, Data("\u{18}hello".utf8))
+        let credit = try await sentFrame(pipe) { $0.knownKind == .credit && $0.channel == 5 }
+        XCTAssertEqual(HerdrCoreWire.creditBytes(try XCTUnwrap(credit).payload), 6)
+    }
+
+    /// Event streams open unpaused, so events can beat the subscribe reply;
+    /// they are kept for the channel the reply then names.
+    func testEventsBeforeSubscribeReplyAreKept() async throws {
+        let pipe = FakeCorePipe()
+        let channel = try await open(pipe)
+        let before = await pipe.written.count
+        async let reply = channel.request("events.subscribe", HerdrCore.SubscribeParams())
+        let id = try await requestID(pipe, after: before)
+        let event = HerdrCoreWire.encode(channel: 9, kind: .data, payload: Data("{\"seq\":2}\n".utf8))
+        await pipe.feed(event + answer(id, result: #"{"seq":1,"terminals":[],"channel":9}"#))
+        _ = try await reply
+        try await sync(channel, pipe)
+        let stream = await register(channel, 9)
+        XCTAssertEqual(stream.data.value, Data("{\"seq\":2}\n".utf8))
+    }
+
+    /// Frames on a channel no reply named are not kept for a later claim,
+    /// whether or not a stream request was in flight when they came.
+    func testFramesOnUnnamedChannelAreDropped() async throws {
+        let pipe = FakeCorePipe()
+        let idle = HerdrCoreWire.encode(channel: 7, kind: .data, payload: Data("x".utf8))
+        let channel = try await open(pipe, trailing: idle)
+        let inFlight = HerdrCoreWire.encode(channel: 7, kind: .data, payload: Data("y".utf8))
+        try await call(channel, pipe, result: #"{"channel":5}"#, leading: inFlight)
+        let stream = await register(channel, 7)
+        XCTAssertEqual(stream.data.value, Data())
+    }
+
+    /// Empty frames that cannot merge count against the unclaimed buffer: a
+    /// flood ends the connection, and a later claim learns it closed.
+    func testEmptyFrameFloodClosesConnection() async throws {
+        let pipe = FakeCorePipe()
+        let closedForLimit = expectation(description: "connection closed for the buffer limit")
+        let channel = try await open(pipe, onClosed: { error in
+            if error?.localizedDescription.contains("buffer limit") == true { closedForLimit.fulfill() }
+        })
+        let empty = HerdrCoreWire.encode(channel: 5, kind: .resize)
+        var flood = Data(capacity: empty.count * (HerdrCoreChannel.unclaimedFramesPerStream + 1))
+        for _ in 0...HerdrCoreChannel.unclaimedFramesPerStream { flood.append(empty) }
+        let before = await pipe.written.count
+        async let reply = channel.request("terminal.attach", HerdrCore.AttachParams(terminal: "t1", cols: 80, rows: 24))
+        let id = try await requestID(pipe, after: before)
+        await pipe.feed(answer(id, result: #"{"channel":5}"#) + flood)
+        _ = try await reply
+        await fulfillment(of: [closedForLimit], timeout: 5)
+        let stream = await register(channel, 5)
+        XCTAssertEqual(stream.closes.value.count, 1)
+        XCTAssertEqual(stream.data.value, Data())
+    }
+
+    /// A reconnect reattaches every tab at once: each first paint fills its
+    /// credit window before anyone registers, past any one fixed budget.
+    func testReattachBurstFitsBeforeRegistration() async throws {
+        let pipe = FakeCorePipe()
+        let channel = try await open(pipe)
+        let count = 24
+        let before = await pipe.written.count
+        let attaches = (0..<count).map { index in
+            Task {
+                try await channel.request("terminal.attach", HerdrCore.AttachParams(terminal: "t\(index)", cols: 80, rows: 24))
+            }
+        }
+        let ids = try await requestIDs(pipe, after: before, count: count)
+        let window = 256 * 1024
+        var replies = Data()
+        for (index, id) in ids.enumerated() {
+            let stream = UInt32(100 + index)
+            replies.append(answer(id, result: #"{"channel":\#(stream)}"#))
+            replies.append(HerdrCoreWire.encode(channel: stream, kind: .data, payload: Data(repeating: 0x61, count: window)))
+        }
+        await pipe.feed(replies)
+        for attach in attaches { _ = try await attach.value }
+        try await sync(channel, pipe)
+        for index in 0..<count {
+            let stream = await register(channel, UInt32(100 + index))
+            XCTAssertEqual(stream.data.value.count, window)
+            XCTAssertEqual(stream.closes.value.count, 0)
+        }
+    }
+
+    /// Output a byte at a time arrives as many small DATA frames inside one
+    /// credit window; they merge instead of running into the frame limit.
+    func testByteAtATimeOutputFitsBeforeRegistration() async throws {
+        let pipe = FakeCorePipe()
+        let channel = try await open(pipe)
+        let count = HerdrCoreChannel.unclaimedFramesPerStream * 3
+        var output = Data()
+        for index in 0..<count {
+            output.append(HerdrCoreWire.encode(channel: 5, kind: .data, payload: Data([UInt8(0x61 + index % 26)])))
+        }
+        try await call(channel, pipe, result: #"{"channel":5}"#, trailing: output)
+        let stream = await register(channel, 5)
+        XCTAssertEqual(stream.data.value, Data((0..<count).map { UInt8(0x61 + $0 % 26) }))
+        XCTAssertEqual(stream.closes.value.count, 0)
+    }
+
+    /// A CLOSE that came before the claim is replayed once; the connection
+    /// ending later does not report it again.
+    func testEarlyCloseIsReportedOnce() async throws {
+        let pipe = FakeCorePipe()
+        let channel = try await open(pipe)
+        let close = HerdrCoreWire.encode(channel: 5, kind: .close, payload: Data(#"{"reason":"exited"}"#.utf8))
+        try await call(channel, pipe, result: #"{"channel":5}"#, trailing: close)
+        let stream = await register(channel, 5)
+        XCTAssertEqual(stream.closes.value.count, 1)
+        await channel.close()
+        XCTAssertEqual(stream.closes.value.count, 1)
+    }
+
+    /// An attach reply the caller cannot decode closes the channel it
+    /// claimed, since the caller never learns it.
+    func testUndecodableAttachReplyClosesItsChannel() async throws {
+        let pipe = FakeCorePipe()
+        let channel = try await open(pipe)
+        let before = await pipe.written.count
+        async let reply = channel.request(
+            "terminal.attach", HerdrCore.AttachParams(terminal: "t1", cols: 80, rows: 24), as: HerdrCore.AttachResult.self
+        )
+        let id = try await requestID(pipe, after: before)
+        await pipe.feed(answer(id, result: #"{"channel":5}"#))
+        do {
+            _ = try await reply
+            XCTFail("expected a decode failure")
+        } catch HerdrCoreError.malformed {}
+        let close = try await sentFrame(pipe) { $0.knownKind == .close && $0.channel == 5 }
+        XCTAssertNotNil(close)
+    }
+
+    /// A second reply naming a channel another attach already claimed fails,
+    /// even when it decodes, and leaves that stream with its owner.
+    func testSecondReplyForAClaimedChannelIsRefused() async throws {
+        let pipe = FakeCorePipe()
+        let channel = try await open(pipe)
+        var before = await pipe.written.count
+        async let first = channel.request(
+            "terminal.attach", HerdrCore.AttachParams(terminal: "t1", cols: 80, rows: 24), as: HerdrCore.AttachResult.self
+        )
+        let firstID = try await requestID(pipe, after: before)
+        before = await pipe.written.count
+        async let second = channel.request(
+            "terminal.attach", HerdrCore.AttachParams(terminal: "t2", cols: 80, rows: 24), as: HerdrCore.AttachResult.self
+        )
+        let secondID = try await requestID(pipe, after: before)
+        await pipe.feed(answer(firstID, result: #"{"channel":5,"terminal":\#(terminalJSON("t1"))}"#))
+        let attached = try await first
+        XCTAssertEqual(attached.channel, 5)
+        await pipe.feed(answer(secondID, result: #"{"channel":5,"terminal":\#(terminalJSON("t2"))}"#))
+        do {
+            _ = try await second
+            XCTFail("expected the claim to be refused")
+        } catch HerdrCoreError.malformed {}
+        // Writes are FIFO: once the sync request is out, any CLOSE is too.
+        let paint = HerdrCoreWire.encode(channel: 5, kind: .data, payload: Data("ok".utf8))
+        try await sync(channel, pipe, trailing: paint)
+        let close = try await sentFrame(pipe, attempts: 1) { $0.knownKind == .close && $0.channel == 5 }
+        XCTAssertNil(close)
+        let stream = await register(channel, 5)
+        XCTAssertEqual(stream.data.value, Data("ok".utf8))
     }
 }
 

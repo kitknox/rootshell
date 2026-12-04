@@ -30,7 +30,7 @@ nonisolated enum HerdrCoreWire {
         /// Raw kind byte, so an unknown kind from a newer core is skipped
         /// instead of failing the connection.
         let kind: UInt8
-        let payload: Data
+        var payload: Data
 
         var knownKind: Kind? { Kind(rawValue: kind) }
     }
