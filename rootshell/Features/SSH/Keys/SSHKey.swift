@@ -314,12 +314,6 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         return keyType.sshKeyTypeString
     }
 
-    /// Hybrid key under the pre-10.6 experimental name. OpenSSH 10.6 renamed
-    /// the algorithm and says such keys must be regenerated.
-    var usesExperimentalHybridName: Bool {
-        keyType == .mldsa44Ed25519 && effectiveSSHKeyTypeString == LegacyMLDSA44Ed25519SSH.algorithmName
-    }
-
     init(
         id: UUID = UUID(),
         name: String,

@@ -71,13 +71,6 @@ struct SSHKeyDetailView: View {
                     .padding(.vertical, 4)
                     .themedRow()
                 }
-
-                if currentKey.usesExperimentalHybridName {
-                    Label("Experimental format. Regenerate for OpenSSH 10.6 and later.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .themedRow()
-                }
             }
 
             // Public Key section
