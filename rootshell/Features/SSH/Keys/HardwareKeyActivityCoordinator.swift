@@ -18,10 +18,10 @@
 //     is ever in flight. Rendering it on the focused terminal (rather than
 //     attributing to a specific TerminalView) keeps it robust across the many
 //     connection code paths and avoids "didn't show" gaps.
-//   - A short grace delay gates visibility: when the key is already inserted a
-//     wired sign completes in well under the grace, so the overlay never
-//     flashes. Only a genuine wait (key absent) or a touch-policy block (sign
-//     stalls on a finger) outlasts the grace and becomes visible.
+//   - A short grace delay gates the "insert" overlay, so a key already inserted
+//     never flashes it. The "touch" overlay follows the slot's touch policy:
+//     never for no-touch slots, at once for touch-always, and after a stall
+//     only when touch is cached or the firmware can't report the policy.
 //
 //  Apple FIDO2 is intentionally NOT routed here: iOS presents its own system
 //  sheet (insert + touch + transport) for ASAuthorizationController, so there

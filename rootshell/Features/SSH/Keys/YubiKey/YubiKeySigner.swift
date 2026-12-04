@@ -258,21 +258,12 @@ final class YubiKeySigner {
         // Update state
         connectionManager.updateState(.signing)
 
-        // Escalate to a prominent "Touch your YubiKey now" prompt if a wired
-        // sign blocks past a short grace period — i.e. the slot's touch policy
-        // is waiting on a finger. Fast non-touch signs complete first and never
-        // show it. NFC keeps the system sheet, so we don't escalate there.
-        let touchEscalation: Task<Void, Never>?
-        if connectionMethod != .nfc {
-            touchEscalation = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(900))
-                guard !Task.isCancelled else { return }
-                HardwareKeyActivityCoordinator.shared.update(phase: .touchRequired)
-            }
-        } else {
-            touchEscalation = nil
-        }
-        defer { touchEscalation?.cancel() }
+        // Wired signs show "Touch your YubiKey now" according to the slot's touch
+        // policy, read fresh each time so a regenerated key can't leave it stale.
+        // A slow no-touch RSA-4096 sign must not trip it. NFC keeps the system sheet.
+        let touchPromptDelay: Duration? = connectionMethod == .nfc
+            ? nil
+            : Self.touchEscalationDelay(for: try? await session.getMetadata(in: pivSlot).touchPolicy)
 
         // Perform signing using new type-specific APIs
         // If signing fails with security error, retry once after re-verifying PIN
@@ -286,7 +277,8 @@ final class YubiKeySigner {
                 data: data,
                 flags: flags,
                 connectionMethod: connectionMethod,
-                connectionID: connectionID
+                connectionID: connectionID,
+                touchPromptDelay: touchPromptDelay
             )
             Self.logger.info("PIV signing successful for slot \(slot.rawValue)")
         } catch {
@@ -946,10 +938,13 @@ final class YubiKeySigner {
         data: Data,
         flags: UInt32,
         connectionMethod: YubiKeyConnectionMethod?,
-        connectionID: Int
+        connectionID: Int,
+        touchPromptDelay: Duration?
     ) async throws -> Data {
         do {
-            return try await performSigning(session: session, slot: pivSlot, algorithm: algorithm, data: data, flags: flags)
+            return try await withTouchPrompt(after: touchPromptDelay) {
+                try await performSigning(session: session, slot: pivSlot, algorithm: algorithm, data: data, flags: flags)
+            }
         } catch let error as YubiKeyError where error.isSecurityError {
             // Security error on first attempt - PIN verification may have expired
             // This happens when PIV session is recreated (new SSH connection)
@@ -982,8 +977,27 @@ final class YubiKeySigner {
 
             // Retry signing once
             Self.logger.info("Retrying signing after PIN re-verification")
-            return try await performSigning(session: session, slot: pivSlot, algorithm: algorithm, data: data, flags: flags)
+            // PIN re-verification hid the prompt; the retry arms its own.
+            return try await withTouchPrompt(after: touchPromptDelay) {
+                try await performSigning(session: session, slot: pivSlot, algorithm: algorithm, data: data, flags: flags)
+            }
         }
+    }
+
+    /// Run one signing attempt, showing the touch prompt once `delay` passes
+    /// while it is still waiting. A nil delay never shows it.
+    private func withTouchPrompt(
+        after delay: Duration?,
+        _ attempt: () async throws -> Data
+    ) async throws -> Data {
+        guard let delay else { return try await attempt() }
+        let prompt = Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            HardwareKeyActivityCoordinator.shared.update(phase: .touchRequired)
+        }
+        defer { prompt.cancel() }
+        return try await attempt()
     }
 
     /// Perform the actual signing operation using new SDK APIs
@@ -1021,6 +1035,17 @@ final class YubiKeySigner {
         } catch {
             // SDK uses typed throws(PIVSessionError)
             throw YubiKeyError.from(error)
+        }
+    }
+
+    /// How long a wired sign waits before showing the touch prompt; nil never
+    /// shows it. Cached touch and unknown policy (firmware before 5.3) fall
+    /// back to treating a stalled sign as one waiting on a finger.
+    private static func touchEscalationDelay(for policy: PIV.TouchPolicy?) -> Duration? {
+        switch policy {
+        case .never, .defaultPolicy: return nil
+        case .always: return .zero
+        case .cached, nil: return .milliseconds(900)
         }
     }
 
