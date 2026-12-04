@@ -22,9 +22,22 @@ nonisolated struct TailnetStatus: Decodable, Sendable, Equatable {
         /// Stable node ID, used to pick an exit node.
         var nodeID: String?
         var exitNodeOption: Bool?
+        /// Tailscale release, like "1.106.3".
+        var version: String?
+        /// Handshakes with this peer are hybrid post-quantum. Nil from an
+        /// engine too old to say.
+        var hybrid: Bool?
+        /// Tailscale capability version; always sent, unlike `version`.
+        var capVersion: Int?
+        /// Last completed WireGuard handshake, in Unix seconds.
+        var lastHandshake: TimeInterval?
+        /// "direct", "peerRelay" or "derp" (in `relay`'s region).
+        var path: String?
+        var relay: String?
 
         enum CodingKeys: String, CodingKey {
             case name, dnsName, os, ips, online, exitNodeOption
+            case version, hybrid, capVersion, lastHandshake, path, relay
             case nodeID = "id"
         }
 
@@ -75,10 +88,12 @@ nonisolated struct TailnetStatus: Decodable, Sendable, Equatable {
     var exitNodeOnline: Bool?
     /// Bumps on every node-state write (keys, profile).
     var stateVersion: Int?
+    /// This device's Tailscale release.
+    var version: String?
 
     enum CodingKeys: String, CodingKey {
         case state, authURL, error, registered, tailnet, magicDNSSuffix, peers, peersTotal, egress
-        case exitNodeID, exitNodeOnline, stateVersion
+        case exitNodeID, exitNodeOnline, stateVersion, version
         case selfNode = "self"
     }
 

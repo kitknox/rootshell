@@ -30,6 +30,8 @@ struct TailnetSettingsView: View {
     @State private var pendingMode: TailnetMode?
     @State private var handoffMessage: String?
     @State private var didForgetDevice = false
+    /// Ticks with each poll, so session badges expire on time.
+    @State private var now = Date()
 
     private var mode: TailnetMode { modeSettings.effectiveMode }
     private var isWholeDevice: Bool { mode == .wholeDevice }
@@ -224,6 +226,17 @@ struct TailnetSettingsView: View {
                 LabeledContent(String(localized: "Tailnet", comment: "Tailscale tailnet name row"), value: tailnet)
                     .themedRow()
             }
+            if status?.isRunning == true, let version = status?.version, !version.isEmpty {
+                LabeledContent(String(localized: "Tailscale Version", comment: "Tailscale: this device's Tailscale release row"), value: version)
+                    .themedRow()
+            }
+            if let sessions = postQuantumSessions {
+                LabeledContent(String(localized: "Post-Quantum Sessions", comment: "Tailscale: how many open sessions use post-quantum handshakes")) {
+                    Text(String(localized: "\(sessions.postQuantum) of \(sessions.total)", comment: "Tailscale post-quantum sessions: count of total"))
+                        .foregroundStyle(sessions.postQuantum == sessions.total ? .green : .secondary)
+                }
+                .themedRow()
+            }
             if isWholeDevice, let egress = status?.egress {
                 LabeledContent(String(localized: "SSH Egress", comment: "Tailscale SSH egress status row")) {
                     Text(egress.localizedStateText).foregroundStyle(egress.state == "failed" ? .orange : .secondary)
@@ -376,30 +389,10 @@ struct TailnetSettingsView: View {
     private func peersSection(_ peers: [TailnetStatus.Peer]) -> some View {
         Section {
             ForEach(peers) { peer in
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: "circle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(peer.online ? .green : .secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(peer.displayName)
-                            Spacer(minLength: 8)
-                            if let os = peer.os, !os.isEmpty {
-                                Text(os).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Group {
-                            if let dnsName = peer.dnsName, !dnsName.isEmpty {
-                                Text(dnsName).truncationMode(.middle)
-                            }
-                            if let ip = peer.ips?.first {
-                                Text(ip)
-                            }
-                        }
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    }
+                NavigationLink {
+                    TailnetPeerDetailView(peer: peer, selfVersion: status?.version)
+                } label: {
+                    peerRow(peer)
                 }
                 .hostAddressCopyMenu(name: peer.displayName, hostname: peer.dnsName, ipAddress: peer.ips?.first)
                 .themedRow()
@@ -409,6 +402,44 @@ struct TailnetSettingsView: View {
                 Text("Devices (\(peers.count) of \(total))")
             } else {
                 Text("Devices")
+            }
+        } footer: {
+            if postQuantumSessions != nil {
+                Text("\(Image(systemName: "lock.shield.fill")) marks a device whose current session is post-quantum encrypted.")
+            }
+        }
+    }
+
+    private func peerRow(_ peer: TailnetStatus.Peer) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Image(systemName: "circle.fill")
+                .font(.caption2)
+                .foregroundStyle(peer.online ? .green : .secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(peer.displayName)
+                    if peer.sessionSecurity(at: now) == .postQuantum {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                            .accessibilityLabel(Text("Post-quantum session"))
+                    }
+                    Spacer(minLength: 8)
+                    if let os = peer.os, !os.isEmpty {
+                        Text(os).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Group {
+                    if let dnsName = peer.dnsName, !dnsName.isEmpty {
+                        Text(dnsName).truncationMode(.middle)
+                    }
+                    if let ip = peer.ips?.first {
+                        Text(ip)
+                    }
+                }
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
         }
     }
@@ -494,6 +525,15 @@ struct TailnetSettingsView: View {
 
     private var sshProfiles: [ConnectionProfile] {
         profileManager.profiles.filter { !$0.isDeleted && ($0.connectionProtocol == .ssh || $0.connectionProtocol == .trzsz) }
+    }
+
+    /// Open sessions and how many are post-quantum; nil when none are open
+    /// or the engine doesn't report handshake kinds.
+    private var postQuantumSessions: (postQuantum: Int, total: Int)? {
+        let open = (status?.peers ?? []).compactMap { $0.sessionSecurity(at: now) }
+            .filter { $0 == .postQuantum || $0 == .classical }
+        guard !open.isEmpty else { return nil }
+        return (open.count(where: { $0 == .postQuantum }), open.count)
     }
 
     private var statusText: String {
@@ -639,6 +679,7 @@ struct TailnetSettingsView: View {
         while !Task.isCancelled {
             status = await TailnetController.status()
             appliedSettings = VPNTailnetProfile.appliedSettings()
+            now = Date()
             try? await Task.sleep(for: .seconds(login.isSigningIn ? 1 : 3))
         }
     }
