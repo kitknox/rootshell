@@ -68,13 +68,17 @@ final class YubiKeyKeyDiscovery {
 
                 let fingerprint = generateFingerprint(sshPublicKeyData)
 
+                // Firmware 5.3+ reports the policies the key was made with.
+                let metadata = try? await session.getMetadata(in: pivSlot)
+
                 let discovered = DiscoveredYubiKeyKey(
                     yubiKeySerial: yubiKeySerial,
                     slot: slot,
                     algorithm: algorithm,
                     publicKeyData: sshPublicKeyData,
                     fingerprint: fingerprint,
-                    requiresPIN: slot.requiresPIN
+                    pinPolicy: metadata.map { YubiKeyPINPolicy($0.pinPolicy).resolved(for: slot) },
+                    touchPolicy: metadata.map { YubiKeyTouchPolicy($0.touchPolicy).resolved }
                 )
                 discoveredKeys.append(discovered)
 
@@ -104,7 +108,15 @@ final class YubiKeyKeyDiscovery {
         // Check for duplicate by fingerprint
         if let existing = keyManager.findKey(byFingerprint: discovered.fingerprint) {
             Self.logger.info("YubiKey key already imported as '\(existing.name)' - returning existing key")
-            return existing
+            if let slot = discovered.slot {
+                keyManager.updateYubiKeyPolicies(
+                    serial: yubiKeySerial,
+                    slot: slot,
+                    pinPolicy: discovered.pinPolicy,
+                    touchPolicy: discovered.touchPolicy
+                )
+            }
+            return keyManager.findKey(id: existing.id) ?? existing
         }
 
         let keyType: SSHKey.KeyType = .yubiKeyPIV
@@ -114,7 +126,9 @@ final class YubiKeyKeyDiscovery {
             pivSlot: discovered.slot,
             algorithm: discovered.algorithm,
             lastConnectionMethod: nil,
-            deviceName: nil
+            deviceName: nil,
+            pinPolicy: discovered.pinPolicy,
+            touchPolicy: discovered.touchPolicy
         )
 
         var sshKey = SSHKey(

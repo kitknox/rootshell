@@ -20,6 +20,8 @@ struct ImportKeyToYubiKeyView: View {
 
     @State private var selectedKeyID: UUID?
     @State private var selectedSlot: PIVSlot = .authentication
+    @State private var pinPolicy: YubiKeyPINPolicy = .slotDefault
+    @State private var touchPolicy: YubiKeyTouchPolicy = .slotDefault
     @State private var deleteAfterImport: Bool = false
     @State private var isImporting = false
     @State private var errorMessage: String?
@@ -127,14 +129,10 @@ struct ImportKeyToYubiKeyView: View {
                 } header: {
                     Text("Target Slot")
                 } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("The key will be stored in this PIV slot on your YubiKey.")
-                        if selectedSlot == .signature {
-                            Text("Note: Digital Signature slot (9c) always requires PIN for every signing operation.")
-                                .foregroundStyle(.orange)
-                        }
-                    }
+                    Text("The key will be stored in this PIV slot on your YubiKey.")
                 }
+
+                YubiKeyUsagePolicySection(slot: selectedSlot, pinPolicy: $pinPolicy, touchPolicy: $touchPolicy)
 
                 // Options Section
                 Section {
@@ -184,6 +182,16 @@ struct ImportKeyToYubiKeyView: View {
                                 Image(systemName: "sdcard.fill")
                                     .foregroundStyle(.orange)
                                 Text("To YubiKey slot \(selectedSlot.shortName)")
+                            }
+                            HStack {
+                                Image(systemName: "lock.fill")
+                                    .foregroundStyle(.secondary)
+                                Text("PIN: \(pinPolicy.resolved(for: selectedSlot, onFIPSKey: connectionManager.lastReadDevice?.requiresPIVPIN == true).displayName)")
+                            }
+                            HStack {
+                                Image(systemName: "hand.tap.fill")
+                                    .foregroundStyle(.secondary)
+                                Text("Touch: \(touchPolicy.resolved.displayName)")
                             }
                             if deleteAfterImport {
                                 HStack {
@@ -339,10 +347,14 @@ struct ImportKeyToYubiKeyView: View {
                 // cancel: stopping midway could leave the slot holding a key
                 // without its certificate.
                 let deleteSoftwareCopy = deleteAfterImport
+                let pinPolicy = pinPolicy
+                let touchPolicy = touchPolicy
                 let result = try await Task {
                     try await importer.importKey(
                         keyID: keyID,
                         target: target,
+                        pinPolicy: pinPolicy,
+                        touchPolicy: touchPolicy,
                         deleteFromKeychain: deleteSoftwareCopy
                     )
                 }.value
@@ -402,6 +414,14 @@ struct ImportKeyResultView: View {
                             .themedRow()
                         if let slot = info.pivSlot {
                             LabeledContent("PIV Slot", value: slot.displayName)
+                                .themedRow()
+                        }
+                        if let pinPolicy = info.pinPolicy {
+                            LabeledContent("PIN", value: pinPolicy.displayName)
+                                .themedRow()
+                        }
+                        if let touchPolicy = info.touchPolicy {
+                            LabeledContent("Touch", value: touchPolicy.displayName)
                                 .themedRow()
                         }
                         LabeledContent("YubiKey Serial", value: String(info.serialNumber))

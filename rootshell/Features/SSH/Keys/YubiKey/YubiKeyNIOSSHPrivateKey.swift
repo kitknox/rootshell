@@ -701,6 +701,7 @@ private func performSigning<D: DataProtocol>(
                 serialNumber: reference.serialNumber,
                 slot: pivSlot,
                 algorithm: reference.algorithm,
+                pinPolicy: reference.pinPolicy,
                 data: Data(dataArray),
                 flags: 0
             )

@@ -725,7 +725,8 @@ class SSHKeyManager: ObservableObject {
                 serialNumber: yubiKeyInfo.serialNumber,
                 pivSlot: yubiKeyInfo.pivSlot,
                 publicKeyBlob: publicKeyBlob,
-                algorithm: yubiKeyInfo.algorithm
+                algorithm: yubiKeyInfo.algorithm,
+                pinPolicy: yubiKeyInfo.pinPolicy
             ))
         }
         if let fido2Info = savedKey.appleFIDO2Info {
@@ -1198,6 +1199,36 @@ class SSHKeyManager: ObservableObject {
         keysDidChange.send()
     }
 
+    // MARK: - YubiKey Usage Policies
+
+    /// Record the policies a YubiKey slot holds on every saved reference to that
+    /// slot. A rewrite of the slot otherwise leaves older references stale. Nil
+    /// leaves that policy as recorded.
+    func updateYubiKeyPolicies(
+        serial: UInt32,
+        slot: PIVSlot,
+        pinPolicy: YubiKeyPINPolicy?,
+        touchPolicy: YubiKeyTouchPolicy?
+    ) {
+        var changed = false
+        for index in savedKeys.indices {
+            guard var info = savedKeys[index].yubiKeyInfo,
+                  info.serialNumber == serial, info.pivSlot == slot else { continue }
+            if let pinPolicy, info.pinPolicy != pinPolicy {
+                info.pinPolicy = pinPolicy
+                changed = true
+            }
+            if let touchPolicy, info.touchPolicy != touchPolicy {
+                info.touchPolicy = touchPolicy
+                changed = true
+            }
+            savedKeys[index].yubiKeyInfo = info
+        }
+        guard changed else { return }
+        saveKeys()
+        keysDidChange.send()
+    }
+
     // MARK: - User Certificates
 
     /// Cache of parsed certificates keyed by key ID, invalidated on attach/remove
@@ -1346,6 +1377,16 @@ class SSHKeyManager: ObservableObject {
         savedKeys.append(sshKey)
         keysDidChange.send()
 
+        // The slot was just written or read: older references to it take its policies.
+        if let info = sshKey.yubiKeyInfo, let slot = info.pivSlot {
+            updateYubiKeyPolicies(
+                serial: info.serialNumber,
+                slot: slot,
+                pinPolicy: info.pinPolicy,
+                touchPolicy: info.touchPolicy
+            )
+        }
+
         Self.logger.info("YubiKey reference saved: \(sshKey.name)")
     }
 
@@ -1487,7 +1528,8 @@ class SSHKeyManager: ObservableObject {
             serialNumber: yubiKeyInfo.serialNumber,
             pivSlot: yubiKeyInfo.pivSlot,
             publicKeyBlob: publicKeyBlob,
-            algorithm: yubiKeyInfo.algorithm
+            algorithm: yubiKeyInfo.algorithm,
+            pinPolicy: yubiKeyInfo.pinPolicy
         )
     }
 
@@ -1521,7 +1563,8 @@ class SSHKeyManager: ObservableObject {
                 serialNumber: yubiKeyInfo.serialNumber,
                 pivSlot: yubiKeyInfo.pivSlot,
                 publicKeyBlob: publicKeyBlob,
-                algorithm: yubiKeyInfo.algorithm
+                algorithm: yubiKeyInfo.algorithm,
+                pinPolicy: yubiKeyInfo.pinPolicy
             ))
         }
 
@@ -2310,7 +2353,8 @@ class SSHKeyManager: ObservableObject {
                 serialNumber: info.serialNumber,
                 pivSlot: info.pivSlot,
                 publicKeyBlob: blob,
-                algorithm: info.algorithm
+                algorithm: info.algorithm,
+                pinPolicy: info.pinPolicy
             )
             if let grip = SSHKeyGPGBridge.keygripHex(for: .yubiKey(ref), keyType: key.keyType) {
                 savedKeys[index].gpgKeygripHex = grip

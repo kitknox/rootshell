@@ -375,6 +375,7 @@ class SSHAgentSigner {
             serialNumber: reference.serialNumber,
             slot: slot,
             algorithm: reference.algorithm,
+            pinPolicy: reference.pinPolicy,
             data: data,
             flags: flags
         )

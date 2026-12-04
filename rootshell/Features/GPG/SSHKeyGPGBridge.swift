@@ -764,6 +764,7 @@ nonisolated enum SSHKeyGPGBridge {
                     serialNumber: reference.serialNumber,
                     slot: slot,
                     algorithm: reference.algorithm,
+                    pinPolicy: reference.pinPolicy,
                     ciphertext: ciphertext
                 )
             } catch {
@@ -795,6 +796,7 @@ nonisolated enum SSHKeyGPGBridge {
                     serialNumber: reference.serialNumber,
                     slot: slot,
                     algorithm: reference.algorithm,
+                    pinPolicy: reference.pinPolicy,
                     peerPublicKey: ephemeral
                 )
             } catch {
@@ -857,6 +859,7 @@ nonisolated enum SSHKeyGPGBridge {
             serialNumber: reference.serialNumber,
             slot: slot,
             algorithm: reference.algorithm,
+            pinPolicy: reference.pinPolicy,
             digest: hash,
             hashAlgorithm: hashAlgorithm
         )

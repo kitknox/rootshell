@@ -27,6 +27,11 @@ extension FormFactor {
         @unknown default: return "YubiKey"
         }
     }
+
+    /// Bio keys alone accept the fingerprint PIN policies.
+    var isBio: Bool {
+        self == .usbABio || self == .usbCBio
+    }
 }
 
 // MARK: - PIV Slot
@@ -61,15 +66,23 @@ nonisolated enum PIVSlot: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Whether this slot typically requires PIN entry for signing
-    /// Default PIV policy requires PIN for 9a, 9c, and 9d slots
-    var requiresPIN: Bool {
+    /// PIN policy a key in this slot gets when none is chosen.
+    var defaultPINPolicy: YubiKeyPINPolicy {
         switch self {
-        case .authentication, .signature, .keyManagement:
-            return true  // Standard PIV policy requires PIN for these slots
-        case .cardAuthentication:
-            return false  // Card Auth (9e) typically doesn't require PIN
+        case .authentication, .keyManagement: return .once
+        case .signature: return .always
+        case .cardAuthentication: return .never
         }
+    }
+
+    /// The default on a FIPS key that refuses "never" (5.7.1+): 9e asks once.
+    func defaultPINPolicy(onFIPSKey: Bool) -> YubiKeyPINPolicy {
+        onFIPSKey && self == .cardAuthentication ? .once : defaultPINPolicy
+    }
+
+    /// Whether a key with this slot's default PIN policy needs a PIN.
+    var requiresPIN: Bool {
+        defaultPINPolicy.requiresPIN
     }
 
     /// Convert to YubiKit PIV.Slot
@@ -173,6 +186,109 @@ nonisolated enum YubiKeyAlgorithm: String, Codable, CaseIterable, Sendable {
     }
 }
 
+// MARK: - Usage Policies
+
+/// PIN policy fixed on a PIV key when it is generated or imported. Changing it
+/// means replacing the key.
+nonisolated enum YubiKeyPINPolicy: String, Codable, CaseIterable, Sendable {
+    /// The slot's own default. Resolved before it is recorded on a key.
+    case slotDefault = "default"
+    case never
+    case once
+    case always
+    /// PIN or fingerprint once per session; YubiKey Bio only.
+    case matchOnce = "match-once"
+    /// PIN or fingerprint before every use; YubiKey Bio only.
+    case matchAlways = "match-always"
+
+    init(_ policy: PIV.PinPolicy) {
+        switch policy {
+        case .defaultPolicy: self = .slotDefault
+        case .never: self = .never
+        case .once: self = .once
+        case .always: self = .always
+        case .matchOnce: self = .matchOnce
+        case .matchAlways: self = .matchAlways
+        }
+    }
+
+    /// The PIN policy that `slot` gives this choice.
+    func resolved(for slot: PIVSlot, onFIPSKey: Bool = false) -> YubiKeyPINPolicy {
+        self == .slotDefault ? slot.defaultPINPolicy(onFIPSKey: onFIPSKey) : self
+    }
+
+    var requiresPIN: Bool { self != .never }
+
+    /// The key forgets a verified PIN after each use.
+    var verifiesEachUse: Bool { self == .always || self == .matchAlways }
+
+    var isBiometric: Bool { self == .matchOnce || self == .matchAlways }
+
+    var displayName: String {
+        switch self {
+        case .slotDefault: return String(localized: "Slot Default", comment: "YubiKey PIN policy: the slot's default")
+        case .never: return String(localized: "Never", comment: "YubiKey PIN policy: no PIN")
+        case .once: return String(localized: "Once per Session", comment: "YubiKey PIN policy: PIN once per session")
+        case .always: return String(localized: "Every Use", comment: "YubiKey PIN policy: PIN before every use")
+        case .matchOnce: return String(localized: "PIN or Fingerprint, Once", comment: "YubiKey Bio PIN policy: PIN or fingerprint once per session")
+        case .matchAlways: return String(localized: "PIN or Fingerprint, Every Use", comment: "YubiKey Bio PIN policy: PIN or fingerprint before every use")
+        }
+    }
+
+    var toYubiKit: PIV.PinPolicy {
+        switch self {
+        case .slotDefault: return .defaultPolicy
+        case .never: return .never
+        case .once: return .once
+        case .always: return .always
+        case .matchOnce: return .matchOnce
+        case .matchAlways: return .matchAlways
+        }
+    }
+}
+
+/// Touch policy fixed on a PIV key when it is generated or imported. Changing
+/// it means replacing the key.
+nonisolated enum YubiKeyTouchPolicy: String, Codable, CaseIterable, Sendable {
+    /// The slot's own default, which is never for every slot.
+    case slotDefault = "default"
+    case never
+    case always
+    /// A touch covers further uses for 15 seconds.
+    case cached
+
+    init(_ policy: PIV.TouchPolicy) {
+        switch policy {
+        case .defaultPolicy: self = .slotDefault
+        case .never: self = .never
+        case .always: self = .always
+        case .cached: self = .cached
+        }
+    }
+
+    var resolved: YubiKeyTouchPolicy {
+        self == .slotDefault ? .never : self
+    }
+
+    var displayName: String {
+        switch self {
+        case .slotDefault: return String(localized: "Slot Default", comment: "YubiKey touch policy: the slot's default")
+        case .never: return String(localized: "Never", comment: "YubiKey touch policy: no touch")
+        case .always: return String(localized: "Every Use", comment: "YubiKey touch policy: touch for every use")
+        case .cached: return String(localized: "Cached for 15 Seconds", comment: "YubiKey touch policy: one touch covers 15 seconds")
+        }
+    }
+
+    var toYubiKit: PIV.TouchPolicy {
+        switch self {
+        case .slotDefault: return .defaultPolicy
+        case .never: return .never
+        case .always: return .always
+        case .cached: return .cached
+        }
+    }
+}
+
 // MARK: - Connection Method
 
 /// Physical connection method for YubiKey
@@ -209,6 +325,8 @@ struct YubiKeyDeviceSnapshot: Equatable, Sendable {
     let firmwareVersion: String
     let formFactor: FormFactor
     let method: YubiKeyConnectionMethod
+    /// FIPS key that refuses a PIN policy of never and defaults 9e to once.
+    let requiresPIVPIN: Bool
 
     var firmwareMajor: Int? {
         firmwareVersion.split(separator: ".").first.flatMap { Int($0) }
@@ -244,6 +362,11 @@ nonisolated struct YubiKeyInfo: Codable, Hashable, Sendable {
 
     /// Display name of the YubiKey device (e.g., "YubiKey 5 NFC")
     var deviceName: String?
+
+    /// Resolved PIN and touch policies set when the key was made. Nil for keys
+    /// recorded before they were kept or read from firmware that can't report them.
+    var pinPolicy: YubiKeyPINPolicy? = nil
+    var touchPolicy: YubiKeyTouchPolicy? = nil
 
     /// Human-readable description of where the key is stored
     var locationDescription: String {
@@ -287,6 +410,9 @@ struct YubiKeyReference: Sendable, Hashable {
 
     /// Algorithm for signature formatting
     let algorithm: YubiKeyAlgorithm
+
+    /// Recorded PIN policy; nil falls back to the slot's default.
+    let pinPolicy: YubiKeyPINPolicy?
 }
 
 // MARK: - Connection State
@@ -381,8 +507,14 @@ struct DiscoveredYubiKeyKey: Identifiable, Sendable {
     /// SHA256 fingerprint (hex string without colons)
     let fingerprint: String
 
+    /// Resolved policies as the key reports them; nil when it can't (before 5.3).
+    let pinPolicy: YubiKeyPINPolicy?
+    let touchPolicy: YubiKeyTouchPolicy?
+
     /// Whether the key requires PIN for signing
-    let requiresPIN: Bool
+    var requiresPIN: Bool {
+        (pinPolicy ?? slot?.defaultPINPolicy)?.requiresPIN ?? true
+    }
 
     /// Suggested name for import
     var suggestedName: String {

@@ -258,7 +258,8 @@ struct YubiKeyManagementView: View {
                         algorithm: info.algorithm,
                         publicKeyData: blob,
                         fingerprint: key.fingerprint,
-                        requiresPIN: info.pivSlot?.requiresPIN ?? true
+                        pinPolicy: info.pinPolicy,
+                        touchPolicy: info.touchPolicy
                     ))
                 }
             }
@@ -650,6 +651,11 @@ struct DiscoveredKeyRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    if let touch = key.touchPolicy, touch != .never {
+                        Image(systemName: "hand.tap.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -679,8 +685,17 @@ struct DiscoveredKeyRow: View {
                                 .fontDesign(.monospaced)
                         }
                         .themedRow()
-                        LabeledContent("Requires PIN", value: key.requiresPIN ? "Yes" : "No")
-                            .themedRow()
+                        if let pinPolicy = key.pinPolicy {
+                            LabeledContent("PIN", value: pinPolicy.displayName)
+                                .themedRow()
+                        } else {
+                            LabeledContent("Requires PIN", value: key.requiresPIN ? "Yes" : "No")
+                                .themedRow()
+                        }
+                        if let touchPolicy = key.touchPolicy {
+                            LabeledContent("Touch", value: touchPolicy.displayName)
+                                .themedRow()
+                        }
                     }
                 }
                 .themedList()
@@ -772,6 +787,8 @@ struct GenerateYubiKeyKeyView: View {
 
     @State private var selectedSlot: PIVSlot = .authentication
     @State private var selectedAlgorithm: YubiKeyAlgorithm = .ecdsaP256
+    @State private var pinPolicy: YubiKeyPINPolicy = .slotDefault
+    @State private var touchPolicy: YubiKeyTouchPolicy = .slotDefault
     @State private var keyName: String = ""
     @State private var isGenerating = false
     @State private var errorMessage: String?
@@ -827,12 +844,10 @@ struct GenerateYubiKeyKeyView: View {
                             Text("Note: ML-DSA requires YubiKey firmware 6.0 or later, and the server must accept \(selectedAlgorithm.sshKeyTypeString) keys.")
                                 .foregroundStyle(.orange)
                         }
-                        if selectedSlot == .signature {
-                            Text("Note: Digital Signature slot (9c) always requires PIN for signing.")
-                                .foregroundStyle(.orange)
-                        }
                     }
                 }
+
+                YubiKeyUsagePolicySection(slot: selectedSlot, pinPolicy: $pinPolicy, touchPolicy: $touchPolicy)
 
                 Section {
                     TextField("Key Name", text: $keyName)
@@ -859,6 +874,10 @@ struct GenerateYubiKeyKeyView: View {
                             .font(.caption)
                     }
                     .themedRow()
+                    LabeledContent("PIN", value: pinPolicy.resolved(for: selectedSlot, onFIPSKey: connectionManager.lastReadDevice?.requiresPIVPIN == true).displayName)
+                        .themedRow()
+                    LabeledContent("Touch", value: touchPolicy.resolved.displayName)
+                        .themedRow()
                 } header: {
                     Text("Summary")
                 }
@@ -961,13 +980,21 @@ struct GenerateYubiKeyKeyView: View {
                 let generator = YubiKeyKeyGenerator()
                 let algorithm = selectedAlgorithm
                 let name = keyName
+                let pinPolicy = pinPolicy
+                let touchPolicy = touchPolicy
                 let generated: GeneratedYubiKeyKey
                 do {
                     // The write itself runs in its own task, which dismissal does
                     // not cancel: stopping midway could leave the slot holding a
                     // key without its certificate.
                     generated = try await Task {
-                        try await generator.generateKey(on: target, algorithm: algorithm, name: name)
+                        try await generator.generateKey(
+                            on: target,
+                            algorithm: algorithm,
+                            name: name,
+                            pinPolicy: pinPolicy,
+                            touchPolicy: touchPolicy
+                        )
                     }.value
                 } catch {
                     #if os(iOS) && !os(visionOS)
@@ -991,7 +1018,8 @@ struct GenerateYubiKeyKeyView: View {
                     algorithm: algorithm,
                     publicKeyData: generated.publicKeyData,
                     fingerprint: generated.fingerprint,
-                    requiresPIN: target.slot.requiresPIN
+                    pinPolicy: generated.pinPolicy,
+                    touchPolicy: generated.touchPolicy
                 )
                 _ = try discovery.importKey(discoveredKey, name: name, yubiKeySerial: target.serial)
 
@@ -1071,6 +1099,10 @@ struct GeneratedKeyResultView: View {
                     LabeledContent("Slot", value: key.slot.displayName)
                         .themedRow()
                     LabeledContent("Algorithm", value: key.algorithm.displayName)
+                        .themedRow()
+                    LabeledContent("PIN", value: key.pinPolicy.displayName)
+                        .themedRow()
+                    LabeledContent("Touch", value: key.touchPolicy.displayName)
                         .themedRow()
                     LabeledContent("Fingerprint") {
                         Text(formatFingerprint(key.fingerprint))

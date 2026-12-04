@@ -55,6 +55,8 @@ final class YubiKeyKeyGenerator {
     ///     refused before the slot is touched
     ///   - algorithm: Algorithm for the key (ECDSA P-256/P-384, RSA 2048/4096, Ed25519 on 5.7+)
     ///   - name: User-specified name for the key (appears in public key comment)
+    ///   - pinPolicy: When the key asks for the PIN; fixed for the key's life
+    ///   - touchPolicy: When the key asks for a touch; fixed for the key's life
     ///   - managementKey: PIV management key (uses default if nil)
     ///   - pin: PIN for slots that require it
     /// - Returns: Generated key info including public key in SSH format
@@ -62,6 +64,8 @@ final class YubiKeyKeyGenerator {
         on target: YubiKeyWriteTarget,
         algorithm: YubiKeyAlgorithm,
         name: String,
+        pinPolicy: YubiKeyPINPolicy = .slotDefault,
+        touchPolicy: YubiKeyTouchPolicy = .slotDefault,
         managementKey: Data? = nil,
         pin: String? = nil
     ) async throws -> GeneratedYubiKeyKey {
@@ -90,6 +94,11 @@ final class YubiKeyKeyGenerator {
             throw YubiKeyError.unsupportedFeature("RSA-4096 keys can't be generated over NFC. Connect the YubiKey with USB-C instead.")
         }
 
+        try await Self.checkUsagePolicies(
+            session: session, pin: pinPolicy, touch: touchPolicy,
+            onFIPSKey: connectionManager.lastReadDevice?.requiresPIVPIN == true
+        )
+
         // Authenticate with management key (SDK auto-detects key type)
         try await authenticateManagement(session: session, customKey: managementKey)
 
@@ -105,8 +114,8 @@ final class YubiKeyKeyGenerator {
             generatedKey = try await session.generateKey(
                 in: pivSlot,
                 type: algorithm.toYubiKitKeyType,
-                pinPolicy: .defaultPolicy,
-                touchPolicy: .defaultPolicy
+                pinPolicy: pinPolicy.toYubiKit,
+                touchPolicy: touchPolicy.toYubiKit
             )
         } catch {
             // SDK uses typed throws(PIVSessionError)
@@ -149,12 +158,19 @@ final class YubiKeyKeyGenerator {
 
         Self.logger.info("Key generation complete. Fingerprint: \(fingerprint.prefix(16))...")
 
+        // Record what the key reports: FIPS firmware gives 9e a PIN by default.
+        let written = await Self.writtenPolicies(
+            session: session, slot: slot, pin: pinPolicy, touch: touchPolicy
+        )
+
         return GeneratedYubiKeyKey(
             slot: slot,
             algorithm: algorithm,
             publicKeyData: sshPublicKeyData,
             fingerprint: fingerprint,
-            sshPublicKeyString: formatSSHPublicKeyString(sshPublicKeyData, algorithm: algorithm, name: name)
+            sshPublicKeyString: formatSSHPublicKeyString(sshPublicKeyData, algorithm: algorithm, name: name),
+            pinPolicy: written.pin,
+            touchPolicy: written.touch
         )
     }
 
@@ -673,6 +689,61 @@ struct GeneratedYubiKeyKey: Sendable {
 
     /// Public key in authorized_keys format
     let sshPublicKeyString: String
+
+    /// Resolved policies the key was generated with
+    let pinPolicy: YubiKeyPINPolicy
+    let touchPolicy: YubiKeyTouchPolicy
+}
+
+// MARK: - Usage Policy Checks
+
+extension YubiKeyKeyGenerator {
+    /// The policies a slot holds after a write, as the key reports them (5.3+).
+    /// Older firmware can't report them, so the requested choice is resolved here.
+    static func writtenPolicies(
+        session: PIVSession,
+        slot: PIVSlot,
+        pin: YubiKeyPINPolicy,
+        touch: YubiKeyTouchPolicy
+    ) async -> (pin: YubiKeyPINPolicy, touch: YubiKeyTouchPolicy) {
+        guard let metadata = try? await session.getMetadata(in: slot.toYubiKitSlot) else {
+            return (pin.resolved(for: slot), touch.resolved)
+        }
+        return (
+            YubiKeyPINPolicy(metadata.pinPolicy).resolved(for: slot),
+            YubiKeyTouchPolicy(metadata.touchPolicy).resolved
+        )
+    }
+
+    /// Refuse policies this YubiKey can't hold before anything is written, with
+    /// a clearer reason than the SDK's feature-not-supported error.
+    static func checkUsagePolicies(
+        session: PIVSession,
+        pin: YubiKeyPINPolicy,
+        touch: YubiKeyTouchPolicy,
+        onFIPSKey: Bool
+    ) async throws {
+        if onFIPSKey, pin == .never {
+            throw YubiKeyError.unsupportedFeature("This FIPS YubiKey requires a PIN for every PIV key")
+        }
+        if pin != .slotDefault || touch != .slotDefault {
+            guard await session.supports(.usagePolicy) else {
+                throw YubiKeyError.unsupportedFeature("PIN and touch policies require YubiKey firmware 4.0 or later")
+            }
+        }
+        if touch == .cached {
+            guard await session.supports(.touchCached) else {
+                throw YubiKeyError.unsupportedFeature("Cached touch requires YubiKey firmware 4.3 or later")
+            }
+        }
+        if pin.isBiometric {
+            do {
+                _ = try await session.getBioMetadata()
+            } catch {
+                throw YubiKeyError.unsupportedFeature("Fingerprint PIN policies require a YubiKey Bio")
+            }
+        }
+    }
 }
 
 // MARK: - Algorithm Extensions

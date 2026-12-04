@@ -490,7 +490,9 @@ final class YubiKeyConnectionManager {
             serial: record.serial,
             firmwareVersion: deviceInfo.version.description,
             formFactor: deviceInfo.formFactor,
-            method: record.method
+            method: record.method,
+            // FIPS 201-3 card activation, enforced from FIPS firmware 5.7.1.
+            requiresPIVPIN: deviceInfo.isFIPS && deviceInfo.version >= Version("5.7.1")!
         )
         setState(.connected(serial: record.serial, method: record.method))
     }

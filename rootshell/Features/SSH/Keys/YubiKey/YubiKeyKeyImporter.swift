@@ -153,16 +153,16 @@ final class YubiKeyKeyImporter {
     ///   - keyID: ID of the software key to import
     ///   - target: YubiKey and slot the user confirmed; any other key is
     ///     refused before private key material is read or sent
-    ///   - pinPolicy: PIN policy for the imported key
-    ///   - touchPolicy: Touch policy for the imported key
+    ///   - pinPolicy: When the key asks for the PIN; fixed for the key's life
+    ///   - touchPolicy: When the key asks for a touch; fixed for the key's life
     ///   - managementKey: Optional custom management key (uses default if nil)
     ///   - deleteFromKeychain: Whether to delete the software key after successful import
     /// - Returns: ImportResult with the new YubiKey-backed SSHKey
     func importKey(
         keyID: UUID,
         target: YubiKeyWriteTarget,
-        pinPolicy: PIV.PinPolicy = .defaultPolicy,
-        touchPolicy: PIV.TouchPolicy = .defaultPolicy,
+        pinPolicy: YubiKeyPINPolicy = .slotDefault,
+        touchPolicy: YubiKeyTouchPolicy = .slotDefault,
         managementKey: Data? = nil,
         deleteFromKeychain: Bool = false
     ) async throws -> ImportResult {
@@ -208,6 +208,11 @@ final class YubiKeyKeyImporter {
             )
         }
 
+        try await YubiKeyKeyGenerator.checkUsagePolicies(
+            session: session, pin: pinPolicy, touch: touchPolicy,
+            onFIPSKey: connectionManager.lastReadDevice?.requiresPIVPIN == true
+        )
+
         // 4. Authenticate
         try await authenticateManagement(session: session, customKey: managementKey)
 
@@ -236,8 +241,8 @@ final class YubiKeyKeyImporter {
                 passphrase: passphrase,
                 session: session,
                 slot: slot,
-                pinPolicy: pinPolicy,
-                touchPolicy: touchPolicy
+                pinPolicy: pinPolicy.toYubiKit,
+                touchPolicy: touchPolicy.toYubiKit
             )
             publicKeyData = result.publicKeyData
             algorithm = .ed25519
@@ -249,8 +254,8 @@ final class YubiKeyKeyImporter {
                 passphrase: passphrase,
                 session: session,
                 slot: slot,
-                pinPolicy: pinPolicy,
-                touchPolicy: touchPolicy,
+                pinPolicy: pinPolicy.toYubiKit,
+                touchPolicy: touchPolicy.toYubiKit,
                 curve: .secp256r1
             )
             publicKeyData = result.publicKeyData
@@ -263,8 +268,8 @@ final class YubiKeyKeyImporter {
                 passphrase: passphrase,
                 session: session,
                 slot: slot,
-                pinPolicy: pinPolicy,
-                touchPolicy: touchPolicy,
+                pinPolicy: pinPolicy.toYubiKit,
+                touchPolicy: touchPolicy.toYubiKit,
                 curve: .secp384r1
             )
             publicKeyData = result.publicKeyData
@@ -275,8 +280,8 @@ final class YubiKeyKeyImporter {
                 parsedKey: parsedKey,
                 session: session,
                 slot: slot,
-                pinPolicy: pinPolicy,
-                touchPolicy: touchPolicy,
+                pinPolicy: pinPolicy.toYubiKit,
+                touchPolicy: touchPolicy.toYubiKit,
                 originalPublicKeyBlob: sshKey.publicKeyBlob
             )
             publicKeyData = result.publicKeyData
@@ -287,8 +292,8 @@ final class YubiKeyKeyImporter {
                 parsedKey: parsedKey,
                 session: session,
                 slot: slot,
-                pinPolicy: pinPolicy,
-                touchPolicy: touchPolicy
+                pinPolicy: pinPolicy.toYubiKit,
+                touchPolicy: touchPolicy.toYubiKit
             )
             mldsaPublicKey = key
             publicKeyData = YubiKeyKeyConverter.sshPublicKeyBlob(for: key)
@@ -318,12 +323,19 @@ final class YubiKeyKeyImporter {
         // 8. Create new SSHKey with YubiKey reference
         let fingerprint = generateFingerprint(publicKeyData)
 
+        // Record what the key reports: FIPS firmware gives 9e a PIN by default.
+        let written = await YubiKeyKeyGenerator.writtenPolicies(
+            session: session, slot: slot, pin: pinPolicy, touch: touchPolicy
+        )
+
         let yubiKeyInfo = YubiKeyInfo(
             serialNumber: serial,
             pivSlot: slot,
             algorithm: algorithm,
             lastConnectionMethod: nil,
-            deviceName: nil
+            deviceName: nil,
+            pinPolicy: written.pin,
+            touchPolicy: written.touch
         )
 
         // Use a YubiKey-specific name to distinguish from the software key
@@ -347,7 +359,8 @@ final class YubiKeyKeyImporter {
             serialNumber: yubiKeyInfo.serialNumber,
             pivSlot: yubiKeyInfo.pivSlot,
             publicKeyBlob: publicKeyData,
-            algorithm: yubiKeyInfo.algorithm
+            algorithm: yubiKeyInfo.algorithm,
+            pinPolicy: yubiKeyInfo.pinPolicy
         )
         newSSHKey.gpgKeygripHex = SSHKeyGPGBridge.keygripHex(
             for: .yubiKey(yubiKeyRef),
