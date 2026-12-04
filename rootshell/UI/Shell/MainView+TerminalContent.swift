@@ -103,52 +103,6 @@ extension MainView {
         }
     }
 
-    /// Returns the YubiKey "insert / touch your key" overlay when a PIV signing
-    /// operation is waiting on the user. App-global: there is one physical key
-    /// and YubiKeySigner serialises all signing, so it renders over the focused
-    /// terminal regardless of which connection path triggered the sign. FIDO2
-    /// never reaches here — iOS shows its own system sheet for that.
-    @ViewBuilder
-    var hardwareKeyOverlay: some View {
-        // Persistent container so both insertion and removal animate: the
-        // transition only runs when the conditional lives inside a surviving
-        // view carrying an animation scoped to the driving value. The empty
-        // ZStack has no hit-testable content, so it never blocks the terminal.
-        let activity = hardwareKeyCoordinator.activity
-        ZStack {
-            if terminals.indices.contains(selectedTabIndex),
-               terminals[selectedTabIndex].focusedTerminal != nil,
-               let activity {
-                HardwareKeyPromptView(
-                    activity: activity,
-                    onCancel: {
-                        // Abort whichever phase we're in. Phase-aware so we don't
-                        // race the SDK by cancelling a pending connect AND tearing
-                        // down a connection at once (which surfaces "connection in
-                        // use"). The in-flight signWithPIV then throws and auth
-                        // fails cleanly.
-                        YubiKeyConnectionManager.shared.cancelCurrentOperation()
-                        hardwareKeyCoordinator.finishActivity()
-                    }
-                )
-            }
-        }
-        .animation(
-            UIAccessibility.isReduceMotionEnabled
-                ? .easeInOut(duration: 0.2)
-                : .spring(response: 0.38, dampingFraction: 0.8),
-            value: activity
-        )
-        .sensoryFeedback(trigger: activity?.phase) { _, newPhase in
-            // No .failed case: the coordinator never publishes failures (the
-            // session surfaces its own error), so only the touch prompt cues.
-            switch newPhase {
-            case .touchRequired: return .warning
-            default: return nil
-            }
-        }
-    }
-
     /// Returns the search overlay if the focused terminal has search active.
     @ViewBuilder
     func searchOverlay(searchStateVersion: Int) -> some View {
@@ -336,9 +290,6 @@ extension MainView {
             // Reconnection overlay for restored sessions
             reconnectionOverlay
 
-            // YubiKey insert/touch prompt during SSH auth
-            hardwareKeyOverlay
-
             // tmux -CC window placeholder restored from disk, awaiting reconcile
             tmuxReconnectingOverlay
 
@@ -423,6 +374,9 @@ extension MainView {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             #endif
+
+            // YubiKey insert/touch prompt, last so no panel or HUD hides it
+            HardwareKeyPromptOverlay()
         }
         .tint(sheetAccentColor)
         .optionalColorSchemeEnvironment(sheetColorSchemeForSheets)

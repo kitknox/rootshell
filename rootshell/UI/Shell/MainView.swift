@@ -196,9 +196,6 @@ struct MainView: View {
     // YubiKey connection manager for PIN prompt handling
     var yubiKeyConnectionManager = YubiKeyConnectionManager.shared
 
-    // Surfaces the "insert / touch your YubiKey" overlay during SSH auth.
-    var hardwareKeyCoordinator = HardwareKeyActivityCoordinator.shared
-    
     // Theme-Aware UI toggle. Read by the sheet-theme helpers in
     // MainViewSheetTheme.swift; `private` would hide it from extensions
     // in other files.

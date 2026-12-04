@@ -205,6 +205,41 @@ struct HardwareKeyPromptView: View {
     }
 }
 
+/// The app-global prompt, driven by the coordinator. Mount it above every panel and
+/// inside any sheet that can start a sign, or the prompt renders out of sight.
+struct HardwareKeyPromptOverlay: View {
+    private let coordinator = HardwareKeyActivityCoordinator.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // A persistent container lets both insertion and removal animate. Empty,
+        // it has no hit-testable content, so it never blocks what is below.
+        let activity = coordinator.activity
+        ZStack {
+            if let activity {
+                HardwareKeyPromptView(
+                    activity: activity,
+                    onCancel: {
+                        // Phase-aware so a pending connect and a live connection are never
+                        // torn down at once ("connection in use"); the sign then throws.
+                        YubiKeyConnectionManager.shared.cancelCurrentOperation()
+                        coordinator.finishActivity()
+                    }
+                )
+            }
+        }
+        .animation(
+            reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8),
+            value: activity
+        )
+        .sensoryFeedback(trigger: activity?.phase) { _, newPhase in
+            // The coordinator never publishes failures, so only the touch prompt cues.
+            if case .touchRequired = newPhase { return .warning }
+            return nil
+        }
+    }
+}
+
 #Preview("Insert (USB-C)") {
     HardwareKeyPromptView(
         activity: .init(phase: .waitingForDevice(transport: .usbc)),

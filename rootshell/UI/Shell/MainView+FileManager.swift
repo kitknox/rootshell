@@ -348,6 +348,8 @@ struct FileManagerPhoneSheetModifier: ViewModifier {
                         .modifier(FileManagerSheetRail(active: inRail, manager: model, onClose: onClose))
                     }
                 }
+                // The sheet covers MainView's copy of the prompt.
+                .overlay { HardwareKeyPromptOverlay() }
                 .presentationDetents([.large])
                 .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
             }
