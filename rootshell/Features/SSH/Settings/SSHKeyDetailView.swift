@@ -16,6 +16,7 @@ struct SSHKeyDetailView: View {
     @State private var publicKeyString: String = ""
     @State private var isLoadingPublicKey = true
     @State private var showingInstallInstructions = false
+    @State private var publicKeyCopied = false
 
     // Rename functionality
     @State private var showingRenameAlert = false
@@ -45,92 +46,42 @@ struct SSHKeyDetailView: View {
 
     var body: some View {
         List {
-            // Key info section
-            Section("Key Information") {
-                Button(action: {
-                    newKeyName = currentKey.name
-                    showingRenameAlert = true
-                }) {
-                    HStack {
-                        Text("Name")
-                        Spacer()
-                        Text(currentKey.name)
-                            .foregroundColor(.secondary)
-                        Image(systemName: "pencil")
+            // Identity, status, and the everyday actions
+            Section {
+                headerCard
+                    .themedRow()
+
+                if keyNeedsUnlock {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Unlock Required", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.orange)
+                        Text("This key was imported with a passphrase on another device. Unlock it once to use it here.")
                             .font(.caption)
-                            .foregroundColor(.blue)
-                    }
-                }
-                .foregroundColor(.primary)
-                .themedRow()
-                LabeledRow(label: "Type", value: currentKey.keyType.displayName)
-                    .themedRow()
-                if let bits = currentKey.keySizeBits {
-                    LabeledRow(label: String(localized: "Key Size"), value: String(localized: "\(bits) bits", comment: "SSH key length in bits"))
-                        .themedRow()
-                }
-                if currentKey.externalAgentInfo != nil {
-                    LabeledRow(label: "Algorithm", value: currentKey.effectiveSSHKeyTypeString)
-                        .themedRow()
-                }
-                if currentKey.secureEnclaveInfo != nil {
-                    HStack {
-                        Label("Protection", systemImage: "lock.shield.fill")
-                        Spacer()
-                        Text("Secure Enclave")
-                            .foregroundColor(.secondary)
-                    }
-                    .themedRow()
-                }
-                if currentKey.isPasskey {
-                    HStack {
-                        Label("Protection", systemImage: "person.badge.key.fill")
-                        Spacer()
-                        Text("Passkey")
-                            .foregroundColor(.secondary)
-                    }
-                    .themedRow()
-                }
-                LabeledRow(label: "Created", value: formattedDate)
-                    .themedRow()
-                if isSoftwareKey {
-                    HStack {
-                        Text("Key Material")
-                        Spacer()
-                        if keyNeedsUnlock {
-                            Label("Unlock Required", systemImage: "exclamationmark.triangle.fill")
-                                .foregroundColor(.orange)
-                        } else {
-                            Text(currentKey.hasPassphrase ? "Migration Pending" : "Keychain Protected")
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .themedRow()
-                    if keyNeedsUnlock {
+                            .foregroundStyle(.secondary)
                         Button {
                             unlockPassphrase = ""
                             showingUnlockAlert = true
                         } label: {
                             Label("Unlock Legacy Key", systemImage: "lock.open")
                         }
+                        .buttonStyle(.bordered)
                         .disabled(isUnlocking)
-                        .themedRow()
                     }
+                    .padding(.vertical, 4)
+                    .themedRow()
+                }
+
+                if currentKey.usesExperimentalHybridName {
+                    Label("Experimental format. Regenerate for OpenSSH 10.6 and later.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .themedRow()
                 }
             }
 
-            // Fingerprint section
-            Section("Fingerprint") {
-                CopyableValueBlock(
-                    title: "SHA256",
-                    value: key.colonFormattedFingerprint,
-                    copyText: "SHA256:\(key.colonFormattedFingerprint)"
-                )
-                .themedRow()
-            }
-
             // Public Key section
-            Section("Public Key") {
+            Section {
                 if isLoadingPublicKey {
                     HStack {
                         ProgressView()
@@ -145,9 +96,58 @@ struct SSHKeyDetailView: View {
                     CopyableValueBlock(
                         title: String(localized: "OpenSSH Format", comment: "Public key format label"),
                         value: publicKeyString,
-                        isCopyDisabled: publicKeyString.isEmpty || publicKeyString.hasPrefix("#")
+                        isCopyDisabled: !isPublicKeyAvailable
                     )
                     .themedRow()
+
+                    if isPublicKeyAvailable {
+                        DisclosureGroup("Add to a Server Manually", isExpanded: $showingInstallInstructions) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Run this on the server to append the key to ~/.ssh/authorized_keys with the permissions sshd expects.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                CopyableValueBlock(
+                                    title: String(localized: "Shell Command", comment: "Manual key install: command to run on the server"),
+                                    value: manualInstallCommand
+                                )
+                            }
+                            .padding(.vertical, 4)
+                            .themedRow()
+                        }
+                        .themedRow()
+                    }
+                }
+            } header: {
+                Text("Public Key")
+            }
+
+            // Fingerprint section
+            Section("Fingerprint") {
+                CopyableValueBlock(
+                    title: "SHA256",
+                    value: fingerprintLines,
+                    copyText: "SHA256:\(key.colonFormattedFingerprint)"
+                )
+                .themedRow()
+            }
+
+            // Details section
+            Section("Details") {
+                LabeledRow(label: "Type", value: currentKey.keyType.displayName)
+                    .themedRow()
+                if let bits = currentKey.keySizeBits {
+                    LabeledRow(label: String(localized: "Key Size"), value: String(localized: "\(bits) bits", comment: "SSH key length in bits"))
+                        .themedRow()
+                }
+                if currentKey.externalAgentInfo != nil {
+                    LabeledRow(label: "Algorithm", value: currentKey.effectiveSSHKeyTypeString)
+                        .themedRow()
+                }
+                LabeledRow(label: "Created", value: formattedDate)
+                    .themedRow()
+                if isSoftwareKey, !keyNeedsUnlock, currentKey.hasPassphrase {
+                    LabeledRow(label: "Key Material", value: String(localized: "Migration Pending"))
+                        .themedRow()
                 }
             }
 
@@ -300,98 +300,6 @@ struct SSHKeyDetailView: View {
                 }
             }
 
-            // Installation Instructions section
-            Section {
-                DisclosureGroup("How to Use This Key", isExpanded: $showingInstallInstructions) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("1. Copy the public key above")
-                            .font(.subheadline)
-
-                        Text("2. Add it to the remote server's authorized_keys file:")
-                            .font(.subheadline)
-
-                        Text("~/.ssh/authorized_keys")
-                            .font(.system(.caption, design: .monospaced))
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
-                            .cornerRadius(6)
-
-                        Text("3. Make sure the file has correct permissions:")
-                            .font(.subheadline)
-
-                        Text("chmod 600 ~/.ssh/authorized_keys\nchmod 700 ~/.ssh")
-                            .font(.system(.caption, design: .monospaced))
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
-                            .cornerRadius(6)
-
-                        Text("4. If the .ssh directory doesn't exist:")
-                            .font(.subheadline)
-
-                        Text("mkdir -p ~/.ssh && chmod 700 ~/.ssh")
-                            .font(.system(.caption, design: .monospaced))
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
-                            .cornerRadius(6)
-                    }
-                    .padding(.vertical, 8)
-                }
-                .themedRow()
-            }
-
-            // Install on Server section
-            Section {
-                Button(action: { showingCopyIDSheet = true }) {
-                    Label("Install on Server", systemImage: "arrow.up.doc")
-                }
-                .disabled(publicKeyString.isEmpty || publicKeyString.hasPrefix("#"))
-                .themedRow()
-            } footer: {
-                Text("Securely copy this key to a remote server's authorized_keys file")
-            }
-
-            // OpenPGP Public Key Export — only meaningful for keys
-            // whose algorithm has a cached GPG keygrip (i.e. keys
-            // SSHKeyGPGBridge can sign with). Hardware keys and
-            // software Ed25519/ECDSA-P256/RSA qualify; FIDO2 keys
-            // never will.
-            if let keygripHex = currentKey.gpgKeygripHex {
-                Section {
-                    Button(action: { showingGPGExportSheet = true }) {
-                        Label("Export OpenPGP Public Key", systemImage: "lock.shield")
-                    }
-                    .themedRow()
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("Keygrip")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            Button {
-                                UIPasteboard.general.string = keygripHex
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        Text(keygripHex)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .themedRow()
-                } footer: {
-                    Text("Generate an ASCII-armored OpenPGP public key block so the remote can `gpg --import` it. Without this, forwarded GPG signing requests have no key to sign with on the remote side.\n\nThe keygrip above is what we tell the remote `gpg-agent` we can sign for. It MUST match the output of `gpg --with-keygrip --list-keys <fingerprint>` on the remote after import; a mismatch means `gpg` won't recognize the agent-held secret.")
-                }
-            }
-
             // Default keys section
             Section {
                 Toggle("Include in Default Keys", isOn: Binding(
@@ -504,6 +412,27 @@ struct SSHKeyDetailView: View {
                 }
             }
 
+            // OpenPGP export: only for keys SSHKeyGPGBridge can sign with
+            // (cached keygrip). FIDO2 keys never qualify.
+            if let keygripHex = currentKey.gpgKeygripHex {
+                Section {
+                    Button(action: { showingGPGExportSheet = true }) {
+                        Label("Export OpenPGP Public Key", systemImage: "lock.shield")
+                    }
+                    .themedRow()
+
+                    CopyableValueBlock(
+                        title: String(localized: "Keygrip", comment: "OpenPGP keygrip label"),
+                        value: keygripHex
+                    )
+                    .themedRow()
+                } header: {
+                    Text("OpenPGP")
+                } footer: {
+                    Text("Export the public key and `gpg --import` it on the remote so forwarded GPG signing can use this key. After import, `gpg --with-keygrip --list-keys` on the remote should show this keygrip.")
+                }
+            }
+
             // Delete section
             Section {
                 Button(role: .destructive, action: {
@@ -596,7 +525,186 @@ struct SSHKeyDetailView: View {
         #endif
     }
 
+    // MARK: - Header
+
+    private var accentColor: Color {
+        sheetThemeColors?.accentColor ?? .accentColor
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                KeyTypeBadge(label: currentKey.badgeLabel, tint: currentKey.keyType.badgeTint)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Button {
+                        newKeyName = currentKey.name
+                        showingRenameAlert = true
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(currentKey.name)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                            Image(systemName: "pencil")
+                                .font(.subheadline)
+                                .foregroundStyle(accentColor)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(String(localized: "Renames the key", comment: "SSH key header: rename hint"))
+
+                    Text(keySummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            FlowLayout(spacing: 6) {
+                ForEach(statusChips) { chip in
+                    HStack(spacing: 4) {
+                        Image(systemName: chip.systemImage)
+                            .imageScale(.small)
+                        Text(chip.title)
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(chip.tint)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(chip.tint.opacity(0.15), in: Capsule())
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(action: copyPublicKey) {
+                    actionLabel(
+                        publicKeyCopied
+                            ? String(localized: "Copied", comment: "Copy button state: copied")
+                            : String(localized: "Copy Key", comment: "SSH key header action: copy public key"),
+                        systemImage: publicKeyCopied ? "checkmark" : "doc.on.doc"
+                    )
+                }
+
+                ShareLink(item: publicKeyString) {
+                    actionLabel(String(localized: "Share", comment: "SSH key header action: share public key"), systemImage: "square.and.arrow.up")
+                }
+
+                Button { showingCopyIDSheet = true } label: {
+                    actionLabel(String(localized: "Install", comment: "SSH key header action: install on a server"), systemImage: "arrow.up.doc")
+                }
+            }
+            .buttonStyle(KeyActionButtonStyle(tint: accentColor))
+            .disabled(!isPublicKeyAvailable)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.medium))
+                .frame(height: 22)
+            Text(title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    /// "Ed25519 · 256-bit"
+    private var keySummary: String {
+        guard let bits = currentKey.keySizeBits else { return currentKey.keyType.displayName }
+        return "\(currentKey.keyType.displayName) · " + String(localized: "\(bits)-bit", comment: "SSH key header: key length")
+    }
+
+    private struct StatusChip: Identifiable {
+        let title: String
+        let systemImage: String
+        let tint: Color
+        var id: String { title }
+
+        static let certificateValid = StatusChip(title: String(localized: "Certificate", comment: "SSH key chip: valid certificate attached"), systemImage: "checkmark.seal.fill", tint: .green)
+        static let certificateExpiring = StatusChip(title: String(localized: "Certificate Expiring", comment: "SSH key chip"), systemImage: "exclamationmark.triangle.fill", tint: .orange)
+        static let certificateExpired = StatusChip(title: String(localized: "Certificate Expired", comment: "SSH key chip"), systemImage: "xmark.seal.fill", tint: .red)
+    }
+
+    private var statusChips: [StatusChip] {
+        var chips: [StatusChip] = [protectionChip]
+        if let priority = sshKeyManager.defaultPriority(for: key.id) {
+            let title = sshKeyManager.defaultKeyIDs.count > 1
+                ? String(localized: "Default #\(priority + 1)", comment: "SSH key chip: default key with priority")
+                : String(localized: "Default", comment: "SSH key chip: default key")
+            chips.append(StatusChip(title: title, systemImage: "star.fill", tint: .yellow))
+        }
+        if currentKey.hasManagedCertificate {
+            chips.append(managedCertificateChip(expiry: currentKey.managedCertificateExpiry))
+        } else if let cert = currentKey.userCertificate {
+            chips.append(certificateChip(cert))
+        }
+        if keyNeedsUnlock {
+            chips.append(StatusChip(title: String(localized: "Unlock Required"), systemImage: "exclamationmark.triangle.fill", tint: .orange))
+        }
+        return chips
+    }
+
+    /// Where the private key lives.
+    private var protectionChip: StatusChip {
+        if currentKey.isPasskey {
+            return StatusChip(title: String(localized: "Passkey"), systemImage: "person.badge.key.fill", tint: .blue)
+        }
+        if currentKey.secureEnclaveInfo != nil {
+            return StatusChip(title: String(localized: "Secure Enclave"), systemImage: "lock.shield.fill", tint: .indigo)
+        }
+        if currentKey.yubiKeyInfo != nil {
+            return StatusChip(title: String(localized: "YubiKey"), systemImage: "key.viewfinder", tint: .orange)
+        }
+        if currentKey.appleFIDO2Info != nil {
+            return StatusChip(title: String(localized: "Security Key", comment: "SSH key chip: FIDO2 hardware key"), systemImage: "key.viewfinder", tint: .teal)
+        }
+        if currentKey.externalAgentInfo != nil {
+            return StatusChip(title: String(localized: "SSH Agent", comment: "Agent key section header"), systemImage: "key.radiowaves.forward", tint: .mint)
+        }
+        return StatusChip(title: currentKey.storageLevel.displayName, systemImage: currentKey.storageLevel.iconName, tint: .secondary)
+    }
+
+    /// Mirrors certificateStatusRow's states.
+    private func certificateChip(_ cert: SSHUserCertificateInfo) -> StatusChip {
+        if cert.isExpired { return .certificateExpired }
+        if cert.isNotYetValid {
+            return StatusChip(title: String(localized: "Certificate Not Yet Valid", comment: "SSH key chip"), systemImage: "exclamationmark.triangle.fill", tint: .orange)
+        }
+        if cert.isExpiringSoon { return .certificateExpiring }
+        return .certificateValid
+    }
+
+    /// OpenPubkey / Smallstep: colored by when renewal is due, like the key list's badge.
+    private func managedCertificateChip(expiry: Date?) -> StatusChip {
+        guard let remaining = expiry?.timeIntervalSinceNow else { return .certificateValid }
+        if remaining <= 0 { return .certificateExpired }
+        if remaining < 3600 { return .certificateExpiring }
+        return .certificateValid
+    }
+
     // MARK: - Computed Properties
+
+    private var isPublicKeyAvailable: Bool {
+        !isLoadingPublicKey && !publicKeyString.isEmpty && !publicKeyString.hasPrefix("#")
+    }
+
+    /// One command that creates ~/.ssh and appends the key with sshd's required modes.
+    private var manualInstallCommand: String {
+        let quoted = publicKeyString.replacingOccurrences(of: "'", with: "'\\''")
+        return "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '\(quoted)' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+    }
+
+    /// Eight bytes per line, so wrapping never splits a byte.
+    private var fingerprintLines: String {
+        let bytes = key.colonFormattedFingerprint.split(separator: ":")
+        return stride(from: 0, to: bytes.count, by: 8)
+            .map { bytes[$0..<min($0 + 8, bytes.count)].joined(separator: ":") }
+            .joined(separator: "\n")
+    }
 
     /// Get the current state of the key from the manager (to reflect any updates)
     private var currentKey: SSHKey {
@@ -706,6 +814,15 @@ struct SSHKeyDetailView: View {
         }
     }
 
+    private func copyPublicKey() {
+        UIPasteboard.general.string = publicKeyString
+        publicKeyCopied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            publicKeyCopied = false
+        }
+    }
+
     private func copyCertificate() {
         guard let cert = currentKey.userCertificate else { return }
         UIPasteboard.general.string = cert.exportLine(fallbackComment: currentKey.name)
@@ -742,6 +859,24 @@ struct SSHKeyDetailView: View {
 }
 
 // MARK: - Helper Views
+
+/// Equal-width tinted tile for the key header's actions. Borderless, so
+/// several can share one list row without the row swallowing taps.
+private struct KeyActionButtonStyle: ButtonStyle {
+    let tint: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.caption.weight(.medium))
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.vertical, 4)
+            .background(tint.opacity(configuration.isPressed ? 0.26 : 0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
 
 struct LabeledRow: View {
     let label: String
