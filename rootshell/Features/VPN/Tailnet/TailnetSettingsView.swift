@@ -29,6 +29,7 @@ struct TailnetSettingsView: View {
     @State private var showSignOutConfirmation = false
     @State private var pendingMode: TailnetMode?
     @State private var handoffMessage: String?
+    @State private var didForgetDevice = false
 
     private var mode: TailnetMode { modeSettings.effectiveMode }
     private var isWholeDevice: Bool { mode == .wholeDevice }
@@ -457,7 +458,8 @@ struct TailnetSettingsView: View {
     @ViewBuilder
     private var accountSection: some View {
         Section {
-            if status?.isRunning == true {
+            // Registered too: a node stuck short of Running still needs a way out.
+            if status?.isRunning == true || status?.registered == true {
                 Button(String(localized: "Sign Out", comment: "Tailscale sign-out button"), role: .destructive) {
                     showSignOutConfirmation = true
                 }
@@ -469,27 +471,23 @@ struct TailnetSettingsView: View {
                     Button(String(localized: "Sign Out", comment: "Tailscale sign-out button"), role: .destructive) { signOut() }
                 }
                 .themedRow()
-            } else if !isActive && canForgetDevice {
+            } else if !isActive {
                 Button(String(localized: "Forget This Device", comment: "Tailscale: delete stored node keys"), role: .destructive) {
-                    TailnetKeychain.deleteAll()
+                    TailnetStateHandoff.forgetDevice()
+                    didForgetDevice = true
                 }
+                .disabled(didForgetDevice)
                 .themedRow()
             }
         } footer: {
-            if !isActive && canForgetDevice {
-                Text("Forgetting the device deletes its Tailscale keys here; the next connect signs in as a new device.")
+            if !isActive {
+                if didForgetDevice {
+                    Text("Device forgotten. The next connect signs in as a new device.")
+                } else {
+                    Text("Forgetting the device deletes its Tailscale keys here; the next connect signs in as a new device.")
+                }
             }
         }
-    }
-
-    /// On the Mac the VPN's keys live in the system extension, out of the
-    /// app's reach; the in-app engine keeps them in the keychain.
-    private var canForgetDevice: Bool {
-        #if targetEnvironment(macCatalyst)
-        !isWholeDevice
-        #else
-        true
-        #endif
     }
 
     // MARK: - Helpers

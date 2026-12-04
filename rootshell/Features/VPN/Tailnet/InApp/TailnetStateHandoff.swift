@@ -106,6 +106,14 @@ enum TailnetStateHandoff {
         #endif
     }
 
+    /// Deletes the node in both modes. Marking the app as owner stops the
+    /// Mac VPN's copy coming back, and its next start replaces that copy
+    /// with the empty keychain.
+    static func forgetDevice() {
+        TailnetKeychain.deleteAll()
+        owner = .app
+    }
+
     static func vpnDidStart() {
         owner = .vpn
     }
