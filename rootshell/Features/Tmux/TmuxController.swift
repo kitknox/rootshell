@@ -2601,6 +2601,19 @@ final class TmuxController {
             interestID: contentEventInterestID)
     }
 
+    /// The job that ran tmux left the terminal to the shell without `%exit`
+    /// reaching us (ssh died while the Mac slept, for example). End control
+    /// mode as `%exit` would; the guard already flushed what the job left
+    /// unread and drops every later write, so nothing reaches the shell.
+    /// ROOTSHELL-TMUX (id=tmux-gateway-job-guard)
+    func gatewayJobDidExit() {
+        guard !didEnd, !ownerSurfaceFreed, !recoveryGaveUp else { return }
+        TmuxDebugLogger.shared.event(
+            "RECOVER", "gateway job left the terminal without %exit; force-exit gw=\(uuidPrefix)")
+        recoveryGaveUp = true
+        ghostty_surface_tmux_force_exit(ownerSurface)
+    }
+
     /// Exits through the core, not `forceQuit()`, which would leave the core in
     /// control mode. ROOTSHELL-TMUX (id=tmux-recovery-watchdog)
     private func forceExitControlMode() {
@@ -3153,6 +3166,11 @@ extension Ghostty.TerminalView {
             #if targetEnvironment(macCatalyst)
             if let catalyst = session as? CatalystLocalShellSession {
                 fastWrite = catalyst.makeNonisolatedInputSink()
+                // Once the job speaking tmux is gone, writes would reach the
+                // shell. (id=tmux-gateway-job-guard)
+                catalyst.installGatewayJobGuard(onGone: { [weak controller] in
+                    Task { @MainActor in controller?.gatewayJobDidExit() }
+                })
             }
             #endif
             if fastWrite == nil, let citadel = session as? CitadelSSHSession {
