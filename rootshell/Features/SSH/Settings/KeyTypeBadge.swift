@@ -18,6 +18,8 @@ struct KeyTypeBadge: View {
         Text(verbatim: label)
             .font(.caption.bold())
             .foregroundStyle(tint)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)  // "RSA 16384"
             .frame(width: Self.width)
             .padding(.vertical, 4)
             .background(tint.opacity(0.18))

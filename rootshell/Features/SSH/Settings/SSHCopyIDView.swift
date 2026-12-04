@@ -160,7 +160,7 @@ struct SSHCopyIDView: View {
                     HStack {
                         Label(key.name, systemImage: "key")
                         Spacer()
-                        Text(key.keyType.shortName)
+                        Text(key.badgeLabel)
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 6)

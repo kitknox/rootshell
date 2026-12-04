@@ -1105,7 +1105,7 @@ struct ProfileEditorSheet: View {
                                         .foregroundColor(agentSelectedKeyIDs.contains(key.id) ? .accentColor : .secondary)
                                     Text(key.name)
                                     Spacer()
-                                    Text(key.keyType.shortName)
+                                    Text(key.badgeLabel)
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 }

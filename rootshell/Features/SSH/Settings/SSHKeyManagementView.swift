@@ -186,7 +186,7 @@ struct SSHKeyRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            KeyTypeBadge(label: key.keyType.shortName, tint: key.keyType.badgeTint)
+            KeyTypeBadge(label: key.badgeLabel, tint: key.keyType.badgeTint)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {

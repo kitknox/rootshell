@@ -51,6 +51,12 @@ struct KnownHost: Codable, Identifiable, Equatable, Hashable, SyncableRecord {
         fingerprint.hasPrefix("SHA256:") ? fingerprint : "SHA256:\(fingerprint)"
     }
 
+    /// Host key length in bits, as `ssh-keygen -l` reports it. Nil when unknown.
+    var keySizeBits: Int? {
+        Data(base64Encoded: publicKeyData).flatMap { SSHKey.keySizeBits(publicKeyBlob: $0) }
+            ?? SSHKey.keySizeBits(algorithm: keyType)
+    }
+
     /// Create a new known host entry
     init(hostname: String, port: Int, publicKeyData: String, keyType: String, fingerprint: String,
          firstSeen: Date = Date(), lastSeen: Date = Date()) {

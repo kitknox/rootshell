@@ -170,7 +170,7 @@ struct KeyResolutionSheet: View {
                     HStack {
                         Text(key.name)
                         Spacer()
-                        Text(key.keyType.shortName)
+                        Text(key.badgeLabel)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

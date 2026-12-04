@@ -254,7 +254,8 @@ struct KnownHostRow: View {
     @ViewBuilder
     private var keyTypeBadge: some View {
         if let type = SSHKey.KeyType(hostKeyType: host.keyType) {
-            KeyTypeBadge(label: type.shortName, tint: type.badgeTint)
+            let bits = type == .rsa ? host.keySizeBits : nil
+            KeyTypeBadge(label: bits.map { "RSA \($0)" } ?? type.shortName, tint: type.badgeTint)
         } else {
             KeyTypeBadge(label: SSHKey.KeyType.label(forUnknownHostKeyType: host.keyType), tint: .secondary)
         }

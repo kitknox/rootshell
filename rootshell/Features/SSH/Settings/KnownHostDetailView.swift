@@ -24,6 +24,10 @@ struct KnownHostDetailView: View {
             Section("Key Information") {
                 LabeledContent("Key Type", value: host.keyType.uppercased())
                     .themedRow()
+                if let bits = host.keySizeBits {
+                    LabeledContent("Key Size", value: String(localized: "\(bits) bits", comment: "SSH key length in bits"))
+                        .themedRow()
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {

@@ -65,6 +65,10 @@ struct SSHKeyDetailView: View {
                 .themedRow()
                 LabeledRow(label: "Type", value: currentKey.keyType.displayName)
                     .themedRow()
+                if let bits = currentKey.keySizeBits {
+                    LabeledRow(label: String(localized: "Key Size"), value: String(localized: "\(bits) bits", comment: "SSH key length in bits"))
+                        .themedRow()
+                }
                 if currentKey.externalAgentInfo != nil {
                     LabeledRow(label: "Algorithm", value: currentKey.effectiveSSHKeyTypeString)
                         .themedRow()

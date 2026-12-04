@@ -220,7 +220,7 @@ struct SSHKeyPickerView: View {
                 HStack {
                     Text(key.name)
                     Spacer()
-                    Text(key.keyType.shortName)
+                    Text(key.badgeLabel)
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }

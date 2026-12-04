@@ -567,4 +567,49 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         }
         return result.uppercased()
     }
+
+    /// Key length in bits, as `ssh-keygen -l` reports it. Nil when unknown.
+    var keySizeBits: Int? {
+        if let publicKeyBlob, let bits = Self.keySizeBits(publicKeyBlob: publicKeyBlob) { return bits }
+        switch yubiKeyInfo?.algorithm {
+        case .rsa2048: return 2048
+        case .rsa4096: return 4096
+        default: return Self.keySizeBits(algorithm: effectiveSSHKeyTypeString)
+        }
+    }
+
+    /// List badge text. RSA adds its modulus size; the other names already carry theirs.
+    var badgeLabel: String {
+        guard keyType == .rsa, let bits = keySizeBits else { return keyType.shortName }
+        return "RSA \(bits)"
+    }
+
+    /// Bit length of an SSH wire-format public key: the RSA modulus, or the curve size.
+    static func keySizeBits(publicKeyBlob: Data) -> Int? {
+        var bytes = publicKeyBlob[...]
+        guard let name = readSSHString(&bytes).flatMap({ String(data: $0, encoding: .utf8) }) else { return nil }
+        guard name == "ssh-rsa" else { return keySizeBits(algorithm: name) }
+        guard readSSHString(&bytes) != nil, let modulus = readSSHString(&bytes),
+              let first = modulus.firstIndex(where: { $0 != 0 }) else { return nil }
+        return (modulus.endIndex - first - 1) * 8 + (8 - modulus[first].leadingZeroBitCount)
+    }
+
+    /// Curve size implied by an algorithm name. RSA and ML-DSA have none.
+    static func keySizeBits(algorithm: String) -> Int? {
+        let name = algorithm.lowercased()
+        if name.contains("mldsa") { return nil }
+        if name.contains("nistp256") || name.contains("ed25519") { return 256 }
+        if name.contains("nistp384") { return 384 }
+        if name.contains("nistp521") { return 521 }
+        return nil
+    }
+
+    private static func readSSHString(_ bytes: inout Data.SubSequence) -> Data? {
+        guard bytes.count >= 4 else { return nil }
+        let length = bytes.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+        bytes = bytes.dropFirst(4)
+        guard length <= bytes.count else { return nil }
+        defer { bytes = bytes.dropFirst(length) }
+        return Data(bytes.prefix(length))
+    }
 }

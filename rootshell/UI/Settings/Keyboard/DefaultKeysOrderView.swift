@@ -140,7 +140,7 @@ private struct DefaultKeyRow: View {
             }
 
             // Key type badge
-            Text(key.keyType.shortName)
+            Text(key.badgeLabel)
                 .font(.caption.bold())
                 .foregroundStyle(keyTypeColor)
                 .padding(.horizontal, 6)
@@ -187,7 +187,7 @@ private struct NonDefaultKeyRow: View {
     var body: some View {
         HStack(spacing: 12) {
             // Key type badge
-            Text(key.keyType.shortName)
+            Text(key.badgeLabel)
                 .font(.caption.bold())
                 .foregroundStyle(keyTypeColor)
                 .padding(.horizontal, 6)
