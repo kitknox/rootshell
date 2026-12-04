@@ -22,7 +22,30 @@ public nonisolated struct RSAPrivateKey {
     ///   - n: Modulus (public)
     ///   - e: Public exponent (typically 65537)
     ///   - d: Private exponent
+    ///   - crt: Normalized CRT values; with them BoringSSL signs on its CRT path (~2.5x faster).
+    init(n: Data, e: Data, d: Data, crt: SSHKeyParser.RSACRTParameters?) throws {
+        if let crt {
+            self.citadelKey = try Insecure.RSA.PrivateKey(
+                modulus: n,
+                publicExponent: e,
+                privateExponent: d,
+                prime1: crt.p,
+                prime2: crt.q,
+                exponent1: crt.dP,
+                exponent2: crt.dQ,
+                coefficient: crt.qInv
+            )
+        } else {
+            self.citadelKey = try Self.plainCitadelKey(n: n, e: e, d: d)
+        }
+        self._publicKeyData = Self.publicKeyData(n: n, e: e)
+    }
+
     public init(n: Data, e: Data, d: Data) throws {
+        try self.init(n: n, e: e, d: d, crt: nil)
+    }
+
+    private static func plainCitadelKey(n: Data, e: Data, d: Data) throws -> Insecure.RSA.PrivateKey {
         // Citadel's RSA.PrivateKey takes raw BIGNUM pointers
         // We need to convert our Data to BIGNUMs using BoringSSL
         // Note: Parameter order in Citadel is (privateExponent, publicExponent, modulus) = (d, e, n)
@@ -42,22 +65,22 @@ public nonisolated struct RSAPrivateKey {
         }
 
         // Create Citadel's RSA private key (parameters: d, e, n)
-        self.citadelKey = Insecure.RSA.PrivateKey(
+        return Insecure.RSA.PrivateKey(
             privateExponent: d_bn,
             publicExponent: e_bn,
             modulus: n_bn
         )
+    }
 
-        // Store public key data for fingerprinting
-        // SSH public key format: "ssh-rsa" + e (mpint) + n (mpint)
-        // MPInt format: 4-byte length + data (with leading 0x00 if high bit set)
+    /// Public key data for fingerprinting.
+    /// SSH public key format: "ssh-rsa" + e (mpint) + n (mpint)
+    /// MPInt format: 4-byte length + data (with leading 0x00 if high bit set)
+    private static func publicKeyData(n: Data, e: Data) -> Data {
         var buffer = ByteBuffer()
         buffer.writeSSHString("ssh-rsa")
         buffer.writeSSHMPInt(Data(e))
         buffer.writeSSHMPInt(Data(n))
-
-        self._publicKeyData = buffer.readData(length: buffer.readableBytes) ?? Data()
-
+        return buffer.readData(length: buffer.readableBytes) ?? Data()
     }
 
     /// Generate RSA signature for SSH authentication

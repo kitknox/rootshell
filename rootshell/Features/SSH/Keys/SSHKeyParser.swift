@@ -47,8 +47,8 @@ nonisolated final class SSHKeyParser {
         }
     }
 
-    /// RSA CRT (Chinese Remainder Theorem) parameters for YubiKey import
-    /// YubiKey PIV requires all CRT parameters for RSA key import
+    /// RSA CRT (Chinese Remainder Theorem) parameters, normalized to p > q.
+    /// YubiKey PIV import requires all of them; software signing uses them for the CRT path.
     struct RSACRTParameters: Sendable {
         let n: Data       // Modulus
         let e: Data       // Public exponent
@@ -288,18 +288,17 @@ nonisolated final class SSHKeyParser {
 
         // Avoid logging key material in production.
 
-        // Create RSA private key
-        let rsaPrivateKey = try RSAPrivateKey(n: n, e: e, d: d)
-
-        // Generate fingerprint from public key (e + n)
-        let fingerprint = generateFingerprint(publicKeyData: rsaPrivateKey.publicKeyData())
-
         // Normalize CRT parameters: pass file's dP/dQ so they're used if no prime swap is needed
         // PKCS#1 files contain correct dP/dQ values that should be trusted when p > q
         let crtParams = try computeRSACRTParameters(
             n: n, e: e, d: d, p: p, q: q, qInv: qInv,
             fileDp: dP, fileDq: dQ
         )
+
+        let rsaPrivateKey = try RSAPrivateKey(n: n, e: e, d: d, crt: crtParams)
+
+        // Generate fingerprint from public key (e + n)
+        let fingerprint = generateFingerprint(publicKeyData: rsaPrivateKey.publicKeyData())
 
         return ParsedKey(
             nioSSHKey: nil,
@@ -731,17 +730,16 @@ nonisolated final class SSHKeyParser {
         let e = Data(eBytes)
         let d = Data(dBytes)
 
-        // Create RSA private key from raw bytes (n, e, d)
-        let rsaPrivateKey = try RSAPrivateKey(n: n, e: e, d: d)
-
-        let fingerprint = generateFingerprint(publicKeyData: Data(eBytes + nBytes))
-
         // Compute CRT parameters dP and dQ using BoringSSL BIGNUM
         // dP = d mod (p-1), dQ = d mod (q-1)
         let crtParams = try computeRSACRTParameters(
             n: n, e: e, d: d,
             p: pData, q: qData, qInv: iqmpData
         )
+
+        let rsaPrivateKey = try RSAPrivateKey(n: n, e: e, d: d, crt: crtParams)
+
+        let fingerprint = generateFingerprint(publicKeyData: Data(eBytes + nBytes))
 
         return ParsedKey(
             nioSSHKey: nil,  // RSA not supported by Apple's NIOSSH
