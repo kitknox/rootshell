@@ -61,10 +61,13 @@ enum TrzszSpawnHelper {
     ///   - config: The trzsz configuration (contains SSHConfig + server command)
     ///   - resolvedHost: Pre-resolved hostname/IP for the SSH connection
     ///   - onHostKeyValidation: Optional host key validation callback
+    ///   - interactive: Dial on the terminal event-loop pool. Only for a foreground terminal:
+    ///     a hardware-key signature blocks its loop, which would stall terminals sharing it.
     /// - Returns: SpawnResult with server info and SSH clients
     static func spawnTsshd(
         config: TrzszConfig,
         resolvedHost: String,
+        interactive: Bool = false,
         onHostKeyValidation: ((HostKeyValidationRequest) async -> HostKeyValidationResult)?,
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil,
         authBannerObserver: (@Sendable (AuthBannerBuffer.Event) -> Void)? = nil
@@ -95,6 +98,7 @@ enum TrzszSpawnHelper {
             return try await createSSHClient(
                 sshConfig: config.sshConfig,
                 resolvedHost: resolvedHost,
+                interactive: interactive,
                 onHostKeyValidation: onHostKeyValidation,
                 onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge,
                 // loginTimeout omitted → fixed citadelLoginTimeout (covers OTP entry)
@@ -104,12 +108,17 @@ enum TrzszSpawnHelper {
         let sshClient = bootstrap.target.client
         let jumpClient = bootstrap.jumps.first?.client
 
-        // Capture negotiated algorithms before SSH closes
+        // Capture negotiated algorithms before SSH closes. The snapshot taken at
+        // auth completion saves an event-loop hop before the exec channel opens.
         var sshKeyExchange: String?
         var sshHostKey: String?
         var sshCipher: String?
         var sshMac: String?
-        if let algos = try? await sshClient.getNegotiatedAlgorithms() {
+        var negotiatedAlgos = sshClient.negotiatedAlgorithms
+        if negotiatedAlgos == nil {
+            negotiatedAlgos = try? await sshClient.getNegotiatedAlgorithms()
+        }
+        if let algos = negotiatedAlgos {
             sshKeyExchange = algos.keyExchange
             sshHostKey = algos.hostKey
             sshCipher = algos.cipher
@@ -373,6 +382,7 @@ enum TrzszSpawnHelper {
     private static func createSSHClient(
         sshConfig: SSHConfig,
         resolvedHost: String,
+        interactive: Bool = false,
         onHostKeyValidation: ((HostKeyValidationRequest) async -> HostKeyValidationResult)?,
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil,
         loginTimeout: TimeAmount = SSHTimeoutConfig.citadelLoginTimeout,
@@ -381,9 +391,8 @@ enum TrzszSpawnHelper {
         // Fresh per attempt: drop any banners from a prior failed attempt so the
         // returned set reflects only this (successful) connection.
         authBannerBuffer?.clear()
-        let authMethod = try await buildAuthMethod(for: sshConfig, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
-
         if let jumpHost = sshConfig.jumpHost {
+            let authMethod = try await buildAuthMethod(for: sshConfig, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
             logger.debug("Connecting via jump host: \(jumpHost.host)")
 
             let jumpAuth = try await buildAuthMethod(for: jumpHost, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
@@ -410,7 +419,8 @@ enum TrzszSpawnHelper {
 
             let jumpChannel = try await MPTCPBootstrap.connectPlainChannel(
                 host: jumpConnectHost,
-                port: jumpHost.port
+                port: jumpHost.port,
+                interactive: interactive
             )
             var jumpSettings = SSHClientSettings(
                 host: jumpConnectHost,
@@ -479,9 +489,19 @@ enum TrzszSpawnHelper {
             for: sshConfig.host, port: sshConfig.port,
             onValidation: onHostKeyValidation
         )
-        let directChannel = try await MPTCPBootstrap.connectPlainChannel(
-            host: resolvedHost,
-            port: sshConfig.port
+        let (directChannel, authMethod) = try await SSHConnectionHelper.dial(
+            buildingAuth: {
+                try await Self.buildAuthMethod(for: sshConfig, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
+            },
+            prepareAuthFirst: SSHConnectionHelper.shouldPrepareAuthBeforeDialing(for: sshConfig),
+            dial: {
+                try await MPTCPBootstrap.connectPlainChannel(
+                    host: resolvedHost,
+                    port: sshConfig.port,
+                    interactive: interactive
+                )
+            },
+            discard: { try? await $0.close() }
         )
         var settings = SSHClientSettings(
             host: resolvedHost,

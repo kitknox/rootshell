@@ -732,62 +732,35 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             // Signal connecting state
             transition(to: .connecting(host: config.host, isJumpHost: false))
 
-            // Determine the host to connect to, with special handling for .local and CGNAT
-            let connectHost: String
-
-            if config.host.hasSuffix(".local") {
-                // For .local hostnames, pre-resolve to get routable IPv4
-                // Runs on background thread with timeout to avoid blocking main thread
-                Self.logger.info("Pre-resolving .local hostname: \(self.config.host)")
-
-                if let ipv4 = await NetworkAddressUtils.resolveToRoutableIPv4(hostname: config.host) {
-                    // Connect using the resolved IPv4
-                    Self.logger.info("Resolved \(self.config.host) to IPv4: \(ipv4)")
-                    connectHost = ipv4
-                    self.resolvedIPAddress = ipv4
-                    SSHDebugLogger.shared.event("CONN", "resolve mode=local ip=\(ipv4)")
-                } else if let cachedIP = config.cachedIP {
-                    // Resolution failed, try cached IP
-                    Self.logger.info("Failed to resolve \(self.config.host), trying cached IP \(cachedIP)")
-                    connectHost = cachedIP
-                    self.resolvedIPAddress = cachedIP
-                    SSHDebugLogger.shared.event("CONN", "resolve mode=cached ip=\(cachedIP)")
-                } else {
-                    // No cached IP available, try connecting with hostname as last resort
-                    Self.logger.warning("No routable IPv4 or cached IP for \(self.config.host), trying hostname")
-                    connectHost = config.host
-                    SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(config.host)")
-                }
-            } else if let cgnatIP = await NetworkAddressUtils.resolveToCGNATIPv4(hostname: config.host) {
-                // Check for CGNAT address - force IPv4 if detected
-                Self.logger.info("Detected CGNAT for \(self.config.host), forcing IPv4: \(cgnatIP)")
-                connectHost = cgnatIP
-                self.resolvedIPAddress = cgnatIP
-                SSHDebugLogger.shared.event("CONN", "resolve mode=cgnat ip=\(cgnatIP)")
-            } else {
-                connectHost = config.host
-                SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(config.host)")
-            }
-
-            let auth = try await buildAuthMethod(for: config)
             let hostKeyValidator = buildHostKeyValidator(
                 for: config.host,
                 port: config.port,
                 label: nil
             )
 
-            try Task.checkCancellation()
             // See jump-host branch above — always route through
             // MPTCPBootstrap.connectPlainChannel so we hold a Channel handle
             // for both MPTCP and non-MPTCP. Citadel's `connect(to:)` hides the
             // channel and its NIO→async bridge ignores Swift cancellation, so
             // Ctrl-C during handshake/auth would otherwise leak for loginTimeout.
-            let directChannel = try await MPTCPBootstrap.connectPlainChannel(
-                host: connectHost,
-                port: config.port,
-                timeout: min(timeout, Self.tcpConnectTimeoutCap),
-                interactive: true
+            let (connection, auth) = try await SSHConnectionHelper.dial(
+                buildingAuth: { try await self.buildAuthMethod(for: self.config) },
+                prepareAuthFirst: SSHConnectionHelper.shouldPrepareAuthBeforeDialing(for: config),
+                dial: {
+                    let connectHost = await self.resolveDirectConnectHost()
+                    try Task.checkCancellation()
+                    let channel = try await MPTCPBootstrap.connectPlainChannel(
+                        host: connectHost,
+                        port: self.config.port,
+                        timeout: min(timeout, Self.tcpConnectTimeoutCap),
+                        interactive: true
+                    )
+                    return (channel: channel, host: connectHost)
+                },
+                discard: { try? await $0.channel.close() }
             )
+            let directChannel = connection.channel
+            let connectHost = connection.host
             if Task.isCancelled {
                 try? await directChannel.close()
                 throw CancellationError()
@@ -1643,6 +1616,42 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             sessionName: "[Jump Host] \(jumpConfig.displayName)",
             onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
         )
+    }
+
+    /// The host to dial directly, with special handling for .local and CGNAT.
+    private func resolveDirectConnectHost() async -> String {
+        if config.host.hasSuffix(".local") {
+            // For .local hostnames, pre-resolve to get routable IPv4
+            // Runs on background thread with timeout to avoid blocking main thread
+            Self.logger.info("Pre-resolving .local hostname: \(self.config.host)")
+
+            if let ipv4 = await NetworkAddressUtils.resolveToRoutableIPv4(hostname: config.host) {
+                // Connect using the resolved IPv4
+                Self.logger.info("Resolved \(self.config.host) to IPv4: \(ipv4)")
+                self.resolvedIPAddress = ipv4
+                SSHDebugLogger.shared.event("CONN", "resolve mode=local ip=\(ipv4)")
+                return ipv4
+            } else if let cachedIP = config.cachedIP {
+                // Resolution failed, try cached IP
+                Self.logger.info("Failed to resolve \(self.config.host), trying cached IP \(cachedIP)")
+                self.resolvedIPAddress = cachedIP
+                SSHDebugLogger.shared.event("CONN", "resolve mode=cached ip=\(cachedIP)")
+                return cachedIP
+            } else {
+                // No cached IP available, try connecting with hostname as last resort
+                Self.logger.warning("No routable IPv4 or cached IP for \(self.config.host), trying hostname")
+                SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(self.config.host)")
+                return config.host
+            }
+        } else if let cgnatIP = await NetworkAddressUtils.resolveToCGNATIPv4(hostname: config.host) {
+            // Check for CGNAT address - force IPv4 if detected
+            Self.logger.info("Detected CGNAT for \(self.config.host), forcing IPv4: \(cgnatIP)")
+            self.resolvedIPAddress = cgnatIP
+            SSHDebugLogger.shared.event("CONN", "resolve mode=cgnat ip=\(cgnatIP)")
+            return cgnatIP
+        }
+        SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(self.config.host)")
+        return config.host
     }
 
     private func buildHostKeyValidator(for host: String, port: Int, label: String?) -> SSHHostKeyValidator {

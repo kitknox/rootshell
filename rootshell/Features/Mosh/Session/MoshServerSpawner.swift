@@ -251,8 +251,13 @@ final class MoshServerSpawner {
             }
         }
 
-        // Capture negotiated algorithms before SSH closes
-        if let algos = try? await client.getNegotiatedAlgorithms() {
+        // Capture negotiated algorithms before SSH closes. The snapshot taken at
+        // auth completion saves an event-loop hop before the exec channel opens.
+        var negotiatedAlgos = client.negotiatedAlgorithms
+        if negotiatedAlgos == nil {
+            negotiatedAlgos = try? await client.getNegotiatedAlgorithms()
+        }
+        if let algos = negotiatedAlgos {
             self.negotiatedKeyExchange = algos.keyExchange
             self.negotiatedHostKey = algos.hostKey
             self.negotiatedCipher = algos.cipher

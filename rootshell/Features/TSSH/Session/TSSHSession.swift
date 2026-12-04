@@ -1152,6 +1152,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         let result = try await TrzszSpawnHelper.spawnTsshd(
             config: config,
             resolvedHost: resolvedHost,
+            interactive: true,
             onHostKeyValidation: onHostKeyValidation,
             onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge,
             authBannerObserver: authBannerCardModel.makeBufferObserver(

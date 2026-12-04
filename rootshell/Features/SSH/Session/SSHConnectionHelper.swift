@@ -224,6 +224,92 @@ enum SSHConnectionHelper {
         )
     }
 
+    /// True when the auth method for `config` should be built before dialing: building it
+    /// may wait on the user (Face ID for a protected or Secure Enclave key or a saved
+    /// password, an external agent's unlock, browser sign-in to renew a managed
+    /// certificate), or may fail at once on local state (a missing or locked key, an agent
+    /// key synced to a device without that agent), which should not wait out a connect timeout.
+    static func shouldPrepareAuthBeforeDialing(for config: SSHConfig) -> Bool {
+        switch config.authMethod {
+        case .password, .none, .keyboardInteractive:
+            return false
+        case .savedPassword, .unknown:
+            return true
+        case .key(let keyID):
+            // Only the primary fails the connect; a locked fallback is skipped.
+            if SSHKeyManager.shared.keysNeedingUnlock.contains(keyID) {
+                return true
+            }
+            let keyIDs = [keyID] + (config.fallbackKeyIDs ?? [])
+            return keyIDs.contains { id in
+                guard let key = SSHKeyManager.shared.savedKeys.first(where: { $0.id == id }) else { return true }
+                return key.authRequirement != .none || key.secureEnclaveInfo != nil
+                    || key.externalAgentInfo != nil
+                    || key.openPubkeyInfo != nil || key.stepCAInfo != nil
+            }
+        }
+    }
+
+    /// Builds the auth method while `dial` runs (DNS and the TCP connect), and returns once
+    /// both are done; Citadel takes the method when the SSH handshake starts. With
+    /// `prepareAuthFirst` it is built before dialing instead: a prompt on an open connection
+    /// would count against the server's LoginGraceTime.
+    static func dial<Dialed: Sendable>(
+        buildingAuth buildAuth: @escaping () async throws -> SSHAuthenticationMethod,
+        prepareAuthFirst: Bool,
+        dial: () async throws -> Dialed,
+        discard: @escaping @Sendable (Dialed) async -> Void
+    ) async throws -> (dialed: Dialed, auth: SSHAuthenticationMethod) {
+        if prepareAuthFirst {
+            let auth = try await buildAuth()
+            return (try await dial(), auth)
+        }
+        async let pendingAuth = buildAuth()
+        let dialed: Dialed
+        do {
+            dialed = try await dial()
+        } catch {
+            // Credential errors are permanent; report one over the dial error so the
+            // retry classifier stops instead of redialing.
+            if !Task.isCancelled {
+                _ = try await pendingAuth
+            }
+            throw error
+        }
+        do {
+            return (dialed, try await pendingAuth)
+        } catch {
+            // Bounded, like other failure cleanup: a half-dead socket can park close.
+            _ = try? await withTimeout(seconds: Self.closeTimeoutSeconds) {
+                await discard(dialed)
+            }
+            throw error
+        }
+    }
+
+    /// Pre-resolves `.local` to a routable IPv4 (or the cached IP) and CGNAT hosts to IPv4,
+    /// keeping NWConnection on one deterministic family.
+    private static func resolveDirectConnectHost(for config: SSHConfig) async -> String {
+        if config.host.hasSuffix(".local") {
+            if let ipv4 = await NetworkAddressUtils.resolveToRoutableIPv4(hostname: config.host) {
+                logger.info("Resolved \(config.host) to IPv4: \(ipv4)")
+                SSHDebugLogger.shared.event("CONN", "resolve mode=local ip=\(ipv4)")
+                return ipv4
+            }
+            if let cachedIP = config.cachedIP {
+                logger.info("Using cached IP for \(config.host): \(cachedIP)")
+                SSHDebugLogger.shared.event("CONN", "resolve mode=cached ip=\(cachedIP)")
+                return cachedIP
+            }
+        } else if let cgnatIP = await NetworkAddressUtils.resolveToCGNATIPv4(hostname: config.host) {
+            logger.info("Detected CGNAT, forcing IPv4: \(cgnatIP)")
+            SSHDebugLogger.shared.event("CONN", "resolve mode=cgnat ip=\(cgnatIP)")
+            return cgnatIP
+        }
+        SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(config.host)")
+        return config.host
+    }
+
     /// Build auth method from SSHConfig, with multi-key fallback support
     static func buildAuthMethod(
         for config: SSHConfig,
@@ -585,31 +671,6 @@ enum SSHConnectionHelper {
             return (client: finalClient, jumpClient: jumpClient)
         } else {
             // Direct connection
-            let connectHost: String
-
-            if config.host.hasSuffix(".local") {
-                if let ipv4 = await NetworkAddressUtils.resolveToRoutableIPv4(hostname: config.host) {
-                    logger.info("Resolved \(config.host) to IPv4: \(ipv4)")
-                    connectHost = ipv4
-                    SSHDebugLogger.shared.event("CONN", "resolve mode=local ip=\(ipv4)")
-                } else if let cachedIP = config.cachedIP {
-                    logger.info("Using cached IP for \(config.host): \(cachedIP)")
-                    connectHost = cachedIP
-                    SSHDebugLogger.shared.event("CONN", "resolve mode=cached ip=\(cachedIP)")
-                } else {
-                    connectHost = config.host
-                    SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(config.host)")
-                }
-            } else if let cgnatIP = await NetworkAddressUtils.resolveToCGNATIPv4(hostname: config.host) {
-                logger.info("Detected CGNAT, forcing IPv4: \(cgnatIP)")
-                connectHost = cgnatIP
-                SSHDebugLogger.shared.event("CONN", "resolve mode=cgnat ip=\(cgnatIP)")
-            } else {
-                connectHost = config.host
-                SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(config.host)")
-            }
-
-            let auth = try await buildAuthMethod(for: config, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
             let hostKeyValidator = buildHostKeyValidator(
                 for: config.host, port: config.port, onValidation: onHostKeyValidation
             )
@@ -617,11 +678,24 @@ enum SSHConnectionHelper {
             // See jump branch above for the cancellation rationale — always
             // route through MPTCPBootstrap.connectPlainChannel so we have a
             // Channel handle for both MPTCP and non-MPTCP.
-            let directChannel = try await MPTCPBootstrap.connectPlainChannel(
-                host: connectHost,
-                port: config.port,
-                timeout: tcpConnectTimeoutCap
+            let (connection, auth) = try await dial(
+                buildingAuth: {
+                    try await Self.buildAuthMethod(for: config, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
+                },
+                prepareAuthFirst: shouldPrepareAuthBeforeDialing(for: config),
+                dial: {
+                    let connectHost = await Self.resolveDirectConnectHost(for: config)
+                    let channel = try await MPTCPBootstrap.connectPlainChannel(
+                        host: connectHost,
+                        port: config.port,
+                        timeout: tcpConnectTimeoutCap
+                    )
+                    return (channel: channel, host: connectHost)
+                },
+                discard: { try? await $0.channel.close() }
             )
+            let directChannel = connection.channel
+            let connectHost = connection.host
             if Task.isCancelled {
                 try? await directChannel.close()
                 throw CancellationError()

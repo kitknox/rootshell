@@ -31,7 +31,7 @@ enum MPTCPBootstrap {
     }()
 
     /// Shared event loop group for non-interactive SSH connections (SFTP, Git,
-    /// headless probes, Mosh/Trzsz spawners).
+    /// headless probes, Mosh spawns, headless TSSH).
     /// Must be kept alive for the lifetime of any channels created on it.
     ///
     /// `loopCount` is bumped above the default of 1: NIOSSH's
