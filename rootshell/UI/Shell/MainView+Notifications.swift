@@ -215,7 +215,16 @@ extension MainView {
             let target = notification.object as? SplitPaneView
             let leaveMux = notification.userInfo?[MuxSessionDetach.leaveMuxSessionUserInfoKey] as? Bool ?? false
             if notification.userInfo?[GhosttyCommandRouting.userInitiatedCloseSplitKey] as? Bool == true {
-                self.requestUserCloseSplit(targeting: target)
+                // Off the key-event stack: the synchronous SwiftUI flush on tab
+                // removal overflows the main-thread stack beneath pressesBegan.
+                // Pin the pane now so a focus change or session end in between
+                // can't redirect the close to another pane.
+                guard let pane = target ?? (self.terminals.indices.contains(self.selectedTabIndex)
+                    ? self.terminals[self.selectedTabIndex].focusedPane : nil) else { return }
+                DispatchQueue.main.async {
+                    guard self.terminals.contains(where: { $0.splitTree.contains { $0 === pane } }) else { return }
+                    self.requestUserCloseSplit(targeting: pane)
+                }
             } else {
                 self.closeSplit(targeting: target, leaveMuxSession: leaveMux)
             }
