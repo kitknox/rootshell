@@ -38,6 +38,15 @@ struct SSHTransportSettingsView: View {
             }
 
             Section {
+                SettingToggle(Settings.Connections.typingPrediction, title: "Typing Prediction", icon: "text.cursor")
+                    .themedRow()
+            } header: {
+                SettingGroupHeader("Typing", group: .connections)
+            } footer: {
+                Text("On slow connections, shows what you type right away instead of waiting for the server to echo it. Predictions are underlined when the connection is very slow and are removed if the server shows something else. Applies to SSH and tssh sessions.")
+            }
+
+            Section {
                 SettingToggle(Settings.Connections.healthMonitoring, title: "Connection Health Monitoring", icon: "heart.text.square") { newValue in
                     NotificationCenter.default.post(
                         name: .sshHealthMonitoringToggled,

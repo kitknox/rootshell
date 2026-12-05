@@ -269,6 +269,7 @@ enum QuickSettingsCatalog {
         ]
         entries += [
             toggle(Settings.Connections.forceIPv4),
+            toggle(Settings.Connections.typingPrediction),
             toggle(Settings.Connections.publicKeyAuthProbe),
             toggle(Settings.Connections.hideNonPQKexWarning, inverted: true),
             toggle(Settings.Connections.healthMonitoring, set: {

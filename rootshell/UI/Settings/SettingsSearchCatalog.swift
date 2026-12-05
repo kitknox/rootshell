@@ -982,6 +982,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("background-session-keepalive", String(localized: "Keep TCP SSH Alive in Background"), in: .sshTransport, icon: "bolt.horizontal",
                 keywords: ["background", "battery", "keepalive", "tcp", "ssh", "tssh", "mosh", "connections"],
                 available: isTouch),
+            row("typing-prediction", String(localized: "Typing Prediction"), in: .sshTransport, icon: "text.cursor",
+                keywords: ["latency", "lag", "echo", "local echo", "predict", "slow", "typing", "ssh", "tssh"]),
             row("connection-health", String(localized: "Connection Health Monitoring"), in: .sshTransport, icon: "heart.text.square",
                 keywords: ["probe", "interval", "health", "keepalive", "ssh"]),
             row("probe-interval", String(localized: "Probe Interval"), in: .sshTransport, icon: "timer",

@@ -40,6 +40,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
     }
 
     func terminalSessionWillChange() {
+        resetTypingPrediction()
         invalidateWritingAssistance(resetDocument: true)
         outputPipeline.resetURLRequestObserver()
         foregroundSessionWillChange()
@@ -161,6 +162,8 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
         // Settle the replaced session's identity and start tracking this one.
         self.foregroundSessionDidBecomeReady()
 
+        self.refreshTypingPrediction()
+
         #if targetEnvironment(macCatalyst)
         if let attachment = restoredLocalMultiplexerAttachment, attachment.isHerdrControl {
             startHerdrControlMode(sessionName: attachment.sessionName)
@@ -264,6 +267,7 @@ extension Ghostty.TerminalView {
     }
 
     func terminalNotifyConnectionConfigChanged() {
+        refreshTypingPrediction()
         NotificationCenter.default.post(name: .terminalConnectionConfigChanged, object: self)
     }
 

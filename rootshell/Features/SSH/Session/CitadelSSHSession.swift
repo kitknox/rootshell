@@ -854,6 +854,29 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         directInput.send(data)
     }
 
+    /// Whether `startPredictionAck` can report receipts: the session is connected.
+    var canReportPredictionReceipt: Bool { client != nil && isRunning }
+
+    /// Report server receipt of typed input for typing prediction, until
+    /// `stopPredictionAck`. Requires `canReportPredictionReceipt`.
+    func startPredictionAck(
+        onAck: @escaping SSHPredictionAckProbe.AckHandler,
+        onFailure: @escaping SSHPredictionAckProbe.FailureHandler
+    ) {
+        guard let client else { return }
+        directInput.setPredictionProbe(SSHPredictionAckProbe(client: client, onAck: onAck, onFailure: onFailure))
+    }
+
+    func stopPredictionAck() {
+        directInput.setPredictionProbe(nil)
+    }
+
+    /// The next write carries typed input: request a receipt for it. Writes
+    /// without one (mouse reports, terminal replies, paste) go out unprobed.
+    func requestPredictionReceipt() {
+        directInput.requestPredictionReceipt()
+    }
+
     /// Returns a `@Sendable` sink that runs `SSHEscapeFilter` and writes directly
     /// onto the SSH channel's `.userInteractive` NIO event loop without hopping
     /// through `@MainActor` or `AsyncStream`. Used by `TerminalResponsePipeline`
@@ -1481,6 +1504,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     }
 
     private func cleanup() {
+        directInput.setPredictionProbe(nil)
         sessionTask?.cancel()
         sessionTask = nil
         activeOutputState?.markCancelled()
@@ -1833,6 +1857,10 @@ private nonisolated final class DirectInputState: @unchecked Sendable {
     private struct State {
         var isRunning = false
         var writer: TTYStdinWriter?
+        /// Set while typing prediction wants server receipts for writes.
+        var predictionProbe: SSHPredictionAckProbe?
+        /// The next write carries typed input and wants a receipt.
+        var receiptRequested = false
         let escapeFilter = SSHEscapeFilter()
         let collector = EffectCollector()
 
@@ -1881,24 +1909,55 @@ private nonisolated final class DirectInputState: @unchecked Sendable {
         state.withLock { $0.escapeFilter.reset() }
     }
 
+    func setPredictionProbe(_ probe: SSHPredictionAckProbe?) {
+        let old = state.withLock { s in
+            let old = s.predictionProbe
+            s.predictionProbe = probe
+            s.receiptRequested = false
+            return old
+        }
+        old?.stop()
+    }
+
+    func requestPredictionReceipt() {
+        state.withLock { s in
+            if s.predictionProbe != nil { s.receiptRequested = true }
+        }
+    }
+
     func send(_ data: Data) {
-        let effects: [EscapeEffect] = state.withLock { s in
+        typealias ProbeWrite = (probe: SSHPredictionAckProbe, sentAt: UInt64, written: EventLoopFuture<Void>)
+        let (effects, probeWrite): ([EscapeEffect], ProbeWrite?) = state.withLock { s in
             guard s.isRunning, let writer = s.writer else {
-                return [.notReady]
+                return ([.notReady], nil)
             }
             s.collector.effects.removeAll(keepingCapacity: true)
             let filtered = s.escapeFilter.filter(data)
+            var probeWrite: ProbeWrite?
             if !filtered.isEmpty {
                 var buffer = ByteBufferAllocator().buffer(capacity: filtered.count)
                 buffer.writeBytes(filtered)
-                writer.writeImmediate(buffer)
+                if s.receiptRequested, let probe = s.predictionProbe {
+                    s.receiptRequested = false
+                    // Stamped before the write: every input noted earlier is in
+                    // this write or an earlier one.
+                    let sentAt = SSHPredictionAckProbe.now()
+                    let promise = writer.eventLoop.makePromise(of: Void.self)
+                    writer.writeImmediate(buffer, promise: promise)
+                    probeWrite = (probe, sentAt, promise.futureResult)
+                } else {
+                    writer.writeImmediate(buffer)
+                }
             }
-            guard !s.collector.effects.isEmpty else { return [] }
+            guard !s.collector.effects.isEmpty else { return ([], probeWrite) }
             let collected = s.collector.effects
             s.collector.effects.removeAll(keepingCapacity: true)
-            return collected
+            return (collected, probeWrite)
         }
 
+        if let probeWrite {
+            probeWrite.probe.noteWrite(sentAt: probeWrite.sentAt, written: probeWrite.written)
+        }
         guard !effects.isEmpty else { return }
         let currentHandlers = handlers.withLock { $0 }
         for effect in effects {

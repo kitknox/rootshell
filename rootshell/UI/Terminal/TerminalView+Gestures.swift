@@ -1804,6 +1804,7 @@ extension Ghostty.TerminalView {
         // mode pane has no session, so route its input to the surface, whose
         // tmux backend emits `send-keys`.
         if let session = session {
+            noteTypingPredictionInput(data)
             session.sendInput(data)
         } else {
             sendInputToPaneSurface(data)

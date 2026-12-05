@@ -1547,6 +1547,15 @@ extension Ghostty {
         var dictationLastTextAt: ContinuousClock.Instant?
         var dictationDelivering = false
 
+        /// Typing prediction state; see TerminalView+TypingPrediction.swift.
+        var typingPredictionMode: ghostty_prediction_mode_e = GHOSTTY_PREDICTION_OFF
+        var typingPredictionSurface: ghostty_surface_t?
+        weak var typingPredictionAckSession: CitadelSSHSession?
+        /// The SSH session whose server ignored keepalives; it uses timing.
+        weak var typingPredictionAckFailedSession: CitadelSSHSession?
+        /// Bumped per probe so a replaced probe's late callbacks are ignored.
+        var typingPredictionAckGeneration: UInt64 = 0
+
         /// Long-press spacebar trackpad state. iOS reports drag offsets via
         /// `updateFloatingCursor(at:)`; we bucket them into whole-cell steps and
         /// emit arrow keys for each cell crossed.
@@ -2272,6 +2281,7 @@ extension Ghostty {
             applyASCIIKeyboardSetting()
             setupASCIIKeyboardObserver()
             setupWritingAssistance()
+            setupTypingPrediction()
 
             #if !targetEnvironment(macCatalyst) && !os(visionOS)
             // Re-evaluate the home-indicator bottom inset live when the
@@ -6313,6 +6323,11 @@ extension Ghostty.TerminalView {
         return mods
     }
 
+    private static let modifierKeyCodes: Set<UIKeyboardHIDUsage> = [
+        .keyboardLeftControl, .keyboardRightControl, .keyboardLeftShift, .keyboardRightShift,
+        .keyboardLeftAlt, .keyboardRightAlt, .keyboardLeftGUI, .keyboardRightGUI, .keyboardCapsLock,
+    ]
+
     /// Route a key through Ghostty's encoder via `ghostty_surface_key()`.
     /// For modifier shortcuts (Ctrl/Alt/Cmd), text=nil lets Ghostty encode from keycode.
     /// Maps UIKeyboardHIDUsage → native macOS CGKeyCode (what Ghostty core expects).
@@ -6352,8 +6367,12 @@ extension Ghostty.TerminalView {
             consumedMods: consumedMods,
             unshiftedCodepoint: unshiftedCodepoint
         )
+        // Releases and lone modifiers encode nothing in the legacy protocol;
+        // only presses that can carry input arm a receipt for the next write.
+        let mayCarryInput = action != .release && !Self.modifierKeyCodes.contains(keyCode)
         emitAfterDictation { view in
             guard let surface = view.surface else { return }
+            view.noteTypingPredictionKey(mayCarryInput: mayCarryInput)
             event.withCValue { ghostty_surface_key(surface, $0) }
         }
         return true

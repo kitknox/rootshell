@@ -1023,6 +1023,8 @@ extension Ghostty.TerminalView: TerminalSurfaceHost {
     func surfaceControllerDidSetSurface(_ surface: ghostty_surface_t?) {
         self.surface = surface
         self.lastAppliedGhosttyFocus = nil
+        // A new surface starts with prediction off; never compare against a freed one.
+        self.typingPredictionSurface = nil
         if let surface {
             let size = ghostty_surface_size(surface)
             if size.cell_width_px > 0, size.cell_height_px > 0 {
