@@ -3,6 +3,45 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.19-187 - December 5, 2026
+
+### Connection Speed
+
+- **SSH, TSSH, and Mosh start faster.** SSH prepares post-quantum keys while waiting for the server’s first messages. Direct SSH and TSSH prepare credentials alongside network setup when no unlock or sign-in prompt is needed. Foreground TSSH uses the higher-priority terminal network path, and TSSH and Mosh skip an extra wait before starting the remote server.
+- **Software RSA authentication and SSH agent signing** use faster CRT calculations and reuse cryptographic setup. Existing keys benefit without regeneration.
+- **DNS prefetching** resolves visible profiles once scrolling settles, including the first hop for jump-host profiles. It respects DNS cache lifetimes and skips Low Data Mode and in-app Tailscale routes.
+
+### File Manager
+
+- **Copy to Clipboard** or **Cmd+C** copies selected files so you can paste them into other apps. Remote files download first and keep their names. Folders aren’t supported. If you copy something else during a download, your newer clipboard contents are preserved.
+
+### SSH Keys
+
+- **Post-quantum key guidance** recommends ML-DSA-44 + Ed25519 for SSH authentication with OpenSSH 10.6 or later. Some servers also need a `PubkeyAcceptedAlgorithms` change. Use Ed25519 for older servers.
+- **Key sizes** appear on RSA badges in SSH Keys, Known Hosts, and key pickers. Key and host details show sizes for RSA, ECDSA, and Ed25519.
+- **SSH key details** put key type, storage, default-key status, and certificate status at the top, alongside Copy Key, Share, and Install. Manual setup is a single copyable command, and fingerprints no longer wrap mid-byte.
+- **YubiKey PIV policies** can be chosen when generating or importing a key, including YubiKey Bio fingerprint options and 15-second touch caching. Unsupported no-PIN options are hidden on FIPS keys. Changing a policy requires replacing the key, and signing uses the slot’s actual policy after regeneration.
+- **YubiKey prompts** appear above File Manager and other panels, including the iPhone File Manager sheet. Wired RSA-4096 signing no longer asks for a touch when touch is disabled. Every-use touch prompts appear immediately and return after PIN re-verification when needed.
+
+### Terminal and Keyboard
+
+- **Space-hold cursor movement** on the Terminal Keyboard moves farther with quick drags and more precisely with slow drags. Fast drags no longer lose movement.
+- **Cursor Speed** in Settings > Terminal > Keyboard adjusts Space-hold movement from 0.5× to 3× on the Terminal Keyboard and Apple’s on-screen keyboard.
+
+### herdr Control Mode
+
+- **Sessions stay attached** through temporary tssh outages instead of reconnecting and reloading panes after a missed ping.
+
+### herdr-core
+
+- **Stream attachment** limits buffered output to prevent unbounded memory growth. Connections that exceed the limit are closed.
+
+### Tailscale
+
+- **Tailscale 1.106.3** adds post-quantum WireGuard handshakes with supported peers. Settings show this device’s Tailscale version and count active post-quantum sessions. A shield marks peers with an active post-quantum session.
+- **Peer details** show encryption, key exchange, the last handshake, and whether the connection is direct or relayed. They show the peer’s Tailscale version or an estimated range and distinguish an active post-quantum session from readiness for the next handshake.
+- **Sign Out** is available for registered devices stuck connecting. **Forget This Device** works in in-app and whole-device modes, including on Mac after the VPN has run. Forgotten keys stay removed when you switch modes, and the next connection signs in as a new device.
+
 ## 1.0.19-186 - December 2, 2026
 
 ### herdr-core
