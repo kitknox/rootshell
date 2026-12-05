@@ -4,7 +4,8 @@
 //
 //  Drag and drop for the file manager. Pane-to-pane drags carry the source
 //  pane in the model, so they queue a normal transfer. Files dragged out are
-//  offered as real files (remote ones download on demand); files dropped in
+//  offered as real files (remote ones download on demand), and Copy to
+//  Clipboard puts them on the pasteboard after downloading; files dropped in
 //  from Files or Finder, or pasted from the clipboard, are staged locally,
 //  then copied like any transfer.
 //
@@ -64,6 +65,60 @@ extension FileManagerModel {
             return progress
         }
         return provider
+    }
+
+    /// The latest Copy to Clipboard in any window; a newer one cancels it.
+    private static var clipboardTask: Task<Void, Never>?
+
+    /// Puts `entries` on the system clipboard under their own names; folders refuse the copy.
+    /// Remote files download first: a lazy provider can't fetch once the app is in the background.
+    func copyToClipboard(_ entries: [RFEntry], from side: FilePaneModel.Side) {
+        guard !entries.isEmpty, !entries.contains(where: \.isDirectory) else {
+            errorMessage = FileManagerActionError.nothingToCopy.localizedDescription
+            return
+        }
+        // Held so a pane leaving this host can't let the pool close it mid-download.
+        let endpoint = pane(side).endpoint
+        let prompts = prompts
+        let changeCount = UIPasteboard.general.changeCount
+        FileConnectionPool.shared.retain(endpoint)
+        Self.clipboardTask?.cancel()
+        Self.clipboardTask = Task {
+            var urls: [URL] = []
+            var downloads: [URL] = []
+            var published = false
+            defer {
+                FileConnectionPool.shared.release(endpoint)
+                // Downloads of a copy that never reaches the clipboard would otherwise sit in Caches.
+                if !published { downloads.forEach(FileManagerPreviewCache.discard) }
+            }
+            do {
+                let fs = try await FileConnectionPool.shared.fileSystem(for: endpoint, purpose: .transfer, prompts: prompts)
+                // A local backend hands back the files themselves, which are never ours to remove.
+                let downloading = if case .local = fs.backend { false } else { true }
+                for entry in entries {
+                    let url = try await FileManagerPreviewCache.localURL(for: entry, fs: fs)
+                    urls.append(url)
+                    if downloading { downloads.append(url) }
+                }
+                // Something copied in another app during a slow download wins.
+                guard !Task.isCancelled, UIPasteboard.general.changeCount == changeCount else { return }
+                // A file's provider also carries its URL, so a terminal paste gets the path, not the contents.
+                var providers: [NSItemProvider] = []
+                for (url, entry) in zip(urls, entries) {
+                    guard let provider = NSItemProvider(contentsOf: url) else { throw FileManagerPreviewError.unavailable }
+                    provider.suggestedName = entry.name
+                    providers.append(provider)
+                }
+                UIPasteboard.general.setItemProviders(providers, localOnly: false, expirationDate: nil)
+                published = true
+            } catch FileManagerPreviewError.tooLarge {
+                errorMessage = FileManagerActionError.copyTooLarge.localizedDescription
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     /// Queues a copy for a drop onto `side` (or into `directory` within it).

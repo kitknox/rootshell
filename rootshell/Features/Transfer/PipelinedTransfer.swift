@@ -173,14 +173,17 @@ enum PipelinedTransfer {
 
     /// Copies `size` bytes (or to EOF when unknown) from `reader` to `writer`.
     /// `onProgress` receives the cumulative byte count; neither end is closed here.
+    /// Past `maxSize` it throws EFBIG, including a file read to EOF that grows or misreports.
     static func copy(
         from reader: some ChunkReader,
         to writer: some ChunkWriter,
         size: UInt64?,
+        maxSize: UInt64? = nil,
         onProgress: @MainActor (Int64) -> Void
     ) async throws {
+        if let size, let maxSize, size > maxSize { throw POSIXError(.EFBIG) }
         guard let size, size >= pipelineThreshold else {
-            try await copySequential(from: reader, to: writer, onProgress: onProgress)
+            try await copySequential(from: reader, to: writer, maxSize: maxSize, onProgress: onProgress)
             return
         }
 
@@ -231,6 +234,7 @@ enum PipelinedTransfer {
     private static func copySequential(
         from reader: some ChunkReader,
         to writer: some ChunkWriter,
+        maxSize: UInt64?,
         onProgress: @MainActor (Int64) -> Void
     ) async throws {
         var offset: UInt64 = 0
@@ -238,6 +242,7 @@ enum PipelinedTransfer {
             try Task.checkCancellation()
             let data = try await reader.read(at: offset, length: chunkSize)
             if data.isEmpty { break }
+            if let maxSize, offset + UInt64(data.count) > maxSize { throw POSIXError(.EFBIG) }
             try await writer.write(data, at: offset)
             offset += UInt64(data.count)
             onProgress(Int64(offset))

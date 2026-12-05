@@ -271,6 +271,8 @@ final class FileManagerModel {
             transferToOther(move: false)
         case .moveToOther:
             transferToOther(move: true)
+        case .copyToClipboard:
+            copyToClipboard(pane.actionEntries, from: activeSide)
         case .paste:
             pasteFromClipboard(into: activeSide, directory: nil)
         case .rename:
@@ -1187,6 +1189,8 @@ final class FileManagerModel {
 
 enum FileManagerActionError: LocalizedError {
     case alreadyExists(String)
+    case nothingToCopy
+    case copyTooLarge
     case nothingToPaste
     case pasteNeedsBucket
     case unreadableItems(Int, of: Int)
@@ -1195,6 +1199,10 @@ enum FileManagerActionError: LocalizedError {
         switch self {
         case .alreadyExists(let name):
             String(localized: "“\(name)” already exists.", comment: "File manager error; argument is a file name")
+        case .nothingToCopy:
+            String(localized: "Folders can’t be copied to the clipboard.", comment: "File manager error: copy to clipboard with a folder selected")
+        case .copyTooLarge:
+            String(localized: "This file is too large to copy to the clipboard.", comment: "File manager error: remote file over the clipboard download limit")
         case .nothingToPaste:
             String(localized: "The clipboard has no files to paste.", comment: "File manager error: paste with only text on the clipboard")
         case .pasteNeedsBucket:

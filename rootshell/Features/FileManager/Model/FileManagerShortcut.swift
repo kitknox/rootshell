@@ -28,6 +28,7 @@ enum FileManagerCommand: CaseIterable {
     case quickLook
     case copyToOther
     case moveToOther
+    case copyToClipboard
     case paste
     case rename
     case newFolder
@@ -99,7 +100,7 @@ struct FileManagerShortcut {
     let chords: [Chord]
     /// Shown as one badge (e.g. "↑↓") instead of the chord glyphs.
     var displayOverride: String?
-    /// Arrows, Tab, Return, Escape, ⌘A and ⌘V are handled by the filter field itself;
+    /// Arrows, Tab, Return, Escape, ⌘A, ⌘C and ⌘V are handled by the filter field itself;
     /// everything else becomes a key command.
     var isFieldHandled = false
 
@@ -157,6 +158,8 @@ struct FileManagerShortcut {
               chords: [Chord(input: UIKeyCommand.f5, modifiers: []), Chord(input: "c", modifiers: [.command, .alternate])]),
         .init(command: .moveToOther, title: String(localized: "Move to Other Pane", comment: "File manager shortcut"), group: .transfer,
               chords: [Chord(input: UIKeyCommand.f6, modifiers: []), Chord(input: "x", modifiers: [.command, .alternate])]),
+        .init(command: .copyToClipboard, title: String(localized: "Copy to Clipboard", comment: "File manager shortcut: put files on the system clipboard"), group: .transfer,
+              chords: [Chord(input: "c", modifiers: .command)], isFieldHandled: true),
         .init(command: .paste, title: String(localized: "Paste", comment: "File manager shortcut: upload files from the clipboard"), group: .transfer,
               chords: [Chord(input: "v", modifiers: .command)], isFieldHandled: true),
 

@@ -2,8 +2,9 @@
 //  FileManagerPreviewCache.swift
 //  rootshell
 //
-//  Local copies of remote files for Quick Look and drag-out. Kept under
-//  Caches so the system may reclaim them; cleared on first use each launch.
+//  Local copies of remote files for Quick Look, drag-out and clipboard
+//  copies. Kept under Caches so the system may reclaim them; cleared on
+//  first use each launch.
 //
 
 import Foundation
@@ -35,12 +36,21 @@ enum FileManagerPreviewCache {
         let local = FileSystemEndpoint(backend: .local(.identity))
         do {
             // Bytes only: a copied link could dangle or point at an unrelated local file.
-            try await FileTreeCopier.copySingleFile(entry.path, to: destination.path, from: fs, to: local)
+            try await FileTreeCopier.copySingleFile(entry.path, to: destination.path, from: fs, to: local, maxSize: maxPreviewBytes)
         } catch {
             try? FileManager.default.removeItem(at: folder)
+            if let posix = error as? POSIXError, posix.code == .EFBIG { throw FileManagerPreviewError.tooLarge }
             throw error
         }
         return destination
+    }
+
+    /// Removes the folder `localURL` downloaded `url` into. Pass only downloads, never a
+    /// local file it returned as is; the cache-root check is a backstop.
+    static func discard(_ url: URL) {
+        let folder = url.deletingLastPathComponent().standardizedFileURL
+        guard folder.deletingLastPathComponent().path == root.standardizedFileURL.path else { return }
+        try? FileManager.default.removeItem(at: folder)
     }
 
     /// Writes already-fetched bytes into the preview cache for Quick Look (e.g. after

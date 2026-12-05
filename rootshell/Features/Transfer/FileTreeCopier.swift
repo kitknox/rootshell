@@ -252,17 +252,20 @@ enum FileTreeCopier {
         }
     }
 
-    /// Copies one file; a folder at `path` is refused rather than walked.
+    /// Copies one file; a folder at `path` is refused rather than walked, and one
+    /// over `maxSize` bytes, reported or actually read, with EFBIG.
     static func copySingleFile(
         _ path: String,
         to target: String,
         from source: FileSystemEndpoint,
-        to destination: FileSystemEndpoint
+        to destination: FileSystemEndpoint,
+        maxSize: Int64? = nil
     ) async throws {
         let info = try await source.info(path)
         guard !info.isDirectory else { throw POSIXError(.EISDIR) }
+        if let maxSize, Int64(clamping: info.size) > maxSize { throw POSIXError(.EFBIG) }
         let item = Item(kind: .file, source: path, destination: target, size: Int64(clamping: info.size), mode: nil, modified: nil)
-        _ = try await copyFile(item, from: source, to: destination, preserveAttributes: false) { _ in }
+        _ = try await copyFile(item, from: source, to: destination, preserveAttributes: false, maxSize: maxSize) { _ in }
     }
 
     /// Two source names that differ only in case or accents, which the destination
@@ -335,7 +338,7 @@ enum FileTreeCopier {
     }
 
     /// Returns true when `preserveAttributes` was satisfied through the open handle.
-    private static func copyFile(_ item: Item, from source: FileSystemEndpoint, to destination: FileSystemEndpoint, preserveAttributes: Bool, onBytes: @MainActor (Int64) -> Void) async throws -> Bool {
+    private static func copyFile(_ item: Item, from source: FileSystemEndpoint, to destination: FileSystemEndpoint, preserveAttributes: Bool, maxSize: Int64? = nil, onBytes: @MainActor (Int64) -> Void) async throws -> Bool {
         if try await destination.copyOnServer(item.source, from: source, to: item.destination) {
             onBytes(item.size)
             return false
@@ -351,7 +354,10 @@ enum FileTreeCopier {
         var counted: Int64 = 0
         var failure: Error?
         do {
-            try await PipelinedTransfer.copy(from: reader, to: writer, size: item.size > 0 ? UInt64(item.size) : nil) { total in
+            try await PipelinedTransfer.copy(
+                from: reader, to: writer, size: item.size > 0 ? UInt64(item.size) : nil,
+                maxSize: maxSize.map { UInt64(max(0, $0)) }
+            ) { total in
                 onBytes(total - counted)
                 counted = total
             }

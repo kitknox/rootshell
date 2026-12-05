@@ -221,6 +221,12 @@ struct FilePaneView: View {
             extraCommands: keyCommands,
             onSelectAll: { manager.perform(.selectAll) },
             onPaste: { manager.paste($0, into: pane.id, directory: nil) },
+            onCopy: {
+                let entries = pane.actionEntries
+                guard !entries.isEmpty else { return false }
+                manager.copyToClipboard(entries, from: pane.id)
+                return true
+            },
             claimsKeyboard: true
         )
     }
@@ -656,6 +662,11 @@ struct FilePaneView: View {
         }
         Button { manager.transferToOther(move: true, entries: targets, from: pane.id) } label: {
             Label(String(localized: "Move to \(otherPaneName)", comment: "File manager context menu; argument is the other pane's location"), systemImage: "arrow.right.doc.on.clipboard")
+        }
+        if !targets.contains(where: \.isDirectory) {
+            Button { manager.activeSide = pane.id; manager.copyToClipboard(targets, from: pane.id) } label: {
+                Label(FileManagerShortcut.shortcut(for: .copyToClipboard).title, systemImage: "clipboard")
+            }
         }
         // Like a drop: onto a folder row pastes into that folder.
         Button { manager.pasteFromClipboard(into: pane.id, directory: entry.isDirectory ? entry.path : nil) } label: {

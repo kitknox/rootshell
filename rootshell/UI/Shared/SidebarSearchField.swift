@@ -83,6 +83,8 @@ struct SidebarSearchField: UIViewRepresentable {
     var onSelectAll: (() -> Void)? = nil
     /// ⌘V / Edit > Paste; returns false to paste as text instead.
     var onPaste: (([NSItemProvider]) -> Bool)? = nil
+    /// ⌘C / Edit > Copy with no text selected; returns false to fall back to text copy.
+    var onCopy: (() -> Bool)? = nil
     /// While focused, terminal focus recovery yields to this field as it does to a HUD's.
     var claimsKeyboard = false
 
@@ -158,7 +160,8 @@ struct SidebarSearchField: UIViewRepresentable {
             onBackTab: onBackTab,
             extraCommands: extraCommands,
             onSelectAll: onSelectAll,
-            onPaste: onPaste
+            onPaste: onPaste,
+            onCopy: onCopy
         )
     }
 
@@ -275,6 +278,7 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
         var extraCommands: [SidebarSearchExtraCommand] = []
         var onSelectAll: (() -> Void)?
         var onPaste: (([NSItemProvider]) -> Bool)?
+        var onCopy: (() -> Bool)?
     }
 
     var handlers: Handlers?
@@ -375,6 +379,16 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
         super.paste(sender)
     }
 
+    /// Like paste: an override, so Edit > Copy reaches it too. Selected filter text copies as text.
+    override func copy(_ sender: Any?) {
+        if !hasSelectedText, let onCopy = handlers?.onCopy, onCopy() { return }
+        super.copy(sender)
+    }
+
+    private var hasSelectedText: Bool {
+        selectedTextRange.map { !$0.isEmpty } ?? false
+    }
+
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(selectAll(_:)), handlers?.onSelectAll != nil, text?.isEmpty ?? true {
             return true
@@ -382,6 +396,9 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
         // Non-prompting checks only; an image-only clipboard leaves the text field's own check false.
         if action == #selector(paste(_:)), handlers?.onPaste != nil,
            UIPasteboard.general.hasPasteableContentWithoutPrompt || UIPasteboard.general.numberOfItems > 0 {
+            return true
+        }
+        if action == #selector(copy(_:)), handlers?.onCopy != nil, !hasSelectedText {
             return true
         }
         return super.canPerformAction(action, withSender: sender)
