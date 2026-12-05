@@ -521,6 +521,8 @@ extension MainView {
             return
         }
 
+        if isLastSplitInTab { terminals[tabIndex].playCloseEffect() }
+
         // Find a logical neighbor to focus before removing the node
         // This ensures we focus the "other side" of the split that is disappearing
         var nextFocusTarget: SplitPaneView?

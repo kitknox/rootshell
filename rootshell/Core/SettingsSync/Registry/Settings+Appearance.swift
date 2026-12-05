@@ -209,6 +209,10 @@ nonisolated extension Settings {
     }
 
     enum Shaders {
+        static let tabCloseEffect = SettingKey(
+            "tabCloseEffect", default: TabCloseEffect.off, group: .shaders, configKey: "tab-close-effect",
+            title: String(localized: "Tab Close Effects", comment: "Setting title"))
+
         static let animationMode = SettingKey(
             "shaderAnimationMode", default: ShaderManager.AnimationMode.whenFocused, group: .shaders,
             configKey: "custom-shader-animation",
@@ -268,7 +272,7 @@ nonisolated extension Settings {
             customShadersList.erased, enabledCustomShaders.erased, pendingVideoActivation.erased,
             solarCachedLocation.erased, videoPausedDownloads, effectIncludesPinnedSidebar.erased,
             keyboardBackgroundEffect.erased, keyboardEffectId.erased, sidebarEffectId.erased,
-            themeGradientBackdrop.erased, textAboveEffect.erased,
+            themeGradientBackdrop.erased, textAboveEffect.erased, tabCloseEffect.erased,
         ]
     }
 }

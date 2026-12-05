@@ -784,6 +784,7 @@ final class TabModel: Identifiable {
 @MainActor
 @Observable
 final class TabsModel {
+    @ObservationIgnored weak var tabCloseEffectStage: TabCloseEffectStage?
     @ObservationIgnored private(set) var selectionRevision: UInt64 = 0
     /// Held until the herdr gateway's first snapshot; selecting another tab cancels it.
     @ObservationIgnored var pendingHerdrSelection: SerializableHerdrSelection?

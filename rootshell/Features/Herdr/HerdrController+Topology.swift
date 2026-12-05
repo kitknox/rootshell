@@ -487,6 +487,7 @@ extension HerdrController {
     func prune(tabIds: Set<String>, paneIds: Set<String>, terminalIds: Set<String>) {
         tabOrder.prune(to: tabIds)
         let staleTabs = tabs.filter { !tabIds.contains($0.key) }
+        for tab in staleTabs.values { tab.playCloseEffect() }
         let removedIDs = Set(staleTabs.values.map(\.id))
         let selectedID = tabsModel.selectedTabID
         let followsPaneMove = paneMoveSelectionRevision == tabsModel.selectionRevision

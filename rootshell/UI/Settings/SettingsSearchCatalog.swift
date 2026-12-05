@@ -18,6 +18,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case appearanceMode
     case palette
     case backgroundEffect
+    case tabCloseEffects
     case backgroundEffectSidebar
     case backgroundEffectKeyboard
     case backgroundEffectWindow
@@ -153,6 +154,9 @@ extension SettingsSearchDestination {
         case .palette:
             Meta(section: .appearance, title: String(localized: "Colors"), systemImage: "swatchpalette",
                  keywords: ["palette", "harmonious", "256", "generate", "colors"])
+        case .tabCloseEffects:
+            Meta(section: .appearance, title: String(localized: "Tab Close Effects"), systemImage: "sparkles.rectangle.stack",
+                 keywords: ["close", "animation", "black hole", "shatter", "glass"])
         case .backgroundEffect:
             Meta(section: .appearance, title: String(localized: "Background Effect"), systemImage: "sparkles",
                  keywords: ["effects", "wallpaper", "visuals", "aurora", "gradient", "theme gradient", "backdrop", "solar graph", "fireflies", "butterflies",
@@ -1223,6 +1227,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         PaletteSettingsView()
     case .appearanceMode:
         AppearanceModeSettingsView()
+    case .tabCloseEffects:
+        TabCloseEffectSettingsView()
     case .backgroundEffect:
         EffectSettingsView()
     case .backgroundEffectSidebar:
