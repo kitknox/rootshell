@@ -15,25 +15,8 @@ final class TabCloseGPU {
     private let library: MTLLibrary
     let glassSampleCount: Int
     let particleDepth: MTLDepthStencilState?
-    private(set) lazy var flowKernels = TabCloseAccretionFlow.Kernels(device: device, library: library)
     private(set) lazy var bloomKernels = TabCloseBloom.Kernels(device: device, library: library)
     private var states: [Program: MTLRenderPipelineState] = [:]
-    private(set) lazy var photonPaths: MTLTexture? = {
-        guard let function = library.makeFunction(name: "closeTracePhotonOrbits"),
-              let pipeline = try? device.makeComputePipelineState(function: function) else { return nil }
-        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: 1024, height: 320, mipmapped: false)
-        desc.storageMode = .private
-        desc.usage = [.shaderRead, .shaderWrite]
-        guard let paths = device.makeTexture(descriptor: desc), let command = queue.makeCommandBuffer(),
-              let encoder = command.makeComputeCommandEncoder() else { return nil }
-        encoder.setComputePipelineState(pipeline)
-        encoder.setTexture(paths, index: 0)
-        encoder.dispatchThreadgroups(MTLSize(width: 32, height: 1, depth: 1),
-                                     threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
-        encoder.endEncoding()
-        command.commit()
-        return paths
-    }()
 
     init?(device: MTLDevice, library: MTLLibrary) {
         guard let queue = device.makeCommandQueue() else { return nil }
@@ -76,17 +59,13 @@ final class TabCloseGPU {
     }
 
     func warm(glass: Bool) {
-        let programs: [Program] = glass ? [.plates,.glassParticles,.resolveGlass] : [.accretion,.lens,.orbitalParticles]
+        let programs: [Program] = glass ? [.plates,.dust,.resolveGlass] : [.accretion,.lens]
         for program in programs { _ = pipeline(program) }
         _ = bloomKernels
-        if !glass {
-            _ = flowKernels
-            _ = photonPaths
-        }
     }
 
     enum Program {
-        case accretion, lens, plates, resolveGlass, glassParticles, orbitalParticles
+        case accretion, lens, plates, resolveGlass, dust
 
         var fragment: String {
             switch self {
@@ -94,14 +73,14 @@ final class TabCloseGPU {
             case .lens: "closeBlackHoleFragment"
             case .plates: "closeGlassFragment"
             case .resolveGlass: "closeGlassComposite"
-            case .glassParticles, .orbitalParticles: "closeParticleFragment"
+            case .dust: "closeDustFragment"
             }
         }
 
         var vertex: String {
             switch self {
             case .plates: "closeGlassVertex"
-            case .glassParticles, .orbitalParticles: "closeParticleVertex"
+            case .dust: "closeDustVertex"
             default: "closeScreenVertex"
             }
         }
@@ -115,14 +94,14 @@ final class TabCloseGPU {
         descriptor.label = program.fragment
         descriptor.vertexFunction = vertex
         descriptor.fragmentFunction = fragment
-        let glassGeometry = program == .plates || program == .glassParticles
+        let glassGeometry = program == .plates || program == .dust
         if glassGeometry {
             descriptor.depthAttachmentPixelFormat = .depth32Float
             descriptor.rasterSampleCount = glassSampleCount
         }
         let color = descriptor.colorAttachments[0]!
         color.pixelFormat = glassGeometry || program == .accretion ? .rgba16Float : .bgra8Unorm
-        color.isBlendingEnabled = glassGeometry || program == .orbitalParticles
+        color.isBlendingEnabled = glassGeometry
         color.sourceRGBBlendFactor = .one
         color.sourceAlphaBlendFactor = .one
         color.destinationRGBBlendFactor = .oneMinusSourceAlpha

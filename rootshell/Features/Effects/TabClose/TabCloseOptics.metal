@@ -1,6 +1,12 @@
 #include "TabCloseShaderCommon.h"
 
 namespace tab_close {
+[[host_name("closeScreenVertex")]]
+vertex ScreenVertex screenVertex(uint id [[vertex_id]]) {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return {float4(uv * float2(2,-2) + float2(-1,1), 0, 1), uv};
+}
+
 static float3 highlight(float3 rgb, float threshold) {
     float peak = max(rgb.r,max(rgb.g,rgb.b));
     // A soft knee avoids specular flashes appearing or vanishing at a hard
@@ -55,20 +61,19 @@ kernel void scatterBloom(texture2d<float> local [[texture(0)]], texture2d<float>
 
 [[host_name("closeGlassComposite")]]
 fragment float4 resolveGlass(ScreenVertex in [[stage_in]], constant float4 &u [[buffer(0)]],
-                            texture2d<float> shards [[texture(0)]], texture2d<float> bloom [[texture(1)]],
-                            texture2d<float> original [[texture(2)]]) {
-    float4 scene = shards.sample(film,in.uv,level(0));
-    float strength = smoothstep(.04,.27,u.z);
-    float3 glare = bloom.sample(film,in.uv,level(0)).rgb*.45*strength;
-    // Only compress the HDR shoulder. Unbroken type keeps its original color.
-    float3 shoulder = max(0.0,scene.rgb-.80);
-    float3 toned = min(.80,scene.rgb) + .20*(1-exp(-shoulder*5));
-    float3 base = mix(scene.rgb,toned,strength);
-    float3 light = 1-exp(-glare);
-    float alpha = scene.a + (1-scene.a)*max(light.r,max(light.g,light.b));
-    float4 fractured = float4(base*(1-light)+light,alpha);
-    // Resolve from the exact, opaque outgoing frame as the stress wave
-    // arrives. Subpixel bevel edges must not leak the successor at rest.
-    return mix(original.sample(film,in.uv,level(0)),fractured,smoothstep(.014,.072,u.z));
+                             constant float4 &scene [[buffer(1)]], texture2d<float> shards [[texture(0)]],
+                             texture2d<float> bloom [[texture(1)]], texture2d<float> source [[texture(2)]]) {
+    // Display values pass through exactly. Glints above them clip to white
+    // and reach the neighbors only as scattered light.
+    float4 glass = shards.sample(film, in.uv, level(0));
+    float3 light = 1.0 - exp(-.55*bloom.sample(film, in.uv, level(0)).rgb);
+    // Hold a dark tab back a stop while glass is in the air above it. On a
+    // light theme the shadows already separate the two.
+    float3 theme = source.sample(film, float2(.5), level(16)).rgb;
+    float veil = mix(.34, .05, smoothstep(.22, .65, dot(theme, float3(.2126,.7152,.0722))));
+    veil *= smoothstep(.10, .45, u.z)*(1.0 - smoothstep(scene.z - .50, scene.z - .08, u.z));
+    float alpha = glass.a + (1.0 - glass.a)*veil;
+    alpha += (1.0 - alpha)*max(light.r, max(light.g, light.b));
+    return float4(min(glass.rgb, glass.a)*(1.0 - light) + light, alpha);
 }
 }

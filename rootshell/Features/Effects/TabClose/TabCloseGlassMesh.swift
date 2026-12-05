@@ -21,18 +21,28 @@ nonisolated struct TabCloseGlassMesh {
     private typealias Point = SIMD2<Float>
     private(set) var vertices = [Vertex]()
     let extent: SIMD2<Float>
+    /// Where the pane was struck, in texture coordinates.
+    let impact: SIMD2<Float>
     private var state: UInt32
 
     init(width: Int, height: Int, seed: Float) {
         extent = Point(Float(width), Float(height)) / Float(min(width, height))
         state = seed.bitPattern ^ 0x9e3779b9
+        // The blow lands in the upper middle, somewhere new on each close.
+        var roll = seed.bitPattern ^ 0x51ed270b
+        func next() -> Float {
+            roll = roll &* 1664525 &+ 1013904223
+            return Float(roll >> 8) / 16777216
+        }
+        _ = next()
+        self.impact = Point(0.32 + 0.36*next(), 0.30 + 0.24*next())
 
-        let impact = Point(0.41, 0.38) * extent
+        let impact = self.impact * extent
         let corners = [Point.zero, Point(extent.x, 0), extent, Point(0, extent.y)]
         var rim = [Point]()
         for i in corners.indices {
             let a = corners[i], b = corners[(i + 1) % 4]
-            let count = max(2, Int(ceil(simd_distance(a, b) * 3.1)))
+            let count = max(3, Int(ceil(simd_distance(a, b) * 4.3)))
             for j in 0..<count {
                 let offset = j == 0 ? 0 : (random() - 0.5) * 0.78
                 rim.append(a + (b - a) * ((Float(j) + offset) / Float(count)))
@@ -56,7 +66,7 @@ nonisolated struct TabCloseGlassMesh {
             var right: Float = 0
             var distance: Float = 0
             while distance < 1 {
-                let next = min(1, distance + (0.042 + distance * 0.64) * (0.67 + random() * 1.30))
+                let next = min(1, distance + (0.05 + distance * 0.46) * (0.70 + random() * 0.95))
                 let skew = (random() - 0.5) * min((next - distance) * 0.68, (1 - next) * 0.75)
                 let leftEnd = next + skew, rightEnd = next - skew
                 var polygon = a.edge(from: left, to: leftEnd)
@@ -65,7 +75,7 @@ nonisolated struct TabCloseGlassMesh {
                 polygon.append(contentsOf: returnEdge.reversed())
                 // Fork a proportion of the outer plates. A clipping line cuts
                 // both pieces identically even where it hits a primary kink.
-                if distance > 0.09, random() < 0.32 {
+                if distance > 0.09, random() < 0.40 {
                     let from = a.at(left + (leftEnd - left) * (0.24 + 0.48 * random()))
                     let to = b.at(right + (rightEnd - right) * (0.18 + 0.66 * random()))
                     let halves = Self.split(polygon, from: from, to: to)
@@ -174,7 +184,7 @@ nonisolated struct TabCloseGlassMesh {
         let center = moment / (3*twiceArea)
         let centerUV = center / extent
         let phase = random()
-        let thickness = 0.0028 + 0.003 * random()
+        let thickness = 0.0065 + 0.0045 * random()
         let body = SIMD4(centerUV.x, centerUV.y, phase, Float(plates.count))
         let normals = points.indices.map { i -> Point in
             let edge = points[(i + 1) % points.count] - points[i]

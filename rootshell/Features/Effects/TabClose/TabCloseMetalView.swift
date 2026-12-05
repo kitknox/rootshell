@@ -1,13 +1,13 @@
 import MetalKit
 import os
 
-/// Own the transient textures for exactly one close. Only device-wide immutable
-/// resources (programs and the photon orbit lookup) survive view teardown.
+/// Own the transient textures for exactly one close. Only the device-wide
+/// compiled programs survive view teardown.
 final class TabCloseMetalView: MTKView {
     var onFinish: (() -> Void)?
+    /// Supplies the revealed tab for effects that bend it. Polled until it succeeds.
     var successorFrame: (() -> CGImage?)?
 
-    private let effect: TabCloseEffect
     private let gpu: TabCloseGPU
     private let renderer: any TabCloseSceneRenderer
     private let source: MTLTexture
@@ -31,8 +31,7 @@ final class TabCloseMetalView: MTKView {
             else { return nil }
             self.renderer = renderer
         case .blackHole:
-            guard let renderer = TabCloseHoleRenderer(gpu: gpu, width: image.width, height: image.height, seed: seed)
-            else { return nil }
+            guard let renderer = TabCloseHoleRenderer(gpu: gpu) else { return nil }
             self.renderer = renderer
         case .off:
             return nil
@@ -40,7 +39,6 @@ final class TabCloseMetalView: MTKView {
         self.gpu = gpu
         self.source = source
         self.seed = seed
-        self.effect = effect
         super.init(frame: .zero, device: gpu.device)
         backgroundColor = .clear
         isOpaque = false
@@ -62,12 +60,11 @@ final class TabCloseMetalView: MTKView {
             finish()
             return
         }
-        // A delayed drawable must not skip the landing, hold or final light pulse.
+        // A delayed drawable must not skip the release or the final light pulse.
         let nextElapsed = elapsed + min(1.0/15, now - (lastFrame ?? now))
-        let progress = nextElapsed / effect.secondsPerMotionUnit
         // The selection changes after the close callback returns. Capture the
-        // revealed tab once, before the fractured surface leaves its frame.
-        if progress < 0.22, let successorFrame, let image = successorFrame() {
+        // revealed tab once, before the outgoing frame thins enough to show it.
+        if nextElapsed < 0.4, let successorFrame, let image = successorFrame() {
             self.successorFrame = nil
             backdrop = gpu.texture(from: image)
         }
@@ -80,7 +77,7 @@ final class TabCloseMetalView: MTKView {
             return
         }
         unavailableSince = nil
-        let uniforms = SIMD4(Float(drawableSize.width), Float(drawableSize.height), Float(progress), seed)
+        let uniforms = SIMD4(Float(drawableSize.width), Float(drawableSize.height), Float(nextElapsed), seed)
         guard renderer.draw(command: command, target: pass, uniforms: uniforms, source: source, backdrop: backdrop) else {
             finish()
             return

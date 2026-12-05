@@ -83,7 +83,7 @@ struct TabCloseEffectSettingsView: View {
                 DispatchQueue.main.async { finished() }
                 return UIView()
             }
-            if effect == .glass { player.successorFrame = { image } }
+            if effect == .blackHole { player.successorFrame = { image } }
             player.onFinish = finished
             return player
         }

@@ -29,10 +29,10 @@ final class TabCloseBloom {
     private let kernels: Kernels
     private let threshold: Float
 
-    init(device: MTLDevice, kernels: Kernels, glass: Bool) {
+    init(device: MTLDevice, kernels: Kernels, threshold: Float) {
         self.device = device
         self.kernels = kernels
-        threshold = glass ? 0.77 : 0.26
+        self.threshold = threshold
     }
 
     private func prepare(for source: MTLTexture) -> Bool {

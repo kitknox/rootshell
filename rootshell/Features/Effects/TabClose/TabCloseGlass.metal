@@ -2,6 +2,9 @@
 
 namespace tab_close {
 struct GlassPoint { float4 position, facet, body; };
+// TabCloseGlassFlight.Shard
+struct Shard { float4 centerAndRelease, velocityAndArrival, axisAndSpin, motion; };
+
 struct GlassVertex {
     float4 position [[position]];
     float2 uv;
@@ -10,154 +13,136 @@ struct GlassVertex {
     float edge;
     float cut;
     float release;
-    float strike;
-    float phase;
+    float face [[flat]];
+    float phase [[flat]];
     float layer [[flat]];
-    float2 velocity;
-    float floorClearance [[clip_distance]];
 };
 
-struct ShardPose {
-    float4 rotation;
-    float4 centerAndRelease;
-    float4 velocityAndImpact;
-    float4 spinAndFloorTravel;
-};
+// Seconds for the fracture to start, and to cross one short edge.
+constant float crackDelay = .012;
+constant float crackPace = .11;
 
-float3 orient(float3 p, float4 q) {
-    return p + 2*cross(q.xyz,cross(q.xyz,p) + q.w*p);
+static float3 orient(float3 p, float4 q) {
+    return p + 2*cross(q.xyz, cross(q.xyz, p) + q.w*p);
 }
 
+// Instance 0 is the unbroken pane behind plates that still hold, 1 is each
+// flying shard's shadow on the wall, 2 is the glass itself.
 [[host_name("closeGlassVertex")]]
 vertex GlassVertex glassVertex(uint id [[vertex_id]], uint instance [[instance_id]],
                                constant float4 &u [[buffer(0)]], device const GlassPoint *mesh [[buffer(1)]],
-                               device const ShardPose *poses [[buffer(2)]]) {
+                               device const Shard *shards [[buffer(2)]]) {
     GlassPoint v = mesh[id];
-    ShardPose pose = poses[uint(v.body.w)];
+    Shard shard = shards[uint(v.body.w)];
     float2 aspect = metric(u);
-    float3 local = float3((v.position.xy-v.body.xy)*aspect,v.position.z);
-    float3 turned = orient(local,pose.rotation);
-    float3 world = pose.centerAndRelease.xyz + turned;
-    float release = pose.centerAndRelease.w;
-    float floorY = floorHeight(world.z,aspect.y);
-    float travel = pose.spinAndFloorTravel.w;
-    world.y += travel;
-    // Clip the actual solid against the receiving plane. Use that same
-    // intersection for its reflected image and its projected contact shadow.
-    float clearance = travel > 0 ? floorY-world.y : 1.0;
-    float3 projected = world;
-    float depth = clamp(.62-world.z*.48,.015,.96);
+    float age = max(0.0, u.z - shard.centerAndRelease.w);
+    float3 local = float3((v.position.xy - v.body.xy)*aspect, v.position.z);
+    GlassVertex out;
+    out.uv = v.position.xy;
+    out.edge = v.position.w;
+    out.cut = v.facet.w;
+    out.face = v.facet.z;
+    out.phase = v.body.z;
+    out.layer = float(instance);
+    out.release = smoothstep(0.0, .12, age);
     if (instance == 0) {
-        projected.xy += float2(.055,.105)*(world.z+.16*release);
-        projected.z = 0;
-        depth = .998;
-    } else if (instance == 1) {
-        projected.y = floorY + (floorY-world.y)*.48;
-        depth = .985;
+        // Flat and unshaded, so neighbors meet without a seam.
+        float2 ndc = age > 0 ? float2(-4) : (v.position.xy - .5)*float2(2,-2);
+        out.position = float4(ndc, .999, 1);
+        out.world = float3((v.position.xy - .5)*aspect, 0);
+        out.normal = float3(0,0,1);
+        return out;
     }
-    float w = max(.62,1.0-projected.z*.45);
-    float2 ndc = projected.xy/aspect * float2(2,-2);
-    float3 velocity = pose.velocityAndImpact.xyz + cross(pose.spinAndFloorTravel.xyz,turned);
-    return {float4(ndc,depth*w,w),v.position.xy,world,orient(v.facet.xyz,pose.rotation),
-            v.position.w,v.facet.w,release,pose.velocityAndImpact.w,v.body.z,float(instance),
-            velocity.xy / aspect * release,clearance};
+    float stress = smoothstep(0.0, .05, u.z - shard.velocityAndArrival.w);
+    float angle = shard.motion.y*stress + shard.axisAndSpin.w*age;
+    float4 q = float4(shard.axisAndSpin.xyz*sin(.5*angle), cos(.5*angle));
+    float3 world = shard.centerAndRelease.xyz + shard.velocityAndArrival.xyz*age + orient(local, q);
+    world.y += .5*shard.motion.x*age*age;
+    float3 projected = world;
+    float depth = clamp(.62 - .48*world.z, .012, .96);
+    if (instance == 1) {
+        projected = float3(world.xy + float2(.05,.095)*max(0.0, world.z), 0);
+        depth = .612;
+        if (age <= 0) projected.xy = 9*aspect;
+    }
+    float w = max(.3, 1.0 - .45*projected.z);
+    out.position = float4(projected.xy/aspect*float2(2,-2), depth*w, w);
+    out.world = world;
+    // Sheet glass is never flat: a slight bow lets a highlight cross a face
+    // as a band while it turns. Fracture surfaces keep their own facets.
+    float3 bowed = v.facet.xyz + float3(clamp(1.6*local.xy, -.22, .22)*(1.0 - v.facet.w)*v.facet.z, 0);
+    out.normal = orient(bowed, q);
+    return out;
 }
 
-// A photographic lighting rig seen in reflection: a broad window with mullions,
-// warm ceiling bounce and a narrow grazing strip across the split edges.
-float3 environmentLight(float3 ray, float3 origin) {
-    float sky = smoothstep(-.05,.85,-ray.y);
-    float3 light = mix(float3(.012,.020,.025),float3(.64,.77,.87),sky);
-    float2 q = ray.xy/(.30+abs(ray.z)) + origin.xy*.26;
-    float2 pane = rotate(q-float2(-.45,-.38),-.32);
-    float window = (1-smoothstep(.48,.62,abs(pane.x))) * (1-smoothstep(.17,.26,abs(pane.y)));
-    float mullions = smoothstep(.006,.030,abs(fract((pane.x+.6)*3.0)-.5));
-    light += float3(1.68,1.77,1.88)*window*(.36+.64*mullions);
-    float strip = exp(-abs(q.y+.46*q.x-.24)*19.0);
-    light += float3(1.18,.82,.51)*strip;
-    float sweep = exp(-abs(q.x-.24*q.y-.80)*13.0);
-    return light + float3(.47,.76,.83)*sweep;
+// What the glass reflects: a cool overcast ceiling, a key softbox up and to
+// the left, and a warm practical low on the right.
+static float3 studio(float3 r) {
+    float up = -r.y;
+    float3 light = mix(float3(.012,.018,.030), float3(.26,.36,.50), smoothstep(-.35,.85,up));
+    light += float3(.42,.50,.60)*exp(-abs(up - .06)*7.0);
+    float key = dot(r, normalize(float3(-.52,-.60,.61)));
+    light += float3(3.4,3.3,3.1)*smoothstep(.84,.95,key);
+    float2 bars = r.xy/(.35 + abs(r.z));
+    light *= 1.0 - .55*smoothstep(.84,.90,key)*smoothstep(.42,.5,abs(fract(bars.x*3.1 + bars.y*1.3) - .5));
+    light += float3(1.5,.74,.30)*smoothstep(.90,.985,dot(r, normalize(float3(.72,.30,.62))));
+    return light;
 }
 
 [[host_name("closeGlassFragment")]]
 fragment float4 glassFragment(GlassVertex in [[stage_in]], constant float4 &u [[buffer(0)]],
-                              texture2d<float> source [[texture(0)]],
-                              texture2d<float> behind [[texture(1)]],
-                              constant float &hasBackdrop [[buffer(1)]]) {
-    float t = u.z, release = in.release;
-    if (in.layer < .5) {
-        float opacity = .12*release * smoothstep(.0003,.006 + .06*abs(in.world.z),in.edge);
-        return float4(0,0,0,opacity);
-    }
-    float3 view = normalize(float3(-in.world.xy*.45,1));
-    float3 n = normalize(in.normal);
-    if (dot(n,view) <= 0) discard_fragment();
-    float ndv = saturate(dot(n,view));
-    float edgePx = max(fwidth(in.edge), 1.0/min(u.x,u.y));
-    float seam = 1-smoothstep(.00018,.00055+.65*edgePx,in.edge);
+                              constant float4 &scene [[buffer(1)]], texture2d<float> source [[texture(0)]]) {
+    float t = u.z;
     float2 aspect = metric(u);
-    float dist = length((in.uv-float2(.41,.38))*aspect);
-    float arrival = .018+.13*dist;
-    float crack = smoothstep(arrival,arrival+.013,t);
-    float propagation = exp(-abs(t-arrival)*54.0);
-    // Short shutter exposure on the rapidly spinning coating. The small
-    // symmetric taps retain sharp type on suspended and settled pieces.
-    float2 shutter = clamp(in.velocity*.0014,float2(-.014),float2(.014));
-    float3 printed = .50*source.sample(film,in.uv).rgb
-                   + .25*source.sample(film,in.uv+shutter).rgb
-                   + .25*source.sample(film,in.uv-shutter).rgb;
-    float2 screenUV = in.position.xy/u.xy;
-    float3 ray = refract(-view,n,1.0/1.51);
-    float2 offset = (ray.xy/max(.22,abs(ray.z)) + view.xy) * (.025+.042*in.cut) / aspect;
-    float2 through = screenUV + offset;
-    float3 refracted = float3(behind.sample(film,through+.036*offset).r,
-                              behind.sample(film,through).g,
-                              behind.sample(film,through-.047*offset).b);
-    // Slight curvature gives broad faces a moving gradient as the light crosses
-    // a rotating shard. Keep the bevel normal discontinuous at the cut.
-    float2 flex = float2(.10*in.world.x + .075*sin(in.world.y*3.8+in.phase*6),
-                         -.13*in.world.y + .055*cos(in.world.x*5.0+in.phase*8));
-    n = normalize(n + float3(flex*release*(1-in.cut),0));
-    float3 reflected = reflect(-view,n);
-    float3 env = environmentLight(reflected,in.world);
-    // Two interfaces within a wedged shard produce separated reflections.
-    // Dispersion is most visible on a freshly exposed fracture at grazing
-    // incidence. Offset each reflected wavelength around the cut normal.
-    float wedge = (.008+.032*in.cut)*(1-ndv);
-    float3 secondRay = normalize(reflected+float3(wedge,-wedge*.7,0));
-    float3 innerReflection = float3(environmentLight(normalize(secondRay+float3(wedge,0,0)),in.world).r,
-                                    environmentLight(secondRay,in.world).g,
-                                    environmentLight(normalize(secondRay-float3(wedge,0,0)),in.world).b);
-    float critical = smoothstep(.62,.88,sqrt(1-ndv*ndv));
-    env += innerReflection*(.13+.52*critical*in.cut);
-    float fresnel = .044 + .956*pow(1-ndv,5.0);
-    float path = 1/max(.15,ndv) + in.cut*2.7;
-    float3 transmission = exp(-float3(.32,.075,.11)*path);
-    // Preserve the outgoing glyphs as an emissive coating on each plate. The
-    // ground and the successor remain visible through the exposed substrate.
-    float3 coarse = source.sample(film,in.uv,level(4.5)).rgb;
-    float3 ink = max(float3(0),printed-.65*coarse);
-    float3 transmitted = refracted * transmission * (.79-.28*in.cut);
-    float reflectance = saturate(.24 + fresnel*.72 + in.cut*.48);
-    float3 material = transmitted*(1-reflectance)*hasBackdrop
-                    + (1-transmission)*float3(.16,.36,.39)
-                    + env*reflectance + ink*(1-reflectance)*.88;
-    // The short, white reflection from the impact skims across the face of
-    // the sheet before it breaks. Its fringes split at high-stress edges.
-    float front = dist - (t-.023)*4.1;
-    float3 stressLight = exp(-abs(front-float3(.003,0,-.003))*46.0);
-    float3 intact = printed*(1-.68*crack*seam);
-    float faceGlint = crack * exp(-in.edge/(.0013+edgePx)) * (.20+.78*propagation);
-    intact += faceGlint*float3(.54,.63,.65);
-    intact += stressLight*float3(.22,.27,.29)*exp(-t*7.0)*(.22+.78*crack);
-    float3 color = mix(intact,material,release);
-    color += sqrt(env)*in.cut*in.strike*.23;
-    float alpha = mix(1.0, mix(.60+.39*reflectance,.97,hasBackdrop),release);
-    if (in.layer < 1.5) {
-        float gap = max(0.0,(floorHeight(in.world.z,aspect.y)-in.world.y)/aspect.y);
-        alpha *= release*.28*exp(-16*gap);
-        color *= float3(.65,.75,.78);
+    if (in.layer > .5 && in.layer < 1.5) {
+        // One layer of the solid, or a turning shard would cast two shadows.
+        if (in.cut > .9 || in.face < 0) discard_fragment();
+        // No shadow until the shard has cleared the shadow layer, or it
+        // would darken itself.
+        float height = max(in.world.z, 0.0);
+        float opacity = .62/(1.0 + 2.0*height) * smoothstep(0.0, .003 + .10*height, in.edge);
+        return float4(0, 0, 0, opacity*smoothstep(.018, .07, height));
     }
-    return float4(max(0.0,color)*alpha,alpha);
+    float3 printed = source.sample(film, in.uv).rgb;
+    // The blow lands at scene.xy and the fracture runs outward from it.
+    float reach = length((in.uv - scene.xy)*aspect);
+    float since = t - (crackDelay + crackPace*reach);
+    float strike = exp(-reach*reach/(.0012 + .07*t)) * exp(-t/.075);
+    float front = exp(-abs(reach - (t - crackDelay)/crackPace)*26.0) * exp(-t/.10);
+    float3 flash = float3(.92,.97,1.0)*(1.15*strike + .16*front);
+    if (in.layer < .5) return float4(printed + flash, 1);
+
+    float3 view = normalize(float3(-.45*in.world.xy, 1.0 - .45*in.world.z));
+    float3 n = normalize(in.normal);
+    float ndv = dot(n, view);
+    if (ndv <= 0) discard_fragment();
+
+    float open = smoothstep(0.0, .02, since);
+    float pixel = max(fwidth(in.edge), 1.0/min(u.x,u.y));
+    float fracture = 1.0 - smoothstep(0.0, 1.3*pixel + .0005, in.edge);
+    float halo = exp(-in.edge/.0045);
+    // Each plate settles at its own angle and catches a different sky.
+    float facet = (hash(float2(in.phase*91.7, 3.1)) - .36)*.085;
+    float3 held = printed + open*facet*float3(.80,.90,1.0);
+    // A dark flank keeps the fracture legible on a light theme.
+    held *= 1.0 - .42*open*(1.0 - smoothstep(1.3*pixel, 3.6*pixel + .0012, in.edge));
+    held = mix(held, float3(.80,.90,.94), .85*open*fracture);
+    held += open*halo*(.05 + .55*exp(-max(0.0, since)/.05))*float3(.66,.84,.92);
+
+    bool back = in.face < -.5;
+    float fresnel = .05 + .95*pow(1.0 - ndv, 5.0);
+    float3 env = studio(reflect(-view, n));
+    float glint = pow(saturate(dot(n, normalize(normalize(float3(-.52,-.60,.61)) + view))), 420.0);
+    // The picture is a display behind the glass: it dims off axis, and
+    // shows through the back of the panel darker and reversed.
+    float3 base = printed * mix(.64, 1.0, smoothstep(.04,.80,ndv));
+    if (back) base = .66*base*float3(.84,.94,.96) + float3(.014,.022,.027);
+    float3 face = base*(1.0 - .65*fresnel) + env*(.55*fresnel + (back ? .17 : .085)) + glint*float3(7,6.7,6.3);
+    // Fresh fracture surfaces are bright, faintly green at depth.
+    float3 rim = float3(.46,.66,.64)*(.26 + 1.1*env) + .45*env*fresnel + glint*float3(12,13,12.5);
+    float3 flying = mix(face, rim, saturate(1.25*in.cut));
+    flying = mix(flying, float3(.86,.95,.97)*(.6 + env), .55*fracture*(1.0 - in.cut));
+
+    return float4(max(0.0, mix(held, flying, in.release)) + flash*(1.0 - in.release), 1);
 }
 } // namespace tab_close

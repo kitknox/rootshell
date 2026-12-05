@@ -14,8 +14,6 @@ nonisolated enum TabCloseEffect: String, CaseIterable, SettingValue {
         case .glass: String(localized: "Shattered Glass")
         }
     }
-
-    var secondsPerMotionUnit: TimeInterval { self == .glass ? 1.75 : 1.65 }
 }
 
 extension TabModel {
@@ -95,7 +93,8 @@ final class TabCloseEffectStage: UIView {
         stop()
         guard let source = snapshot(host: host, frame: frame, fill: tab.focusedTerminal?.paneBackgroundColor),
               let next = TabCloseMetalView(effect: effect, source: source) else { return }
-        if effect == .glass {
+        if effect == .blackHole {
+            // The hole lenses whatever is revealed behind it.
             let outgoing = tab.id
             next.successorFrame = { [weak self, weak model = tab.tabsModel] in
                 guard let self, !Ghostty.isSecureDrawProhibitedAtomic,
