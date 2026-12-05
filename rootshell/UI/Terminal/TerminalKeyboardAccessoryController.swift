@@ -488,7 +488,8 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
     private var usesTouchKeyboardToolbar: Bool {
         usesCompactTouchKeyboard
-            && (!hidesTouchKeyboardForHardware || SettingsStore.shared.value(Settings.KeyboardToolbar.showWithHardwareKeyboard))
+            && (!hidesTouchKeyboardForHardware || pinnedHideShowsToolbar
+                || SettingsStore.shared.value(Settings.KeyboardToolbar.showWithHardwareKeyboard))
             && shouldShowKeyboardToolbar && !keyboardToolbarCollapsed
             && !(toolbarOnlyMode && toolbarOnlyHidesToolbar)
             && host?.keyboardAIAgentOverlayActive != true
@@ -929,6 +930,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
         }
     }
     var keyboardPinnedHidden: Bool { hideIntent.isPinned }
+    /// A pinned hide keeps its restore chevron beside a hardware keyboard too:
+    /// taps never restore it, so the toolbar is the only way back.
+    private var pinnedHideShowsToolbar: Bool { toolbarOnlyMode && keyboardPinnedHidden }
     /// The toolbar row is on loan to a floating, draggable host.
     var toolbarIsDetachedFromScreenEdge = false {
         didSet {
@@ -1944,6 +1948,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         host?.keyboardSetSoftwareKeyboardRequested(false)
         keyboardAccessory?.setDismissButtonShowsRestore(true)
         keyboardAccessory?.setDismissButtonPinned(pinned)
+        if pinned { applyKeyboardToolbarVisibility(reason: "pinHidden") }
         applyBottomSafeAreaStrip()
         updateBottomEdgeHomeGestureProtection()
         host?.keyboardReloadInputViews()
@@ -1962,6 +1967,8 @@ final class TerminalKeyboardAccessoryController: NSObject {
         toolbarOnlyHidesToolbar = false
         host?.keyboardSetSoftwareKeyboardRequested(true)
         keyboardAccessory?.setDismissButtonShowsRestore(false)
+        // Drops the pinned hide's hold on the toolbar.
+        applyKeyboardToolbarVisibility(reason: "leaveToolbarOnly")
         applyBottomSafeAreaStrip()
         updateBottomEdgeHomeGestureProtection()
         host?.keyboardReloadInputViews()
@@ -2074,6 +2081,8 @@ final class TerminalKeyboardAccessoryController: NSObject {
             toolbarOnlyHidesToolbar = hidesToolbar
             changed = true
         }
+        // Pinning or unpinning moves the hardware keyboard's toolbar rule.
+        if applyKeyboardToolbarVisibility(reason: "hideIntent") { changed = true }
         keyboardAccessory?.setDismissButtonPinned(pinned)
         keyboardAccessory?.setDismissButtonShowsRestore(true)
         applyBottomSafeAreaStrip()
@@ -2309,6 +2318,15 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     private func updateKeyboardToolbarVisibility(reason: String, reloadsInputViews: Bool = true) {
+        if applyKeyboardToolbarVisibility(reason: reason), reloadsInputViews { host?.keyboardReloadInputViews() }
+        refreshBottomSafeAreaStrip()
+        updateBottomEdgeHomeGestureProtection()
+    }
+
+    /// Visibility state alone, for callers that apply the strip and reload
+    /// themselves. Returns whether the toolbar's visibility changed.
+    @discardableResult
+    private func applyKeyboardToolbarVisibility(reason: String) -> Bool {
         let tracker = KeyboardTracker.shared
         let showWithHardware = SettingsStore.shared.value(Settings.KeyboardToolbar.showWithHardwareKeyboard)
         var newShouldShow = !tracker.isHardwareKeyboard || tracker.isSoftwareKeyboardVisible || showWithHardware
@@ -2316,6 +2334,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         // Open custom drawers can exceed the software-keyboard height heuristic.
         if touchKeyboardIsSelected && hidesTouchKeyboardForHardware { newShouldShow = showWithHardware }
         #endif
+        if pinnedHideShowsToolbar { newShouldShow = true }
         if !newShouldShow && toolbarOnlyMode && !usesHideIntent {
             toolbarOnlyMode = false
             localHideIntent = .none
@@ -2331,10 +2350,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
             )
             shouldShowKeyboardToolbar = newShouldShow
             EffectManager.shared.notifyKeyboardToolbarLayoutChanged()
-            if reloadsInputViews { host?.keyboardReloadInputViews() }
+            return true
         }
-        refreshBottomSafeAreaStrip()
-        updateBottomEdgeHomeGestureProtection()
+        return false
     }
 
     func updateBottomEdgeHomeGestureProtection(accessoryIsVisible: Bool? = nil) {
