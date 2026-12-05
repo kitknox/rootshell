@@ -262,6 +262,13 @@ nonisolated enum TailnetDialer {
         return ip
     }
 
+    /// Whether host may go to the OS resolver before the user connects. Never
+    /// while rootshell Only is on: any name may be a peer or in a split-DNS zone,
+    /// and the routing state can't prove otherwise.
+    static func allowsSpeculativeOSLookup(_ host: String) -> Bool {
+        !TailnetRouting.shared.state.enabled
+    }
+
     /// Whether falling back to an OS dial for `host` after `route(_:)` returned
     /// nil must be refused — e.g. a tailnet target, or a non-local destination
     /// while an exit node is selected (including when Tailscale is Running

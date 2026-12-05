@@ -4114,6 +4114,7 @@ extension SSHConnectionView {
                 Section(searchQuery.isEmpty && selectedTags.isEmpty ? "Profiles" : "Results") {
                     ForEach(profiles) { profile in
                         ProfileRow(profile: profile)
+                            .prefetchesDNS(for: profile)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
                                     profileToDelete = profile

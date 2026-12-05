@@ -61,7 +61,6 @@ struct ProfilesBrowseSheet: View {
     @State private var searchFocusRequestID: Int = 0
     @State private var arrowKeyRepeatManager = ArrowKeyRepeatManager()
     @State private var pendingFocusTask: Task<Void, Never>?
-    @State private var prefetchDebounceTask: Task<Void, Never>?
 
     let onProfileSelected: ((ProfileSelection) -> Void)?
 
@@ -119,14 +118,11 @@ struct ProfilesBrowseSheet: View {
         .onAppear {
             activeFolder = folderPath.last ?? ""
             scheduleSearchFocus(for: activeFolder)
-            triggerDNSPrefetch()
         }
         .onDisappear {
             arrowKeyRepeatManager.stop()
             pendingFocusTask?.cancel()
             pendingFocusTask = nil
-            prefetchDebounceTask?.cancel()
-            prefetchDebounceTask = nil
         }
         .onChange(of: folderPath) { _, newPath in
             arrowKeyRepeatManager.stop()
@@ -137,15 +133,12 @@ struct ProfilesBrowseSheet: View {
             scrollTargetID = nil
             isSearchFocused = false
             scheduleSearchFocus(for: activeFolder)
-            triggerDNSPrefetch()
         }
         .onChange(of: searchQuery) { _, _ in
             highlightedIndex = 0
-            triggerDNSPrefetch()
         }
         .onChange(of: selectedTags) { _, _ in
             highlightedIndex = 0
-            triggerDNSPrefetch()
         }
         .onChange(of: Set(availableTags.map(\.name))) { _, names in
             selectedTags.formIntersection(names)
@@ -156,13 +149,9 @@ struct ProfilesBrowseSheet: View {
         }
         .onChange(of: showAllPlatforms) { _, _ in
             highlightedIndex = 0
-            triggerDNSPrefetch()
         }
         .onChange(of: sortOrder) { _, _ in
             highlightedIndex = 0
-        }
-        .onChange(of: highlightedIndex) { _, _ in
-            triggerDNSPrefetch()
         }
         .navigationDestination(isPresented: $showingNewProfileSheet) {
             ProfileEditorSheet(folderPath: folderPath.last ?? "", embedded: true)
@@ -430,6 +419,7 @@ struct ProfilesBrowseSheet: View {
             Section(searchQuery.isEmpty && selectedTags.isEmpty ? "Profiles" : "Results") {
                 ForEach(profiles) { profile in
                     ProfileRow(profile: profile)
+                        .prefetchesDNS(for: profile)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 profileToDelete = profile
@@ -642,37 +632,6 @@ struct ProfilesBrowseSheet: View {
         let current = min(max(highlightedIndex, 0), lastIndex)
         highlightedIndex = max(current - 1, 0)
         scrollTargetID = items[highlightedIndex].id
-    }
-
-    private func triggerDNSPrefetch() {
-        prefetchDebounceTask?.cancel()
-        let folderAtSchedule = activeFolder
-        prefetchDebounceTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled else { return }
-            guard folderAtSchedule == activeFolder else { return }
-
-            let items = navigableItems(in: activeFolder)
-            guard !items.isEmpty else { return }
-
-            let clampedIdx = min(max(highlightedIndex, 0), items.count - 1)
-            let lower = max(0, clampedIdx - 1)
-            let upper = min(items.count - 1, clampedIdx + 5)
-            guard lower <= upper else { return }
-
-            var hosts: [String] = []
-            for item in items[lower...upper] {
-                if case .profile(let profile) = item, profile.connectionProtocol != .local {
-                    let host = profile.sshConfig.host
-                    if !host.isEmpty { hosts.append(host) }
-                }
-            }
-            guard !hosts.isEmpty else { return }
-
-            Task.detached {
-                await DNSPrefetcher.shared.prefetch(hostnames: hosts)
-            }
-        }
     }
 
     private func navigateIntoFolder(_ path: String) {
