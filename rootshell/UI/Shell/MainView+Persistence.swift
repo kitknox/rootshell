@@ -73,6 +73,8 @@ extension MainView {
                 || tab.splitTree.contains(where: { $0.asTerminal?.isHerdrPane == true || $0.asTerminal?.isHerdrCorePane == true }) {
                 continue
             }
+            // A Rex connection's tabs live on its server.
+            if tab.isRexWindow || tab.isRexGateway { continue }
             let hasLivePane = tab.splitTree.contains { $0.asTerminal?.tmuxPaneBinding != nil }
             if tab.isTmuxWindow || hasLivePane {
                 // `tmuxWindowId` is set once adopted; a restored-but-not-yet-
@@ -154,9 +156,15 @@ extension MainView {
             persisted.contains { $0.serialized.splitTree.allTerminalIds.contains(selection.gatewayTerminalUUID) }
                 ? selection : nil
         }
+        // A Rex window is rebuilt by its server too. When a terminal pane
+        // carries the connection, that pane's tab holds the selection until
+        // the window is back.
+        let rexGatewayTabID = tabsModel.selectedTabID
+            .flatMap { tabsModel.tab(withID: $0) }
+            .flatMap { $0.isRexWindow ? RexController.controller(forTab: $0)?.gatewayTerminal?.containingTabID : nil }
         let selectedId = herdrSelection.flatMap { selection in
             persisted.first { $0.serialized.splitTree.allTerminalIds.contains(selection.gatewayTerminalUUID) }?.tab.id
-        } ?? tabsModel.selectedTabID
+        } ?? rexGatewayTabID ?? tabsModel.selectedTabID
         let remappedSelectedIndex = selectedId
             .flatMap { id in persisted.firstIndex(where: { $0.tab.id == id }) } ?? 0
 
@@ -182,6 +190,22 @@ extension MainView {
         let savedFrame: CGRect? = nil
         #endif
 
+        // Rex tabs are not saved: each connection is, in the order of its
+        // tabs, and its server rebuilds them.
+        let selectedTab = tabsModel.selectedTabID.flatMap { tabsModel.tab(withID: $0) }
+        // A connection lives on its status pane or on the terminal pane
+        // whose connection carries it. One still waiting for its pane to
+        // reconnect is kept as it was saved.
+        let rexConnections = terminals.flatMap { tab in
+            tab.splitTree.compactMap { pane -> SerializableRexConnection? in
+                if let controller = RexController.controller(forGateway: pane.uuid),
+                   controller.tabsModel === tabsModel {
+                    return controller.connectionForPersistence(selected: selectedTab)
+                }
+                return RexController.pendingRestore(forGateway: pane.uuid)
+            }
+        }
+
         return SerializableWindow(
             id: windowId,
             tabs: serializedTabs,
@@ -201,7 +225,8 @@ extension MainView {
             frameOriginX: savedFrame.map { Double($0.origin.x) },
             frameOriginY: savedFrame.map { Double($0.origin.y) },
             frameWidth: savedFrame.map { Double($0.size.width) },
-            frameHeight: savedFrame.map { Double($0.size.height) }
+            frameHeight: savedFrame.map { Double($0.size.height) },
+            rexConnections: rexConnections.isEmpty ? nil : rexConnections
         )
     }
 
@@ -276,6 +301,22 @@ extension MainView {
             tabsModel.pendingHerdrSelection = selection
             tabsModel.selectedTabID = gatewayTab.id
             tabsModel.syncDisplayedTab()
+        }
+
+        // Rex connections open again and rebuild their tabs from their
+        // servers. One whose server this build cannot reach is left out.
+        for saved in state.rexConnections ?? [] {
+            // One carried by a terminal pane opens when that pane's session
+            // is ready again; its tab already holds the saved selection.
+            if let gateway = saved.gatewayTerminalUUID {
+                if terminals.contains(where: { $0.splitTree.contains(where: { $0.uuid == gateway }) }) {
+                    RexController.setPendingRestore(saved, forGateway: gateway)
+                }
+                continue
+            }
+            guard let endpoint = try? JSONDecoder().decode(RexEndpoint.self, from: saved.endpointJSON),
+                  endpoint.isAvailable else { continue }
+            connectRex(endpoint: endpoint, restoring: saved)
         }
 
         // The saved selected tab may no longer be restorable. Repair

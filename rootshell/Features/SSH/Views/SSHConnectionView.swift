@@ -97,6 +97,8 @@ struct SSHConnectionView: View {
     @State private var enableZmx: Bool = false
     // herdr-core gateway (mutually exclusive with the others via the picker)
     @State private var enableHerdrCore: Bool = false
+    // The host's Rex server (in the same picker)
+    @State private var enableRex: Bool = false
 
     // Launch command
     @State private var launchCommand: String = ""
@@ -184,6 +186,9 @@ struct SSHConnectionView: View {
     /// Callback when a KVM over IP connection is initiated
     var onKVMConnect: ((KVMConnectionConfig, SplitOption) -> Void)? = nil
 
+    /// Callback when a Rex server is chosen
+    var onRexConnect: ((RexEndpoint) -> Void)? = nil
+
     /// Callback when Kubernetes node shell connection is initiated
     var onKubernetesConnect: ((KubernetesNodeShellConfig, SplitOption) -> Void)? = nil
     
@@ -226,6 +231,7 @@ struct SSHConnectionView: View {
         onTrzszConnect: ((TrzszConfig, SplitOption) -> Void)? = nil,
         onVNCConnect: ((VNCConnectionConfig, SplitOption) -> Void)? = nil,
         onKVMConnect: ((KVMConnectionConfig, SplitOption) -> Void)? = nil,
+        onRexConnect: ((RexEndpoint) -> Void)? = nil,
         onKubernetesConnect: ((KubernetesNodeShellConfig, SplitOption) -> Void)? = nil,
         onConsoleConnect: ((ConsoleConfig, SplitOption) -> Void)? = nil,
         onEC2ConsoleConnect: ((EC2ConsoleConfig, SplitOption) -> Void)? = nil,
@@ -242,6 +248,7 @@ struct SSHConnectionView: View {
         self.onTrzszConnect = onTrzszConnect
         self.onVNCConnect = onVNCConnect
         self.onKVMConnect = onKVMConnect
+        self.onRexConnect = onRexConnect
         self.onKubernetesConnect = onKubernetesConnect
         self.onConsoleConnect = onConsoleConnect
         self.onEC2ConsoleConnect = onEC2ConsoleConnect
@@ -282,6 +289,7 @@ struct SSHConnectionView: View {
         case kubernetes = "Kubernetes"
         case console = "Console"
         case files = "Files"
+        case rex = "Rex"
 
         var displayName: String {
             switch self {
@@ -293,6 +301,7 @@ struct SSHConnectionView: View {
             case .kubernetes: return String(localized: "Kubernetes")
             case .console: return String(localized: "Console")
             case .files: return String(localized: "Files")
+            case .rex: return "Rex"
             }
         }
 
@@ -306,6 +315,7 @@ struct SSHConnectionView: View {
             case .kubernetes: return "helm"
             case .console: return "server.rack"
             case .files: return "folder"
+            case .rex: return "rectangle.split.2x1"
             }
         }
     }
@@ -328,6 +338,10 @@ struct SSHConnectionView: View {
         types.append(.browse)
 
         types.append(.kubernetes)
+
+        if RexConnectView.isAvailable {
+            types.append(.rex)
+        }
         
         // Only show Console if there's at least one account with console capability
         if hasConsoleCapableAccounts {
@@ -393,6 +407,7 @@ struct SSHConnectionView: View {
         case .kubernetes: return String(localized: "Kubernetes")
         case .console: return String(localized: "Console")
         case .files: return String(localized: "Files")
+        case .rex: return "Rex"
         }
     }
 
@@ -582,7 +597,8 @@ struct SSHConnectionView: View {
         }
         
         ToolbarItem(placement: .confirmationAction) {
-            if connectionType == .console || connectionType == .profiles || connectionType == .browse || connectionType == .files {
+            if connectionType == .console || connectionType == .profiles || connectionType == .browse || connectionType == .files
+                || connectionType == .rex {
                 EmptyView()
             } else if isConnecting {
                 ProgressView()
@@ -619,6 +635,11 @@ struct SSHConnectionView: View {
                 consoleConnectionView
             case .files:
                 filesConnectionContent
+            case .rex:
+                RexConnectView { endpoint in
+                    onRexConnect?(endpoint)
+                    close()
+                }
             }
         }
     }
@@ -1151,12 +1172,14 @@ struct SSHConnectionView: View {
             get: { TmuxLaunchSelection(tmuxEnabled: enableTmux, mode: effectiveTmuxAutoMode,
                                        herdrEnabled: enableHerdr, zmxEnabled: enableZmx,
                                        herdrMode: effectiveHerdrAutoMode,
-                                       herdrCoreEnabled: enableHerdrCore && connectionProtocol != .mosh) },
+                                       herdrCoreEnabled: enableHerdrCore && connectionProtocol != .mosh,
+                                       rexEnabled: enableRex && connectionProtocol != .mosh) },
             set: { sel in
                 enableTmux = sel.tmuxEnabled
                 enableHerdr = sel.herdrEnabled
                 enableZmx = sel.zmxEnabled
                 enableHerdrCore = sel.herdrCoreEnabled
+                enableRex = sel.rexEnabled
                 if sel.tmuxEnabled { tmuxAutoMode = sel.mode }
                 if sel.herdrEnabled { herdrAutoMode = sel.herdrMode }
             }
@@ -1182,6 +1205,7 @@ struct SSHConnectionView: View {
                 }
                 if connectionProtocol != .mosh {
                     Text("herdr-core").tag(TmuxLaunchSelection.herdrCore)
+                    Text("Rex").tag(TmuxLaunchSelection.rex)
                 }
                 Text("zmx").tag(TmuxLaunchSelection.zmx)
             }
@@ -1197,6 +1221,12 @@ struct SSHConnectionView: View {
                     .foregroundColor(.secondary)
             } else if enableHerdr {
                 Text("Attach to or create herdr session \"\(multiplexerCaptionSessionName)\" on connect")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else if tmuxLaunchSelection.wrappedValue == .rex {
+                Text(multiplexerCaptionSessionName.isEmpty
+                     ? "Open the host's Rex server on connect and show the session last used"
+                     : "Open the host's Rex server on connect and attach to or create session \"\(multiplexerCaptionSessionName)\"")
                     .font(.caption)
                     .foregroundColor(.secondary)
             } else if tmuxLaunchSelection.wrappedValue == .herdrCore {
@@ -1500,6 +1530,7 @@ struct SSHConnectionView: View {
         case .console: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA006")!
         case .vnc: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA007")!
         case .files: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA008")!
+        case .rex: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA009")!
         }
     }
     
@@ -1826,6 +1857,7 @@ struct SSHConnectionView: View {
             herdrAutoMode = config.herdrAutoMode
             enableZmx = config.zmxAutoEnable
             enableHerdrCore = config.herdrCoreAutoEnable
+            enableRex = config.rexAutoEnable
             launchCommand = config.launchCommand ?? ""
             launchCommandMode = config.launchCommandMode
             restoreCarriedOverrides(terminalType: config.terminalType,
@@ -1889,7 +1921,7 @@ struct SSHConnectionView: View {
         }
         
         // Console/Browse connections happen by tapping an instance directly (no Connect button)
-        if connectionType == .console || connectionType == .browse || connectionType == .files {
+        if connectionType == .console || connectionType == .browse || connectionType == .files || connectionType == .rex {
             return true
         }
 
@@ -2017,6 +2049,7 @@ struct SSHConnectionView: View {
         )
         entry.tsshRelay = relays ? firstHop?.tsshRelay : nil
         entry.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh ? true : nil
+        entry.rexAutoEnable = enableRex && connectionProtocol != .mosh ? true : nil
         let extraHops = jumpHops.dropFirst().map { $0.historyHop(relays: relays) }
         entry.extraJumpHops = extraHops.isEmpty ? nil : extraHops
         return entry
@@ -2193,6 +2226,7 @@ struct SSHConnectionView: View {
         config.herdrAutoMode = effectiveHerdrAutoMode
         config.zmxAutoEnable = enableZmx
         config.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh
+        config.rexAutoEnable = enableRex && connectionProtocol != .mosh
 
         // Apply the GPG agent config after the SSHConfig is built —
         // the convenience initializers above don't carry it.
@@ -2645,6 +2679,7 @@ struct SSHConnectionView: View {
         herdrAutoMode = entry.herdrAutoMode ?? .regular
         enableZmx = entry.zmxAutoEnable ?? false
         enableHerdrCore = entry.herdrCoreAutoEnable ?? false
+        enableRex = entry.rexAutoEnable ?? false
 
         // Restore launch command if present
         launchCommand = entry.launchCommand ?? ""
@@ -2736,6 +2771,7 @@ struct SSHConnectionView: View {
         herdrAutoMode = config.herdrAutoMode
         enableZmx = config.zmxAutoEnable
         enableHerdrCore = config.herdrCoreAutoEnable
+        enableRex = config.rexAutoEnable
 
         // Set launch command
         launchCommand = config.launchCommand ?? ""

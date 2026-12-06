@@ -250,6 +250,7 @@ struct TabDragModifier: ViewModifier {
                     if didMove, !tabsModel.isProjectGroupingActive {
                         TmuxController.syncWindowOrderAfterUserMove(of: tab, in: tabsModel.tabs)
                         HerdrController.syncTabOrderAfterUserMove(of: tab, in: tabsModel)
+                        RexController.controller(forTab: tab)?.syncWindowOrderAfterUserMove(of: tab)
                     }
                 } else {
                     withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {

@@ -79,7 +79,7 @@ extension Ghostty.TerminalView {
             herdrGatewayHost?.view.removeFromSuperview()
             herdrGatewayHost?.removeFromParent()
             herdrGatewayHost = nil
-            rendererLayer?.isHidden = false
+            if !showsRexGatewayCard { rendererLayer?.isHidden = false }
             return
         }
         if herdrGatewayHost == nil {
@@ -214,6 +214,10 @@ extension Ghostty.TerminalView {
     /// gateway. Panes and unrelated splits have no controller and are unaffected.
     @discardableResult
     func detachHerdrGatewayIfCovered() -> Bool {
+        if let controller = RexController.controller(forGateway: uuid), controller.showsGatewayCard {
+            controller.disconnect()
+            return true
+        }
         if let controller = herdrCoreController, controller.showsGatewayCard {
             controller.detach()
             return true

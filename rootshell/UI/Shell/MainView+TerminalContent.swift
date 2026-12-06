@@ -2036,8 +2036,9 @@ private struct TerminalTabSlotView: View, Equatable {
             // at. Its own pane is not first responder, so borrow the
             // selected tab's reservation rather than reserving nothing,
             // or it claims several rows too tall and reflows twice.
+            // A Rex tab reports its size whether it shows or not.
             let hiddenBottomToolbarHeight: CGFloat =
-                (tab.isHerdrWindow || tab.isHerdrGateway) ? selectedBottomToolbarHeight : 0
+                (tab.isHerdrWindow || tab.isHerdrGateway || tab.isRexWindow) ? selectedBottomToolbarHeight : 0
             // During an app-tab swipe both visible tabs must use the
             // same reservation. During a normal switch, the incoming selected
             // tab may not be first responder on the first body pass yet, so

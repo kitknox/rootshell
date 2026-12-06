@@ -70,7 +70,7 @@ enum MuxSessionDetach {
             // zmx’s detach (Ctrl-\) is asynchronous; closing too early HUP’s the
             // still-attached client instead of a clean leave.
             return 0.45
-        case .tmux, .zellij, .herdr, .herdrCore:
+        case .tmux, .zellij, .herdr, .herdrCore, .rex:
             return 0.2
         }
     }
@@ -301,7 +301,7 @@ enum MuxSessionDetach {
             // No chord: zmx treats closing the client window as detach
             // (https://zmx.sh/). Ctrl-\ remains available for manual use.
             return []
-        case .herdrCore:
+        case .herdrCore, .rex:
             return []
         }
     }
@@ -316,7 +316,7 @@ enum MuxSessionDetach {
             return bindings.tmuxDetachClient
         case .zellij:
             return bindings.zellijDetach
-        case .herdr, .zmx, .herdrCore:
+        case .herdr, .zmx, .herdrCore, .rex:
             return nil
         }
     }

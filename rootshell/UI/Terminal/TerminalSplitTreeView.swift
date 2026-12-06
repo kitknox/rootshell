@@ -224,9 +224,16 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
-    /// Swapping is tmux-only for now. Capture both server IDs and the original
+    /// Swapping is for tmux and Rex. Capture both server IDs and the original
     /// source view so a delayed selection cannot swap a newly focused pane.
     private func paneSwapRequest(for panes: [Ghostty.TerminalView]) -> ((UUID) -> Void)? {
+        if let source = focusedPane?.asTerminal, panes.contains(where: { $0 === source }),
+           let from = source.rexPaneBinding, let (controller, bindings) = Self.rexPaneBindings(for: panes) {
+            return { [weak controller, weak source, weak self] viewID in
+                guard let self, let source, self.focusedPane === source, let target = bindings[viewID] else { return }
+                controller?.requestSwap(from, with: target)
+            }
+        }
         guard let source = focusedPane?.asTerminal, panes.contains(where: { $0 === source }),
               let binding = source.tmuxPaneBinding,
               let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
@@ -286,7 +293,29 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                                             expectedPaneIDs: Set(bindings.values.map(\.paneId)))
             }
         }
+        if let (controller, bindings) = rexPaneBindings(for: panes) {
+            return { [weak controller] viewID in
+                guard let selected = bindings[viewID] else { return }
+                controller?.requestZoom(selected, zoom: true)
+            }
+        }
         return nil
+    }
+
+    /// The blocks behind `panes` when they all belong to one Rex session
+    /// whose connection is up.
+    private static func rexPaneBindings(
+        for panes: [Ghostty.TerminalView]
+    ) -> (RexController, [UUID: Ghostty.TerminalView.RexPaneBinding])? {
+        guard let binding = panes.first?.rexPaneBinding,
+              let controller = RexController.controller(forGateway: binding.gatewayUUID), controller.isActive,
+              panes.allSatisfy({
+                  $0.rexPaneBinding?.gatewayUUID == binding.gatewayUUID &&
+                  $0.rexPaneBinding?.sessionID == binding.sessionID
+              }) else { return nil }
+        return (controller, Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
+            pane.rexPaneBinding.map { (pane.uuid, $0) }
+        }))
     }
 
     func showPaneZoomPicker() {
@@ -1312,6 +1341,15 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         parentBounds: CGRect? = nil
     ) {
         guard case .split(let split) = node else { return }
+        // A Rex window: the native tree mirrors the server's, so this split's
+        // ratio is the server split's ratio.
+        if let before = split.left.rightmostLeaf().asTerminal, before.isRexPane {
+            if let after = split.right.leftmostLeaf().asTerminal {
+                RexController.controller(for: before)?.requestResize(
+                    before: before, after: after, horizontal: split.direction == .horizontal, ratio: ratio)
+            }
+            return
+        }
         // herdr control mode: the server owns the layout; send the whole
         // drag as cells moved and let its `tab.layout` record reflow the
         // panes. herdr addresses a divider through a pane bordering it, so
@@ -1426,11 +1464,36 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
+    /// A Rex block that another client sizes is drawn at that client's grid:
+    /// the pane keeps its slot's origin and gives up the cells past the
+    /// grid. A grid larger than the slot is shown with smaller text, which
+    /// the pane sees to; until its cells have shrunk it keeps its slot.
+    private func rexPaneFrame(_ slot: CGRect, for terminal: Ghostty.TerminalView) -> CGRect {
+        guard let grid = terminal.herdrTargetGrid else {
+            terminal.fitRexFont(grid: nil, required: .zero, slot: slot.size)
+            return slot
+        }
+        guard let size = terminal.surfaceSize, size.cell_width_px > 0, size.cell_height_px > 0 else { return slot }
+        let scale = terminal.contentScaleFactor > 0 ? terminal.contentScaleFactor : terminal.traitCollection.displayScale
+        guard scale > 0 else { return slot }
+        let chrome = terminal.herdrLayoutChrome
+        var frame = slot
+        let width = HerdrGeometry.requiredExtent(
+            cells: grid.cols, cellPixels: size.cell_width_px, chrome: chrome.width, scale: scale)
+        let height = HerdrGeometry.requiredExtent(
+            cells: grid.rows, cellPixels: size.cell_height_px, chrome: chrome.height, scale: scale)
+        terminal.fitRexFont(grid: grid, required: CGSize(width: width, height: height), slot: slot.size)
+        if width > 0, width < slot.width { frame.size.width = width }
+        if height > 0, height < slot.height { frame.size.height = height }
+        return frame
+    }
+
     /// Preserve partial cells inside Ghostty's drawable without growing the
     /// server's grid. Use only the framebuffer resize: changing an inset as
     /// well would queue a separate resize at the old framebuffer dimensions
     /// and could transiently shrink the parser even when the final grid agrees.
     private func herdrPaneFrame(_ slot: CGRect, layoutBounds: CGRect, for pane: SplitPaneView) -> CGRect {
+        if let terminal = pane.asTerminal, terminal.isRexPane { return rexPaneFrame(slot, for: terminal) }
         guard let terminal = pane.asTerminal, terminal.isHerdrPane else { return slot }
         let frame = HerdrGeometry.extendingTrailingEdges(slot, layout: layoutBounds, viewport: bounds)
         guard let grid = terminal.herdrTargetGrid,

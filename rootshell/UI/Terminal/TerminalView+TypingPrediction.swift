@@ -2,8 +2,9 @@
 //  TerminalView+TypingPrediction.swift
 //  rootshell
 //
-//  Typing prediction for SSH and tssh sessions and the multiplexer panes they
-//  carry (herdr control mode, herdr-core, tmux control mode): the terminal
+//  Typing prediction for SSH and tssh sessions, the multiplexer panes they
+//  carry (herdr control mode, herdr-core, tmux control mode) and Rex panes on
+//  a remote server: the terminal
 //  draws typed text before the server echoes it and checks it as output
 //  arrives. SSH sessions report server receipt of typed input
 //  (SSHPredictionAckProbe). Everything else is timed from the echo: tssh runs
@@ -111,6 +112,9 @@ extension Ghostty.TerminalView {
     private var resolvedTypingPredictionMode: ghostty_prediction_mode_e {
         guard SettingsStore.shared.value(Settings.Connections.typingPrediction),
               !isLiveMultiplexerGateway else { return GHOSTTY_PREDICTION_OFF }
+        if isRexPane {
+            return typesToRemoteRexServer ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+        }
         if isMultiplexerPane || isHerdrCorePane {
             return typesThroughRemoteGateway ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
         }
@@ -144,6 +148,16 @@ extension Ghostty.TerminalView {
             gateway = HerdrCoreController.controller(for: self)?.gateway
         }
         return gateway?.typingPredictionRemoteSession?.isRunning == true
+    }
+
+    /// This pane shows a Rex block whose stream is live, and the server is
+    /// across a network. Timed like the other panes: a key's answer comes on
+    /// the control connection and its echo on the block's own, so the two
+    /// are not ordered against each other and no receipt can be used.
+    private var typesToRemoteRexServer: Bool {
+        guard let pane = session as? RexPaneSession, pane.isRunning, pane.isStreamLive,
+              let controller = RexController.controller(for: self), controller.isActive else { return false }
+        return controller.transport?.isRemote == true
     }
 
     /// The SSH or tssh session typed input reaches, direct or shell-launched.

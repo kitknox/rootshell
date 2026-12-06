@@ -293,6 +293,7 @@ enum QuickSettingsCatalog {
             toggle(Settings.Multiplexer.zellijSessionDiscovery),
             toggle(Settings.Multiplexer.herdrSessionDiscovery),
             toggle(Settings.Multiplexer.zmxSessionDiscovery),
+            toggle(Settings.Multiplexer.rexSessionDiscovery),
             toggle(Settings.Multiplexer.remoteSessionDiscovery),
             choices(Settings.Multiplexer.sessionDiscoverySortOrder, label: { $0.displayName }),
             choices(Settings.Multiplexer.tabCloseAction, label: { $0.displayName }),

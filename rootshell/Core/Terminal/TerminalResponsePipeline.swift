@@ -234,6 +234,8 @@ final class TerminalResponsePipeline {
             pane.sendResponse(data)
         } else if let pane = session as? HerdrCorePaneSession {
             pane.sendResponse(data)
+        } else if let pane = session as? RexPaneSession {
+            pane.sendResponse(data)
         } else {
             session.sendInput(data)
         }

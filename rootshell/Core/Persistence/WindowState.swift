@@ -85,6 +85,24 @@ nonisolated struct SerializableHerdrSelection: Codable, Equatable, Sendable {
     let tabID: String
 }
 
+/// A Rex connection that was open in a window. Its tabs are rebuilt from
+/// the server; what survives a relaunch is which server, which sessions were
+/// showing, and which window was selected.
+nonisolated struct SerializableRexConnection: Codable, Equatable, Sendable {
+    /// The server, as its endpoint encodes itself. Opaque here so a kind
+    /// this build cannot read costs one connection, not the window's state.
+    let endpointJSON: Data
+    /// The sessions shown, in order; empty when none was. Nil leaves the
+    /// choice to the server, as a first connection does.
+    var sessionIDs: [String]?
+    /// The connection's window tab that was selected, if one was.
+    var selectedWindowID: String?
+    /// The terminal pane whose own connection carries this one. Such a
+    /// connection waits for that pane to reconnect; one with none opens
+    /// on its own.
+    var gatewayTerminalUUID: UUID?
+}
+
 /// Serializable state for a window
 nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendable {
     /// Window ID (from @SceneStorage)
@@ -99,6 +117,9 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
     /// The selected herdr tab, with selectedTabIndex pointing at its gateway
     /// until that tab is projected again. Optional for older saved state.
     var herdrSelection: SerializableHerdrSelection?
+
+    /// Rex connections open in this window. Optional for older saved state.
+    var rexConnections: [SerializableRexConnection]?
 
     /// Window-level theme override (if any)
     var themeOverride: String?
@@ -153,12 +174,14 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
         frameOriginX: Double? = nil,
         frameOriginY: Double? = nil,
         frameWidth: Double? = nil,
-        frameHeight: Double? = nil
+        frameHeight: Double? = nil,
+        rexConnections: [SerializableRexConnection]? = nil
     ) {
         self.id = id
         self.tabs = tabs
         self.selectedTabIndex = selectedTabIndex
         self.herdrSelection = herdrSelection
+        self.rexConnections = rexConnections
         self.themeOverride = themeOverride
         self.tabThemeOverrides = tabThemeOverrides
         self.tabGroupingEnabled = tabGroupingEnabled

@@ -17,6 +17,7 @@ extension Ghostty.TerminalView {
     /// gestures must not reach it.
     var coversGatewayShell: Bool {
         herdrController?.showsGatewayStatus == true || herdrCoreController?.showsGatewayCard == true
+            || showsRexGatewayCard
     }
 
     /// Turns this view into a herdr-core gateway. Idempotent.
@@ -100,7 +101,7 @@ extension Ghostty.TerminalView {
             herdrCoreGatewayHost?.view.removeFromSuperview()
             herdrCoreGatewayHost?.removeFromParent()
             herdrCoreGatewayHost = nil
-            if herdrController?.showsGatewayStatus != true { rendererLayer?.isHidden = false }
+            if herdrController?.showsGatewayStatus != true, !showsRexGatewayCard { rendererLayer?.isHidden = false }
             return
         }
         guard herdrCoreGatewayHost == nil else { return }

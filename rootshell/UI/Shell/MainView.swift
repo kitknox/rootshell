@@ -737,7 +737,8 @@ struct MainView: View {
             .iPadVisor(ghosttyApp: ghosttyApp, windowID: windowId, modalPresented: isAnySheetPresented)
             .focusedSceneValue(\.canChoosePaneToZoom, canChooseSelectedPaneToZoom)
             .focusedSceneValue(\.canChoosePaneToSwap,
-                               canChooseSelectedPaneToZoom && terminals[selectedTabIndex].isTmuxWindow)
+                               canChooseSelectedPaneToZoom
+                                && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
     }
 
     private var canChooseSelectedPaneToZoom: Bool {
@@ -749,6 +750,9 @@ struct MainView: View {
         }
         if let tabID = tab.herdrTabId {
             return HerdrController.controller(forTab: tab)?.canChoosePaneToZoom(tabID: tabID) == true
+        }
+        if tab.isRexWindow {
+            return RexController.controller(forTab: tab)?.isActive == true
         }
         return false
     }

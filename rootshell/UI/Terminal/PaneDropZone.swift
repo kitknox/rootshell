@@ -100,6 +100,18 @@ enum PaneMoveEligibility {
               !source.isDetachedForFullScreen, !destination.isDetachedForFullScreen else { return nil }
         let sourceTerminal = source.asTerminal
         let destinationTerminal = destination.asTerminal
+        // A Rex block moves only when its server moves it, and only beside
+        // a block of its own session.
+        switch (sourceTerminal?.rexPaneBinding, destinationTerminal?.rexPaneBinding) {
+        case let (from?, to?):
+            guard from.gatewayUUID == to.gatewayUUID, from.sessionID == to.sessionID, from.blockID != to.blockID,
+                  RexController.controller(forGateway: from.gatewayUUID)?.isActive == true else { return nil }
+            return .insert
+        case (nil, nil):
+            break
+        default:
+            return nil
+        }
         switch (sourceTerminal?.herdrPaneBinding, destinationTerminal?.herdrPaneBinding) {
         case let (from?, to?):
             return allowsHerdrSwap(from, to) ? .swap : nil

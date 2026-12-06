@@ -1,0 +1,285 @@
+//
+//  RexWebSocket.swift
+//  rootshell
+//
+//  A WebSocket client over any byte pipe (a unix socket, an SSH channel, a
+//  TLS stream, a tunnel connection). No extensions are offered, so frames are
+//  never compressed. Sends are queued and written in call order by one
+//  writer; `receive` is for a single reader.
+//
+//  Copyright (c) 2026 Kit Knox / Rootshell LLC
+//
+
+import CryptoKit
+import Foundation
+import os
+
+nonisolated enum RexWebSocketError: Error, Equatable {
+    case handshake(String)
+    /// The peer closed, or the pipe ended without a close frame (1006).
+    case closed(code: UInt16, reason: String)
+    case protocolViolation(String)
+    case tooLarge
+}
+
+nonisolated enum RexWebSocketMessage: Equatable, Sendable {
+    case text(Data)
+    case binary(Data)
+}
+
+/// One WebSocket to the server, whatever carries it.
+nonisolated protocol RexSocket: AnyObject, Sendable {
+    func send(text: Data)
+    func send(binary: Data)
+    func sendPing()
+    /// Sends a close frame once; 1000 tells the server the client is done.
+    func close(code: UInt16)
+    /// Drops the connection without a close frame, as a lost link would.
+    func abort()
+    /// The next whole message. For a single reader.
+    func receive() async throws -> RexWebSocketMessage
+    var secondsSinceInbound: TimeInterval { get }
+}
+
+nonisolated extension RexSocket {
+    func close() { close(code: 1000) }
+}
+
+nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
+    private enum Opcode: UInt8 {
+        case continuation = 0x0, text = 0x1, binary = 0x2, close = 0x8, ping = 0x9, pong = 0xA
+    }
+
+    private let pipe: AsyncBytePipe
+    private let maxMessageBytes: Int
+    /// Bytes read from the pipe and not yet consumed. Reader only.
+    private var buffer: Data
+    private let outbound: AsyncStream<Data>.Continuation
+    private let writer: Task<Void, Never>
+    private let closeSent = OSAllocatedUnfairLock(initialState: false)
+    /// Uptime of the last frame of any kind from the peer.
+    private let lastInbound = OSAllocatedUnfairLock(initialState: ProcessInfo.processInfo.systemUptime)
+
+    private init(pipe: AsyncBytePipe, leftover: Data, maxMessageBytes: Int) {
+        self.pipe = pipe
+        self.buffer = leftover
+        self.maxMessageBytes = maxMessageBytes
+        let (stream, continuation) = AsyncStream<Data>.makeStream()
+        outbound = continuation
+        writer = Task.detached {
+            for await frame in stream {
+                do { try await pipe.write(frame) } catch { break }
+            }
+        }
+    }
+
+    /// Opens a WebSocket on `pipe`, which must be a fresh connection to the
+    /// server's HTTP endpoint.
+    static func connect(
+        pipe: AsyncBytePipe,
+        host: String,
+        path: String,
+        subprotocol: String,
+        maxMessageBytes: Int = 16 * 1024 * 1024
+    ) async throws -> RexWebSocket {
+        var keyBytes = [UInt8](repeating: 0, count: 16)
+        for index in keyBytes.indices { keyBytes[index] = UInt8.random(in: 0...255) }
+        let key = Data(keyBytes).base64EncodedString()
+        let request = "GET \(path) HTTP/1.1\r\nHost: \(host)\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            + "Sec-WebSocket-Key: \(key)\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: \(subprotocol)\r\n\r\n"
+        try await pipe.write(Data(request.utf8))
+
+        var received = Data()
+        let terminator = Data("\r\n\r\n".utf8)
+        var headEnd: Data.Index?
+        while headEnd == nil {
+            guard received.count <= 64 * 1024 else { throw RexWebSocketError.handshake("response headers are too long") }
+            guard let chunk = try await pipe.read(maxBytes: 16 * 1024) else {
+                throw RexWebSocketError.handshake("the server closed the connection")
+            }
+            received.append(chunk)
+            headEnd = received.range(of: terminator)?.upperBound
+        }
+        guard let headEnd, let head = String(data: received[..<headEnd], encoding: .utf8) else {
+            throw RexWebSocketError.handshake("unreadable response")
+        }
+        var leftover = Data(received[headEnd...])
+        let lines = head.components(separatedBy: "\r\n")
+        let statusParts = (lines.first ?? "").split(separator: " ", maxSplits: 2)
+        let status = statusParts.count > 1 ? Int(statusParts[1]) ?? 0 : 0
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        }
+        guard status == 101 else {
+            // A refusal carries `{"error": "..."}`; read what the server sent of it.
+            let wanted = min(Int(headers["content-length"] ?? "") ?? 0, 16 * 1024)
+            while leftover.count < wanted, let chunk = try? await pipe.read(maxBytes: wanted - leftover.count) {
+                leftover.append(chunk)
+            }
+            let message = (try? JSONSerialization.jsonObject(with: leftover) as? [String: Any])?["error"] as? String
+            await pipe.close()
+            throw RexError.refused(status: status, message: message ?? "The server answered \(status)")
+        }
+        let expected = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
+        guard headers["sec-websocket-accept"] == expected else {
+            throw RexWebSocketError.handshake("the server's accept key does not match")
+        }
+        guard headers["sec-websocket-protocol"] == subprotocol else {
+            throw RexWebSocketError.handshake("the server does not speak \(subprotocol)")
+        }
+        return RexWebSocket(pipe: pipe, leftover: leftover, maxMessageBytes: maxMessageBytes)
+    }
+
+    // MARK: - Sending
+
+    func send(text: Data) { enqueue(.text, text) }
+    func send(binary: Data) { enqueue(.binary, binary) }
+    func sendPing() { enqueue(.ping, Data()) }
+
+    /// Sends a close frame once and ends the writer after it.
+    func close(code: UInt16) {
+        let first = closeSent.withLock { sent in
+            defer { sent = true }
+            return !sent
+        }
+        guard first else { return }
+        outbound.yield(Self.frame(.close, Data([UInt8(code >> 8), UInt8(code & 0xFF)])))
+        outbound.finish()
+        Task { [pipe, writer] in
+            await writer.value
+            await pipe.close()
+        }
+    }
+
+    func abort() {
+        closeSent.withLock { $0 = true }
+        outbound.finish()
+        Task { [pipe] in await pipe.close() }
+    }
+
+    var secondsSinceInbound: TimeInterval {
+        ProcessInfo.processInfo.systemUptime - lastInbound.withLock { $0 }
+    }
+
+    private func enqueue(_ opcode: Opcode, _ payload: Data) {
+        guard !closeSent.withLock({ $0 }) else { return }
+        outbound.yield(Self.frame(opcode, payload))
+    }
+
+    private static func frame(_ opcode: Opcode, _ payload: Data) -> Data {
+        var frame = Data(capacity: payload.count + 14)
+        frame.append(0x80 | opcode.rawValue)
+        let count = payload.count
+        if count < 126 {
+            frame.append(0x80 | UInt8(count))
+        } else if count <= 0xFFFF {
+            frame.append(0x80 | 126)
+            frame.append(UInt8(count >> 8))
+            frame.append(UInt8(count & 0xFF))
+        } else {
+            frame.append(0x80 | 127)
+            for shift in stride(from: 56, through: 0, by: -8) { frame.append(UInt8((UInt64(count) >> UInt64(shift)) & 0xFF)) }
+        }
+        let mask = (0..<4).map { _ in UInt8.random(in: 0...255) }
+        frame.append(contentsOf: mask)
+        let start = frame.count
+        frame.append(payload)
+        frame.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+            for index in 0..<count { base[start + index] ^= mask[index & 3] }
+        }
+        return frame
+    }
+
+    // MARK: - Receiving
+
+    /// Pings are answered and pongs skipped here.
+    func receive() async throws -> RexWebSocketMessage {
+        do {
+            return try await receiveMessage()
+        } catch {
+            // A read that failed ends the socket, and nothing else would
+            // close its pipe. A close frame already began an orderly close.
+            switch error {
+            case is CancellationError:
+                break
+            case RexWebSocketError.closed(let code, _) where code != 1006:
+                break
+            default:
+                abort()
+            }
+            throw error
+        }
+    }
+
+    private func receiveMessage() async throws -> RexWebSocketMessage {
+        var parts = Data()
+        var kind: Opcode?
+        while true {
+            let (fin, opcode, payload) = try await readFrame()
+            lastInbound.withLock { $0 = ProcessInfo.processInfo.systemUptime }
+            switch opcode {
+            case .ping:
+                enqueue(.pong, payload)
+            case .pong:
+                break
+            case .close:
+                let code = payload.count >= 2 ? UInt16(payload[payload.startIndex]) << 8 | UInt16(payload[payload.startIndex + 1]) : 1005
+                let reason = payload.count > 2 ? String(decoding: payload.dropFirst(2), as: UTF8.self) : ""
+                close(code: 1000)
+                throw RexWebSocketError.closed(code: code, reason: reason)
+            case .text, .binary:
+                guard kind == nil else { throw RexWebSocketError.protocolViolation("a message started inside another") }
+                kind = opcode
+                parts = payload
+            case .continuation:
+                guard kind != nil else { throw RexWebSocketError.protocolViolation("a continuation with no message") }
+                parts.append(payload)
+            }
+            guard parts.count <= maxMessageBytes else { throw RexWebSocketError.tooLarge }
+            if fin, let kind, opcode == .text || opcode == .binary || opcode == .continuation {
+                return kind == .text ? .text(parts) : .binary(parts)
+            }
+        }
+    }
+
+    private func readFrame() async throws -> (fin: Bool, opcode: Opcode, payload: Data) {
+        try await fill(2)
+        let first = buffer[buffer.startIndex]
+        let second = buffer[buffer.startIndex + 1]
+        guard first & 0x70 == 0 else { throw RexWebSocketError.protocolViolation("reserved bits are set") }
+        guard let opcode = Opcode(rawValue: first & 0x0F) else {
+            throw RexWebSocketError.protocolViolation("unknown opcode \(first & 0x0F)")
+        }
+        guard second & 0x80 == 0 else { throw RexWebSocketError.protocolViolation("a server frame is masked") }
+        var length = UInt64(second & 0x7F)
+        var header = 2
+        if length == 126 {
+            try await fill(4)
+            length = UInt64(buffer[buffer.startIndex + 2]) << 8 | UInt64(buffer[buffer.startIndex + 3])
+            header = 4
+        } else if length == 127 {
+            try await fill(10)
+            length = 0
+            for offset in 2..<10 { length = length << 8 | UInt64(buffer[buffer.startIndex + offset]) }
+            header = 10
+        }
+        guard length <= UInt64(maxMessageBytes) else { throw RexWebSocketError.tooLarge }
+        let total = header + Int(length)
+        try await fill(total)
+        let payload = Data(buffer[(buffer.startIndex + header)..<(buffer.startIndex + total)])
+        buffer = Data(buffer[(buffer.startIndex + total)...])
+        return (first & 0x80 != 0, opcode, payload)
+    }
+
+    private func fill(_ count: Int) async throws {
+        while buffer.count < count {
+            guard let chunk = try await pipe.read(maxBytes: 256 * 1024) else {
+                throw RexWebSocketError.closed(code: 1006, reason: "")
+            }
+            buffer.append(chunk)
+        }
+    }
+}

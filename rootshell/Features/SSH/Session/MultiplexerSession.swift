@@ -26,8 +26,10 @@ struct MultiplexerSession: Identifiable, Equatable, Sendable {
     /// herdr only: whether the host's herdr offers control streams. nil
     /// when unknown; false means control mode runs degraded.
     var supportsControlStream: Bool? = nil
+    /// Rex only: the session's id on its server. Labels can repeat.
+    var rexSessionID: String? = nil
 
-    var id: String { "\(type.rawValue):\(name)" }
+    var id: String { rexSessionID.map { "rex:\($0)" } ?? "\(type.rawValue):\(name)" }
 }
 
 // MARK: - Factory: from TmuxSessionInfo
@@ -105,6 +107,25 @@ extension MultiplexerSession {
             workingDirectory: session.cwd,
             capturedContent: session.capturedContent,
             isExited: false
+        )
+    }
+}
+
+// MARK: - Factory: from RexSessionInfo
+
+extension MultiplexerSession {
+    static func from(rex session: RexSessionInfo) -> MultiplexerSession {
+        MultiplexerSession(
+            type: .rex,
+            name: session.label.isEmpty ? session.id : session.label,
+            isAttached: session.isAttached,
+            detail: "",
+            subtitle: nil,
+            // Each block has its own directory, known once it is showing.
+            workingDirectory: nil,
+            capturedContent: session.capturedContent,
+            isExited: false,
+            rexSessionID: session.id
         )
     }
 }

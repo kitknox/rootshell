@@ -127,6 +127,8 @@ extension MainView {
                 handleSSHURL(components)
             case .openMosh(let components):
                 handleMoshURL(components)
+            case .openRex(let endpoint):
+                connectRex(endpoint: endpoint)
             }
         }
         replacePlaceholderShellIfFresh()

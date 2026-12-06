@@ -750,10 +750,19 @@ extension Ghostty.TerminalView {
                 var result = try await operation()
                 self.discoveredMultiplexerSwipeBindings = result.swipeBindings
                 // herdr-core rides an exec channel this terminal may not have (Mosh).
-                if !self.allowsHerdrControlDiscoveryAttach, result.types.contains(.herdrCore) {
+                // So does Rex, on a stream-local channel.
+                if !self.allowsHerdrControlDiscoveryAttach,
+                   result.types.contains(.herdrCore) || result.types.contains(.rex) {
                     result = SessionDiscoveryResult(
-                        sessions: result.sessions.filter { $0.type != .herdrCore },
-                        types: result.types.subtracting([.herdrCore]),
+                        sessions: result.sessions.filter { $0.type != .herdrCore && $0.type != .rex },
+                        types: result.types.subtracting([.herdrCore, .rex]),
+                        swipeBindings: result.swipeBindings)
+                }
+                // A server this pane already carries has nothing left to offer here.
+                if RexController.controller(forGateway: self.uuid) != nil, result.types.contains(.rex) {
+                    result = SessionDiscoveryResult(
+                        sessions: result.sessions.filter { $0.type != .rex },
+                        types: result.types.subtracting([.rex]),
                         swipeBindings: result.swipeBindings)
                 }
 
@@ -837,8 +846,9 @@ extension Ghostty.TerminalView {
         let herdrEnabled = store.value(Settings.Multiplexer.herdrSessionDiscovery)
         let zmxEnabled = store.value(Settings.Multiplexer.zmxSessionDiscovery)
         let herdrCoreEnabled = store.value(Settings.Multiplexer.herdrCoreSessionDiscovery)
+        let rexEnabled = store.value(Settings.Multiplexer.rexSessionDiscovery)
 
-        guard tmuxEnabled || zellijEnabled || herdrEnabled || zmxEnabled || herdrCoreEnabled else {
+        guard tmuxEnabled || zellijEnabled || herdrEnabled || zmxEnabled || herdrCoreEnabled || rexEnabled else {
             if manual { presentManualSessionDiscovery(.disabled) }
             return
         }
@@ -899,7 +909,7 @@ extension Ghostty.TerminalView {
         // already-started multiplexer or launch command must not swallow it.
         let multiplexerAutoStart = sshConfig.muxResumeTarget != nil
             || sshConfig.tmuxAutoEnable || sshConfig.herdrAutoEnable || sshConfig.zmxAutoEnable
-            || sshConfig.herdrCoreAutoEnable
+            || sshConfig.herdrCoreAutoEnable || sshConfig.rexAutoEnable
         let allowSessionPickerOverlay = manual
             || (!hasLaunchCommand && !hasRemoteCommand && !wasResumed && !multiplexerAutoStart)
         let skipTmuxSessions = !tmuxEnabled || !allowSessionPickerOverlay
@@ -911,7 +921,7 @@ extension Ghostty.TerminalView {
 
         guard discoverTmuxBindings || discoverZellijBindings || !skipTmuxSessions
             || !skipZellijSessions || !skipHerdrSessions || !skipZmxSessions
-            || (herdrCoreEnabled && allowSessionPickerOverlay) else {
+            || ((herdrCoreEnabled || rexEnabled) && allowSessionPickerOverlay) else {
             return
         }
 
@@ -1091,6 +1101,14 @@ extension Ghostty.TerminalView {
             // own exec channel.
             if allowsHerdrControlDiscoveryAttach {
                 startHerdrCore(sessionName: nil)
+            }
+            dismissSessionDiscovery()
+            return
+        case .rex:
+            // Nothing is typed: this pane's connection carries the server
+            // and the chosen session's windows open as tabs.
+            if allowsHerdrControlDiscoveryAttach {
+                startRex(sessionLabel: nil, sessionID: session.rexSessionID)
             }
             dismissSessionDiscovery()
             return

@@ -17,6 +17,8 @@ import Foundation
 import Citadel
 import NIO
 import NIOFoundationCompat
+import NIOSSH
+import os
 #endif
 
 /// One-shot race between a blocking call and a deadline.
@@ -127,6 +129,40 @@ enum RemoteExecProbe {
         return nil
     }
     #endif
+
+    /// A byte stream to a Unix socket on the host behind `sessionOwner`,
+    /// as a stream-local channel on the connection the pane already holds
+    /// (its SSH client or its tssh transport). Resolved on every call, so a
+    /// pane that reconnected dials through its new connection.
+    static func openUnixSocket(_ path: String, on sessionOwner: Ghostty.TerminalView) async throws -> any AsyncBytePipe {
+        if let trzsz = TmuxController.gatewayTrzszSession(for: sessionOwner.session) {
+            return try await trzsz.dialUnixSocket(path)
+        }
+        #if canImport(Citadel)
+        if let client = liveClient(for: sessionOwner.session) {
+            // The initializer runs on the channel's event loop, where the
+            // pipe must be installed; it comes back through a lock box.
+            let box = OSAllocatedUnfairLock<NIOChannelBytePipe?>(initialState: nil)
+            let channel = try await client.createDirectStreamLocalChannel(
+                using: SSHChannelType.DirectStreamLocal(socketPath: path)
+            ) { channel in
+                do {
+                    let pipe = try NIOChannelBytePipe.install(on: channel)
+                    box.withLock { $0 = pipe }
+                    return channel.eventLoop.makeSucceededVoidFuture()
+                } catch {
+                    return channel.eventLoop.makeFailedFuture(error)
+                }
+            }
+            guard let pipe = box.withLock({ $0 }) else {
+                try? await channel.close()
+                throw ProbeError.notConnected
+            }
+            return pipe
+        }
+        #endif
+        throw ProbeError.notConnected
+    }
 
     /// Runs `command` on the host behind `sessionOwner`'s session and returns
     /// the raw output, capped at `maxResponseBytes`.

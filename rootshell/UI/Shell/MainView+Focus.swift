@@ -73,6 +73,8 @@ extension MainView {
                 terminal.requestTmuxSelectPane()
             } else if let terminal = pane.asTerminal, terminal.isHerdrPane {
                 terminal.requestHerdrSelectPane()
+            } else if let terminal = pane.asTerminal, terminal.isRexPane {
+                RexController.controller(for: terminal)?.requestFocus(of: terminal)
             }
             return
         }
@@ -97,6 +99,8 @@ extension MainView {
             terminal.requestTmuxSelectPane()
         } else if let terminal = pane?.asTerminal, terminal.isHerdrPane {
             terminal.requestHerdrSelectPane()
+        } else if let terminal = pane?.asTerminal, terminal.isRexPane {
+            RexController.controller(for: terminal)?.requestFocus(of: terminal)
         }
 
         // Unfocus old — only skip resignFirstResponder when the new pane

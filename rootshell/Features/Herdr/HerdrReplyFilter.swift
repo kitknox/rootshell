@@ -49,6 +49,52 @@ nonisolated enum HerdrReplyFilter {
         return true
     }
 
+    /// `data` without the reports a terminal emits on its own, judged one
+    /// sequence at a time. For a pane whose server answers queries itself
+    /// and whose keys travel another way: what is left is a paste or a
+    /// mouse report, and a reply mixed in with it must not be typed.
+    static func strippingAutomaticReplies(_ data: Data) -> Data {
+        let bytes = [UInt8](data)
+        var kept: [UInt8] = []
+        kept.reserveCapacity(bytes.count)
+        var index = 0
+        while index < bytes.count {
+            guard bytes[index] == 0x1b, index + 1 < bytes.count else {
+                kept.append(bytes[index])
+                index += 1
+                continue
+            }
+            let next: Int
+            switch bytes[index + 1] {
+            case 0x5b:
+                guard let end = csiEnd(bytes, from: index + 2) else {
+                    kept.append(contentsOf: bytes[index...])
+                    return Data(kept)
+                }
+                next = end + 1
+            case 0x5d:
+                guard let end = stringEnd(bytes, from: index + 2, allowBell: true) else {
+                    kept.append(contentsOf: bytes[index...])
+                    return Data(kept)
+                }
+                next = end
+            case 0x50, 0x5f, 0x5e, 0x58:
+                guard let end = stringEnd(bytes, from: index + 2, allowBell: false) else {
+                    kept.append(contentsOf: bytes[index...])
+                    return Data(kept)
+                }
+                next = end
+            default:
+                next = index + 2
+            }
+            if !isAutomaticReply(Data(bytes[index..<next])) {
+                kept.append(contentsOf: bytes[index..<next])
+            }
+            index = next
+        }
+        return Data(kept)
+    }
+
     /// Offset where a sequence left unfinished at the end of `bytes` starts
     /// (a bare ESC, a CSI without its final byte, a string sequence without
     /// its terminator), or nil when every sequence is whole. The response

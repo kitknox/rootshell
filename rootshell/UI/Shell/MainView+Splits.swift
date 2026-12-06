@@ -57,6 +57,13 @@ extension MainView {
             return
         }
 
+        // A Rex block: the server moves it and its next view rebuilds the tree.
+        if let binding = source.asTerminal?.rexPaneBinding {
+            guard let target = destination.asTerminal?.rexPaneBinding else { return }
+            RexController.controller(forGateway: binding.gatewayUUID)?.requestMove(binding, beside: target, zone: zone)
+            return
+        }
+
         // herdr control mode: `pane.move` into the pane's own tab answers
         // `same_tab` and `layout.apply` respawns the tab, so `pane.swap` is the
         // only in-tab primitive. The drop exchanges the panes; the zone is only
@@ -102,7 +109,7 @@ extension MainView {
 
         // A native tree may include terminals and nonterminal panes, but never
         // edit a server-owned window or a mixed tree with bound tmux leaves.
-        guard !tab.isTmuxWindow, !tab.isHerdrWindow,
+        guard !tab.isTmuxWindow, !tab.isHerdrWindow, !tab.isRexWindow,
               !tab.splitTree.terminalLeaves.contains(where: { $0.isMultiplexerPane }) else { return }
         do {
             tab.splitTree = try tab.splitTree.moving(view: source, to: destination, direction: zone.direction)
@@ -169,6 +176,15 @@ extension MainView {
         }
         // herdr-core terminals are single surfaces; the core has no layout.
         if focusedTerminal.isHerdrCorePane { return }
+        // A Rex window: the server splits the block and its next view builds
+        // the pane.
+        if focusedTerminal.isRexPane {
+            RexController.controller(for: focusedTerminal)?.requestSplit(
+                of: focusedTerminal,
+                horizontal: direction == .left || direction == .right,
+                before: direction == .left || direction == .up)
+            return
+        }
 
         guard let app = ghosttyApp.app else { return }
 
@@ -293,6 +309,10 @@ extension MainView {
             HerdrController.controller(forTab: tab)?.requestEqualizeSplits(tab)
             return
         }
+        if tab.isRexWindow {
+            RexController.controller(forTab: tab)?.requestEqualizeSplits(tab)
+            return
+        }
         tab.splitTree = tab.splitTree.equalize()
     }
 
@@ -311,6 +331,11 @@ extension MainView {
         }
         if let terminal = focusedPane.asTerminal, terminal.isHerdrPane {
             terminal.requestHerdrToggleZoom()
+            return
+        }
+        // Zoom is the Rex server's state too; its next view sets it here.
+        if let terminal = focusedPane.asTerminal, terminal.isRexPane {
+            RexController.controller(for: terminal)?.requestZoom(of: terminal)
             return
         }
 
@@ -334,6 +359,10 @@ extension MainView {
             }
             if terminal.isHerdrPane {
                 terminal.requestHerdrToggleZoom()
+                return
+            }
+            if terminal.isRexPane {
+                RexController.controller(for: terminal)?.requestZoom(of: terminal)
                 return
             }
         }
@@ -364,12 +393,14 @@ extension MainView {
             .map { panes[$0] }
 
         // Server-owned zoom; the layout reconcile projects it back into the tree.
-        if panes.contains(where: { $0.asTerminal.map { $0.isTmuxPane || $0.isHerdrPane } ?? false }) {
+        if panes.contains(where: { $0.asTerminal.map { $0.isTmuxPane || $0.isHerdrPane || $0.isRexPane } ?? false }) {
             if let target {
                 SplitTreeHostingView.paneZoomRequest(for: tree.terminalLeaves)?(target.uuid)
             } else if let zoomedTerminal = zoomedPane?.asTerminal {
                 if zoomedTerminal.isTmuxPane {
                     zoomedTerminal.requestTmuxToggleZoom()
+                } else if zoomedTerminal.isRexPane {
+                    RexController.controller(for: zoomedTerminal)?.requestZoom(of: zoomedTerminal, zoom: false)
                 } else {
                     zoomedTerminal.requestHerdrToggleZoom()
                 }
@@ -453,6 +484,31 @@ extension MainView {
             }
             terminalToClose.requestHerdrClosePane()
             return
+        }
+        // A Rex block closes on the server; its next view retires the pane,
+        // and the tab with its last pane.
+        if let terminalToClose = paneToClose.asTerminal, terminalToClose.isRexPane,
+           let controller = RexController.controller(for: terminalToClose), controller.isActive {
+            // The window's last pane is the window: it follows the close
+            // action, so a detach setting does not end the program.
+            if MultiplexerTabCloseAction.current != .closeWindow,
+               let tab = terminals.first(where: { $0.splitTree.contains(where: { $0 === terminalToClose }) }),
+               tab.isRexWindow,
+               tab.splitTree.terminalLeaves.filter({ $0.isRexPane }).count == 1,
+               handleRexWindowTabClose(tab) {
+                return
+            }
+            controller.requestClose(of: terminalToClose)
+            return
+        }
+        // Closing a Rex connection's status pane ends the connection, so the
+        // tabs it projected go with it.
+        if let controller = RexController.controller(forGateway: paneToClose.uuid) {
+            controller.stop()
+            guard let reindexed = terminals.firstIndex(where: {
+                $0.splitTree.contains(where: { $0 === paneToClose })
+            }) else { return }
+            tabIndex = reindexed
         }
         // Closing a herdr gateway pane ends control mode first so the
         // projected tabs go with it instead of lingering without a stream.

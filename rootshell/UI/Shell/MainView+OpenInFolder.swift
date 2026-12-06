@@ -86,7 +86,7 @@ extension MainView {
         case .connection(let config, _):
             guard config.forNewSplit().startingIn(directory: "/") != nil else { return nil }
             support = config.initialDirectorySupport
-        case .local, .tmux, .herdr, .herdrCore:
+        case .local, .tmux, .herdr, .herdrCore, .rex:
             support = .full
         }
         guard let owner = TerminalConnectionOwner.resolve(for: terminal) else { return nil }
@@ -149,6 +149,10 @@ extension MainView {
             guard controller.isActive else { return false }
             controller.newTerminal(cwd: directory)
             return true
+        case .rex(let controller, let tabID):
+            guard controller.isActive else { return false }
+            controller.requestNewWindow(near: terminals.first(where: { $0.id == tabID }), directory: directory)
+            return true
         case .connection(let original, let profileID):
             guard let config = original.forNewSplit().startingIn(directory: directory) else { return false }
             openConnectionTab(config, sourceProfileID: profileID)
@@ -168,6 +172,16 @@ extension MainView {
         if pane.isHerdrCorePane {
             guard let controller = HerdrCoreController.controller(for: pane), controller.isActive else { return false }
             controller.newTerminal(cwd: directory)
+            return true
+        }
+        // A Rex block splits on its server, into the folder.
+        if pane.isRexPane {
+            guard let controller = RexController.controller(for: pane), controller.isActive else { return false }
+            controller.requestSplit(
+                of: pane,
+                horizontal: direction == .left || direction == .right,
+                before: direction == .left || direction == .up,
+                directory: directory)
             return true
         }
         if tabIndex != selectedTabIndex { selectedTabIndex = tabIndex }

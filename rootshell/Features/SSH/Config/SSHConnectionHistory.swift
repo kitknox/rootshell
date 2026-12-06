@@ -149,6 +149,8 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
     var zmxAutoEnable: Bool?
     /// Separate from `herdrAutoMode` so older versions decode the entry.
     var herdrCoreAutoEnable: Bool?
+    /// Open the host's Rex server on connect. Optional like the flag above.
+    var rexAutoEnable: Bool?
 
     // Launch command to run when the session is ready/started (optional for backward compatibility)
     var launchCommand: String?
@@ -277,7 +279,7 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
         case jumpHost, jumpPort, jumpUsername, jumpAuthType, tsshRelay, extraJumpHops
         case hssShorthand, agentConfig, gpgAgentConfig, askpassConfig, portForwardConfig, tmuxAutoEnable, tmuxAutoMode, herdrAutoEnable, herdrAutoMode, zmxAutoEnable, launchCommand, launchCommandMode
         case connectionProtocol, keyResolutionHints
-        case terminalType, multiplexerSessionName, herdrCoreAutoEnable
+        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable
         case modifiedAt, isDeleted
     }
 
@@ -312,6 +314,7 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
         herdrAutoMode = try container.decodeIfPresent(HerdrAutoMode.self, forKey: .herdrAutoMode)
         zmxAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .zmxAutoEnable)
         herdrCoreAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrCoreAutoEnable)
+        rexAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .rexAutoEnable)
         launchCommand = try container.decodeIfPresent(String.self, forKey: .launchCommand)
         launchCommandMode = try container.decodeIfPresent(SSHConfig.LaunchCommandMode.self, forKey: .launchCommandMode)
         terminalType = try container.decodeIfPresent(String.self, forKey: .terminalType)
@@ -519,6 +522,7 @@ class SSHConnectionHistoryManager: ObservableObject {
         herdrAutoMode: HerdrAutoMode? = nil,
         zmxAutoEnable: Bool? = nil,
         herdrCoreAutoEnable: Bool? = nil,
+        rexAutoEnable: Bool? = nil,
         launchCommand: String? = nil,
         launchCommandMode: SSHConfig.LaunchCommandMode? = nil,
         terminalType: String? = nil,
@@ -570,6 +574,9 @@ class SSHConnectionHistoryManager: ObservableObject {
             }
             if let herdrCoreAutoEnable {
                 updated.herdrCoreAutoEnable = herdrCoreAutoEnable
+            }
+            if let rexAutoEnable {
+                updated.rexAutoEnable = rexAutoEnable
             }
             updated.launchCommand = launchCommand
             updated.launchCommandMode = launchCommandMode
@@ -640,6 +647,9 @@ class SSHConnectionHistoryManager: ObservableObject {
             if let herdrCoreAutoEnable {
                 updated.herdrCoreAutoEnable = herdrCoreAutoEnable
             }
+            if let rexAutoEnable {
+                updated.rexAutoEnable = rexAutoEnable
+            }
             updated.launchCommand = launchCommand
             updated.launchCommandMode = launchCommandMode
             // Always write, like launchCommand: nil means the user cleared the
@@ -684,6 +694,7 @@ class SSHConnectionHistoryManager: ObservableObject {
                 keyResolutionHints: keyResolutionHints
             )
             newEntry.herdrCoreAutoEnable = herdrCoreAutoEnable
+            newEntry.rexAutoEnable = rexAutoEnable
             newEntry.tsshRelay = tsshRelay
             newEntry.extraJumpHops = extraJumpHops
             try? TSSHRelayStore.shared.update(owner: .history, key: newEntry.connectionIdentity,
@@ -858,6 +869,7 @@ class SSHConnectionHistoryManager: ObservableObject {
                 )
                 // Not synced yet; keep this device's choice.
                 updated.herdrCoreAutoEnable = remote.herdrCoreAutoEnable ?? existing.herdrCoreAutoEnable
+                updated.rexAutoEnable = remote.rexAutoEnable ?? existing.rexAutoEnable
                 do {
                     try store.save(updated, updateTimestamp: false, notifySync: false)
                     applied += 1

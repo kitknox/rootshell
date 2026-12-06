@@ -268,6 +268,16 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     /// demand when the connection has no configured forwards to reuse.
     private var adHocTrzszPortForwardManager: TrzszPortForwardManager?
 
+    /// A byte stream to a Unix socket on the remote host: a stream-local
+    /// channel on this session's transport.
+    func dialUnixSocket(_ path: String) async throws -> any AsyncBytePipe {
+        guard let transportRef = goTransport?.activeTransportRef else {
+            throw TrzszError.connectionFailed("No transport for a stream-local channel")
+        }
+        let channel = try await TSSHCallGate.shared.dialUnix(on: transportRef, remotePath: path)
+        return TrzszStreamLocalPipe(channelRef: channel, transportRef: transportRef)
+    }
+
     /// An on-demand manager that already exists wins over the configured one,
     /// so its forwards stay findable when the configured one is rebuilt.
     func adHocForwarding(create: Bool) -> AdHocForwarding? {

@@ -433,6 +433,9 @@ extension MainView {
         if let controller = HerdrCoreController.controller(for: terminal), controller.isActive {
             return NewTabRequest(target: .herdrCore(controller), localDirectory: nil)
         }
+        if let controller = RexController.controller(for: terminal), controller.isActive {
+            return NewTabRequest(target: .rex(controller, tabID: terminals[selectedTabIndex].id), localDirectory: nil)
+        }
         if let controller = HerdrController.controller(for: terminal), controller.isActive {
             let target = controller.newTabTarget(inWorkspaceOf: terminals[selectedTabIndex])
             return NewTabRequest(
@@ -443,7 +446,7 @@ extension MainView {
         switch terminal.connectionConfig {
         case .local:
             // A stale multiplexer surface is not a real local shell.
-            guard !terminal.isMultiplexerPane, !terminal.isHerdrCorePane else {
+            guard !terminal.isMultiplexerPane, !terminal.isHerdrCorePane, !terminal.isRexPane else {
                 return NewTabRequest(target: .connections, localDirectory: nil)
             }
             let directory = terminal.inheritableLocalDirectory
@@ -516,6 +519,12 @@ extension MainView {
                 return
             }
             controller.newTerminal()
+        case .rex(let controller, let tabID):
+            guard controller.isActive else {
+                unavailableNewTabRequest = request
+                return
+            }
+            controller.requestNewWindow(near: terminals.first(where: { $0.id == tabID }))
         case .connection(let original, let profileID):
             // Never reuse roam/cloud session IDs. Keep the effective config and
             // profile provenance rather than re-reading an edited saved profile.
@@ -805,6 +814,9 @@ extension MainView {
               let draggedTab = terminals.first(where: { $0.id == draggedID }) else { return }
         TmuxController.syncWindowOrderAfterUserMove(of: draggedTab, in: terminals)
         HerdrController.syncTabOrderAfterUserMove(of: draggedTab, in: tabsModel)
+        if draggedTab.isRexWindow {
+            RexController.controller(forTab: draggedTab)?.syncWindowOrderAfterUserMove(of: draggedTab)
+        }
     }
 }
 
@@ -909,6 +921,32 @@ extension MainView {
         }
     }
 
+    /// Rex counterpart of `handleTmuxWindowTabClose`. False when the
+    /// connection isn't up, so the caller closes locally.
+    @MainActor
+    func handleRexWindowTabClose(_ tab: TerminalTab) -> Bool {
+        guard tab.isRexWindow, let controller = RexController.controller(forTab: tab),
+              controller.isActive else { return false }
+        performRexClose(MultiplexerTabCloseAction.current, tab: tab, controller: controller)
+        return true
+    }
+
+    /// Hide has no Rex meaning and detaches instead; closing the gateway
+    /// is disconnecting from the server.
+    @MainActor
+    func performRexClose(_ action: MultiplexerTabCloseAction, tab: TerminalTab, controller: RexController) {
+        switch action {
+        case .closeWindow:
+            controller.requestCloseWindow(tab)
+        case .detachSession, .hideTab:
+            controller.detachSession(of: tab)
+        case .detachSessionAndCloseGateway:
+            controller.disconnect()
+        case .ask:
+            pendingMuxCloseTabID = tab.id
+        }
+    }
+
     /// Resolve the tab captured by the "Ask Each Time" action sheet and run the
     /// chosen action. Re-resolves by id (the tab array may have shifted) and
     /// no-ops if the tab or its live gateway is gone. (id=tmux-tab-close-action)
@@ -924,13 +962,16 @@ extension MainView {
         } else if tab.isHerdrWindow,
                   let controller = HerdrController.controller(forTab: tab), controller.isActive {
             performHerdrClose(action, tab: tab, controller: controller)
+        } else if tab.isRexWindow,
+                  let controller = RexController.controller(forTab: tab), controller.isActive {
+            performRexClose(action, tab: tab, controller: controller)
         }
     }
 
     /// Tabs whose close goes to a multiplexer server and follows the
     /// multiplexer close action instead of the tab confirmation.
     func closesViaMultiplexer(_ tab: TerminalTab) -> Bool {
-        (tab.isTmuxWindow && tab.tmuxWindowId != nil) || tab.isHerdrWindow
+        (tab.isTmuxWindow && tab.tmuxWindowId != nil) || tab.isHerdrWindow || tab.isRexWindow
     }
 
     /// Close a tab from its ✕ or Close Tab menu, asking first when the user
@@ -1017,6 +1058,22 @@ extension MainView {
         // path too. ROOTSHELL-TMUX (id=tmux-window-tab-close-server)
         if closingTab.isTmuxWindow, closingTab.tmuxWindowId != nil,
            handleTmuxWindowTabClose(closingTab) {
+            return
+        }
+
+        // A Rex window follows the multiplexer close action; the server's
+        // next view removes the tab. With the connection down the tab is
+        // only a frozen picture, so it closes here.
+        if handleRexWindowTabClose(closingTab) {
+            return
+        }
+        // Closing a Rex connection's status tab ends the connection and the
+        // tabs it projected; the sessions keep running on the server.
+        let carriedRex = closingTab.splitTree.compactMap { RexController.controller(forGateway: $0.uuid) }
+        if !carriedRex.isEmpty {
+            for controller in carriedRex { controller.stop() }
+            guard let resolved = terminals.firstIndex(where: { $0.id == closingTab.id }) else { return }
+            closeTab(at: resolved)
             return
         }
 
@@ -1257,6 +1314,8 @@ struct NewTabRequest {
         /// New herdr tab beside the captured tab, even if the chooser changes focus.
         case herdr(HerdrController, workspaceID: String?, afterTabID: String?)
         case herdrCore(HerdrCoreController)
+        /// New window in the session of the captured tab.
+        case rex(RexController, tabID: UUID)
         case connections
     }
 
@@ -1269,6 +1328,7 @@ struct NewTabRequest {
         case .tmux: return String(localized: "New tmux Window")
         case .herdr: return String(localized: "New herdr Tab")
         case .herdrCore: return String(localized: "New herdr-core Terminal")
+        case .rex: return String(localized: "New Rex Tab")
         case .connection(let config, _):
             return String(localized: "Duplicate “\(config.hostDisplayName)”")
         }

@@ -1,0 +1,287 @@
+//
+//  RexController+Commands.swift
+//  rootshell
+//
+//  What the user does to a projected tab or pane, sent to the server. The
+//  tabs and panes change when the server's next view says so, never here.
+//
+//  Copyright (c) 2026 Kit Knox / Rootshell LLC
+//
+
+import Foundation
+import UIKit
+
+extension RexController {
+
+    /// The session a new tab belongs to: the selected tab's, else the first
+    /// attached one.
+    private func targetSessionID(for tab: TabModel?) -> String? {
+        tab?.rexSessionId ?? attachedSessionIDs.first
+    }
+
+    private func report(_ response: RexPendingResponse) {
+        Task { [weak self] in
+            do {
+                _ = try await response.value()
+            } catch {
+                self?.lastActionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            }
+        }
+    }
+
+    // MARK: - Leaving
+
+    /// Stops showing the session `tab` belongs to. It keeps running on the
+    /// server and can be opened again from the status tab.
+    func detachSession(of tab: TabModel) {
+        guard let sessionID = tab.rexSessionId, attachedSessionIDs.contains(sessionID) else { return }
+        let label = sessions.first(where: { $0.sessionId == sessionID })?.label ?? tab.rexSessionLabel
+        detachSession(sessionID)
+        let name = label.flatMap { $0.isEmpty ? nil : "Rex “\($0)”" } ?? "Rex"
+        NotificationCenter.default.post(
+            name: .muxSessionDidDetach, object: nil, userInfo: ["displayName": name, "windowId": hostWindowId])
+    }
+
+    /// A session header's close button: leaves that session, and the server
+    /// with it when no other session is showing, the way closing another
+    /// multiplexer's gateway does.
+    func closeSessionGroup(of tab: TabModel) {
+        if attachedSessionIDs.count > 1 {
+            detachSession(of: tab)
+        } else {
+            disconnect()
+        }
+    }
+
+    /// Ends the connection and closes its status tab. Every session keeps
+    /// running on the server.
+    func disconnect() {
+        let close = closeGatewayTab
+        // A terminal gateway keeps its shell, and a reconnect of that shell
+        // must not open the server again on its own.
+        gatewayTerminal?.rexAutoAttachSuppressed = true
+        stop()
+        close?()
+    }
+
+    /// Brings the status tab forward: the server's sessions, and Disconnect.
+    func showStatusTab() {
+        guard !didEnd, let tabsModel, let gatewayTabID else { return }
+        isStatusTabRequested = true
+        refreshGatewayVisibility()
+        tabsModel.selectedTabID = gatewayTabID
+        tabsModel.pendingScrollToTabID = gatewayTabID
+    }
+
+    // MARK: - Windows
+
+    /// Opens a new window in the session of `tab` and shows it.
+    /// `directory` is a folder on the server; nil starts in the folder of the
+    /// tab's focused block.
+    func requestNewWindow(near tab: TabModel?, directory: String? = nil) {
+        guard isActive, let channel, let sessionID = targetSessionID(for: tab) else { return }
+        let pane = tab?.focusedTerminal
+        let generation = self.generation
+        Task { [weak self] in
+            var directory = directory
+            if directory == nil, let binding = pane?.rexPaneBinding {
+                directory = await self?.refreshWorkingDirectory(for: binding) ?? pane?.rexWorkingDirectory
+            }
+            do {
+                let reply = try await channel.request(
+                    "session.new_window",
+                    RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory)),
+                    as: RexNewWindowResult.self)
+                guard let self, self.generation == generation, let windowID = reply.value.windowId else { return }
+                self.pendingSelection = windowID
+                self.fetchView(sessionID)
+            } catch {
+                self?.lastActionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            }
+        }
+    }
+
+    /// Opens a new window in `sessionID` and shows it. For a session with
+    /// none, where there is no tab to open it beside.
+    func requestNewWindow(inSession sessionID: String) {
+        guard isActive, let channel, attachedSessionIDs.contains(sessionID) else { return }
+        let generation = self.generation
+        Task { [weak self] in
+            do {
+                let reply = try await channel.request(
+                    "session.new_window",
+                    RexNewWindow(sessionId: sessionID, layout: .shell(cwd: nil)),
+                    as: RexNewWindowResult.self)
+                guard let self, self.generation == generation, let windowID = reply.value.windowId else { return }
+                self.pendingSelection = windowID
+                self.fetchView(sessionID)
+            } catch {
+                self?.lastActionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            }
+        }
+    }
+
+    func requestCloseWindow(_ tab: TabModel) {
+        guard isActive, let channel, let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId else { return }
+        report(channel.send("session.close_window", RexCloseWindow(sessionId: sessionID, windowId: windowID)))
+    }
+
+    /// Names the window `view` is in. False when the pane is in no window
+    /// of this connection, so the caller keeps its local title.
+    @discardableResult
+    func requestRenameWindow(of view: Ghostty.TerminalView, to label: String) -> Bool {
+        guard isActive, let tab = tabs.values.first(where: { $0.id == view.containingTabID }) else { return false }
+        requestRenameWindow(tab, to: label)
+        return true
+    }
+
+    /// Every block of the tab's session follows this client: its size and
+    /// its colors.
+    func takeControlOfSession(of tab: TabModel) {
+        guard isActive, let channel, let clientID, let sessionID = tab.rexSessionId,
+              let view = views[sessionID] else { return }
+        let blockIDs = view.windows.flatMap { $0.blocks.map(\.blockId) }
+        guard !blockIDs.isEmpty else { return }
+        for blockID in blockIDs { blockOwners[blockID] = clientID }
+        report(channel.send("session.own_block", RexOwnBlock(sessionId: sessionID, blockIds: blockIDs, mode: "take")))
+    }
+
+    func requestRenameWindow(_ tab: TabModel, to label: String) {
+        guard isActive, let channel, let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId else { return }
+        report(channel.send("session.set_window_label", RexSetWindowLabel(
+            sessionId: sessionID, windowId: windowID, label: label)))
+    }
+
+    /// Tells the server where the user dragged a window's tab: before the
+    /// window that now follows it in its session, or to the end.
+    func syncWindowOrderAfterUserMove(of tab: TabModel) {
+        guard isActive, let channel, let tabsModel,
+              let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId,
+              let view = views[sessionID] else { return }
+        let local = tabsModel.tabs.filter { $0.rexSessionId == sessionID && $0.rexGatewayUUID == gatewayUUID }
+            .compactMap(\.rexWindowId)
+        guard local != view.windows.map(\.windowId), let index = local.firstIndex(of: windowID) else { return }
+        report(channel.send("session.move_window", RexMoveWindow(
+            sessionId: sessionID,
+            windowId: windowID,
+            beforeWindowId: index + 1 < local.count ? local[index + 1] : nil
+        )))
+    }
+
+    // MARK: - Blocks
+
+    /// Splits `view`'s block. The new block goes right or below, or left
+    /// or above when `before` is set.
+    func requestSplit(
+        of view: Ghostty.TerminalView,
+        horizontal: Bool,
+        before: Bool = false,
+        directory: String? = nil
+    ) {
+        guard isActive, let channel, let binding = view.rexPaneBinding else { return }
+        let generation = self.generation
+        Task { [weak self, weak view] in
+            var directory = directory
+            if directory == nil {
+                directory = await self?.refreshWorkingDirectory(for: binding) ?? view?.rexWorkingDirectory
+            }
+            guard let self, self.generation == generation, self.isActive else { return }
+            self.report(channel.send("session.new_split", RexNewSplit(
+                sessionId: binding.sessionID,
+                anchorId: binding.blockID,
+                direction: horizontal ? "horizontal" : "vertical",
+                side: before ? "before" : "after",
+                layout: .shell(cwd: directory)
+            )))
+        }
+    }
+
+    func requestClose(of view: Ghostty.TerminalView) {
+        guard isActive, let channel, let binding = view.rexPaneBinding else { return }
+        report(channel.send("block.close", RexCloseBlock(sessionId: binding.sessionID, blockId: binding.blockID)))
+    }
+
+    func requestFocus(of view: Ghostty.TerminalView) {
+        guard isActive, let channel, let binding = view.rexPaneBinding else { return }
+        _ = channel.send("session.focus_block", RexBlockRef(sessionId: binding.sessionID, blockId: binding.blockID))
+        if let session = paneSessions[binding.blockID] { takeOwnership(of: session) }
+    }
+
+    /// Zooms a block to fill its window (true), restores the layout
+    /// (false), or switches between the two (nil). Zoom is the server's
+    /// state: its next view sets the tab's zoomed pane.
+    func requestZoom(_ binding: Ghostty.TerminalView.RexPaneBinding, zoom: Bool? = nil) {
+        guard isActive, let channel else { return }
+        report(channel.send("session.zoom_block", RexZoomBlock(
+            sessionId: binding.sessionID, blockId: binding.blockID, zoom: zoom)))
+    }
+
+    func requestZoom(of view: Ghostty.TerminalView, zoom: Bool? = nil) {
+        guard let binding = view.rexPaneBinding else { return }
+        requestZoom(binding, zoom: zoom)
+    }
+
+    func requestSwap(
+        _ first: Ghostty.TerminalView.RexPaneBinding,
+        with second: Ghostty.TerminalView.RexPaneBinding
+    ) {
+        guard isActive, let channel, first.sessionID == second.sessionID, first.blockID != second.blockID else { return }
+        report(channel.send("session.swap_blocks", RexSwapBlocks(
+            sessionId: first.sessionID, blockId: first.blockID, otherBlockId: second.blockID)))
+    }
+
+    /// Moves a block into a new split at one edge of another, the way a
+    /// dropped pane lands.
+    func requestMove(
+        _ binding: Ghostty.TerminalView.RexPaneBinding,
+        beside anchor: Ghostty.TerminalView.RexPaneBinding,
+        zone: PaneDropZone
+    ) {
+        guard isActive, let channel, binding.sessionID == anchor.sessionID, binding.blockID != anchor.blockID else { return }
+        let horizontal = zone == .left || zone == .right
+        let before = zone == .left || zone == .top
+        report(channel.send("session.move_block", RexMoveBlock(
+            sessionId: binding.sessionID,
+            blockId: binding.blockID,
+            anchorBlockId: anchor.blockID,
+            direction: horizontal ? "horizontal" : "vertical",
+            side: before ? "before" : "after"
+        )))
+    }
+
+    /// Evens out the tab's splits. The server has no call for it, so every
+    /// border goes where equal panes along its direction put it.
+    func requestEqualizeSplits(_ tab: TabModel) {
+        guard isActive, let channel, let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId,
+              let layout = views[sessionID]?.windows.first(where: { $0.windowId == windowID })?.tiledLayer?.layout
+        else { return }
+        for border in layout.equalBorders {
+            report(channel.send("session.resize_pane", RexResizePane(
+                sessionId: sessionID,
+                direction: border.horizontal ? "horizontal" : "vertical",
+                beforeBlockId: border.before,
+                afterBlockId: border.after,
+                ratio: border.ratio
+            )))
+        }
+    }
+
+
+    /// Moves the border between two panes: `before` is on its left or top.
+    func requestResize(
+        before: Ghostty.TerminalView,
+        after: Ghostty.TerminalView,
+        horizontal: Bool,
+        ratio: Double
+    ) {
+        guard isActive, let channel, let first = before.rexPaneBinding, let second = after.rexPaneBinding,
+              first.sessionID == second.sessionID, ratio > 0, ratio < 1 else { return }
+        report(channel.send("session.resize_pane", RexResizePane(
+            sessionId: first.sessionID,
+            direction: horizontal ? "horizontal" : "vertical",
+            beforeBlockId: first.blockID,
+            afterBlockId: second.blockID,
+            ratio: ratio
+        )))
+    }
+}

@@ -18,6 +18,12 @@ enum TerminalConnectionOwner {
         if let core = terminal.herdrCorePaneBinding {
             return HerdrCoreController.controller(forGateway: core.gatewayUUID)?.gateway
         }
+        // A Rex block carried by a terminal's connection is on that
+        // terminal's host. Reached any other way, it has no such pane.
+        if let rex = terminal.rexPaneBinding,
+           let gateway = RexController.controller(forGateway: rex.gatewayUUID)?.gatewayTerminal {
+            return gateway
+        }
         guard let binding = terminal.tmuxPaneBinding else { return terminal }
         for model in TmuxWindowRegistry.allTabsModels() {
             for tab in model.tabs {

@@ -46,6 +46,10 @@ extension MainView {
                 pendingBrowseSelection = nil
                 handleKVMConnection(config: kvmConfig, splitOption: splitOption)
             },
+            onRexConnect: { endpoint in
+                pendingBrowseSelection = nil
+                connectRex(endpoint: endpoint)
+            },
             onKubernetesConnect: { (k8sConfig: KubernetesNodeShellConfig, splitOption: SSHConnectionView.SplitOption) in
                 pendingBrowseSelection = nil
                 handleKubernetesConnection(config: k8sConfig, splitOption: splitOption)
@@ -95,6 +99,10 @@ extension MainView {
             onKVMConnect: { (kvmConfig: KVMConnectionConfig, splitOption: SSHConnectionView.SplitOption) in
                 pendingBrowseSelection = nil  // Clear after use
                 handleKVMConnection(config: kvmConfig, splitOption: splitOption)
+            },
+            onRexConnect: { endpoint in
+                pendingBrowseSelection = nil
+                connectRex(endpoint: endpoint)
             },
             onKubernetesConnect: { (k8sConfig: KubernetesNodeShellConfig, splitOption: SSHConnectionView.SplitOption) in
                 pendingBrowseSelection = nil  // Clear after use

@@ -84,7 +84,7 @@ nonisolated final class TrzszStreamLocalBridge: NSObject,
 /// — the Go side resolves it back to a `net.Conn` per call. All
 /// reads/writes flow through the gate's serial executor so they don't
 /// race with each other or with unrelated transport operations.
-private nonisolated final class TrzszStreamLocalPipe: AsyncBytePipe, @unchecked Sendable {
+nonisolated final class TrzszStreamLocalPipe: AsyncBytePipe, @unchecked Sendable {
 
     private let channelRef: Int64
     private let transportRef: TSSHTransportRef

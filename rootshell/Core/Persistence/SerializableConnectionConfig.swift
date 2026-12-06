@@ -172,6 +172,8 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         let zmxAutoEnable: Bool?
         /// herdr-core gateway. Optional for backward compat.
         let herdrCoreAutoEnable: Bool?
+        /// Rex on connect. Optional for backward compat.
+        let rexAutoEnable: Bool?
         let launchCommand: String?
         let launchCommandMode: SSHConfig.LaunchCommandMode?
         /// Per-connection TERM override. Optional for backward compat — older
@@ -276,6 +278,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             self.herdrAutoMode = config.herdrAutoMode
             self.zmxAutoEnable = config.zmxAutoEnable
             self.herdrCoreAutoEnable = config.herdrCoreAutoEnable
+            self.rexAutoEnable = config.rexAutoEnable ? true : nil
             self.launchCommand = config.launchCommand
             self.launchCommandMode = config.launchCommandMode
             self.terminalType = config.terminalType
@@ -342,6 +345,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             config.herdrAutoMode = herdrAutoMode ?? .regular
             config.zmxAutoEnable = zmxAutoEnable ?? false
             config.herdrCoreAutoEnable = herdrCoreAutoEnable ?? false
+            config.rexAutoEnable = rexAutoEnable ?? false
             config.launchCommand = launchCommand
             config.launchCommandMode = launchCommandMode ?? .afterConnect
             config.terminalType = terminalType

@@ -193,8 +193,12 @@ final class TerminalOutputPipeline {
         bufferedWriter.setOverflowHandler(handler)
     }
 
+    /// `keepsReplaysWhole` is for a session whose server sends a complete
+    /// replay of the screen in one write. Cut by the writer's cap it would
+    /// be asked for again and cut again, without end.
     func makeSessionOutputSink(
         useOutputCoalescer: Bool,
+        keepsReplaysWhole: Bool = false,
         terminalUUID: UUID,
         noteGatewayInboundBytes: @escaping @Sendable (Int) -> Void
     ) -> @Sendable (Data) -> Void {
@@ -234,7 +238,9 @@ final class TerminalOutputPipeline {
             }
             let mark = data.isEmpty ? nil : session.flatMap { remoteOutput.claimFirstWrite(session: $0) }
 
-            if let outputCoalescer {
+            if keepsReplaysWhole, TerminalRestorationSnapshot.isReplay(data) {
+                bufferedWriter.write(data, onWritten: mark, keepingWhole: true)
+            } else if let outputCoalescer {
                 outputCoalescer.enqueue(data, onWritten: mark)
             } else {
                 scrollbackRestoreOutputGate.writeOrBuffer(data, to: bufferedWriter, onWritten: mark)

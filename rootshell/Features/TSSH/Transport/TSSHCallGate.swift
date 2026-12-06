@@ -521,6 +521,24 @@ actor TSSHCallGate {
         }
     }
 
+    /// Open a stream-local channel to a Unix socket on the remote host.
+    /// The handle is used like a TCP dial's.
+    func dialUnix(
+        on ref: TSSHTransportRef,
+        remotePath: String
+    ) async throws -> Int64 {
+        let transport = registry.withLock { $0.transports[ref] }
+        guard let transport else {
+            throw TSSHCallGateError.unknownTransport
+        }
+        nonisolated(unsafe) let t = transport
+        return try await runOnWorker {
+            var channelRef: Int64 = 0
+            try t.dialUnix(remotePath, ret0_: &channelRef)
+            return channelRef
+        }
+    }
+
     /// Read up to `maxBytes` from a stream-local channel. Returns nil
     /// on clean EOF; throws on transport error.
     func streamLocalRead(

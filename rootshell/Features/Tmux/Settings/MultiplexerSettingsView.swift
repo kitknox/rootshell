@@ -63,6 +63,9 @@ struct MultiplexerSettingsView: View {
                 SettingToggle(Settings.Multiplexer.zmxSessionDiscovery, title: "Discover zmx Sessions", icon: MultiplexerType.zmx.iconName)
                     .themedRow()
 
+                SettingToggle(Settings.Multiplexer.rexSessionDiscovery, title: "Discover Rex Sessions", icon: MultiplexerType.rex.iconName)
+                    .themedRow()
+
                 SettingToggle(Settings.Multiplexer.remoteSessionDiscovery, title: "Automatically Discover Remote Sessions", icon: "network")
                     .themedRow()
 

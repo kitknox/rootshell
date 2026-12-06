@@ -1,0 +1,225 @@
+//
+//  TerminalView+Rex.swift
+//  rootshell
+//
+//  A terminal view showing a Rex block: its keys go to the server as key
+//  events instead of being written by the surface, and what the user does
+//  to the pane is asked of the server.
+//
+//  Copyright (c) 2026 Kit Knox / Rootshell LLC
+//
+
+import Foundation
+import GhosttyKit
+import SwiftUI
+import UIKit
+
+extension Ghostty.TerminalView {
+
+    /// A Rex pane's surface still runs every key through its bindings, its
+    /// viewport and typing prediction, but writes none of them.
+    func syncRexKeyOutput() {
+        guard let surface else { return }
+        ghostty_surface_set_key_output(surface, !isRexPane)
+    }
+
+    /// Opens the Rex server on this pane's host over the pane's own
+    /// connection, and shows its sessions as tabs. Idempotent.
+    func startRex(
+        sessionLabel: String?,
+        sessionID: String? = nil,
+        restoring saved: SerializableRexConnection? = nil
+    ) {
+        guard allowsHerdrControlDiscoveryAttach,
+              let tabsModel = TmuxWindowRegistry.tabsModel(for: windowId) else { return }
+        rexAutoAttachSuppressed = false
+        // Already carrying the server: the session opens beside the others.
+        if let open = RexController.controller(forGateway: uuid) {
+            if let sessionID { open.attachSession(sessionID) }
+            return
+        }
+        RexController.start(
+            on: self, tabsModel: tabsModel, sessionLabel: sessionLabel, sessionID: sessionID, restoring: saved)
+    }
+
+    /// Auto-start hook for connections whose profile opens Rex.
+    func startRexIfConfigured() {
+        guard RexController.controller(forGateway: uuid) == nil, !rexAutoAttachSuppressed else { return }
+        let sshConfig = connectionConfig.sshConfigForHistory
+        // What a relaunch found showing on this pane comes back, whether
+        // the profile opens Rex by itself or the user picked it.
+        if let saved = RexController.takePendingRestore(forGateway: uuid) {
+            startRex(sessionLabel: sshConfig?.rexSessionLabelForConnection, restoring: saved)
+            return
+        }
+        guard let sshConfig, sshConfig.rexAutoEnable else { return }
+        if let remoteCommand = sshConfig.remoteCommand, !remoteCommand.isEmpty { return }
+        startRex(sessionLabel: sshConfig.rexSessionLabelForConnection)
+    }
+
+    /// This pane's connection carries a Rex server and its card is showing.
+    var showsRexGatewayCard: Bool {
+        RexController.controller(forGateway: uuid)?.showsGatewayCard == true
+    }
+
+    /// The server's status and sessions, hosted over the shell while its
+    /// connection carries a Rex server. The shell keeps first responder.
+    func updateRexGatewayOverlay() {
+        guard let controller = RexController.controller(forGateway: uuid), controller.showsGatewayCard else {
+            rexGatewayHost?.willMove(toParent: nil)
+            rexGatewayHost?.view.removeFromSuperview()
+            rexGatewayHost?.removeFromParent()
+            rexGatewayHost = nil
+            if herdrController?.showsGatewayStatus != true, herdrCoreController?.showsGatewayCard != true {
+                rendererLayer?.isHidden = false
+            }
+            return
+        }
+        guard rexGatewayHost == nil else { return }
+        #if targetEnvironment(macCatalyst)
+        clearCursorRegistration()
+        #endif
+        rendererLayer?.isHidden = true
+        UIView.performWithoutAnimation {
+            let host = UIHostingController(rootView: RexHostView(
+                controller: controller, disconnect: { [weak controller] in controller?.disconnect() }))
+            host.view.backgroundColor = .clear
+            host.view.translatesAutoresizingMaskIntoConstraints = false
+            var responder: UIResponder? = next
+            while responder != nil, !(responder is UIViewController) { responder = responder?.next }
+            let parent = responder as? UIViewController
+            parent?.addChild(host)
+            addSubview(host.view)
+            NSLayoutConstraint.activate([
+                host.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+                host.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+                host.view.topAnchor.constraint(equalTo: topAnchor),
+                host.view.bottomAnchor.constraint(equalTo: bottomAnchor)
+            ])
+            host.didMove(toParent: parent)
+            rexGatewayHost = host
+        }
+    }
+
+    /// The block's directory on the server: where the server last found its
+    /// foreground program, else what its shell reported. Many shells report
+    /// nothing, and one that connected elsewhere reports that machine.
+    var rexWorkingDirectory: String? {
+        guard let binding = rexPaneBinding else { return nil }
+        if let known = RexController.controller(forGateway: binding.gatewayUUID)?.blockDirectories[binding.blockID] {
+            return known
+        }
+        guard let pwd, !pwd.isEmpty else { return nil }
+        if let url = URL(string: pwd), url.isFileURL { return url.path }
+        return pwd.hasPrefix("/") ? pwd : nil
+    }
+
+    /// The key just given to the surface, as the server takes it.
+    func sendRexKey(
+        hidUsage: Int,
+        action: Ghostty.Input.Action,
+        mods: Ghostty.Input.Mods,
+        consumedMods: Ghostty.Input.Mods,
+        text: String?,
+        unshiftedCodepoint: UInt32
+    ) {
+        guard let pane = session as? RexPaneSession, let controller = RexController.controller(for: self) else { return }
+        var key = RexKey(key: RexKeyNames.name(hidUsage: hidUsage))
+        key.mods = Self.rexMods(mods).wire
+        key.consumedMods = Self.rexMods(consumedMods).wire
+        // Control characters are the key's own encoding, not typed text.
+        if let text, let first = text.unicodeScalars.first, first.value >= 0x20, first.value != 0x7F {
+            key.text = text
+        }
+        key.unshiftedCodepoint = unshiftedCodepoint
+        switch action {
+        case .press: key.action = "press"
+        case .release: key.action = "release"
+        case .repeat: key.action = "repeat"
+        }
+        controller.sendKey(key, from: pane)
+    }
+
+    // MARK: - Another client's grid
+
+    /// Returns once the surface has parsed everything written to it so
+    /// far, or once that can no longer happen (the surface or its pipe
+    /// went away). Handing bytes to the pipe is not the surface having
+    /// read them, and a change of grid must not get ahead of them. There
+    /// is no timeout: a slow parse must not pass for a finished one.
+    func waitUntilOutputIsParsed() async {
+        let writer = outputPipeline.bufferedWriter
+        let pipe = writer.pipePosition.pipe
+        var pause = Duration.milliseconds(2)
+        while !Task.isCancelled {
+            guard let surface, writer.pipePosition.pipe == pipe else { return }
+            if writer.pendingBytes == 0, ghostty_surface_parsed_bytes(surface) >= writer.pipePosition.written { return }
+            try? await Task.sleep(for: pause)
+            pause = min(pause * 2, .milliseconds(250))
+        }
+    }
+
+    /// The smallest text a pane shrinks to for another client's grid.
+    private static let rexMinimumFitFontSize = 4.0
+
+    /// Another client's grid that this pane cannot show at its own font
+    /// size is drawn with smaller text, so the whole block is in view and
+    /// is parsed at the size it was written for. `required` is what that
+    /// grid takes at the pane's current cell size. No grid means no other
+    /// client sizes the block, and the pane's own size comes back.
+    func fitRexFont(grid: (cols: Int, rows: Int)?, required: CGSize, slot: CGSize) {
+        guard let grid, required.width > 0, required.height > 0, slot.width > 0, slot.height > 0 else {
+            if grid == nil {
+                rexFitCeiling = nil
+                setRexFitFontSize(nil)
+            }
+            return
+        }
+        let own = fontSizeOverride ?? FontManager.shared.currentFontSize
+        let current = rexFitFontSize ?? own
+        if let ceiling = rexFitCeiling,
+           ceiling.cols != grid.cols || ceiling.rows != grid.rows || ceiling.slot != slot {
+            rexFitCeiling = nil
+        }
+        let ratio = min(slot.width / required.width, slot.height / required.height)
+        var next = current
+        if ratio < 1 {
+            // Too large as drawn: this size is out for this grid and slot.
+            rexFitCeiling = (grid.cols, grid.rows, slot, current)
+            let scaled = (current * Double(ratio) * 2).rounded(.down) / 2
+            next = max(Self.rexMinimumFitFontSize, min(current - 0.5, scaled))
+        } else if rexFitFontSize != nil {
+            // Room to spare: grow back, short of a size found too large.
+            var grown = min(own, (current * Double(ratio) * 2).rounded(.down) / 2)
+            if let ceiling = rexFitCeiling { grown = min(grown, ceiling.size - 0.5) }
+            if grown > current { next = grown }
+        }
+        setRexFitFontSize(next >= own ? nil : next)
+    }
+
+    private func setRexFitFontSize(_ size: Double?) {
+        guard size != rexFitFontSize, let surface, let ghosttyApp else { return }
+        rexFitFontSize = size
+        if let size {
+            ghosttyApp.setFontSize(surface: surface, points: size)
+        } else if let own = fontSizeOverride {
+            ghosttyApp.setFontSize(surface: surface, points: own)
+        } else {
+            ghosttyApp.resetFontSize(surface: surface)
+        }
+    }
+
+    private static func rexMods(_ mods: Ghostty.Input.Mods) -> RexKeyMods {
+        RexKeyMods(
+            shift: mods.contains(.shift),
+            ctrl: mods.contains(.ctrl),
+            alt: mods.contains(.alt),
+            command: mods.contains(.cmd),
+            capsLock: mods.contains(.caps),
+            shiftRight: mods.contains(.shiftRight),
+            ctrlRight: mods.contains(.ctrlRight),
+            altRight: mods.contains(.altRight),
+            commandRight: mods.contains(.cmdRight)
+        )
+    }
+}

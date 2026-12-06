@@ -1663,6 +1663,10 @@ extension Ghostty.TerminalView {
         let okAction = UIAlertAction(title: "OK", style: .default) { [weak self] _ in
             guard let self = self else { return }
             let newTitle = alert.textFields?.first?.text ?? ""
+            // A Rex window's name lives on its server; blank restores its default.
+            if let controller = RexController.controller(for: self), controller.requestRenameWindow(of: self, to: newTitle) {
+                return
+            }
             if newTitle.isEmpty {
                 // Empty means restore default - use the session-provided title
                 // or a default placeholder

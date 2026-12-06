@@ -57,12 +57,15 @@ enum TmuxLaunchSelection: Hashable, CaseIterable {
     case herdr
     case herdrControl
     case herdrCore
+    case rex
     case zmx
 
     init(tmuxEnabled: Bool, mode: TmuxAutoMode, herdrEnabled: Bool, zmxEnabled: Bool,
-         herdrMode: HerdrAutoMode = .regular, herdrCoreEnabled: Bool = false) {
+         herdrMode: HerdrAutoMode = .regular, herdrCoreEnabled: Bool = false, rexEnabled: Bool = false) {
         if tmuxEnabled {
             self = (mode == .control) ? .control : .regular
+        } else if rexEnabled {
+            self = .rex
         } else if herdrCoreEnabled {
             self = .herdrCore
         } else if herdrEnabled {
@@ -82,6 +85,9 @@ enum TmuxLaunchSelection: Hashable, CaseIterable {
 
     /// Whether the gateway lists a herdr-core session.
     var herdrCoreEnabled: Bool { self == .herdrCore }
+
+    /// Whether the connection opens the host's Rex server.
+    var rexEnabled: Bool { self == .rex }
 
     /// Whether zmx auto-start is on.
     var zmxEnabled: Bool { self == .zmx }
@@ -181,6 +187,18 @@ struct SSHConfig: Codable, Hashable {
     /// core's terminals over an `hc connect` exec channel. A separate flag so
     /// older versions, which decode `HerdrAutoMode` strictly, ignore it.
     var herdrCoreAutoEnable: Bool = false
+
+    /// Open the host's Rex server on connect and show its sessions as tabs.
+    /// The connection carries it, so it needs a real SSH connection (not
+    /// Mosh). A separate flag for the same reason as herdr-core's.
+    var rexAutoEnable: Bool = false
+
+    /// The Rex session this connection opens, by its label; nil opens the
+    /// one last shown, or the server's first.
+    var rexSessionLabelForConnection: String? {
+        let name = multiplexerSessionName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? nil : name
+    }
 
     /// herdr control mode wanted and possible: the pty must be a raw byte
     /// transport (Mosh cannot carry the exec channel).
@@ -632,7 +650,7 @@ struct SSHConfig: Codable, Hashable {
         case host, port, username, authMethod, cachedIP, jumpHost, extraJumpHosts
         case hssShorthand, cloudInstanceLabel, agentConfig, gpgAgentConfig, askpassConfig, portForwardConfig
         case tmuxAutoEnable, tmuxAutoMode, herdrAutoEnable, herdrAutoMode, zmxAutoEnable, launchCommand, launchCommandMode, fallbackKeyIDs, keyResolutionHints
-        case terminalType, multiplexerSessionName, herdrCoreAutoEnable
+        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable
     }
 
     init(from decoder: Decoder) throws {
@@ -657,6 +675,7 @@ struct SSHConfig: Codable, Hashable {
         herdrAutoMode = try container.decodeIfPresent(HerdrAutoMode.self, forKey: .herdrAutoMode) ?? .regular
         zmxAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .zmxAutoEnable) ?? false
         herdrCoreAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrCoreAutoEnable) ?? false
+        rexAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .rexAutoEnable) ?? false
         launchCommand = try container.decodeIfPresent(String.self, forKey: .launchCommand)
         launchCommandMode = try container.decodeIfPresent(LaunchCommandMode.self, forKey: .launchCommandMode) ?? .afterConnect
         fallbackKeyIDs = try container.decodeIfPresent([UUID].self, forKey: .fallbackKeyIDs)
@@ -1001,6 +1020,9 @@ struct SSHConfig: Codable, Hashable {
             return isEmbeddableHerdrSessionName(raw) ? raw : "default"
         case .herdrCore:
             return pinned.flatMap { HerdrCoreLaunchCommand.isValidSessionName($0) ? $0 : nil } ?? "default"
+        case .rex:
+            // No name means the session last shown, which has no name to give.
+            return pinned ?? ""
         case .zmx:
             if zmxGlobalCustomCommand != nil {
                 return "custom"
@@ -1132,6 +1154,7 @@ extension SSHConfig {
         config.herdrAutoMode = target.controlMode ? .control : .regular
         config.zmxAutoEnable = target.type == .zmx
         config.herdrCoreAutoEnable = false
+        config.rexAutoEnable = false
         config.multiplexerSessionName = target.sessionName
         config.remoteCommand = nil
         config.launchCommand = nil

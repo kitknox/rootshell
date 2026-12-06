@@ -201,6 +201,14 @@ struct RootShellApp: App {
                         NotificationCenter.default.post(name: .vpnIntentReceived, object: nil)
                         #endif
                     }
+                    // rootshell://rex/local opens the Rex server on this Mac.
+                    else if url.scheme == "rootshell" && url.host == "rex" {
+                        let endpoint = RexEndpoint.localSocket(path: nil)
+                        if url.pathComponents.dropFirst().first == "local", endpoint.isAvailable {
+                            AppIntentCoordinator.shared.depositURLRequest(
+                                .openRex(endpoint), source: "app.onOpenURL")
+                        }
+                    }
                     // Handle ssh:// and ssh: URLs
                     else if let components = SSHURLParser.parse(url) {
                         AppIntentCoordinator.shared.depositURLRequest(

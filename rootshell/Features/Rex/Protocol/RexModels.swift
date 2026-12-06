@@ -1,0 +1,263 @@
+//
+//  RexModels.swift
+//  rootshell
+//
+//  What a Rex server reports about itself and its sessions: the session
+//  list, a session's view (windows, layers, the split tree, blocks) and the
+//  results of the calls that set a connection up.
+//
+//  Copyright (c) 2026 Kit Knox / Rootshell LLC
+//
+
+import Foundation
+
+nonisolated struct RexSessionSummary: Codable, Hashable, Sendable {
+    let sessionId: String
+    let label: String
+}
+
+/// `[x, y, w, h]` as fractions of the window.
+nonisolated struct RexRect: Equatable, Sendable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+
+    static let unit = RexRect(x: 0, y: 0, width: 1, height: 1)
+
+    init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    init(_ values: [Double]?) {
+        guard let values, values.count == 4 else { self = .unit; return }
+        self.init(x: values[0], y: values[1], width: values[2], height: values[3])
+    }
+}
+
+/// A layer's space divided between blocks, as a binary tree of splits.
+nonisolated indirect enum RexLayoutNode: Decodable, Equatable, Sendable {
+    case block(id: String, rect: RexRect)
+    /// `horizontal` puts `before` on the left; otherwise it is on top.
+    case split(id: String, horizontal: Bool, ratio: Double, before: RexLayoutNode, after: RexLayoutNode, rect: RexRect)
+
+    private enum CodingKeys: String, CodingKey {
+        case rect, blockId, split
+    }
+
+    private struct Split: Decodable {
+        let splitId: String?
+        let direction: String
+        let ratio: Double
+        let before: RexLayoutNode
+        let after: RexLayoutNode
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rect = RexRect(try container.decodeIfPresent([Double].self, forKey: .rect))
+        if let split = try container.decodeIfPresent(Split.self, forKey: .split) {
+            // An unknown direction draws as horizontal.
+            self = .split(
+                id: split.splitId ?? "",
+                horizontal: split.direction != "vertical",
+                ratio: split.ratio,
+                before: split.before,
+                after: split.after,
+                rect: rect
+            )
+        } else if let block = try container.decodeIfPresent(String.self, forKey: .blockId) {
+            self = .block(id: block, rect: rect)
+        } else {
+            throw DecodingError.dataCorruptedError(forKey: .blockId, in: container, debugDescription: "layout node with no block or split")
+        }
+    }
+
+    /// Block ids in layout order.
+    var blockIDs: [String] {
+        switch self {
+        case .block(let id, _): return [id]
+        case .split(_, _, _, let before, let after, _): return before.blockIDs + after.blockIDs
+        }
+    }
+
+    /// The border of one split: a block on each side of it, and the share
+    /// of the split its before side takes.
+    struct Border: Equatable, Sendable {
+        let horizontal: Bool
+        let before: String
+        let after: String
+        let ratio: Double
+    }
+
+    /// Every split's border, placed where panes along the split's direction
+    /// all come out the same size.
+    var equalBorders: [Border] {
+        guard case .split(_, let horizontal, _, let before, let after, _) = self,
+              let first = before.blockIDs.last, let second = after.blockIDs.first else { return [] }
+        func weight(_ node: RexLayoutNode) -> Double {
+            if case .split(_, let direction, _, let before, let after, _) = node, direction == horizontal {
+                return weight(before) + weight(after)
+            }
+            return 1
+        }
+        let share = weight(before) / (weight(before) + weight(after))
+        return [Border(horizontal: horizontal, before: first, after: second, ratio: share)]
+            + before.equalBorders + after.equalBorders
+    }
+}
+
+nonisolated struct RexBlock: Decodable, Equatable, Sendable {
+    let blockId: String
+    let label: String?
+    let creatorName: String?
+    let flavor: String?
+    let hostId: String?
+    let owner: String?
+
+    var isTerminal: Bool { creatorName == Rex.terminalCreator }
+}
+
+nonisolated struct RexLayer: Decodable, Equatable, Sendable {
+    let layerId: String
+    let kind: String
+    let bounds: RexRect
+    let isMinimized: Bool
+    let layout: RexLayoutNode?
+    let blocks: [RexBlock]
+
+    /// A kind this client does not know draws as floating.
+    var isTiled: Bool { kind == "tiled" }
+
+    private enum CodingKeys: String, CodingKey {
+        case layerId, kind, bounds, state, layout, blocks
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        layerId = try container.decodeIfPresent(String.self, forKey: .layerId) ?? ""
+        kind = try container.decode(String.self, forKey: .kind)
+        bounds = RexRect(try container.decodeIfPresent([Double].self, forKey: .bounds))
+        isMinimized = try container.decodeIfPresent(String.self, forKey: .state) == "minimized"
+        layout = try container.decodeIfPresent(RexLayoutNode.self, forKey: .layout)
+        blocks = try container.decodeIfPresent([RexBlock].self, forKey: .blocks) ?? []
+    }
+}
+
+nonisolated struct RexWindow: Decodable, Equatable, Sendable {
+    let windowId: String
+    let label: String?
+    let focusedBlockId: String?
+    let zoomedBlockId: String?
+    let tiledZoomedBlockId: String?
+    let layers: [RexLayer]
+
+    private enum CodingKeys: String, CodingKey {
+        case windowId, label, focusedBlockId, zoomedBlockId, tiledZoomedBlockId, layers
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        windowId = try container.decodeIfPresent(String.self, forKey: .windowId) ?? ""
+        label = try container.decodeIfPresent(String.self, forKey: .label)
+        focusedBlockId = try container.decodeIfPresent(String.self, forKey: .focusedBlockId)
+        zoomedBlockId = try container.decodeIfPresent(String.self, forKey: .zoomedBlockId)
+        tiledZoomedBlockId = try container.decodeIfPresent(String.self, forKey: .tiledZoomedBlockId)
+        layers = try container.decodeIfPresent([RexLayer].self, forKey: .layers) ?? []
+    }
+
+    var tiledLayer: RexLayer? { layers.first(where: \.isTiled) }
+    var floatingLayers: [RexLayer] { layers.filter { !$0.isTiled } }
+    var blocks: [RexBlock] { layers.flatMap(\.blocks) }
+
+    /// A label the server made up from the window's id rather than one a
+    /// person chose.
+    var hasDefaultLabel: Bool {
+        guard let label, !label.isEmpty else { return true }
+        return label.hasPrefix("Window ") && windowId.hasSuffix(String(label.dropFirst("Window ".count)))
+    }
+}
+
+nonisolated struct RexSessionView: Decodable, Equatable, Sendable {
+    let revision: Int
+    let sessionId: String
+    let label: String?
+    let activeWindowId: String?
+    let windows: [RexWindow]
+
+    private enum CodingKeys: String, CodingKey {
+        case revision, sessionId, label, activeWindowId, windows
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try container.decode(Int.self, forKey: .revision)
+        sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId) ?? ""
+        label = try container.decodeIfPresent(String.self, forKey: .label)
+        activeWindowId = try container.decodeIfPresent(String.self, forKey: .activeWindowId)
+        windows = try container.decodeIfPresent([RexWindow].self, forKey: .windows) ?? []
+    }
+}
+
+nonisolated struct RexServerStatus: Decodable, Equatable, Sendable {
+    let instanceId: String
+    let hostId: String?
+    let sessionCount: Int?
+    let apiRevision: Int?
+}
+
+nonisolated struct RexDataTicket: Decodable, Equatable, Sendable {
+    let sessionId: String
+    let blockId: String
+    let dataRefId: String
+    let ticket: String
+    let expiresInMs: Int
+}
+
+nonisolated struct RexAttachedSession: Decodable, Equatable, Sendable {
+    let session: RexSessionSummary
+    let view: RexSessionView
+}
+
+nonisolated struct RexBootstrapRequest: Encodable {
+    struct TicketKind: Encodable {
+        var creatorName = Rex.terminalCreator
+        var dataRefId = Rex.terminalDataRef
+        var subprotocol = Rex.terminalSubprotocol
+    }
+    var eventScope = "session"
+    var preferredSessionId: String?
+    var attachSessionIds: [String]?
+    var dataTickets = [TicketKind()]
+}
+
+nonisolated struct RexBootstrapResult: Decodable, Sendable {
+    struct AttachAll: Decodable, Sendable {
+        let sessions: [RexSessionSummary]?
+    }
+    let clientId: String
+    let serverStatus: RexServerStatus
+    let attachAll: AttachAll
+    let selectedSession: RexAttachedSession?
+    let attachedSessions: [RexAttachedSession]?
+    let dataTickets: [RexDataTicket]?
+
+    var sessions: [RexSessionSummary] { attachAll.sessions ?? [] }
+    /// Every session the call attached, selected or named.
+    var attached: [RexAttachedSession] {
+        (selectedSession.map { [$0] } ?? []) + (attachedSessions ?? [])
+    }
+}
+
+nonisolated struct RexAttachResult: Decodable, Sendable {
+    let clientId: String?
+    let view: RexSessionView
+}
+
+nonisolated struct RexTicketResult: Decodable, Sendable {
+    let ticket: String
+    let expiresInMs: Int
+}

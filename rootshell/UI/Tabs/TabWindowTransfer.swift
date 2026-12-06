@@ -540,6 +540,8 @@ final class TabTransferCoordinator {
             && !tab.isHerdrGateway
             && !tab.isHerdrCoreWindow
             && !tab.isHerdrCoreGateway
+            && !tab.isRexWindow
+            && !tab.isRexGateway
     }
 
     /// A tmux family member that may move under the relaxed (hidden /

@@ -863,13 +863,15 @@ extension Ghostty {
             _ surface: ghostty_surface_t, config: ghostty_config_t
         ) -> (@Sendable () -> Void)? {
             guard let view = surfaceView(for: surface),
-                  view.herdrPaneBinding != nil || view.herdrCorePaneBinding != nil else { return nil }
+                  view.herdrPaneBinding != nil || view.herdrCorePaneBinding != nil
+                    || view.rexPaneBinding != nil else { return nil }
             let (themeName, _) = ThemeOverrideManager.shared.resolveTheme(
                 tabId: view.containingTabID, windowId: view.windowId)
             guard let theme = HerdrHostTheme(config: config, themeName: themeName) else { return nil }
             let deliveryID = UUID()
             view.herdrThemeDeliveryID = deliveryID
-            let raw = !view.usesHerdrFallbackScrolling
+            // A Rex pane's scheme already went out with the other surfaces'.
+            let raw = !view.usesHerdrFallbackScrolling && view.rexPaneBinding == nil
             let address = Int(bitPattern: surface)
             nonisolated(unsafe) let surface = surface
             return { [weak view] in
@@ -885,8 +887,26 @@ extension Ghostty {
                     view.herdrEndpointPane?.refreshAppearance()
                     HerdrController.controller(for: view)?.synchronizeEndpointTheme()
                     HerdrCoreController.controller(for: view)?.displayDidChange(for: view)
+                    RexController.controller(for: view)?.paneThemeDidChange(view)
                 }
             }
+        }
+
+        /// The default colors `view`'s surface shows, its theme override and
+        /// host tint included: for a projected pane that reports them before
+        /// any config push has reached it.
+        func hostTheme(for view: TerminalView) -> HerdrHostTheme? {
+            guard let globalConfig = config.config else { return nil }
+            let (themeName, source) = ThemeOverrideManager.shared.resolveTheme(
+                tabId: view.containingTabID, windowId: view.windowId)
+            let tint = HostFingerprintRegistry.shared.tintFingerprint(for: view.connectionConfig)
+            guard source != .global || tint != nil,
+                  let surfaceConfig = makeSurfaceConfig(
+                      themeName: themeName, source: source, tintFingerprint: tint, globalConfig: globalConfig) else {
+                return HerdrHostTheme(config: globalConfig, themeName: themeName)
+            }
+            defer { ghostty_config_free(surfaceConfig) }
+            return HerdrHostTheme(config: surfaceConfig, themeName: themeName)
         }
 
         func requestClose(surface: ghostty_surface_t) {
@@ -901,6 +921,20 @@ extension Ghostty {
                 action.withCString { cAction in
                     if !ghostty_surface_binding_action(surface, cAction, actionLen) {
                         Ghostty.logger.warning("font size action failed")
+                    }
+                }
+            }
+        }
+
+        /// An absolute size, in points, for this surface alone.
+        func setFontSize(surface: ghostty_surface_t, points: Double) {
+            let action = String(format: "set_font_size:%.1f", points)
+            let actionLen = UInt(action.utf8.count)
+            nonisolated(unsafe) let surface = surface
+            Ghostty.TerminalView.ghosttyAPIQueue.async {
+                action.withCString { cAction in
+                    if !ghostty_surface_binding_action(surface, cAction, actionLen) {
+                        Ghostty.logger.warning("set font size action failed")
                     }
                 }
             }

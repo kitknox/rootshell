@@ -29,6 +29,7 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
         case tmux
         case herdr
         case herdrCore
+        case rex
         case other
     }
 
@@ -46,6 +47,7 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
         case .tmux: return "tmux:\(value)"
         case .herdr: return "herdr:\(value)"
         case .herdrCore: return "herdr-core:\(value)"
+        case .rex: return "rex:\(value)"
         case .other: return "other:\(value)"
         }
     }
@@ -60,6 +62,11 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
 
     static func herdrCore(ownerID: UUID) -> TabGroupID {
         TabGroupID(kind: .herdrCore, value: ownerID.uuidString.lowercased())
+    }
+
+    /// One attached session of the Rex connection a gateway pane owns.
+    static func rex(ownerID: UUID, sessionID: String) -> TabGroupID {
+        TabGroupID(kind: .rex, value: ownerID.uuidString.lowercased() + "/" + sessionID)
     }
 
     static let local = TabGroupID(kind: .local, value: "local")
@@ -100,6 +107,8 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
             return "herdr"
         case .herdrCore:
             return "herdr-core"
+        case .rex:
+            return "Rex"
         case .other:
             return value.isEmpty ? String(localized: "Other", comment: "Tab group title for uncategorized terminals") : value
         }
@@ -278,6 +287,32 @@ final class TabModel: Identifiable {
         didSet { markGroupingChanged(oldValue, isHerdrCoreWindow) }
     }
     var herdrCoreAddress: String?
+
+    /// Holds the status pane of a Rex connection. Hidden while the
+    /// connection has window tabs to show.
+    var isRexGateway: Bool = false {
+        didSet { markGroupingChanged(oldValue, isRexGateway) }
+    }
+
+    /// A Rex window. Never persisted: the server keeps it, and the
+    /// controller rebuilds its tab on reconnect.
+    var isRexWindow: Bool = false {
+        didSet { markGroupingChanged(oldValue, isRexWindow) }
+    }
+    /// The gateway pane whose RexController owns this tab.
+    var rexGatewayUUID: UUID? {
+        didSet { markGroupingChanged(oldValue, rexGatewayUUID) }
+    }
+    var rexSessionId: String? {
+        didSet { markGroupingChanged(oldValue, rexSessionId) }
+    }
+    var rexSessionLabel: String? {
+        didSet { markGroupingChanged(oldValue, rexSessionLabel) }
+    }
+    var rexWindowId: String?
+    /// A label a person gave the window. While set it is the tab's title and
+    /// pane titles do not replace it; nil lets the focused pane name the tab.
+    var rexWindowLabel: String?
 
     /// Another herdr client sizes this tab or holds its panes. Display only.
     var herdrIsControlledElsewhere = false
@@ -561,6 +596,9 @@ final class TabModel: Identifiable {
         if isHerdrWindow {
             HerdrController.controller(forTab: self)?.refreshTitle(of: self)
         }
+        if isRexWindow {
+            RexController.controller(forTab: self)?.refreshTitle(of: self)
+        }
 
         // The pane, not the terminal shim, so a focused non-terminal isn't skipped.
         guard let pane = focusedPane ?? splitTree.first else {
@@ -593,6 +631,7 @@ final class TabModel: Identifiable {
         if !preserveExistingTitle,
            !isTmuxWindow,
            !isHerdrWindow,
+           rexWindowLabel == nil,
            let resolved = Self.resolveTitle(rawTitle: focusedTerminal.title, on: focusedTerminal),
            title != resolved {
             title = resolved
@@ -608,7 +647,7 @@ final class TabModel: Identifiable {
             .sink { [weak self, weak focusedTerminal] newTitle in
                 guard let self, let focusedTerminal else { return }
                 // (id=tmux-window-title-single-writer)
-                if self.isTmuxWindow || self.isHerdrWindow { return }
+                if self.isTmuxWindow || self.isHerdrWindow || self.rexWindowLabel != nil { return }
                 if !hasReceivedRealTitle {
                     if Self.shouldUseFallbackTitle(newTitle) {
                         return
@@ -866,6 +905,7 @@ final class TabsModel {
                 AgentAttentionCenter.shared.visibilityDidChange()
                 HerdrController.selectedTabDidChange(in: self)
                 HerdrCoreController.selectedTabDidChange(in: self)
+                RexController.selectedTabDidChange(in: self)
             }
         }
     }
@@ -1289,7 +1329,8 @@ final class TabsModel {
         }
         let byID = Dictionary(uniqueKeysWithValues: groupableTabs.map { ($0.id, $0) })
         for (groupID, tabIDs) in buckets {
-            var ordered = TabOrderRules.applyingPreferredOrder(
+            // A Rex session's order is its server's, which `tabs` follows.
+            var ordered = groupID.kind == .rex ? tabIDs : TabOrderRules.applyingPreferredOrder(
                 sidebarGroupTabOrders[groupID.rawValue] ?? [],
                 to: tabIDs
             )
@@ -1736,6 +1777,9 @@ final class TabsModel {
             else { return false }
             guard let movedOrder = TabOrderRules.moving(movingID, to: targetID, in: ordered)
             else { return false }
+            if sourceGroup.kind == .rex {
+                return setRawOrder(ofRexSession: movedOrder)
+            }
             withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
                 sidebarGroupTabOrders[sourceGroup.rawValue] = movedOrder
             }
@@ -1772,6 +1816,18 @@ final class TabsModel {
         return true
     }
 
+    /// A Rex session's tabs keep its server's order, which is the order
+    /// they have in `tabs`: a move rearranges them there, in the slots they
+    /// hold, and the drop tells the server.
+    private func setRawOrder(ofRexSession orderedIDs: [UUID]) -> Bool {
+        guard let replacement = TabOrderRules.replacingSubsequence(orderedIDs, in: tabs.map(\.id)) else { return false }
+        let byID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
+            tabs = replacement.compactMap { byID[$0] }
+        }
+        return true
+    }
+
     func setActiveOrder(_ orderedIDs: [UUID]) {
         let live = Set(tabs.map(\.id))
         let normalized = orderedIDs.filter { live.contains($0) }
@@ -1786,6 +1842,10 @@ final class TabsModel {
             animatedPermute(slots: slots, newOrder: orderedTabs)
         case .userGrouped(let groupID):
             guard let groupID else { return }
+            if groupID.kind == .rex {
+                _ = setRawOrder(ofRexSession: normalized)
+                return
+            }
             sidebarGroupTabOrders[groupID.rawValue] = normalized
         case .projectGrouped:
             guard let first = normalized.first,
@@ -1819,7 +1879,7 @@ final class TabsModel {
                     orderedIDs,
                     in: fullOrder
                   ) else { return }
-            sidebarGroupTabOrders[groupID.rawValue] = replacement
+            if groupID.kind != .rex { sidebarGroupTabOrders[groupID.rawValue] = replacement }
             // Keep the canonical sibling slots aligned for multiplexer drags.
             let rawIDs = tabs.map(\.id)
             if let rawReplacement = TabOrderRules.replacingSubsequence(
@@ -2011,6 +2071,12 @@ final class TabsModel {
     }
 
     private func groupTitle(for id: TabGroupID, tabIDs: [UUID], byID: [UUID: TabModel]) -> String {
+        if id.kind == .rex {
+            // Several servers and sessions can be open at once; name each.
+            guard let tab = tabIDs.compactMap({ byID[$0] }).first(where: { $0.isRexWindow }) else { return id.title }
+            let server = RexController.controller(forTab: tab)?.serverName
+            return TabOrderRules.scopeTitle(components: [server, tab.rexSessionLabel], fallback: id.title)
+        }
         if id.kind == .herdr {
             let tabs = tabIDs.compactMap { byID[$0] }
             let gateway = tabs.first(where: { $0.isHerdrGateway })
@@ -2175,7 +2241,9 @@ final class TabsModel {
 
         var ids: [UUID: TabGroupID] = [:]
         for tab in groupableTabs {
-            if let ownerID = Self.herdrCoreOwnerID(for: tab) {
+            if tab.isRexWindow, let ownerID = tab.rexGatewayUUID, let sessionID = tab.rexSessionId {
+                ids[tab.id] = .rex(ownerID: ownerID, sessionID: sessionID)
+            } else if let ownerID = Self.herdrCoreOwnerID(for: tab) {
                 ids[tab.id] = .herdrCore(ownerID: ownerID)
             } else if let ownerID = TmuxTabBadgeResolver.herdrOwnerID(for: tab) {
                 ids[tab.id] = .herdr(ownerID: ownerID)

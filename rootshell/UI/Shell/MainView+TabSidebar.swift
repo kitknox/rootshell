@@ -162,6 +162,11 @@ extension MainView {
             herdrDashboardRequest = HerdrWorkspaceDashboardRequest(controller: controller)
             return
         }
+        // A Rex connection lists its sessions on its status tab.
+        if tab.isRexWindow || tab.isRexGateway, let controller = RexController.controller(forTab: tab) {
+            controller.showStatusTab()
+            return
+        }
         guard tab.isTmuxWindow || tab.isTmuxGateway else { return }
         guard let controller = tmuxControllerForTab(tab) else { return }
         tmuxDashboardRequest = TmuxDashboardRequest(controller: controller)
@@ -201,6 +206,10 @@ extension MainView {
     func detachSessionForSelectedTab() {
         guard terminals.indices.contains(selectedTabIndex) else { return }
         let tab = terminals[selectedTabIndex]
+        if tab.isRexWindow, let controller = RexController.controller(forTab: tab) {
+            controller.detachSession(of: tab)
+            return
+        }
         _ = MuxSessionDetach.detach(tab: tab, tmuxController: tmuxControllerForTab)
     }
 
@@ -298,6 +307,11 @@ extension MainView {
         if tab.isHerdrWindow || tab.isHerdrGateway,
            let controller = herdrControllerForTab(tab) {
             controller.takeControlOfSession()
+            return
+        }
+        // Rex clients share a session too: the command claims its blocks.
+        if tab.isRexWindow, let controller = RexController.controller(forTab: tab) {
+            controller.takeControlOfSession(of: tab)
             return
         }
         guard tab.isTmuxWindow || tab.isTmuxGateway,

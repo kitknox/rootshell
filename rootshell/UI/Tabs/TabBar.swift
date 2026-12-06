@@ -574,6 +574,7 @@ struct TabBar: View {
             onShowTmuxSessions: onShowTmuxSessions
         )
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
+        RexTabMenuItems(tab: tab)
         if canTransferToNearby(tab) {
             Button {
                 onTransferToNearby(tab)
@@ -628,6 +629,7 @@ struct TabBar: View {
             dialogs: tmuxDialogs
         )
         HerdrGatewayDetachMenuItem(tab: tab, dialogs: herdrDialogs)
+        RexDetachMenuItems(tab: tab)
         MultiplexerDetachMenuItem(tab: tab) { tab in
             _ = MuxSessionDetach.detach(tab: tab, tmuxController: tmuxController)
         }

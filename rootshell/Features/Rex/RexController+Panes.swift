@@ -1,0 +1,368 @@
+//
+//  RexController+Panes.swift
+//  rootshell
+//
+//  What happens between a block and its pane: attaching the block's stream
+//  to the surface, sending typed input and the pane's size, and applying
+//  the events a terminal block reports.
+//
+//  Copyright (c) 2026 Kit Knox / Rootshell LLC
+//
+
+import Foundation
+import os
+import UIKit
+
+extension RexController {
+
+    // MARK: - Pane sessions
+
+    func makePaneSession(for binding: Ghostty.TerminalView.RexPaneBinding) -> RexPaneSession? {
+        guard binding.gatewayUUID == gatewayUUID, !didEnd else { return nil }
+        return RexPaneSession(controller: self, sessionID: binding.sessionID, blockID: binding.blockID)
+    }
+
+    func paneSessionDidStart(_ session: RexPaneSession) {
+        guard !didEnd else { return }
+        paneSessions[session.blockID] = session
+        attach(session)
+    }
+
+    func paneSessionDidStop(_ session: RexPaneSession) {
+        guard paneSessions[session.blockID] === session else { return }
+        paneSessions.removeValue(forKey: session.blockID)
+        blockStreams.removeValue(forKey: session.blockID)?.stop(end: true)
+    }
+
+    /// Starts the stream of every started pane that has none: after a
+    /// connect, and when the app returns to the foreground.
+    func attachPendingPanes() {
+        for session in paneSessions.values where blockStreams[session.blockID] == nil {
+            attach(session)
+        }
+    }
+
+    private func attach(_ session: RexPaneSession) {
+        let blockID = session.blockID
+        guard isActive, let channel, let transport, blockStreams[blockID] == nil,
+              let view = paneViews[blockID], !Ghostty.isAppBackgroundedAtomic else { return }
+
+        // Claimed and sized before the stream opens, so the snapshot it
+        // starts with is already laid out for this pane.
+        let visible = tabsModel?.selectedTabID == view.containingTabID
+        _ = channel.send("session.own_block", RexOwnBlock(
+            sessionId: session.sessionID, blockIds: [blockID], mode: visible ? "take" : "request"))
+        if let size = view.surfaceSize, size.columns > 0, size.rows > 0 {
+            sendResize(
+                for: session,
+                cols: Int(size.columns),
+                rows: Int(size.rows),
+                cellWidthPx: Int(size.cell_width_px),
+                cellHeightPx: Int(size.cell_height_px)
+            )
+        }
+        sendTheme(for: session)
+
+        var first: String?
+        if let ticket = tickets.removeValue(forKey: blockID), ticket.expires > Date() { first = ticket.ticket }
+        let sessionID = session.sessionID
+        let generation = self.generation
+        let token = UUID()
+        let stream = RexBlockStream(
+            id: token,
+            sessionID: sessionID,
+            blockID: blockID,
+            transport: transport,
+            output: session.output,
+            ticket: {
+                try await channel.request(
+                    "data.connect", RexDataConnect(sessionId: sessionID, blockId: blockID), as: RexTicketResult.self
+                ).value.ticket
+            },
+            settled: { @MainActor [weak self] in
+                await self?.paneViews[blockID]?.waitUntilOutputIsParsed()
+            },
+            onEvent: { [weak self] event in
+                Task { @MainActor [weak self] in
+                    self?.streamEvent(event, blockID: blockID, stream: token, generation: generation)
+                }
+            }
+        )
+        blockStreams[blockID] = stream
+        stream.start(first: first)
+    }
+
+    private func streamEvent(_ event: RexBlockStream.Event, blockID: String, stream: UUID, generation: UUID) {
+        // A stream that was replaced (dropped output, a restart) can still
+        // have an event on its way: only the block's current stream counts.
+        guard self.generation == generation, blockStreams[blockID]?.id == stream,
+              let session = paneSessions[blockID] else { return }
+        switch event {
+        case .live(let cols, let rows, let hold):
+            streamGridDidChange(session, cols: cols, rows: rows, hold: hold)
+            // A stream that started over repainted the screen under any
+            // prediction still drawn.
+            if session.isStreamLive { paneViews[blockID]?.resetTypingPrediction() }
+            session.isStreamLive = true
+            paneViews[blockID]?.refreshTypingPrediction()
+            if let binding = paneViews[blockID]?.rexPaneBinding {
+                Task { [weak self] in _ = await self?.refreshWorkingDirectory(for: binding) }
+            }
+        case .resized(let cols, let rows, let owner, let hold):
+            if let owner { blockOwners[blockID] = owner } else { blockOwners.removeValue(forKey: blockID) }
+            streamGridDidChange(session, cols: cols, rows: rows, hold: hold)
+        case .childExited:
+            break
+        case .ended(let message):
+            blockStreams.removeValue(forKey: blockID)
+            session.isStreamLive = false
+            paneViews[blockID]?.refreshTypingPrediction()
+            if let message { Self.logger.error("rex stream for \(blockID, privacy: .public) ended: \(message, privacy: .public)") }
+        }
+    }
+
+    /// The block's output from here on is written for `cols` by `rows`, and
+    /// the stream is holding it back until the pane's parser is at that
+    /// grid. A size this client set needs no wait: the pane is already
+    /// where the block is going, and waiting for a size it has since left
+    /// would stall its own resizes. Another client's size is taken on: the
+    /// pane is laid out at that grid and the output goes once the parser
+    /// confirms it, or after a moment if the pane cannot get there.
+    private func streamGridDidChange(_ session: RexPaneSession, cols: Int, rows: Int, hold: Int?) {
+        guard let hold else { return }
+        guard let view = paneViews[session.blockID] else {
+            session.output.release(hold)
+            return
+        }
+        guard blockOwners[session.blockID] != clientID else {
+            view.herdrTargetGrid = nil
+            session.output.release(hold)
+            return
+        }
+        view.herdrTargetGrid = (cols, rows)
+        session.output.probe()
+        let output = session.output
+        Task {
+            try? await Task.sleep(for: .milliseconds(750))
+            output.release(hold)
+        }
+    }
+
+    /// A stream was replaced or lost: no pane may keep predicting against it.
+    func refreshPanePredictions() {
+        for view in paneViews.values { view.refreshTypingPrediction() }
+    }
+
+    // MARK: - Directories
+
+    /// Where the block's foreground program is, asked of the server now. A
+    /// shell's own report can be missing, or describe another machine it
+    /// has connected to; the server looks at the process itself.
+    func refreshWorkingDirectory(for binding: Ghostty.TerminalView.RexPaneBinding) async -> String? {
+        guard isActive, let channel else { return blockDirectories[binding.blockID] }
+        let reply = try? await channel.request(
+            RexTerminalMethod.process,
+            RexBlockCall(sessionId: binding.sessionID, blockId: binding.blockID, args: RexEmptyPayload()),
+            as: RexProcessResult.self)
+        if let directory = reply?.value.workingDirectory { blockDirectories[binding.blockID] = directory }
+        refreshTitle(ofTabShowing: binding.blockID)
+        return blockDirectories[binding.blockID]
+    }
+
+    // MARK: - Titles
+
+    /// A tab whose window has no name, and whose program set no title, is
+    /// named for where it is working, so tabs of one server tell apart.
+    func refreshTitle(of tab: TabModel) {
+        guard tab.rexWindowLabel == nil,
+              let pane = tab.focusedTerminal ?? tab.splitTree.terminalLeaves.first,
+              TabModel.shouldUseFallbackTitle(pane.title),
+              let blockID = pane.rexPaneBinding?.blockID,
+              let directory = blockDirectories[blockID] else { return }
+        tab.applyResolvedTitle(Self.directoryTitle(directory))
+    }
+
+    private func refreshTitle(ofTabShowing blockID: String) {
+        guard let view = paneViews[blockID],
+              let tab = tabs.values.first(where: { $0.id == view.containingTabID }) else { return }
+        refreshTitle(of: tab)
+    }
+
+    /// The directory's own name, or `~` for a home directory. The path may
+    /// be another machine's, so home is told by its shape.
+    nonisolated static func directoryTitle(_ directory: String) -> String {
+        let parts = directory.split(separator: "/")
+        if directory == "/root" || directory == "/var/root" { return "~" }
+        if parts.count == 2, parts[0] == "Users" || parts[0] == "home" { return "~" }
+        return parts.last.map(String.init) ?? "/"
+    }
+
+    // MARK: - Input
+
+    /// A key the surface was given. The surface does not write it: the
+    /// server encodes it against its own terminal state.
+    func sendKey(_ key: RexKey, from session: RexPaneSession) {
+        guard isActive, session.isStreamLive else { return }
+        takeOwnership(of: session)
+        input.enqueue([.key(key)], sessionID: session.sessionID, blockID: session.blockID)
+    }
+
+    /// Bytes the app typed for the user.
+    func sendTyped(_ data: Data, from session: RexPaneSession) {
+        guard isActive else { return }
+        takeOwnership(of: session)
+        input.enqueue(RexTypedInput.items(for: data), sessionID: session.sessionID, blockID: session.blockID)
+    }
+
+    /// Bytes the surface wrote itself that are the user's: a paste, a mouse
+    /// report.
+    func sendWrite(_ data: Data, from session: RexPaneSession) {
+        guard isActive else { return }
+        input.enqueue([.write(data)], sessionID: session.sessionID, blockID: session.blockID)
+    }
+
+    // MARK: - Size and ownership
+
+    func paneGridDidChange(_ session: RexPaneSession, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
+        guard cols > 0, rows > 0 else { return }
+        // Output waiting for a grid goes once the parser says it is there.
+        if session.output.isHolding { session.output.probe() }
+        sendResize(for: session, cols: cols, rows: rows, cellWidthPx: cellWidthPx, cellHeightPx: cellHeightPx)
+    }
+
+    /// The server keeps each client's last size and uses the owner's, so the
+    /// size is always reported, owner or not.
+    private func sendResize(for session: RexPaneSession, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
+        guard isActive, let channel else { return }
+        if let last = session.lastSentGrid, last.cols == cols, last.rows == rows { return }
+        session.lastSentGrid = (cols, rows)
+        let cell = cellWidthPx > 0 && cellHeightPx > 0
+        _ = channel.send(RexTerminalMethod.resize, RexBlockCall(
+            sessionId: session.sessionID,
+            blockId: session.blockID,
+            args: RexTerminalMethod.Resize(
+                columns: cols,
+                rows: rows,
+                cellWidthPx: cell ? cellWidthPx : nil,
+                cellHeightPx: cell ? cellHeightPx : nil
+            )
+        ))
+    }
+
+    /// Reports the pane's default colors. The server answers a program's
+    /// color and light-or-dark queries from what the block's owner reported,
+    /// and like the size it keeps each client's report for when it owns.
+    func sendTheme(for session: RexPaneSession) {
+        guard isActive, let channel, let view = paneViews[session.blockID] else { return }
+        // Captured from the surface's config on every theme change; a pane
+        // attaching before its first config push asks for it directly.
+        if view.herdrHostTheme == nil { view.herdrHostTheme = ghosttyApp?.hostTheme(for: view) }
+        guard let theme = view.herdrHostTheme, session.lastSentTheme != theme else { return }
+        session.lastSentTheme = theme
+        func rgb(_ color: HerdrHostTheme.RGB) -> RexTerminalMethod.SetTheme.RGB { (color.r, color.g, color.b) }
+        _ = channel.send(RexTerminalMethod.setTheme, RexBlockCall(
+            sessionId: session.sessionID,
+            blockId: session.blockID,
+            args: RexTerminalMethod.SetTheme(
+                foreground: rgb(theme.foreground),
+                background: rgb(theme.background),
+                // The cursor follows the text color unless a program sets one.
+                cursor: rgb(theme.foreground),
+                palette: theme.palette.map(rgb),
+                isLight: theme.isLight
+            )
+        ))
+    }
+
+    /// The pane gained or lost focus. The surface's own focus reports never
+    /// leave it, so a program that asked for them hears it from the server.
+    func paneFocusDidChange(_ view: Ghostty.TerminalView, focused: Bool) {
+        guard isActive, let channel, let binding = view.rexPaneBinding,
+              let session = paneSessions[binding.blockID], session.isStreamLive,
+              session.lastSentFocus != focused else { return }
+        session.lastSentFocus = focused
+        _ = channel.send("block.event", RexBlockEventCall.focus(
+            focused, sessionId: binding.sessionID, blockId: binding.blockID))
+    }
+
+    /// Output was dropped before it reached the surface, so the screen is
+    /// wrong: the stream starts over from a new snapshot.
+    func pipelineDidOverflow(blockID: String) {
+        guard let session = paneSessions[blockID] else { return }
+        blockStreams.removeValue(forKey: blockID)?.stop(end: true)
+        session.isStreamLive = false
+        paneViews[blockID]?.resetTypingPrediction()
+        attach(session)
+    }
+
+    /// The pane's theme changed: a new global theme, a tab or window
+    /// override, or a switch between light and dark.
+    func paneThemeDidChange(_ view: Ghostty.TerminalView) {
+        guard let blockID = view.rexPaneBinding?.blockID, let session = paneSessions[blockID] else { return }
+        sendTheme(for: session)
+    }
+
+    /// The user is working in this pane: its block follows this client.
+    func takeOwnership(of session: RexPaneSession) {
+        guard isActive, let channel, let clientID, blockOwners[session.blockID] != clientID else { return }
+        let blockID = session.blockID
+        blockOwners[blockID] = clientID
+        _ = channel.send("session.own_block", RexOwnBlock(
+            sessionId: session.sessionID, blockIds: [blockID], mode: "take"))
+        // The block follows this pane from here: it is no longer held to
+        // the size another client gave it. It leaves that size once it has
+        // read what it was sent for it.
+        guard let view = paneViews[blockID], view.herdrTargetGrid != nil else { return }
+        Task { [weak self, weak view] in
+            await view?.waitUntilOutputIsParsed()
+            guard let self, let view, self.blockOwners[blockID] == self.clientID else { return }
+            view.herdrTargetGrid = nil
+        }
+    }
+
+    // MARK: - Tab selection
+
+    /// The tab showing changed: its panes' blocks follow this client.
+    func selectedTabDidChange() {
+        if isStatusTabRequested, tabsModel?.selectedTabID != gatewayTabID {
+            isStatusTabRequested = false
+            refreshGatewayVisibility()
+        }
+        guard isActive, let tabsModel, let selected = tabsModel.selectedTabID else { return }
+        for (blockID, view) in paneViews where view.containingTabID == selected {
+            if let session = paneSessions[blockID] { takeOwnership(of: session) }
+        }
+    }
+
+    static func selectedTabDidChange(in model: TabsModel) {
+        for controller in all where controller.tabsModel === model {
+            controller.selectedTabDidChange()
+        }
+    }
+
+    // MARK: - Block events
+
+    func handle(_ event: RexBlockEvent) {
+        guard event.creatorName == nil || event.creatorName == Rex.terminalCreator,
+              let view = paneViews[event.blockID] else { return }
+        switch event.name {
+        case "process_changed":
+            guard let change = event.decode(RexProcessChanged.self) else { return }
+            if let cwd = change.foreground?.cwd, cwd.hasPrefix("/") {
+                blockDirectories[event.blockID] = cwd
+                refreshTitle(ofTabShowing: event.blockID)
+            }
+            let program = change.foreground.flatMap { process in
+                ForegroundProgram(
+                    rawName: process.script.map { ($0 as NSString).lastPathComponent } ?? process.name,
+                    source: .rex
+                )
+            }
+            view.setForegroundProgram(program, from: .rex)
+        default:
+            // A pane with a live stream reads its title, directory, bell,
+            // clipboard and notifications from the stream itself.
+            break
+        }
+    }
+}

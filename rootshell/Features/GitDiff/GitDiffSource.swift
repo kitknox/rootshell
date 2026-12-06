@@ -25,6 +25,10 @@ enum GitDiffSource {
     /// Whether `terminal` could answer a diff request at all.
     static func supports(_ terminal: Ghostty.TerminalView) -> Bool {
         guard !terminal.isHerdrCoreMachinePane else { return false }
+        // A Rex block's files are its server's; only a server on this
+        // machine shares them with what runs git here.
+        if terminal.isRexPane, let controller = RexController.controller(for: terminal),
+           !controller.endpoint.isLocal, controller.gatewayTerminal == nil { return false }
         guard let owner = TerminalConnectionOwner.resolve(for: terminal) else { return false }
         switch owner.connectionConfig {
         case .local, .ssh, .mosh, .trzsz, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz: return true
@@ -66,7 +70,7 @@ enum GitDiffSource {
 
         // Only a pane that owns a remote connection can be found by its
         // token; a multiplexer pane reports its own directory instead.
-        let paneScript = !isLocal && !terminal.isMultiplexerPane && !terminal.isHerdrCorePane
+        let paneScript = !isLocal && !terminal.isMultiplexerPane && !terminal.isHerdrCorePane && !terminal.isRexPane
             ? ProjectProbeCommand.paneDirectoryScript(paneToken: terminal.uuid.uuidString)
             : nil
         let (command, nonce) = GitDiffProbeCommand.command(
@@ -97,6 +101,7 @@ enum GitDiffSource {
             return path
         }
         if let path = herdrCoreDirectory(of: terminal) { return path }
+        if terminal.isRexPane { return terminal.rexWorkingDirectory }
         if let pwd = terminal.pwd, pwd.hasPrefix("/") { return pwd }
         guard let owner = TerminalConnectionOwner.resolve(for: terminal) else { return nil }
         return localFallbackDirectory(of: terminal, owner: owner)
@@ -139,6 +144,12 @@ enum GitDiffSource {
             return path
         }
         if let path = herdrCoreDirectory(of: terminal) { return path }
+        // A Rex server knows where each block's program is, whether or not
+        // its shell reports a directory.
+        if let binding = terminal.rexPaneBinding {
+            let controller = RexController.controller(forGateway: binding.gatewayUUID)
+            return await controller?.refreshWorkingDirectory(for: binding) ?? terminal.rexWorkingDirectory
+        }
         if let pwd = terminal.pwd, pwd.hasPrefix("/") { return pwd }
         return localFallbackDirectory(of: terminal, owner: owner)
     }

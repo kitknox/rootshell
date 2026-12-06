@@ -1057,6 +1057,7 @@ extension Ghostty.TerminalView: TerminalSurfaceHost {
     }
 
     func surfaceDidNeedSessionSetup() {
+        syncRexKeyOutput()
         setupPTYAndShell()
     }
 

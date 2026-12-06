@@ -1,0 +1,716 @@
+import CryptoKit
+import Foundation
+import XCTest
+
+/// In-memory Rex server end of a byte pipe: the test feeds what the server
+/// would send and reads back everything the client wrote.
+private actor FakeRexPipe: AsyncBytePipe {
+    private var inbound: [Data] = []
+    private var readers: [CheckedContinuation<Data?, Error>] = []
+    private var closed = false
+    private(set) var written = Data()
+    private var writeWaiters: [(Int, CheckedContinuation<Void, Error>)] = []
+
+    func feed(_ data: Data) {
+        if let reader = readers.first {
+            readers.removeFirst()
+            reader.resume(returning: data)
+        } else {
+            inbound.append(data)
+        }
+    }
+
+    func finish() {
+        closed = true
+        for reader in readers { reader.resume(returning: nil) }
+        readers.removeAll()
+        for (_, waiter) in writeWaiters { waiter.resume(throwing: RexError.closed) }
+        writeWaiters.removeAll()
+    }
+
+    func read(maxBytes: Int) async throws -> Data? {
+        if !inbound.isEmpty { return inbound.removeFirst() }
+        if closed { return nil }
+        return try await withCheckedThrowingContinuation { readers.append($0) }
+    }
+
+    func write(_ data: Data) async throws {
+        guard !closed else { throw RexError.closed }
+        written.append(data)
+        let ready = writeWaiters.filter { written.count >= $0.0 }
+        writeWaiters.removeAll { written.count >= $0.0 }
+        for (_, waiter) in ready { waiter.resume() }
+    }
+
+    func close() async {
+        finish()
+    }
+
+    /// Waits until at least `count` bytes were written; throws once closed.
+    func waitForWritten(_ count: Int) async throws {
+        if written.count >= count { return }
+        guard !closed else { throw RexError.closed }
+        try await withCheckedThrowingContinuation { writeWaiters.append((count, $0)) }
+    }
+
+    /// Everything written from `offset` on.
+    func written(from offset: Int) -> Data {
+        Data(written.dropFirst(offset))
+    }
+}
+
+/// An unmasked frame, as a server sends it.
+private func serverFrame(_ opcode: UInt8, _ payload: Data, fin: Bool = true) -> Data {
+    var frame = Data([(fin ? 0x80 : 0) | opcode])
+    if payload.count < 126 {
+        frame.append(UInt8(payload.count))
+    } else {
+        frame.append(126)
+        frame.append(UInt8(payload.count >> 8))
+        frame.append(UInt8(payload.count & 0xFF))
+    }
+    frame.append(payload)
+    return frame
+}
+
+/// The payloads of the masked frames a client wrote.
+private func clientFrames(_ data: Data) -> [(opcode: UInt8, payload: Data)] {
+    let bytes = [UInt8](data)
+    var frames: [(UInt8, Data)] = []
+    var index = 0
+    while index + 6 <= bytes.count {
+        let opcode = bytes[index] & 0x0F
+        var length = Int(bytes[index + 1] & 0x7F)
+        var header = 2
+        if length == 126 {
+            length = Int(bytes[index + 2]) << 8 | Int(bytes[index + 3])
+            header = 4
+        }
+        let mask = Array(bytes[(index + header)..<(index + header + 4)])
+        let start = index + header + 4
+        guard start + length <= bytes.count else { break }
+        let payload = (0..<length).map { bytes[start + $0] ^ mask[$0 & 3] }
+        frames.append((opcode, Data(payload)))
+        index = start + length
+    }
+    return frames
+}
+
+/// Answers the upgrade request on `pipe` and returns its length.
+private func acceptUpgrade(on pipe: FakeRexPipe, subprotocol: String) async throws -> Int {
+    var request = ""
+    while !request.contains("\r\n\r\n") {
+        try await pipe.waitForWritten(await pipe.written.count + (request.isEmpty ? 1 : 0))
+        request = String(decoding: await pipe.written, as: UTF8.self)
+    }
+    let key = request.components(separatedBy: "\r\n")
+        .first { $0.lowercased().hasPrefix("sec-websocket-key:") }!
+        .split(separator: ":", maxSplits: 1)[1].trimmingCharacters(in: .whitespaces)
+    let accept = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
+    await pipe.feed(Data("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\nSec-WebSocket-Protocol: \(subprotocol)\r\n\r\n".utf8))
+    return request.utf8.count
+}
+
+final class RexProtocolTests: XCTestCase {
+
+    // MARK: - Stream parser
+
+    private let nonce: UInt64 = 751576704500644433
+
+    private var sampleStream: (bytes: Data, parts: [RexStreamPart]) {
+        var snapshot = Data("GHOSTSNP".utf8) + Data([1, 0])
+        snapshot += Data([1, 0, 3, 0, 0, 0, 9, 9, 9, 9, 0xAA, 0xBB, 0xCC])
+        snapshot += Data([6, 0, 0, 0, 0, 0, 1, 2, 3, 4])
+        let resize = Data("\u{1B}_rex1;\(nonce);{\"type\":\"resize\",\"cols\":80,\"rows\":24,\"cell_width_px\":8,\"cell_height_px\":16,\"owner\":null}\u{1B}\\".utf8)
+        let foreign = Data("\u{1B}_rex1;42;{\"type\":\"resize\"}\u{1B}\\".utf8)
+        let body = Data("hello \u{1B}[31mred\u{1B}[0m ".utf8)
+        let exited = Data("\u{1B}_rex1;\(nonce);{\"type\":\"child_exited\",\"exit_code\":3}\u{1B}\\".utf8)
+        return (
+            snapshot + resize + body + foreign + Data("tail".utf8) + exited,
+            [
+                .snapshot(snapshot),
+                .message(.resize(cols: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 16, owner: nil)),
+                .output(body + foreign + Data("tail".utf8)),
+                .message(.childExited(code: 3)),
+            ]
+        )
+    }
+
+    private func parse(_ stream: Data, chunk: Int) throws -> [RexStreamPart] {
+        var parser = RexTerminalStreamParser(nonce: nonce)
+        var parts: [RexStreamPart] = []
+        var offset = 0
+        while offset < stream.count {
+            let count = min(chunk, stream.count - offset)
+            for part in try parser.feed(Data(stream[offset..<(offset + count)])) {
+                if case .output(let more) = part, case .output(let sofar)? = parts.last {
+                    parts[parts.count - 1] = .output(sofar + more)
+                } else {
+                    parts.append(part)
+                }
+            }
+            offset += count
+        }
+        return parts
+    }
+
+    func testStreamSplitsTheSameAtEveryChunkSize() throws {
+        let sample = sampleStream
+        for chunk in [1, 2, 3, 7, 16, 61, sample.bytes.count] {
+            XCTAssertEqual(try parse(sample.bytes, chunk: chunk), sample.parts, "chunk size \(chunk)")
+        }
+    }
+
+    func testStreamWithoutASnapshotIsRefused() {
+        var parser = RexTerminalStreamParser(nonce: nonce)
+        XCTAssertThrowsError(try parser.feed(Data("NOTASNAP..".utf8)))
+    }
+
+    func testResumedStreamHasNoSnapshot() throws {
+        var parser = RexTerminalStreamParser(nonce: nonce, resuming: true)
+        XCTAssertEqual(try parser.feed(Data("plain".utf8)), [.output(Data("plain".utf8))])
+    }
+
+    // MARK: - Typed input
+
+    func testTypedBytesBecomeKeys() {
+        XCTAssertEqual(RexTypedInput.items(for: Data("ls -la".utf8)), [.key(.text("ls -la"))])
+        XCTAssertEqual(
+            RexTypedInput.items(for: Data("a\rb".utf8)),
+            [.key(.text("a")), .key(.named("enter")), .key(.text("b"))])
+        XCTAssertEqual(RexTypedInput.items(for: Data("\u{1b}[A".utf8)), [.key(.named("arrow_up"))])
+        XCTAssertEqual(
+            RexTypedInput.items(for: Data("\u{1b}OB\u{7f}".utf8)),
+            [.key(.named("arrow_down")), .key(.named("backspace"))])
+        XCTAssertEqual(RexTypedInput.items(for: Data("\u{1b}".utf8)), [.key(.named("escape"))])
+        var interrupt = RexKey.named("key_c", mods: "ctrl")
+        interrupt.unshiftedCodepoint = 99
+        XCTAssertEqual(RexTypedInput.items(for: Data([0x03])), [.key(interrupt)])
+    }
+
+    func testAnUnknownSequenceTakesTheRestAsBytes() {
+        XCTAssertEqual(
+            RexTypedInput.items(for: Data("x\u{1b}[200~p".utf8)),
+            [.key(.text("x")), .write(Data("\u{1b}[200~p".utf8))])
+    }
+
+    func testKeyNamesAndMods() {
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0x04), "key_a")
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0x1D), "key_z")
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0x1E), "digit_1")
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0x27), "digit_0")
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0x45), "f12")
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0x68), "f13")
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0x52), "arrow_up")
+        XCTAssertEqual(RexKeyNames.name(hidUsage: 0xFFFF), "unidentified")
+        XCTAssertEqual(RexKeyMods(shift: true, ctrl: true, commandRight: true).wire, "shift+ctrl+super_side")
+        XCTAssertEqual(RexKeyMods().wire, "")
+    }
+
+    func testRepliesAreStrippedOneSequenceAtATime() {
+        let mixed = Data("\u{1b}[?62;c\u{1b}[200~hi\u{1b}[201~\u{1b}[I\u{1b}]11;rgb:0/0/0\u{07}\u{1b}[<0;3;4M".utf8)
+        XCTAssertEqual(
+            HerdrReplyFilter.strippingAutomaticReplies(mixed),
+            Data("\u{1b}[200~hi\u{1b}[201~\u{1b}[<0;3;4M".utf8))
+        XCTAssertEqual(HerdrReplyFilter.strippingAutomaticReplies(Data("\u{1b}[24;80R".utf8)), Data())
+    }
+
+    // MARK: - Wire
+
+    func testHelloStaysUnderTheSizeLimit() throws {
+        let hello = RexHello(
+            apiRevision: Rex.apiRevision,
+            apiMinRevision: Rex.apiRevision,
+            client: RexClientInfo(platform: "ios", name: "rootshell", version: "1.0", label: String(repeating: "x", count: 900)),
+            reconnectToken: String(repeating: "t", count: 40))
+        let data = try hello.encoded()
+        XCTAssertLessThan(data.count, Rex.maxHelloBytes)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["type"] as? String, "hello")
+        XCTAssertEqual(object["api_revision"] as? Int, Rex.apiRevision)
+        XCTAssertEqual(object["reconnect_token"] as? String, String(repeating: "t", count: 40))
+    }
+
+    func testViewDecodesItsSplitTree() throws {
+        let json = #"""
+        {"revision":7,"session_id":"session:s","label":"work","active_window_id":"window:1234abcd","future_field":1,
+         "windows":[{"window_id":"window:1234abcd","label":"Window 1234abcd","focused_block_id":"block:a",
+           "tiled_zoomed_block_id":"block:b",
+           "layers":[{"layer_id":"layer:t","kind":"tiled","bounds":[0,0,1,1],
+             "layout":{"rect":[0,0,1,1],"split":{"split_id":"split:1","direction":"vertical","ratio":0.25,
+               "before":{"rect":[0,0,1,0.25],"block_id":"block:a"},
+               "after":{"rect":[0,0.25,1,0.75],"block_id":"block:b"}}},
+             "blocks":[{"block_id":"block:a","creator_name":"com.superlogical.terminal"},
+                       {"block_id":"block:b","creator_name":"com.superlogical.terminal","owner":"client:x"}]},
+            {"layer_id":"layer:f","kind":"hovering","bounds":[0.1,0.1,0.5,0.5],"state":"minimized","layout":null,"blocks":null}]}]}
+        """#
+        let view = try Rex.decoder.decode(RexSessionView.self, from: Data(json.utf8))
+        XCTAssertEqual(view.revision, 7)
+        let window = try XCTUnwrap(view.windows.first)
+        XCTAssertTrue(window.hasDefaultLabel)
+        XCTAssertEqual(window.tiledZoomedBlockId, "block:b")
+        XCTAssertEqual(window.tiledLayer?.layout?.blockIDs, ["block:a", "block:b"])
+        guard case .split(_, let horizontal, let ratio, _, _, _)? = window.tiledLayer?.layout else {
+            return XCTFail("expected a split")
+        }
+        XCTAssertFalse(horizontal)
+        XCTAssertEqual(ratio, 0.25)
+        // A layer kind this client does not know draws as floating.
+        XCTAssertEqual(window.floatingLayers.map(\.layerId), ["layer:f"])
+        XCTAssertTrue(window.floatingLayers[0].isMinimized)
+        XCTAssertEqual(window.blocks.last?.owner, "client:x")
+    }
+
+    func testEventsDecodeAndUnknownOnesAreSkipped() throws {
+        let viewChanged = #"{"type":"event","seq":4,"payload":{"type":"session_event","payload":{"session_id":"session:s","event":{"type":"session_view_changed","payload":{"revision":9}}}}}"#
+        guard case .event(4, .session("session:s", .viewChanged(9))) = try RexInbound.parse(Data(viewChanged.utf8)) else {
+            return XCTFail("expected a view change")
+        }
+        let bell = #"{"type":"event","seq":5,"payload":{"type":"session_event","payload":{"session_id":"session:s","event":{"type":"block_event","payload":{"block_id":"block:a","creator_name":"com.superlogical.terminal","name":"title_changed","payload":{"title":"vim"}}}}}}"#
+        guard case .event(5, .session(_, .blockEvent(let event))) = try RexInbound.parse(Data(bell.utf8)) else {
+            return XCTFail("expected a block event")
+        }
+        XCTAssertEqual(event.decode(RexTitleChanged.self)?.title, "vim")
+        guard case .event(_, .unknown("from_the_future")) = try RexInbound.parse(
+            Data(#"{"type":"event","seq":6,"payload":{"type":"from_the_future","payload":{}}}"#.utf8)) else {
+            return XCTFail("expected an unknown event")
+        }
+        guard case .unknown = try RexInbound.parse(Data(#"{"type":"from_the_future"}"#.utf8)) else {
+            return XCTFail("expected an unknown message")
+        }
+    }
+
+    // MARK: - WebSocket and control channel
+
+    func testControlChannelMatchesResponsesAndKeepsEventOrder() async throws {
+        let pipe = FakeRexPipe()
+        async let opening = RexWebSocket.connect(
+            pipe: pipe, host: "rex", path: "/api/control", subprotocol: Rex.controlSubprotocol)
+        var offset = try await acceptUpgrade(on: pipe, subprotocol: Rex.controlSubprotocol)
+        let socket = try await opening
+
+        let hello = RexHello(
+            apiRevision: Rex.apiRevision, apiMinRevision: Rex.apiRevision,
+            client: RexClientInfo(platform: "ios", name: "rootshell", version: "1.0", label: nil))
+        async let channelOpening = RexControlChannel.open(socket: socket, hello: hello, onClose: { _ in })
+        try await pipe.waitForWritten(offset + 8)
+        await pipe.feed(serverFrame(1, Data(#"{"type":"welcome","protocol":"rex.control.v1","limits":{"max_message_bytes":1048576},"client":{"id":"client:c","reconnect_token":"tok"},"api_revision":31}"#.utf8)))
+        let channel = try await channelOpening
+        XCTAssertEqual(channel.welcome.client?.id, "client:c")
+        offset = await pipe.written.count
+
+        // Two requests go out in call order; their answers come back swapped,
+        // split across reads, with a ping and an event between them.
+        let first = channel.send("session.list", RexEmptyPayload())
+        let second = channel.send("server.status", RexEmptyPayload())
+        try await pipe.waitForWritten(offset + 60)
+        try await Task.sleep(for: .milliseconds(50))
+        let sent = clientFrames(await pipe.written(from: offset)).filter { $0.opcode == 1 }
+        XCTAssertEqual(sent.count, 2)
+        let methods = try sent.map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0.payload) as? [String: Any])["method"] as? String }
+        XCTAssertEqual(methods, ["session.list", "server.status"])
+
+        let answerTwo = serverFrame(1, Data(#"{"type":"response","id":"2","seq":3,"payload":{"instance_id":"i"}}"#.utf8))
+        await pipe.feed(Data(answerTwo.prefix(10)))
+        await pipe.feed(Data(answerTwo.dropFirst(10)) + serverFrame(9, Data("p".utf8)))
+        await pipe.feed(serverFrame(1, Data(#"{"type":"event","seq":4,"payload":{"type":"keymap_changed","payload":{}}}"#.utf8)))
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1","seq":4,"error":{"code":"conflict","message":"busy","status":409}}"#.utf8)))
+
+        let status = try await second.decoded(RexServerStatus.self)
+        XCTAssertEqual(status.value.instanceId, "i")
+        XCTAssertEqual(status.seq, 3)
+        do {
+            _ = try await first.value()
+            XCTFail("expected an error")
+        } catch let error as RexRemoteError {
+            XCTAssertEqual(error.code, RexRemoteError.conflict)
+        }
+        var seen: [Int] = []
+        for await (seq, _) in channel.events {
+            seen.append(seq)
+            break
+        }
+        XCTAssertEqual(seen, [4])
+        // The ping was answered.
+        let pongs = clientFrames(await pipe.written(from: offset)).filter { $0.opcode == 0xA }
+        XCTAssertEqual(pongs.first?.payload, Data("p".utf8))
+        channel.close()
+    }
+
+    func testARefusedUpgradeCarriesTheServersMessage() async throws {
+        let pipe = FakeRexPipe()
+        async let opening = RexWebSocket.connect(pipe: pipe, host: "rex", path: "/api/control", subprotocol: Rex.controlSubprotocol)
+        try await pipe.waitForWritten(1)
+        let body = #"{"error":"not allowed"}"#
+        await pipe.feed(Data("HTTP/1.1 403 Forbidden\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8))
+        do {
+            _ = try await opening
+            XCTFail("expected a refusal")
+        } catch RexError.refused(let status, let message) {
+            XCTAssertEqual(status, 403)
+            XCTAssertEqual(message, "not allowed")
+        }
+    }
+
+    func testDataTicketDecoding() {
+        XCTAssertEqual(RexDataStream.decodeTicket("AAECAwQFBgcICQoLDA0ODw"), Data(0..<16))
+        XCTAssertNil(RexDataStream.decodeTicket("short"))
+    }
+}
+
+/// Hands the exchange one scripted connection per request.
+private actor FakePairingServer {
+    private var replies: [(status: String, body: String)]
+    private(set) var requests: [String] = []
+
+    init(_ replies: [(status: String, body: String)]) {
+        self.replies = replies
+    }
+
+    func connect() async throws -> FakeRexPipe {
+        guard !replies.isEmpty else { throw RexError.closed }
+        let reply = replies.removeFirst()
+        let pipe = FakeRexPipe()
+        Task {
+            try await pipe.waitForWritten(1)
+            requests.append(String(decoding: await pipe.written(from: 0), as: UTF8.self))
+            let head = "HTTP/1.1 \(reply.status)\r\nContent-Type: application/json\r\n"
+                + "Content-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n\r\n"
+            await pipe.feed(Data((head + reply.body).utf8))
+            await pipe.finish()
+        }
+        return pipe
+    }
+}
+
+final class RexPairingTests: XCTestCase {
+
+    func testPairingLinkParses() {
+        let parsed = RexScannedCode.parse("  rex://pair?a=rxAQID-_&n=My%20Studio&t=tok-_9\n")
+        XCTAssertEqual(parsed, .pairing(RexPairingLink(address: "rxAQID-_", serverName: "My Studio", token: "tok-_9")))
+        XCTAssertEqual(RexScannedCode.parse("rex://pair?a=rxAQID&t=t"),
+                       .pairing(RexPairingLink(address: "rxAQID", serverName: "", token: "t")))
+    }
+
+    func testOtherTextIsNotAPairingLink() {
+        for text in [
+            "", "hello", "rex://pair", "rex://pair?a=rxAQID", "rex://pair?t=tok", "rex://pair?a=AQID&t=tok",
+            "rex://pair?a=rxAQID&a=rxAQID&t=tok", "rex://pair?a=rxAQ ID&t=tok", "rex://open?a=rxAQID&t=tok",
+            "http://studio.example.ts.net", "https://user@studio.example.ts.net",
+            // Other pages: a server's code is its bare address.
+            "https://apps.apple.com/us/app/some-app/id123", "https://studio.example.ts.net/some/path",
+            "https://studio.example.ts.net?x=1", "https://localhost"
+        ] {
+            XCTAssertNil(RexScannedCode.parse(text), text)
+        }
+    }
+
+    func testATailnetAddressIsABareHost() {
+        XCTAssertEqual(RexScannedCode.parse("https://Studio.example.ts.net/"),
+                       .tailnet(URL(string: "https://studio.example.ts.net")!))
+        XCTAssertEqual(RexScannedCode.parse("https://studio.example.ts.net:8443"),
+                       .tailnet(URL(string: "https://studio.example.ts.net:8443")!))
+    }
+
+    func testRelayListDecodes() throws {
+        let json = #"""
+        {"max_age_seconds":3600,"message":"","relays":[
+          {"id":901,"name":"US East","host":"a.example","state":"active"},
+          {"id":902,"name":"EU","host":"b.example","port":8443,"stun_port":3479,"state":"draining"},
+          {"id":903,"host":"c.example"}]}
+        """#
+        let relays = try RexRelayList.relays(in: Data(json.utf8))
+        XCTAssertEqual(relays.map(\.id), [901, 902, 903])
+        XCTAssertEqual(relays[1].stunPort, 3479)
+        XCTAssertEqual(relays.map(\.isInService), [true, false, true])
+    }
+
+    func testHTTPResponseBodies() throws {
+        let plain = try RexHTTP.parse(Data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".utf8))
+        XCTAssertEqual(plain.status, 200)
+        XCTAssertEqual(plain.body, Data("{}".utf8))
+        let chunked = try RexHTTP.parse(Data(
+            "HTTP/1.1 403 Forbidden\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{\"a\"\r\n3;x=1\r\n:1}\r\n0\r\n\r\n".utf8))
+        XCTAssertEqual(chunked.status, 403)
+        XCTAssertEqual(chunked.body, Data(#"{"a":1}"#.utf8))
+        XCTAssertThrowsError(try RexHTTP.parse(Data("nonsense".utf8)))
+    }
+
+    func testAskingReturnsTheCodeToShow() async throws {
+        let server = FakePairingServer([("200 OK", #"{"state":"waiting","code":"123456"}"#)])
+        let code = try await RexPairingExchange.ask(token: "tok", deviceName: "Test Phone") { try await server.connect() }
+        XCTAssertEqual(code, "123456")
+        let request = await server.requests.first ?? ""
+        XCTAssertTrue(request.hasPrefix("POST /pair HTTP/1.1\r\n"), request)
+        XCTAssertTrue(request.contains(#""token":"tok""#))
+        XCTAssertTrue(request.contains(#""name":"Test Phone""#))
+    }
+
+    func testAUsedLinkIsReported() async {
+        let server = FakePairingServer([("403 Forbidden", #"{"reason":"not_pairing","error":"stopped"}"#)])
+        do {
+            _ = try await RexPairingExchange.ask(token: "old", deviceName: "x") { try await server.connect() }
+            XCTFail("expected the link to be refused")
+        } catch {
+            XCTAssertEqual(error as? RexPairingError, .linkStopped)
+        }
+    }
+
+    func testWaitingAsksAgainUntilAllowed() async throws {
+        let server = FakePairingServer([
+            ("200 OK", #"{"state":"waiting","code":"123456"}"#),
+            ("200 OK", #"{"state":"allowed"}"#)
+        ])
+        try await RexPairingExchange.waitUntilAllowed { try await server.connect() }
+        let requests = await server.requests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(requests.allSatisfy { $0.hasPrefix("GET /pair HTTP/1.1\r\n") })
+    }
+
+    func testARefusalEndsTheWait() async {
+        let server = FakePairingServer([("200 OK", #"{"state":"refused"}"#)])
+        do {
+            try await RexPairingExchange.waitUntilAllowed { try await server.connect() }
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? RexPairingError, .refused)
+        }
+    }
+}
+
+final class RexWindowingTests: XCTestCase {
+
+    func testThemeSendsNamedColorsAndOnlyChangedOnesBeyond() throws {
+        var palette: [RexTerminalMethod.SetTheme.RGB] = (0..<256).map { index in
+            RexTerminalMethod.SetTheme.standardColor(index) ?? (UInt8(index), 0, 0)
+        }
+        palette[200] = (1, 2, 3)
+        let theme = RexTerminalMethod.SetTheme(
+            foreground: (0xd6, 0xde, 0xeb), background: (0x01, 0x16, 0x27), cursor: (0x80, 0xa4, 0xc2),
+            palette: palette, isLight: false)
+        XCTAssertEqual(theme.foreground, "#d6deeb")
+        XCTAssertEqual(theme.background, "#011627")
+        XCTAssertEqual(theme.cursor, "#80a4c2")
+        XCTAssertEqual(theme.scheme, "dark")
+        XCTAssertEqual(theme.palette.count, 17)
+        XCTAssertEqual(theme.palette.first, "0=#000000")
+        XCTAssertEqual(theme.palette[15], "15=#0f0000")
+        XCTAssertEqual(theme.palette.last, "200=#010203")
+
+        let call = RexBlockCall(sessionId: "s", blockId: "b", args: theme)
+        let json = try JSONSerialization.jsonObject(with: Rex.encoder.encode(call)) as? [String: Any]
+        XCTAssertEqual(json?["session_id"] as? String, "s")
+        XCTAssertEqual((json?["args"] as? [String: Any])?["scheme"] as? String, "dark")
+    }
+
+    func testStandardPaletteMatchesTheColorCubeAndGrayRamp() {
+        XCTAssertNil(RexTerminalMethod.SetTheme.standardColor(15))
+        XCTAssertTrue(RexTerminalMethod.SetTheme.standardColor(16)! == (0, 0, 0))
+        XCTAssertTrue(RexTerminalMethod.SetTheme.standardColor(196)! == (255, 0, 0))
+        XCTAssertTrue(RexTerminalMethod.SetTheme.standardColor(231)! == (255, 255, 255))
+        XCTAssertTrue(RexTerminalMethod.SetTheme.standardColor(232)! == (8, 8, 8))
+        XCTAssertTrue(RexTerminalMethod.SetTheme.standardColor(255)! == (238, 238, 238))
+    }
+
+    func testEqualBordersGiveEveryPaneAlongADirectionTheSameShare() throws {
+        // Three columns, the last split into two rows.
+        let json = #"""
+        {"rect":[0,0,1,1],"split":{"split_id":"s1","direction":"horizontal","ratio":0.2,
+          "before":{"rect":[0,0,0.2,1],"block_id":"a"},
+          "after":{"rect":[0.2,0,0.8,1],"split":{"split_id":"s2","direction":"horizontal","ratio":0.9,
+            "before":{"rect":[0.2,0,0.7,1],"block_id":"b"},
+            "after":{"rect":[0.9,0,0.1,1],"split":{"split_id":"s3","direction":"vertical","ratio":0.3,
+              "before":{"rect":[0.9,0,0.1,0.3],"block_id":"c"},
+              "after":{"rect":[0.9,0.3,0.1,0.7],"block_id":"d"}}}}}}}
+        """#
+        let layout = try Rex.decoder.decode(RexLayoutNode.self, from: Data(json.utf8))
+        let borders = layout.equalBorders
+        XCTAssertEqual(borders.count, 3)
+        XCTAssertEqual(borders[0].before, "a")
+        XCTAssertEqual(borders[0].after, "b")
+        XCTAssertEqual(borders[0].ratio, 1.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(borders[1], RexLayoutNode.Border(horizontal: true, before: "b", after: "c", ratio: 0.5))
+        XCTAssertEqual(borders[2], RexLayoutNode.Border(horizontal: false, before: "c", after: "d", ratio: 0.5))
+    }
+
+    func testProcessResultPrefersTheForegroundDirectory() throws {
+        let both = #"{"child":{"pid":1,"name":"zsh","cwd":"/Users/x"},"foreground":{"pid":2,"name":"vim","cwd":"/Users/x/project"}}"#
+        XCTAssertEqual(try Rex.decoder.decode(RexProcessResult.self, from: Data(both.utf8)).workingDirectory, "/Users/x/project")
+        let unreadable = #"{"child":{"pid":1,"name":"zsh","cwd":"/Users/x"},"foreground":{"pid":2,"name":"sudo"}}"#
+        XCTAssertEqual(try Rex.decoder.decode(RexProcessResult.self, from: Data(unreadable.utf8)).workingDirectory, "/Users/x")
+        XCTAssertNil(try Rex.decoder.decode(RexProcessResult.self, from: Data("{}".utf8)).workingDirectory)
+    }
+}
+
+final class RexServerLocationTests: XCTestCase {
+
+    func testAskingNeverStartsAServerUnlessTold() {
+        let quiet = RexServerLocation.command(autostart: false, pathPrefix: "PATH=/x:$PATH; ")
+        XCTAssertTrue(quiet.command.contains("--autostart=false"))
+        XCTAssertTrue(quiet.command.hasPrefix("sh -lc 'PATH=/x:$PATH; "))
+        XCTAssertTrue(quiet.command.contains("::REX_START_\(quiet.nonce)::"))
+        // The script sits inside single quotes.
+        XCTAssertEqual(quiet.command.filter { $0 == "'" }.count, 2)
+        XCTAssertTrue(RexServerLocation.command(autostart: true, pathPrefix: "").command.contains("--autostart=true"))
+    }
+
+    func testAnswerReadsTheSocketFromTheServersEndpoint() {
+        let output = """
+        motd noise
+        ::REX_START_ab12::
+        ::REX:INSTALLED::
+        {"endpoint":"unix:///Users/x/Library/Application%20Support/rex/server.sock","host_id":"h1","rex_version":"1.0.1","session_count":2}
+        ::REX_END_ab12::
+        """
+        XCTAssertEqual(RexServerLocation.parse(output, nonce: "ab12"), .server(RexServerLocation(
+            socketPath: "/Users/x/Library/Application Support/rex/server.sock", hostID: "h1", version: "1.0.1")))
+    }
+
+    func testAnswerTellsNotInstalledFromNotRunning() {
+        XCTAssertEqual(RexServerLocation.parse("::REX_START_n1::\n::REX_END_n1::", nonce: "n1"), .notInstalled)
+        XCTAssertEqual(
+            RexServerLocation.parse("::REX_START_n1::\n::REX:INSTALLED::\n::REX_END_n1::", nonce: "n1"), .notRunning)
+        XCTAssertEqual(
+            RexServerLocation.parse(
+                "::REX_START_n1::\n::REX:INSTALLED::\n{\"endpoint\":\"https://rex.example.ts.net\"}\n::REX_END_n1::",
+                nonce: "n1"),
+            .notRunning)
+        // Cut off, or another command's markers.
+        XCTAssertNil(RexServerLocation.parse("::REX_START_n1::\n::REX:INSTALLED::", nonce: "n1"))
+        XCTAssertNil(RexServerLocation.parse("::REX_START_n2::\n::REX_END_n2::", nonce: "n1"))
+    }
+}
+
+final class RexDiscoveryTests: XCTestCase {
+
+    func testEveryCallLeavesAStoppedServerStopped() {
+        let section = RexDiscoveryCommand.section(nonce: "n1", skipCaptures: false)
+        // Every use of the binary but the test that it exists.
+        let calls = section.components(separatedBy: "\"$_rex\" --").dropFirst()
+        XCTAssertEqual(calls.count, 4)
+        XCTAssertTrue(calls.allSatisfy { $0.hasPrefix("autostart=false ") })
+        XCTAssertFalse(section.contains("'"))
+        XCTAssertFalse(RexDiscoveryCommand.section(nonce: "n1", skipCaptures: true).contains("capture"))
+    }
+
+    func testSessionsCarryTheirAttachedStateAndPreview() {
+        let output = """
+        {"sessions":[{"session_id":"session:a","label":"work"},{"session_id":"session:b","label":"logs"}]}
+
+        ::REXD:CLIENTS::
+        {"clients":[{"client_id":"c1","session_ids":["session:b"]},{"client_id":"c2","session_ids":[]}]}
+
+        ::REXD:CAP:session:a::
+        \u{1b}[1mprompt\u{1b}[0m $ ls
+        file
+
+        ::REXD:CAP:session:b::
+
+        """
+        let sessions = RexDiscoveryParser.parse(output: output)
+        XCTAssertEqual(sessions.map(\.id), ["session:a", "session:b"])
+        XCTAssertEqual(sessions.map(\.label), ["work", "logs"])
+        XCTAssertEqual(sessions.map(\.isAttached), [false, true])
+        XCTAssertEqual(sessions[0].capturedContent, "\u{1b}[1mprompt\u{1b}[0m $ ls\nfile")
+        XCTAssertNil(sessions[1].capturedContent)
+    }
+
+    func testAHostWithNothingToReportHasNoSessions() {
+        XCTAssertEqual(RexDiscoveryParser.parse(output: ""), [])
+        XCTAssertEqual(RexDiscoveryParser.parse(output: "\n::REXD:CLIENTS::\n\n"), [])
+        XCTAssertEqual(RexDiscoveryParser.parse(output: "rex: no server is running\n::REXD:CLIENTS::\n"), [])
+        XCTAssertEqual(RexDiscoveryParser.parse(output: "{\"sessions\":[]}\n::REXD:CLIENTS::\n{\"clients\":[]}\n"), [])
+        // Cut off mid-list.
+        XCTAssertEqual(RexDiscoveryParser.parse(output: "{\"sessions\":[{\"session_id\":\"s"), [])
+    }
+}
+
+final class RexStreamRecoveryTests: XCTestCase {
+
+    /// A snapshot of one empty record and FINISH, then output.
+    private func stream(nonce: UInt64) -> (bytes: Data, snapshotLength: Int) {
+        var snapshot = RexTerminalStreamParser.snapshotMagic
+        snapshot.append(contentsOf: [1, 0])                        // version
+        snapshot.append(contentsOf: [1, 0, 4, 0, 0, 0, 0, 0, 0, 0]) // tag 1, 4 bytes, crc
+        snapshot.append(contentsOf: [9, 9, 9, 9])
+        snapshot.append(contentsOf: [6, 0, 0, 0, 0, 0, 0, 0, 0, 0]) // FINISH, empty
+        var bytes = snapshot
+        bytes.append(Data("hello \u{1B}_rex1;\(nonce);{\"type\":\"resize\",\"cols\":80,\"rows\":24} \u{1B}\\ world".utf8))
+        return (bytes, snapshot.count)
+    }
+
+    func testAParserCarriedAcrossACutReadsTheStreamAsIfUncut() throws {
+        let (bytes, snapshotLength) = stream(nonce: 7)
+        var whole = RexTerminalStreamParser(nonce: 7)
+        let expected = try whole.feed(bytes)
+        XCTAssertEqual(expected.first, .snapshot(Data(bytes.prefix(snapshotLength))))
+
+        // Cut inside the snapshot, right after a lone ESC, and inside the message.
+        let escape = bytes.firstIndex(of: 0x1B)!
+        for cut in [5, snapshotLength - 3, escape + 1, escape + 9] {
+            var parser = RexTerminalStreamParser(nonce: 7)
+            var parts = try parser.feed(Data(bytes.prefix(cut)))
+            XCTAssertEqual(parser.isBetweenMessages, false, "cut at \(cut)")
+            // What a resume does: the same parser takes the bytes after the count.
+            var carried = parser
+            parts += try carried.feed(Data(bytes.dropFirst(cut)))
+            XCTAssertEqual(Self.joined(parts), Self.joined(expected), "cut at \(cut)")
+        }
+    }
+
+    func testAParserBetweenMessagesHoldsNothing() throws {
+        let (bytes, _) = stream(nonce: 7)
+        var parser = RexTerminalStreamParser(nonce: 7)
+        _ = try parser.feed(bytes)
+        XCTAssertTrue(parser.isBetweenMessages)
+        XCTAssertFalse(RexTerminalStreamParser(nonce: 7).isBetweenMessages)
+        XCTAssertTrue(RexTerminalStreamParser(nonce: 7, resuming: true).isBetweenMessages)
+    }
+
+    /// Adjacent output joined, so chunking does not matter to the comparison.
+    private static func joined(_ parts: [RexStreamPart]) -> [RexStreamPart] {
+        var result: [RexStreamPart] = []
+        for part in parts {
+            if case .output(let data) = part, case .output(let last)? = result.last {
+                result[result.count - 1] = .output(last + data)
+            } else {
+                result.append(part)
+            }
+        }
+        return result
+    }
+
+    func testWritesAreCutToTheMessageLimitOnCharacterBoundaries() {
+        let text = String(repeating: "é", count: 4000)
+        let data = Data(text.utf8)
+        let chunk = RexInputQueue.chunk(of: data, messageLimit: 4096)
+        XCTAssertLessThanOrEqual(chunk.count, (4096 - 1024) / 6)
+        XCTAssertEqual(chunk.count % 2, 0)
+        XCTAssertNotNil(String(data: chunk, encoding: .utf8))
+        XCTAssertEqual(RexInputQueue.chunk(of: Data("short".utf8), messageLimit: 4096), Data("short".utf8))
+        // The worst case still fits: every byte escaped to six characters.
+        let controls = Data(repeating: 0x01, count: 10_000)
+        let worst = RexInputQueue.chunk(of: controls, messageLimit: 4096)
+        let encoded = try? Rex.encoder.encode(RexBlockCall(
+            sessionId: String(repeating: "s", count: 64), blockId: String(repeating: "b", count: 64),
+            args: RexTerminalMethod.Write(data: String(decoding: worst, as: UTF8.self))))
+        XCTAssertLessThan((encoded?.count ?? .max) + 200, 4096)
+    }
+
+    func testACharacterCutByAReadWaitsForItsRest() {
+        let euro = Data("€".utf8)
+        // A read that ends inside a character leaves its start out.
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data("ab".utf8) + euro.prefix(1)), 2)
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data("ab".utf8) + euro.prefix(2)), 2)
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: euro.prefix(1)), 0)
+        // Whole characters, plain bytes and a slice all count in full.
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data("ab".utf8) + euro), 5)
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data("abc".utf8)), 3)
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data()), 0)
+        let slice = (Data("xx".utf8) + euro + Data("é".utf8).prefix(1)).dropFirst(2)
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: slice), 3)
+        // Bytes that are not the start of a character are not held back.
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data([0x41, 0xFF])), 2)
+        XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data([0x80, 0x80])), 2)
+    }
+}

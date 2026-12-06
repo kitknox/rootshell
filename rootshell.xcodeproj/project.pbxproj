@@ -300,6 +300,21 @@
 		4E8C080100000000000000A4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift */; };
 		4E8C080100000000000000A5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift */; };
 		5198F795D57004F4C6322178 /* bat_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47BTP0012F680000AABB0001 /* bat_ios */; };
+		5245580000000000000000A1 /* rootshell/Features/Rex/Protocol/RexWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B1 /* rootshell/Features/Rex/Protocol/RexWire.swift */; };
+		5245580000000000000000A2 /* rootshell/Features/Rex/Protocol/RexModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B2 /* rootshell/Features/Rex/Protocol/RexModels.swift */; };
+		5245580000000000000000A3 /* rootshell/Features/Rex/Protocol/RexMethods.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B3 /* rootshell/Features/Rex/Protocol/RexMethods.swift */; };
+		5245580000000000000000A4 /* rootshell/Features/Rex/Protocol/RexWebSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B4 /* rootshell/Features/Rex/Protocol/RexWebSocket.swift */; };
+		5245580000000000000000A5 /* rootshell/Features/Rex/Protocol/RexControlChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B5 /* rootshell/Features/Rex/Protocol/RexControlChannel.swift */; };
+		5245580000000000000000A6 /* rootshell/Features/Rex/Protocol/RexDataStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B6 /* rootshell/Features/Rex/Protocol/RexDataStream.swift */; };
+		5245580000000000000000A7 /* rootshell/Features/Rex/Protocol/RexTerminalStreamParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B7 /* rootshell/Features/Rex/Protocol/RexTerminalStreamParser.swift */; };
+		5245580000000000000000A8 /* rootshell/Features/Rex/Transport/RexTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B8 /* rootshell/Features/Rex/Transport/RexTransport.swift */; };
+		5245580000000000000000A9 /* rootshell/Features/Rex/RexInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000B9 /* rootshell/Features/Rex/RexInput.swift */; };
+		5245580000000000000000AA /* rootshell/Features/Rex/Pairing/RexPairingLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BA /* rootshell/Features/Rex/Pairing/RexPairingLink.swift */; };
+		5245580000000000000000AB /* rootshell/Features/Rex/Pairing/RexPairingExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BB /* rootshell/Features/Rex/Pairing/RexPairingExchange.swift */; };
+		5245580000000000000000AC /* rootshell/Features/Rex/Pairing/RexRelayList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BC /* rootshell/Features/Rex/Pairing/RexRelayList.swift */; };
+		5245580000000000000000AD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift */; };
+		5245580000000000000000AE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift */; };
+		5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */; };
 		56DC6F220B1EEFB3D6E09182 /* GhosttyKitAppStore in Frameworks */ = {isa = PBXBuildFile; productRef = 1F83B189B33FFF1BDDA28F6B /* GhosttyKitAppStore */; };
 		578D6F01AF094AFD41054637 /* ripgrep_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47RGP0012F680000AABB0001 /* ripgrep_ios */; };
 		58C561D6471D9A73F6449307 /* Release-AppStore.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 47511ACF2EDF598900696C18 /* Release-AppStore.xcconfig */; };
@@ -786,6 +801,21 @@
 		4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreChannel.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B1 /* rootshell/Features/Rex/Protocol/RexWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexWire.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B2 /* rootshell/Features/Rex/Protocol/RexModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexModels.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B3 /* rootshell/Features/Rex/Protocol/RexMethods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexMethods.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B4 /* rootshell/Features/Rex/Protocol/RexWebSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexWebSocket.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B5 /* rootshell/Features/Rex/Protocol/RexControlChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexControlChannel.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B6 /* rootshell/Features/Rex/Protocol/RexDataStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexDataStream.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B7 /* rootshell/Features/Rex/Protocol/RexTerminalStreamParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexTerminalStreamParser.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B8 /* rootshell/Features/Rex/Transport/RexTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Transport/RexTransport.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000B9 /* rootshell/Features/Rex/RexInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexInput.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000BA /* rootshell/Features/Rex/Pairing/RexPairingLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Pairing/RexPairingLink.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000BB /* rootshell/Features/Rex/Pairing/RexPairingExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Pairing/RexPairingExchange.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000BC /* rootshell/Features/Rex/Pairing/RexRelayList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Pairing/RexRelayList.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000BD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexServerLocation.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000BE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexInputQueue.swift; sourceTree = SOURCE_ROOT; };
 		992A6D1173F54B70A4EDBA3E /* joe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = joe; path = Resources/joe; sourceTree = "<group>"; };
 		DD1249A5776E91521A4BEA8A /* rootshell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = rootshell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/TSSH/Transport/TSSHResizeController.swift; sourceTree = SOURCE_ROOT; };
@@ -1404,6 +1434,21 @@
 				4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */,
 				4E8C080100000000000000B4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift */,
 				4E8C080100000000000000B5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift */,
+				5245580000000000000000B1 /* rootshell/Features/Rex/Protocol/RexWire.swift */,
+				5245580000000000000000B2 /* rootshell/Features/Rex/Protocol/RexModels.swift */,
+				5245580000000000000000B3 /* rootshell/Features/Rex/Protocol/RexMethods.swift */,
+				5245580000000000000000B4 /* rootshell/Features/Rex/Protocol/RexWebSocket.swift */,
+				5245580000000000000000B5 /* rootshell/Features/Rex/Protocol/RexControlChannel.swift */,
+				5245580000000000000000B6 /* rootshell/Features/Rex/Protocol/RexDataStream.swift */,
+				5245580000000000000000B7 /* rootshell/Features/Rex/Protocol/RexTerminalStreamParser.swift */,
+				5245580000000000000000B8 /* rootshell/Features/Rex/Transport/RexTransport.swift */,
+				5245580000000000000000B9 /* rootshell/Features/Rex/RexInput.swift */,
+				5245580000000000000000BA /* rootshell/Features/Rex/Pairing/RexPairingLink.swift */,
+				5245580000000000000000BB /* rootshell/Features/Rex/Pairing/RexPairingExchange.swift */,
+				5245580000000000000000BC /* rootshell/Features/Rex/Pairing/RexRelayList.swift */,
+				5245580000000000000000BD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift */,
+				5245580000000000000000BE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift */,
+				5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */,
 				F210A5E40000000000000013 /* rootshell/Features/Herdr/HerdrControlChannel.swift */,
 				F210A5E40000000000000012 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift */,
 				47AC7E57000000000000F7B1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift */,
@@ -2486,6 +2531,21 @@
 				4E8C080100000000000000A3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift in Sources */,
 				4E8C080100000000000000A4 /* rootshell/Features/HerdrCore/HerdrCoreLaunchCommand.swift in Sources */,
 				4E8C080100000000000000A5 /* rootshell/Features/HerdrCore/HerdrCoreChannel.swift in Sources */,
+				5245580000000000000000A1 /* rootshell/Features/Rex/Protocol/RexWire.swift in Sources */,
+				5245580000000000000000A2 /* rootshell/Features/Rex/Protocol/RexModels.swift in Sources */,
+				5245580000000000000000A3 /* rootshell/Features/Rex/Protocol/RexMethods.swift in Sources */,
+				5245580000000000000000A4 /* rootshell/Features/Rex/Protocol/RexWebSocket.swift in Sources */,
+				5245580000000000000000A5 /* rootshell/Features/Rex/Protocol/RexControlChannel.swift in Sources */,
+				5245580000000000000000A6 /* rootshell/Features/Rex/Protocol/RexDataStream.swift in Sources */,
+				5245580000000000000000A7 /* rootshell/Features/Rex/Protocol/RexTerminalStreamParser.swift in Sources */,
+				5245580000000000000000A8 /* rootshell/Features/Rex/Transport/RexTransport.swift in Sources */,
+				5245580000000000000000A9 /* rootshell/Features/Rex/RexInput.swift in Sources */,
+				5245580000000000000000AA /* rootshell/Features/Rex/Pairing/RexPairingLink.swift in Sources */,
+				5245580000000000000000AB /* rootshell/Features/Rex/Pairing/RexPairingExchange.swift in Sources */,
+				5245580000000000000000AC /* rootshell/Features/Rex/Pairing/RexRelayList.swift in Sources */,
+				5245580000000000000000AD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift in Sources */,
+				5245580000000000000000AE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift in Sources */,
+				5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */,
 				F210A5E40000000000000003 /* rootshell/Features/Herdr/HerdrControlChannel.swift in Sources */,
 				F210A5E40000000000000002 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift in Sources */,
 				47AC7E57000000000000F7A1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift in Sources */,
@@ -2748,7 +2808,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -2810,7 +2870,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -2872,7 +2932,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -2929,7 +2989,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -2976,7 +3036,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -3023,7 +3083,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -3070,7 +3130,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -3118,7 +3178,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -3166,7 +3226,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -3214,7 +3274,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -3262,7 +3322,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
@@ -3997,7 +4057,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4114,7 +4174,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4242,7 +4302,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4372,7 +4432,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4722,7 +4782,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4781,7 +4841,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5018,7 +5078,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5084,7 +5144,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5149,7 +5209,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5209,7 +5269,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5269,7 +5329,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5330,7 +5390,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5390,7 +5450,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5448,7 +5508,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5779,7 +5839,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5844,7 +5904,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6557,7 +6617,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6623,7 +6683,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6690,7 +6750,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6752,7 +6812,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6810,7 +6870,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access may be used for YubiKey QR code provisioning.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";

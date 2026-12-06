@@ -95,7 +95,7 @@ private struct TabGroupHeaderIcon: View {
         switch groupID.kind {
         case .remoteDomain, .remoteHost:
             return domainCandidate(groupID.value)
-        case .local, .remoteNetwork, .tmux, .herdr, .herdrCore, .other:
+        case .local, .remoteNetwork, .tmux, .herdr, .herdrCore, .rex, .other:
             return nil
         }
     }
@@ -414,6 +414,11 @@ struct VerticalTabSidebar: View {
             if case .agentPane(let paneID) = kind {
                 return "pane-\(tab.id.uuidString)-\(paneID.uuidString)"
             }
+            // A Rex server's header can share its tab with that tab's own
+            // row (the shell whose connection carries the server).
+            if case .gatewayHeader(_, _, let ownerID) = kind, RexController.controller(forGateway: ownerID) != nil {
+                return "rex-server-\(ownerID.uuidString)"
+            }
             return tab.id.uuidString
         }
 
@@ -442,6 +447,8 @@ struct VerticalTabSidebar: View {
             case .groupHeader(let groupID, _, _, _, _):
                 return groupID
             case .gatewayHeader(_, _, let ownerID):
+                // A Rex server's sessions are sections of their own.
+                if RexController.controller(forGateway: ownerID) != nil { return nil }
                 return tab.isHerdrGateway ? .herdr(ownerID: ownerID) : .tmux(ownerID: ownerID)
             case .flat, .windowRow, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
                     .herdrWorkspaceHeader, .herdrCoreTerminal:
@@ -1126,7 +1133,9 @@ struct VerticalTabSidebar: View {
     /// Via the controller, since onSelectTab never unhides; without one, clear
     /// the flag so the tab can't become unreachable. (id=tmux-hidden-gateway)
     private func showHiddenGateway(_ tab: TabModel) {
-        if let controller = tmuxController(tab) {
+        if tab.isRexGateway, let controller = RexController.controller(forTab: tab) {
+            controller.showStatusTab()
+        } else if let controller = tmuxController(tab) {
             controller.showGatewayTab(andSelect: true)
         } else if tab.isHerdrGateway, let controller = HerdrController.controller(forAnyTab: tab) {
             controller.showGatewayTab()
@@ -1215,6 +1224,7 @@ struct VerticalTabSidebar: View {
                     )
                 } menu: {
                     moveGroupToWindowItems(for: groupID, isGateway: false)
+                    rexGroupHeaderMenu(for: groupID)
                 }
                 .equatable()
             case .gatewayHeader(let collapsed, let windowCount, let ownerID):
@@ -1229,7 +1239,9 @@ struct VerticalTabSidebar: View {
                 SidebarContextMenuRow(identity: menuRowIdentity(for: row, presentation: header)) {
                     header
                 } menu: {
-                    if row.tab.isHerdrGateway {
+                    if let controller = RexController.controller(forGateway: ownerID) {
+                        RexServerMenuItems(controller: controller)
+                    } else if row.tab.isHerdrGateway {
                         herdrGatewayHeaderMenu(for: row.tab)
                     } else {
                         gatewayHeaderMenu(for: row.tab, ownerID: ownerID)
@@ -1724,7 +1736,8 @@ struct VerticalTabSidebar: View {
                 .foregroundColor(.secondary.opacity(0.75))
                 .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
         }
-        .padding(.leading, 10)
+        // A Rex session's header sits under its server's.
+        .padding(.leading, 10 + CGFloat(row.indentLevel) * 20)
         .padding(.trailing, 8)
         .frame(height: max(34, metrics.rowHeight - 10))
         .contentShape(Rectangle())
@@ -1745,6 +1758,7 @@ struct VerticalTabSidebar: View {
         case .tmux: return "rectangle.stack"
         case .herdr: return MultiplexerType.herdr.iconName
         case .herdrCore: return "server.rack"
+        case .rex: return "rectangle.split.2x1"
         case .other: return "square.stack.3d.up"
         }
     }
@@ -1761,16 +1775,108 @@ struct VerticalTabSidebar: View {
         }
     }
 
+    /// A Rex server's header, in the shape of a multiplexer gateway's: the
+    /// machine, how it is reached, what is open on it, and the same three
+    /// buttons. Its tab is the connection's status tab, or the shell whose
+    /// connection carries the server.
+    private func rexServerHeaderRow(
+        row: SidebarRow,
+        controller: RexController,
+        isHighlighted: Bool,
+        collapsed: Bool,
+        windowCount: Int
+    ) -> SidebarGatewayHeaderItem {
+        let ownerID = controller.gatewayUUID
+        let attached = controller.attachedSessionIDs
+        // One session reads like a tmux gateway's; several are named by
+        // their own headers underneath.
+        let session: String? = attached.count == 1
+            ? controller.sessions.first { $0.sessionId == attached[0] }?.label
+            : (attached.isEmpty ? nil : String(localized: "\(attached.count) sessions", comment: "Sidebar: Rex server detail"))
+        let tabs: String? = switch windowCount {
+        case 0: nil
+        case 1: String(localized: "1 tab", comment: "Sidebar: Rex server detail")
+        default: String(localized: "\(windowCount) tabs", comment: "Sidebar: Rex server detail")
+        }
+        let selectedOwner = tabsModel.selectedTabID
+            .flatMap { tabsModel.tab(withID: $0) }
+            .flatMap { $0.isRexWindow || $0.isRexGateway ? $0.rexGatewayUUID : nil }
+        return SidebarGatewayHeaderItem(
+            tab: row.tab,
+            tabsModel: tabsModel,
+            familyID: .rex(ownerID: ownerID, sessionID: attached.first ?? ""),
+            isHiddenKind: false,
+            tmuxBadge: nil,
+            naming: GatewayNaming(machine: controller.serverName, isLocal: false),
+            collapsed: collapsed,
+            windowCount: windowCount,
+            isHighlighted: isHighlighted,
+            indentLevel: row.indentLevel,
+            metrics: metrics,
+            accentTint: accentTint,
+            showsDashboard: true,
+            showsWindowButtons: !usesCompactLayout,
+            detailOverride: TabOrderRules.scopeTitle(
+                components: [controller.kindLabel, session, tabs], fallback: ""),
+            isActiveOverride: selectedOwner == ownerID,
+            leadingSymbol: controller.endpoint.symbolName,
+            dimsWhenHidden: false,
+            newWindowHelp: "New Rex tab",
+            dashboardHelp: "Rex sessions",
+            isDocked: isDocked,
+            staysOpenOnSelect: staysOpenOnSelect,
+            onToggleCollapse: { toggleGatewayCollapse(ownerID) },
+            onNewWindow: { [weak controller] in
+                guard let controller else { return }
+                let selected = tabsModel.selectedTabID.flatMap { tabsModel.tab(withID: $0) }
+                if let selected, selected.isRexWindow, selected.rexGatewayUUID == ownerID {
+                    controller.requestNewWindow(near: selected)
+                } else if let sessionID = controller.attachedSessionIDs.first {
+                    controller.requestNewWindow(inSession: sessionID)
+                } else {
+                    controller.createSession(label: nil)
+                }
+            },
+            onShowDashboard: { [weak controller] in controller?.showStatusTab() },
+            onClose: { onCloseTab(row.tab.id) },
+            onTap: { [weak controller] in
+                highlightedRowID = row.id
+                controller?.showStatusTab()
+            },
+            onHoverChange: nil,
+            previewAnchors: nil
+        )
+    }
+
+    /// A window tab of the Rex session a group shows, to act on the session.
+    private func rexGroupTab(_ groupID: TabGroupID) -> TabModel? {
+        guard groupID.kind == .rex else { return nil }
+        return tabsModel.tabs.first { tab in
+            guard tab.isRexWindow, let ownerID = tab.rexGatewayUUID, let sessionID = tab.rexSessionId else { return false }
+            return TabGroupID.rex(ownerID: ownerID, sessionID: sessionID) == groupID
+        }
+    }
+
+    /// A Rex session's group header acts on the session, not on a tab.
+    @ViewBuilder
+    private func rexGroupHeaderMenu(for groupID: TabGroupID) -> some View {
+        if let tab = rexGroupTab(groupID) {
+            RexSessionMenuItems(tab: tab)
+        }
+    }
+
     @ViewBuilder
     private func flatRowMenu(for tab: TabModel) -> some View {
         connectionAddressCopyItems(for: tab)
         connectionInfoItem(for: tab)
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
+        RexTabMenuItems(tab: tab)
         transferAndThemeItems(for: tab)
         moveToWindowItems(for: tab)
         groupOverrideMenuItem(for: tab)
         Divider()
         HerdrGatewayDetachMenuItem(tab: tab, dialogs: herdrDialogs)
+        RexDetachMenuItems(tab: tab)
         MultiplexerDetachMenuItem(tab: tab) { tab in
             _ = MuxSessionDetach.detach(tab: tab, tmuxController: tmuxController)
         }
@@ -2110,6 +2216,17 @@ struct VerticalTabSidebar: View {
             return
         }
 
+        // A Rex tab moves only among its session's tabs: the server keeps
+        // each session's order, and the drop tells it the new place.
+        if source.tab.isRexWindow {
+            let siblingIDs = rows.filter { $0.dragClass == .local && Self.isRexSessionSibling(source.tab, $0.tab) }
+                .map(\.tab.id)
+            guard target.dragClass == .local, Self.isRexSessionSibling(source.tab, target.tab),
+                  let moved = TabOrderRules.moving(draggingID, to: target.tab.id, in: siblingIDs) else { return }
+            onReorderClass(moved, draggingID)
+            return
+        }
+
         if tabsModel.isGroupedModeEnabled,
            case .groupHeader(let groupID, _, _, _, _) = target.kind {
             let targetID = firstMoveTarget(inGroup: groupID, excluding: draggingID)
@@ -2250,6 +2367,12 @@ struct VerticalTabSidebar: View {
             && target.herdrWorkspaceId == source.herdrWorkspaceId
     }
 
+    private static func isRexSessionSibling(_ source: TabModel, _ target: TabModel) -> Bool {
+        target.isRexWindow
+            && target.rexGatewayUUID == source.rexGatewayUUID
+            && target.rexSessionId == source.rexSessionId
+    }
+
     private func moveDraggedTab(_ draggingID: UUID, near targetID: UUID) {
         guard let from = tabsModel.index(of: draggingID),
               let to = tabsModel.index(of: targetID),
@@ -2329,6 +2452,11 @@ struct VerticalTabSidebar: View {
         ownerID: UUID,
         gatewayOwnerIDs: [UUID]
     ) -> SidebarGatewayHeaderItem {
+        if let controller = RexController.controller(forGateway: ownerID) {
+            return rexServerHeaderRow(
+                row: row, controller: controller, isHighlighted: isHighlighted, collapsed: collapsed,
+                windowCount: windowCount)
+        }
         let isHerdr = row.tab.isHerdrGateway
         let familyID: TabGroupID = isHerdr ? .herdr(ownerID: ownerID) : .tmux(ownerID: ownerID)
         return SidebarGatewayHeaderItem(
@@ -2625,15 +2753,95 @@ struct VerticalTabSidebar: View {
         return result
     }
 
+    /// The Rex connection `tab` belongs to: one of its window tabs, its
+    /// status tab, or the shell whose connection carries it.
+    private func rexController(owning tab: TabModel) -> RexController? {
+        if tab.isRexWindow || tab.isRexGateway { return RexController.controller(forTab: tab) }
+        for pane in tab.splitTree {
+            if let controller = RexController.controller(forGateway: pane.uuid) { return controller }
+        }
+        return nil
+    }
+
+    /// A Rex server's header, then its tabs. A server with one session open
+    /// lists that session's tabs directly, as a tmux gateway does; with
+    /// several, each session gets a header of its own, as herdr's
+    /// workspaces do.
+    private func buildRexFamilyRows(
+        _ controller: RexController,
+        isFiltering: Bool,
+        matches: (TabModel) -> Bool
+    ) -> [SidebarRow] {
+        let ownerID = controller.gatewayUUID
+        guard let gatewayTabID = controller.gatewayTabID, let gateway = tabsModel.tab(withID: gatewayTabID),
+              let gatewayIndex = tabsModel.index(of: gateway.id) else { return [] }
+        let windows = tabsModel.tabs.filter { $0.isRexWindow && $0.rexGatewayUUID == ownerID }
+        let matching = windows.filter(matches)
+        let headerMatches = matches(gateway)
+        if isFiltering && !headerMatches && matching.isEmpty { return [] }
+
+        let collapsed = !isFiltering && collapsedGateways.contains(ownerID)
+        var rows = [SidebarRow(
+            tab: gateway,
+            kind: .gatewayHeader(collapsed: collapsed, windowCount: windows.count, ownerID: ownerID),
+            flatIndex: gatewayIndex
+        )]
+        guard !collapsed else { return rows }
+
+        let shown = isFiltering ? (headerMatches ? windows : matching) : windows
+        let showsSessions = controller.attachedSessionIDs.count > 1
+        for sessionID in controller.attachedSessionIDs {
+            let members = shown.filter { $0.rexSessionId == sessionID }
+            guard let first = members.first else { continue }
+            var indent = 1
+            if showsSessions {
+                let groupID = TabGroupID.rex(ownerID: ownerID, sessionID: sessionID)
+                let sessionCollapsed = !isFiltering && collapsedGroups.contains(groupID.rawValue)
+                rows.append(SidebarRow(
+                    tab: first,
+                    kind: .groupHeader(
+                        groupID: groupID,
+                        title: first.rexSessionLabel ?? groupID.title,
+                        count: members.count,
+                        isActive: tabsModel.selectedGroupID == groupID,
+                        collapsed: sessionCollapsed
+                    ),
+                    flatIndex: tabsModel.index(of: first.id) ?? gatewayIndex,
+                    indentLevel: 1
+                ))
+                if sessionCollapsed { continue }
+                indent = 2
+            }
+            for member in members {
+                guard let index = tabsModel.index(of: member.id) else { continue }
+                rows.append(SidebarRow(tab: member, kind: .flat, flatIndex: index, indentLevel: indent))
+            }
+        }
+        return rows
+    }
+
     private func buildGroupedRows() -> [SidebarRow] {
         let tabs = tabsModel.tabs
         let byID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
         let groups = tabsModel.orderedGroups
         let isFiltering = !searchText.trimmingCharacters(in: .whitespaces).isEmpty
         var rows: [SidebarRow] = []
+        var emittedRexServers = Set<UUID>()
 
         for group in groups {
             let groupTabs = group.tabIDs.compactMap { byID[$0] }
+            // A Rex server's sessions are listed together under its header:
+            // where its gateway's tab is when that shows in a group, else
+            // where its first session's group stands.
+            if group.id.kind == .rex,
+               let controller = groupTabs.lazy.compactMap({ RexController.controller(forTab: $0) }).first {
+                if emittedRexServers.insert(controller.gatewayUUID).inserted {
+                    rows.append(contentsOf: buildRexFamilyRows(
+                        controller, isFiltering: isFiltering,
+                        matches: { !isFiltering || searchFilterMatches($0) }))
+                }
+                continue
+            }
             if group.id.kind == .tmux,
                let ownerID = UUID(uuidString: group.id.value) {
                 rows.append(contentsOf: buildTmuxGatewayGroupRows(from: groupTabs, ownerID: ownerID))
@@ -2644,7 +2852,7 @@ struct VerticalTabSidebar: View {
                 continue
             }
 
-            let groupRows = buildRows(from: groupTabs).map { $0.indented() }
+            let groupRows = buildRows(from: groupTabs, emittedRexServers: &emittedRexServers).map { $0.indented() }
             let collapsed = !isFiltering && collapsedGroups.contains(group.id.rawValue)
             guard !groupRows.isEmpty,
                   let headerTab = groupTabs.first,
@@ -2919,6 +3127,13 @@ struct VerticalTabSidebar: View {
     }
 
     private func buildRows(from tabs: [TabModel]) -> [SidebarRow] {
+        var emittedRexServers = Set<UUID>()
+        return buildRows(from: tabs, emittedRexServers: &emittedRexServers)
+    }
+
+    /// `emittedRexServers`: Rex servers whose family is already listed, so
+    /// each is listed once however many of its tabs are met.
+    private func buildRows(from tabs: [TabModel], emittedRexServers: inout Set<UUID>) -> [SidebarRow] {
         let filter = normalizedSearchFilter
         let isFiltering = !filter.isEmpty
 
@@ -2950,6 +3165,14 @@ struct VerticalTabSidebar: View {
 
         var rows: [SidebarRow] = []
         for tab in tabs {
+            // A Rex connection's tabs are listed under its server's header,
+            // where the first of them (or its gateway) stands.
+            if let controller = rexController(owning: tab) {
+                if emittedRexServers.insert(controller.gatewayUUID).inserted {
+                    rows.append(contentsOf: buildRexFamilyRows(controller, isFiltering: isFiltering, matches: matches))
+                }
+                continue
+            }
             if tab.isTmuxWindow,
                let owner = tab.owningGatewayTerminalUUID,
                gatewayByOwner[owner] != nil {
@@ -3380,6 +3603,15 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
     var showsDashboard: Bool = true
     /// Off in compact layouts so the machine name fits; the long-press menu has both.
     var showsWindowButtons: Bool = true
+    /// For a family that is not tmux or herdr (a Rex server): its own
+    /// second line, active state, leading symbol and button help.
+    var detailOverride: String? = nil
+    var isActiveOverride: Bool? = nil
+    var leadingSymbol: String? = nil
+    /// False where a hidden gateway tab is the normal state, not a choice.
+    var dimsWhenHidden = true
+    var newWindowHelp: LocalizedStringKey? = nil
+    var dashboardHelp: LocalizedStringKey? = nil
     /// Compared because `onTap`'s focus routing captures them.
     let isDocked: Bool
     let staysOpenOnSelect: Bool
@@ -3410,6 +3642,10 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
             && lhs.accentTint == rhs.accentTint
             && lhs.showsDashboard == rhs.showsDashboard
             && lhs.showsWindowButtons == rhs.showsWindowButtons
+            && lhs.detailOverride == rhs.detailOverride
+            && lhs.isActiveOverride == rhs.isActiveOverride
+            && lhs.leadingSymbol == rhs.leadingSymbol
+            && lhs.dimsWhenHidden == rhs.dimsWhenHidden
             && lhs.isDocked == rhs.isDocked
             && lhs.staysOpenOnSelect == rhs.staysOpenOnSelect
             && lhs.previewAnchors === rhs.previewAnchors
@@ -3418,12 +3654,13 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
 
     var body: some View {
         let isSelected = !isHiddenKind && tab.isSelectedInWindow
-        let isActive = tabsModel.selectedGroupID == familyID
+        let isActive = isActiveOverride ?? (tabsModel.selectedGroupID == familyID)
         // The tab's observable mirror; TmuxController isn't observable.
         let session = tab.tmuxSessionName ?? tab.herdrSessionName
         let title = naming.machine ?? session ?? tab.title
-        let detail = Self.detail(session: naming.machine == nil ? nil : session, windowCount: windowCount)
-        let isHidden = tab.isHiddenTmuxWindow
+        let detail = detailOverride
+            ?? Self.detail(session: naming.machine == nil ? nil : session, windowCount: windowCount)
+        let isHidden = dimsWhenHidden && tab.isHiddenTmuxWindow
 
         HStack(spacing: 8) {
             Button(action: onToggleCollapse) {
@@ -3444,7 +3681,12 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     // Stands in for a machine name, matching the Local Shell group icon.
-                    if naming.isLocal {
+                    if let leadingSymbol {
+                        // How a Rex server is reached: this machine, SSH, a tailnet, a pairing.
+                        Image(systemName: leadingSymbol)
+                            .font(.system(size: metrics.rowIconSize - 1))
+                            .foregroundColor(.secondary)
+                    } else if naming.isLocal {
                         Image(systemName: "terminal")
                             .font(.system(size: metrics.rowIconSize - 1))
                             .foregroundColor(.secondary)
@@ -3482,7 +3724,7 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
                     }
                     .buttonStyle(.plain)
                     .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
-                    .help(showsDashboard ? "New tmux window" : "New herdr tab")
+                    .help(newWindowHelp ?? (showsDashboard ? "New tmux window" : "New herdr tab"))
 
                     if showsDashboard {
                         Button(action: onShowDashboard) {
@@ -3494,7 +3736,7 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
                         }
                         .buttonStyle(.plain)
                         .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
-                        .help("tmux sessions")
+                        .help(dashboardHelp ?? "tmux sessions")
                     }
                 }
 

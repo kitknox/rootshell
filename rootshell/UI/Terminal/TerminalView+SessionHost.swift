@@ -57,6 +57,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
     func makeSessionOutputSink() -> @Sendable (Data) -> Void {
         outputPipeline.makeSessionOutputSink(
             useOutputCoalescer: shouldUseOutputCoalescer,
+            keepsReplaysWhole: isRexPane,
             terminalUUID: uuid,
             noteGatewayInboundBytes: { [weak self] byteCount in
                 guard let self else { return }
@@ -180,6 +181,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
         // herdr control mode rides its own exec channel beside the shell.
         self.startHerdrControlModeIfConfigured()
         self.startHerdrCoreIfConfigured()
+        self.startRexIfConfigured()
 
         // Discover multiplexer sessions in the background (if configured)
         self.discoverSessionsIfConfigured()
@@ -221,6 +223,9 @@ extension Ghostty.TerminalView {
     }
     var terminalHasTmuxController: Bool { tmuxController != nil }
     func terminalMakeHerdrPaneSession() -> TerminalSession? {
+        if let binding = rexPaneBinding {
+            return RexController.controller(forGateway: binding.gatewayUUID)?.makePaneSession(for: binding)
+        }
         if let binding = herdrCorePaneBinding {
             return HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.makePaneSession(for: binding)
         }

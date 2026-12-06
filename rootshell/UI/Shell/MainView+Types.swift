@@ -141,6 +141,7 @@ extension MainView {
                let draggedTab = tabsModel.tabs.first(where: { $0.id == draggingID }) {
                 TmuxController.syncWindowOrderAfterUserMove(of: draggedTab, in: tabsModel.tabs)
                 HerdrController.syncTabOrderAfterUserMove(of: draggedTab, in: tabsModel)
+                RexController.controller(forTab: draggedTab)?.syncWindowOrderAfterUserMove(of: draggedTab)
             }
             tabsModel.draggingTabID = nil
             TabTransferCoordinator.shared.clearDrag()

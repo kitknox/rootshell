@@ -107,7 +107,7 @@ extension MainView {
         var directories: [String] = []
         if let live = await GitDiffSource.liveDirectory(of: terminal) {
             directories.append(live)
-        } else if !terminal.isMultiplexerPane, !terminal.isHerdrCorePane,
+        } else if !terminal.isMultiplexerPane, !terminal.isHerdrCorePane, !terminal.isRexPane,
                   let owner = TerminalConnectionOwner.resolve(for: terminal),
                   owner.connectionConfig.underlyingSSHConfig != nil,
                   ProjectProbeRunner.canProbe(owner),

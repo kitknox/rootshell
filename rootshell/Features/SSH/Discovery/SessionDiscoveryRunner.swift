@@ -225,6 +225,10 @@ enum SessionDiscoveryCommand {
             )
         }
 
+        if SettingsStore.shared.value(Settings.Multiplexer.rexSessionDiscovery) {
+            parts.append(RexDiscoveryCommand.section(nonce: nonce, skipCaptures: skipCaptures))
+        }
+
         let body = parts.joined(separator: " ; ")
         return ("sh -lc '\(SSHConfig.remoteExecPathPrefix)\(body)'", nonce)
     }
@@ -363,12 +367,19 @@ enum SessionDiscoveryParser {
             herdrCoreInstalled = output[start.upperBound..<end.lowerBound].contains("::HC:INSTALLED::")
         }
 
+        var rexSessions: [RexSessionInfo] = []
+        if let start = output.range(of: RexDiscoveryCommand.startMarker(nonce)),
+           let end = output.range(of: RexDiscoveryCommand.endMarker(nonce)), start.upperBound <= end.lowerBound {
+            rexSessions = RexDiscoveryParser.parse(output: String(output[start.upperBound..<end.lowerBound]))
+        }
+
         return merge(
             tmux: tmuxSessions,
             zellij: zellijSessions,
             herdr: herdrSessions,
             zmx: zmxSessions,
             herdrCoreInstalled: herdrCoreInstalled,
+            rex: rexSessions,
             swipeBindings: swipeBindings
         )
     }
@@ -379,6 +390,7 @@ enum SessionDiscoveryParser {
         herdr: [HerdrSessionInfo],
         zmx: [ZmxSessionInfo],
         herdrCoreInstalled: Bool = false,
+        rex: [RexSessionInfo] = [],
         swipeBindings: MultiplexerSwipeBindings
     ) -> SessionDiscoveryResult {
         var types = Set<MultiplexerType>()
@@ -407,6 +419,11 @@ enum SessionDiscoveryParser {
         if herdrCoreInstalled {
             types.insert(.herdrCore)
             sessions.append(.herdrCore())
+        }
+
+        if !rex.isEmpty {
+            types.insert(.rex)
+            sessions.append(contentsOf: rex.map { MultiplexerSession.from(rex: $0) })
         }
 
         let order = SettingsStore.shared.value(Settings.Multiplexer.sessionDiscoverySortOrder)

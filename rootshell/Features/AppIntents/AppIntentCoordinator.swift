@@ -38,6 +38,7 @@ final class AppIntentCoordinator {
         case openLocalShell(directory: String?, command: String?)
         case openSSH(SSHURLComponents)
         case openMosh(MoshURLComponents)
+        case openRex(RexEndpoint)
     }
 
     /// A URL open is targeted at the scene chosen at deposit time; Shortcuts
@@ -192,6 +193,8 @@ final class AppIntentCoordinator {
             return "ssh|\(components.displayString)"
         case .openMosh(let components):
             return "mosh|\(components.displayString)"
+        case .openRex(let endpoint):
+            return "rex|\(endpoint.storeKey)"
         }
     }
 

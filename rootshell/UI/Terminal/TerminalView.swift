@@ -576,6 +576,21 @@ extension Ghostty {
         }
         var herdrCorePaneBinding: HerdrCorePaneBinding?
         var isHerdrCorePane: Bool { herdrCorePaneBinding != nil }
+
+        /// When set, this view shows one Rex terminal block, fed by the
+        /// RexController of its gateway pane. Its surface does not write
+        /// keys: the controller sends them to the server as key events.
+        struct RexPaneBinding: Equatable {
+            let gatewayUUID: UUID
+            let sessionID: String
+            let blockID: String
+        }
+        var rexPaneBinding: RexPaneBinding? {
+            didSet {
+                if (rexPaneBinding == nil) != (oldValue == nil) { syncRexKeyOutput() }
+            }
+        }
+        var isRexPane: Bool { rexPaneBinding != nil }
         /// A terminal on a machine added to the core (`box/t7`): no file or
         /// exec route from here reaches its host.
         var isHerdrCoreMachinePane: Bool { herdrCorePaneBinding?.address.contains("/") == true }
@@ -584,6 +599,16 @@ extension Ghostty {
         var herdrCoreGatewayHost: UIHostingController<HerdrCoreGatewayView>?
         /// The user detached; a transport reconnect leaves the shell alone.
         var herdrCoreAutoAttachSuppressed = false
+        /// The status card over a shell whose connection carries a Rex server.
+        var rexGatewayHost: UIHostingController<RexHostView>?
+        /// The user disconnected Rex; a transport reconnect leaves the shell alone.
+        var rexAutoAttachSuppressed = false
+        /// The font size a Rex pane is drawn at while another client sizes
+        /// its block larger than the pane shows at its own. Nil: its own.
+        var rexFitFontSize: Double?
+        /// A size found too large for a grid in a slot: growing back stops
+        /// short of it, so rounding of the cell size cannot swing the size.
+        var rexFitCeiling: (cols: Int, rows: Int, slot: CGSize, size: Double)?
         var herdrTitleState = HerdrPaneTitleState()
         var herdrTitlePublicationUptime: TimeInterval?
 
@@ -606,7 +631,12 @@ extension Ghostty {
         /// so they qualify only with evidence of a local client.
         var inheritableLocalDirectory: String? {
             guard case .local = connectionConfig else { return nil }
-            if isHerdrPane {
+            if isRexPane {
+                // A block's directory is the server's, which only a server
+                // on this machine shares with a local shell.
+                guard RexController.controller(for: self)?.endpoint.isLocal == true else { return nil }
+                return rexWorkingDirectory
+            } else if isHerdrPane {
                 guard HerdrController.controller(for: self)?.gateway?
                         .localMultiplexerAttachmentForPersistence?.isHerdrControl == true else { return nil }
             } else if let binding = tmuxPaneBinding {
@@ -1831,6 +1861,10 @@ extension Ghostty {
                         // repaints on a resumed attach.
                         HerdrCoreController.controller(forGateway: binding.gatewayUUID)?
                             .repaint(binding.address)
+                    } else if let binding = self.rexPaneBinding {
+                        // A Rex block's stream starts over with a fresh snapshot.
+                        RexController.controller(forGateway: binding.gatewayUUID)?
+                            .pipelineDidOverflow(blockID: binding.blockID)
                     } else if self.isTmuxGatewaySurfaceActive
                                 || self.restoredWasTmuxGateway || self.isRestoringLocalTmux
                                 || self.tmuxResumeRequested {
@@ -3205,6 +3239,7 @@ extension Ghostty {
             guard lastAppliedGhosttyFocus != focused else { return }
             lastAppliedGhosttyFocus = focused
             HerdrController.controller(for: self)?.synchronizeEndpointTheme()
+            if isRexPane { RexController.controller(for: self)?.paneFocusDidChange(self, focused: focused) }
             guard let surface = surface else { return }
 
             // Dispatch focus change to background queue to prevent main thread deadlock.
@@ -3351,6 +3386,7 @@ extension Ghostty {
             if visible {
                 synchronizeScrollbarFromSurfaceIfNeeded()
                 updateHerdrGatewayOverlay()
+                updateRexGatewayOverlay()
             }
         }
 
@@ -3981,6 +4017,7 @@ extension Ghostty {
             
             registerWindowFocusObservers()
             updateHerdrGatewayOverlay()
+            updateRexGatewayOverlay()
 
             clearInputAssistantsRecursively()
 
@@ -5107,7 +5144,7 @@ extension Ghostty {
         var shouldUseOutputCoalescer: Bool {
             // Multiplexer streams drive pane rendering. Herdr already frames
             // synchronized output; batching it again adds latency to typed echo.
-            if tmuxController != nil || herdrController != nil || isMultiplexerPane || isHerdrCorePane { return false }
+            if tmuxController != nil || herdrController != nil || isMultiplexerPane || isHerdrCorePane || isRexPane { return false }
             switch connectionConfig {
             case .ssh, .local:
                 return true
@@ -5602,6 +5639,9 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
             // was chosen before its surface existed. The host must recompute
             // the frame (and split ratios) using the new cell dimensions.
             enclosingSplitHost?.herdrSurfaceMetricsDidChange()
+        } else if isRexPane, metricsChanged {
+            // The host sizes a pane another client's grid rules by its cells.
+            enclosingSplitHost?.setNeedsLayout()
         }
     }
     
@@ -6376,6 +6416,17 @@ extension Ghostty.TerminalView {
             guard let surface = view.surface else { return }
             view.noteTypingPredictionKey(mayCarryInput: mayCarryInput)
             event.withCValue { ghostty_surface_key(surface, $0) }
+            // A Rex pane's keys go to its server, except what the surface's
+            // own bindings took: a press a binding consumed, and the
+            // release that pairs with it. The surface says which after the
+            // fact, so a binding that declined or passes its key on still
+            // reaches the program. No surface is read for it: a binding
+            // that closes the pane counts, whenever the surface goes.
+            if view.isRexPane, !ghostty_last_key_taken_by_binding() {
+                view.sendRexKey(
+                    hidUsage: keyCode.rawValue, action: action, mods: mods, consumedMods: consumedMods,
+                    text: text, unshiftedCodepoint: unshiftedCodepoint)
+            }
         }
         return true
     }
