@@ -1628,6 +1628,9 @@ final class TmuxController {
                 return (hostId, (model.tabs.map(\.id), selectedID, groupedNeighborID))
             })
 
+        let windowsToRemove = windowTabs.filter { !windowIds.contains($0.key) }
+        for tab in windowsToRemove.values { tab.playCloseEffect() }
+
         // cleanup() unregisters the surface; a bare removal would leave it dangling.
         let panesToRemove = paneViews.filter { !paneIds.contains($0.key) }
         for (paneId, view) in panesToRemove {
@@ -1639,7 +1642,6 @@ final class TmuxController {
             view.cleanup(reason: .userClose)
             paneViews.removeValue(forKey: paneId)
         }
-        let windowsToRemove = windowTabs.filter { !windowIds.contains($0.key) }
         for (windowId, tab) in windowsToRemove {
             let hostModel = hostTabsModel(forWindowId: windowId)
             hostModel.tabs.removeAll { $0.id == tab.id }

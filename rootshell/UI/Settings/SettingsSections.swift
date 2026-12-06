@@ -14,6 +14,7 @@ struct SettingsAppearanceSection: View {
     var transparencyManager = TransparencyManager.shared
     var effectManager = EffectManager.shared
     @ObservedObject var iconManager = AppIconManager.shared
+    @Setting(Settings.Shaders.tabCloseEffect) private var tabCloseEffect
     @Setting(Settings.Tabs.barHidden) private var tabBarHidden
 
     @ViewBuilder
@@ -144,6 +145,20 @@ struct SettingsAppearanceSection: View {
                 }
                 .themedRow()
                 .settingGroupContextMenu(.shaders)
+
+                NavigationLink(value: SettingsSearchDestination.tabCloseEffects) {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "sparkles.rectangle.stack")
+                        Text("Tab Close Effects")
+                        SettingPinTag(Settings.Shaders.tabCloseEffect.erased)
+                        Spacer()
+                        Text(tabCloseEffect.title)
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                    }
+                }
+                .themedRow()
+                .settingContextMenu(Settings.Shaders.tabCloseEffect)
 
                 NavigationLink(value: SettingsSearchDestination.customShaders) {
                     HStack(spacing: 12) {

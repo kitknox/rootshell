@@ -564,6 +564,9 @@ struct MainView: View {
                             errorView
                         }
                     }
+                    .overlay {
+                        TabCloseEffectOverlay(tabsModel: tabsModel, isExposed: tabExpose.isActive)
+                    }
                     .overlay(alignment: .top) {
                         if ghosttyApp.readiness == .ready {
                             muxDetachBannerOverlay

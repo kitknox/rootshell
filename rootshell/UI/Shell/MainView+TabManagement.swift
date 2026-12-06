@@ -1054,6 +1054,7 @@ extension MainView {
             return
         }
 
+        closingTab.playCloseEffect()
         let tabId = terminals[index].id
         #if !CHINA_BUILD
         // Clean up AI Agent state for this tab (disconnects executor, removes from
