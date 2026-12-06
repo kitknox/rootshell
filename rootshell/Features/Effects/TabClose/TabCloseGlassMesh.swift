@@ -35,14 +35,20 @@ nonisolated struct TabCloseGlassMesh {
             return Float(roll >> 8) / 16777216
         }
         _ = next()
-        self.impact = Point(0.32 + 0.36*next(), 0.30 + 0.24*next())
+        self.impact = Point(0.24 + 0.52*next(), 0.24 + 0.36*next())
+        // Each close also picks its own fracture character, so a break differs
+        // in kind and not only in per-crack jitter.
+        let spokeDensity = 3.2 + 2.2*next()
+        let ringStep = 0.80 + 0.55*next()
+        let forkChance = 0.18 + 0.42*next()
+        let meander = 0.36 + 0.44*next() // under 1 so neighbors never cross
 
         let impact = self.impact * extent
         let corners = [Point.zero, Point(extent.x, 0), extent, Point(0, extent.y)]
         var rim = [Point]()
         for i in corners.indices {
             let a = corners[i], b = corners[(i + 1) % 4]
-            let count = max(3, Int(ceil(simd_distance(a, b) * 4.3)))
+            let count = max(3, Int(ceil(simd_distance(a, b) * spokeDensity)))
             for j in 0..<count {
                 let offset = j == 0 ? 0 : (random() - 0.5) * 0.78
                 rim.append(a + (b - a) * ((Float(j) + offset) / Float(count)))
@@ -57,7 +63,7 @@ nonisolated struct TabCloseGlassMesh {
             let before = simd_normalize(rim[(i+rim.count-1) % rim.count]-impact)
             let after = simd_normalize(rim[(i+1) % rim.count]-impact)
             let gap = acos(min(1, max(-1, max(simd_dot(ray,before),simd_dot(ray,after)))))
-            return makeCrack(from: impact, to: rim[i], sectorWidth: gap)
+            return makeCrack(from: impact, to: rim[i], sectorWidth: gap, meander: meander)
         }
         for i in cracks.indices {
             let a = cracks[i]
@@ -66,7 +72,7 @@ nonisolated struct TabCloseGlassMesh {
             var right: Float = 0
             var distance: Float = 0
             while distance < 1 {
-                let next = min(1, distance + (0.05 + distance * 0.46) * (0.70 + random() * 0.95))
+                let next = min(1, distance + (0.05 + distance * 0.46) * ringStep * (0.70 + random() * 0.95))
                 let skew = (random() - 0.5) * min((next - distance) * 0.68, (1 - next) * 0.75)
                 let leftEnd = next + skew, rightEnd = next - skew
                 var polygon = a.edge(from: left, to: leftEnd)
@@ -75,7 +81,7 @@ nonisolated struct TabCloseGlassMesh {
                 polygon.append(contentsOf: returnEdge.reversed())
                 // Fork a proportion of the outer plates. A clipping line cuts
                 // both pieces identically even where it hits a primary kink.
-                if distance > 0.09, random() < 0.40 {
+                if distance > 0.09, random() < forkChance {
                     let from = a.at(left + (leftEnd - left) * (0.24 + 0.48 * random()))
                     let to = b.at(right + (rightEnd - right) * (0.18 + 0.66 * random()))
                     let halves = Self.split(polygon, from: from, to: to)
@@ -114,13 +120,13 @@ nonisolated struct TabCloseGlassMesh {
         }
     }
 
-    private mutating func makeCrack(from start: Point, to end: Point, sectorWidth: Float) -> Crack {
+    private mutating func makeCrack(from start: Point, to end: Point, sectorWidth: Float, meander: Float) -> Crack {
         let stops: [Float] = [0, 0.07, 0.18, 0.36, 0.61, 0.83, 1]
         let direction = end - start
         let side = Point(-direction.y, direction.x)
         let points = stops.map { t -> Point in
             let width = min(t,1-t) * sectorWidth
-            let drift = (random() - 0.5) * 0.64 * width
+            let drift = (random() - 0.5) * meander * width
             return start + t*direction + drift*side
         }
         return Crack(points: points, stops: stops)

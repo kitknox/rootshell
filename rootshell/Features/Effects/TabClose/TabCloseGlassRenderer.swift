@@ -24,7 +24,7 @@ final class TabCloseGlassRenderer: TabCloseSceneRenderer {
               let composite = gpu.pipeline(.resolveGlass), let bloomKernels = gpu.bloomKernels,
               gpu.depth != nil, gpu.particleDepth != nil else { return nil }
         let mesh = TabCloseGlassMesh(width: width, height: height, seed: seed)
-        let flight = TabCloseGlassFlight(mesh: mesh)
+        let flight = TabCloseGlassFlight(mesh: mesh, seed: seed)
         let particles = TabCloseGlassDust(mesh: mesh, flight: flight, seed: seed)
         func buffer<T>(_ values: [T]) -> MTLBuffer? {
             values.withUnsafeBytes { data in
