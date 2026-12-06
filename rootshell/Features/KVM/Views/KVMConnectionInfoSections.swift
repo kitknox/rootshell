@@ -44,6 +44,9 @@ struct KVMConnectionInfoSections: View {
             if let kvmd = session.deviceInfo.kvmdVersion {
                 row("kvmd", kvmd)
             }
+            if session.kvmSwitch.canSwitch, let active = session.kvmSwitch.active {
+                row("Computer", active.title)
+            }
             row("Mouse", session.hid.mouseAbsolute
                 ? String(localized: "Absolute")
                 : String(localized: "Relative"))

@@ -46,6 +46,9 @@ final class KVMSession {
     private(set) var streamer = KVMStreamerState()
     private(set) var hid = KVMHIDState()
     private(set) var atx = KVMATXState()
+    private(set) var kvmSwitch = KVMSwitchState()
+    /// The port a switch request is moving to, until the device answers.
+    private(set) var switchingToPort: Int?
     private(set) var videoFormat: KVMVideoFormat?
     private(set) var statistics = Statistics()
     private(set) var pendingAuthPrompt: AuthPrompt?
@@ -86,6 +89,8 @@ final class KVMSession {
     @ObservationIgnored private var streamerJSON: [String: Any] = [:]
     @ObservationIgnored private var hidJSON: [String: Any] = [:]
     @ObservationIgnored private var atxJSON: [String: Any] = [:]
+    @ObservationIgnored private var switchJSON: [String: Any] = [:]
+    @ObservationIgnored private var switchTask: Task<Void, Never>?
 
     @ObservationIgnored private var mediaChannel: KVMMediaChannel?
     @ObservationIgnored private var mediaGeneration = 0
@@ -373,6 +378,9 @@ final class KVMSession {
         translator.mouseAbsolute = hid.mouseAbsolute
         atxJSON = (try? await client.call("GET", "/api/atx")) ?? [:]
         atx = KVMATXState(merged: atxJSON)
+        // Multi-computer models only; others answer 404.
+        switchJSON = (try? await client.call("GET", "/api/switch", timeout: 5)) ?? [:]
+        kvmSwitch = KVMSwitchState(merged: switchJSON)
     }
 
     /// Direct mode needs H.264 from the encoder; GL's own UI switches a
@@ -463,6 +471,10 @@ final class KVMSession {
             atxJSON = KVMDJSON.merge(atxJSON, event)
             let newATX = KVMATXState(merged: atxJSON)
             if newATX != atx { atx = newATX }
+        case "switch":
+            switchJSON = KVMDJSON.merge(switchJSON, event)
+            let newSwitch = KVMSwitchState(merged: switchJSON)
+            if newSwitch != kvmSwitch { kvmSwitch = newSwitch }
         case "kickout":
             fail(.kickedOut(reason: event["reason"] as? String ?? "unknown"))
         default:
@@ -634,6 +646,10 @@ final class KVMSession {
 
     private func teardown(keepTransport: Bool) {
         stopAutoWake()
+        // The device finishes a switch it started; the reconnect reads where it landed.
+        switchTask?.cancel()
+        switchTask = nil
+        switchingToPort = nil
         statsTask?.cancel()
         statsTask = nil
         closeMediaChannel()
@@ -1013,6 +1029,35 @@ final class KVMSession {
             } catch {
                 Self.logger.error("KVM ATX \(action.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             }
+        }
+    }
+
+    /// Moves video and USB to another computer. Typing stops and held keys are
+    /// released first, so nothing carries over. The device re-enumerates USB
+    /// before it answers: seconds, or longer with its camera function on.
+    func switchToPort(_ index: Int) {
+        guard let client, connectionState.isConnected, switchingToPort == nil,
+              kvmSwitch.ports.indices.contains(index), index != kvmSwitch.activePort else { return }
+        stopAutoWake()
+        cancelTyping()
+        enqueue(translator.releaseAll())
+        switchingToPort = index
+        switchTask = Task { [weak self] in
+            // Busy input after two seconds still switches; the keys are already released.
+            _ = try? await self?.waitForIdleInput()
+            guard !Task.isCancelled else { return }
+            do {
+                try await client.call("POST", "/api/switch/set_active", query: ["port": String(index)], timeout: 60)
+            } catch {
+                Self.logger.error("KVM switch to port \(index) failed: \(error.localizedDescription, privacy: .public)")
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.switchTask = nil
+            self.switchingToPort = nil
+            guard self.connectionState.isConnected, !self.isBackgrounded else { return }
+            self.refreshVideo()
+            // The newly selected computer may be asleep.
+            self.startAutoWake()
         }
     }
 

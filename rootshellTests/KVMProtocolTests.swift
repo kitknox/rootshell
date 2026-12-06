@@ -281,6 +281,49 @@ final class KVMProtocolTests: XCTestCase {
         XCTAssertEqual(atx.powerOn, true)
     }
 
+    func testSwitchStateMergesPartialEvents() {
+        // The full state kvmd sends first, then a poll delta (Comet X shapes).
+        let full: [String: Any] = [
+            "model": ["ports": [
+                ["unit": 0, "channel": 0, "name": "", "id": "1.1"],
+                ["unit": 0, "channel": 1, "name": " NAS ", "id": "1.2"],
+                ["unit": 0, "channel": 2, "name": "", "id": "1.3"],
+                ["unit": 0, "channel": 3, "name": "", "id": "1.4"],
+            ]],
+            "summary": ["active_port": 0, "active_id": "1.1", "synced": true],
+            "video": ["links": [true, true, false, false]],
+            "usb_otg": ["links": [true, false, false, false]],
+        ]
+        var merged = KVMDJSON.merge([:], full)
+        var state = KVMSwitchState(merged: merged)
+        XCTAssertTrue(state.canSwitch)
+        XCTAssertEqual(state.ports.count, 4)
+        XCTAssertEqual(state.activePort, 0)
+        XCTAssertEqual(state.ports[1].name, "NAS")
+        XCTAssertEqual(state.ports[2].hasVideo, false)
+        XCTAssertEqual(state.ports[0].hasUSB, true)
+
+        merged = KVMDJSON.merge(merged, [
+            "summary": ["active_port": 1, "active_id": "1.2", "synced": true],
+            "video": ["links": [true, true, true, false]],
+        ])
+        state = KVMSwitchState(merged: merged)
+        XCTAssertEqual(state.active?.name, "NAS")
+        XCTAssertEqual(state.ports[2].hasVideo, true)
+        XCTAssertEqual(state.ports.count, 4)
+    }
+
+    func testSwitchStateWithoutPortsCannotSwitch() {
+        XCTAssertFalse(KVMSwitchState(merged: [:]).canSwitch)
+        let single = KVMSwitchState(merged: ["model": ["ports": [["name": "Only"]]], "summary": ["active_port": 0]])
+        XCTAssertFalse(single.canSwitch)
+        // No port selected yet, or out of range.
+        let unset = KVMSwitchState(merged: ["model": ["ports": [[:], [:]]], "summary": ["active_port": -1]])
+        XCTAssertNil(unset.activePort)
+        let outside = KVMSwitchState(merged: ["model": ["ports": [[:], [:]]], "summary": ["active_port": 5]])
+        XCTAssertNil(outside.activePort)
+    }
+
     func testEventMessageEncoding() throws {
         let ping = try XCTUnwrap(KVMDJSON.event(from: KVMDJSON.eventMessage("ping")))
         XCTAssertEqual(ping.type, "ping")

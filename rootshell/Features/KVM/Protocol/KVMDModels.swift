@@ -325,6 +325,58 @@ nonisolated struct KVMATXState: Equatable, Sendable {
     }
 }
 
+/// kvmd's Switch subsystem: the input selector on a multi-computer KVM
+/// (GL.iNet Comet X). Single-computer devices have no `/api/switch`.
+nonisolated struct KVMSwitchState: Equatable, Sendable {
+    struct Port: Equatable, Sendable, Identifiable {
+        /// What `/api/switch/set_active` takes; also the array position.
+        let index: Int
+        /// Set in the device's web UI; empty when unnamed.
+        var name: String
+        var hasVideo: Bool?
+        var hasUSB: Bool?
+
+        var id: Int { index }
+
+        var title: String {
+            name.isEmpty ? String(localized: "Computer \(index + 1)", comment: "Unnamed KVM switch port") : name
+        }
+    }
+
+    var ports: [Port] = []
+    var activePort: Int?
+
+    /// Server-reported; the Comet X has four.
+    static let maxPorts = 64
+
+    init() {}
+
+    init(merged state: [String: Any]) {
+        let model = KVMDJSON.dict(state["model"])
+        let entries = (model?["ports"] as? [Any] ?? []).prefix(Self.maxPorts)
+        let videoLinks = KVMDJSON.dict(state["video"])?["links"] as? [Any] ?? []
+        // GL.iNet reports OTG links as `usb_otg`; PiKVM's switch as `usb`.
+        let usbLinks = (KVMDJSON.dict(state["usb_otg"]) ?? KVMDJSON.dict(state["usb"]))?["links"] as? [Any] ?? []
+        ports = entries.enumerated().map { index, entry in
+            let port = KVMDJSON.dict(entry)
+            return Port(
+                index: index,
+                name: (port?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                hasVideo: index < videoLinks.count ? KVMDJSON.bool(videoLinks[index]) : nil,
+                hasUSB: index < usbLinks.count ? KVMDJSON.bool(usbLinks[index]) : nil)
+        }
+        if let active = KVMDJSON.int(KVMDJSON.dict(state["summary"])?["active_port"]),
+           ports.indices.contains(active) {
+            activePort = active
+        }
+    }
+
+    /// One port has nothing to switch to.
+    var canSwitch: Bool { ports.count > 1 }
+
+    var active: Port? { activePort.map { ports[$0] } }
+}
+
 nonisolated enum KVMATXAction: String, CaseIterable, Sendable {
     case on
     case off

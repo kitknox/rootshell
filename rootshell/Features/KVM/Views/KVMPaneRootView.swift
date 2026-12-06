@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  SwiftUI content for a KVM pane: the shared remote-screen view, KVM HUD
-//  extras (paste, video quality, power), and rootshell's session cards.
+//  extras (paste, video quality, computer, power), and rootshell's session cards.
 //
 
 import SwiftUI
@@ -266,6 +266,32 @@ private struct KVMHUDMenuExtras: View {
 
     @ViewBuilder
     private var sessionItems: some View {
+        if session.kvmSwitch.canSwitch {
+            Menu {
+                Picker("Computer", selection: Binding<Int?>(
+                    get: { session.switchingToPort ?? session.kvmSwitch.activePort },
+                    set: { if let index = $0 { session.switchToPort(index) } }
+                )) {
+                    ForEach(session.kvmSwitch.ports) { port in
+                        // A port without an HDMI link has nothing plugged in or powered.
+                        Label(port.title, systemImage: port.hasVideo == false
+                            ? "display.trianglebadge.exclamationmark"
+                            : "display")
+                            .tag(Optional(port.index))
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                if session.switchingToPort != nil {
+                    Label("Switching Computer…", systemImage: "display.2")
+                } else {
+                    Label("Computer", systemImage: "display.2")
+                }
+            }
+            .disabled(!connected || session.switchingToPort != nil)
+        }
+
         if session.atx.enabled {
             Menu {
                 Section(session.atx.powerOn == true
