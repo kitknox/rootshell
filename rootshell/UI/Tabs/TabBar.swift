@@ -892,7 +892,8 @@ struct TabBar: View {
                 alignment: usesCompactSpacing ? .leading : .center
             )
         } else {
-            emptyTabStyleContextMenuRegion()
+            // No tabs: the whole row is titlebar, so it must still move the window.
+            singleTabFlexibleMargin()
         }
     }
 
