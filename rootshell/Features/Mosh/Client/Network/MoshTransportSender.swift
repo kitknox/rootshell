@@ -50,6 +50,7 @@ struct OutboundSynchronizer<State: MoshSyncableState> {
     private var shutdownStart: UInt64 = 0
 
     private var peerStateVersion: UInt64 = 0
+    private var highestPeerAcknowledgment: UInt64 = 0
     private var hasPendingAcknowledgment = false
     private var lastAckSent: UInt64 = 0
 
@@ -130,6 +131,7 @@ struct OutboundSynchronizer<State: MoshSyncableState> {
     }
 
     mutating func applyPeerAcknowledgment(through ackVersion: UInt64) {
+        highestPeerAcknowledgment = max(highestPeerAcknowledgment, ackVersion)
         guard let index = versionHistory.firstIndex(where: { $0.version == ackVersion }) else { return }
         versionHistory.removeAll { $0.version < ackVersion }
         estimatedPeerIndex = max(0, estimatedPeerIndex - index)
@@ -174,6 +176,9 @@ struct OutboundSynchronizer<State: MoshSyncableState> {
     func getSentStateAckedTimestamp() -> UInt64 { versionHistory.first?.capturedAt ?? 0 }
     func getSentStateAcked() -> UInt64 { versionHistory.first?.version ?? 0 }
     func getSentStateLast() -> UInt64 { versionHistory.last?.version ?? 0 }
+    /// The newest state the peer has acknowledged receiving. Unlike
+    /// `getSentStateAcked`, it counts one whose snapshot was already pruned.
+    func getHighestPeerAcknowledgment() -> UInt64 { highestPeerAcknowledgment }
 
     mutating func setMinimumTransmitGap(_ delayMs: UInt64) {
         minimumTransmitGap = delayMs

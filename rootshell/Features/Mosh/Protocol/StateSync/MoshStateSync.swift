@@ -374,7 +374,7 @@ final class MoshStateSync {
 
         let isPaste = data.count > 100
         if isPaste {
-            prediction.reset()
+            prediction.noteUnmodeledInput()
         }
 
         for byte in data {
@@ -803,6 +803,7 @@ final class MoshStateSync {
             overlays.getNotificationEngine().serverHeard(receiver.getLatestRemoteTimestamp())
             overlays.getNotificationEngine().serverAcked(sender.getSentStateAckedTimestamp())
             overlays.getPredictionEngine().setLocalFrameAcked(sender.getSentStateAcked())
+            overlays.getPredictionEngine().setLocalFrameReceived(sender.getHighestPeerAcknowledgment())
             // Update sendInterval cache IMMEDIATELY from RTT (not async)
             // This ensures prediction engine sees current value, not stale cache
             sender.updateTransmitInterval(fromRTT: estimatedRTT)
