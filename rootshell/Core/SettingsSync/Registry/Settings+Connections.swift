@@ -59,7 +59,7 @@ nonisolated extension Settings {
             "sshHealthProbeInterval", default: 15, group: .connections, configKey: "ssh-health-probe-interval", range: 1...3600,
             title: String(localized: "Probe Interval", comment: "Setting title"))
         static let typingPrediction = SettingKey(
-            "sshTypingPredictionEnabled", default: false, group: .connections, configKey: "ssh-typing-prediction-enabled",
+            "sshTypingPredictionEnabled", default: true, group: .connections, configKey: "ssh-typing-prediction-enabled",
             title: String(localized: "Typing Prediction", comment: "Setting title"))
         /// Echo round trip, in milliseconds, above which predictions are shown.
         static let typingPredictionCutoff = SettingKey(
