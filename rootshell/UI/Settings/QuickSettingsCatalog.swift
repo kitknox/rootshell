@@ -270,6 +270,11 @@ enum QuickSettingsCatalog {
         entries += [
             toggle(Settings.Connections.forceIPv4),
             toggle(Settings.Connections.typingPrediction),
+            entry(Settings.Connections.typingPredictionCutoff, .choices {
+                SSHTransportSettingsView
+                    .typingPredictionCutoffChoices(including: SettingsStore.shared.get(Settings.Connections.typingPredictionCutoff))
+                    .map { .init(id: String($0), title: String(localized: "\($0) ms"), value: .int($0)) }
+            }).requiring { SettingsStore.shared.get(Settings.Connections.typingPrediction) ? nil : String(localized: "Enable Typing Prediction first.") },
             toggle(Settings.Connections.publicKeyAuthProbe),
             toggle(Settings.Connections.hideNonPQKexWarning, inverted: true),
             toggle(Settings.Connections.healthMonitoring, set: {

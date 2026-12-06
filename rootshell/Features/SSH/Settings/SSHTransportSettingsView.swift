@@ -12,6 +12,16 @@ import SwiftUI
 struct SSHTransportSettingsView: View {
     @Setting(Settings.Connections.healthMonitoring) private var sshHealthMonitoringEnabled
     @Setting(Settings.Connections.healthProbeInterval) private var sshHealthProbeInterval
+    @Setting(Settings.Connections.typingPrediction) private var typingPredictionEnabled
+    @Setting(Settings.Connections.typingPredictionCutoff) private var typingPredictionCutoff
+
+    /// Echo round trips, in milliseconds, offered as the prediction cutoff.
+    /// A value set another way (config file) is listed too, so it stays selected.
+    static func typingPredictionCutoffChoices(including current: Int) -> [Int] {
+        // 1 ms shows predictions on practically any connection.
+        let choices = [1, 20, 40, 60, 80, 100, 150, 200]
+        return choices.contains(current) ? choices : (choices + [current]).sorted()
+    }
 
     private var networkFooterText: String {
         #if !targetEnvironment(macCatalyst) && !os(visionOS)
@@ -40,10 +50,25 @@ struct SSHTransportSettingsView: View {
             Section {
                 SettingToggle(Settings.Connections.typingPrediction, title: "Typing Prediction", icon: "text.cursor")
                     .themedRow()
+
+                if typingPredictionEnabled {
+                    Picker(selection: $typingPredictionCutoff) {
+                        ForEach(Self.typingPredictionCutoffChoices(including: typingPredictionCutoff), id: \.self) { ms in
+                            Text("\(ms) ms").tag(ms)
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsIcon(systemName: "stopwatch")
+                            Text("Latency Cutoff")
+                        }
+                        .settingRow(Settings.Connections.typingPredictionCutoff)
+                    }
+                    .themedRow()
+                }
             } header: {
                 SettingGroupHeader("Typing", group: .connections)
             } footer: {
-                Text("On slow connections, shows what you type right away instead of waiting for the server to echo it. Predictions are underlined when the connection is very slow and are removed if the server shows something else. Applies to SSH and tssh sessions.")
+                Text("On slow connections, shows what you type right away instead of waiting for the server to echo it. Predictions appear once echoes take longer than the latency cutoff, are underlined when the connection is very slow, and are removed if the server shows something else. Applies to SSH and tssh sessions, including herdr control mode, herdr-core, and tmux control mode panes.")
             }
 
             Section {

@@ -1803,8 +1803,8 @@ extension Ghostty.TerminalView {
         // Sessions (SSH or local shell) handle their own I/O. A tmux control
         // mode pane has no session, so route its input to the surface, whose
         // tmux backend emits `send-keys`.
+        noteTypingPredictionInput(data)
         if let session = session {
-            noteTypingPredictionInput(data)
             session.sendInput(data)
         } else {
             sendInputToPaneSurface(data)

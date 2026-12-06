@@ -2,10 +2,13 @@
 //  TerminalView+TypingPrediction.swift
 //  rootshell
 //
-//  Typing prediction for SSH and tssh sessions: the terminal draws typed text
-//  before the server echoes it and checks it as output arrives. SSH sessions
-//  report server receipt of typed input (SSHPredictionAckProbe); tssh runs
-//  over UDP with no ordered receipt, so the terminal times it from the echo.
+//  Typing prediction for SSH and tssh sessions and the multiplexer panes they
+//  carry (herdr control mode, herdr-core, tmux control mode): the terminal
+//  draws typed text before the server echoes it and checks it as output
+//  arrives. SSH sessions report server receipt of typed input
+//  (SSHPredictionAckProbe). Everything else is timed from the echo: tssh runs
+//  over UDP with no ordered receipt, and a pane's keys share its gateway's
+//  stream with pastes and other commands, so no receipt can be tied to one key.
 //
 
 import Foundation
@@ -25,6 +28,15 @@ extension Ghostty.TerminalView {
     func refreshTypingPrediction() {
         guard let surface else { return }
         let mode = resolvedTypingPredictionMode
+        if mode != GHOSTTY_PREDICTION_OFF {
+            // The echo round trip above which predictions show. The surface
+            // keeps it for a prediction engine it has yet to make.
+            let cutoff = SettingsStore.shared.value(Settings.Connections.typingPredictionCutoff)
+            if cutoff != typingPredictionCutoff {
+                typingPredictionCutoff = cutoff
+                ghostty_surface_set_prediction_show_threshold(surface, UInt32(clamping: cutoff))
+            }
+        }
         let ackSession = mode == GHOSTTY_PREDICTION_ACKED ? typingPredictionRemoteSession as? CitadelSSHSession : nil
         guard mode != typingPredictionMode || ackSession !== typingPredictionAckSession
             || surface != typingPredictionSurface else { return }
@@ -62,15 +74,18 @@ extension Ghostty.TerminalView {
         typingPredictionAckSession?.stopPredictionAck()
         typingPredictionAckSession = nil
         typingPredictionAckGeneration &+= 1
-        typingPredictionMode = GHOSTTY_PREDICTION_OFF
-        if let surface {
+        // A surface that never predicted has nothing to drop, and asking
+        // would wait on its renderer.
+        if let surface, surface == typingPredictionSurface, typingPredictionMode != GHOSTTY_PREDICTION_OFF {
             ghostty_surface_set_prediction(surface, GHOSTTY_PREDICTION_OFF)
         }
+        typingPredictionMode = GHOSTTY_PREDICTION_OFF
         typingPredictionSurface = surface
     }
 
-    /// Typed bytes the view sends to the session itself, outside the
-    /// terminal's key encoder. Call before sending. Paste never comes here.
+    /// Typed bytes the view sends to the session (or, for a tmux pane, the
+    /// pane surface) itself, outside the terminal's key encoder. Call before
+    /// sending. Paste never comes here.
     func noteTypingPredictionInput(_ data: Data) {
         refreshTypingPrediction()
         guard typingPredictionMode != GHOSTTY_PREDICTION_OFF, !dictationDelivering,
@@ -95,14 +110,40 @@ extension Ghostty.TerminalView {
 
     private var resolvedTypingPredictionMode: ghostty_prediction_mode_e {
         guard SettingsStore.shared.value(Settings.Connections.typingPrediction),
-              !isLiveMultiplexerGateway,
-              let remote = typingPredictionRemoteSession, remote.isRunning else { return GHOSTTY_PREDICTION_OFF }
+              !isLiveMultiplexerGateway else { return GHOSTTY_PREDICTION_OFF }
+        if isMultiplexerPane || isHerdrCorePane {
+            return typesThroughRemoteGateway ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+        }
+        guard let remote = typingPredictionRemoteSession, remote.isRunning else { return GHOSTTY_PREDICTION_OFF }
         if let ssh = remote as? CitadelSSHSession {
             // Nothing before the connection is up: that's where passwords go.
             guard ssh.canReportPredictionReceipt else { return GHOSTTY_PREDICTION_OFF }
             return ssh === typingPredictionAckFailedSession ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_ACKED
         }
         return GHOSTTY_PREDICTION_DEADLINE
+    }
+
+    /// This pane's keys reach its program, and its gateway is a live SSH or
+    /// tssh connection: a local gateway has no latency to hide.
+    private var typesThroughRemoteGateway: Bool {
+        let gateway: Ghostty.TerminalView?
+        if let binding = tmuxPaneBinding {
+            // The uuid check rejects a reused surface address
+            // (id=tmux-stale-parent-surface).
+            guard !tmuxPaneRetired, let view = ghosttyApp?.surfaceView(for: binding.parentSurface),
+                  view.uuid == binding.parentUUID, view.tmuxController?.isActive == true else { return false }
+            gateway = view
+        } else if isHerdrPane {
+            // Fallback mode shows the server's own rendering of the pane,
+            // which leaves nothing local to predict against.
+            guard let pane = session as? HerdrPaneSession, pane.isRunning, pane.attachId != nil,
+                  let controller = HerdrController.controller(for: self), controller.mode == .raw else { return false }
+            gateway = controller.gateway
+        } else {
+            guard let pane = session as? HerdrCorePaneSession, pane.isRunning, pane.streamChannel != nil else { return false }
+            gateway = HerdrCoreController.controller(for: self)?.gateway
+        }
+        return gateway?.typingPredictionRemoteSession?.isRunning == true
     }
 
     /// The SSH or tssh session typed input reaches, direct or shell-launched.

@@ -1555,6 +1555,8 @@ extension Ghostty {
         weak var typingPredictionAckFailedSession: CitadelSSHSession?
         /// Bumped per probe so a replaced probe's late callbacks are ignored.
         var typingPredictionAckGeneration: UInt64 = 0
+        /// The latency cutoff this surface was last given, in milliseconds.
+        var typingPredictionCutoff: Int?
 
         /// Long-press spacebar trackpad state. iOS reports drag offsets via
         /// `updateFloatingCursor(at:)`; we bucket them into whole-cell steps and
