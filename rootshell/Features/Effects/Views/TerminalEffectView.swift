@@ -121,11 +121,10 @@ struct KeyboardBackgroundEffectPicker: View {
                 }
             }
             .settingContextMenu(Settings.Shaders.keyboardBackgroundEffect)
-            BackgroundEffectSelectionPicker(title: "Keyboard Effect", effectID: $effectID)
-                .settingContextMenu(Settings.Shaders.keyboardEffectId)
-            Text("Choose a keyboard effect independently of the terminal. Set the terminal effect to None for effects only in the keyboard. Photos and downloaded videos are also available. Settings are shared when areas use the same effect.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if placement != .off {
+                BackgroundEffectSelectionPicker(title: "Keyboard Effect", effectID: $effectID)
+                    .settingContextMenu(Settings.Shaders.keyboardEffectId)
+            }
         }
     }
 }

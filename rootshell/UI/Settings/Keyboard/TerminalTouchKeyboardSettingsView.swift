@@ -17,14 +17,16 @@ struct TerminalTouchKeyboardSettingsView: View {
     @State private var previewHeight: CGFloat = 280
     @State private var previewFloating = false
 
+    private typealias Model = TerminalTouchKeyboardModel
+
     private var tintOpacity: Binding<Double> {
         Binding(
-            get: { TerminalTouchKeyboardModel.floatingGlassTintOpacity(floatingGlassTintOpacity) },
+            get: { Model.floatingGlassTintOpacity(floatingGlassTintOpacity) },
             set: { floatingGlassTintOpacity = $0 }
         )
     }
 
-    private var frontHeight: Binding<TerminalTouchKeyboardModel.Height> {
+    private var frontHeight: Binding<Model.Height> {
         Binding(
             get: { frontKeyboardHeight ?? keyboardHeight },
             set: { frontKeyboardHeight = $0 }
@@ -36,220 +38,537 @@ struct TerminalTouchKeyboardSettingsView: View {
         return false
     }
 
-    private func heightPicker(_ title: LocalizedStringKey, selection: Binding<TerminalTouchKeyboardModel.Height>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(TerminalTouchKeyboardModel.Height.allCases, id: \.self) { height in
-                Text(height.displayName).tag(height)
-            }
-        }
-    }
+    // An iPadOS feature, not a question of room.
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
         List {
-            Section {
-                SettingToggle(Settings.Keyboard.touchEnabled, title: "Terminal Keyboard", icon: "keyboard.badge.ellipsis")
-                    .themedRow()
-                SettingToggle(Settings.Keyboard.touchInTextFields, title: "Use in Text Fields", icon: "character.cursor.ibeam")
-                    .disabled(!touchEnabled)
-                    .themedRow()
-                Picker("Keyboard Layout", selection: $keyboardLayout) {
-                    ForEach(TerminalTouchKeyboardModel.Layout.allCases, id: \.self) { layout in
-                        Text(layout.displayName).tag(layout)
-                    }
-                }
-                .settingContextMenu(Settings.Keyboard.touchLayout)
-                .themedRow()
-            } footer: {
-                Text("An optional terminal keyboard with layouts for English and most European languages, and long-press accents that match Apple's keyboards. Long-press the keyboard switch key to change the layout, style, or placement. Switch to Apple's keyboard for other languages, swipe typing, emoji, or dictation. Use in Text Fields types into rootshell's other fields too, with Dictation a swipe away; password and number fields keep Apple's keyboard.")
-            }
-            Section {
-                Picker("Preview Placement", selection: $previewFloating) {
-                    Text("Docked").tag(false)
-                    Text("Detached").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .themedRow()
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("❯").foregroundStyle(.secondary)
-                        Text(sample.isEmpty ? "Type a command or prompt…" : sample)
-                            .foregroundStyle(sample.isEmpty ? .secondary : .primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { sample = "" } label: { Image(systemName: "arrow.counterclockwise") }
-                            .accessibilityLabel("Clear keyboard preview")
-                    }
-                    .font(.system(.body, design: .monospaced))
-                    .padding(.horizontal, 12)
-                    .padding(.top, 12)
-                    .frame(minHeight: 58)
-                    TerminalTouchKeyboardPreview(sample: $sample, height: $previewHeight, floating: previewFloating)
-                        .frame(height: previewHeight)
-                        .frame(maxWidth: previewFloating ? 320 : .infinity)
-                        .padding(previewFloating ? 12 : 0)
-                        .frame(maxWidth: .infinity)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            } header: {
-                Text("Try it")
-            } footer: {
-                Text("This preview stays on your device and sends nothing to a terminal. Hold Space to move the cursor; tap a modifier for one key, double-tap to lock, or hold it while typing.")
-            }
-            Section {
-                SettingToggle(Settings.Keyboard.touchStatePerTab, title: "Separate State per Tab", icon: "square.on.square")
-                    .themedRow()
-            } footer: {
-                Text("Off by default. Keep the keyboard’s page, shortcuts, drawers, sticky modifiers, and keyboard choice as you switch tabs. Turn this on to remember a separate state for each tab. Split panes in the same tab share their keyboard state.")
-            }
-            Section {
-                SettingToggle(Settings.Keyboard.touchLetterPrediction, title: "Letter Prediction", icon: "textformat.abc")
-                    .disabled(!keyboardLayout.usesEnglishTextModels)
-                    .themedRow()
-                SettingToggle(Settings.Keyboard.touchSuggestions, title: "Suggestions", icon: "textformat.abc")
-                    .disabled(!keyboardLayout.usesEnglishTextModels)
-                    .themedRow()
-                SettingToggle(Settings.Keyboard.touchHaptics, title: "Haptic Feedback", icon: "hand.tap")
-                    .themedRow()
-                SettingToggle(Settings.Keyboard.touchClickSound, title: "Key Click Sounds", icon: "speaker.wave.2")
-                    .themedRow()
-                SettingToggle(Settings.Keyboard.touchCharacterPreview, title: "Character Preview", icon: "character.magnify")
-                    .themedRow()
-            } header: {
-                Text("Typing")
-            } footer: {
-                Text("Letter Prediction uses recent English typing to help choose between nearby letters. Turn it off for literal key targeting. Suggestions are local spelling guesses and completions; tap to apply one. Words are never automatically replaced. Both are English-only and stay off with other layouts. The double-space period shortcut follows your Terminal keyboard setting. Key Click Sounds match the keyboard style and are muted in Silent Mode. Character Preview shows the pressed letter above your finger; turn it off to only highlight the key. Hold Space and drag to move the cursor; drag faster to move farther. Change Cursor Speed in Terminal settings.")
-            }
-            Section {
-                if showsDuoHeights {
-                    heightPicker("Inner Display Height", selection: $keyboardHeight)
-                        .settingContextMenu(Settings.Keyboard.touchHeight)
-                        .themedRow()
-                    heightPicker("Front Display Height", selection: frontHeight)
-                        .settingContextMenu(Settings.Keyboard.touchHeightDuoFront)
-                        .themedRow()
-                } else {
-                    heightPicker("Keyboard Height", selection: $keyboardHeight)
-                        .settingContextMenu(Settings.Keyboard.touchHeight)
-                        .themedRow()
-                }
-                SettingToggle(Settings.Keyboard.touchGlyphs, title: "Key Glyphs", icon: "command")
-                    .themedRow()
-            } header: {
-                Text("Layout")
-            } footer: {
-                Text("Extra Large keeps the keyboard above the bottom safe area. Large moves every row, including Space, down into the bottom safe area without reducing key height. The bottom corners adapt to your iPhone. Medium, Small, and Extra Small also reduce the height of the keys and toolbar to leave more room for the terminal. Swipe up or down across the keys to step between heights. Key Glyphs shows symbols for Escape, Tab, and modifiers; turn it off to show their names.")
-                if showsDuoHeights {
-                    Text("On iPhone Duo, the inner and front displays each keep their own height, and swiping changes the display you’re using. The front display matches the inner one until you change it.")
-                }
-            }
-            Section {
-                Picker("Keyboard Style", selection: $keyboardStyle) {
-                    ForEach(TerminalTouchKeyboardModel.Style.allCases, id: \.self) { style in
-                        Text(style.displayName).tag(style)
-                    }
-                }
-                .settingContextMenu(Settings.Keyboard.touchStyle)
-                .themedRow()
-                SettingToggle(Settings.Keyboard.touchThemeAware, title: "Follow Terminal Theme", icon: "paintpalette")
-                    .themedRow()
-                SettingToggle(Settings.Keyboard.touchGlassThemeKeys, title: "Theme Keys on Glass", icon: "square.grid.3x3")
-                    .disabled(!themeAware)
-                    .themedRow()
-                if keyboardStyle == .steampunk {
-                    SettingToggle(Settings.Keyboard.touchSteampunkThemeAwareKeycaps, title: "Theme-Aware Keycaps", icon: "keyboard")
-                        .disabled(!themeAware)
-                        .themedRow()
-                }
-                if keyboardStyle == .phosphor {
-                    Picker("Phosphor Color", selection: $phosphorColor) {
-                        ForEach(TerminalTouchKeyboardModel.PhosphorColor.allCases, id: \.self) { color in
-                            Text(color.displayName).tag(color)
-                        }
-                    }
-                    .settingContextMenu(Settings.Keyboard.touchPhosphorColor)
-                    .themedRow()
-                }
-                KeyboardBackgroundEffectPicker()
-                    .themedRow()
-            } header: {
-                Text("Appearance")
-            } footer: {
-                Text("Flat is the original keyboard style. Sculpted adds raised keycaps and depth. Steampunk adds brass-rimmed instrument keys and a mechanical drive that responds to touch. Phosphor draws glowing keys on a dark CRT screen. Beige Box has tall keys like a classic office keyboard. Neon Grid puts glowing keys over a synthwave horizon whose grid moves as you type. Circuit Board sends a pulse along the board’s traces with each key press. Animations stop when idle, with Reduce Motion, or in Low Power Mode. Follow Terminal Theme matches the active terminal’s colors, including tab and window themes. On glass (the detached keyboard, or Glass Bar with Use with Terminal Keyboard), keys use the system keyboard’s colors; turn on Theme Keys on Glass to use the theme’s. Key labels keep their contrast in every mode.")
-                if keyboardStyle == .steampunk {
-                    Text("Steampunk uses matching ivory and dark enamel keycaps by default. With Follow Terminal Theme on, enable Theme-Aware Keycaps to also match the keycaps to your terminal’s colors.")
-                }
-            }
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                Section {
-                    SettingToggle(Settings.Keyboard.touchSystemFloating, title: "Use System Detached Keyboard", icon: "keyboard")
-                        .themedRow()
-                } footer: {
-                    Text("Use iPadOS’s floating keyboard container so the keyboard can move beyond the app window. Drag the … handle to move it. To float or dock in this mode, switch to Apple’s keyboard, change its placement, then switch back using the toolbar’s keyboard button. Turn this off to keep the detached keyboard inside rootshell and use pinch gestures on our keyboard.")
-                }
-            }
-            Section {
-                Picker("Glass Style", selection: $floatingGlassStyle) {
-                    ForEach(TerminalTouchKeyboardModel.FloatingGlassStyle.allCases, id: \.self) { style in
-                        Text(style.displayName).tag(style)
-                    }
-                }
-                .settingContextMenu(Settings.Keyboard.touchFloatingGlassStyle)
-                .themedRow()
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Tint Strength")
-                            .settingRow(Settings.Keyboard.touchFloatingGlassTintOpacity)
-                        Spacer()
-                        Text(tintOpacity.wrappedValue, format: .wholePercent)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(value: tintOpacity, in: 0...1, step: 0.05) {
-                        Text("Tint Strength")
-                    }
-                }
-                .disabled(floatingGlassStyle == .solid || reduceTransparency)
-                .themedRow()
-                Button {
-                    _floatingGlassStyle.reset()
-                    _floatingGlassTintOpacity.reset()
-                } label: {
-                    Label("Reset to Defaults", systemImage: "arrow.counterclockwise")
-                }
-                .themedRow()
-            } header: {
-                Text("Detached Keyboard")
-            } footer: {
-                Text("Customize the detached keyboard’s background. Clear reveals more content; Solid removes transparency. Tint Strength adjusts how much of the keyboard’s background color is added. Older system versions use blur. Reduce Transparency always uses a solid background.")
-            }
-            Section("Terminal tools") {
-                Group {
-                    if UIDevice.current.userInterfaceIdiom == .pad {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("With Use System Detached Keyboard off, pinch inward, or long-press the keyboard switch key and choose Placement, then Detached, to float the keyboard. Drag the … handle to move it. Spread two fingers, double-tap the handle, or choose Docked to dock. Docking hides the keys when a hardware keyboard is connected.")
-                            Text("Choose Placement, then Split, to divide the docked keys into two halves at the screen edges for thumb typing.")
-                        }
-                    } else {
-                        Text("Long-press the keyboard switch key and choose Placement, then Detached, to float a smaller keyboard over the terminal, freeing the rest of the screen. Drag the … handle to move it. Double-tap the handle or choose Docked to dock.")
-                    }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .themedRow()
-                NavigationLink(value: SettingsSearchDestination.toolbarKeys) {
-                    Label("Customize Toolbar", systemImage: "command")
-                }
-                .themedRow()
-                Text("Swipe left or right across the keys to reach Symbols, Navigation, and Shortcuts. A temporary overlay shows your position. The toolbar follows your customized button layout. Tap … to open your custom drawer rows, using the same stack or cycle setting as the regular keyboard toolbar. Choose Agent, Shell, Vim, Emacs, or Nano on the Shortcuts page. Shortcuts use each application's standard bindings; customized bindings may behave differently.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .themedRow()
-            }
+            generalSection
+            previewSection
+            appearanceSection
+            layoutSection
+            typingSection
+            effectSection
+            detachedSection
+            gesturesSection
         }
         .themedList()
         .navigationTitle("Terminal Keyboard")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: - General
+
+    private var generalSection: some View {
+        Section {
+            SettingDescribedToggle(
+                Settings.Keyboard.touchEnabled,
+                title: "Terminal Keyboard",
+                description: "A compact keyboard built for the terminal. Apple’s keyboard stays a tap away for emoji, swipe typing, and other languages."
+            )
+            .themedRow()
+            SettingDescribedToggle(
+                Settings.Keyboard.touchInTextFields,
+                title: "Use in Text Fields",
+                description: "Type in rootshell’s other fields too. Password and number fields keep Apple’s keyboard."
+            )
+            .disabled(!touchEnabled)
+            .themedRow()
+        }
+    }
+
+    // MARK: - Try it
+
+    private var previewSection: some View {
+        Section {
+            Picker("Preview Placement", selection: $previewFloating) {
+                Text("Docked").tag(false)
+                Text("Detached").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .listRowSeparator(.hidden)
+            .themedRow()
+            VStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    Text("❯").foregroundStyle(.secondary)
+                    // Two fixed lines showing the tail, so the keys never move while typing.
+                    Text(sample.isEmpty ? "Type a command or prompt…" : sample)
+                        .foregroundStyle(sample.isEmpty ? .secondary : .primary)
+                        .lineLimit(2, reservesSpace: true)
+                        .truncationMode(.head)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { sample = "" } label: { Image(systemName: "arrow.counterclockwise") }
+                        .buttonStyle(.borderless)
+                        .opacity(sample.isEmpty ? 0 : 1)
+                        .disabled(sample.isEmpty)
+                        .accessibilityLabel("Clear keyboard preview")
+                }
+                .font(.system(.callout, design: .monospaced))
+                .padding(.horizontal, 20)
+                TerminalTouchKeyboardPreview(sample: $sample, height: $previewHeight, floating: previewFloating)
+                    .frame(height: previewHeight)
+                    .frame(maxWidth: previewFloating ? 320 : .infinity)
+                    .padding(.horizontal, previewFloating ? 12 : 0)
+                    .padding(.bottom, previewFloating ? 12 : 0)
+                    .frame(maxWidth: .infinity)
+            }
+            .listRowInsets(EdgeInsets())
+            .themedRow()
+        } header: {
+            Text("Try It")
+        } footer: {
+            Text("Nothing you type here is sent to a terminal.")
+        }
+    }
+
+    // MARK: - Appearance
+
+    private var appearanceSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Keyboard Style")
+                        .settingRow(Settings.Keyboard.touchStyle)
+                    Spacer()
+                    Text(keyboardStyle.displayName)
+                        .foregroundStyle(.secondary)
+                }
+                KeyboardStyleCarousel(selection: $keyboardStyle)
+                    .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchStyle.name))
+                Text(KeyboardChoice.custom(keyboardStyle).tagline)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 4)
+            .themedRow()
+            if keyboardStyle == .phosphor {
+                Picker(selection: $phosphorColor) {
+                    ForEach(Model.PhosphorColor.allCases, id: \.self) { color in
+                        Text(color.displayName).tag(color)
+                    }
+                } label: {
+                    Text("Phosphor Color")
+                        .settingRow(Settings.Keyboard.touchPhosphorColor)
+                }
+                .pickerStyle(.menu)
+                .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchPhosphorColor.name))
+                .themedRow()
+            }
+            SettingDescribedToggle(
+                Settings.Keyboard.touchThemeAware,
+                title: "Follow Terminal Theme",
+                description: "Match the active terminal’s colors, including tab and window themes."
+            )
+            .themedRow()
+            if keyboardStyle == .steampunk {
+                SettingDescribedToggle(
+                    Settings.Keyboard.touchSteampunkThemeAwareKeycaps,
+                    title: "Theme-Aware Keycaps",
+                    description: "Also match the ivory and dark enamel keycaps to the theme."
+                )
+                .disabled(!themeAware)
+                .themedRow()
+            }
+            SettingDescribedToggle(
+                Settings.Keyboard.touchGlassThemeKeys,
+                title: "Theme Keys on Glass",
+                description: "On the detached keyboard and Glass Bar, color keys from the theme instead of the system keyboard."
+            )
+            .disabled(!themeAware)
+            .themedRow()
+            SettingDescribedToggle(
+                Settings.Keyboard.touchGlyphs,
+                title: "Key Glyphs",
+                description: "Show symbols for Escape, Tab, and modifiers instead of their names."
+            )
+            .themedRow()
+        } header: {
+            Text("Appearance")
+        } footer: {
+            if keyboardStyle.isAnimated {
+                Text("Animations pause when idle, with Reduce Motion, or in Low Power Mode.")
+            }
+        }
+    }
+
+    // MARK: - Layout
+
+    private var layoutSection: some View {
+        Section {
+            Picker(selection: $keyboardLayout) {
+                ForEach(Model.Layout.allCases, id: \.self) { layout in
+                    Text(layout.displayName).tag(layout)
+                }
+            } label: {
+                Text("Keyboard Layout")
+                    .settingRow(Settings.Keyboard.touchLayout)
+            }
+            .pickerStyle(.menu)
+            .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchLayout.name))
+            .themedRow()
+            if showsDuoHeights {
+                heightPicker("Inner Display Height", key: Settings.Keyboard.touchHeight, selection: $keyboardHeight)
+                heightPicker("Front Display Height", key: Settings.Keyboard.touchHeightDuoFront, selection: frontHeight)
+            } else {
+                heightPicker("Keyboard Height", key: Settings.Keyboard.touchHeight, selection: $keyboardHeight)
+            }
+            NavigationLink(value: SettingsSearchDestination.toolbarKeys) {
+                DescribedLabel(
+                    title: "Customize Toolbar",
+                    description: "The keyboard’s top row and its … drawer use your toolbar layout."
+                )
+            }
+            .themedRow()
+        } header: {
+            Text("Layout")
+        } footer: {
+            if showsDuoHeights {
+                Text("Each display keeps its own height. The front display follows the inner one until you change it.")
+            }
+        }
+    }
+
+    private func heightPicker<V: SettingValue>(
+        _ title: LocalizedStringKey, key: SettingKey<V>, selection: Binding<Model.Height>
+    ) -> some View {
+        // The caption sits outside the picker's label: inside it, a narrow row
+        // drops the value onto a line of its own.
+        VStack(alignment: .leading, spacing: 0) {
+            LabeledContent {
+                Picker(title, selection: selection) {
+                    ForEach(Model.Height.allCases, id: \.self) { height in
+                        Text(height.displayName).tag(height)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            } label: {
+                Text(title)
+                    .settingRow(key)
+            }
+            Text(selection.wrappedValue.summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                // The menu button's own height already spaces the two lines.
+                .padding(.top, -6)
+                .padding(.bottom, 4)
+        }
+        .disabled(SettingFileLock.isReadOnly(key.name))
+        .themedRow()
+    }
+
+    // MARK: - Typing
+
+    private var typingSection: some View {
+        Section {
+            SettingDescribedToggle(
+                Settings.Keyboard.touchLetterPrediction,
+                title: "Letter Prediction",
+                description: "Uses recent typing to choose between nearby keys. Turn it off for literal key targeting."
+            )
+            .disabled(!keyboardLayout.usesEnglishTextModels)
+            .themedRow()
+            SettingDescribedToggle(
+                Settings.Keyboard.touchSuggestions,
+                title: "Suggestions",
+                description: "Spelling guesses and completions you tap to apply. Words are never replaced automatically."
+            )
+            .disabled(!keyboardLayout.usesEnglishTextModels)
+            .themedRow()
+            SettingDescribedToggle(
+                Settings.Keyboard.touchCharacterPreview,
+                title: "Character Preview",
+                description: "Show the pressed letter above your finger. Turn it off to only highlight the key."
+            )
+            .themedRow()
+            SettingToggle(Settings.Keyboard.touchHaptics, title: "Haptic Feedback")
+                .themedRow()
+            SettingDescribedToggle(
+                Settings.Keyboard.touchClickSound,
+                title: "Key Click Sounds",
+                description: "Sounds match the keyboard style and are muted in Silent Mode."
+            )
+            .themedRow()
+            SettingDescribedToggle(
+                Settings.Keyboard.touchStatePerTab,
+                title: "Separate State per Tab",
+                description: "Each tab remembers its own page, drawers, sticky modifiers, and keyboard choice. Panes in a tab share one."
+            )
+            .themedRow()
+        } header: {
+            Text("Typing")
+        } footer: {
+            if !keyboardLayout.usesEnglishTextModels {
+                Text("Letter Prediction and Suggestions need an English layout.")
+            }
+        }
+    }
+
+    // MARK: - Background effect
+
+    private var effectSection: some View {
+        Section {
+            KeyboardBackgroundEffectPicker()
+                .themedRow()
+        } header: {
+            Text("Background Effect")
+        } footer: {
+            Text("Runs behind the keys, independent of the terminal’s effect. Areas that use the same effect share its settings.")
+        }
+    }
+
+    // MARK: - Detached keyboard
+
+    private var detachedSection: some View {
+        Section {
+            if isPad {
+                SettingDescribedToggle(
+                    Settings.Keyboard.touchSystemFloating,
+                    title: "Use System Detached Keyboard",
+                    description: "Let the keyboard float beyond the app window. To float or dock it, change placement on Apple’s keyboard, then switch back."
+                )
+                .themedRow()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Glass Style")
+                    .settingRow(Settings.Keyboard.touchFloatingGlassStyle)
+                Picker("Glass Style", selection: $floatingGlassStyle) {
+                    ForEach(Model.FloatingGlassStyle.allCases, id: \.self) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchFloatingGlassStyle.name))
+            .themedRow()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Tint Strength")
+                        .settingRow(Settings.Keyboard.touchFloatingGlassTintOpacity)
+                    Spacer()
+                    Text(tintOpacity.wrappedValue, format: .wholePercent)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: tintOpacity, in: 0...1, step: 0.05) {
+                    Text("Tint Strength")
+                }
+            }
+            .disabled(floatingGlassStyle == .solid || reduceTransparency)
+            .themedRow()
+            if _floatingGlassStyle.isUserSet || _floatingGlassTintOpacity.isUserSet {
+                Button {
+                    _floatingGlassStyle.reset()
+                    _floatingGlassTintOpacity.reset()
+                } label: {
+                    Text("Reset to Defaults")
+                }
+                .themedRow()
+            }
+        } header: {
+            Text("Detached Keyboard")
+        } footer: {
+            if reduceTransparency {
+                Text("Reduce Transparency is on, so the background stays solid.")
+            } else {
+                Text("Clear shows more of the terminal behind the keyboard. Solid removes transparency.")
+            }
+        }
+    }
+
+    // MARK: - Gestures
+
+    private var gesturesSection: some View {
+        Section {
+            KeyboardTipRow(
+                symbol: "hand.draw", title: "Switch pages",
+                detail: DictationSupport.isEnabled
+                    ? "Swipe left or right across the keys for Dictation, Symbols, Navigation, and Shortcuts."
+                    : "Swipe left or right across the keys for Symbols, Navigation, and Shortcuts."
+            )
+            .themedRow()
+            KeyboardTipRow(
+                symbol: "arrow.up.and.down", title: "Change height",
+                detail: "Swipe up or down across the keys."
+            )
+            .themedRow()
+            KeyboardTipRow(
+                symbol: "arrow.left.and.right", title: "Move the cursor",
+                detail: "Hold Space and drag. Drag faster to move farther."
+            )
+            .themedRow()
+            KeyboardTipRow(
+                symbol: "control", title: "Modifiers",
+                detail: "Tap for one key, double-tap to lock, or hold while typing."
+            )
+            .themedRow()
+            KeyboardTipRow(
+                symbol: "keyboard", title: "Keyboard switch key",
+                detail: "Tap the key beside 123 for Apple’s keyboard. Long-press it to change layout, style, or placement."
+            )
+            .themedRow()
+            if isPad {
+                KeyboardTipRow(
+                    symbol: "arrow.down.right.and.arrow.up.left", title: "Float or dock",
+                    detail: "With Use System Detached Keyboard off, pinch inward to float the keyboard and spread two fingers to dock it. Drag the … handle to move it."
+                )
+                .themedRow()
+                KeyboardTipRow(
+                    symbol: "rectangle.split.2x1", title: "Split",
+                    detail: "Long-press the keyboard switch key and choose Placement, then Split, for thumb typing at the screen edges."
+                )
+                .themedRow()
+            } else {
+                KeyboardTipRow(
+                    symbol: "pip", title: "Detach",
+                    detail: "Long-press the keyboard switch key and choose Placement, then Detached. Drag the … handle to move it; double-tap the handle to dock."
+                )
+                .themedRow()
+            }
+            KeyboardTipRow(
+                symbol: "apple.terminal", title: "App shortcuts",
+                detail: "On the Shortcuts page, choose Agent, Shell, Vim, Emacs, or Nano. Shortcuts use each app’s standard bindings."
+            )
+            .themedRow()
+            NavigationLink(value: SettingsSearchDestination.gestureHelp) {
+                HStack(spacing: 12) {
+                    SettingsIcon(systemName: "hand.tap")
+                    Text("Gesture Help")
+                }
+            }
+            .themedRow()
+        } header: {
+            Text("Gestures")
+        }
+    }
+}
+
+private extension TerminalTouchKeyboardModel.Style {
+    var isAnimated: Bool {
+        switch self {
+        case .steampunk, .neonGrid, .circuitBoard: true
+        case .flat, .sculpted, .phosphor, .beigeBox: false
+        }
+    }
+}
+
+private extension TerminalTouchKeyboardModel.Height {
+    var summary: String {
+        switch self {
+        case .extraLarge:
+            String(localized: "Full-size keys, kept above the Home indicator.",
+                   comment: "Terminal keyboard height description")
+        case .large:
+            String(localized: "Full-size keys that reach down into the Home indicator area.",
+                   comment: "Terminal keyboard height description")
+        case .medium, .small, .extraSmall:
+            String(localized: "Shorter keys and toolbar, leaving more room for the terminal.",
+                   comment: "Terminal keyboard height description")
+        }
+    }
+}
+
+/// A title over a caption line, for rows that are not toggles.
+private struct DescribedLabel: View {
+    let title: LocalizedStringKey
+    let description: LocalizedStringKey
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+            Text(description)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct KeyboardTipRow: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            SettingsIcon(systemName: symbol)
+            DescribedLabel(title: title, description: detail)
+                .padding(.top, 3)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Every style as a live miniature, so the choice needs no description.
+private struct KeyboardStyleCarousel: View {
+    @Binding var selection: TerminalTouchKeyboardModel.Style
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 12) {
+                    ForEach(TerminalTouchKeyboardModel.Style.allCases, id: \.self) { style in
+                        KeyboardStyleTile(style: style, isSelected: style == selection) {
+                            selection = style
+                        }
+                        .id(style)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            // Tiles slide under the row's insets to the edge of its card.
+            .scrollClipDisabled()
+            .onAppear { proxy.scrollTo(selection, anchor: .center) }
+            .onChange(of: selection) { _, style in
+                withAnimation { proxy.scrollTo(style, anchor: .center) }
+            }
+        }
+    }
+}
+
+private struct KeyboardStyleTile: View {
+    let style: TerminalTouchKeyboardModel.Style
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var keyboardHeight: CGFloat = 280
+
+    /// The keys are laid out at a phone's width, then scaled down to the tile.
+    private static let keyboardWidth: CGFloat = 360
+    private static let tileWidth: CGFloat = 132
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                thumbnail
+                Text(style.displayName)
+                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(style.displayName)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var thumbnail: some View {
+        let scale = Self.tileWidth / Self.keyboardWidth
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return TerminalTouchKeyboardPreview(
+            sample: .constant(""), height: $keyboardHeight, floating: false, style: style)
+            .frame(width: Self.keyboardWidth, height: keyboardHeight)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: Self.tileWidth, height: keyboardHeight * scale, alignment: .topLeading)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
+                                   lineWidth: isSelected ? 2 : 1)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
