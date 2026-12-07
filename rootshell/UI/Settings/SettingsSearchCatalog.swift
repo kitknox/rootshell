@@ -156,7 +156,7 @@ extension SettingsSearchDestination {
                  keywords: ["palette", "harmonious", "256", "generate", "colors"])
         case .tabCloseEffects:
             Meta(section: .appearance, title: String(localized: "Tab Close Effects"), systemImage: "sparkles.rectangle.stack",
-                 keywords: ["close", "animation", "black hole", "shatter", "glass"])
+                 keywords: ["close", "animation", "black hole", "shatter", "glass", "slime", "goo", "drip", "melt"])
         case .backgroundEffect:
             Meta(section: .appearance, title: String(localized: "Background Effect"), systemImage: "sparkles",
                  keywords: ["effects", "wallpaper", "visuals", "aurora", "gradient", "theme gradient", "backdrop", "solar graph", "fireflies", "butterflies",

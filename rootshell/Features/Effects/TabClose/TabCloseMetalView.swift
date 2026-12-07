@@ -33,6 +33,9 @@ final class TabCloseMetalView: MTKView {
         case .blackHole:
             guard let renderer = TabCloseHoleRenderer(gpu: gpu) else { return nil }
             self.renderer = renderer
+        case .slime:
+            guard let renderer = TabCloseSlimeRenderer(gpu: gpu) else { return nil }
+            self.renderer = renderer
         case .off:
             return nil
         }

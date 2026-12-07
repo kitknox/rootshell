@@ -6,12 +6,14 @@ nonisolated enum TabCloseEffect: String, CaseIterable, SettingValue {
     case off
     case blackHole = "black-hole"
     case glass = "shattered-glass"
+    case slime = "dripping-slime"
 
     var title: String {
         switch self {
         case .off: String(localized: "Off")
         case .blackHole: String(localized: "Black Hole")
         case .glass: String(localized: "Shattered Glass")
+        case .slime: String(localized: "Dripping Slime")
         }
     }
 }
@@ -67,7 +69,7 @@ final class TabCloseEffectStage: UIView {
             let selected = effect
             Task { @MainActor [weak self] in
                 guard self?.effect == selected else { return }
-                TabCloseGPU.shared?.warm(glass: selected == .glass)
+                TabCloseGPU.shared?.warm(selected)
             }
         }
     }
@@ -93,8 +95,8 @@ final class TabCloseEffectStage: UIView {
         stop()
         guard let source = snapshot(host: host, frame: frame, fill: tab.focusedTerminal?.paneBackgroundColor),
               let next = TabCloseMetalView(effect: effect, source: source) else { return }
-        if effect == .blackHole {
-            // The hole lenses whatever is revealed behind it.
+        if effect == .blackHole || effect == .slime {
+            // The hole lenses whatever is revealed behind it; thin slime refracts it.
             let outgoing = tab.id
             next.successorFrame = { [weak self, weak model = tab.tabsModel] in
                 guard let self, !Ghostty.isSecureDrawProhibitedAtomic,

@@ -72,4 +72,7 @@ static inline float holeRadius(float t) {
     return .118 * open * close;
 }
 
+// Slime timeline end. TabCloseSlimeRenderer finishes here.
+constant float slimeDuration = 2.0;
+
 }

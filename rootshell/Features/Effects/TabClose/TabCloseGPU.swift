@@ -58,14 +58,19 @@ final class TabCloseGPU {
         return texture
     }
 
-    func warm(glass: Bool) {
-        let programs: [Program] = glass ? [.plates,.dust,.resolveGlass] : [.accretion,.lens]
+    func warm(_ effect: TabCloseEffect) {
+        let programs: [Program] = switch effect {
+        case .glass: [.plates,.dust,.resolveGlass]
+        case .blackHole: [.accretion,.lens]
+        case .slime: [.slime,.resolveSlime]
+        case .off: []
+        }
         for program in programs { _ = pipeline(program) }
         _ = bloomKernels
     }
 
     enum Program {
-        case accretion, lens, plates, resolveGlass, dust
+        case accretion, lens, plates, resolveGlass, dust, slime, resolveSlime
 
         var fragment: String {
             switch self {
@@ -74,6 +79,8 @@ final class TabCloseGPU {
             case .plates: "closeGlassFragment"
             case .resolveGlass: "closeGlassComposite"
             case .dust: "closeDustFragment"
+            case .slime: "closeSlimeFragment"
+            case .resolveSlime: "closeSlimeComposite"
             }
         }
 
@@ -100,7 +107,7 @@ final class TabCloseGPU {
             descriptor.rasterSampleCount = glassSampleCount
         }
         let color = descriptor.colorAttachments[0]!
-        color.pixelFormat = glassGeometry || program == .accretion ? .rgba16Float : .bgra8Unorm
+        color.pixelFormat = glassGeometry || program == .accretion || program == .slime ? .rgba16Float : .bgra8Unorm
         color.isBlendingEnabled = glassGeometry
         color.sourceRGBBlendFactor = .one
         color.sourceAlphaBlendFactor = .one
