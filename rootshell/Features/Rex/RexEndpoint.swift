@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Network
 
 nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
     /// A server on this Mac, through its socket. Nil is the default path.
@@ -28,11 +29,17 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
         case .paired(_, let name):
             return name.isEmpty ? "Rex" : name
         case .tailnet(let url):
-            // The machine's own name: the rest of the host is the tailnet's.
-            return url.host?.split(separator: ".").first.map(String.init) ?? "Rex"
+            return Self.machineName(of: url) ?? "Rex"
         case .gateway(let host, _):
             return host
         }
+    }
+
+    /// The machine's own name: the rest of a DNS host is the tailnet's. An
+    /// address stays whole.
+    static func machineName(of url: URL) -> String? {
+        guard let host = url.host, IPv4Address(host) == nil else { return url.host }
+        return host.split(separator: ".").first.map(String.init)
     }
 
     /// How the server is reached, for a row that also names it.

@@ -281,7 +281,24 @@ struct PushPairingView: View {
     }
 
     private static var focusedRemoteHost: String? {
-        guard let connectionInfo = PushCommandSection.focusedConnectionInfo?.transportInfo else { return nil }
+        if let host = PushCommandSection.focusedConnectionInfo?.transportInfo.flatMap(remoteHost) {
+            return host
+        }
+        let terminal = PushCommandSection.focusedTerminal
+        // A local shell running tssh reports itself, not the host.
+        if let host = ConnectionInfo.gateway(of: terminal?.session).flatMap(remoteHost) {
+            return host
+        }
+        // Rex panes report the server, not the connection under it. Resolve
+        // from the focused pane: a split tab's sibling may be unrelated.
+        let pane = TmuxWindowRegistry.frontmostTabsModel()?.selectedTab?.focusedPane
+        let rex = (pane as? RexHostPaneView)?.controller
+            ?? terminal.flatMap(RexController.controller(for:))
+            ?? terminal.flatMap { RexController.controller(forGateway: $0.uuid) }
+        return rex.flatMap { rexHost($0.endpoint) }
+    }
+
+    private static func remoteHost(_ connectionInfo: ConnectionInfo) -> String? {
         switch connectionInfo {
         case .ssh(let info), .mosh(let info):
             return info.host
@@ -289,6 +306,15 @@ struct PushPairingView: View {
             return info.host
         case .local, .kubernetes, .console, .vnc, .kvm, .tmux, .herdr:
             return nil
+        }
+    }
+
+    private static func rexHost(_ endpoint: RexEndpoint) -> String? {
+        switch endpoint {
+        case .gateway(let host, _): return host
+        case .paired(_, let name): return name.isEmpty ? nil : name
+        case .tailnet(let url): return RexEndpoint.machineName(of: url)
+        case .localSocket: return nil
         }
     }
 

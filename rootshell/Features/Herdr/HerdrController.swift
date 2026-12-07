@@ -409,7 +409,7 @@ final class HerdrController {
     }
 
     var gatewayConnectionInfo: ConnectionInfo? {
-        gateway?.session?.connectionInfo
+        .gateway(of: gateway?.session)
     }
 
     /// herdr layer over the gateway's transport for the Connection Info sheet.

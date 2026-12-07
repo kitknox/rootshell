@@ -443,12 +443,23 @@ final class TabModel: Identifiable {
         if let terminal, let controller = terminal.herdrController, !controller.didEnd {
             return controller.connectionInfo(tabID: nil, terminalID: nil)
         }
+        if let binding = terminal?.herdrCorePaneBinding,
+           let info = HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.gatewayConnectionInfo {
+            return info
+        }
+        if let terminal, let controller = terminal.herdrCoreController, !controller.didEnd,
+           let info = controller.gatewayConnectionInfo {
+            return info
+        }
         if let info = terminal?.session?.connectionInfo { return info }
         if isTmuxWindow, let owner = owningGatewayTerminalUUID {
             return tmuxConnectionInfo(owner: owner, windowID: tmuxWindowId, paneID: nil)
         }
         if isHerdrWindow, let owner = owningGatewayTerminalUUID {
             return HerdrController.connectionInfo(gatewayUUID: owner, tabID: herdrTabId, terminalID: nil)
+        }
+        if isHerdrCoreWindow, let owner = owningGatewayTerminalUUID {
+            return HerdrCoreController.controller(forGateway: owner)?.gatewayConnectionInfo
         }
         return nil
     }
@@ -461,7 +472,7 @@ final class TabModel: Identifiable {
             windowID: windowID,
             paneID: paneID,
             openedAt: Date()
-        ), transport: gateway?.session?.connectionInfo)
+        ), transport: .gateway(of: gateway?.session))
     }
 
     // MARK: - Mirrored State (driven by the focused terminal's @Published properties)

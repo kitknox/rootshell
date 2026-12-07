@@ -69,6 +69,12 @@ enum ConnectionInfo: Identifiable, Sendable {
         }
     }
 
+    /// A multiplexer gateway's transport. A local shell running tssh reports
+    /// that connection, which carries the gateway's control stream.
+    static func gateway(of session: TerminalSession?) -> ConnectionInfo? {
+        TmuxController.gatewayTrzszSession(for: session)?.connectionInfo ?? session?.connectionInfo
+    }
+
     /// The actual transport beneath any multiplexer layer.
     var transportInfo: ConnectionInfo? {
         switch self {

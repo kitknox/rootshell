@@ -236,7 +236,7 @@ final class HerdrCoreController {
     }
 
     var gatewayConnectionInfo: ConnectionInfo? {
-        gateway?.session?.connectionInfo
+        .gateway(of: gateway?.session)
     }
 
     // MARK: - Connect
