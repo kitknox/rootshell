@@ -39,12 +39,11 @@ extension Ghostty.TerminalView {
     }
 
     func rexDeliver(_ incoming: RexIncomingFiles, origin: RexFileOrigin) {
+        // A folder's path is typed, as in any other pane; a trailing space
+        // keeps it apart from the paths the server types for the files.
         if !incoming.folders.isEmpty {
-            let names = ListFormatter.localizedString(byJoining: incoming.folders)
-            rexAlert(
-                title: String(localized: "Folders Can't Be Uploaded"),
-                message: String(localized: "\(names) can't be uploaded. Try a selection of regular files.")
-            )
+            let paths = incoming.folders.map { Ghostty.Shell.escape($0) }.joined(separator: " ")
+            _ = insertPastedText(incoming.files.isEmpty ? paths : paths + " ")
         }
         guard !incoming.files.isEmpty else {
             Self.removeTemporary(incoming.temporary)

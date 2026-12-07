@@ -5,7 +5,8 @@
 //  Turns pasted, dropped or picked items into files a Rex terminal can be
 //  sent: a file URL as it is, images and PDFs as their files (or encoded
 //  when only an image object is offered), other file data copied out.
-//  Text and web links are not files. Folders are refused.
+//  Text and web links are not files. Folders, such as an .xccrashpoint
+//  bundle, keep their path to type as text.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -23,7 +24,8 @@ nonisolated struct RexIncomingFile: Sendable {
 
 nonisolated struct RexIncomingFiles: Sendable {
     var files: [RexIncomingFile] = []
-    /// Names of folders, which a terminal cannot be sent.
+    /// Paths of folders, typed as text as in any other pane: the terminal
+    /// upload takes only regular files.
     var folders: [String] = []
     /// Copies this app made, removed once sent.
     var temporary: [URL] = []
@@ -130,7 +132,7 @@ nonisolated struct RexIncomingFiles: Sendable {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return }
         if isDirectory.boolValue {
-            folders.append(url.lastPathComponent)
+            folders.append(url.path)
             return
         }
         if !scoped, FileManager.default.isReadableFile(atPath: url.path) {
