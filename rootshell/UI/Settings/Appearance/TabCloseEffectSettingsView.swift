@@ -5,6 +5,7 @@ struct TabCloseEffectSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var preview: PreviewFrame?
+    @State private var stripWidth: CGFloat = 168
 
     private struct PreviewFrame: Identifiable {
         let id = UUID()
@@ -12,9 +13,11 @@ struct TabCloseEffectSettingsView: View {
         let image: CGImage
     }
 
-    private var sample: some View {
-        TerminalSnippetView(colors: ThemeManager.shared.currentThemeInfo?.colors ?? .default, compact: false)
-            .frame(width: 168, height: 64)
+    /// Laid out at the strip's real width, so the captured frame maps 1:1 to its pixels.
+    private func sample(width: CGFloat) -> some View {
+        TerminalSnippetView(colors: ThemeManager.shared.currentThemeInfo?.colors ?? .default,
+                            compact: false, zoom: width / 168)
+            .frame(width: width, height: width * 64 / 168)
     }
 
     var body: some View {
@@ -38,7 +41,7 @@ struct TabCloseEffectSettingsView: View {
                 Section {
                     GeometryReader { geometry in
                         ZStack {
-                            sample.scaleEffect(geometry.size.width / 168)
+                            sample(width: geometry.size.width)
                             if let preview {
                                 PreviewPlayback(effect: preview.effect, image: preview.image) {
                                     if self.preview?.id == preview.id { self.preview = nil }
@@ -51,12 +54,13 @@ struct TabCloseEffectSettingsView: View {
                         .accessibilityHidden(true)
                     }
                     .aspectRatio(168.0 / 64.0, contentMode: .fit)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { stripWidth = $0 }
                     .listRowInsets(EdgeInsets())
                     .themedRow()
 
                     Button {
-                        let renderer = ImageRenderer(content: sample)
-                        renderer.scale = max(3, displayScale)
+                        let renderer = ImageRenderer(content: sample(width: stripWidth))
+                        renderer.scale = displayScale
                         if let image = renderer.cgImage {
                             preview = PreviewFrame(effect: effect, image: image)
                         }

@@ -60,6 +60,12 @@ extension Ghostty {
             isUserInteractionEnabled = false
             backgroundColor = .clear
             isOpaque = false
+            // A CAMetalLayer-backed view defaults to 1x, which renders the surface
+            // blurry; didMoveToWindow sets the real scale before the surface exists.
+            registerForTraitChanges([UITraitDisplayScale.self]) { (view: CursorEffectPreviewView, _) in
+                view.contentScaleFactor = view.traitCollection.displayScale
+                view.setNeedsLayout()
+            }
             PreviewRenderingLifecycle.register(self)
         }
 
@@ -69,6 +75,7 @@ extension Ghostty {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window != nil {
+                if traitCollection.displayScale > 0 { contentScaleFactor = traitCollection.displayScale }
                 // A lifecycle-paused surface waits for the deferred activation
                 // pass, even if UIKit reattaches it earlier in the transaction.
                 guard canRender else { return }
@@ -97,6 +104,9 @@ extension Ghostty {
                 for sublayer in sublayers {
                     if sublayer.frame != bounds {
                         sublayer.frame = bounds
+                    }
+                    if sublayer.contentsScale != contentScaleFactor {
+                        sublayer.contentsScale = contentScaleFactor
                     }
                 }
             }
