@@ -886,21 +886,24 @@ extension Ghostty {
             let raw = !view.usesHerdrFallbackScrolling && view.rexPaneBinding == nil
             let address = Int(bitPattern: surface)
             nonisolated(unsafe) let surface = surface
-            return { [weak view] in
+            // Built here so the API queue never loads `view` strongly: its
+            // last release there would free the view off main.
+            let apply: @MainActor @Sendable () -> Void = { [weak view] in
+                guard let view, view.herdrThemeDeliveryID == deliveryID,
+                      view.surface.map({ Int(bitPattern: $0) }) == address else { return }
+                view.herdrHostTheme = theme
+                view.herdrEndpointPane?.refreshAppearance()
+                HerdrController.controller(for: view)?.synchronizeEndpointTheme()
+                HerdrCoreController.controller(for: view)?.displayDidChange(for: view)
+                RexController.controller(for: view)?.paneThemeDidChange(view)
+            }
+            return {
                 // Fallback's renderer must not manufacture replies to the
                 // child: the server owns that terminal and its notifications.
                 if raw {
                     ghostty_surface_set_color_scheme(surface, theme.isLight ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK)
                 }
-                Task { @MainActor [weak view] in
-                    guard let view, view.herdrThemeDeliveryID == deliveryID,
-                          view.surface.map({ Int(bitPattern: $0) }) == address else { return }
-                    view.herdrHostTheme = theme
-                    view.herdrEndpointPane?.refreshAppearance()
-                    HerdrController.controller(for: view)?.synchronizeEndpointTheme()
-                    HerdrCoreController.controller(for: view)?.displayDidChange(for: view)
-                    RexController.controller(for: view)?.paneThemeDidChange(view)
-                }
+                Task { @MainActor in apply() }
             }
         }
 
