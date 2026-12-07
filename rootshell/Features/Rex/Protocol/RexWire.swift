@@ -156,18 +156,22 @@ nonisolated enum RexInbound {
 /// A request envelope around an already encoded payload.
 nonisolated enum RexRequest {
     static func encode(id: String, method: String, payload: Data?) -> Data {
-        var data = Data(#"{"type":"request","id":""#.utf8)
-        data.append(Data(id.utf8))
-        data.append(Data(#"","method":""#.utf8))
-        data.append(Data(method.utf8))
+        var data = Data(#"{"type":"request","id":"#.utf8)
+        data.append(quoted(id))
+        data.append(Data(#","method":"#.utf8))
+        // A method can come from the server, for a call relayed elsewhere.
+        data.append(quoted(method))
         if let payload {
-            data.append(Data(#"","payload":"#.utf8))
+            data.append(Data(#","payload":"#.utf8))
             data.append(payload)
-            data.append(Data("}".utf8))
-        } else {
-            data.append(Data(#""}"#.utf8))
         }
+        data.append(Data("}".utf8))
         return data
+    }
+
+    private static func quoted(_ string: String) -> Data {
+        (try? JSONSerialization.data(withJSONObject: string, options: [.fragmentsAllowed, .withoutEscapingSlashes]))
+            ?? Data(#""""#.utf8)
     }
 }
 
@@ -217,6 +221,34 @@ nonisolated struct RexPrompt: Decodable, Sendable {
     let items: [Item]?
 }
 
+/// Another client asks this one to perform one of the actions it declared.
+nonisolated struct RexPerformRequest: Sendable {
+    let callID: String
+    let action: String
+    /// The arguments as a JSON object; nil when there are none.
+    let args: Data?
+    let origin: String?
+    let sessionID: String?
+    let blockID: String?
+    let requesterName: String?
+
+    /// One argument, when it is there and of the type asked for.
+    func argument<T>(_ name: String, as type: T.Type = T.self) -> T? {
+        guard let args, let object = try? JSONSerialization.jsonObject(with: args) as? [String: Any] else { return nil }
+        return object[name] as? T
+    }
+}
+
+/// An action this client started calls a method on another server it is
+/// connected to; this client makes the call and reports back.
+nonisolated struct RexCallRequest: Sendable {
+    let callID: String
+    /// The id this client gave the server in `client.action`'s servers.
+    let server: String
+    let method: String
+    let args: Data?
+}
+
 nonisolated enum RexEvent: Sendable {
     case sessionCreated(RexSessionSummary)
     case sessionDestroyed(sessionID: String)
@@ -226,8 +258,8 @@ nonisolated enum RexEvent: Sendable {
     case hostsChanged
     case promptRequested(callID: String, action: String?, prompt: RexPrompt, timeoutMs: Int)
     case promptEnded(callID: String)
-    case performRequested(callID: String, action: String)
-    case callRequested(callID: String)
+    case performRequested(RexPerformRequest)
+    case callRequested(RexCallRequest)
     /// An event was too large to send; re-read what it would have changed.
     case dropped(eventType: String, sessionID: String?)
     case unknown(String)
@@ -269,10 +301,24 @@ nonisolated enum RexEvent: Sendable {
             self = .promptEnded(callID: callID)
         case "client_perform_requested":
             guard let callID = string("call_id"), let action = string("action") else { self = .unknown(type); return }
-            self = .performRequested(callID: callID, action: action)
+            let requester = (fields["requester"] as? [String: Any])?["info"] as? [String: Any]
+            self = .performRequested(RexPerformRequest(
+                callID: callID,
+                action: action,
+                args: try fields["args"].map(RexInbound.json),
+                origin: string("origin"),
+                sessionID: string("session_id"),
+                blockID: string("block_id"),
+                requesterName: (requester?["label"] as? String) ?? (requester?["name"] as? String)
+            ))
         case "client_call_requested":
             guard let callID = string("call_id") else { self = .unknown(type); return }
-            self = .callRequested(callID: callID)
+            self = .callRequested(RexCallRequest(
+                callID: callID,
+                server: string("server") ?? "",
+                method: string("method") ?? "",
+                args: try fields["args"].map(RexInbound.json)
+            ))
         case "event_dropped":
             self = .dropped(eventType: string("event_type") ?? "", sessionID: string("session_id"))
         default:

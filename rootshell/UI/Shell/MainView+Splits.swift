@@ -252,7 +252,10 @@ extension MainView {
     func navigateSplit(direction: SplitTree<SplitPaneView>.FocusDirection) {
         guard terminals.indices.contains(selectedTabIndex) else { return }
         guard let focusedPane = terminals[selectedTabIndex].focusedPane else { return }
-        guard let currentNode = terminals[selectedTabIndex].splitTree.root?.node(view: focusedPane) else { return }
+        let tree = terminals[selectedTabIndex].splitTree
+        // A floating pane is a node of its own group, not of the layout.
+        guard let currentNode = tree.root?.node(view: focusedPane)
+            ?? tree.floatingLayer(containing: focusedPane)?.node.node(view: focusedPane) else { return }
 
         if let targetView = terminals[selectedTabIndex].splitTree.focusTarget(for: direction, from: currentNode) {
             setFocusedPane(targetView, inTab: selectedTabIndex)

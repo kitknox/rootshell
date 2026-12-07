@@ -198,6 +198,11 @@ nonisolated extension Settings {
         static let rexSessionDiscovery = SettingKey(
             "rexSessionDiscoveryEnabled", default: true, group: .multiplexer, configKey: "rex-session-discovery-enabled",
             title: String(localized: "Discover Rex Sessions", comment: "Setting title"))
+        // A grant to this device only: it never syncs, and no shared config
+        // file turns it on.
+        static let rexRemoteControl = SettingKey(
+            "rexRemoteControlEnabled", default: false, group: .multiplexer, policy: .deviceOnly,
+            title: String(localized: "Rex Remote Control", comment: "Setting title"))
         static let herdrCoreHistoryLines = SettingKey(
             "herdrCoreHistoryLines", default: 2000, group: .multiplexer, configKey: "herdr-core-history-lines",
             title: String(localized: "herdr-core Scrollback Lines", comment: "Setting title"))
@@ -243,7 +248,7 @@ nonisolated extension Settings {
             herdrCustomCommand.erased, herdrSessionDiscovery.erased,
             herdrDiscoveryAttachMode.erased, herdrAutoHideGatewayOnAttach.erased, herdrControlHistoryLimitBytes.erased,
             herdrCoreSessionDiscovery.erased, herdrCoreHistoryLines.erased, herdrCoreShowFinished.erased,
-            rexSessionDiscovery.erased,
+            rexSessionDiscovery.erased, rexRemoteControl.erased,
             zmxSessionName.erased, zmxCustomCommand.erased, zmxSessionDiscovery.erased, localSessionDiscovery.erased,
             remoteSessionDiscovery.erased, sessionDiscoverySortOrder.erased, tabExposeMultiplexer.erased,
             detachBanner.erased, tmuxHiddenWindowsBySession, tmuxLastSessionByConnection,

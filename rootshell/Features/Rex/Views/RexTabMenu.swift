@@ -49,8 +49,86 @@ struct RexTabMenuItems: View {
                 } label: {
                     Label("Reopen Closed", systemImage: "arrow.uturn.backward")
                 }
+                RexFloatingMenu(tab: tab, controller: controller)
+                RexActionsMenu(tab: tab, controller: controller)
             }
             .disabled(!controller.isActive)
+        }
+    }
+}
+
+/// New, float, dock, and the window's floating panes to show or hide.
+struct RexFloatingMenu: View {
+    let tab: TabModel
+    let controller: RexController
+
+    var body: some View {
+        let layers = controller.floatingLayers(of: tab)
+        let pane = tab.focusedTerminal
+        Menu {
+            Button {
+                controller.requestNewFloatingPane(in: tab)
+            } label: {
+                Label("New Floating Pane", systemImage: "macwindow.badge.plus")
+            }
+            if let pane {
+                if controller.floatingLayer(of: pane) == nil {
+                    Button {
+                        controller.requestFloat(pane)
+                    } label: {
+                        Label("Float Pane", systemImage: "rectangle.on.rectangle")
+                    }
+                } else {
+                    Button {
+                        controller.requestFloat(pane)
+                    } label: {
+                        Label("Dock Pane", systemImage: "rectangle.split.2x1")
+                    }
+                }
+            }
+            if !layers.isEmpty {
+                Divider()
+                ForEach(layers) { layer in
+                    Button {
+                        controller.requestLayerState(layer.id, in: tab, minimized: !layer.isMinimized)
+                    } label: {
+                        if layer.isMinimized {
+                            Label("Show \(layer.title)", systemImage: "macwindow")
+                        } else {
+                            Label("Minimize \(layer.title)", systemImage: "minus.rectangle")
+                        }
+                    }
+                }
+                if layers.contains(where: { !$0.isMinimized }) {
+                    Button {
+                        controller.requestMinimizeAllFloating(in: tab)
+                    } label: {
+                        Label("Minimize All Floating Panes", systemImage: "rectangle.stack.badge.minus")
+                    }
+                }
+            }
+        } label: {
+            Label("Floating Panes", systemImage: "macwindow.on.rectangle")
+        }
+    }
+}
+
+/// The actions the server's configuration file defines.
+struct RexActionsMenu: View {
+    let tab: TabModel
+    let controller: RexController
+
+    var body: some View {
+        if !controller.serverActions.isEmpty {
+            Menu {
+                ForEach(controller.serverActions, id: \.name) { action in
+                    Button(action.title ?? action.name) {
+                        controller.runServerAction(action.name, from: tab)
+                    }
+                }
+            } label: {
+                Label("Run Rex Action", systemImage: "bolt")
+            }
         }
     }
 }
