@@ -3252,10 +3252,12 @@ extension Ghostty {
         /// Queued behind any pending config update, so a reload snapshotted
         /// before this flip cannot undo it.
         func queueMouseReportingFlip(_ surface: ghostty_surface_t) {
-            Self.ghosttyAPIQueue.async { [weak self] in
+            // Retained and released on main so the view never deallocates on the API queue.
+            let owner = Unmanaged.passRetained(self)
+            Self.ghosttyAPIQueue.async {
                 Self.flipMouseReporting(surface)
-                DispatchQueue.main.async { [weak self] in
-                    self?.updateMouseCaptureState()
+                DispatchQueue.main.async {
+                    owner.takeRetainedValue().updateMouseCaptureState()
                 }
             }
         }
