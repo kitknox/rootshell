@@ -1955,6 +1955,14 @@ extension Ghostty.TerminalView {
             guard herdrCoreUploadTarget != nil else { return gatewayConfig }
             return gatewayConfig ?? SSHConfig(host: controller.coreName ?? "herdr-core", username: "", authMethod: .none)
         }
+        // A Rex block runs on the host of the terminal whose connection
+        // carries the server. Reached any other way, there is no upload route.
+        if let binding = rexPaneBinding {
+            guard let gateway = RexController.controller(forGateway: binding.gatewayUUID)?.gatewayTerminal else {
+                return nil
+            }
+            return Self.attachmentUploadSSHConfig(forGateway: gateway)
+        }
         return nil
     }
 
@@ -1991,6 +1999,12 @@ extension Ghostty.TerminalView {
             guard !binding.address.contains("/"),
                   let gateway = HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.gateway else { return false }
             effectiveTerminal = gateway
+        } else if let binding = rexPaneBinding {
+            // The pane's own config is `.local()`; only a server on this
+            // machine's socket can read a path here.
+            guard let controller = RexController.controller(forGateway: binding.gatewayUUID),
+                  case .localSocket = controller.endpoint else { return false }
+            return true
         } else {
             effectiveTerminal = self
         }
