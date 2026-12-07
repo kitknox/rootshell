@@ -79,7 +79,6 @@ protocol TerminalSessionControllerHost: TerminalSessionHost, TerminalResponsePip
     func terminalSetError(_ error: Error)
     func terminalNotifySessionDidChange()
     func terminalNotifyConnectionConfigChanged()
-    func terminalNotifyRestorationStateChanged()
     func terminalHandleSessionError(_ error: Error, prefix: String?)
     func terminalClearProgressAndSpinner()
     func terminalRequestAuthentication(_ config: SSHConfig)

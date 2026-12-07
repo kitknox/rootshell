@@ -300,7 +300,6 @@ final class TerminalSessionController {
         Ghostty.logger.info("Auto-reconnecting restored terminal: \(host.terminalConnectionConfig.displayName)")
         ResumeDebugLogger.shared.log("pendingReconnection -> connectingFromRestore: uuid=\(host.terminalUUID.uuidString.prefix(8))")
         host.terminalRestorationState = .connectingFromRestore
-        host.terminalNotifyRestorationStateChanged()
         return true
     }
 
@@ -335,7 +334,6 @@ final class TerminalSessionController {
 
         if host.terminalRestorationState == .pendingReconnection || host.terminalRestorationState == .connectingFromRestore {
             host.terminalRestorationState = .needsPassword(fallbackConfig)
-            host.terminalNotifyRestorationStateChanged()
         } else {
             host.terminalClearProgressAndSpinner()
             host.terminalRequestAuthentication(fallbackConfig)

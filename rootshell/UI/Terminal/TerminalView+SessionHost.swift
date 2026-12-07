@@ -70,23 +70,16 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
     }
 
     func sessionDidChangeTitle(_ title: String) {
-        // Save the session-provided title even while backgrounded so the
-        // next foreground render picks up the latest value.
-        self.sessionProvidedTitle = title
-        guard !Ghostty.isAppBackgroundedAtomic else { return }
-        // Only update display title if user hasn't set a custom title
-        if self.userOverrideTitle == nil {
-            self.title = title
-        }
+        state.applySessionTitle(title, isBackgrounded: Ghostty.isAppBackgroundedAtomic)
     }
 
     func sessionDidChangeWorkingDirectory(_ pwd: String) {
-        // Always cache so foreground replay has the latest value.
-        self.sessionProvidedPwd = pwd
-        guard !Ghostty.isAppBackgroundedAtomic else { return }
-        if self.pwd != pwd {
-            self.pwd = pwd
-        }
+        let target = TerminalConnectionOwner.targetKey(for: connectionConfig)
+        guard state.applySessionWorkingDirectory(
+            pwd,
+            targetKey: target,
+            isBackgrounded: Ghostty.isAppBackgroundedAtomic
+        ) else { return }
         // Keep connectionConfig in sync so CWD persists through serialization
         if case .local = self.connectionConfig {
             self.connectionConfig = .local(workingDirectory: pwd)
@@ -274,10 +267,6 @@ extension Ghostty.TerminalView {
     func terminalNotifyConnectionConfigChanged() {
         refreshTypingPrediction()
         NotificationCenter.default.post(name: .terminalConnectionConfigChanged, object: self)
-    }
-
-    func terminalNotifyRestorationStateChanged() {
-        NotificationCenter.default.post(name: .terminalRestorationStateChanged, object: self)
     }
 
     func terminalHandleSessionError(_ error: Error, prefix: String?) {

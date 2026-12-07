@@ -124,7 +124,6 @@ final class TerminalReconnectionController {
             case .disconnected, .waitingToReconnect, .reconnecting, .connected, .idle:
                 host.terminalIsLiveDisconnectionOverlay = false
                 host.terminalRestorationState = .none
-                host.terminalNotifyRestorationStateChanged()
             case .manualReconnectRequired, .failed:
                 break
             }
@@ -284,7 +283,6 @@ final class TerminalReconnectionController {
                 host.terminalWriteToGhostty("\r\n" + dimColor + centeredError + reset + "\r\n\r\n")
                 host.terminalIsLiveDisconnectionOverlay = true
                 host.terminalRestorationState = .failed(reason)
-                host.terminalNotifyRestorationStateChanged()
             }
         )
     }
@@ -294,7 +292,6 @@ final class TerminalReconnectionController {
         if host.terminalIsLiveDisconnectionOverlay {
             host.terminalIsLiveDisconnectionOverlay = false
             host.terminalRestorationState = .none
-            host.terminalNotifyRestorationStateChanged()
         }
 
         stopCountdown()
@@ -324,6 +321,5 @@ final class TerminalReconnectionController {
         host.terminalWriteToGhostty(cleanup)
         host.terminalIsLiveDisconnectionOverlay = true
         host.terminalRestorationState = .failed("Auto-reconnect failed after maximum attempts.")
-        host.terminalNotifyRestorationStateChanged()
     }
 }

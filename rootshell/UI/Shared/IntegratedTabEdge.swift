@@ -403,7 +403,7 @@ struct IntegratedTabOutlineView: View {
 /// from `MainView`. Core Animation owns the bouncing segment, so no display-link
 /// updates enter SwiftUI's view graph.
 struct IntegratedOSCProgressEdgeHost: View {
-    @ObservedObject var terminalView: Ghostty.TerminalView
+    let terminalState: TerminalPaneState
     let activeTabRect: CGRect
     let rowSize: CGSize
     var span: ClosedRange<CGFloat>?
@@ -425,7 +425,7 @@ struct IntegratedOSCProgressEdgeHost: View {
     }
 
     var body: some View {
-        if let report = terminalView.progressReport, report.state != .remove {
+        if let report = terminalState.progressReport, report.state != .remove {
             let lineWidth = IntegratedTabEdgeMetrics.progressLineWidth(
                 for: displayScale,
                 isPhone: usesCompactStroke

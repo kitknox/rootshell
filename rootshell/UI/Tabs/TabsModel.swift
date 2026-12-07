@@ -491,6 +491,10 @@ final class TabModel: Identifiable {
     // MARK: - Internal observation storage
 
     @ObservationIgnored private var observationCancellables = Set<AnyCancellable>()
+    @ObservationIgnored private weak var observedTerminal: Ghostty.TerminalView?
+    @ObservationIgnored private var observedTerminalHasReceivedRealTitle = true
+    @ObservationIgnored private let armedTitleObservations = WeakObservationTracker()
+    @ObservationIgnored private let armedHealthObservations = WeakObservationTracker()
     private(set) var groupingRevision = 0 {
         didSet { tabsModel?.tabGroupingInputsDidChange() }
     }
@@ -604,6 +608,7 @@ final class TabModel: Identifiable {
     /// `preserveExistingTitle` keeps a restored title over the pre-connect "ghostty".
     func startObserving(preserveExistingTitle: Bool = false) {
         observationCancellables.removeAll()
+        observedTerminal = nil
         cancelPendingTitlePublication()
         if isHerdrWindow {
             HerdrController.controller(forTab: self)?.refreshTitle(of: self)
@@ -616,6 +621,9 @@ final class TabModel: Identifiable {
         guard let pane = focusedPane ?? splitTree.first else {
             if !isHerdrWindow, title != "Terminal" {
                 title = "Terminal"
+            }
+            if connectionHealth != nil {
+                connectionHealth = nil
             }
             recomputeRoamProtocol()
             return
@@ -634,6 +642,9 @@ final class TabModel: Identifiable {
                     }
                     .store(in: &observationCancellables)
             }
+            if connectionHealth != nil {
+                connectionHealth = nil
+            }
             subscribeToRoamProtocolNotifications()
             recomputeRoamProtocol()
             return
@@ -644,51 +655,81 @@ final class TabModel: Identifiable {
            !isTmuxWindow,
            !isHerdrWindow,
            rexWindowLabel == nil,
-           let resolved = Self.resolveTitle(rawTitle: focusedTerminal.title, on: focusedTerminal),
+           let resolved = Self.resolveTitle(rawTitle: focusedTerminal.state.title, on: focusedTerminal),
            title != resolved {
             title = resolved
         }
 
-        // Restored tabs drop fallback titles ("ghostty", "") until a real one arrives.
-        var hasReceivedRealTitle = !preserveExistingTitle
-        let titlePublisher: AnyPublisher<String, Never> = preserveExistingTitle
-            ? focusedTerminal.$title.dropFirst().eraseToAnyPublisher()
-            : focusedTerminal.$title.eraseToAnyPublisher()
-        titlePublisher
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak focusedTerminal] newTitle in
-                guard let self, let focusedTerminal else { return }
-                // (id=tmux-window-title-single-writer)
-                if self.isTmuxWindow || self.isHerdrWindow || self.rexWindowLabel != nil { return }
-                if !hasReceivedRealTitle {
-                    if Self.shouldUseFallbackTitle(newTitle) {
-                        return
-                    }
-                    hasReceivedRealTitle = true
-                }
-                guard let resolved = Self.resolveTitle(rawTitle: newTitle, on: focusedTerminal)
-                else { return }
-                self.applyResolvedTitle(resolved)
-            }
-            .store(in: &observationCancellables)
+        if connectionHealth != focusedTerminal.state.connectionHealth {
+            connectionHealth = focusedTerminal.state.connectionHealth
+        }
 
-        focusedTerminal.$connectionHealth
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] health in
-                guard let self else { return }
-                if self.connectionHealth != health {
-                    self.connectionHealth = health
-                }
-            }
-            .store(in: &observationCancellables)
+        observedTerminal = focusedTerminal
+        observedTerminalHasReceivedRealTitle = !preserveExistingTitle
+
+        armTerminalTitleObservation(terminal: focusedTerminal)
+        armTerminalHealthObservation(terminal: focusedTerminal)
 
         subscribeToRoamProtocolNotifications()
 
         recomputeRoamProtocol()
     }
 
+    private func armTerminalTitleObservation(terminal: Ghostty.TerminalView) {
+        guard observedTerminal === terminal else { return }
+        let terminalState = terminal.state
+        guard armedTitleObservations.tryArm(terminalState) else { return }
+        withObservationTracking {
+            _ = terminalState.title
+        } onChange: { [weak self, weak terminal, weak terminalState] in
+            Task { @MainActor [weak self, weak terminal, weak terminalState] in
+                if let terminalState {
+                    self?.armedTitleObservations.disarm(terminalState)
+                }
+                guard let self, let terminal, self.observedTerminal === terminal else { return }
+                let newTitle = terminal.state.title
+                // (id=tmux-window-title-single-writer)
+                if !self.isTmuxWindow && !self.isHerdrWindow && self.rexWindowLabel == nil {
+                    if !self.observedTerminalHasReceivedRealTitle {
+                        if !Self.shouldUseFallbackTitle(newTitle) {
+                            self.observedTerminalHasReceivedRealTitle = true
+                            if let resolved = Self.resolveTitle(rawTitle: newTitle, on: terminal) {
+                                self.applyResolvedTitle(resolved)
+                            }
+                        }
+                    } else if let resolved = Self.resolveTitle(rawTitle: newTitle, on: terminal) {
+                        self.applyResolvedTitle(resolved)
+                    }
+                }
+                self.armTerminalTitleObservation(terminal: terminal)
+            }
+        }
+    }
+
+    private func armTerminalHealthObservation(terminal: Ghostty.TerminalView) {
+        guard observedTerminal === terminal else { return }
+        let terminalState = terminal.state
+        guard armedHealthObservations.tryArm(terminalState) else { return }
+        withObservationTracking {
+            _ = terminalState.connectionHealth
+        } onChange: { [weak self, weak terminal, weak terminalState] in
+            Task { @MainActor [weak self, weak terminal, weak terminalState] in
+                if let terminalState {
+                    self?.armedHealthObservations.disarm(terminalState)
+                }
+                guard let self, let terminal, self.observedTerminal === terminal else { return }
+                let health = terminal.state.connectionHealth
+                if self.connectionHealth != health {
+                    self.connectionHealth = health
+                }
+                self.armTerminalHealthObservation(terminal: terminal)
+            }
+        }
+    }
+
     func stopObserving() {
         observationCancellables.removeAll()
+        observedTerminal = nil
         cancelPendingTitlePublication()
     }
 

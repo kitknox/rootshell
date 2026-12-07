@@ -372,8 +372,6 @@ extension MainView {
             #if !CHINA_BUILD
             .modifier(NotificationHandlersModifier(
                 tabBarHidden: $tabBarHidden,
-                restorationVersion: $restorationVersion,
-                sessionDiscoveryVersion: $sessionDiscoveryVersion,
                 tabsModel: tabsModel,
                 handleFileOpen: { consumePendingFileOpens() },
                 handleAIAgentModeSwitch: handleAIAgentModeSwitch,
@@ -384,8 +382,6 @@ extension MainView {
             #else
             .modifier(NotificationHandlersModifier(
                 tabBarHidden: $tabBarHidden,
-                restorationVersion: $restorationVersion,
-                sessionDiscoveryVersion: $sessionDiscoveryVersion,
                 tabsModel: tabsModel,
                 handleFileOpen: { consumePendingFileOpens() },
                 handleIntentRequests: { consumePendingIntentRequests() },

@@ -26,7 +26,7 @@ extension MainView {
             let selectedTabID = terminals[selectedTabIndex].id
             GeometryReader { proxy in
                 IntegratedOSCProgressEdgeHost(
-                    terminalView: focusedTerminal,
+                    terminalState: focusedTerminal.state,
                     activeTabRect: proxy[activeTabBounds],
                     rowSize: proxy.size,
                     span: integratedProgressSpan(rowWidth: proxy.size.width),

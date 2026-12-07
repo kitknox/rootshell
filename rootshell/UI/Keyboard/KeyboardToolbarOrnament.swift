@@ -107,12 +107,7 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
         }
 
         toolbar.onComposeRequested = { [weak coordinator] in
-            guard let terminal = coordinator?.focusedTerminal else { return }
-            if terminal.showComposeOverlay {
-                terminal.becomeFirstResponder()
-            }
-            terminal.showComposeOverlay.toggle()
-            NotificationCenter.default.post(name: .ghosttyComposeStateChanged, object: terminal)
+            coordinator?.focusedTerminal?.toggleComposeOverlay()
         }
 
         toolbar.onToggleMouseCaptureRequested = { [weak coordinator] in

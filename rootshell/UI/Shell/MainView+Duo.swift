@@ -250,7 +250,7 @@ private struct DuoTabButton: View {
                 .background(Color.accentColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottom) {
                     if let terminal {
-                        DuoTabProgress(terminal: terminal)
+                        DuoTabProgress(state: terminal.state)
                     }
                 }
         }
@@ -295,10 +295,10 @@ private struct DuoRailPresenceProbe: UIViewRepresentable {
 }
 
 private struct DuoTabProgress: View {
-    @ObservedObject var terminal: Ghostty.TerminalView
+    let state: TerminalPaneState
 
     var body: some View {
-        if let report = terminal.progressReport, report.state != .remove {
+        if let report = state.progressReport, report.state != .remove {
             if let progress = report.progress {
                 ProgressView(value: Double(progress), total: 100)
                     .frame(width: 26)

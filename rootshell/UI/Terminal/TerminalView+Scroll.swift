@@ -733,7 +733,7 @@ extension Ghostty.TerminalView {
 extension Ghostty.TerminalView {
 
     private static var catalystScrollGestureKey: UInt8 = 0
-    private static var catalystCaptureCancellableKey: UInt8 = 0
+    private static var catalystCaptureGenerationKey: UInt8 = 0
     private static var scrollEndTimerKey: UInt8 = 0
 
     var catalystScrollGesture: UIPanGestureRecognizer? {
@@ -741,9 +741,9 @@ extension Ghostty.TerminalView {
         set { objc_setAssociatedObject(self, &Self.catalystScrollGestureKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 
-    private var catalystCaptureCancellable: AnyCancellable? {
-        get { objc_getAssociatedObject(self, &Self.catalystCaptureCancellableKey) as? AnyCancellable }
-        set { objc_setAssociatedObject(self, &Self.catalystCaptureCancellableKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    private var catalystCaptureGeneration: UInt64 {
+        get { (objc_getAssociatedObject(self, &Self.catalystCaptureGenerationKey) as? NSNumber)?.uint64Value ?? 0 }
+        set { objc_setAssociatedObject(self, &Self.catalystCaptureGenerationKey, NSNumber(value: newValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 
     /// Timer to detect when scroll wheel events stop arriving
@@ -769,18 +769,40 @@ extension Ghostty.TerminalView {
 
         // Clean up momentum and the scroll-end timer when capture mode exits so a
         // pending tick doesn't replay stale velocity into the non-capture path.
-        catalystCaptureCancellable = $isMouseCaptured
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] isCaptured in
-                // Finger gestures that depend on capture (hold to click, hold to select).
-                self?.applyTouchMode()
-                if !isCaptured {
-                    self?.scrollEndTimer?.invalidate()
-                    self?.scrollEndTimer = nil
-                    self?.cancelMomentumScrolling()
-                    self?.stopCaptureAutoScroll()
-                }
+        catalystCaptureGeneration &+= 1
+        let generation = catalystCaptureGeneration
+        applyObservedCatalystMouseCapture()
+        armCatalystMouseCaptureObservation(generation: generation)
+    }
+
+    private func applyObservedCatalystMouseCapture() {
+        let isCaptured = state.isMouseCaptured
+        // Finger gestures that depend on capture (hold to click, hold to select).
+        applyTouchMode()
+        if !isCaptured {
+            handleMouseCaptureDidExitForScroll()
+        }
+    }
+
+    func handleMouseCaptureDidExitForScroll() {
+        scrollEndTimer?.invalidate()
+        scrollEndTimer = nil
+        cancelMomentumScrolling()
+        stopCaptureAutoScroll()
+    }
+
+    private func armCatalystMouseCaptureObservation(generation: UInt64) {
+        guard catalystCaptureGeneration == generation else { return }
+        let paneState = state
+        withObservationTracking {
+            _ = paneState.isMouseCaptured
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.catalystCaptureGeneration == generation else { return }
+                self.applyObservedCatalystMouseCapture()
+                self.armCatalystMouseCaptureObservation(generation: generation)
             }
+        }
     }
 
     /// Tear down NotificationCenter observers and timers owned by the Catalyst
@@ -789,10 +811,7 @@ extension Ghostty.TerminalView {
     /// block observers and won't release them on view dealloc).
     func tearDownCatalystScrollHandling() {
         tearDownTrackpadTabSwipe()
-        // catalystCaptureCancellable is a Combine cancellable and self-tears
-        // down when its reference is cleared, but do it explicitly here so the
-        // sink stops firing as soon as the view is on its way out.
-        catalystCaptureCancellable = nil
+        catalystCaptureGeneration &+= 1
         scrollEndTimer?.invalidate()
         scrollEndTimer = nil
         stopCaptureAutoScroll()
@@ -847,7 +866,8 @@ extension Ghostty.TerminalView {
     private static var trackpadScrollGestureKey: UInt8 = 0
     private static var twoFingerScrollGestureKey: UInt8 = 0
     private static var captureScrollPanGestureKey: UInt8 = 0
-    private static var iosCaptureCancellableKey: UInt8 = 0
+    private static var iosCaptureGenerationKey: UInt8 = 0
+    private static var iosLastObservedCaptureMaskKey: UInt8 = 0
     private static var iosScrollEndTimerKey: UInt8 = 0
 
     private var trackpadScrollGesture: UIPanGestureRecognizer? {
@@ -860,9 +880,21 @@ extension Ghostty.TerminalView {
         set { objc_setAssociatedObject(self, &Self.twoFingerScrollGestureKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 
-    private var iosCaptureCancellable: AnyCancellable? {
-        get { objc_getAssociatedObject(self, &Self.iosCaptureCancellableKey) as? AnyCancellable }
-        set { objc_setAssociatedObject(self, &Self.iosCaptureCancellableKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    private var iosCaptureGeneration: UInt64 {
+        get { (objc_getAssociatedObject(self, &Self.iosCaptureGenerationKey) as? NSNumber)?.uint64Value ?? 0 }
+        set { objc_setAssociatedObject(self, &Self.iosCaptureGenerationKey, NSNumber(value: newValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+
+    private var iosLastObservedCaptureMask: Int? {
+        get { (objc_getAssociatedObject(self, &Self.iosLastObservedCaptureMaskKey) as? NSNumber)?.intValue }
+        set {
+            objc_setAssociatedObject(
+                self,
+                &Self.iosLastObservedCaptureMaskKey,
+                newValue.map { NSNumber(value: $0) },
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+        }
     }
 
     /// Timer to detect when trackpad scroll events stop arriving
@@ -899,35 +931,61 @@ extension Ghostty.TerminalView {
         setupTrackpadTabSwipe()
 
         // Observe capture mode changes to enable/disable gestures
-        iosCaptureCancellable = $isMouseCaptured.combineLatest($usesHerdrFallbackScrolling)
-            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] isCaptured, fallbackScrolling in
-                guard let self else { return }
-                let scrollMode = self.isTouchScrollMode
-                let forwardsScroll = isCaptured || fallbackScrolling
+        iosCaptureGeneration &+= 1
+        let generation = iosCaptureGeneration
+        applyObservedIOSMouseCapture()
+        armIOSMouseCaptureObservation(generation: generation)
+    }
 
-                // Server scrollback uses these gestures even at a shell prompt.
-                self.trackpadScrollGesture?.isEnabled = forwardsScroll
-                self.twoFingerScrollGesture?.isEnabled = forwardsScroll
+    private func applyObservedIOSMouseCapture() {
+        let isCaptured = state.isMouseCaptured
+        let fallbackScrolling = state.usesHerdrFallbackScrolling
+        let mask = (isCaptured ? 1 : 0) | (fallbackScrolling ? 2 : 0)
+        guard iosLastObservedCaptureMask != mask else { return }
+        iosLastObservedCaptureMask = mask
 
-                self.captureLongPressGesture?.isEnabled = isCaptured && scrollMode
+        let scrollMode = isTouchScrollMode
+        let forwardsScroll = isCaptured || fallbackScrolling
 
-                // Update selection long press - disable during capture even in scroll mode
-                self.selectionLongPressGesture?.isEnabled = scrollMode && !isCaptured
+        // Server scrollback uses these gestures even at a shell prompt.
+        trackpadScrollGesture?.isEnabled = forwardsScroll
+        twoFingerScrollGesture?.isEnabled = forwardsScroll
 
-                // Disable the dedicated tab swipe gesture in capture mode —
-                // handleTrackpadScroll drives tab swipe detection instead.
-                self.applyTrackpadTabSwipeMode()
+        captureLongPressGesture?.isEnabled = isCaptured && scrollMode
 
-                // Cancel momentum and timer when leaving capture mode
-                if !isCaptured {
-                    self.iosScrollEndTimer?.invalidate()
-                    self.iosScrollEndTimer = nil
-                    self.cancelMomentumScrolling()
-                    self.stopCaptureAutoScroll()
-                }
+        // Update selection long press - disable during capture even in scroll mode
+        selectionLongPressGesture?.isEnabled = scrollMode && !isCaptured
+
+        // Disable the dedicated tab swipe gesture in capture mode —
+        // handleTrackpadScroll drives tab swipe detection instead.
+        applyTrackpadTabSwipeMode()
+
+        // Cancel momentum and timer when leaving capture mode
+        if !isCaptured {
+            handleMouseCaptureDidExitForScroll()
+        }
+    }
+
+    func handleMouseCaptureDidExitForScroll() {
+        iosScrollEndTimer?.invalidate()
+        iosScrollEndTimer = nil
+        cancelMomentumScrolling()
+        stopCaptureAutoScroll()
+    }
+
+    private func armIOSMouseCaptureObservation(generation: UInt64) {
+        guard iosCaptureGeneration == generation else { return }
+        let paneState = state
+        withObservationTracking {
+            _ = paneState.isMouseCaptured
+            _ = paneState.usesHerdrFallbackScrolling
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.iosCaptureGeneration == generation else { return }
+                self.applyObservedIOSMouseCapture()
+                self.armIOSMouseCaptureObservation(generation: generation)
             }
+        }
     }
 
     /// Handle Magic Keyboard trackpad scroll in capture mode
@@ -1052,7 +1110,7 @@ extension Ghostty.TerminalView {
     /// scroll handling. Called from `cleanup()` so closed tabs don't leak.
     func tearDownIOSScrollHandling() {
         tearDownTrackpadTabSwipe()
-        iosCaptureCancellable = nil
+        iosCaptureGeneration &+= 1
         iosScrollEndTimer?.invalidate()
         iosScrollEndTimer = nil
         stopCaptureAutoScroll()

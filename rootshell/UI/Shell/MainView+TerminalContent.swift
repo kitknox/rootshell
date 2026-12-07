@@ -68,68 +68,15 @@ extension MainView {
     }
 
     /// Returns the reconnection overlay if needed for the current focused terminal.
-    /// - Note: The `restorationVersion` check forces SwiftUI to re-evaluate when restoration state changes
-    ///   (TerminalView is a class, so @State doesn't observe its @Published properties)
     @ViewBuilder
     var reconnectionOverlay: some View {
-        // Note: restorationVersion check forces SwiftUI re-evaluation when state changes
-        let _ = restorationVersion
-        if terminals.indices.contains(selectedTabIndex),
-           let focusedTerminal = terminals[selectedTabIndex].focusedTerminal,
-           focusedTerminal.showsReconnectionOverlay {
-            ReconnectionOverlayView(
-                state: focusedTerminal.restorationState,
-                connectionConfig: focusedTerminal.connectionConfig,
-                onReconnect: {
-                    if focusedTerminal.isLiveDisconnectionOverlay {
-                        focusedTerminal.isLiveDisconnectionOverlay = false
-                        focusedTerminal.restorationState = .none
-                        focusedTerminal.manualReconnect()
-                    } else {
-                        TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
-                    }
-                },
-                onEnterPassword: { password in
-                    TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
-                },
-                onClose: {
-                    NotificationCenter.default.post(
-                        name: .closeSplit,
-                        object: focusedTerminal,
-                        userInfo: ["windowId": windowId]
-                    )
-                }
-            )
-        }
+        TerminalReconnectionOverlayHost(tabsModel: tabsModel, windowId: windowId)
     }
 
     /// Returns the search overlay if the focused terminal has search active.
     @ViewBuilder
-    func searchOverlay(searchStateVersion: Int) -> some View {
-        // Read searchStateVersion to trigger re-render when search state changes
-        let _ = searchStateVersion
-        if terminals.indices.contains(selectedTabIndex),
-           let focusedTerminal = terminals[selectedTabIndex].focusedTerminal,
-           let searchState = focusedTerminal.searchState {
-            // Hosted in a UIKit container so a native pan can drag it smoothly;
-            // a SwiftUI DragGesture fights the bar's TextField/buttons for touches.
-            // Dismissal honors the customizable start_search binding by answering the
-            // app's Find menu action (findInTerminal) while the bar is focused; Escape
-            // dismisses via a host UIKeyCommand.
-            DraggableHUDContainer(
-                dismissShortcuts: [.escape],
-                forwardsFindToggle: true,
-                onDismiss: { focusedTerminal.closeSearch() }
-            ) {
-                TerminalSearchOverlay(
-                    searchState: searchState,
-                    onSearch: { focusedTerminal.performSearch($0) },
-                    onNavigate: { focusedTerminal.navigateSearch(direction: $0) },
-                    onClose: { focusedTerminal.closeSearch() }
-                )
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+    var searchOverlay: some View {
+        TerminalSearchOverlayHost(tabsModel: tabsModel)
     }
 
     /// Returns the theme picker overlay.
@@ -252,35 +199,8 @@ extension MainView {
 
     /// Returns the compose overlay if the focused terminal has compose active.
     @ViewBuilder
-    func composeOverlay(composeStateVersion: Int) -> some View {
-        let _ = composeStateVersion
-        if terminals.indices.contains(selectedTabIndex),
-           let focusedTerminal = terminals[selectedTabIndex].focusedTerminal,
-           focusedTerminal.showComposeOverlay {
-            TerminalComposeOverlay(
-                initialText: focusedTerminal.composeText,
-                onSend: { text in
-                    focusedTerminal.sendComposedText(text)
-                    // Explicitly clear persisted text so future opens start empty.
-                    // Don't rely on onChange firing before onClose removes the overlay.
-                    focusedTerminal.composeText = ""
-                },
-                onClose: {
-                    // Restore first responder to terminal BEFORE removing overlay
-                    // so the keyboard transitions smoothly without bounce
-                    focusedTerminal.becomeFirstResponder()
-                    focusedTerminal.showComposeOverlay = false
-                    NotificationCenter.default.post(name: .ghosttyComposeStateChanged, object: focusedTerminal)
-                },
-                onTextChanged: { newText in
-                    focusedTerminal.composeText = newText
-                },
-                keyboardAccessory: focusedTerminal.shouldShowKeyboardToolbar ? focusedTerminal.keyboardAccessory : nil,
-                onTextViewCreated: { textView in
-                    focusedTerminal.activeComposeTextView = textView
-                }
-            )
-        }
+    var composeOverlay: some View {
+        TerminalComposeOverlayHost(tabsModel: tabsModel)
     }
 
     /// The terminal overlays ZStack (reconnection, compose, full-size panels).
@@ -308,10 +228,10 @@ extension MainView {
             gitDiffOverlays(fullSize: true)
 
             // Compose text overlay
-            composeOverlay(composeStateVersion: composeStateVersion)
+            composeOverlay
 
             // Multiplexer session discovery overlay
-            sessionDiscoveryOverlay(sessionDiscoveryVersion: sessionDiscoveryVersion)
+            sessionDiscoveryOverlay
 
             #if os(visionOS)
             // Floating button to toggle keyboard toolbar ornament
@@ -328,7 +248,7 @@ extension MainView {
     func floatingHUDOverlays() -> some View {
         Group {
             // Search overlay for focused terminal
-            searchOverlay(searchStateVersion: searchStateVersion)
+            searchOverlay
 
             if showQuickSettingsOverlay {
                 QuickSettingsHUD(isPresented: $showQuickSettingsOverlay)
@@ -655,77 +575,18 @@ extension MainView {
 
     /// Returns the session discovery overlay if the focused terminal has discovered sessions.
     @ViewBuilder
-    func sessionDiscoveryOverlay(sessionDiscoveryVersion: Int) -> some View {
-        let _ = sessionDiscoveryVersion
-        if terminals.indices.contains(selectedTabIndex),
-           let focusedTerminal = terminals[selectedTabIndex].focusedTerminal,
-           let sessions = focusedTerminal.discoveredSessions,
-           // A manual run keeps the card for an empty result, so it can report back.
-           !sessions.isEmpty || focusedTerminal.sessionDiscoveryIsManual {
-            GeometryReader { geometry in
-                // This overlay shares the terminal's keyboard-ignoring host,
-                // but does not make the terminal's bottom safe-area escape.
-                let _ = effectManager.keyboardStateVersion
-                let bottomClearance = terminalBottomPadding(
-                    geometry: geometry,
-                    keyboardFrame: effectManager.keyboardFrame,
-                    keyboardHeight: effectManager.keyboardHeight,
-                    reservedBottomToolbarHeight: focusedTerminal.reservedKeyboardToolbarHeightAtBottom,
-                    accessoryFrame: focusedTerminal.keyboardAccessoryFrameInScreen,
-                    touchKeyboardFrame: focusedTerminal.dockedTouchKeyboardFrameInScreen,
-                    containerBottomSafeAreaExpansion: 0,
-                    terminalEffectsEnabled: false
-                )
-                SessionPickerOverlay(
-                    sessions: sessions,
-                    sessionTypes: focusedTerminal.discoveredSessionTypes,
-                    selectedIndex: focusedTerminal.sessionSelectionIndex,
-                    // The user invoking the command IS the intent, so skip the
-                    // "you've already typed" confirmation on a manual run.
-                    hasUserTyped: focusedTerminal.hasUserTyped && !focusedTerminal.sessionDiscoveryIsManual,
-                    placeholder: focusedTerminal.sessionDiscoveryPlaceholder,
-                    bottomClearance: bottomClearance,
-                    tmuxAttachMode: Binding(
-                        get: { focusedTerminal.tmuxDiscoveryAttachMode },
-                        set: { newValue in
-                            let resolvedValue = focusedTerminal.allowsTmuxControlDiscoveryAttach
-                                ? newValue
-                                : .regular
-                            focusedTerminal.tmuxDiscoveryAttachMode = resolvedValue
-                            if focusedTerminal.allowsTmuxControlDiscoveryAttach {
-                                TmuxAutoMode.persistedDiscoveryAttachMode = resolvedValue
-                            }
-                            NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: focusedTerminal)
-                        }
-                    ),
-                    allowsTmuxControlAttach: focusedTerminal.allowsTmuxControlDiscoveryAttach,
-                    herdrAttachMode: Binding(
-                        get: { focusedTerminal.herdrDiscoveryAttachMode },
-                        set: { newValue in
-                            let resolvedValue = focusedTerminal.allowsHerdrControlDiscoveryAttach
-                                ? newValue
-                                : .regular
-                            focusedTerminal.herdrDiscoveryAttachMode = resolvedValue
-                            if focusedTerminal.allowsHerdrControlDiscoveryAttach {
-                                HerdrAutoMode.persistedDiscoveryAttachMode = resolvedValue
-                            }
-                            NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: focusedTerminal)
-                        }
-                    ),
-                    allowsHerdrControlAttach: focusedTerminal.allowsHerdrControlDiscoveryAttach,
-                    onSelect: { session in
-                        focusedTerminal.attachToSession(session)
-                    },
-                    onChangeSelection: { index in
-                        focusedTerminal.sessionSelectionIndex = index
-                        NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: focusedTerminal)
-                    },
-                    onDismiss: {
-                        focusedTerminal.dismissSessionDiscovery()
-                        focusedTerminal.becomeFirstResponder()
-                    }
-                )
-            }
+    var sessionDiscoveryOverlay: some View {
+        TerminalSessionDiscoveryOverlayHost(tabsModel: tabsModel) { geometry, focusedTerminal in
+            terminalBottomPadding(
+                geometry: geometry,
+                keyboardFrame: effectManager.keyboardFrame,
+                keyboardHeight: effectManager.keyboardHeight,
+                reservedBottomToolbarHeight: focusedTerminal.reservedKeyboardToolbarHeightAtBottom,
+                accessoryFrame: focusedTerminal.keyboardAccessoryFrameInScreen,
+                touchKeyboardFrame: focusedTerminal.dockedTouchKeyboardFrameInScreen,
+                containerBottomSafeAreaExpansion: 0,
+                terminalEffectsEnabled: false
+            )
         }
     }
 
@@ -2261,5 +2122,176 @@ extension MainView {
         // A web tab has no terminal to render a first frame, so make it the
         // displayed tab immediately instead of waiting for the reveal gate.
         tabsModel.displayedTabID = tab.id
+    }
+}
+
+// MARK: - Isolated Overlay Hosts
+
+/// Resolves the active tab's focused terminal inside child `body` views so
+/// `@Observable` reads on `TerminalPaneState` never invalidate `MainView.body`.
+@MainActor
+private func overlayFocusedTerminal(in tabsModel: TabsModel) -> Ghostty.TerminalView? {
+    let index = tabsModel.selectedTabIndex ?? 0
+    guard tabsModel.tabs.indices.contains(index) else { return nil }
+    return tabsModel.tabs[index].focusedTerminal
+}
+
+private struct TerminalReconnectionOverlayHost: View {
+    let tabsModel: TabsModel
+    let windowId: String
+
+    var body: some View {
+        if let focusedTerminal = overlayFocusedTerminal(in: tabsModel),
+           focusedTerminal.state.showsReconnectionOverlay {
+            ReconnectionOverlayView(
+                state: focusedTerminal.state.restorationState,
+                connectionConfig: focusedTerminal.connectionConfig,
+                onReconnect: {
+                    if focusedTerminal.state.isLiveDisconnectionOverlay {
+                        focusedTerminal.state.isLiveDisconnectionOverlay = false
+                        focusedTerminal.state.restorationState = .none
+                        focusedTerminal.manualReconnect()
+                    } else {
+                        TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
+                    }
+                },
+                onEnterPassword: { password in
+                    TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
+                },
+                onClose: {
+                    NotificationCenter.default.post(
+                        name: .closeSplit,
+                        object: focusedTerminal,
+                        userInfo: ["windowId": windowId]
+                    )
+                }
+            )
+        }
+    }
+}
+
+private struct TerminalSearchOverlayHost: View {
+    let tabsModel: TabsModel
+
+    var body: some View {
+        if let focusedTerminal = overlayFocusedTerminal(in: tabsModel),
+           let searchState = focusedTerminal.state.searchState {
+            // Hosted in a UIKit container so a native pan can drag it smoothly;
+            // a SwiftUI DragGesture fights the bar's TextField/buttons for touches.
+            // Dismissal honors the customizable start_search binding by answering the
+            // app's Find menu action (findInTerminal) while the bar is focused; Escape
+            // dismisses via a host UIKeyCommand.
+            DraggableHUDContainer(
+                dismissShortcuts: [.escape],
+                forwardsFindToggle: true,
+                onDismiss: { focusedTerminal.closeSearch() }
+            ) {
+                TerminalSearchOverlay(
+                    searchState: searchState,
+                    onSearch: { focusedTerminal.performSearch($0) },
+                    onNavigate: { focusedTerminal.navigateSearch(direction: $0) },
+                    onClose: { focusedTerminal.closeSearch() }
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct TerminalComposeOverlayHost: View {
+    let tabsModel: TabsModel
+
+    var body: some View {
+        if let focusedTerminal = overlayFocusedTerminal(in: tabsModel),
+           focusedTerminal.state.showComposeOverlay {
+            TerminalComposeOverlay(
+                initialText: focusedTerminal.state.composeText,
+                onSend: { text in
+                    focusedTerminal.sendComposedText(text)
+                    // Explicitly clear persisted text so future opens start empty.
+                    // Don't rely on onChange firing before onClose removes the overlay.
+                    focusedTerminal.state.composeText = ""
+                },
+                onClose: {
+                    // Restore first responder to terminal BEFORE removing overlay
+                    // so the keyboard transitions smoothly without bounce
+                    focusedTerminal.becomeFirstResponder()
+                    focusedTerminal.state.showComposeOverlay = false
+                },
+                onTextChanged: { newText in
+                    focusedTerminal.state.composeText = newText
+                },
+                keyboardAccessory: focusedTerminal.shouldShowKeyboardToolbar ? focusedTerminal.keyboardAccessory : nil,
+                onTextViewCreated: { textView in
+                    focusedTerminal.state.activeComposeTextView = textView
+                }
+            )
+            .id(focusedTerminal.uuid)
+        }
+    }
+}
+
+private struct TerminalSessionDiscoveryOverlayHost: View {
+    let tabsModel: TabsModel
+    let bottomClearanceProvider: (GeometryProxy, Ghostty.TerminalView) -> CGFloat
+
+    var body: some View {
+        if let focusedTerminal = overlayFocusedTerminal(in: tabsModel),
+           let sessions = focusedTerminal.state.discoveredSessions,
+           // A manual run keeps the card for an empty result, so it can report back.
+           !sessions.isEmpty || focusedTerminal.state.sessionDiscoveryIsManual {
+            GeometryReader { geometry in
+                // This overlay shares the terminal's keyboard-ignoring host,
+                // but does not make the terminal's bottom safe-area escape.
+                let _ = EffectManager.shared.keyboardStateVersion
+                let bottomClearance = bottomClearanceProvider(geometry, focusedTerminal)
+                SessionPickerOverlay(
+                    sessions: sessions,
+                    sessionTypes: focusedTerminal.state.discoveredSessionTypes,
+                    selectedIndex: focusedTerminal.state.sessionSelectionIndex,
+                    // The user invoking the command IS the intent, so skip the
+                    // "you've already typed" confirmation on a manual run.
+                    hasUserTyped: focusedTerminal.state.hasUserTyped && !focusedTerminal.state.sessionDiscoveryIsManual,
+                    placeholder: focusedTerminal.state.sessionDiscoveryPlaceholder,
+                    bottomClearance: bottomClearance,
+                    tmuxAttachMode: Binding(
+                        get: { focusedTerminal.state.tmuxDiscoveryAttachMode },
+                        set: { newValue in
+                            let resolvedValue = focusedTerminal.allowsTmuxControlDiscoveryAttach
+                                ? newValue
+                                : .regular
+                            focusedTerminal.state.tmuxDiscoveryAttachMode = resolvedValue
+                            if focusedTerminal.allowsTmuxControlDiscoveryAttach {
+                                TmuxAutoMode.persistedDiscoveryAttachMode = resolvedValue
+                            }
+                        }
+                    ),
+                    allowsTmuxControlAttach: focusedTerminal.allowsTmuxControlDiscoveryAttach,
+                    herdrAttachMode: Binding(
+                        get: { focusedTerminal.state.herdrDiscoveryAttachMode },
+                        set: { newValue in
+                            let resolvedValue = focusedTerminal.allowsHerdrControlDiscoveryAttach
+                                ? newValue
+                                : .regular
+                            focusedTerminal.state.herdrDiscoveryAttachMode = resolvedValue
+                            if focusedTerminal.allowsHerdrControlDiscoveryAttach {
+                                HerdrAutoMode.persistedDiscoveryAttachMode = resolvedValue
+                            }
+                        }
+                    ),
+                    allowsHerdrControlAttach: focusedTerminal.allowsHerdrControlDiscoveryAttach,
+                    onSelect: { session in
+                        focusedTerminal.attachToSession(session)
+                    },
+                    onChangeSelection: { index in
+                        focusedTerminal.state.sessionSelectionIndex = index
+                    },
+                    onDismiss: {
+                        focusedTerminal.dismissSessionDiscovery()
+                        focusedTerminal.becomeFirstResponder()
+                    }
+                )
+            }
+        }
     }
 }

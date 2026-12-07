@@ -2656,11 +2656,7 @@ extension Ghostty.TerminalView {
 
     @objc func menuToggleCompose(_ sender: Any?) {
         noteModTapCommand(sender as? UIKeyCommand)
-        if showComposeOverlay {
-            becomeFirstResponder()
-        }
-        showComposeOverlay.toggle()
-        NotificationCenter.default.post(name: .ghosttyComposeStateChanged, object: self)
+        toggleComposeOverlay()
     }
 
     @objc func menuToggleMouseCapture(_ sender: Any?) {
@@ -3052,11 +3048,7 @@ extension Ghostty.TerminalView {
             return
 
         case .toggle_compose:
-            if showComposeOverlay {
-                becomeFirstResponder()
-            }
-            showComposeOverlay.toggle()
-            NotificationCenter.default.post(name: .ghosttyComposeStateChanged, object: self)
+            toggleComposeOverlay()
             return
 
         case .toggle_mouse_capture:

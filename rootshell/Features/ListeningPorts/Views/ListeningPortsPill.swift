@@ -24,7 +24,7 @@ struct ListeningPortsPill: View {
     /// Diameter of the collapsed globe button, in points.
     static let globeSize: CGFloat = 39
 
-    @ObservedObject var terminal: Ghostty.TerminalView
+    let terminal: Ghostty.TerminalView
     let onOpen: (PortPreview) -> Void
     /// Width the pill may occupy inside the terminal column. The chip row is
     /// clamped to this, so a narrow pane scrolls instead of overflowing.
@@ -44,7 +44,7 @@ struct ListeningPortsPill: View {
     private static let collapseDelay: Duration = .seconds(3)
 
     var body: some View {
-        if !terminal.remotePorts.isEmpty {
+        if !terminal.state.remotePorts.isEmpty {
             HStack(spacing: 4) {
                 globeButton
 
@@ -76,7 +76,7 @@ struct ListeningPortsPill: View {
                 }
             }
             .onAppear(perform: refreshLocalPorts)
-            .onChange(of: terminal.remotePorts) { _, _ in refreshLocalPorts() }
+            .onChange(of: terminal.state.remotePorts) { _, _ in refreshLocalPorts() }
             .alert(
                 "Could Not Open Port",
                 isPresented: Binding(
@@ -134,7 +134,7 @@ struct ListeningPortsPill: View {
 
     private var portRow: some View {
         HStack(spacing: 4) {
-            ForEach(terminal.remotePorts) { port in
+            ForEach(terminal.state.remotePorts) { port in
                 chip(for: port)
             }
             if let busyPort {
@@ -215,7 +215,7 @@ struct ListeningPortsPill: View {
 
     private func refreshLocalPorts() {
         var ports: [UInt16: UInt16] = [:]
-        for port in terminal.remotePorts {
+        for port in terminal.state.remotePorts {
             ports[port.number] = terminal.remotePortForwarder.localPort(for: port.number)
         }
         if ports != localPorts { localPorts = ports }

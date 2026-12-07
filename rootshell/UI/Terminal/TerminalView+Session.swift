@@ -782,14 +782,12 @@ extension Ghostty.TerminalView {
                 self.sessionSelectionIndex = 0
                 self.tmuxDiscoveryAttachMode = self.preferredTmuxDiscoveryAttachMode
                 self.herdrDiscoveryAttachMode = self.preferredHerdrDiscoveryAttachMode
-                NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: self)
             } catch {
                 Ghostty.logger.debug("Session discovery skipped: \(error.localizedDescription)")
                 guard manual, !Task.isCancelled else { return }
                 // Report the failure rather than passing it off as an empty host:
                 // a timeout or auth failure is the user's to act on.
                 self.sessionDiscoveryPlaceholder = .failed
-                NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: self)
             }
         }
     }
@@ -808,7 +806,6 @@ extension Ghostty.TerminalView {
         sessionSelectionIndex = 0
         tmuxDiscoveryAttachMode = preferredTmuxDiscoveryAttachMode
         herdrDiscoveryAttachMode = preferredHerdrDiscoveryAttachMode
-        NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: self)
     }
 
     /// Whether the discovery picker has rows to navigate. A manual run presents the
@@ -997,7 +994,6 @@ extension Ghostty.TerminalView {
         herdrDiscoveryAttachMode = .regular
         sessionDiscoveryTask?.cancel()
         sessionDiscoveryTask = nil
-        NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: self)
     }
 
     /// Dismisses the session discovery overlay when it is currently presented.
@@ -1039,7 +1035,6 @@ extension Ghostty.TerminalView {
     func moveSessionSelection(by delta: Int) {
         guard let sessions = discoveredSessions, !sessions.isEmpty else { return }
         sessionSelectionIndex = (sessionSelectionIndex + delta + sessions.count) % sessions.count
-        NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: self)
     }
 
     /// Attaches to the currently highlighted session.
@@ -1058,7 +1053,6 @@ extension Ghostty.TerminalView {
         guard let index = sessions.firstIndex(where: { $0.name == digitStr }) else { return false }
         if hasUserTyped {
             sessionSelectionIndex = index
-            NotificationCenter.default.post(name: .ghosttySessionDiscoveryChanged, object: self)
         } else {
             attachToSession(sessions[index])
         }

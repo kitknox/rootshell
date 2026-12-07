@@ -28,8 +28,6 @@ struct NotificationHandlersModifier: ViewModifier {
     #endif
     private static let toggleTabBarPublisher = NotificationCenter.default.publisher(for: .toggleTabBar)
     private static let toggleGroupModePublisher = NotificationCenter.default.publisher(for: .toggleGroupMode)
-    private static let terminalRestorationStateChangedPublisher = NotificationCenter.default.publisher(for: .terminalRestorationStateChanged)
-    private static let ghosttySessionDiscoveryChangedPublisher = NotificationCenter.default.publisher(for: .ghosttySessionDiscoveryChanged)
     #if targetEnvironment(macCatalyst)
     private static let toggleTransparencyPublisher = NotificationCenter.default.publisher(for: .toggleTransparency)
     private static let toggleTitleBarPublisher = NotificationCenter.default.publisher(for: .toggleTitleBar)
@@ -39,8 +37,6 @@ struct NotificationHandlersModifier: ViewModifier {
     private static let toggleFullScreenPublisher = NotificationCenter.default.publisher(for: .toggleFullScreen)
 
     @Binding var tabBarHidden: Bool
-    @Binding var restorationVersion: Int
-    @Binding var sessionDiscoveryVersion: Int
     let tabsModel: TabsModel
     #if !targetEnvironment(macCatalyst) && !os(visionOS)
     @Setting(Settings.Window.fullScreenMode) private var fullScreenModeEnabled
@@ -57,15 +53,6 @@ struct NotificationHandlersModifier: ViewModifier {
     var handleVPNIntent: () -> Void
     #endif
     var shouldHandleNotification: (Notification) -> Bool
-
-    /// The overlays read only the selected tab's focused terminal (mirroring
-    /// MainView.selectedTabIndex); selection and focus changes re-render on their own.
-    private func isOverlayTerminal(_ object: Any?) -> Bool {
-        guard let terminal = object as? Ghostty.TerminalView else { return false }
-        let index = tabsModel.selectedTabIndex ?? 0
-        guard tabsModel.tabs.indices.contains(index) else { return false }
-        return tabsModel.tabs[index].focusedTerminal === terminal
-    }
 
     func body(content: Content) -> some View {
         content
@@ -108,15 +95,6 @@ struct NotificationHandlersModifier: ViewModifier {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                     tabsModel.isGroupedModeEnabled.toggle()
                 }
-            }
-            .onReceive(Self.terminalRestorationStateChangedPublisher) { notification in
-                // Force SwiftUI to re-evaluate reconnection overlay visibility
-                guard isOverlayTerminal(notification.object) else { return }
-                restorationVersion += 1
-            }
-            .onReceive(Self.ghosttySessionDiscoveryChangedPublisher) { notification in
-                guard isOverlayTerminal(notification.object) else { return }
-                sessionDiscoveryVersion += 1
             }
             #if targetEnvironment(macCatalyst)
             .onReceive(Self.toggleTransparencyPublisher) { notification in

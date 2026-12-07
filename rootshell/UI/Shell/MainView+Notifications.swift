@@ -715,18 +715,6 @@ extension MainView {
             self.advanceClipboardManagerCycle()
         }
 
-        observerBag.observeOnMainActor(.ghosttySearchStateChanged) { [self] notification in
-            // Handle both UIKeyCommand (with terminal) and SwiftUI Commands (nil object)
-            guard self.shouldHandleNotification(notification) else { return }
-            // Increment version to force SwiftUI re-render
-            self.searchStateVersion += 1
-        }
-
-        observerBag.observeOnMainActor(.ghosttyComposeStateChanged) { [self] notification in
-            guard self.shouldHandleNotification(notification) else { return }
-            self.composeStateVersion += 1
-        }
-
         observerBag.observeOnMainActor(.bellTriggered) { [self] notification in
             guard let terminalView = notification.object as? Ghostty.TerminalView else { return }
 

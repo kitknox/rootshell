@@ -34,8 +34,8 @@ extension Ghostty {
 }
 
 extension Ghostty.Action {
-    struct ProgressReport {
-        enum State: CustomStringConvertible {
+    struct ProgressReport: Equatable, Sendable {
+        enum State: Equatable, Sendable, CustomStringConvertible {
             case remove
             case set
             case error

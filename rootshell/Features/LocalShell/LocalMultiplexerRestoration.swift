@@ -62,7 +62,6 @@ extension Ghostty.TerminalView {
         localMultiplexerRecoveryTask = nil
         restoredLocalMultiplexerAttachment = nil
         restorationState = .none
-        NotificationCenter.default.post(name: .terminalRestorationStateChanged, object: self)
         localMultiplexerAttachment = failed ? nil : restored
         if failed {
             let wasSelected = TmuxWindowRegistry.selectedAwaitingWindow(ownerTerminalUUID: uuid) != nil

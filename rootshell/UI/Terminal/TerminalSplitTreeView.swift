@@ -2469,7 +2469,6 @@ extension Notification.Name {
     static let ghosttyEmbeddedMoshSessionDidChange = Notification.Name("com.rootshell.embeddedMoshSessionDidChange")
     static let ghosttyEmbeddedTrzszSessionDidChange = Notification.Name("com.rootshell.embeddedTrzszSessionDidChange")
     static let ghosttyAttachmentUploadStateChanged = Notification.Name("com.rootshell.attachmentUploadStateChanged")
-    static let ghosttySearchStateChanged = Notification.Name("com.rootshell.searchStateChanged")
     static let bellTriggered = Notification.Name("com.rootshell.bellTriggered")
     static let toggleAIAgent = Notification.Name("com.rootshell.toggleAIAgent")
     static let toggleVoiceAgent = Notification.Name("com.rootshell.toggleVoiceAgent")
@@ -2502,7 +2501,6 @@ extension Notification.Name {
     static let previousGroup = Notification.Name("com.rootshell.previousGroup")
     static let nextGroup = Notification.Name("com.rootshell.nextGroup")
     static let tabSwitcherVisibilityChanged = Notification.Name("com.rootshell.tabSwitcherVisibilityChanged")
-    static let ghosttyComposeStateChanged = Notification.Name("com.rootshell.composeStateChanged")
     static let toggleFullScreen = Notification.Name("com.rootshell.toggleFullScreen")
     static let showTmuxSessions = Notification.Name("com.rootshell.showTmuxSessions")
     static let discoverSessions = Notification.Name("com.rootshell.discoverSessions")
@@ -2511,7 +2509,6 @@ extension Notification.Name {
     static let muxSessionDidDetach = Notification.Name("com.rootshell.muxSessionDidDetach")
     static let showToolbarSettings = Notification.Name("com.rootshell.showToolbarSettings")
     static let forceASCIIKeyboardChanged = Notification.Name("com.rootshell.forceASCIIKeyboardChanged")
-    static let ghosttySessionDiscoveryChanged = Notification.Name("com.rootshell.sessionDiscoveryChanged")
 }
 
 /// `ghosttyDidUpdateScrollbar` userInfo keys.

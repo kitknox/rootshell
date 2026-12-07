@@ -57,7 +57,9 @@ extension Ghostty {
     }
 
     /// The UIView implementation for a terminal surface on iOS
-    class TerminalView: SplitPaneView, ObservableObject, UITextInput {
+    class TerminalView: SplitPaneView, UITextInput {
+
+        typealias RestorationState = TerminalPaneState.RestorationState
 
         struct SelectionCell: Equatable {
             let col: Int
@@ -289,129 +291,122 @@ extension Ghostty {
         /// post-overlay reconcile resolves without us.
         private var overlayLatchedToolbarReserve: CGFloat = 0
 
-        // MARK: Published State
+        // MARK: Published / Observable State
+
+        /// Pane-scoped `@Observable` state shared with SwiftUI overlays,
+        /// `TabModel`, and `TerminalScrollView`.
+        let state = TerminalPaneState()
 
         /// The current title of the surface
-        @Published var title: String = "ghostty" {
-            didSet { refreshPanePresentationTitle() }
+        var title: String {
+            get { state.title }
+            set { state.title = newValue }
         }
 
         /// Title set by the user via the context menu (overrides session-provided title)
         var userOverrideTitle: String? {
-            didSet {
-                refreshPanePresentationTitle()
-                if isHerdrPane { publishHerdrTitle() }
-            }
+            get { state.userOverrideTitle }
+            set { state.userOverrideTitle = newValue }
         }
 
         /// Title provided by the terminal session (from escape sequences)
-        var sessionProvidedTitle: String?
+        var sessionProvidedTitle: String? {
+            get { state.sessionProvidedTitle }
+            set { state.sessionProvidedTitle = newValue }
+        }
 
         /// A shell title emitted as an echo of an attach command typed by the app.
-        var pendingCommandEcho: (command: String, until: Date)?
+        var pendingCommandEcho: (command: String, until: Date)? {
+            get { state.pendingCommandEcho }
+            set { state.pendingCommandEcho = newValue }
+        }
 
-        static let commandEchoTitleWindow: TimeInterval = 2
-        static let commandEchoMatchPrefix = 16
+        static var commandEchoTitleWindow: TimeInterval { TerminalPaneState.commandEchoTitleWindow }
+        static var commandEchoMatchPrefix: Int { TerminalPaneState.commandEchoMatchPrefix }
 
         /// Consumes a matching, one-shot command echo.
         func consumesCommandEcho(_ title: String) -> Bool {
-            guard let echo = pendingCommandEcho else { return false }
-            guard Date() < echo.until else {
-                pendingCommandEcho = nil
-                return false
-            }
-            let reported = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !reported.isEmpty else { return false }
-            // Shell integrations may truncate or decorate command titles.
-            let needle = String(echo.command.prefix(Self.commandEchoMatchPrefix))
-            guard needle.count >= Self.commandEchoMatchPrefix else {
-                guard reported == echo.command else { return false }
-                pendingCommandEcho = nil
-                return true
-            }
-            guard reported.contains(needle) else { return false }
-            pendingCommandEcho = nil
-            return true
+            state.consumesCommandEcho(title)
         }
 
         /// Deadline for suppressing titles from a briefly exposed fallback shell.
-        var titleSuppressedUntil: Date?
+        var titleSuppressedUntil: Date? {
+            get { state.titleSuppressedUntil }
+            set { state.titleSuppressedUntil = newValue }
+        }
 
         func suppressesTitleUpdate() -> Bool {
-            guard let until = titleSuppressedUntil else { return false }
-            guard Date() < until else {
-                titleSuppressedUntil = nil
-                return false
-            }
-            return true
+            state.suppressesTitleUpdate()
         }
 
-        /// Most recent working directory the terminal has reported. Cached in a
-        /// non-observed property so we can keep it up to date while the resume
-        /// gate is up without triggering SwiftUI scene updates (see
-        /// `Ghostty.isAppBackgroundedAtomic`). On foreground return,
-        /// `replayCachedSessionStateOnForeground()` pushes this into the
-        /// `@Published pwd` so the UI catches up.
+        /// Most recent working directory the terminal has reported.
         var sessionProvidedPwd: String? {
-            didSet {
-                guard let directory = sessionProvidedPwd, directory.hasPrefix("/"), directory != oldValue else { return }
-                // Tagged by host: a local shell that runs ssh keeps this view.
+            get { state.sessionProvidedPwd }
+            set {
+                guard let directory = newValue else { return }
                 let target = TerminalConnectionOwner.targetKey(for: connectionConfig)
-                workingDirectoryHistory.removeAll { $0.target == target && $0.directory == directory }
-                workingDirectoryHistory.insert((target, directory), at: 0)
-                if workingDirectoryHistory.count > 12 { workingDirectoryHistory.removeLast() }
+                state.recordSessionWorkingDirectory(directory, targetKey: target)
             }
         }
-
-        private var workingDirectoryHistory: [(target: String, directory: String)] = []
 
         /// Folders the shell has reported on its current host, newest first.
         /// Relative paths in older output were printed from one of these.
         var recentWorkingDirectories: [String] {
             let target = TerminalConnectionOwner.targetKey(for: connectionConfig)
-            return workingDirectoryHistory.compactMap { $0.target == target ? $0.directory : nil }
+            return state.recentWorkingDirectories(forTargetKey: target)
         }
 
         /// The current working directory
-        @Published var pwd: String? = nil
+        var pwd: String? {
+            get { state.pwd }
+            set { state.pwd = newValue }
+        }
 
         /// The cell size of this surface
-        @Published var cellSize: CGSize = .zero
+        var cellSize: CGSize {
+            get { state.cellSize }
+            set {
+                if state.cellSize != newValue {
+                    state.cellSize = newValue
+                }
+            }
+        }
 
         /// Health state of the surface
-        @Published var healthy: Bool = true
+        var healthy: Bool {
+            get { state.healthy }
+            set {
+                if state.healthy != newValue {
+                    state.healthy = newValue
+                }
+            }
+        }
 
         /// Any error while initializing the surface
-        @Published var error: Error? = nil
+        var error: Error? {
+            get { state.error }
+            set { state.error = newValue }
+        }
 
         /// Search state for scrollback search
-        @Published var searchState: Ghostty.SearchState? = nil {
-            didSet {
-                syncSelectionHandlesForSurfaceActivity()
-            }
+        var searchState: Ghostty.SearchState? {
+            get { state.searchState }
+            set { state.searchState = newValue }
         }
 
         /// Whether mouse capture mode is currently active (tmux, vim mouse mode)
         /// Used to hide scroll bars since they cannot be rendered correctly in capture mode
-        @Published var isMouseCaptured: Bool = false {
-            didSet {
-                updateOutputCoalescingState()
-                // When capture ends, force-reset the tmux scroll observer so
-                // it doesn't keep `isTracking == true` (and thus block
-                // Ghostty's native handleScrollbar values from updating the
-                // indicator) while it sits in `.fading`.
-                if oldValue && !isMouseCaptured {
-                    multiplexerScrollObserver?.reset()
-                }
-                #if !targetEnvironment(macCatalyst)
-                trackpadCursor?.refresh()
-                #endif
-            }
+        var isMouseCaptured: Bool {
+            get { state.isMouseCaptured }
+            set { state.isMouseCaptured = newValue }
         }
 
         /// Server-rendered panes own scrollback even when the application does
         /// not capture the pointer. Keep scroll routing separate from selection.
-        @Published var usesHerdrFallbackScrolling = false
+        var usesHerdrFallbackScrolling: Bool {
+            get { state.usesHerdrFallbackScrolling }
+            set { state.usesHerdrFallbackScrolling = newValue }
+        }
         var herdrEndpointPane: HerdrEndpointPane?
         var herdrHostTheme: HerdrHostTheme?
         var herdrThemeDeliveryID = UUID()
@@ -432,27 +427,45 @@ extension Ghostty {
 
         /// Latest progress report received while backgrounded; published by
         /// `replayCachedSessionStateOnForeground()`.
-        var backgroundProgressReport: Ghostty.Action.ProgressReport?
+        var backgroundProgressReport: Ghostty.Action.ProgressReport? {
+            get { state.backgroundProgressReport }
+            set { state.backgroundProgressReport = newValue }
+        }
 
         /// Background a program set with OSC 11. Ghostty keeps it across config
         /// changes until OSC 111, which reports the configured color back.
         var programBackgroundRGB: SIMD3<UInt8>?
 
         /// OSC 7501 program status records for this pane.
-        var programStatusRecords = ProgramStatusRecords()
+        var programStatusRecords: ProgramStatusRecords {
+            get { state.programStatusRecords }
+            set { state.programStatusRecords = newValue }
+        }
 
         /// True while the progress indicator shows OSC 7501 progress, so only
         /// that progress is removed when the program's work ends.
-        var programStatusOwnsProgress = false
+        var programStatusOwnsProgress: Bool {
+            get { state.programStatusOwnsProgress }
+            set { state.programStatusOwnsProgress = newValue }
+        }
 
         /// One identity per source; the highest source wins
         /// (`TerminalView+ForegroundProgram`).
-        var foregroundProgramSources: [ForegroundProgram.Source: ForegroundProgram] = [:]
+        var foregroundProgramSources: [ForegroundProgram.Source: ForegroundProgram] {
+            get { state.foregroundProgramSources }
+            set { state.foregroundProgramSources = newValue }
+        }
         /// OSC 7501 records the shell sends about itself and its command.
-        var shellProgramReports = ShellProgramReports()
+        var shellProgramReports: ShellProgramReports {
+            get { state.shellProgramReports }
+            set { state.shellProgramReports = newValue }
+        }
         /// The replaced session's records, kept until the new session is
         /// ready in case it resumed the same remote PTY.
-        var previousSessionShellReports: ShellProgramReports?
+        var previousSessionShellReports: ShellProgramReports? {
+            get { state.previousSessionShellReports }
+            set { state.previousSessionShellReports = newValue }
+        }
         var foregroundProgramCardTask: Task<Void, Never>?
         var localForegroundProbeTask: Task<Void, Never>?
         var localForegroundPollTask: Task<Void, Never>?
@@ -461,30 +474,9 @@ extension Ghostty {
         var loginShellProbeTask: Task<Void, Never>?
 
         /// Progress report state (for OSC 9;4 progress indicators)
-        @Published var progressReport: Ghostty.Action.ProgressReport? = nil {
-            didSet {
-                // Cancel any existing timer
-                progressReportTimer?.invalidate()
-                progressReportTimer = nil
-
-                // If we have a new progress report, start a timer to remove it after 15 seconds
-                if progressReport != nil {
-                    progressReportTimer = Timer.scheduledTimer(
-                        withTimeInterval: 15.0,
-                        repeats: false
-                    ) { [weak self] _ in
-                        // Timer fires on the run loop that scheduled it (main).
-                        MainActor.assumeIsolated {
-                            self?.progressReport = nil
-                            self?.progressReportTimer = nil
-                        }
-                    }
-                }
-
-                // Keep sidebar activity in lockstep for every transition,
-                // including explicit remove and the stale timer's nil.
-                AgentAttentionCenter.shared.noteProgressChanged(terminal: self)
-            }
+        var progressReport: Ghostty.Action.ProgressReport? {
+            get { state.progressReport }
+            set { state.progressReport = newValue }
         }
 
         /// Surface size information
@@ -867,13 +859,18 @@ extension Ghostty {
         override var defersBottomSystemGestureForKeyboardToolbar: Bool {
             keyboardAccessoryController?.defersBottomSystemGesture ?? false
         }
-        var showComposeOverlay: Bool = false {
-            didSet {
-                syncSelectionHandlesForSurfaceActivity()
-            }
+        var showComposeOverlay: Bool {
+            get { state.showComposeOverlay }
+            set { state.showComposeOverlay = newValue }
         }
-        var composeText: String = ""
-        weak var activeComposeTextView: UITextView?
+        var composeText: String {
+            get { state.composeText }
+            set { state.composeText = newValue }
+        }
+        weak var activeComposeTextView: UITextView? {
+            get { state.activeComposeTextView }
+            set { state.activeComposeTextView = newValue }
+        }
         var toolbarOnlyMode: Bool {
             get { keyboardAccessoryController?.toolbarOnlyMode ?? false }
             set { keyboardAccessoryController?.toolbarOnlyMode = newValue }
@@ -1029,12 +1026,18 @@ extension Ghostty {
         // Connection health for SSH sessions.
         // Mutate via `applyConnectionHealth(_:)` so writes are equality-guarded
         // and suppressed while the app is backgrounded; the cached value is
-        // released to the @Published property by `replayCachedSessionStateOnForeground()`.
-        @Published var connectionHealth: ConnectionHealth?
+        // released to `state` by `replayCachedSessionStateOnForeground()`.
+        var connectionHealth: ConnectionHealth? {
+            get { state.connectionHealth }
+            set { state.connectionHealth = newValue }
+        }
 
         /// Listening TCP ports discovered on the host behind this pane.
         /// Updated only by `RemotePortMonitor` while the pane is visible.
-        @Published var remotePorts: [RemotePort] = []
+        var remotePorts: [RemotePort] {
+            get { state.remotePorts }
+            set { state.remotePorts = newValue }
+        }
 
         /// Owns the scan loop; created when the session becomes ready.
         var remotePortMonitor: RemotePortMonitor?
@@ -1050,10 +1053,10 @@ extension Ghostty {
         }
 
         /// Most recent connection-health value observed from the SSH session.
-        /// Cached in a non-observed property so we can keep it up to date while
-        /// backgrounded without firing SwiftUI invalidations (mirrors the
-        /// pattern used for `sessionProvidedPwd` / `sessionProvidedTitle`).
-        var sessionProvidedConnectionHealth: ConnectionHealth?
+        var sessionProvidedConnectionHealth: ConnectionHealth? {
+            get { state.sessionProvidedConnectionHealth }
+            set { state.sessionProvidedConnectionHealth = newValue }
+        }
 
         // Attachment upload state
         var activeUploader: AttachmentUploader?
@@ -1061,77 +1064,71 @@ extension Ghostty {
         var herdrCoreUploadTask: Task<Void, Never>?
 
         // Multiplexer session discovery state (tmux + zellij)
-        var discoveredSessions: [MultiplexerSession]?
+        var discoveredSessions: [MultiplexerSession]? {
+            get { state.discoveredSessions }
+            set { state.discoveredSessions = newValue }
+        }
 
         /// While an in-window overlay (tab exposé) is presented it takes keys
         /// here instead of stealing first responder, so the software keyboard
         /// and grid stay put. Fed from both `processKeyPress` and the dedicated
         /// UIKeyCommand handlers (arrows/Return/Tab/Escape). Return true to consume.
         var presentedOverlayKeyHandler: ((OverlayKeyEvent) -> Bool)?
-        var discoveredSessionTypes: Set<MultiplexerType> = []
+        var discoveredSessionTypes: Set<MultiplexerType> {
+            get { state.discoveredSessionTypes }
+            set { state.discoveredSessionTypes = newValue }
+        }
         /// True while the picker was raised by the user (menu/keybind) rather than
         /// by connect-time discovery. Manual runs present the card up front and
         /// keep it to report why there are no rows.
-        var sessionDiscoveryIsManual: Bool = false
+        var sessionDiscoveryIsManual: Bool {
+            get { state.sessionDiscoveryIsManual }
+            set { state.sessionDiscoveryIsManual = newValue }
+        }
         /// Why a manual card has no rows. Nil once rows arrive.
-        var sessionDiscoveryPlaceholder: SessionDiscoveryPlaceholder?
-        var discoveredMultiplexerSwipeBindings = MultiplexerSwipeBindings()
-        var hasUserTyped: Bool = false
-        var sessionSelectionIndex: Int = 0
-        var tmuxDiscoveryAttachMode: TmuxAutoMode = TmuxAutoMode.persistedDiscoveryAttachMode
-        var herdrDiscoveryAttachMode: HerdrAutoMode = HerdrAutoMode.persistedDiscoveryAttachMode
+        var sessionDiscoveryPlaceholder: SessionDiscoveryPlaceholder? {
+            get { state.sessionDiscoveryPlaceholder }
+            set { state.sessionDiscoveryPlaceholder = newValue }
+        }
+        var discoveredMultiplexerSwipeBindings: MultiplexerSwipeBindings {
+            get { state.discoveredMultiplexerSwipeBindings }
+            set { state.discoveredMultiplexerSwipeBindings = newValue }
+        }
+        var hasUserTyped: Bool {
+            get { state.hasUserTyped }
+            set { state.hasUserTyped = newValue }
+        }
+        var sessionSelectionIndex: Int {
+            get { state.sessionSelectionIndex }
+            set { state.sessionSelectionIndex = newValue }
+        }
+        var tmuxDiscoveryAttachMode: TmuxAutoMode {
+            get { state.tmuxDiscoveryAttachMode }
+            set { state.tmuxDiscoveryAttachMode = newValue }
+        }
+        var herdrDiscoveryAttachMode: HerdrAutoMode {
+            get { state.herdrDiscoveryAttachMode }
+            set { state.herdrDiscoveryAttachMode = newValue }
+        }
         var sessionDiscoveryTask: Task<Void, Never>?
 
         // MARK: Restoration State
 
-        /// State for session restoration after app relaunch
-        enum RestorationState: Equatable {
-            case none                           // Normal terminal
-            case pendingReconnection            // Waiting to reconnect
-            case connectingFromRestore          // Actively reconnecting
-            case needsPassword(SSHConfig)       // Needs password entry before connect
-            case failed(String)                 // Reconnection failed
-
-            static func == (lhs: RestorationState, rhs: RestorationState) -> Bool {
-                switch (lhs, rhs) {
-                case (.none, .none):
-                    return true
-                case (.pendingReconnection, .pendingReconnection):
-                    return true
-                case (.connectingFromRestore, .connectingFromRestore):
-                    return true
-                case (.needsPassword(let lhsConfig), .needsPassword(let rhsConfig)):
-                    return lhsConfig.host == rhsConfig.host && lhsConfig.username == rhsConfig.username
-                case (.failed(let lhsMsg), .failed(let rhsMsg)):
-                    return lhsMsg == rhsMsg
-                default:
-                    return false
-                }
-            }
-        }
-
         /// Current restoration state (for restored sessions)
-        @Published var restorationState: RestorationState = .none {
-            didSet {
-                syncSelectionHandlesForSurfaceActivity()
-                // MainView only refreshes the overlay for this signal; several writers never posted it.
-                if oldValue != restorationState {
-                    NotificationCenter.default.post(name: .terminalRestorationStateChanged, object: self)
-                }
-            }
+        var restorationState: RestorationState {
+            get { state.restorationState }
+            set { state.restorationState = newValue }
         }
 
         /// Whether the current overlay is from a live disconnection (vs state restoration)
-        var isLiveDisconnectionOverlay: Bool = false
+        var isLiveDisconnectionOverlay: Bool {
+            get { state.isLiveDisconnectionOverlay }
+            set { state.isLiveDisconnectionOverlay = newValue }
+        }
 
         /// Whether this terminal shows a reconnection overlay
         var showsReconnectionOverlay: Bool {
-            switch restorationState {
-            case .pendingReconnection, .needsPassword, .failed:
-                return true
-            case .none, .connectingFromRestore:
-                return false
-            }
+            state.showsReconnectionOverlay
         }
 
         var reconnectionManager: ReconnectionManager? {
@@ -1617,14 +1614,20 @@ extension Ghostty {
         }
 
         // Title change debouncing (like macOS implementation)
-        var titleChangeTimer: Timer?
+        var titleChangeTimer: Timer? {
+            get { state.titleChangeTimer }
+            set { state.titleChangeTimer = newValue }
+        }
         /// Latest title waiting out the quiet interval, and when it ends.
-        var pendingTitleChange: String?
-        var titleChangeDeadline: TimeInterval = 0
+        var pendingTitleChange: String? {
+            get { state.pendingTitleChange }
+            set { state.pendingTitleChange = newValue }
+        }
+        var titleChangeDeadline: TimeInterval {
+            get { state.titleChangeDeadline }
+            set { state.titleChangeDeadline = newValue }
+        }
         static let titleChangeQuietInterval: TimeInterval = 0.075
-
-        // Progress report auto-removal timer
-        var progressReportTimer: Timer?
 
         // Renders the connect-time spinner / OSC 9;4 progress indicator. Owns
         // the SpinnerAnimator; the per-session-type onStateChange blocks drive
@@ -1733,7 +1736,10 @@ extension Ghostty {
         /// otherwise clobber the multiplexer values, and by TerminalScrollView
         /// to keep the native scroll indicator visible despite mouse capture
         /// being active.
-        @Published var multiplexerScrollActive: Bool = false
+        var multiplexerScrollActive: Bool {
+            get { state.multiplexerScrollActive }
+            set { state.multiplexerScrollActive = newValue }
+        }
 
         /// Pre-tracking snapshot of native scrollbar state, captured on
         /// the first apply(sample) of a tracking session and restored on
@@ -1829,6 +1835,35 @@ extension Ghostty {
             self.inputController = TerminalInputController()
             self.keyboardAccessoryController = TerminalKeyboardAccessoryController(host: self)
             self.connectionProgress = ConnectionProgressPresenter(host: self)
+
+            state.onTitleChanged = { [weak self] in
+                self?.refreshPanePresentationTitle()
+            }
+            state.onUserOverrideTitleChanged = { [weak self] in
+                guard let self else { return }
+                self.refreshPanePresentationTitle()
+                if self.isHerdrPane {
+                    self.publishHerdrTitle()
+                }
+            }
+            state.onMouseCaptureChanged = { [weak self] oldValue, newValue in
+                guard let self else { return }
+                self.updateOutputCoalescingState()
+                if oldValue && !newValue {
+                    self.multiplexerScrollObserver?.reset()
+                    self.handleMouseCaptureDidExitForScroll()
+                }
+                #if !targetEnvironment(macCatalyst)
+                self.trackpadCursor?.refresh()
+                #endif
+            }
+            state.onProgressReportChanged = { [weak self] in
+                guard let self else { return }
+                AgentAttentionCenter.shared.noteProgressChanged(terminal: self)
+            }
+            state.onSurfaceOverlayActivityChanged = { [weak self] in
+                self?.syncSelectionHandlesForSurfaceActivity()
+            }
 
             let terminalUUID = self.uuid
             outputPipeline.setURLRequestHandler { [weak self] url in
@@ -2081,11 +2116,7 @@ extension Ghostty {
 
             multiplexerScrollObserver?.tearDown()
             multiplexerScrollObserver = nil
-            titleChangeTimer?.invalidate()
-            titleChangeTimer = nil
-            progressReportTimer?.invalidate()
-            progressReportTimer = nil
-            progressReport = nil
+            state.tearDown()
 
             // 3.25. Stop any scroll or pointer display links
             cancelMomentumScrolling()
@@ -5389,12 +5420,15 @@ extension Ghostty.TerminalView: TerminalKeyboardAccessoryHost {
         paste(nil)
     }
 
-    func keyboardToggleCompose() {
-        if showComposeOverlay {
+    func toggleComposeOverlay() {
+        if state.showComposeOverlay {
             becomeFirstResponder()
         }
-        showComposeOverlay.toggle()
-        NotificationCenter.default.post(name: .ghosttyComposeStateChanged, object: self)
+        state.showComposeOverlay.toggle()
+    }
+
+    func keyboardToggleCompose() {
+        toggleComposeOverlay()
     }
 
     func keyboardToggleMouseCapture() {
@@ -5464,20 +5498,16 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
             return
         }
         // Always cache the session-provided title so foreground replay has it.
-        sessionProvidedTitle = title
         // Agent identity/state from title rules (cheap, no screen
         // read); works while backgrounded so codex's "Action
         // Required" title can notify.
         AgentAttentionCenter.shared.noteTitleChanged(terminal: self, title: title)
-        // Skip the @Published write while the resume gate is up. The atomic
+        // Skip the `@Observable` write while the resume gate is up. The atomic
         // (not UIApplication state) is canonical because the gate stays
         // true through the deferred-resume window, after applicationState
         // has already flipped to .active. replayCachedSessionStateOnForeground()
-        // pushes the cached value into `self.title` on resume.
-        guard !Ghostty.isAppBackgroundedAtomic else { return }
-        if userOverrideTitle == nil {
-            self.title = title
-        }
+        // pushes the cached value into `state.title` on resume.
+        state.applySessionTitle(title, isBackgrounded: Ghostty.isAppBackgroundedAtomic)
     }
 
     func handleCommandFinished(exitCode: Int?, duration: TimeInterval) {
@@ -5509,12 +5539,12 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
     func handlePwdChange(_ reported: String) {
         // Decode OSC 7/file URLs at the point where all pwd sources converge.
         let pwd = WorkingDirectoryURI.path(reported)
-        // Always cache so we don't lose the latest value while backgrounded.
-        self.sessionProvidedPwd = pwd
-        guard !Ghostty.isAppBackgroundedAtomic else { return }
-        if self.pwd != pwd {
-            self.pwd = pwd
-        }
+        let target = TerminalConnectionOwner.targetKey(for: connectionConfig)
+        guard state.applySessionWorkingDirectory(
+            pwd,
+            targetKey: target,
+            isBackgrounded: Ghostty.isAppBackgroundedAtomic
+        ) else { return }
         // Keep connectionConfig in sync (mirrors onWorkingDirectoryChange callback)
         if case .local = connectionConfig {
             connectionConfig = .local(workingDirectory: pwd)
@@ -5523,7 +5553,7 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         Ghostty.logger.info("PWD changed: \(pwd)")
     }
 
-    /// Pushes cached title/pwd/health into the `@Published` properties that were
+    /// Pushes cached title/pwd/health into the `@Observable` properties that were
     /// suppressed while the app was backgrounded. Call from the scene-phase
     /// transition back to `.active` (see `MainViewLifecycle.handleAppForegrounded`).
     /// Runs before SwiftUI's first post-resume render so stale values never
@@ -5531,52 +5561,27 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
     func replayCachedSessionStateOnForeground() {
         if isHerdrPane {
             publishHerdrTitle()
-        } else if userOverrideTitle == nil,
-           let cached = sessionProvidedTitle,
-           cached != title {
-            title = cached
         }
-        if let cached = sessionProvidedPwd, cached != pwd {
-            pwd = cached
+        if let replayedPwd = state.replayCachedSessionStateOnForeground(skipTitleReplay: isHerdrPane) {
             if case .local = connectionConfig {
-                connectionConfig = .local(workingDirectory: cached)
+                connectionConfig = .local(workingDirectory: replayedPwd)
             }
-        }
-        if sessionProvidedConnectionHealth != connectionHealth {
-            connectionHealth = sessionProvidedConnectionHealth
-        }
-        if let pending = backgroundProgressReport {
-            backgroundProgressReport = nil
-            progressReport = pending
         }
     }
 
     /// Applies a new connection-health value with the cache + skip-while-backgrounded
     /// + replay pattern used by `title` and `pwd`. Equality-guarded to avoid
-    /// redundant @Published fires when the SSH health monitor reports the same
-    /// state on consecutive ticks.
+    /// redundant `@Observable` invalidations when the SSH health monitor reports
+    /// the same state on consecutive ticks.
     @MainActor
     func applyConnectionHealth(_ health: ConnectionHealth?) {
-        sessionProvidedConnectionHealth = health
-        guard !Ghostty.isAppBackgroundedAtomic else { return }
-        // BISECT GATE 2: also gate during the post-foreground health quiet
-        // window — a longer-than-general window scoped specifically to
-        // health publishes. Toggle via BisectFlags.gate2_connectionHealth.
-        // The cached value in sessionProvidedConnectionHealth is replayed
-        // by the per-terminal foreground replay
-        // (replayCachedSessionStateOnForeground), so suppressing the live
-        // publish here doesn't lose data — it only prevents the @Published
-        // storm across N sessions from landing inside the SwiftUI
-        // scene-update settling window. The health-change fan-out
-        // (Combine sink in TabsModel.startObserving mirroring into
-        // TabsModel.connectionHealth) is one of the noisiest sources
-        // post-resume.
-        if BisectFlags.gate2_connectionHealth && Ghostty.isInResumeHealthQuietWindowAtomic {
+        let inQuietWindow = BisectFlags.gate2_connectionHealth && Ghostty.isInResumeHealthQuietWindowAtomic
+        if !state.applyConnectionHealth(
+            health,
+            isBackgrounded: Ghostty.isAppBackgroundedAtomic,
+            inQuietWindow: inQuietWindow
+        ) {
             LifecycleDebugLogger.shared.bumpSuppression("gate2_connectionHealth")
-            return
-        }
-        if connectionHealth != health {
-            connectionHealth = health
         }
     }
     
@@ -6025,14 +6030,10 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
     }
 
     private func applyProgressReport(_ report: Ghostty.Action.ProgressReport) {
-        if Ghostty.isAppBackgroundedAtomic {
-            backgroundProgressReport = report
-            return
+        state.applyProgressReport(report, isBackgrounded: Ghostty.isAppBackgroundedAtomic)
+        if !Ghostty.isAppBackgroundedAtomic {
+            Ghostty.logger.debug("Progress report updated: state=\(report.state), progress=\(report.progress?.description ?? "nil")")
         }
-        // Update the progress report state
-        // The TerminalScrollView observer will automatically update the UI
-        self.progressReport = report
-        Ghostty.logger.debug("Progress report updated: state=\(report.state), progress=\(report.progress?.description ?? "nil")")
     }
 
     func handleProgramStatus(_ report: Ghostty.Action.ProgramStatus) {
@@ -6084,16 +6085,12 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
             closeSearch()
         } else {
             searchState = Ghostty.SearchState(from: startSearch)
-            // Notify MainView to re-render with search overlay
-            NotificationCenter.default.post(name: .ghosttySearchStateChanged, object: self)
         }
         Ghostty.logger.info("Search started with needle: \(startSearch.needle ?? "(empty)")")
     }
 
     func handleEndSearch() {
         searchState = nil
-        // Notify MainView to re-render without search overlay
-        NotificationCenter.default.post(name: .ghosttySearchStateChanged, object: self)
         Ghostty.logger.info("Search ended")
         
         // Restore focus to terminal

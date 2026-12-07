@@ -289,12 +289,10 @@ private struct iPadVisorGlass: ViewModifier {
 /// These controls belong to the Visor surface, never the selected main tab.
 private struct iPadVisorTerminalOverlays: View {
     let terminal: Ghostty.TerminalView
-    @State private var revision = 0
 
     var body: some View {
-        let _ = revision
         ZStack {
-            if let searchState = terminal.searchState {
+            if let searchState = terminal.state.searchState {
                 DraggableHUDContainer(
                     dismissShortcuts: [.escape],
                     forwardsFindToggle: true,
@@ -309,34 +307,21 @@ private struct iPadVisorTerminalOverlays: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if terminal.showComposeOverlay {
+            if terminal.state.showComposeOverlay {
                 TerminalComposeOverlay(
-                    initialText: terminal.composeText,
+                    initialText: terminal.state.composeText,
                     onSend: { text in
                         terminal.sendComposedText(text)
-                        terminal.composeText = ""
+                        terminal.state.composeText = ""
                     },
                     onClose: {
                         terminal.becomeFirstResponder()
-                        terminal.showComposeOverlay = false
-                        NotificationCenter.default.post(name: .ghosttyComposeStateChanged, object: terminal)
+                        terminal.state.showComposeOverlay = false
                     },
-                    onTextChanged: { terminal.composeText = $0 },
+                    onTextChanged: { terminal.state.composeText = $0 },
                     keyboardAccessory: terminal.shouldShowKeyboardToolbar ? terminal.keyboardAccessory : nil,
-                    onTextViewCreated: { terminal.activeComposeTextView = $0 }
+                    onTextViewCreated: { terminal.state.activeComposeTextView = $0 }
                 )
-            }
-        }
-        .task {
-            for await notification in NotificationCenter.default.notifications(named: .ghosttySearchStateChanged) {
-                guard notification.object as? Ghostty.TerminalView === terminal else { continue }
-                revision &+= 1
-            }
-        }
-        .task {
-            for await notification in NotificationCenter.default.notifications(named: .ghosttyComposeStateChanged) {
-                guard notification.object as? Ghostty.TerminalView === terminal else { continue }
-                revision &+= 1
             }
         }
     }

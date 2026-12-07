@@ -13,10 +13,6 @@ extension Notification.Name {
     /// Posted when user responds to an MCP approval notification
     static let mcpApprovalResponse = Notification.Name("com.rootshell.mcpApprovalResponse")
 
-    /// Posted when a terminal's restoration state changes
-    /// Used to trigger SwiftUI updates since TerminalView is a class and @State doesn't observe its properties
-    static let terminalRestorationStateChanged = Notification.Name("com.rootshell.terminalRestorationStateChanged")
-
     /// Posted after a tmux -CC pane is bound to a local surface, so pending push routes can retry.
     static let tmuxPaneBindingsChanged = Notification.Name("com.rootshell.tmuxPaneBindingsChanged")
 
