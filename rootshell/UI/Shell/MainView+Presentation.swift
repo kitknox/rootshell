@@ -165,7 +165,9 @@ extension MainView {
                 settingsDestination: settingsDestination,
                 onDismiss: {
                     settingsDestination = nil
-                    flushPendingHTTPCaptureOpen()
+                    // onDismiss runs inside SwiftUI's presentation-state write; resigning
+                    // first responder there re-enters SheetBridge and traps.
+                    DispatchQueue.main.async { flushPendingHTTPCaptureOpen() }
                 },
                 openHTTPCapture: settingsOpenHTTPCapture,
                 themeColors: sheetTheme.themeColors,
