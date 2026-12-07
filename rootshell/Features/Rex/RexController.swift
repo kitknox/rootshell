@@ -153,6 +153,9 @@ final class RexController {
     @ObservationIgnored var views: [String: RexSessionView] = [:]
     @ObservationIgnored var viewFetches: Set<String> = []
     @ObservationIgnored var viewRefetchWanted: Set<String> = []
+    /// Sessions whose new window is still being moved beside its source;
+    /// their views wait so the window never shows at the session's end.
+    @ObservationIgnored var placingWindowSessions: Set<String> = []
     @ObservationIgnored var tabs: [String: TabModel] = [:]
     @ObservationIgnored var paneViews: [String: Ghostty.TerminalView] = [:]
     @ObservationIgnored var paneSessions: [String: RexPaneSession] = [:]
@@ -662,7 +665,7 @@ final class RexController {
     /// change that arrives meanwhile asks for one more.
     func fetchView(_ sessionID: String) {
         guard let channel, attachedSessionIDs.contains(sessionID) else { return }
-        guard viewFetches.insert(sessionID).inserted else {
+        guard !placingWindowSessions.contains(sessionID), viewFetches.insert(sessionID).inserted else {
             viewRefetchWanted.insert(sessionID)
             return
         }

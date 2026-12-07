@@ -75,29 +75,47 @@ extension RexController {
 
     // MARK: - Windows
 
-    /// Opens a new window in the session of `tab` and shows it.
-    /// `directory` is a folder on the server; nil starts in the folder of the
-    /// tab's focused block.
+    /// Opens a new window in the session of `tab`, right after `tab`'s
+    /// window, and shows it. `directory` is a folder on the server; nil
+    /// starts in the folder of the tab's focused block.
     func requestNewWindow(near tab: TabModel?, directory: String? = nil) {
         guard isActive, let channel, let sessionID = targetSessionID(for: tab) else { return }
         let pane = tab?.focusedTerminal
         let generation = self.generation
+        // The server appends a new window; the one after the source is
+        // where it moves to. Nil when the source is last or not in this session.
+        let windows = views[sessionID]?.windows.map(\.windowId) ?? []
+        let nextWindowID = tab?.rexSessionId == sessionID
+            ? tab?.rexWindowId.flatMap { windows.firstIndex(of: $0) }
+                .flatMap { $0 + 1 < windows.count ? windows[$0 + 1] : nil }
+            : nil
+        if nextWindowID != nil { placingWindowSessions.insert(sessionID) }
         Task { [weak self] in
             var directory = directory
             if directory == nil, let binding = pane?.rexPaneBinding {
                 directory = await self?.refreshWorkingDirectory(for: binding) ?? pane?.rexWorkingDirectory
             }
+            var windowID: String?
             do {
                 let reply = try await channel.request(
                     "session.new_window",
                     RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory)),
                     as: RexNewWindowResult.self)
-                guard let self, self.generation == generation, let windowID = reply.value.windowId else { return }
-                self.pendingSelection = windowID
-                self.fetchView(sessionID)
+                windowID = reply.value.windowId
+                if let windowID, let nextWindowID {
+                    _ = try await channel.request(
+                        "session.move_window",
+                        RexMoveWindow(sessionId: sessionID, windowId: windowID, beforeWindowId: nextWindowID),
+                        as: RexEmptyPayload.self)
+                }
             } catch {
                 self?.lastActionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             }
+            guard let self else { return }
+            self.placingWindowSessions.remove(sessionID)
+            guard self.generation == generation else { return }
+            if let windowID { self.pendingSelection = windowID }
+            self.fetchView(sessionID)
         }
     }
 

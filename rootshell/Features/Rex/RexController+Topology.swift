@@ -25,9 +25,11 @@ extension RexController {
 
         var liveWindows: Set<String> = []
         var liveBlocks: Set<String> = []
+        var previous: TabModel?
         for window in view.windows {
             liveWindows.insert(window.windowId)
-            let tab = ensureTab(for: window, in: view)
+            let tab = ensureTab(for: window, in: view, after: previous)
+            previous = tab
             for block in window.blocks where block.isTerminal {
                 liveBlocks.insert(block.blockId)
                 ensurePane(for: block, in: tab, sessionID: view.sessionId)
@@ -65,7 +67,9 @@ extension RexController {
 
     // MARK: - Tabs
 
-    private func ensureTab(for window: RexWindow, in view: RexSessionView) -> TabModel {
+    /// A new tab goes after `previous`, the tab of the window before it in
+    /// the session, so it joins its session rather than trailing every tab.
+    private func ensureTab(for window: RexWindow, in view: RexSessionView, after previous: TabModel?) -> TabModel {
         let label = window.hasDefaultLabel ? nil : window.label
         if let existing = tabs[window.windowId], tabsModel?.tabs.contains(where: { $0 === existing }) == true {
             existing.rexSessionLabel = view.label
@@ -84,7 +88,13 @@ extension RexController {
         tab.rexWindowLabel = label
         if let label { tab.title = label }
         tabs[window.windowId] = tab
-        tabsModel?.tabs.append(tab)
+        if let tabsModel {
+            if let previous, let index = tabsModel.tabs.firstIndex(where: { $0 === previous }) {
+                tabsModel.tabs.insert(tab, at: index + 1)
+            } else {
+                tabsModel.tabs.append(tab)
+            }
+        }
         return tab
     }
 
