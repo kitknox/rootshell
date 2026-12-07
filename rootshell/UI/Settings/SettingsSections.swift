@@ -581,6 +581,13 @@ struct SettingsTerminalSection: View {
                 #endif
 
                 #if !targetEnvironment(macCatalyst)
+                SettingDescribedToggle(
+                    Settings.Gestures.mouseCaptureByDefault,
+                    title: "Let Apps Capture the Mouse",
+                    description: "When off, new panes start with mouse capture off, so touch selects text even in apps like vim or tmux. Toggle Mouse Capture turns it on for one pane."
+                )
+                .themedRow()
+
                 Picker(selection: Binding(
                     get: { twoFingerLongPressDuration },
                     set: { newValue in

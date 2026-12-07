@@ -174,6 +174,7 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
 
         // Give the terminal a back-reference for clearOneShotModifiers
         terminal?.externalToolbar = toolbar
+        toolbar.setMouseCaptureOverrideActive(terminal?.mouseCaptureOverrideActive ?? false)
     }
 
     // MARK: - Coordinator

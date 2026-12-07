@@ -1028,6 +1028,10 @@ extension Ghostty.TerminalView: TerminalSurfaceHost {
         self.typingPredictionSurface = nil
         self.typingPredictionCutoff = nil
         if let surface {
+            // New surfaces start capturing; carry the pane's override over.
+            if mouseCaptureOverrideActive {
+                queueMouseReportingFlip(surface)
+            }
             let size = ghostty_surface_size(surface)
             if size.cell_width_px > 0, size.cell_height_px > 0 {
                 let seeded = CGSize(

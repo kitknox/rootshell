@@ -1886,8 +1886,13 @@ extension Ghostty {
             // Setup view properties
             setupView()
             
+            #if !targetEnvironment(macCatalyst)
+            mouseCaptureOverrideActive = !SettingsStore.shared.value(Settings.Gestures.mouseCaptureByDefault)
+            #endif
+
             // Setup keyboard
             setupKeyboard()
+            activeToolbarView?.setMouseCaptureOverrideActive(mouseCaptureOverrideActive)
         }
         
         required init?(coder: NSCoder) {
@@ -3193,21 +3198,32 @@ extension Ghostty {
             mouseCaptureOverrideActive.toggle()
             activeToolbarView?.setMouseCaptureOverrideActive(mouseCaptureOverrideActive)
 
-            // Call toggle_mouse_reporting synchronously so ghostty's internal
-            // config.mouse_reporting flips immediately. This makes
-            // ghostty_surface_mouse_captured() return the correct value
-            // before any subsequent touch/hitTest queries.
-            let action = "toggle_mouse_reporting"
-            action.withCString { cString in
-                _ = ghostty_surface_binding_action(surface, cString, UInt(action.utf8.count))
-            }
-
-            // Sync cached isMouseCaptured from ghostty's now-updated state
-            updateMouseCaptureState()
+            queueMouseReportingFlip(surface)
 
             #if !targetEnvironment(macCatalyst)
             showMouseCaptureOverlay()
             #endif
+        }
+
+        /// Flips the surface's `mouse_reporting`. Ghostty resets it to the config
+        /// value on every config update, so overridden panes flip again after one.
+        /// Runs on `ghosttyAPIQueue`, in order with those updates.
+        nonisolated static func flipMouseReporting(_ surface: ghostty_surface_t) {
+            let action = "toggle_mouse_reporting"
+            action.withCString { cString in
+                _ = ghostty_surface_binding_action(surface, cString, UInt(action.utf8.count))
+            }
+        }
+
+        /// Queued behind any pending config update, so a reload snapshotted
+        /// before this flip cannot undo it.
+        func queueMouseReportingFlip(_ surface: ghostty_surface_t) {
+            Self.ghosttyAPIQueue.async { [weak self] in
+                Self.flipMouseReporting(surface)
+                DispatchQueue.main.async { [weak self] in
+                    self?.updateMouseCaptureState()
+                }
+            }
         }
 
         /// Dispatch a terminal binding action off the main thread so heavy

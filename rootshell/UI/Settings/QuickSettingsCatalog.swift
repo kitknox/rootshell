@@ -367,6 +367,7 @@ enum QuickSettingsCatalog {
             entry(Settings.Prompt.customUsername, .text),
             toggle(Settings.Selection.useNativeLoupe),
             toggle(Settings.Gestures.tabExposeGesture),
+            toggle(Settings.Gestures.mouseCaptureByDefault),
         ]
         for key in [Settings.Gestures.scrollMode, Settings.Gestures.lineScrollback, Settings.Gestures.rubberBandScrollback] {
             entries.append(toggle(key, set: {

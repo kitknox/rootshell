@@ -686,8 +686,9 @@ class KeyboardToolbarView: UIView {
     private var dismissButton: KeyboardSymbolButton?
     private var mouseCaptureToggleButton: KeyboardSymbolButton?
     private var trackpadCursorButton: KeyboardSymbolButton?
-    /// Survives rebuilds so a recreated button keeps its lit state.
+    /// These survive rebuilds so a recreated button keeps its lit state.
     private var trackpadCursorActive = false
+    private var mouseCaptureOverrideActive = false
     #if os(visionOS)
     private var arrowToggleButton: KeyboardSymbolButton?
     #else
@@ -1876,6 +1877,7 @@ class KeyboardToolbarView: UIView {
             display: .icon("computermouse"),
             sizes: sizes
         )
+        button.isActive = mouseCaptureOverrideActive
         button.delegate = self
         mouseCaptureToggleButton = button
         return button
@@ -2368,6 +2370,7 @@ class KeyboardToolbarView: UIView {
     }
 
     func setMouseCaptureOverrideActive(_ active: Bool) {
+        mouseCaptureOverrideActive = active
         mouseCaptureToggleButton?.isActive = active
     }
 

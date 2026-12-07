@@ -82,6 +82,10 @@ nonisolated extension Settings {
             "tabExposeGestureEnabled", default: true, group: .gestures,
             configKey: "tab-expose-gesture-enabled",
             title: String(localized: "Pull Down for Tab Exposé", comment: "Setting title"))
+        static let mouseCaptureByDefault = SettingKey(
+            "mouseCaptureByDefault", default: true, group: .gestures, policy: .localByDefault,
+            configKey: "mouse-capture-by-default",
+            title: String(localized: "Let Apps Capture the Mouse", comment: "Setting title"))
         static let swipeBindings = SettingKey<Data?>(
             "swipeGestureBindings", default: nil, group: .gestures,
             title: String(localized: "Swipe Gestures", comment: "Setting title"))
@@ -91,8 +95,8 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             scrollMode.erased, lineScrollback.erased, rubberBandScrollback.erased,
-            twoFingerLongPressDuration.erased, tabExposeGesture.erased, swipeBindings.erased,
-            touchScrollModeLegacy,
+            twoFingerLongPressDuration.erased, tabExposeGesture.erased, mouseCaptureByDefault.erased,
+            swipeBindings.erased, touchScrollModeLegacy,
         ]
     }
 
