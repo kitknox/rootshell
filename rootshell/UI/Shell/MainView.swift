@@ -732,6 +732,13 @@ struct MainView: View {
             .focusedSceneValue(\.canChoosePaneToSwap,
                                canChooseSelectedPaneToZoom
                                 && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
+            .focusedSceneValue(\.isRexTab, isSelectedTabRex)
+    }
+
+    private var isSelectedTabRex: Bool {
+        guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return false }
+        let tab = terminals[selectedTabIndex]
+        return tab.isRexWindow && RexController.controller(forTab: tab)?.isActive == true
     }
 
     private var canChooseSelectedPaneToZoom: Bool {

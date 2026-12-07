@@ -99,6 +99,13 @@ struct RexFloatingMenu: View {
                         }
                     }
                 }
+                if layers.filter(\.isMinimized).count > 1 {
+                    Button {
+                        controller.requestShowAllFloating(in: tab)
+                    } label: {
+                        Label("Show All Floating Panes", systemImage: "macwindow.on.rectangle")
+                    }
+                }
                 if layers.contains(where: { !$0.isMinimized }) {
                     Button {
                         controller.requestMinimizeAllFloating(in: tab)

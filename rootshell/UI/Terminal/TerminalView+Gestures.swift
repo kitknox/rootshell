@@ -1602,6 +1602,7 @@ extension Ghostty.TerminalView {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if let enabled = canPerformRexFloatingAction(action) { return enabled }
         if action == #selector(menuChoosePaneToSwap(_:)) {
             return enclosingSplitHost?.canChoosePaneToSwap == true
         }
@@ -3030,6 +3031,9 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
             splitRight, splitLeft, splitDown, splitUp
         ])
         menuItems.append(splitMenu)
+
+        // Rex floating panes: float, dock, minimize, and bring them back.
+        menuItems.append(contentsOf: rexFloatingMenuElements())
 
         // Re-run multiplexer discovery. High in the menu because this is the only
         // route to it for touch users, and hidden on surfaces that can't scan.

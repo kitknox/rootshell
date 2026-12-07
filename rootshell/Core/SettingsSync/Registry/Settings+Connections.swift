@@ -26,6 +26,27 @@ extension ScreenSharingSwipeAction: SettingValue {}
 extension PasteInsertFormat: SettingValue {}
 extension HostKeyDNSVerification: SettingValue {}
 extension SSHFPDoHProvider: SettingValue {}
+extension FloatingTaskbarCorner: SettingValue {}
+
+/// The corner of a tab where its minimized floating panes line up.
+nonisolated enum FloatingTaskbarCorner: String, CaseIterable, Sendable {
+    case topLeading
+    case topTrailing
+    case bottomLeading
+    case bottomTrailing
+
+    var displayName: String {
+        switch self {
+        case .topLeading: String(localized: "Top Left", comment: "Corner of a tab for minimized floating panes")
+        case .topTrailing: String(localized: "Top Right", comment: "Corner of a tab for minimized floating panes")
+        case .bottomLeading: String(localized: "Bottom Left", comment: "Corner of a tab for minimized floating panes")
+        case .bottomTrailing: String(localized: "Bottom Right", comment: "Corner of a tab for minimized floating panes")
+        }
+    }
+
+    var isTop: Bool { self == .topLeading || self == .topTrailing }
+    var isLeading: Bool { self == .topLeading || self == .bottomLeading }
+}
 
 /// SSHFP host-key checking, mirroring OpenSSH `VerifyHostKeyDNS` no/ask/yes.
 nonisolated enum HostKeyDNSVerification: String, CaseIterable, Sendable {
@@ -203,6 +224,10 @@ nonisolated extension Settings {
         static let rexRemoteControl = SettingKey(
             "rexRemoteControlEnabled", default: false, group: .multiplexer, policy: .deviceOnly,
             title: String(localized: "Rex Remote Control", comment: "Setting title"))
+        static let rexMinimizedCorner = SettingKey(
+            "rexMinimizedPaneCorner", default: FloatingTaskbarCorner.bottomTrailing, group: .multiplexer,
+            policy: .localByDefault, configKey: "rex-minimized-pane-corner",
+            title: String(localized: "Minimized Floating Panes", comment: "Setting title"))
         static let herdrCoreHistoryLines = SettingKey(
             "herdrCoreHistoryLines", default: 2000, group: .multiplexer, configKey: "herdr-core-history-lines",
             title: String(localized: "herdr-core Scrollback Lines", comment: "Setting title"))
@@ -248,7 +273,7 @@ nonisolated extension Settings {
             herdrCustomCommand.erased, herdrSessionDiscovery.erased,
             herdrDiscoveryAttachMode.erased, herdrAutoHideGatewayOnAttach.erased, herdrControlHistoryLimitBytes.erased,
             herdrCoreSessionDiscovery.erased, herdrCoreHistoryLines.erased, herdrCoreShowFinished.erased,
-            rexSessionDiscovery.erased, rexRemoteControl.erased,
+            rexSessionDiscovery.erased, rexRemoteControl.erased, rexMinimizedCorner.erased,
             zmxSessionName.erased, zmxCustomCommand.erased, zmxSessionDiscovery.erased, localSessionDiscovery.erased,
             remoteSessionDiscovery.erased, sessionDiscoverySortOrder.erased, tabExposeMultiplexer.erased,
             detachBanner.erased, tmuxHiddenWindowsBySession, tmuxLastSessionByConnection,

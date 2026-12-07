@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MultiplexerSettingsView: View {
     @Setting(Settings.Multiplexer.sessionDiscoverySortOrder) private var sortOrder
+    @Setting(Settings.Multiplexer.rexMinimizedCorner) private var rexMinimizedCorner
     @Setting(Settings.Multiplexer.tmuxSessionName) private var sessionName
     @Setting(Settings.Multiplexer.tmuxCustomCommand) private var customCommand
     @Setting(Settings.Multiplexer.herdrSessionName) private var herdrSessionName
@@ -131,10 +132,22 @@ struct MultiplexerSettingsView: View {
             Section {
                 SettingToggle(Settings.Multiplexer.rexRemoteControl, title: "Remote Control", icon: "dot.radiowaves.left.and.right")
                     .themedRow()
+                Picker(selection: $rexMinimizedCorner) {
+                    ForEach(FloatingTaskbarCorner.allCases, id: \.rawValue) { corner in
+                        Text(corner.displayName).tag(corner)
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "rectangle.bottomhalf.inset.filled")
+                        Text("Minimized Floating Panes")
+                    }
+                    .settingRow(Settings.Multiplexer.rexMinimizedCorner)
+                }
+                .themedRow()
             } header: {
                 SettingGroupHeader("Rex", group: .multiplexer)
             } footer: {
-                Text("Lets programs on a Rex server act on this app: rex open opens links and files here, and rex do splits, closes and moves panes and tabs. Off, rootshell turns every such request down.")
+                Text("Lets programs on a Rex server act on this app: rex open opens links and files here, and rex do splits, closes and moves panes and tabs. Off, rootshell turns every such request down. Minimized floating panes wait in the corner you pick; tap one to bring it back, or drag them to another corner.")
             }
 
             Section {

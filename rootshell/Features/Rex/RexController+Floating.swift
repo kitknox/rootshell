@@ -35,13 +35,17 @@ extension RexController {
     /// The floating layers of `tab`'s window, back to front.
     func floatingLayers(of tab: TabModel) -> [FloatingLayerSummary] {
         guard let window = window(of: tab) else { return [] }
-        return window.floatingLayers.map { layer in
-            let pane = layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first
-            let title = layer.blocks.lazy.compactMap { $0.label }.first { !$0.isEmpty }
-                ?? pane.map { $0.title == "ghostty" ? "" : $0.title }.flatMap { $0.isEmpty ? nil : $0 }
-                ?? String(localized: "Floating Pane", comment: "Rex: title of a floating pane with no title")
-            return FloatingLayerSummary(id: layer.layerId, title: title, isMinimized: layer.isMinimized)
+        return window.floatingLayers.map {
+            FloatingLayerSummary(id: $0.layerId, title: title(of: $0), isMinimized: $0.isMinimized)
         }
+    }
+
+    /// A layer's name: its pane's title, else its block's label.
+    func title(of layer: RexLayer) -> String {
+        let pane = layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first
+        return pane.map { $0.title == "ghostty" ? "" : $0.title }.flatMap { $0.isEmpty ? nil : $0 }
+            ?? layer.blocks.lazy.compactMap { $0.label }.first { !$0.isEmpty }
+            ?? String(localized: "Floating Pane", comment: "Rex: title of a floating pane with no title")
     }
 
     /// The floating layer `view`'s block is in; nil when it is in the layout.
@@ -147,6 +151,23 @@ extension RexController {
         for layer in floatingLayers(of: tab) where !layer.isMinimized {
             try await setLayerState(layer.id, sessionID: sessionID, minimized: true)
         }
+    }
+
+    func requestShowAllFloating(in tab: TabModel) {
+        reportFailure { try await $0.showAllFloating(in: tab) }
+    }
+
+    /// Brings back every minimized layer; the last one shown takes focus.
+    func showAllFloating(in tab: TabModel) async throws {
+        guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
+        for layer in floatingLayers(of: tab) where layer.isMinimized {
+            try await setLayerState(layer.id, sessionID: sessionID, minimized: false)
+        }
+    }
+
+    /// The tab `view` is showing in.
+    func tab(of view: Ghostty.TerminalView) -> TabModel? {
+        tabs.values.first { $0.id == view.containingTabID }
     }
 
     func requestRaiseLayer(_ layerID: String, sessionID: String) {

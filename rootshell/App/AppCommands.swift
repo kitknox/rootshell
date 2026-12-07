@@ -23,6 +23,10 @@ private struct CanChoosePaneToSwapKey: FocusedValueKey {
     typealias Value = Bool
 }
 
+private struct IsRexTabKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
 extension FocusedValues {
     var canChoosePaneToSwap: Bool? {
         get { self[CanChoosePaneToSwapKey.self] }
@@ -31,6 +35,11 @@ extension FocusedValues {
     var canChoosePaneToZoom: Bool? {
         get { self[CanChoosePaneToZoomKey.self] }
         set { self[CanChoosePaneToZoomKey.self] = newValue }
+    }
+    /// The selected tab is a window of a connected Rex server.
+    var isRexTab: Bool? {
+        get { self[IsRexTabKey.self] }
+        set { self[IsRexTabKey.self] = newValue }
     }
 }
 
@@ -600,6 +609,7 @@ struct TerminalCommands: Commands {
     @ObservedObject var shortcutState: MenuShortcutState
     @FocusedValue(\.canChoosePaneToZoom) private var canChoosePaneToZoom
     @FocusedValue(\.canChoosePaneToSwap) private var canChoosePaneToSwap
+    @FocusedValue(\.isRexTab) private var isRexTab
 
     var body: some Commands {
         CommandMenu("Terminal") {
@@ -691,6 +701,25 @@ struct TerminalCommands: Commands {
             }
             .modifier(DynamicShortcut(action: .choose_pane_to_swap, shortcuts: shortcutState.shortcuts))
             .disabled(canChoosePaneToSwap != true)
+
+            Menu("Floating Panes") {
+                Button("New Floating Pane") {
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexNewFloatingPane(_:)))
+                }
+                Button("Float or Dock Pane") {
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexFloatPane(_:)))
+                }
+                Button("Minimize Floating Pane") {
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexMinimizeFloatingPane(_:)))
+                }
+                Button("Show Minimized Floating Panes") {
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexShowFloatingPanes(_:)))
+                }
+                Button("Minimize All Floating Panes") {
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexMinimizeAllFloatingPanes(_:)))
+                }
+            }
+            .disabled(isRexTab != true)
 
             Divider()
 

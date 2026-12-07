@@ -547,6 +547,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var floatingLayerViews: [String: FloatingPaneLayerView] = [:]
     var floatingContainers: [ObjectIdentifier: UIView] = [:]
     var floatingFrameOverrides: [String: CGRect] = [:]
+    var floatingTaskbar: FloatingTaskbarView?
     private var hasCompletedHerdrLayout = false
     private let herdrMetricsRefresh = HerdrLayoutRefresh()
     private var needsFocusRestoration = false
@@ -620,6 +621,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         armCardThemeObservation()
         let settingChanges = SettingsStore.shared.changes()
         let fingerprintChanges = HostFingerprintRegistry.shared.changes()
+        let cornerChanges = SettingsStore.shared.changes()
         hostTintTasks = [
             Task { @MainActor [weak self] in
                 for await change in settingChanges where change.contains(Settings.Theme.hostTint.name) {
@@ -629,6 +631,12 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             Task { @MainActor [weak self] in
                 for await _ in fingerprintChanges where SettingsStore.shared.get(Settings.Theme.hostTint) {
                     self?.updateFocusAppearance()
+                }
+            },
+            // Minimized floating panes line up in the chosen corner.
+            Task { @MainActor [weak self] in
+                for await change in cornerChanges where change.contains(Settings.Multiplexer.rexMinimizedCorner.name) {
+                    self?.setNeedsLayout()
                 }
             },
         ]
@@ -724,7 +732,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // SwiftUI calls this on every MainView body evaluation. Only a real
         // tree or focus change may relayout every attached pane.
         let treeChanged = self.tree?.root != tree.root || self.tree?.zoomed != tree.zoomed
-            || self.tree?.floating != tree.floating
+            || self.tree?.floating != tree.floating || self.tree?.minimized != tree.minimized
         if self.tree?.floating != tree.floating { dropSettledFloatingOverrides(old: self.tree?.floating ?? [], new: tree.floating) }
         let focusChanged = self.focusedPane !== focusedPane
         if treeChanged || focusChanged { dismissPaneZoomPicker(restoreFocus: false) }

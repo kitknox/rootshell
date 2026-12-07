@@ -141,10 +141,14 @@ extension RexController {
         if root != nil, let block = window.tiledZoomedBlockId, let view = paneViews[block] {
             zoomed = .leaf(view: view)
         }
-        let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed, floating: floating)
+        let minimized = window.floatingLayers.filter(\.isMinimized).map {
+            SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0))
+        }
+        let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
         let structureChanged = tab.splitTree.structuralIdentity != tree.structuralIdentity
             || tab.splitTree.floating.map(\.id) != tree.floating.map(\.id)
-        if tab.splitTree.root != tree.root || tab.splitTree.zoomed != tree.zoomed || tab.splitTree.floating != tree.floating {
+        if tab.splitTree.root != tree.root || tab.splitTree.zoomed != tree.zoomed || tab.splitTree.floating != tree.floating
+            || tab.splitTree.minimized != tree.minimized {
             tab.splitTree = tree
         }
         if tabsModel.selectedTabID == tab.id, !Ghostty.isAppBackgroundedAtomic {
@@ -174,7 +178,7 @@ extension RexController {
             if let zoomed = window.zoomedBlockId, zoomed != window.tiledZoomedBlockId,
                layer.blocks.contains(where: { $0.blockId == zoomed }), let view = paneViews[zoomed] {
                 zoomedGroup = .init(id: layer.layerId, frame: CGRect(x: 0, y: 0, width: 1, height: 1),
-                                    node: .leaf(view: view), fillsWindow: true)
+                                    node: .leaf(view: view), fillsWindow: true, title: title(of: layer))
                 continue
             }
             guard let node = layer.layout.flatMap({ buildNode($0) }) else { continue }
@@ -182,7 +186,8 @@ extension RexController {
             groups.append(.init(
                 id: layer.layerId,
                 frame: CGRect(x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height),
-                node: node
+                node: node,
+                title: title(of: layer)
             ))
         }
         if let zoomedGroup { groups.append(zoomedGroup) }

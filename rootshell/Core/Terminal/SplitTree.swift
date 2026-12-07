@@ -14,6 +14,15 @@ struct SplitTree<ViewType: UIView & Identifiable> {
     /// has any; every edit of the layout below keeps them.
     var floating: [Floating] = []
 
+    /// Floating groups minimized out of sight, back to front, by id and
+    /// title. They keep running; the window lists them to bring back.
+    var minimized: [Minimized] = []
+
+    struct Minimized: Equatable {
+        let id: String
+        let title: String
+    }
+
     /// A group of panes floating over the layout at a place of its own.
     struct Floating: Equatable {
         let id: String
@@ -22,6 +31,8 @@ struct SplitTree<ViewType: UIView & Identifiable> {
         let node: Node
         /// A zoomed pane over the whole area: no card, nothing to drag.
         var fillsWindow = false
+        /// What the card is called when none of its panes has a title.
+        var title = ""
     }
 
     /// A single node in the tree is either a leaf node (a view) or a split (has a
@@ -155,7 +166,7 @@ extension SplitTree {
         return .init(
             root: try root.insert(view: view, at: at, direction: direction),
             zoomed: nil,
-            floating: floating)
+            floating: floating, minimized: minimized)
     }
 
     /// Relocate a live leaf without ever publishing a tree missing that leaf.
@@ -180,23 +191,24 @@ extension SplitTree {
             var floating = self.floating
             let layer = floating[index]
             if let node = layer.node == target ? nil : layer.node.remove(target) {
-                floating[index] = Floating(id: layer.id, frame: layer.frame, node: node, fillsWindow: layer.fillsWindow)
+                floating[index] = Floating(
+                    id: layer.id, frame: layer.frame, node: node, fillsWindow: layer.fillsWindow, title: layer.title)
             } else {
                 floating.remove(at: index)
             }
-            return .init(root: root, zoomed: zoomed, floating: floating)
+            return .init(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
         }
 
         guard let root else { return self }
 
         if root == target {
-            return .init(root: nil, zoomed: nil, floating: floating)
+            return .init(root: nil, zoomed: nil, floating: floating, minimized: minimized)
         }
 
         let newRoot = root.remove(target)
         let newZoomed = (zoomed == target) ? nil : zoomed
 
-        return .init(root: newRoot, zoomed: newZoomed, floating: floating)
+        return .init(root: newRoot, zoomed: newZoomed, floating: floating, minimized: minimized)
     }
 
     /// Replace a node in the tree with a new node.
@@ -210,7 +222,7 @@ extension SplitTree {
         let newRoot = try root.replaceNode(at: path, with: newNode)
         let newZoomed = (zoomed == node) ? newNode : zoomed
 
-        return .init(root: newRoot, zoomed: newZoomed, floating: floating)
+        return .init(root: newRoot, zoomed: newZoomed, floating: floating, minimized: minimized)
     }
 
     /// Find the next view to focus based on the current focused node and direction.
@@ -266,7 +278,7 @@ extension SplitTree {
     func equalize() -> Self {
         guard let root else { return self }
         let newRoot = root.equalize()
-        return .init(root: newRoot, zoomed: zoomed, floating: floating)
+        return .init(root: newRoot, zoomed: zoomed, floating: floating, minimized: minimized)
     }
 
     /// Resize a node in the tree by the given pixel amount.
@@ -331,15 +343,15 @@ extension SplitTree {
         )
 
         let newRoot = try root.replaceNode(at: splitPath, with: .split(newSplit))
-        return .init(root: newRoot, zoomed: nil, floating: floating)
+        return .init(root: newRoot, zoomed: nil, floating: floating, minimized: minimized)
     }
 
     /// Toggle the zoom state of a node.
     func toggleZoom(for node: Node) -> Self {
         if zoomed == node {
-            return .init(root: root, zoomed: nil, floating: floating)
+            return .init(root: root, zoomed: nil, floating: floating, minimized: minimized)
         } else {
-            return .init(root: root, zoomed: node, floating: floating)
+            return .init(root: root, zoomed: node, floating: floating, minimized: minimized)
         }
     }
 }

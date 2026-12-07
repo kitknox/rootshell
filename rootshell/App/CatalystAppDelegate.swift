@@ -1587,10 +1587,26 @@ class CatalystAppDelegate: AppDelegate {
             sendEscape
         ])
 
+        // Rex floating panes, for the focused pane; disabled on any other.
+        let floatingGroup = UIMenu(title: "", options: .displayInline, children: [
+            UIMenu(title: String(localized: "Floating Panes"), image: UIImage(systemName: "macwindow.on.rectangle"), children: [
+                UICommand(title: String(localized: "New Floating Pane"),
+                          action: #selector(Ghostty.TerminalView.menuRexNewFloatingPane(_:))),
+                UICommand(title: String(localized: "Float or Dock Pane"),
+                          action: #selector(Ghostty.TerminalView.menuRexFloatPane(_:))),
+                UICommand(title: String(localized: "Minimize Floating Pane"),
+                          action: #selector(Ghostty.TerminalView.menuRexMinimizeFloatingPane(_:))),
+                UICommand(title: String(localized: "Show Minimized Floating Panes"),
+                          action: #selector(Ghostty.TerminalView.menuRexShowFloatingPanes(_:))),
+                UICommand(title: String(localized: "Minimize All Floating Panes"),
+                          action: #selector(Ghostty.TerminalView.menuRexMinimizeAllFloatingPanes(_:))),
+            ]),
+        ])
+
         let terminalMenu = UIMenu(
             title: String(localized: "Terminal"),
             identifier: UIMenu.Identifier("com.rootshell.terminal"),
-            children: [splitCreateGroup, focusSplitGroup, splitManageGroup, scrollGroup, composeGroup, systemCancelGroup]
+            children: [splitCreateGroup, focusSplitGroup, splitManageGroup, floatingGroup, scrollGroup, composeGroup, systemCancelGroup]
         )
 
         builder.insertSibling(releasingRemoteScreenKeyEquivalents(terminalMenu), afterMenu: .view)
