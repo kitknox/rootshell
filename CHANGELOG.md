@@ -3,6 +3,39 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.19-188 - December 6, 2026
+
+### Rex Sessions
+
+- **Persistent terminals** keep running on a Rex server after you disconnect. In New Connection > Rex, scan a pairing QR code, paste a pairing link, or enter a server address on your Tailscale network. On Mac, you can also connect to a local Rex server.
+- **Rex over SSH and tssh** lets you pick a discovered session or set Rex as a profile’s multiplexer to open the last-used session or a named one.
+- **Native tabs** show Rex windows. Create and rename sessions and tabs, split, move, resize, or zoom panes, and reopen closed tabs. Detach to leave programs running, or close the session to end them.
+- **Session restoration** loads each pane’s screen, scrollback, and cursor from the server before showing live output when you attach or reconnect.
+
+### Typing Prediction
+
+- **Local echo** shows what you type on slow SSH and tssh connections before the server echoes it. This also works in herdr control mode, herdr-core, and tmux control mode over SSH or tssh, and in panes on remote Rex servers. Local sessions are unaffected.
+- **Latency Cutoff** defaults to 60 ms. Adjust it or turn off Typing Prediction in Settings > Connections > SSH Transport. Lower the cutoff to see predictions on faster connections.
+- **Predicted text** is underlined on very slow connections and removed if the server responds differently. Predictions stay hidden at password prompts, and the terminal waits for confirmation before showing backspaces or left-arrow moves that might cross into the shell prompt.
+- **Mosh** now also waits for confirmation before showing edits or cursor moves into the shell prompt. Previously predicted text stays visible while it waits.
+
+### Tab Close Effects
+
+- **Black Hole and Shattered Glass** are available under Settings > Appearance > Tab Close Effects. Black Hole pulls in the closing tab and distorts the one behind it. Shattered Glass breaks the closing tab into falling shards with a different pattern and motion each time. Both effects are off by default, respect Reduce Motion, and can be previewed at your display’s native resolution.
+
+### GL.iNet Comet X
+
+- **Switch computers** from the KVM session’s Computer menu without disconnecting. The menu shows the active input, the port names set on the device, and which ports have no video signal. rootshell releases held keys before switching video and USB.
+
+### Terminal and Interface
+
+- **Mouse capture** can be disabled for new panes on touch devices under Settings > Terminal > Gestures > Let Apps Capture the Mouse. This lets you select text in apps like Vim and tmux. Toggle Mouse Capture changes the setting for an individual pane, and that choice survives theme changes.
+- **Closing a local shell tab** with Cmd+W no longer crashes the app on iPad.
+- **Keyboard toolbar** and its restore chevron stay visible when you long-press the keyboard hide button with a hardware keyboard attached, even if the toolbar is normally hidden.
+- **Window dragging** works from the empty tab row on Mac when tabs are in the title bar.
+- **Pinch-to-zoom size indicator** stays clear of the Glass Bar toolbar.
+- **Cursor previews** in Settings render at your display’s native resolution for sharper text.
+
 ## 1.0.19-187 - December 5, 2026
 
 ### Connection Speed
