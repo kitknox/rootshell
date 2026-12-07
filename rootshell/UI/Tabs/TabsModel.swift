@@ -299,7 +299,8 @@ final class TabModel: Identifiable {
     var isRexWindow: Bool = false {
         didSet { markGroupingChanged(oldValue, isRexWindow) }
     }
-    /// The gateway pane whose RexController owns this tab.
+    /// The gateway pane of the Rex connection this tab belongs to: one of
+    /// its windows, its status tab, or the shell that carries it.
     var rexGatewayUUID: UUID? {
         didSet { markGroupingChanged(oldValue, rexGatewayUUID) }
     }
@@ -2073,7 +2074,10 @@ final class TabsModel {
     private func groupTitle(for id: TabGroupID, tabIDs: [UUID], byID: [UUID: TabModel]) -> String {
         if id.kind == .rex {
             // Several servers and sessions can be open at once; name each.
-            guard let tab = tabIDs.compactMap({ byID[$0] }).first(where: { $0.isRexWindow }) else { return id.title }
+            let members = tabIDs.compactMap { byID[$0] }
+            // The server's own group holds only its gateway tab.
+            guard let tab = members.first(where: { $0.isRexWindow }) ?? members.first(where: { $0.rexGatewayUUID != nil })
+            else { return id.title }
             let server = RexController.controller(forTab: tab)?.serverName
             return TabOrderRules.scopeTitle(components: [server, tab.rexSessionLabel], fallback: id.title)
         }
@@ -2138,7 +2142,8 @@ final class TabsModel {
     }
 
     func setGroupOverride(for tabID: UUID, to groupID: TabGroupID) {
-        guard tab(withID: tabID) != nil else { return }
+        // Rex groups follow the server, never an override.
+        guard tab(withID: tabID) != nil, groupID.kind != .rex else { return }
         let validIDs = Set(groupingSnapshot().groupOrder)
         guard validIDs.contains(groupID) else { return }
         tabGroupOverrides[tabID] = groupID
@@ -2243,6 +2248,9 @@ final class TabsModel {
         for tab in groupableTabs {
             if tab.isRexWindow, let ownerID = tab.rexGatewayUUID, let sessionID = tab.rexSessionId {
                 ids[tab.id] = .rex(ownerID: ownerID, sessionID: sessionID)
+            } else if let ownerID = tab.rexGatewayUUID {
+                // A status tab or carrying shell: listed under its server's header.
+                ids[tab.id] = .rex(ownerID: ownerID, sessionID: "")
             } else if let ownerID = Self.herdrCoreOwnerID(for: tab) {
                 ids[tab.id] = .herdrCore(ownerID: ownerID)
             } else if let ownerID = TmuxTabBadgeResolver.herdrOwnerID(for: tab) {

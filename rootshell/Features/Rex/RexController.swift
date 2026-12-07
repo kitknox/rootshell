@@ -271,6 +271,12 @@ final class RexController {
             controller.wantedSessionLabel = sessionLabel
         }
         controllers[gateway.uuid] = controller
+        // Groups the carrying shell with the server's tabs, not by its host.
+        // After registering, so the group's title finds the server's name.
+        if let tabID = gateway.containingTabID, let tab = tabsModel.tab(withID: tabID) {
+            tab.rexGatewayUUID = gateway.uuid
+            tabsModel.markGroupingInputsChanged(for: tabID)
+        }
         controller.installLifecycleObservers()
         controller.connect()
         gateway.updateRexGatewayOverlay()
@@ -298,6 +304,13 @@ final class RexController {
         for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
         lifecycleObservers.removeAll()
         Self.controllers.removeValue(forKey: gatewayUUID)
+        // The carrying shell outlives the connection: it regroups by host,
+        // or with another Rex connection a split of it still carries.
+        if let tabsModel, let tabID = gatewayTabID, let gateway = tabsModel.tab(withID: tabID),
+           !gateway.isRexGateway, gateway.rexGatewayUUID == gatewayUUID {
+            gateway.rexGatewayUUID = Self.controllers.values.first { $0.gatewayTabID == tabID }?.gatewayUUID
+            tabsModel.markGroupingInputsChanged(for: tabID)
+        }
         gatewayTerminal?.updateRexGatewayOverlay()
         NotificationCenter.default.post(name: .rexControllerDidEnd, object: gatewayUUID)
     }

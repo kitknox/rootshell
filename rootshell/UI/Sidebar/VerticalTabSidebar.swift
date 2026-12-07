@@ -1787,7 +1787,7 @@ struct VerticalTabSidebar: View {
         windowCount: Int
     ) -> SidebarGatewayHeaderItem {
         let ownerID = controller.gatewayUUID
-        let attached = controller.attachedSessionIDs
+        let attached = rexSessionsWithTabs(controller)
         // One session reads like a tmux gateway's; several are named by
         // their own headers underneath.
         let session: String? = attached.count == 1
@@ -1800,7 +1800,7 @@ struct VerticalTabSidebar: View {
         }
         let selectedOwner = tabsModel.selectedTabID
             .flatMap { tabsModel.tab(withID: $0) }
-            .flatMap { $0.isRexWindow || $0.isRexGateway ? $0.rexGatewayUUID : nil }
+            .flatMap(\.rexGatewayUUID)
         return SidebarGatewayHeaderItem(
             tab: row.tab,
             tabsModel: tabsModel,
@@ -1831,7 +1831,7 @@ struct VerticalTabSidebar: View {
                 let selected = tabsModel.selectedTabID.flatMap { tabsModel.tab(withID: $0) }
                 if let selected, selected.isRexWindow, selected.rexGatewayUUID == ownerID {
                     controller.requestNewWindow(near: selected)
-                } else if let sessionID = controller.attachedSessionIDs.first {
+                } else if let sessionID = rexSessionsWithTabs(controller).first ?? controller.attachedSessionIDs.first {
                     controller.requestNewWindow(inSession: sessionID)
                 } else {
                     controller.createSession(label: nil)
@@ -2224,6 +2224,11 @@ struct VerticalTabSidebar: View {
             guard target.dragClass == .local, Self.isRexSessionSibling(source.tab, target.tab),
                   let moved = TabOrderRules.moving(draggingID, to: target.tab.id, in: siblingIDs) else { return }
             onReorderClass(moved, draggingID)
+            return
+        }
+
+        // Rex groups are the server's: another tab cannot join one.
+        if tabsModel.isGroupedModeEnabled, tabsModel.effectiveGroupID(for: target.tab)?.kind == .rex {
             return
         }
 
@@ -2763,6 +2768,16 @@ struct VerticalTabSidebar: View {
         return nil
     }
 
+    /// Attached sessions that have a tab here. One with no windows shows no
+    /// rows, so it must not make the others nest under session headers.
+    private func rexSessionsWithTabs(_ controller: RexController) -> [String] {
+        let ownerID = controller.gatewayUUID
+        let withTabs = Set(tabsModel.tabs.lazy
+            .filter { $0.isRexWindow && $0.rexGatewayUUID == ownerID }
+            .compactMap(\.rexSessionId))
+        return controller.attachedSessionIDs.filter(withTabs.contains)
+    }
+
     /// A Rex server's header, then its tabs. A server with one session open
     /// lists that session's tabs directly, as a tmux gateway does; with
     /// several, each session gets a header of its own, as herdr's
@@ -2789,7 +2804,7 @@ struct VerticalTabSidebar: View {
         guard !collapsed else { return rows }
 
         let shown = isFiltering ? (headerMatches ? windows : matching) : windows
-        let showsSessions = controller.attachedSessionIDs.count > 1
+        let showsSessions = rexSessionsWithTabs(controller).count > 1
         for sessionID in controller.attachedSessionIDs {
             let members = shown.filter { $0.rexSessionId == sessionID }
             guard let first = members.first else { continue }

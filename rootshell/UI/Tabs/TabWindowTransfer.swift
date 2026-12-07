@@ -542,6 +542,8 @@ final class TabTransferCoordinator {
             && !tab.isHerdrCoreGateway
             && !tab.isRexWindow
             && !tab.isRexGateway
+            // The shell carrying a Rex connection, likewise.
+            && tab.rexGatewayUUID == nil
     }
 
     /// A tmux family member that may move under the relaxed (hidden /

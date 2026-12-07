@@ -37,7 +37,6 @@ extension MainView {
         }
         guard let tab = terminals.first(where: { $0.id == pane.containingTabID }) else { return }
         tab.isRexGateway = true
-        tab.rexGatewayUUID = pane.uuid
         let controller = RexController.start(
             gatewayUUID: pane.uuid,
             endpoint: endpoint,
@@ -48,6 +47,10 @@ extension MainView {
             restoring: saved
         )
         controller.gatewayTabID = tab.id
+        // Once the controller is registered, so the group's title names the
+        // server; the selected tab's active group moves with it.
+        tab.rexGatewayUUID = pane.uuid
+        tabsModel.markGroupingInputsChanged(for: tab.id)
         pane.bind(controller)
         let tabID = tab.id
         controller.closeGatewayTab = {
