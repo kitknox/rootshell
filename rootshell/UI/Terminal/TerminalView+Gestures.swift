@@ -755,11 +755,14 @@ extension Ghostty.TerminalView {
         host.view.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(host.view)
+        // Center in the visible pane, above the band drawn under a glass toolbar.
+        let centerY = host.view.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -bottomUnderlap / 2)
         NSLayoutConstraint.activate([
             host.view.centerXAnchor.constraint(equalTo: centerXAnchor),
-            host.view.centerYAnchor.constraint(equalTo: centerYAnchor),
+            centerY,
         ])
         self.dimensionOverlayHost = host
+        self.dimensionOverlayCenterY = centerY
 
         // Animate in (alpha only — scale transforms cause position artifacts)
         host.view.alpha = 0
@@ -802,6 +805,7 @@ extension Ghostty.TerminalView {
         }, completion: { [weak self] _ in
             host.view.removeFromSuperview()
             self?.dimensionOverlayHost = nil
+            self?.dimensionOverlayCenterY = nil
         })
     }
 

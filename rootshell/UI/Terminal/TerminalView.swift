@@ -1387,6 +1387,7 @@ extension Ghostty {
         var pinchScaleAnchor: CGFloat = 1.0
         /// Hosting controller for the dimension overlay SwiftUI view
         var dimensionOverlayHost: UIHostingController<DimensionOverlayView>?
+        var dimensionOverlayCenterY: NSLayoutConstraint?
         /// Auto-hide timer for the dimension overlay
         var dimensionOverlayHideTask: Task<Void, Never>?
 
@@ -3979,6 +3980,7 @@ extension Ghostty {
 
         func updateMouseInteractionOverlayPlacement() {
             mouseInteractionOverlayCenterY?.constant = -bottomUnderlap / 2
+            dimensionOverlayCenterY?.constant = -bottomUnderlap / 2
         }
 
         private func hideMouseInteractionOverlay() {
