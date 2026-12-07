@@ -280,15 +280,20 @@ nonisolated struct FontCatalogLoader: Sendable {
 
     private static func monospaceFaceName(forFamily familyName: String) -> String? {
         if let cached = glyphAdvanceMonoCache.withLock({ $0[familyName] }) { return cached }
-        let faceName = UIFont(name: familyName, size: 16)
-            .flatMap { isMonospaceByGlyphAdvance($0) ? $0.fontName : nil }
+        // CoreText, not UIFont(name:): UIKit caches every family probed here and
+        // flushes that cache on main at backgrounding, crashing in TFPFont teardown.
+        // Matching with a mandatory name returns nil on a miss, like UIFont(name:).
+        let request = CTFontDescriptorCreateWithAttributes([kCTFontNameAttribute: familyName] as CFDictionary)
+        let mandatory = Set([kCTFontNameAttribute as String]) as CFSet
+        let faceName = CTFontDescriptorCreateMatchingFontDescriptor(request, mandatory)
+            .map { CTFontCreateWithFontDescriptor($0, 16, nil) }
+            .flatMap { isMonospaceByGlyphAdvance($0) ? CTFontCopyPostScriptName($0) as String : nil }
         glyphAdvanceMonoCache.withLock { $0[familyName] = faceName }
         return faceName
     }
 
     /// Include fonts that have fixed glyph advances but lack the monospace trait.
-    private static func isMonospaceByGlyphAdvance(_ font: UIFont) -> Bool {
-        let ctFont = font as CTFont
+    private static func isMonospaceByGlyphAdvance(_ ctFont: CTFont) -> Bool {
         var characters: [UniChar] = [0x004D, 0x0069, 0x0057, 0x002E] // M, i, W, .
         var glyphs = [CGGlyph](repeating: 0, count: characters.count)
         guard CTFontGetGlyphsForCharacters(ctFont, &characters, &glyphs, characters.count) else { return false }
