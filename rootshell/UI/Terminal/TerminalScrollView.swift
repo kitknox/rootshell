@@ -1118,7 +1118,7 @@ extension Ghostty {
 
     private func setupMoshRoamBannerObserver() {
         // Listen for session changes on our terminal view, or on the gateway
-        // a tmux -CC / herdr / Rex pane mirrors. The session is set asynchronously
+        // a tmux -CC / herdr / herdr-core / Rex pane mirrors. The session is set asynchronously
         // after view creation.
         let sessionObserver = NotificationCenter.default.addObserver(
             forName: .ghosttySessionDidChange,
@@ -1206,10 +1206,11 @@ extension Ghostty {
         }
     }
 
-    /// Gateway terminal that owns this tmux -CC, herdr or Rex pane's connection.
+    /// Gateway terminal that owns this tmux -CC, herdr, herdr-core or Rex pane's connection.
     private var projectedGatewayUUID: UUID? {
         terminalView.tmuxPaneBinding?.parentUUID
             ?? terminalView.herdrPaneBinding?.gatewayUUID
+            ?? terminalView.herdrCorePaneBinding?.gatewayUUID
             ?? terminalView.rexPaneBinding?.gatewayUUID
     }
 
@@ -1221,6 +1222,9 @@ extension Ghostty {
         }
         if let binding = terminalView.herdrPaneBinding {
             return HerdrController.controller(forGateway: binding.gatewayUUID)?.gateway
+        }
+        if let binding = terminalView.herdrCorePaneBinding {
+            return HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.gateway
         }
         if let binding = terminalView.rexPaneBinding {
             // Only a Rex server reached over a terminal's SSH or tssh has one.
