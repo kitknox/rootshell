@@ -12,8 +12,10 @@ struct AnimatedAboutIcon: View {
     @State private var breathing = false
     // Seeded here, not on appear, so the row never changes height mid-presentation.
     @State private var lightsInSeason = HolidayLightsSeason.isActive()
+    @State private var fireworksInSeason = NewYearSeason.isActive()
 
     private var showsLights: Bool { lightsInSeason && !imNoFun }
+    private var showsFireworks: Bool { fireworksInSeason && !imNoFun }
 
     private var glowColor: Color {
         sheetThemeColors?.accentColor ?? Color(red: 0.35, green: 0.75, blue: 0.30)
@@ -45,6 +47,8 @@ struct AnimatedAboutIcon: View {
                 .overlay {
                     if showsLights {
                         HolidayLightsView()
+                    } else if showsFireworks {
+                        NewYearFireworksView()
                     }
                 }
                 .animation(breathingAnimation) { icon in
@@ -55,9 +59,11 @@ struct AnimatedAboutIcon: View {
         .onAppear {
             breathing = true
             lightsInSeason = HolidayLightsSeason.isActive()
+            fireworksInSeason = NewYearSeason.isActive()
         }
         .onTapGesture(perform: onTap)
         .onLongPressGesture(minimumDuration: 3, perform: onLongPress)
         .padding(.vertical, showsLights ? HolidayLightsView.overhang : 0)
+        .padding(.top, showsFireworks ? NewYearFireworksView.headroom : 0)
     }
 }
