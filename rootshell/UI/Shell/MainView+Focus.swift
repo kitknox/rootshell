@@ -637,7 +637,11 @@ extension MainView {
 
     /// Restore first responder to the terminal after a sheet is dismissed
     func restoreFirstResponderAfterSheetDismissal(includeCatalystDismissalRetry: Bool = false) {
-        restoreTerminalFirstResponderIfPossible()
+        // Next turn: a swipe-dismiss binding setter runs inside SheetBridge's
+        // interactive dismissal, and raising the keyboard there re-enters it.
+        DispatchQueue.main.async {
+            restoreTerminalFirstResponderIfPossible()
+        }
 
         #if targetEnvironment(macCatalyst)
         if includeCatalystDismissalRetry {
