@@ -3084,6 +3084,8 @@ extension Ghostty.TerminalView {
             #endif
             if fastWrite == nil, let citadel = session as? CitadelSSHSession {
                 fastWrite = citadel.makeNonisolatedInputSink()
+            } else if fastWrite == nil, let trzsz = session as? TrzszSession {
+                fastWrite = trzsz.makeNonisolatedInputSink()
             }
             sessionController.configureGatewayFastPath(
                 fastWrite: fastWrite,

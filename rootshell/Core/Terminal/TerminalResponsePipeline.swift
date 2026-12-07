@@ -120,6 +120,12 @@ final class TerminalResponsePipeline {
             if sessionFastWrite == nil {
                 sessionFastWrite = sink
             }
+        } else if let trzsz = session as? TrzszSession {
+            let sink = trzsz.makeNonisolatedInputSink()
+            directWrite = sink
+            if sessionFastWrite == nil {
+                sessionFastWrite = sink
+            }
         } else {
             directWrite = nil
         }

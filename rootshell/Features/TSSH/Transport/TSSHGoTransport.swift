@@ -601,8 +601,12 @@ final class TrzszGoTransport: NSObject {
     /// send-keys chunks ride this path). The writer reads `sessionRef` per
     /// item, so the pipeline survives reconnects; items sent while the ref is
     /// nil are dropped.
-    private var sendStreamContinuation: AsyncStream<Data>.Continuation?
-    private var sendWriterTask: Task<Void, Never>?
+    private struct SendPipelineState: Sendable {
+        var continuation: AsyncStream<Data>.Continuation?
+        var writerTask: Task<Void, Never>?
+    }
+
+    private nonisolated let sendPipeline = OSAllocatedUnfairLock(initialState: SendPipelineState())
     private var cachedSessionID: UInt64?
     private let serverInfo: TrzszServerInfo
     let mtu: Int
@@ -671,8 +675,14 @@ final class TrzszGoTransport: NSObject {
     }
 
     deinit {
-        sendWriterTask?.cancel()
-        sendStreamContinuation?.finish()
+        let (task, continuation) = sendPipeline.withLock { state -> (Task<Void, Never>?, AsyncStream<Data>.Continuation?) in
+            let pair = (state.writerTask, state.continuation)
+            state.writerTask = nil
+            state.continuation = nil
+            return pair
+        }
+        task?.cancel()
+        continuation?.finish()
     }
 
     func effectiveRelayMTU(requested: Int, mode: String) async throws -> Int {
@@ -1071,11 +1081,13 @@ final class TrzszGoTransport: NSObject {
         Self.logger.info("Attached to session \(sessionID)")
     }
 
-    /// Sends data to the remote server
+    /// Sends data to the remote server. Safe to call off-main (e.g. from
+    /// `TerminalResponsePipeline`'s read queue) so encoded keys skip a
+    /// `@MainActor` hop.
     /// - Parameter data: Data to send
     /// Routes through the gate so all Go writes serialize behind the same FIFO.
-    func send(_ data: Data) {
-        guard sessionRef != nil else {
+    nonisolated func send(_ data: Data) {
+        guard currentSession.withLock({ $0 != nil }) else {
             Self.logger.error("Cannot send: no session")
             return
         }
@@ -1084,34 +1096,37 @@ final class TrzszGoTransport: NSObject {
         // the remote received the bytes. Server output (or a Go health-poll
         // refresh) is the only signal that updates "last remote activity."
 
-        ensureSendPipeline()
-        sendStreamContinuation?.yield(data)
+        ensureSendPipeline().yield(data)
     }
 
-    /// Lazily start the single ordered writer — see `sendStreamContinuation`.
-    private func ensureSendPipeline() {
-        guard sendWriterTask == nil else { return }
-
-        let (stream, continuation) = AsyncStream.makeStream(of: Data.self)
-        sendStreamContinuation = continuation
-        sendWriterTask = Task.detached(priority: .userInitiated) { [weak self, currentSession, probe = ioProbe, debugLabel] in
-            for await data in stream {
-                guard !Task.isCancelled else { return }
-                guard let sRef = currentSession.withLock({ $0 }) else { continue }
-                let byteCount = data.count
-                let probeID = probe.begin(kind: "send", label: debugLabel, [
-                    ("bytes", byteCount),
-                ])
-                probe.scheduleStallCheck(id: probeID, thresholdSeconds: 2.0)
-                do {
-                    try await TSSHCallGate.shared.write(sRef, data)
-                    probe.end(id: probeID)
-                } catch {
-                    probe.end(id: probeID, error: error.localizedDescription)
-                    Self.logger.error("Failed to send data: \(error.localizedDescription)")
-                    await self?.reportWriteError(error, for: sRef)
+    /// Lazily start the single ordered writer — see `sendPipeline`.
+    private nonisolated func ensureSendPipeline() -> AsyncStream<Data>.Continuation {
+        sendPipeline.withLock { state in
+            if let existing = state.continuation {
+                return existing
+            }
+            let (stream, continuation) = AsyncStream.makeStream(of: Data.self)
+            state.continuation = continuation
+            state.writerTask = Task.detached(priority: .userInitiated) { [weak self, currentSession, probe = ioProbe, debugLabel] in
+                for await data in stream {
+                    guard !Task.isCancelled else { return }
+                    guard let sRef = currentSession.withLock({ $0 }) else { continue }
+                    let byteCount = data.count
+                    let probeID = probe.begin(kind: "send", label: debugLabel, [
+                        ("bytes", byteCount),
+                    ])
+                    probe.scheduleStallCheck(id: probeID, thresholdSeconds: 2.0)
+                    do {
+                        try await TSSHCallGate.shared.write(sRef, data)
+                        probe.end(id: probeID)
+                    } catch {
+                        probe.end(id: probeID, error: error.localizedDescription)
+                        Self.logger.error("Failed to send data: \(error.localizedDescription)")
+                        await self?.reportWriteError(error, for: sRef)
+                    }
                 }
             }
+            return continuation
         }
     }
 

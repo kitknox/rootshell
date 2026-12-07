@@ -10,6 +10,7 @@ import Combine
 import Foundation
 import NIOCore
 import NIOSSH
+import os
 import OSLog
 import UIKit
 
@@ -42,7 +43,9 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     let pty: TerminalPTY
 
     /// Whether the session is currently running
-    private(set) var isRunning: Bool = false
+    private(set) var isRunning: Bool = false {
+        didSet { directInput.setRunning(isRunning) }
+    }
 
     /// Prevent double-cleanup / duplicate onSessionEnd callbacks
     private var didEndSession: Bool = false
@@ -214,7 +217,13 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     // MARK: - Private State
 
     /// Go-backed transport layer (native KCP/QUIC implementation)
-    private var goTransport: TrzszGoTransport?
+    private var goTransport: TrzszGoTransport? {
+        didSet { directInput.setTransport(goTransport) }
+    }
+
+    /// Lock-protected input state shared between `@MainActor` (`sendInput`) and
+    /// off-main fast paths (`TerminalResponsePipeline`).
+    private let directInput = TrzszDirectInputState()
 
     /// A `tmux -CC` or herdr control gateway is LIVE on this session, so the tsshd server must KEEP
     /// pending input across a roam rather than discard it. Sticky across transport
@@ -556,9 +565,6 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         category: "TrzszSession"
     )
 
-    /// OpenSSH-style escape-character filter (~. disconnect, ~? help, etc.)
-    private let escapeFilter = SSHEscapeFilter()
-
     // MARK: - Initialization
 
     /// Creates a new trzsz session
@@ -575,24 +581,22 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     }
 
     private func wireEscapeFilter() {
-        escapeFilter.onEcho = { [weak self] text in
-            self?.onOutput?(text)
-        }
-        escapeFilter.onDisconnect = { [weak self] in
-            // Defer the teardown to the next main-actor turn so sendInput unwinds
-            // cleanly before stop() starts tearing down the transport.
-            Task { @MainActor in
+        directInput.configureHandlers(
+            onEcho: { [weak self] text in
+                self?.onOutput?(text)
+            },
+            onDisconnect: { [weak self] in
                 self?.stop()
+            },
+            onShowConnectionInfo: { [weak self] in
+                guard let self else { return }
+                self.onOutput?(self.formatConnectionInfoForEcho())
+            },
+            onListForwards: { [weak self] in
+                guard let self else { return }
+                self.onOutput?(self.formatForwardsForEcho())
             }
-        }
-        escapeFilter.onShowConnectionInfo = { [weak self] in
-            guard let self else { return }
-            self.onOutput?(self.formatConnectionInfoForEcho())
-        }
-        escapeFilter.onListForwards = { [weak self] in
-            guard let self else { return }
-            self.onOutput?(self.formatForwardsForEcho())
-        }
+        )
     }
 
     private func formatConnectionInfoForEcho() -> String {
@@ -647,7 +651,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         didSignalDisconnect = false
         suppressSessionEnd = false
         lastNetworkLossAt = nil
-        escapeFilter.reset()
+        directInput.resetEscapeFilter()
         self.restoredLastConnectedAt = restoredLastConnectedAt
         self.lastConnectedAt = nil
 
@@ -1900,23 +1904,18 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
 
     /// Sends input data to the session
     func sendInput(_ data: Data) {
-        guard isRunning else {
-            Self.logger.warning("sendInput ignored: isRunning=false")
-            return
+        directInput.send(data)
+    }
+
+    /// Returns a `@Sendable` sink that runs `SSHEscapeFilter` and hands bytes
+    /// straight to `TrzszGoTransport`'s FIFO send pipeline without hopping
+    /// through `@MainActor`. Used by `TerminalResponsePipeline` for
+    /// Ghostty-encoded keys, terminal query replies, and tmux -CC gateways.
+    nonisolated func makeNonisolatedInputSink() -> @Sendable (Data) -> Void {
+        let input = directInput
+        return { data in
+            input.send(data)
         }
-
-        // Apply OpenSSH-style escape-character filtering (~. ~? ~# ~I ~~).
-        // Unknown and unsupported escapes fall through as literal bytes. Bracketed
-        // paste content bypasses escape detection so pasted `~.` never disconnects.
-        let filtered = escapeFilter.filter(data)
-        guard !filtered.isEmpty else { return }
-
-        guard goTransport != nil else {
-            Self.logger.warning("sendInput ignored: goTransport is nil")
-            return
-        }
-
-        transportSend(filtered)
     }
 
     /// Sets the terminal size
@@ -2708,3 +2707,131 @@ extension TrzszSession: SSHAuthBannerCardProviding {}
 // MARK: - AdHocForwardingProviding
 
 extension TrzszSession: AdHocForwardingProviding {}
+
+/// Lock-protected input path for `TrzszSession`, mirroring `CitadelSSHSession`'s
+/// `DirectInputState`. Serializes `SSHEscapeFilter` and hands filtered bytes
+/// straight to `TrzszGoTransport`'s FIFO send pipeline without hopping through
+/// `@MainActor`.
+private nonisolated final class TrzszDirectInputState: @unchecked Sendable {
+    private static let logger = Logger(
+        subsystem: "com.kk2.rootshell",
+        category: "TrzszSession"
+    )
+
+    private enum EscapeEffect: Sendable {
+        case notRunning
+        case noTransport
+        case echo(String)
+        case disconnect
+        case showConnectionInfo
+        case listForwards
+    }
+
+    private final class EffectCollector {
+        var effects: [EscapeEffect] = []
+    }
+
+    private struct State {
+        var isRunning = false
+        var transport: TrzszGoTransport?
+        let escapeFilter = SSHEscapeFilter()
+        let collector = EffectCollector()
+
+        init() {
+            let collector = self.collector
+            escapeFilter.onEcho = { text in collector.effects.append(.echo(text)) }
+            escapeFilter.onDisconnect = { collector.effects.append(.disconnect) }
+            escapeFilter.onShowConnectionInfo = { collector.effects.append(.showConnectionInfo) }
+            escapeFilter.onListForwards = { collector.effects.append(.listForwards) }
+        }
+    }
+
+    private struct Handlers: Sendable {
+        var onEcho: (@MainActor @Sendable (String) -> Void)?
+        var onDisconnect: (@MainActor @Sendable () -> Void)?
+        var onShowConnectionInfo: (@MainActor @Sendable () -> Void)?
+        var onListForwards: (@MainActor @Sendable () -> Void)?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let handlers = OSAllocatedUnfairLock(initialState: Handlers())
+
+    func configureHandlers(
+        onEcho: @escaping @MainActor @Sendable (String) -> Void,
+        onDisconnect: @escaping @MainActor @Sendable () -> Void,
+        onShowConnectionInfo: @escaping @MainActor @Sendable () -> Void,
+        onListForwards: @escaping @MainActor @Sendable () -> Void
+    ) {
+        handlers.withLock {
+            $0.onEcho = onEcho
+            $0.onDisconnect = onDisconnect
+            $0.onShowConnectionInfo = onShowConnectionInfo
+            $0.onListForwards = onListForwards
+        }
+    }
+
+    func setRunning(_ running: Bool) {
+        state.withLock { $0.isRunning = running }
+    }
+
+    func setTransport(_ transport: TrzszGoTransport?) {
+        state.withLock { $0.transport = transport }
+    }
+
+    func resetEscapeFilter() {
+        state.withLock { $0.escapeFilter.reset() }
+    }
+
+    func send(_ data: Data) {
+        let effects: [EscapeEffect] = state.withLock { s in
+            guard s.isRunning else {
+                return [.notRunning]
+            }
+            s.collector.effects.removeAll(keepingCapacity: true)
+            let filtered = s.escapeFilter.filter(data)
+            let collected = s.collector.effects
+            s.collector.effects.removeAll(keepingCapacity: true)
+            if !filtered.isEmpty {
+                guard let transport = s.transport else {
+                    return collected + [.noTransport]
+                }
+                transport.send(filtered)
+            }
+            return collected
+        }
+
+        guard !effects.isEmpty else { return }
+        var uiEffects: [EscapeEffect] = []
+        for effect in effects {
+            switch effect {
+            case .notRunning:
+                Self.logger.warning("sendInput ignored: isRunning=false")
+            case .noTransport:
+                Self.logger.warning("sendInput ignored: goTransport is nil")
+            case .echo, .disconnect, .showConnectionInfo, .listForwards:
+                uiEffects.append(effect)
+            }
+        }
+        guard !uiEffects.isEmpty else { return }
+        let currentHandlers = handlers.withLock { $0 }
+        let orderedEffects = uiEffects
+        // Deliver all effects from one escape command in order on a single
+        // MainActor turn so echoes precede disconnect/info/forward output.
+        Task { @MainActor in
+            for effect in orderedEffects {
+                switch effect {
+                case .echo(let text):
+                    currentHandlers.onEcho?(text)
+                case .disconnect:
+                    currentHandlers.onDisconnect?()
+                case .showConnectionInfo:
+                    currentHandlers.onShowConnectionInfo?()
+                case .listForwards:
+                    currentHandlers.onListForwards?()
+                case .notRunning, .noTransport:
+                    break
+                }
+            }
+        }
+    }
+}
