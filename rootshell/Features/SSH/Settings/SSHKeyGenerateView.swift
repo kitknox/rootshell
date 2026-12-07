@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  UI for generating new SSH keys in-app. Presents the choice between
-//  software keys (RSA / Ed25519 / ECDSA, whose private bytes live in the
+//  software keys (ECDSA / Ed25519 / RSA, whose private bytes live in the
 //  Keychain) and a hardware-protected Secure Enclave key (whose
 //  private key is generated in and never leaves the enclave).
 //
@@ -42,7 +42,7 @@ struct SSHKeyGenerateView: View {
     @State private var showingError = false
     @State private var errorMessage = ""
     @State private var isGenerating = false
-    @State private var selection: KeyProtectionSelection = .software(.ed25519)
+    @State private var selection: KeyProtectionSelection = .software(.default)
     @State private var generationTask: Task<Void, Never>?
 
     // Security options
@@ -109,9 +109,9 @@ struct SSHKeyGenerateView: View {
                                     .font(.subheadline.bold())
                                 Group {
                                     if selection.secureEnclaveCurve == .p384 {
-                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-384 is a classical algorithm rather than post-quantum, and Secure Enclave support for it is experimental.")
+                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-384 is a classical algorithm rather than post-quantum.")
                                     } else {
-                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced — not even by this app. P-256 only, which is a classical algorithm rather than post-quantum.")
+                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-256 is a legacy curve: use P-384 unless a server needs P-256.")
                                     }
                                 }
                                 .font(.caption)
@@ -312,7 +312,7 @@ struct SSHKeyGenerateView: View {
         switch selection {
         case .software(let type): return type.footerDescription
         case .secureEnclave(.p256):
-            return String(localized: "P-256 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum.", comment: "SSH key generation: Secure Enclave footer")
+            return String(localized: "Legacy P-256 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum: use P-384 unless a server needs P-256.", comment: "SSH key generation: Secure Enclave footer")
         case .secureEnclave(.p384):
             return String(localized: "P-384 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum.", comment: "SSH key generation: Secure Enclave P-384 footer")
         }
@@ -425,7 +425,7 @@ private struct HardwarePill: View {
 }
 
 /// Grouped key-type chooser: a Hardware-Protected section (Secure Enclave,
-/// shown only when available) and a Software section (Ed25519 / ECDSA / RSA).
+/// shown only when available) and a Software section (ECDSA / Ed25519 / RSA).
 private struct SSHKeyTypeSelectionList: View {
     @Binding var selection: KeyProtectionSelection
     let secureEnclaveAvailable: Bool
@@ -435,12 +435,10 @@ private struct SSHKeyTypeSelectionList: View {
         Form {
             if secureEnclaveAvailable {
                 Section {
-                    secureEnclaveRow(.p256)
                     secureEnclaveRow(.p384)
+                    secureEnclaveRow(.p256)
                 } header: {
                     Text("Hardware-Protected")
-                } footer: {
-                    Text("P-384 is experimental: the Secure Enclave is only documented for P-256, so it may not work on every device or after a system update.")
                 }
             }
 
@@ -483,18 +481,18 @@ private struct SSHKeyTypeSelectionList: View {
                     switch curve {
                     case .p256:
                         HStack(spacing: 6) {
-                            Text("Secure Enclave P-256")
+                            Text("Secure Enclave P-256 (legacy)")
                                 .foregroundStyle(.primary)
                             HardwarePill()
                         }
-                        Text("Private key never leaves this device. P-256 only, not post-quantum.")
+                        Text("Private key never leaves this device. P-256, not post-quantum.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     case .p384:
                         HStack(spacing: 6) {
                             Text("Secure Enclave P-384")
                                 .foregroundStyle(.primary)
-                            ExperimentalPill()
+                            HardwarePill()
                         }
                         Text("Private key never leaves this device. P-384, not post-quantum.")
                             .font(.caption)
