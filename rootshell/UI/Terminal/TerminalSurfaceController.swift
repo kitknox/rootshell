@@ -319,6 +319,7 @@ final class TerminalSurfaceController: NSObject {
             &cfg)
 
         guard let surface else {
+            if let userdata = cfg.userdata { Ghostty.SurfaceCallbackContext.release(userdata) }
             Ghostty.logger.error("Failed to create tmux pane surface (window=\(binding.windowId) pane=\(binding.paneId))")
             TmuxDebugLogger.shared.event("PANE", "create FAILED win=\(binding.windowId) pane=\(binding.paneId)")
             return
@@ -353,7 +354,9 @@ final class TerminalSurfaceController: NSObject {
         surfaceCfg.platform = ghostty_platform_u(ios: ghostty_platform_ios_s(
             uiview: Unmanaged.passUnretained(host.surfaceView).toOpaque()
         ))
-        surfaceCfg.userdata = Unmanaged.passUnretained(host.surfaceUserdata).toOpaque()
+        // Released by SurfaceCallbackContext.freeSurface, or right away if the
+        // constructor returns nil.
+        surfaceCfg.userdata = Ghostty.SurfaceCallbackContext.retainedUserdata(for: host.surfaceUserdata)
         surfaceCfg.scale_factor = host.surfaceView.contentScaleFactor
 
         // Ghostty starts its renderer thread before the constructor returns.
@@ -380,6 +383,7 @@ final class TerminalSurfaceController: NSObject {
         Ghostty.logger.info("ghostty_surface_new returned: \(newSurface != nil ? "success" : "nil")")
 
         guard let newSurface else {
+            if let userdata = surfaceCfg.userdata { Ghostty.SurfaceCallbackContext.release(userdata) }
             Ghostty.logger.error("Failed to create ghostty surface - ghostty_surface_new returned nil")
             return
         }
@@ -404,6 +408,9 @@ final class TerminalSurfaceController: NSObject {
         host.surfaceDidNeedSessionSetup()
         Ghostty.logger.info("PTY and shell setup initiated")
 
+        // Session setup can tear the surface down (a received transfer whose
+        // ticket is gone removes its tab); its free is already queued.
+        guard surface == newSurface else { return }
         setInitialOcclusion(on: newSurface)
         startFirstFramePolling()
     }
@@ -583,18 +590,30 @@ final class TerminalSurfaceController: NSObject {
         if !sizesFromAction { host.surfaceUpdatePTYSize() }
         #else
         nonisolated(unsafe) let surfacePtr = surface
-        nonisolated(unsafe) let hostRef = host
-        Ghostty.TerminalView.ghosttyAPIQueue.async { [weak self] in
-            guard self != nil else { return }
+        onAPIQueue { [weak self] _ in
             ghostty_surface_set_top_inset(surfacePtr, topInsetPx)
             ghostty_surface_set_bottom_inset(surfacePtr, insetPx)
             guard !sizesFromAction else { return }
-            Task { @MainActor in
-                hostRef.surfaceUpdatePTYSize()
+            Task { @MainActor [weak self] in
+                self?.liveHost?.surfaceUpdatePTYSize()
             }
         }
         #endif
     }
+
+    #if !targetEnvironment(macCatalyst)
+    /// Runs `work` on the API queue without the block owning the host. The
+    /// retain is dropped on main, so the view and its gesture recognizers
+    /// never deallocate on the API queue.
+    private func onAPIQueue(_ work: @escaping @Sendable (any TerminalSurfaceHost) -> Void) {
+        let retained = Unmanaged.passRetained(host as AnyObject)
+        nonisolated(unsafe) unowned(unsafe) let hostRef = host
+        Ghostty.TerminalView.ghosttyAPIQueue.async {
+            defer { DispatchQueue.main.async { retained.release() } }
+            work(hostRef)
+        }
+    }
+    #endif
 
     func sizeDidChange(_ size: CGSize) {
         // Any inset held for this push still lands if a gate below skips it.
@@ -756,10 +775,8 @@ final class TerminalSurfaceController: NSObject {
         }
         #else
         nonisolated(unsafe) let surfacePtr = surface
-        nonisolated(unsafe) let hostRef = host
-        Ghostty.TerminalView.ghosttyAPIQueue.async { [weak self] in
-            guard self != nil else { return }
-            guard hostRef.surfaceTmuxDetachInProgressAtomic != true else { return }
+        onAPIQueue { [weak self] hostRef in
+            guard !hostRef.surfaceTmuxDetachInProgressAtomic else { return }
             ghostty_surface_set_content_scale(surfacePtr, scale, scale)
             Self.setSize(surfacePtr, framebufferWidth, framebufferHeight, insets: insets)
             Task { @MainActor [weak self] in
@@ -786,10 +803,8 @@ final class TerminalSurfaceController: NSObject {
         }
         #else
         nonisolated(unsafe) let surfacePtr = surface
-        nonisolated(unsafe) let hostRef = host
-        Ghostty.TerminalView.ghosttyAPIQueue.async { [weak self] in
-            guard self != nil else { return }
-            guard hostRef.surfaceTmuxDetachInProgressAtomic != true else { return }
+        onAPIQueue { [weak self] hostRef in
+            guard !hostRef.surfaceTmuxDetachInProgressAtomic else { return }
             Self.setSize(surfacePtr, framebufferWidth, framebufferHeight, insets: insets)
             Task { @MainActor [weak self] in
                 self?.completeSurfaceResize(needsRestore: needsRestore)
@@ -936,7 +951,7 @@ final class TerminalSurfaceController: NSObject {
             let saveCompleted = ScrollbackPersistenceManager.waitForSurfaceSave(surfacePtr)
             if saveCompleted {
                 Ghostty.logger.info("Freeing Ghostty surface on background queue...")
-                ghostty_surface_free(surfacePtr)
+                Ghostty.SurfaceCallbackContext.freeSurface(surfacePtr)
                 Ghostty.logger.info("Ghostty surface freed")
                 MallocPressureRelief.request()
             } else {

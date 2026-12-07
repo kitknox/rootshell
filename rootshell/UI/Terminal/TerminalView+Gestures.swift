@@ -1476,14 +1476,17 @@ extension Ghostty.TerminalView {
             return
         }
         let candidate = candidates[index]
+        // Item providers call back on a background queue. Holding the view only
+        // weakly there means those callbacks can never deallocate it off-main.
+        let target = WeakPasteTarget(view: self)
 
         func tryNextCandidate() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else {
+            DispatchQueue.main.async {
+                guard let view = target.view else {
                     completion?(false)
                     return
                 }
-                self.loadPastedPlainText(
+                view.loadPastedPlainText(
                     candidates: candidates,
                     at: index + 1,
                     completion: completion
@@ -1496,23 +1499,23 @@ extension Ghostty.TerminalView {
                 tryNextCandidate()
                 return
             }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else {
+            DispatchQueue.main.async {
+                guard let view = target.view else {
                     completion?(false)
                     return
                 }
-                let inserted = self.insertPastedText(text)
+                let inserted = view.insertPastedText(text)
                 completion?(inserted)
             }
         }
 
         candidate.provider.loadDataRepresentation(
             forTypeIdentifier: candidate.typeIdentifier
-        ) { [weak self] data, _ in
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+        ) { data, _ in
+            DispatchQueue.main.async {
+                guard target.view != nil else { return }
                 if let data,
-                   let text = self.decodePastedText(
+                   let text = Self.decodePastedText(
                        data,
                        typeIdentifier: candidate.typeIdentifier
                    ),
@@ -1534,7 +1537,7 @@ extension Ghostty.TerminalView {
                         } else if let string = item as? NSString {
                             finish(with: String(string))
                         } else if let data = item as? Data {
-                            finish(with: self.decodePastedText(
+                            finish(with: Self.decodePastedText(
                                 data,
                                 typeIdentifier: candidate.typeIdentifier
                             ))
@@ -1547,7 +1550,11 @@ extension Ghostty.TerminalView {
         }
     }
 
-    private func decodePastedText(_ data: Data, typeIdentifier: String) -> String? {
+    private nonisolated struct WeakPasteTarget: Sendable {
+        weak var view: Ghostty.TerminalView?
+    }
+
+    private static func decodePastedText(_ data: Data, typeIdentifier: String) -> String? {
         if typeIdentifier == UTType.utf16PlainText.identifier {
             return String(data: data, encoding: .utf16)
                 ?? String(data: data, encoding: .utf16LittleEndian)

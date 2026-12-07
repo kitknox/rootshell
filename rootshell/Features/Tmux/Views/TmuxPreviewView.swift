@@ -109,7 +109,9 @@ extension Ghostty {
             cfg.platform = ghostty_platform_u(ios: ghostty_platform_ios_s(
                 uiview: Unmanaged.passUnretained(self).toOpaque()
             ))
-            cfg.userdata = Unmanaged.passUnretained(self).toOpaque()
+            // No callback userdata: callbacks must never act for a preview, and an
+            // unretained self could dangle while the free is queued.
+            cfg.userdata = nil
             cfg.scale_factor = contentScaleFactor
             cfg.use_external_io = true
 
