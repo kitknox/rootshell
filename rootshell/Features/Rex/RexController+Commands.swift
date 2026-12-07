@@ -79,7 +79,20 @@ extension RexController {
     /// window, and shows it. `directory` is a folder on the server; nil
     /// starts in the folder of the tab's focused block.
     func requestNewWindow(near tab: TabModel?, directory: String? = nil) {
-        guard isActive, let channel, let sessionID = targetSessionID(for: tab) else { return }
+        Task { [weak self] in
+            do {
+                try await self?.newWindow(near: tab, directory: directory)
+            } catch {
+                self?.lastActionError = Self.message(for: error)
+            }
+        }
+    }
+
+    /// `requestNewWindow(near:)`, returning once the server has answered.
+    func newWindow(near tab: TabModel?, directory: String? = nil) async throws {
+        guard isActive, let channel, let sessionID = targetSessionID(for: tab) else {
+            throw RexActionFailure.refused("rootshell is not connected")
+        }
         let pane = tab?.focusedTerminal
         let generation = self.generation
         // The server appends a new window; the one after the source is
@@ -90,33 +103,43 @@ extension RexController {
                 .flatMap { $0 + 1 < windows.count ? windows[$0 + 1] : nil }
             : nil
         if nextWindowID != nil { placingWindowSessions.insert(sessionID) }
-        Task { [weak self] in
-            var directory = directory
-            if directory == nil, let binding = pane?.rexPaneBinding {
-                directory = await self?.refreshWorkingDirectory(for: binding) ?? pane?.rexWorkingDirectory
-            }
-            var windowID: String?
-            do {
-                let reply = try await channel.request(
-                    "session.new_window",
-                    RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory)),
-                    as: RexNewWindowResult.self)
-                windowID = reply.value.windowId
-                if let windowID, let nextWindowID {
-                    _ = try await channel.request(
-                        "session.move_window",
-                        RexMoveWindow(sessionId: sessionID, windowId: windowID, beforeWindowId: nextWindowID),
-                        as: RexEmptyPayload.self)
-                }
-            } catch {
-                self?.lastActionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            }
-            guard let self else { return }
-            self.placingWindowSessions.remove(sessionID)
-            guard self.generation == generation else { return }
-            if let windowID { self.pendingSelection = windowID }
-            self.fetchView(sessionID)
+        var directory = directory
+        if directory == nil, let binding = pane?.rexPaneBinding {
+            directory = await refreshWorkingDirectory(for: binding) ?? pane?.rexWorkingDirectory
         }
+        var windowID: String?
+        var failure: Error?
+        do {
+            let reply = try await channel.request(
+                "session.new_window",
+                RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory)),
+                as: RexNewWindowResult.self)
+            windowID = reply.value.windowId
+            if let windowID, let nextWindowID {
+                _ = try await channel.request(
+                    "session.move_window",
+                    RexMoveWindow(sessionId: sessionID, windowId: windowID, beforeWindowId: nextWindowID),
+                    as: RexEmptyPayload.self)
+            }
+        } catch {
+            failure = error
+        }
+        placingWindowSessions.remove(sessionID)
+        if let failure {
+            if self.generation == generation { fetchView(sessionID) }
+            throw failure
+        }
+        guard self.generation == generation, let windowID else { return }
+        // Done once the tab shows and is selected, so a later action (a
+        // close, say) finds the new tab rather than the one before it.
+        pendingSelection = windowID
+        try await showCurrentView(sessionID)
+        guard let tab = tabs[windowID], let tabsModel else {
+            throw RexActionFailure.failed("The new tab was made on the server but did not show here")
+        }
+        pendingSelection = nil
+        tabsModel.selectedTabID = tab.id
+        tabsModel.pendingScrollToTabID = tab.id
     }
 
     /// Opens a new window in `sessionID` and shows it. For a session with
@@ -196,21 +219,47 @@ extension RexController {
         before: Bool = false,
         directory: String? = nil
     ) {
-        guard isActive, let channel, let binding = view.rexPaneBinding else { return }
-        let generation = self.generation
-        Task { [weak self, weak view] in
-            var directory = directory
-            if directory == nil {
-                directory = await self?.refreshWorkingDirectory(for: binding) ?? view?.rexWorkingDirectory
+        Task { [weak self] in
+            do {
+                try await self?.split(of: view, horizontal: horizontal, before: before, directory: directory)
+            } catch {
+                self?.lastActionError = Self.message(for: error)
             }
-            guard let self, self.generation == generation, self.isActive else { return }
-            self.report(channel.send("session.new_split", RexNewSplit(
-                sessionId: binding.sessionID,
-                anchorId: binding.blockID,
-                direction: horizontal ? "horizontal" : "vertical",
-                side: before ? "before" : "after",
-                layout: .shell(cwd: directory)
-            )))
+        }
+    }
+
+    /// `requestSplit(of:)`, returning once the server has answered.
+    func split(
+        of view: Ghostty.TerminalView,
+        horizontal: Bool,
+        before: Bool = false,
+        directory: String? = nil
+    ) async throws {
+        guard isActive, let channel, let binding = view.rexPaneBinding else {
+            throw RexActionFailure.refused("rootshell is not connected")
+        }
+        let generation = self.generation
+        var directory = directory
+        if directory == nil {
+            directory = await refreshWorkingDirectory(for: binding) ?? view.rexWorkingDirectory
+        }
+        guard self.generation == generation, isActive else { throw RexActionFailure.refused("rootshell is not connected") }
+        try await outcome(of: channel.send("session.new_split", RexNewSplit(
+            sessionId: binding.sessionID,
+            anchorId: binding.blockID,
+            direction: horizontal ? "horizontal" : "vertical",
+            side: before ? "before" : "after",
+            layout: .shell(cwd: directory)
+        )))
+    }
+
+    /// Waits for a request's answer; a refusal is the server's own message.
+    func outcome(of response: RexPendingResponse) async throws {
+        do {
+            _ = try await response.value()
+        } catch let remote as RexRemoteError {
+            throw RexActionFailure(code: remote.code == RexRemoteError.notSupported ? "not_supported" : "refused",
+                                   message: remote.message)
         }
     }
 
@@ -223,6 +272,7 @@ extension RexController {
         guard isActive, let channel, let binding = view.rexPaneBinding else { return }
         _ = channel.send("session.focus_block", RexBlockRef(sessionId: binding.sessionID, blockId: binding.blockID))
         if let session = paneSessions[binding.blockID] { takeOwnership(of: session) }
+        raiseIfFloating(view)
     }
 
     /// Zooms a block to fill its window (true), restores the layout

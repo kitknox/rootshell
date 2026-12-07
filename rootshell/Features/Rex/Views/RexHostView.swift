@@ -16,6 +16,7 @@ struct RexHostView: View {
     let disconnect: () -> Void
 
     @Setting(Settings.Theme.themedUI) private var themedUIEnabled
+    @Setting(Settings.Multiplexer.rexRemoteControl) private var remoteControlEnabled
     @Environment(\.colorScheme) private var systemColorScheme
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 40
     @State private var renameText = ""
@@ -101,6 +102,7 @@ struct RexHostView: View {
                             .multilineTextAlignment(.center)
                     }
                     actions
+                    remoteControl
                     if controller.showsGatewayCard {
                         Text("The shell this connection came in on is underneath. Disconnecting, or Esc, goes back to it.")
                             .font(.footnote)
@@ -210,6 +212,17 @@ struct RexHostView: View {
     }
 
     // MARK: - Actions
+
+    /// Whether programs on the server may act on this app.
+    private var remoteControl: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Remote Control", isOn: $remoteControlEnabled)
+            Text("Lets rex open and rex do on the server act on this app. Off, every such request is turned down.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: 420)
+    }
 
     private var actions: some View {
         ViewThatFits(in: .horizontal) {

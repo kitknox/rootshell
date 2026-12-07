@@ -129,6 +129,15 @@ struct MultiplexerSettingsView: View {
             }
 
             Section {
+                SettingToggle(Settings.Multiplexer.rexRemoteControl, title: "Remote Control", icon: "dot.radiowaves.left.and.right")
+                    .themedRow()
+            } header: {
+                SettingGroupHeader("Rex", group: .multiplexer)
+            } footer: {
+                Text("Lets programs on a Rex server act on this app: rex open opens links and files here, and rex do splits, closes and moves panes and tabs. Off, rootshell turns every such request down.")
+            }
+
+            Section {
                 NewTabActionSettingsRow()
                 MultiplexerTabCloseActionSettingsRow()
             } header: {

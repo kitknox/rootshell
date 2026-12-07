@@ -280,6 +280,72 @@ final class RexProtocolTests: XCTestCase {
         }
     }
 
+    func testRequestsFromOtherClientsCarryTheirArguments() throws {
+        let perform = #"{"type":"event","seq":7,"payload":{"type":"client_perform_requested","payload":{"call_id":"3","action":"client.url.open","args":{"url":"file:///tmp/a.txt","index":2},"origin":"cli","session_id":"session:s","block_id":"block:b","requester":{"client_id":"client:c","info":{"kind":"cli","name":"rex"},"principal":{"kind":"peer","transport":"unix","display":"uid 501"}}}}}"#
+        guard case .event(7, .performRequested(let request)) = try RexInbound.parse(Data(perform.utf8)) else {
+            return XCTFail("expected a perform request")
+        }
+        XCTAssertEqual(request.callID, "3")
+        XCTAssertEqual(RexClientAction(rawValue: request.action), .openURL)
+        XCTAssertEqual(request.argument("url", as: String.self), "file:///tmp/a.txt")
+        XCTAssertEqual(request.argument("index", as: Int.self), 2)
+        XCTAssertNil(request.argument("missing", as: String.self))
+        XCTAssertEqual(request.sessionID, "session:s")
+        XCTAssertEqual(request.blockID, "block:b")
+        XCTAssertEqual(request.requesterName, "rex")
+
+        let call = #"{"type":"event","seq":8,"payload":{"type":"client_call_requested","payload":{"call_id":"4","server":"id-b","method":"session.list"}}}"#
+        guard case .event(8, .callRequested(let relayed)) = try RexInbound.parse(Data(call.utf8)) else {
+            return XCTFail("expected a call request")
+        }
+        XCTAssertEqual(relayed.server, "id-b")
+        XCTAssertEqual(relayed.method, "session.list")
+        XCTAssertNil(relayed.args)
+    }
+
+    func testAnswersKeepAPassedOnResultAsWritten() throws {
+        let passed = RexAnswer.result(callID: "5", json: Data(#"{"sessionId":"x"}"#.utf8))
+        XCTAssertEqual(String(decoding: passed, as: UTF8.self), #"{"call_id":"5","result":{"sessionId":"x"}}"#)
+        XCTAssertEqual(String(decoding: RexAnswer.result(callID: "6", json: nil), as: UTF8.self),
+                       #"{"call_id":"6","result":null}"#)
+        let refusal = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: RexAnswer.error(callID: "7", code: "refused", message: "no")) as? [String: Any])
+        XCTAssertEqual(refusal["call_id"] as? String, "7")
+        XCTAssertEqual((refusal["error"] as? [String: String])?["code"], "refused")
+        XCTAssertNil(refusal["result"])
+    }
+
+    func testARequestKeepsAnOddMethodNameInsideItsString() throws {
+        let data = RexRequest.encode(id: "9", method: #"a"b\c"#, payload: Data(#"{"x":1}"#.utf8))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["method"] as? String, #"a"b\c"#)
+        XCTAssertEqual(object["id"] as? String, "9")
+        XCTAssertEqual((object["payload"] as? [String: Int])?["x"], 1)
+        let bare = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: RexRequest.encode(id: "1", method: "session.list", payload: nil)) as? [String: Any])
+        XCTAssertEqual(bare["method"] as? String, "session.list")
+        XCTAssertNil(bare["payload"])
+    }
+
+    func testQueuedClientActionsComeOutInOrder() {
+        let raw = Data(#"{"ordered_after":"7","client_actions":[{"action":"pane.split","args":{"direction":"right"}},{"action":"client.tab.next"}]}"#.utf8)
+        let queued = RexRunActionResult(raw: raw).queued(sessionID: "session:s")
+        XCTAssertEqual(queued.map(\.action), ["pane.split", "client.tab.next"])
+        XCTAssertEqual(queued[0].argument("direction", as: String.self), "right")
+        XCTAssertNil(queued[1].args)
+        XCTAssertEqual(queued[1].sessionID, "session:s")
+        XCTAssertTrue(RexRunActionResult(raw: Data(#"{"client_actions":[]}"#.utf8)).queued(sessionID: nil).isEmpty)
+    }
+
+    func testFloatingLayersDecodeInStackOrder() throws {
+        let window = #"{"window_id":"window:w","layers":[{"layer_id":"layer:t","kind":"tiled","bounds":[0,0,1,1],"layout":{"block_id":"block:a"},"blocks":[{"block_id":"block:a"}]},{"layer_id":"layer:f","kind":"floating","bounds":[0.1,0.2,0.5,0.4],"state":"minimized","layout":{"block_id":"block:b"},"blocks":[{"block_id":"block:b"}]},{"layer_id":"layer:g","kind":"floating","bounds":[0.3,0.3,0.6,0.6],"layout":{"block_id":"block:c"},"blocks":[{"block_id":"block:c"}]}]}"#
+        let decoded = try Rex.decoder.decode(RexWindow.self, from: Data(window.utf8))
+        XCTAssertEqual(decoded.tiledLayer?.layerId, "layer:t")
+        XCTAssertEqual(decoded.floatingLayers.map(\.layerId), ["layer:f", "layer:g"])
+        XCTAssertEqual(decoded.floatingLayers.map(\.isMinimized), [true, false])
+        XCTAssertEqual(decoded.floatingLayers[0].bounds, RexRect(x: 0.1, y: 0.2, width: 0.5, height: 0.4))
+    }
+
     // MARK: - WebSocket and control channel
 
     func testControlChannelMatchesResponsesAndKeepsEventOrder() async throws {

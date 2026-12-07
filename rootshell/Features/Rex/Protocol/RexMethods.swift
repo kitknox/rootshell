@@ -209,6 +209,7 @@ nonisolated enum RexTerminalMethod {
     static let resize = Rex.terminalCreator + ".resize"
     static let setTheme = Rex.terminalCreator + ".set_theme"
     static let process = Rex.terminalCreator + ".process"
+    static let downloadBegin = Rex.terminalCreator + ".download_begin"
 
     struct Write: Encodable, Sendable {
         let data: String

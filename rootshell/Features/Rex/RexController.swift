@@ -131,6 +131,8 @@ final class RexController {
     var closeRequest: String?
     var lastActionError: String?
     private(set) var didEnd = false
+    /// The configuration file's actions, for running from a menu.
+    var serverActions: [RexActionInfo] = []
 
     var isActive: Bool { phase == .connected && !didEnd }
 
@@ -167,7 +169,16 @@ final class RexController {
     @ObservationIgnored var blockDirectories: [String: String] = [:]
     /// A window this client just created, to select once its tab exists.
     @ObservationIgnored var pendingSelection: String?
+    /// A pane a floating-layer request should leave the keyboard in.
+    @ObservationIgnored var requestedFocus: RequestedFocus?
+    /// Servers an action this client is running may call, by the id the
+    /// action was given for each. Each id lives only as long as its action.
+    @ObservationIgnored var relayGrants: [String: UUID] = [:]
+    /// The last request another client made of this one; the next waits for it.
+    @ObservationIgnored var performing: Task<Void, Never>?
     @ObservationIgnored let input = RexInputQueue()
+    /// Questions the server's actions put to the user.
+    @ObservationIgnored let prompts = RexPromptPresenter()
 
     // MARK: - Lifecycle
 
@@ -187,6 +198,7 @@ final class RexController {
         self.hostWindowId = hostWindowId
         self.serverName = endpoint.displayName
         self.kindLabel = endpoint.kindLabel
+        prompts.window = { [weak self] in self?.presentationWindow }
         input.onWriteFailure = { [weak self] error in
             self?.lastActionError = String(
                 localized: "Some input did not reach the server: \(Self.describe(error))",
@@ -296,6 +308,8 @@ final class RexController {
         reconnectTask?.cancel()
         eventTask?.cancel()
         input.reset()
+        prompts.endAll()
+        relayGrants.removeAll()
         for stream in blockStreams.values { stream.stop(end: false) }
         blockStreams.removeAll()
         channel?.close()
@@ -364,6 +378,8 @@ final class RexController {
         self.transport = nil
         eventTask?.cancel()
         input.channelClosed()
+        prompts.endAll()
+        relayGrants.removeAll()
         channel?.close()
         Task { await transport?.shutdown() }
     }
@@ -461,6 +477,7 @@ final class RexController {
             restoreSessionIDs = nil
             mayStartServer = false
             apply(boot.value, baseline: boot.seq, channel: channel)
+            declareClientActions(on: channel)
             // A window saved as selected that is gone now is not waited for.
             if !wasConnected { restoreSelectedWindowID = nil }
             reconnectAttempt = 0
@@ -548,6 +565,8 @@ final class RexController {
         }
         channel = nil
         input.channelClosed()
+        prompts.endAll()
+        relayGrants.removeAll()
         for stream in blockStreams.values { stream.stop(end: false) }
         blockStreams.removeAll()
         for session in paneSessions.values {
@@ -619,10 +638,17 @@ final class RexController {
             handle(inner, in: sessionID)
         case .dropped(_, let sessionID):
             if let sessionID { fetchView(sessionID) } else { refreshSessionList() }
-        case .promptRequested(let callID, _, _, _), .performRequested(let callID, _), .callRequested(let callID):
-            // Answered so the asker is not left waiting.
-            _ = channel?.send("client.reply", RexReplyRefusal(callId: callID))
-        case .promptEnded, .keymapChanged, .hostsChanged, .unknown:
+        case .promptRequested(let callID, let action, let prompt, let timeoutMs):
+            showPrompt(callID: callID, action: action, prompt: prompt, timeoutMs: timeoutMs)
+        case .promptEnded(let callID):
+            prompts.end(callID: callID)
+        case .performRequested(let request):
+            perform(request)
+        case .callRequested(let call):
+            relay(call)
+        case .keymapChanged:
+            if let channel { refreshServerActions(on: channel) }
+        case .hostsChanged, .unknown:
             break
         }
     }
@@ -678,6 +704,19 @@ final class RexController {
             if let reply { self.apply(reply.value) }
             if self.viewRefetchWanted.remove(sessionID) != nil { self.fetchView(sessionID) }
         }
+    }
+
+    /// Reads a session's view and applies it before returning, for an
+    /// action that is done only once the change shows.
+    func showCurrentView(_ sessionID: String) async throws {
+        guard let channel, attachedSessionIDs.contains(sessionID) else {
+            throw RexActionFailure.refused("rootshell is not showing that session")
+        }
+        let generation = self.generation
+        let reply = try await channel.request(
+            "session.view", RexSessionRef(sessionId: sessionID), as: RexSessionView.self)
+        guard self.generation == generation else { throw RexActionFailure.refused("rootshell is not connected") }
+        apply(reply.value)
     }
 
     // MARK: - Sessions
@@ -880,14 +919,4 @@ nonisolated struct RexSessionRef: Encodable, Sendable {
 
 nonisolated struct RexSessionListResult: Decodable, Sendable {
     let sessions: [RexSessionSummary]?
-}
-
-/// Tells the server this client cannot do what it was asked.
-nonisolated struct RexReplyRefusal: Encodable, Sendable {
-    struct Failure: Encodable, Sendable {
-        var code = RexRemoteError.notSupported
-        var message = "This client cannot do that"
-    }
-    let callId: String
-    var error = Failure()
 }

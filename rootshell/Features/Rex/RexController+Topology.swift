@@ -132,14 +132,19 @@ extension RexController {
     }
 
     private func applyLayout(of window: RexWindow, to tab: TabModel) {
-        guard let tabsModel, let layout = window.tiledLayer?.layout, let root = buildNode(layout) else { return }
+        guard let tabsModel else { return }
+        let root = window.tiledLayer?.layout.flatMap { buildNode($0) }
+        let floating = floatingGroups(of: window)
+        // A window whose layout emptied keeps its floating panes.
+        guard root != nil || !floating.isEmpty else { return }
         var zoomed: SplitTree<SplitPaneView>.Node?
-        if let block = window.tiledZoomedBlockId, let view = paneViews[block] {
+        if root != nil, let block = window.tiledZoomedBlockId, let view = paneViews[block] {
             zoomed = .leaf(view: view)
         }
-        let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed)
+        let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed, floating: floating)
         let structureChanged = tab.splitTree.structuralIdentity != tree.structuralIdentity
-        if tab.splitTree.root != tree.root || tab.splitTree.zoomed != tree.zoomed {
+            || tab.splitTree.floating.map(\.id) != tree.floating.map(\.id)
+        if tab.splitTree.root != tree.root || tab.splitTree.zoomed != tree.zoomed || tab.splitTree.floating != tree.floating {
             tab.splitTree = tree
         }
         if tabsModel.selectedTabID == tab.id, !Ghostty.isAppBackgroundedAtomic {
@@ -147,11 +152,60 @@ extension RexController {
         }
         // The tab keeps its own focused pane while that pane is still in it;
         // the server's choice fills in when there is none.
-        let surviving = tab.focusedTerminal.flatMap { root.node(view: $0) != nil ? $0 : nil }
-        let serverFocus = window.focusedBlockId.flatMap { paneViews[$0] }.flatMap { root.node(view: $0) != nil ? $0 : nil }
-        if let view = surviving ?? serverFocus ?? tree.first?.asTerminal,
+        let surviving = tab.focusedTerminal.flatMap { tree.contains($0) ? $0 : nil }
+        let serverFocus = window.focusedBlockId.flatMap { paneViews[$0] }.flatMap { tree.contains($0) ? $0 : nil }
+        // A pane zoomed over the whole window is the only one showing.
+        let fullScreen = tree.floating.first(where: \.fillsWindow)?.node.leftmostLeaf().asTerminal
+        if let view = takeRequestedFocus(in: window, tree: tree) ?? fullScreen ?? surviving ?? serverFocus
+            ?? tree.first?.asTerminal,
            tab.focusedPane !== view || (structureChanged && tabsModel.selectedTabID == tab.id) {
             focusPane(view, in: tab)
+        }
+    }
+
+    /// The window's floating layers that are showing, back to front. A
+    /// block zoomed inside one fills its layer.
+    /// A block zoomed inside a floating layer covers the whole window in
+    /// front of every layer; its layer keeps its own bounds for later.
+    private func floatingGroups(of window: RexWindow) -> [SplitTree<SplitPaneView>.Floating] {
+        var groups: [SplitTree<SplitPaneView>.Floating] = []
+        var zoomedGroup: SplitTree<SplitPaneView>.Floating?
+        for layer in window.floatingLayers where !layer.isMinimized {
+            if let zoomed = window.zoomedBlockId, zoomed != window.tiledZoomedBlockId,
+               layer.blocks.contains(where: { $0.blockId == zoomed }), let view = paneViews[zoomed] {
+                zoomedGroup = .init(id: layer.layerId, frame: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                    node: .leaf(view: view), fillsWindow: true)
+                continue
+            }
+            guard let node = layer.layout.flatMap({ buildNode($0) }) else { continue }
+            let bounds = layer.bounds
+            groups.append(.init(
+                id: layer.layerId,
+                frame: CGRect(x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height),
+                node: node
+            ))
+        }
+        if let zoomedGroup { groups.append(zoomedGroup) }
+        return groups
+    }
+
+    /// The pane a floating-layer request asked to focus, once the view has it.
+    private func takeRequestedFocus(in window: RexWindow, tree: SplitTree<SplitPaneView>) -> Ghostty.TerminalView? {
+        switch requestedFocus {
+        case .block(let blockID):
+            guard let view = paneViews[blockID], tree.contains(view) else { return nil }
+            requestedFocus = nil
+            return view
+        case .layer(let layerID):
+            guard let layer = window.floatingLayers.first(where: { $0.layerId == layerID && !$0.isMinimized }) else {
+                return nil
+            }
+            requestedFocus = nil
+            let blocks = layer.blocks.map(\.blockId)
+            let blockID = window.focusedBlockId.flatMap { blocks.contains($0) ? $0 : nil } ?? blocks.first
+            return blockID.flatMap { paneViews[$0] }.flatMap { tree.contains($0) ? $0 : nil }
+        case nil:
+            return nil
         }
     }
 
@@ -258,9 +312,10 @@ extension RexController {
         // Out of its split tree before the surface goes, so the hosting view
         // never keeps a dead leaf.
         for tab in tabs.values {
-            guard let root = tab.splitTree.root, let leaf = root.node(view: view) else { continue }
+            let tiled = tab.splitTree.root.flatMap { root in root.node(view: view).map { (root, $0) } }
+            guard let leaf = tiled?.1 ?? tab.splitTree.floatingLayer(containing: view)?.node.node(view: view) else { continue }
             let hadFocus = tab.focusedPane === view
-            let next = root.findNeighbor(of: leaf)?.leftmostLeaf()
+            let next = tiled.flatMap { $0.0.findNeighbor(of: $0.1)?.leftmostLeaf() } ?? tab.splitTree.root?.leftmostLeaf()
             tab.splitTree = tab.splitTree.remove(leaf)
             if hadFocus { tab.focusedPane = next }
             if let terminal = tab.focusedTerminal, tabsModel?.selectedTabID == tab.id {
