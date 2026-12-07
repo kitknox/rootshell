@@ -31,6 +31,8 @@ nonisolated enum RexWebSocketMessage: Equatable, Sendable {
 nonisolated protocol RexSocket: AnyObject, Sendable {
     func send(text: Data)
     func send(binary: Data)
+    /// Waits until the message is written; false once nothing can be sent.
+    func sendWritten(binary: Data) async -> Bool
     func sendPing()
     /// Sends a close frame once; 1000 tells the server the client is done.
     func close(code: UInt16)
@@ -54,7 +56,13 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
     private let maxMessageBytes: Int
     /// Bytes read from the pipe and not yet consumed. Reader only.
     private var buffer: Data
-    private let outbound: AsyncStream<Data>.Continuation
+    /// A frame, and who waits for it to reach the pipe.
+    private struct Outbound: Sendable {
+        let frame: Data
+        var written: CheckedContinuation<Bool, Never>?
+    }
+
+    private let outbound: AsyncStream<Outbound>.Continuation
     private let writer: Task<Void, Never>
     private let closeSent = OSAllocatedUnfairLock(initialState: false)
     /// Uptime of the last frame of any kind from the peer.
@@ -64,11 +72,17 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
         self.pipe = pipe
         self.buffer = leftover
         self.maxMessageBytes = maxMessageBytes
-        let (stream, continuation) = AsyncStream<Data>.makeStream()
+        let (stream, continuation) = AsyncStream<Outbound>.makeStream()
         outbound = continuation
         writer = Task.detached {
-            for await frame in stream {
-                do { try await pipe.write(frame) } catch { break }
+            // After a failed write the rest are dropped, but their waiters
+            // still hear about it.
+            var failed = false
+            for await item in stream {
+                if !failed {
+                    do { try await pipe.write(item.frame) } catch { failed = true }
+                }
+                item.written?.resume(returning: !failed)
             }
         }
     }
@@ -81,6 +95,22 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
         path: String,
         subprotocol: String,
         maxMessageBytes: Int = 16 * 1024 * 1024
+    ) async throws -> RexWebSocket {
+        // A peer that stalls mid-upgrade must not hold a cancelled caller:
+        // closing the pipe ends the read it waits in.
+        try await withTaskCancellationHandler {
+            try await upgrade(pipe: pipe, host: host, path: path, subprotocol: subprotocol, maxMessageBytes: maxMessageBytes)
+        } onCancel: {
+            Task { await pipe.close() }
+        }
+    }
+
+    private static func upgrade(
+        pipe: AsyncBytePipe,
+        host: String,
+        path: String,
+        subprotocol: String,
+        maxMessageBytes: Int
     ) async throws -> RexWebSocket {
         var keyBytes = [UInt8](repeating: 0, count: 16)
         for index in keyBytes.indices { keyBytes[index] = UInt8.random(in: 0...255) }
@@ -145,7 +175,7 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
             return !sent
         }
         guard first else { return }
-        outbound.yield(Self.frame(.close, Data([UInt8(code >> 8), UInt8(code & 0xFF)])))
+        outbound.yield(Outbound(frame: Self.frame(.close, Data([UInt8(code >> 8), UInt8(code & 0xFF)]))))
         outbound.finish()
         Task { [pipe, writer] in
             await writer.value
@@ -165,7 +195,20 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
 
     private func enqueue(_ opcode: Opcode, _ payload: Data) {
         guard !closeSent.withLock({ $0 }) else { return }
-        outbound.yield(Self.frame(opcode, payload))
+        outbound.yield(Outbound(frame: Self.frame(opcode, payload)))
+    }
+
+    /// Sends a binary message and waits until it is written, so a large
+    /// upload never queues more than one message. False once the socket
+    /// can no longer send.
+    func sendWritten(binary: Data) async -> Bool {
+        guard !closeSent.withLock({ $0 }) else { return false }
+        let frame = Self.frame(.binary, binary)
+        return await withCheckedContinuation { continuation in
+            if case .terminated = outbound.yield(Outbound(frame: frame, written: continuation)) {
+                continuation.resume(returning: false)
+            }
+        }
     }
 
     private static func frame(_ opcode: Opcode, _ payload: Data) -> Data {

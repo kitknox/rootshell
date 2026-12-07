@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 import XCTest
 
 /// In-memory Rex server end of a byte pipe: the test feeds what the server
@@ -817,5 +818,216 @@ final class RexStreamRecoveryTests: XCTestCase {
         // A resize for a size this client has since left, mid-drag.
         XCTAssertEqual(decide((90, 24), own: (100, 24), surface: (100, 24), ownedHere: true),
                        .init(pinned: nil, releaseNow: true))
+    }
+}
+
+// MARK: - File transfer
+
+final class RexTransferTests: XCTestCase {
+    private var scratch: URL!
+
+    override func setUpWithError() throws {
+        scratch = FileManager.default.temporaryDirectory.appendingPathComponent("RexTransferTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: scratch)
+    }
+
+    private func tar(_ plan: RexTarPlan) async throws -> Data {
+        let collected = OSAllocatedUnfairLock(initialState: Data())
+        try await RexTarWriter.write(plan, to: { chunk in
+            XCTAssertLessThanOrEqual(chunk.count, RexTarWriter.messageSize)
+            collected.withLock { $0.append(chunk) }
+        })
+        return collected.withLock { $0 }
+    }
+
+    func testTarRoundTripKeepsLongNamesLinksAndModes() async throws {
+        let tree = scratch.appendingPathComponent("tree")
+        let deep = String(repeating: "d", count: 70) + "/" + String(repeating: "e", count: 70)
+        try FileManager.default.createDirectory(at: tree.appendingPathComponent(deep), withIntermediateDirectories: true)
+        let content = Data((0..<200_000).map { UInt8($0 % 251) })
+        try content.write(to: tree.appendingPathComponent(deep + "/big.bin"))
+        try Data("café".utf8).write(to: tree.appendingPathComponent("café.txt"))
+        try Data().write(to: tree.appendingPathComponent("empty"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o750], ofItemAtPath: tree.appendingPathComponent("empty").path)
+        try FileManager.default.createSymbolicLink(atPath: tree.appendingPathComponent("link").path, withDestinationPath: "café.txt")
+
+        let plan = try RexTarPlan.make(sources: [tree], recursive: true)
+        XCTAssertEqual(plan.roots, 1)
+        XCTAssertEqual(plan.size, Int64(content.count + 5))
+        let data = try await tar(plan)
+
+        let out = scratch.appendingPathComponent("out")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let reader = RexTarReader(root: out, maxEntries: plan.entries.count, maxSize: plan.size)
+        // Odd chunk sizes cross every header and padding boundary.
+        var offset = 0
+        while offset < data.count {
+            let end = min(offset + 777, data.count)
+            try reader.consume(data.subdata(in: offset..<end))
+            offset = end
+        }
+        try reader.finish()
+        XCTAssertEqual(reader.topLevel, ["tree"])
+        let back = out.appendingPathComponent("tree")
+        XCTAssertEqual(try Data(contentsOf: back.appendingPathComponent(deep + "/big.bin")), content)
+        XCTAssertEqual(try String(contentsOf: back.appendingPathComponent("café.txt"), encoding: .utf8), "café")
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: back.appendingPathComponent("link").path), "café.txt")
+        let mode = try FileManager.default.attributesOfItem(atPath: back.appendingPathComponent("empty").path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o750)
+    }
+
+    func testTarDirectoryNeedsRecursive() throws {
+        XCTAssertThrowsError(try RexTarPlan.make(sources: [scratch], recursive: false)) { error in
+            XCTAssertEqual(error as? RexTarError, .directoryNeedsRecursive(scratch.path))
+        }
+    }
+
+    func testTarReaderNeedsEndMarker() async throws {
+        let file = scratch.appendingPathComponent("a.txt")
+        try Data("a".utf8).write(to: file)
+        let data = try await tar(RexTarPlan.make(sources: [file], recursive: false))
+        let out = scratch.appendingPathComponent("out")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let reader = RexTarReader(root: out)
+        // Cut exactly between the entry and the end marker.
+        try reader.consume(data.prefix(1024))
+        XCTAssertThrowsError(try reader.finish()) { XCTAssertEqual($0 as? RexTarError, .incomplete) }
+    }
+
+    func testTarReaderRefusesUnsafeNames() throws {
+        for name in ["../escape", "/etc/passwd", "a/../../b"] {
+            let entry = RexTarEntry(name: name, kind: .directory, mode: 0o755, modified: Date(), size: 0)
+            let out = scratch.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+            let reader = RexTarReader(root: out)
+            XCTAssertThrowsError(try reader.consume(RexTarWriter.headers(for: entry)), name) { error in
+                guard case .unsafeName = error as? RexTarError else { return XCTFail("\(name): \(error)") }
+            }
+        }
+    }
+
+    func testTarReaderRefusesWritingThroughALinkFromTheSameTar() throws {
+        let link = RexTarEntry(name: "link", kind: .symlink(target: "/tmp"), mode: 0o755, modified: Date(), size: 0)
+        let through = RexTarEntry(name: "link/owned", kind: .directory, mode: 0o755, modified: Date(), size: 0)
+        let reader = RexTarReader(root: scratch)
+        try reader.consume(RexTarWriter.headers(for: link))
+        XCTAssertThrowsError(try reader.consume(RexTarWriter.headers(for: through)))
+    }
+
+
+    func testCopyExpandsOnlyUnquotedLocalWildcards() {
+        XCTAssertEqual(RexCopyCommand.parse("rex cp *.log 'a*b.txt' c\\?d :"),
+                       .copy(RexCopyCommand(direction: .upload(sources: [
+                           .init(path: "*.log", pattern: "*.log"), .init(path: "a*b.txt"), .init(path: "c?d")
+                       ], remote: ""))))
+    }
+
+
+    func testCopyEscapesQuotedPartsOfAPattern() {
+        XCTAssertEqual(RexCopyCommand.parse("rex cp 'report[1]'*.txt :"),
+                       .copy(RexCopyCommand(direction: .upload(sources: [
+                           .init(path: "report[1]*.txt", pattern: "report\\[1\\]*.txt")
+                       ], remote: ""))))
+    }
+
+    func testTarReaderRefusesAnAbsurdSize() {
+        var header = [UInt8](repeating: 0, count: 512)
+        header[0] = UInt8(ascii: "a")
+        for index in 124..<136 { header[index] = 0xFF }
+        header[156] = UInt8(ascii: "0")
+        for index in 148..<156 { header[index] = 0x20 }
+        let sum = String(header.reduce(0) { $0 + Int($1) }, radix: 8)
+        for (offset, byte) in (String(repeating: "0", count: 6 - sum.count) + sum).utf8.enumerated() { header[148 + offset] = byte }
+        header[154] = 0
+        let reader = RexTarReader(root: scratch)
+        XCTAssertThrowsError(try reader.consume(Data(header))) { error in
+            XCTAssertEqual(error as? RexTarError, .malformed("an entry size"))
+        }
+    }
+
+    func testTarReaderNeverWritesThroughALinkUnderAnotherCase() throws {
+        // On a volume that ignores case, LINK/owned would go through link;
+        // where case matters, LINK is a folder of its own.
+        let outside = scratch.appendingPathComponent("outside")
+        let root = scratch.appendingPathComponent("root")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let link = RexTarEntry(name: "link", kind: .symlink(target: outside.path), mode: 0o755, modified: Date(), size: 0)
+        let through = RexTarEntry(name: "LINK/owned", kind: .directory, mode: 0o755, modified: Date(), size: 0)
+        let reader = RexTarReader(root: root)
+        try reader.consume(RexTarWriter.headers(for: link))
+        let ignoresCase = (try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))
+            .volumeSupportsCaseSensitiveNames != true
+        if ignoresCase {
+            XCTAssertThrowsError(try reader.consume(RexTarWriter.headers(for: through)))
+        } else {
+            XCTAssertNoThrow(try reader.consume(RexTarWriter.headers(for: through)))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outside.appendingPathComponent("owned").path))
+    }
+
+    func testCopyKeepsQuotedTildesAndBackslashes() {
+        guard case .copy(let quoted) = RexCopyCommand.parse("rex cp '~/report' \"a\\b\" ~/notes :") else {
+            return XCTFail("did not parse")
+        }
+        XCTAssertEqual(quoted.direction, .upload(sources: [
+            .init(path: "~/report"), .init(path: "a\\b"), .init(path: "~/notes", expandsTilde: true)
+        ], remote: ""))
+    }
+
+    func testMalformedPAXRecordsThrow() {
+        for body in ["1 ", "3 a=b\n", "5 a=b\n", "99 a=b\n", "x a=b\n"] {
+            XCTAssertThrowsError(try RexTarReader.parsePAX(Data(body.utf8)), body)
+        }
+    }
+
+    func testPAXRecordLengthCountsItself() {
+        // The length counts its own digits, also where they tip over to one more.
+        XCTAssertEqual(String(decoding: RexTarWriter.paxBody([("a", "b")]), as: UTF8.self), "6 a=b\n")
+        let long = String(repeating: "x", count: 93)
+        let body = String(decoding: RexTarWriter.paxBody([("path", long)]), as: UTF8.self)
+        XCTAssertEqual(body.utf8.count, Int(body.prefix { $0 != " " }))
+    }
+
+    // MARK: rex cp
+
+    func testCopyParsesUploadAndDownload() {
+        XCTAssertEqual(RexCopyCommand.parse("rex cp report.pdf :docs/"),
+                       .copy(RexCopyCommand(direction: .upload(sources: [.init(path: "report.pdf")], remote: "docs/"))))
+        XCTAssertEqual(RexCopyCommand.parse("rex -S build cp ':out/*.tar.gz' ."),
+                       .copy(RexCopyCommand(server: "build", direction: .download(sources: ["out/*.tar.gz"], local: .init(path: ".")))))
+        XCTAssertEqual(RexCopyCommand.parse("rex cp -r ./site web:/var/www/"),
+                       .copy(RexCopyCommand(server: "web", recursive: true, direction: .upload(sources: [.init(path: "./site")], remote: "/var/www/"))))
+        XCTAssertEqual(RexCopyCommand.parse("rex cp --progress -s work 'my file' :"),
+                       .copy(RexCopyCommand(progress: true, session: "work", direction: .upload(sources: [.init(path: "my file")], remote: ""))))
+    }
+
+    func testCopyRefusesMixedSidesAndOtherCommands() {
+        guard case .error = RexCopyCommand.parse("rex cp :a b :c") else { return XCTFail("both sides remote") }
+        guard case .error = RexCopyCommand.parse("rex cp a b") else { return XCTFail("no remote side") }
+        guard case .error = RexCopyCommand.parse("rex cp a:x b:y") else { return XCTFail("two servers") }
+        guard case .error = RexCopyCommand.parse("rex ls") else { return XCTFail("only cp runs") }
+        XCTAssertEqual(RexCopyCommand.parse("rex cp --help"), .help)
+        // A path with a slash before its colon is local.
+        XCTAssertNil(RexCopyCommand.remotePart("./a:b"))
+    }
+
+    // MARK: Paths on screen
+
+    func testScreenPathCandidates() {
+        let screen = """
+        $ ls
+        report.pdf  notes  build.log
+        error: src/main.swift:42:7: missing return
+        see file:///tmp/a%20b.png and https://example.com/x.png
+        open ~/Downloads/photo.jpg, then (./run.sh)
+        """
+        XCTAssertEqual(RexScreenPaths.candidates(in: screen), [
+            "report.pdf", "build.log", "src/main.swift", "/tmp/a b.png", "~/Downloads/photo.jpg", "./run.sh"
+        ])
     }
 }

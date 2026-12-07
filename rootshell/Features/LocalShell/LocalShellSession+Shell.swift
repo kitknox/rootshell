@@ -281,6 +281,7 @@ extension LocalShellSession {
         case bssid
         case whatIsMyIP
         case croc
+        case rex
         #if !CHINA_BUILD
         case vpn
         #endif
@@ -351,6 +352,8 @@ extension LocalShellSession {
             return .whatIsMyIP
         case "croc":
             return .croc
+        case "rex":
+            return .rex
         #if !CHINA_BUILD
         case "vpn":
             return .vpn
@@ -374,8 +377,9 @@ extension LocalShellSession {
         // routes it to `streamWasmCommand` (raw bytes to outputSink). Every
         // other intercepted handler writes straight to the terminal display
         // and can't honour pipe semantics, so they still bail out.
+        // `rex` streams too: ios_system runs `rex_main`, which writes to the pipe.
         switch interceptedAppCommand(in: command) {
-        case nil, .wasm:
+        case nil, .wasm, .rex:
             return true
         default:
             return false
@@ -434,6 +438,8 @@ extension LocalShellSession {
             return bridgeToMainActor { self.handleWhatIsMyIPCommand(trimmed) }
         case .croc:
             return bridgeToMainActor { self.handleCrocCommand(trimmed) }
+        case .rex:
+            return bridgeToMainActor { self.handleRexCommand(trimmed) }
         #if !CHINA_BUILD
         case .vpn:
             return bridgeToMainActor { self.handleVPNCommand(trimmed) }
@@ -815,7 +821,8 @@ extension LocalShellSession {
             return streamWasmCommand(trimmed,
                                      inputProvider: inputProvider,
                                      outputSink: outputSink)
-        case nil:
+        case nil, .rex:
+            // `rex_main` writes to the pipe ios_system gives it.
             break
         default:
             if allowAppCommandRouting, let exitCode = routeAppCommand(trimmed) {

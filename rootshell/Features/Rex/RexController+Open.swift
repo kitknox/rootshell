@@ -87,7 +87,7 @@ extension RexController {
     // MARK: - Files
 
     /// Brings a file on the server's machine to this device and opens it.
-    private func openServerFile(path: String, sessionID: String?, blockID: String?) async throws {
+    func openServerFile(path: String, sessionID: String?, blockID: String?) async throws {
         #if targetEnvironment(macCatalyst)
         // A server on this Mac: the file is already here.
         if transport?.isRemote == false, FileManager.default.isReadableFile(atPath: path) {
@@ -95,7 +95,7 @@ extension RexController {
             return
         }
         #endif
-        guard let channel, let transport else { throw RexActionFailure.refused("rootshell is not connected") }
+        let transfer = try fileTransfer()
         let source: (session: String, block: String)
         if let sessionID, let blockID {
             source = (sessionID, blockID)
@@ -105,47 +105,11 @@ extension RexController {
         } else {
             throw RexActionFailure.refused("rex open can send a file only from a Rex terminal")
         }
-        let begin: RexDownloadTicket
-        do {
-            begin = try await channel.request(
-                RexTerminalMethod.downloadBegin,
-                RexBlockCall(sessionId: source.session, blockId: source.block, args: RexDownloadBegin(
-                    ref: "download:" + UUID().uuidString.lowercased(), path: path)),
-                as: RexDownloadTicket.self
-            ).value
-        } catch let remote as RexRemoteError {
-            throw RexActionFailure.refused(remote.message)
-        }
-        guard let ticket = begin.ticket else { throw RexActionFailure.failed("The server sent no download ticket") }
         // The asker hears the outcome: `rex open` stops at the first file
         // that fails, and opens the rest in order.
-        let file = try await Self.download(ticket: ticket, name: begin.name, over: transport)
+        let file = try await transfer.downloadTerminalFile(
+            path: path, sessionID: source.session, blockID: source.block, cache: false)
         try await Self.present(file: file, over: presentationWindow)
-    }
-
-    /// Writes a bytes stream to a new file in a folder of its own.
-    nonisolated private static func download(ticket: String, name: String, over transport: any RexTransport) async throws -> URL {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RexOpen", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let safeName = name.replacingOccurrences(of: "/", with: "_")
-        let file = folder.appendingPathComponent(safeName.isEmpty ? "download" : safeName)
-        guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
-            throw RexActionFailure.failed("Could not save \(safeName) on this device")
-        }
-        let handle = try FileHandle(forWritingTo: file)
-        defer { try? handle.close() }
-        let stream = try await RexDataStream.open(transport: transport, ticket: ticket, subprotocol: RexBytes.subprotocol)
-        do {
-            while let chunk = try await stream.next() {
-                try handle.write(contentsOf: chunk)
-            }
-        } catch {
-            stream.end()
-            throw RexActionFailure.failed("The download of \(safeName) stopped: \(message(for: error))")
-        }
-        return file
     }
 
     /// Opens a local file the way this platform can: its default app on a
@@ -160,20 +124,24 @@ extension RexController {
     }
 }
 
-/// A Quick Look preview of one downloaded file.
+/// A Quick Look preview of downloaded files.
 @MainActor
 final class RexFilePreview: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
     private static var showing: Set<RexFilePreview> = []
-    private let file: URL
+    private let files: [URL]
 
-    private init(file: URL) {
-        self.file = file
+    private init(files: [URL]) {
+        self.files = files
     }
 
     /// False when there is no window to show it in.
     static func present(_ file: URL, over window: UIWindow?) -> Bool {
-        guard let top = window?.rootViewController?.topmostPresented else { return false }
-        let preview = RexFilePreview(file: file)
+        present([file], over: window)
+    }
+
+    static func present(_ files: [URL], over window: UIWindow?) -> Bool {
+        guard !files.isEmpty, let top = window?.rootViewController?.topmostPresented else { return false }
+        let preview = RexFilePreview(files: files)
         let controller = QLPreviewController()
         controller.dataSource = preview
         controller.delegate = preview
@@ -182,10 +150,12 @@ final class RexFilePreview: NSObject, QLPreviewControllerDataSource, QLPreviewCo
         return true
     }
 
-    nonisolated func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    nonisolated func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+        MainActor.assumeIsolated { files.count }
+    }
 
     nonisolated func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-        MainActor.assumeIsolated { file as NSURL }
+        MainActor.assumeIsolated { files[index] as NSURL }
     }
 
     nonisolated func previewControllerDidDismiss(_ controller: QLPreviewController) {

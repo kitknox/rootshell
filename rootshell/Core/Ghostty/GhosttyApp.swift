@@ -487,6 +487,7 @@ extension Ghostty {
             registerCommandFunction("whatismyip6") { argc, argv in whatismyip6_main(argc, argv) }
             registerCommandFunction("bssid") { argc, argv in bssid_main(argc, argv) }
             registerCommandFunction("imgtext") { argc, argv in imgtext_main(argc, argv) }
+            registerCommandFunction("rex") { argc, argv in rex_main(argc, argv) }
 
             // Setup joe text editor (debug builds only - GPL licensed, excluded from distribution)
             #if DEBUG
@@ -3184,8 +3185,15 @@ extension Ghostty {
                 guard let urlPtr = openUrl.url, openUrl.len > 0 else { return true }
                 let buf = UnsafeRawBufferPointer(start: urlPtr, count: Int(openUrl.len))
                 let urlString = String(bytes: buf, encoding: .utf8) ?? ""
+                let surfaceId = target.tag == GHOSTTY_TARGET_SURFACE ? Int(bitPattern: target.target.surface) : nil
 
                 Task { @MainActor in
+                    // A Rex pane's paths and file links are on the terminal's machine.
+                    if let surfaceId, let view = appInstance.surfaceDelegates[surfaceId]?.delegate as? TerminalView,
+                       view.isRexPane, let path = TerminalView.rexFilePath(fromLink: urlString) {
+                        view.rexOpenFile(path)
+                        return
+                    }
                     guard let url = URL(string: urlString) else { return }
                     await UIApplication.shared.open(url)
                 }

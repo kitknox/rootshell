@@ -72,6 +72,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         case rfBrowserRunning              // Native rf file browser running
         case gitRunning                    // Native git command running
         case crocRunning                   // Native croc file transfer running
+        case rexCopyRunning                // `rex cp` copying to or from a Rex server
         case passwordPrompt(SSHCommandParser.PartialSSHConfig)  // Waiting for SSH password input
         case scpPasswordPrompt(SCPParsedCommand, SSHCommandParser.PartialSSHConfig)  // Waiting for SCP password input
         case sftpPasswordPrompt(SSHCommandParser.PartialSSHConfig)  // Waiting for SFTP password input
@@ -107,7 +108,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     /// Excludes SSH/Mosh/Trzsz which are tracked separately via onEmbeddedConnectionConfigChanged.
     var hasActiveLongRunningTask: Bool {
         switch sessionMode {
-        case .helixRunning, .rfBrowserRunning, .sftpSession, .scpTransfer, .sshCopyIDTransfer, .pingRunning, .mtrRunning, .gitRunning, .crocRunning, .wasmRunning:
+        case .helixRunning, .rfBrowserRunning, .sftpSession, .scpTransfer, .sshCopyIDTransfer, .pingRunning, .mtrRunning, .gitRunning, .crocRunning, .rexCopyRunning, .wasmRunning:
             return true
         case .localShell:
             // Only count full-screen commands (vim, less, nano) that use cursor control sequences.
@@ -175,6 +176,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     var activeGitCommand: GitCommand?
     var activeCrocCommand: CrocCommand?
     var crocPromptHandler: ((String) -> Void)?
+    var activeRexCopyTask: Task<Void, Never>?
     var passwordBuffer = ""
 
     // Track active embedded session configs (for session recovery)
@@ -611,6 +613,8 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         whatIsMyIPTask = nil
         vpnTask?.cancel()
         vpnTask = nil
+        activeRexCopyTask?.cancel()
+        activeRexCopyTask = nil
 
         // Stop any embedded SSH session
         embeddedSSHSession?.stop()
@@ -814,6 +818,11 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         if case .crocRunning = sessionMode {
             Self.logger.info("[Ctrl-C] Cancelling croc command")
             activeCrocCommand?.cancel()
+            return
+        }
+
+        if case .rexCopyRunning = sessionMode {
+            activeRexCopyTask?.cancel()
             return
         }
 
@@ -1236,6 +1245,12 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
                 return
             }
             trzszSession.sendInput(data)
+            return
+        }
+
+        // rex cp takes only Ctrl-C, which cancels the copy.
+        if case .rexCopyRunning = sessionMode {
+            if data.contains(0x03) { activeRexCopyTask?.cancel() }
             return
         }
 

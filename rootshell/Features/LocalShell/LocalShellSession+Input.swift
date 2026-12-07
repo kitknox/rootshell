@@ -340,6 +340,14 @@ extension LocalShellSession {
             return
         }
 
+        // Route rex cp to the Rex servers rootshell is connected to. A line with
+        // shell operators goes to the shell, which reaches `rex_main`.
+        if lowerCommand.hasPrefix("rex ") || lowerCommand == "rex",
+           !Self.commandContainsUnquotedShellOperator(trimmedCommand) {
+            handleRexCommand(trimmedCommand)
+            return
+        }
+
         // Route croc commands to native Swift implementation (interactive transfer)
         if lowerCommand.hasPrefix("croc ") || lowerCommand == "croc" {
             handleCrocCommand(trimmedCommand)
@@ -1665,7 +1673,8 @@ extension LocalShellSession {
         "hx",
         "rf",
         "imgcat",
-        "croc"
+        "croc",
+        "rex"
     ]).union(vpnCommandNames)
 
     /// China builds exclude the vpn command source file.
@@ -1693,7 +1702,8 @@ extension LocalShellSession {
         "hx",
         "rf",
         "imgcat",
-        "croc"
+        "croc",
+        "rex"
     ]).union(vpnCommandNames)
 
     /// If `argv` is a `bash`/`sh -c <body> [name [args…]]` invocation, return

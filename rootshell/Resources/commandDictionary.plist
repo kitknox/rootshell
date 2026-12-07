@@ -534,6 +534,13 @@
 		<string></string>
 		<string>file</string>
 	</array>
+	<key>rex</key>
+	<array>
+		<string>MAIN</string>
+		<string>rex_main</string>
+		<string></string>
+		<string>file</string>
+	</array>
 	<key>git</key>
 	<array>
 		<string>MAIN</string>

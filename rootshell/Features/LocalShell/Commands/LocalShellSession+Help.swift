@@ -73,7 +73,7 @@ extension LocalShellSession {
   tar, cpio, unzip, bsdcat, gzip, gunzip, compress, uncompress, xz, unxz, xzcat
 
 \(networkHeader)
-  curl, ssh, scp, sftp, ssh-copy-id, mosh, roam, tssh, trzsz, croc,
+  curl, ssh, scp, sftp, ssh-copy-id, mosh, roam, tssh, trzsz, croc, rex cp,
   ping, ping6, mtr, mtr6, traceroute, traceroute6,
   nc, dig, host, nslookup, whois, ifconfig, wol,
   bssid, whatismyip, whatismyip4, whatismyip6\(vpnEntry)

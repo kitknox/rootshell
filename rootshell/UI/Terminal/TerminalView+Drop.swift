@@ -41,6 +41,10 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
         if session.items.contains(where: { $0.itemProvider.canLoadObject(ofClass: UIImage.self) }) {
             return true
         }
+        // A Rex pane takes any file, such as an archive from Files.
+        if isRexPane, session.hasItemsConforming(toTypeIdentifiers: [UTType.data.identifier]) {
+            return true
+        }
         #if targetEnvironment(macCatalyst)
         // On Mac Catalyst, accept drops with Finder nodes or standard types
         // Finder provides com.apple.finder.node instead of public.file-url
@@ -83,6 +87,17 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
                groupOverride: tabTransferGroupOverride(),
                isDestinationWindowFocused: true
            ) {
+            return
+        }
+
+        // A Rex pane sends dropped files through its server; text and web
+        // links are typed as anywhere else.
+        if isRexPane {
+            if RexIncomingFiles.carriesFiles(itemProviders) {
+                rexSendFiles(from: itemProviders, origin: .drop)
+            } else {
+                insertDroppedProviders(itemProviders)
+            }
             return
         }
 

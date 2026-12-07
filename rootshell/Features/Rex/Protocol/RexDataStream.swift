@@ -74,7 +74,13 @@ nonisolated final class RexDataStream: @unchecked Sendable {
         let socket = try await transport.openSocket(path: "/api/data", subprotocol: subprotocol)
         socket.send(binary: hello)
         do {
-            guard case .binary(let answer) = try await socket.receive(), let first = answer.first else {
+            // A peer that stalls before its answer must not hold a cancelled transfer.
+            let reply = try await withTaskCancellationHandler {
+                try await socket.receive()
+            } onCancel: {
+                socket.abort()
+            }
+            guard case .binary(let answer) = reply, let first = answer.first else {
                 throw RexError.malformed("data handshake answer")
             }
             if first == 0x82 {
@@ -98,6 +104,37 @@ nonisolated final class RexDataStream: @unchecked Sendable {
         } catch let error as RexWebSocketError {
             throw Self.translate(error)
         }
+    }
+
+    // MARK: - Bytes streams
+
+    /// The next piece of a `rex.data.bytes.v1` stream: empty when the server
+    /// ended its output, nil once the stream ended with `ok`.
+    func nextBytes() async throws -> Data? {
+        do {
+            while true {
+                if case .binary(let data) = try await socket.receive() { return data }
+            }
+        } catch RexWebSocketError.closed(let code, _) where code == 1000 {
+            return nil
+        } catch RexWebSocketError.closed(let code, let reason) {
+            throw RexBytesStreamError(code: code, reason: reason)
+        }
+    }
+
+    /// Waits for the server to end a bytes stream, skipping anything it sends.
+    func awaitBytesResult() async throws {
+        while try await nextBytes() != nil {}
+    }
+
+    /// Sends part of this side's input once the last part is written.
+    func write(_ data: Data) async throws {
+        guard await socket.sendWritten(binary: data) else { throw RexBytesStreamError(code: 1006, reason: "") }
+    }
+
+    /// Ends this side's input: an empty message.
+    func endInput() {
+        socket.send(binary: Data())
     }
 
     /// Ends the stream on the server.
@@ -125,5 +162,25 @@ nonisolated final class RexDataStream: @unchecked Sendable {
         while text.count % 4 != 0 { text.append("=") }
         guard let data = Data(base64Encoded: text), data.count == 16 else { return nil }
         return data
+    }
+}
+
+/// A bytes stream that ended with anything but `ok`.
+nonisolated struct RexBytesStreamError: Error, LocalizedError, Equatable {
+    let code: UInt16
+    let reason: String
+
+    var errorDescription: String? {
+        // Only 4000 is documented; 4006 is what a refused tar or file ends with.
+        switch code {
+        case 1001, 4000: return String(localized: "The terminal closed, or the connection to the server was lost.")
+        case 1006: return String(localized: "The connection to the server was interrupted.")
+        case 4006:
+            return String(localized: "The server refused the files. A file may have changed while it was sent, or a file and a directory would replace each other.")
+        default:
+            return reason.isEmpty
+                ? String(localized: "The server could not finish the transfer (code \(code)).")
+                : String(localized: "The server could not finish the transfer: \(reason)")
+        }
     }
 }

@@ -50,7 +50,8 @@ nonisolated struct RexTailnetTransport: RexTransport {
 /// A WebSocket the system carries.
 nonisolated final class RexURLSessionSocket: RexSocket, @unchecked Sendable {
     private enum Outbound {
-        case message(URLSessionWebSocketTask.Message)
+        /// `written` hears whether the message left.
+        case message(URLSessionWebSocketTask.Message, written: CheckedContinuation<Bool, Never>? = nil)
         case ping
     }
 
@@ -91,20 +92,22 @@ nonisolated final class RexURLSessionSocket: RexSocket, @unchecked Sendable {
         outbound = continuation
         let lastInbound = self.lastInbound
         let socket = task
-        // One writer, so messages leave in the order they were given.
+        // One writer, so messages leave in the order they were given. After
+        // a failed send the rest are dropped, but their waiters still hear.
         Task {
+            var failed = false
             for await item in stream {
-                do {
-                    switch item {
-                    case .message(let message):
-                        try await socket.send(message)
-                    case .ping:
-                        socket.sendPing { error in
-                            if error == nil { lastInbound.withLock { $0 = ProcessInfo.processInfo.systemUptime } }
-                        }
+                switch item {
+                case .message(let message, let written):
+                    if !failed {
+                        do { try await socket.send(message) } catch { failed = true }
                     }
-                } catch {
-                    break
+                    written?.resume(returning: !failed)
+                case .ping:
+                    guard !failed else { continue }
+                    socket.sendPing { error in
+                        if error == nil { lastInbound.withLock { $0 = ProcessInfo.processInfo.systemUptime } }
+                    }
                 }
             }
         }
@@ -116,6 +119,14 @@ nonisolated final class RexURLSessionSocket: RexSocket, @unchecked Sendable {
 
     func send(binary: Data) {
         outbound.yield(.message(.data(binary)))
+    }
+
+    func sendWritten(binary: Data) async -> Bool {
+        await withCheckedContinuation { continuation in
+            if case .terminated = outbound.yield(.message(.data(binary), written: continuation)) {
+                continuation.resume(returning: false)
+            }
+        }
     }
 
     func sendPing() {

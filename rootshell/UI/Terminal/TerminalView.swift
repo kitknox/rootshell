@@ -1062,6 +1062,8 @@ extension Ghostty {
         var activeUploader: AttachmentUploader?
         /// A herdr-core `terminal.put` upload; it has no AttachmentUploader.
         var herdrCoreUploadTask: Task<Void, Never>?
+        /// Files sent to a Rex terminal, which types their paths itself.
+        var rexUploadTask: Task<Void, Never>?
 
         // Multiplexer session discovery state (tmux + zellij)
         var discoveredSessions: [MultiplexerSession]? {

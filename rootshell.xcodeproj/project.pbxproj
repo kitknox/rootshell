@@ -318,6 +318,9 @@
 		5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */; };
 		5245580000000000000000C1 /* rootshell/Features/Rex/RexGridPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */; };
 		5245580000000000000000C2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */; };
+		5245580000000000000000C3 /* rootshell/Features/Rex/Protocol/RexTar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000D3 /* rootshell/Features/Rex/Protocol/RexTar.swift */; };
+		5245580000000000000000C4 /* rootshell/Features/Rex/RexCopyCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000D4 /* rootshell/Features/Rex/RexCopyCommand.swift */; };
+		5245580000000000000000C5 /* rootshell/Features/Rex/RexScreenPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000D5 /* rootshell/Features/Rex/RexScreenPaths.swift */; };
 		56DC6F220B1EEFB3D6E09182 /* GhosttyKitAppStore in Frameworks */ = {isa = PBXBuildFile; productRef = 1F83B189B33FFF1BDDA28F6B /* GhosttyKitAppStore */; };
 		578D6F01AF094AFD41054637 /* ripgrep_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47RGP0012F680000AABB0001 /* ripgrep_ios */; };
 		58C561D6471D9A73F6449307 /* Release-AppStore.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 47511ACF2EDF598900696C18 /* Release-AppStore.xcconfig */; };
@@ -822,6 +825,9 @@
 		5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexInputQueue.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexGridPolicy.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexClientActions.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000D3 /* rootshell/Features/Rex/Protocol/RexTar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexTar.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000D4 /* rootshell/Features/Rex/RexCopyCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexCopyCommand.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000D5 /* rootshell/Features/Rex/RexScreenPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexScreenPaths.swift; sourceTree = SOURCE_ROOT; };
 		992A6D1173F54B70A4EDBA3E /* joe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = joe; path = Resources/joe; sourceTree = "<group>"; };
 		DD1249A5776E91521A4BEA8A /* rootshell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = rootshell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/TSSH/Transport/TSSHResizeController.swift; sourceTree = SOURCE_ROOT; };
@@ -1457,6 +1463,9 @@
 				5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */,
 				5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */,
 				5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */,
+				5245580000000000000000D3 /* rootshell/Features/Rex/Protocol/RexTar.swift */,
+				5245580000000000000000D4 /* rootshell/Features/Rex/RexCopyCommand.swift */,
+				5245580000000000000000D5 /* rootshell/Features/Rex/RexScreenPaths.swift */,
 				F210A5E40000000000000013 /* rootshell/Features/Herdr/HerdrControlChannel.swift */,
 				F210A5E40000000000000012 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift */,
 				47AC7E57000000000000F7B1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift */,
@@ -2557,6 +2566,9 @@
 				5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */,
 				5245580000000000000000C1 /* rootshell/Features/Rex/RexGridPolicy.swift in Sources */,
 				5245580000000000000000C2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift in Sources */,
+				5245580000000000000000C3 /* rootshell/Features/Rex/Protocol/RexTar.swift in Sources */,
+				5245580000000000000000C4 /* rootshell/Features/Rex/RexCopyCommand.swift in Sources */,
+				5245580000000000000000C5 /* rootshell/Features/Rex/RexScreenPaths.swift in Sources */,
 				F210A5E40000000000000003 /* rootshell/Features/Herdr/HerdrControlChannel.swift in Sources */,
 				F210A5E40000000000000002 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift in Sources */,
 				47AC7E57000000000000F7A1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift in Sources */,

@@ -163,12 +163,19 @@ nonisolated struct RexDownloadBegin: Encodable, Sendable {
     /// `download:` and a new lower-case UUID.
     let ref: String
     let path: String
+    /// The version of a copy kept from an earlier download of `path`.
+    var ifNoneMatch: String?
 }
 
 nonisolated struct RexDownloadTicket: Decodable, Sendable {
+    /// Left out with `notModified`.
     let ticket: String?
     let name: String
+    let path: String?
     let size: Int?
+    let notModified: Bool?
+    /// Left out when the download must not be cached.
+    let version: String?
 }
 
 nonisolated enum RexBytes {
