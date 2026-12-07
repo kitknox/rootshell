@@ -117,7 +117,7 @@ nonisolated enum SSHKeyGPGBridge {
             // verifying those, so this path is fundamentally absent
             // (not just unwired).
             return nil
-        case .secureEnclaveP256:
+        case .secureEnclave:
             // The enclave never exposes the scalar GPG's PKSIGN needs, so
             // Secure Enclave keys are never advertised as GPG identities.
             return nil
@@ -192,7 +192,7 @@ nonisolated enum SSHKeyGPGBridge {
 
         case .appleFIDO2:
             return nil
-        case .secureEnclaveP256:
+        case .secureEnclave:
             return nil
         #if targetEnvironment(macCatalyst) && STANDALONE
         case .externalAgent:
@@ -389,7 +389,7 @@ nonisolated enum SSHKeyGPGBridge {
                 payload = nil
             }
         case .ed25519,
-             .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .externalAgent,
+             .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
              .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
             payload = nil
         }
@@ -435,7 +435,7 @@ nonisolated enum SSHKeyGPGBridge {
             } else {
                 payload = nil
             }
-        case .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .externalAgent,
+        case .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
              .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
             payload = nil
         }
@@ -489,7 +489,7 @@ nonisolated enum SSHKeyGPGBridge {
                 guard raw.count == 64 else { throw GPGSignError.malformedSignature }
                 return .ecdsa(r: Data(raw.prefix(32)), s: Data(raw.suffix(32)))
             case .ecdsaP384, .ecdsaP521,
-                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .externalAgent,
+                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
                  .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
                 throw GPGSignError.unsupportedAlgorithm("SSH key type \(keyType.rawValue)")
             }
@@ -525,8 +525,8 @@ nonisolated enum SSHKeyGPGBridge {
 
         case .appleFIDO2:
             throw GPGSignError.unsupportedAlgorithm("FIDO2/sk- key")
-        case .secureEnclaveP256:
-            throw GPGSignError.unsupportedAlgorithm("Secure Enclave P-256 key")
+        case .secureEnclave:
+            throw GPGSignError.unsupportedAlgorithm("Secure Enclave key")
         #if targetEnvironment(macCatalyst) && STANDALONE
         case .externalAgent:
             throw GPGSignError.unsupportedAlgorithm("external SSH agent key")
@@ -622,7 +622,7 @@ nonisolated enum SSHKeyGPGBridge {
                     replyMode: replyMode
                 )
             case .ecdsaP384, .ecdsaP521,
-                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .externalAgent,
+                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
                  .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
                 throw GPGDecryptError.unsupportedAlgorithm("SSH key type \(keyType.rawValue)")
             }
@@ -658,8 +658,8 @@ nonisolated enum SSHKeyGPGBridge {
 
         case .appleFIDO2:
             throw GPGDecryptError.unsupportedAlgorithm("FIDO2/sk- decrypt is not supported")
-        case .secureEnclaveP256:
-            throw GPGDecryptError.unsupportedAlgorithm("Secure Enclave P-256 decrypt is not supported")
+        case .secureEnclave:
+            throw GPGDecryptError.unsupportedAlgorithm("Secure Enclave decrypt is not supported")
         #if targetEnvironment(macCatalyst) && STANDALONE
         case .externalAgent:
             throw GPGDecryptError.unsupportedAlgorithm("external SSH agent decrypt is not supported")

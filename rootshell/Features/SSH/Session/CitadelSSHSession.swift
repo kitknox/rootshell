@@ -2278,7 +2278,7 @@ struct SSHAuthKeyCandidate {
             return NIOSSHPrivateKey(custom: createYubiKeyPrivateKey(reference: reference))
         case .appleFIDO2(let reference):
             return NIOSSHPrivateKey(custom: createAppleFIDO2PrivateKey(reference: reference))
-        case .secureEnclaveP256(let key):
+        case .secureEnclave(let key):
             return key
         #if targetEnvironment(macCatalyst) && STANDALONE
         case .externalAgent(let reference):
@@ -2322,7 +2322,7 @@ struct SSHAuthKeyCandidate {
         case .rsa: return "RSA key"
         case .yubiKey(let reference): return "YubiKey (\(reference.algorithm.rawValue))"
         case .appleFIDO2: return "Apple FIDO2"
-        case .secureEnclaveP256: return "Secure Enclave P-256"
+        case .secureEnclave: return "Secure Enclave"
         #if targetEnvironment(macCatalyst) && STANDALONE
         case .externalAgent(let reference): return "SSH agent (\(reference.algorithm))"
         #endif

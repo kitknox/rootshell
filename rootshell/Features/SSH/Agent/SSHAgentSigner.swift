@@ -241,7 +241,7 @@ class SSHAgentSigner {
         let dataBytes = Data(buffer: data)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclaveP256(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
             return try signWithNIOSSH(key: nioKey, keyType: keyType, data: dataBytes, flags: flags)
         case .rsa(let rsaKey):
             return try signWithRSA(key: rsaKey, data: dataBytes, flags: flags)
@@ -275,7 +275,7 @@ class SSHAgentSigner {
         let dataBytes = Data(buffer: data)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclaveP256(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
             return try signWithNIOSSH(key: nioKey, keyType: keyType, data: dataBytes, flags: flags)
         case .rsa(let rsaKey):
             return try signWithRSA(key: rsaKey, data: dataBytes, flags: flags)
@@ -435,7 +435,7 @@ class SSHAgentSigner {
         var buffer = ByteBufferAllocator().buffer(capacity: 256)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclaveP256(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
             // Preserve the actual wire type, including legacy hybrid keys.
             if keyType == .mldsa44Ed25519 {
                 let exported = String(openSSHPublicKey: nioKey.publicKey)
@@ -466,8 +466,8 @@ class SSHAgentSigner {
                 if let publicData = extractEd25519PublicKey(publicKey) {
                     writeSSHBuffer(&buffer, ByteBuffer(data: publicData))
                 }
-            case .ecdsaP256, .ecdsaP384, .ecdsaP521, .secureEnclaveP256:
-                // ECDSA (incl. Secure Enclave P-256): curve identifier + point
+            case .ecdsaP256, .ecdsaP384, .ecdsaP521, .secureEnclaveP256, .secureEnclaveP384:
+                // ECDSA (incl. Secure Enclave): curve identifier + point
                 let curveId = getECDSACurveIdentifier(keyType: keyType)
                 writeSSHString(&buffer, curveId)
                 if let publicData = extractECDSAPublicKey(publicKey) {
@@ -533,6 +533,7 @@ class SSHAgentSigner {
         case .appleFIDO2: return "sk-ecdsa-sha2-nistp256@openssh.com"  // Apple FIDO2 SK format
         case .applePasskey: return "sk-ecdsa-sha2-nistp256@openssh.com"
         case .secureEnclaveP256: return "ecdsa-sha2-nistp256"  // Standard ECDSA P-256 from the Secure Enclave
+        case .secureEnclaveP384: return "ecdsa-sha2-nistp384"
         case .externalAgent: return "ssh-ed25519"  // Placeholder; agent keys always use their cached blob
         case .mldsa44Ed25519: return MLDSA44Ed25519SSH.algorithmName
         case .mldsa44: return "ssh-mldsa44"
@@ -561,6 +562,8 @@ class SSHAgentSigner {
             return "sk-ecdsa-sha2-nistp256@openssh.com"
         case .secureEnclaveP256:
             return "ecdsa-sha2-nistp256"
+        case .secureEnclaveP384:
+            return "ecdsa-sha2-nistp384"
         case .externalAgent:
             return "ssh-agent"  // Logging only; the agent's blob carries the real algorithm
         case .mldsa44Ed25519:
@@ -577,7 +580,7 @@ class SSHAgentSigner {
     private func getECDSACurveIdentifier(keyType: SSHKey.KeyType) -> String {
         switch keyType {
         case .ecdsaP256, .secureEnclaveP256: return "nistp256"
-        case .ecdsaP384: return "nistp384"
+        case .ecdsaP384, .secureEnclaveP384: return "nistp384"
         case .ecdsaP521: return "nistp521"
         default: return ""
         }

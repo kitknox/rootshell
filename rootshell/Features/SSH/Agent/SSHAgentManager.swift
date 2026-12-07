@@ -296,7 +296,7 @@ final class SSHAgentManager: ObservableObject {
         var buffer = ByteBufferAllocator().buffer(capacity: 256)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclaveP256(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
             // Use the OpenSSH format to get the public key blob
             let openSSHString = String(openSSHPublicKey: nioKey.publicKey)
             let components = openSSHString.split(separator: " ", maxSplits: 1)

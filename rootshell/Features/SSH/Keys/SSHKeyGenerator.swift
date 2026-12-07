@@ -593,7 +593,7 @@ nonisolated enum SSHKeyGenerator {
     /// Works with Ed25519, RSA, and ECDSA keys
     static func formatPublicKey(from keyVariant: SSHPrivateKeyVariant, keyType: SSHKey.KeyType, comment: String = "") -> String {
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclaveP256(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
             // Extract public key and format based on type. (Secure Enclave
             // keys normally export via the cached publicKeyBlob in
             // SSHPublicKeyFormatter; this is the rarely-hit fallback.)

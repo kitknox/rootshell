@@ -4,7 +4,7 @@
 //
 //  UI for generating new SSH keys in-app. Presents the choice between
 //  software keys (RSA / Ed25519 / ECDSA, whose private bytes live in the
-//  Keychain) and a hardware-protected Secure Enclave P-256 key (whose
+//  Keychain) and a hardware-protected Secure Enclave key (whose
 //  private key is generated in and never leaves the enclave).
 //
 
@@ -12,14 +12,18 @@ import SwiftUI
 import os.log
 
 /// What the user is generating: a software key (one of the standard
-/// algorithms) or a hardware-protected Secure Enclave P-256 key.
+/// algorithms) or a hardware-protected Secure Enclave key.
 private enum KeyProtectionSelection: Hashable {
     case software(GenerateKeyType)
-    case secureEnclave
+    case secureEnclave(SecureEnclaveCurve)
 
     var isSecureEnclave: Bool {
-        if case .secureEnclave = self { return true }
-        return false
+        secureEnclaveCurve != nil
+    }
+
+    var secureEnclaveCurve: SecureEnclaveCurve? {
+        if case .secureEnclave(let curve) = self { return curve }
+        return nil
     }
 
     var softwareType: GenerateKeyType? {
@@ -103,9 +107,15 @@ struct SSHKeyGenerateView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Hardware-protected")
                                     .font(.subheadline.bold())
-                                Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced — not even by this app. P-256 only, which is a classical algorithm rather than post-quantum.")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
+                                Group {
+                                    if selection.secureEnclaveCurve == .p384 {
+                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-384 is a classical algorithm rather than post-quantum, and Secure Enclave support for it is experimental.")
+                                    } else {
+                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced — not even by this app. P-256 only, which is a classical algorithm rather than post-quantum.")
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                             }
                         }
                         .padding(.vertical, 2)
@@ -293,15 +303,18 @@ struct SSHKeyGenerateView: View {
     private var selectionShortLabel: String {
         switch selection {
         case .software(let type): return type.shortDisplayName
-        case .secureEnclave: return String(localized: "Secure Enclave P-256", comment: "SSH key generation: Secure Enclave option short label")
+        case .secureEnclave(.p256): return String(localized: "Secure Enclave P-256", comment: "SSH key generation: Secure Enclave option short label")
+        case .secureEnclave(.p384): return String(localized: "Secure Enclave P-384", comment: "SSH key generation: Secure Enclave P-384 option short label")
         }
     }
 
     private var selectionFooter: String {
         switch selection {
         case .software(let type): return type.footerDescription
-        case .secureEnclave:
+        case .secureEnclave(.p256):
             return String(localized: "P-256 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum.", comment: "SSH key generation: Secure Enclave footer")
+        case .secureEnclave(.p384):
+            return String(localized: "P-384 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum.", comment: "SSH key generation: Secure Enclave P-384 footer")
         }
     }
 
@@ -311,8 +324,8 @@ struct SSHKeyGenerateView: View {
         let trimmedName = keyName.trimmingCharacters(in: .whitespaces)
 
         switch selection {
-        case .secureEnclave:
-            generateSecureEnclaveKey(name: trimmedName, authRequirement: authRequirement)
+        case .secureEnclave(let curve):
+            generateSecureEnclaveKey(name: trimmedName, curve: curve, authRequirement: authRequirement)
         case .software(let keyType):
             generateSoftwareKey(
                 name: trimmedName,
@@ -323,7 +336,7 @@ struct SSHKeyGenerateView: View {
         }
     }
 
-    private func generateSecureEnclaveKey(name: String, authRequirement: KeyAuthRequirement) {
+    private func generateSecureEnclaveKey(name: String, curve: SecureEnclaveCurve, authRequirement: KeyAuthRequirement) {
         isGenerating = true
         generationTask = Task {
             defer { isGenerating = false }
@@ -331,7 +344,7 @@ struct SSHKeyGenerateView: View {
                 // Enclave key generation does not prompt (the biometric gate
                 // is evaluated only when the key is later used to sign), so
                 // this returns immediately on the MainActor.
-                let key = try sshKeyManager.createSecureEnclaveKey(name: name, authRequirement: authRequirement)
+                let key = try sshKeyManager.createSecureEnclaveKey(name: name, curve: curve, authRequirement: authRequirement)
                 Self.logger.info("Generated Secure Enclave key: \(key.name)")
                 generatedSecureEnclaveKey = key
             } catch {
@@ -422,35 +435,12 @@ private struct SSHKeyTypeSelectionList: View {
         Form {
             if secureEnclaveAvailable {
                 Section {
-                    Button {
-                        selection = .secureEnclave
-                        dismiss()
-                    } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: "lock.shield.fill")
-                                .foregroundStyle(.indigo)
-                                .font(.title3)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text("Secure Enclave P-256")
-                                        .foregroundStyle(.primary)
-                                    HardwarePill()
-                                }
-                                Text("Private key never leaves this device. P-256 only, not post-quantum.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if selection.isSecureEnclave {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(.tint)
-                            }
-                        }
-                    }
-                    .themedRow()
+                    secureEnclaveRow(.p256)
+                    secureEnclaveRow(.p384)
                 } header: {
                     Text("Hardware-Protected")
+                } footer: {
+                    Text("P-384 is experimental: the Secure Enclave is only documented for P-256, so it may not work on every device or after a system update.")
                 }
             }
 
@@ -477,6 +467,48 @@ private struct SSHKeyTypeSelectionList: View {
         .themedList()
         .navigationTitle("Key Type")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func secureEnclaveRow(_ curve: SecureEnclaveCurve) -> some View {
+        Button {
+            selection = .secureEnclave(curve)
+            dismiss()
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundStyle(.indigo)
+                    .font(.title3)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    switch curve {
+                    case .p256:
+                        HStack(spacing: 6) {
+                            Text("Secure Enclave P-256")
+                                .foregroundStyle(.primary)
+                            HardwarePill()
+                        }
+                        Text("Private key never leaves this device. P-256 only, not post-quantum.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    case .p384:
+                        HStack(spacing: 6) {
+                            Text("Secure Enclave P-384")
+                                .foregroundStyle(.primary)
+                            ExperimentalPill()
+                        }
+                        Text("Private key never leaves this device. P-384, not post-quantum.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if selection.secureEnclaveCurve == curve {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+        }
+        .themedRow()
     }
 
     @ViewBuilder
@@ -574,7 +606,11 @@ private struct GeneratedSecureEnclaveKeyResultView: View {
                     .padding(.vertical, 4)
                     .themedRow()
                 } footer: {
-                    Text("Type ecdsa-sha2-nistp256 — a standard key your SSH server already understands.")
+                    if key.keyType == .secureEnclaveP384 {
+                        Text("Type ecdsa-sha2-nistp384, a standard key your SSH server already understands.")
+                    } else {
+                        Text("Type ecdsa-sha2-nistp256 — a standard key your SSH server already understands.")
+                    }
                 }
 
                 Section("Fingerprint") {

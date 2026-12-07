@@ -167,7 +167,7 @@ final class GPGAgentManager: ObservableObject {
                 switch key.keyType {
                 case .ed25519: return .ed25519
                 case .ecdsaP256, .secureEnclaveP256: return .ecdsaP256
-                case .ecdsaP384: return .ecdsaP384
+                case .ecdsaP384, .secureEnclaveP384: return .ecdsaP384
                 case .ecdsaP521: return .ecdsaP521
                 case .rsa: return .rsa
                 // FIDO2 / unannotated PIV: GPG forwarding doesn't

@@ -25,12 +25,11 @@ enum SSHPrivateKeyVariant: @unchecked Sendable {
     case rsa(Insecure.RSA.PrivateKey)
     case yubiKey(YubiKeyReference)
     case appleFIDO2(AppleFIDO2Reference)
-    /// Secure Enclave P-256 key, reconstructed from its device-bound
-    /// `dataRepresentation` and wrapped in NIOSSH's native
-    /// `secureEnclaveP256Key` backing. Signing routes through CryptoKit's
-    /// `SecureEnclave.P256.Signing.PrivateKey`, so the key never leaves the
-    /// enclave. All-platform (the Secure Enclave exists on visionOS too).
-    case secureEnclaveP256(NIOSSHPrivateKey)
+    /// Secure Enclave key (P-256 or P-384), reconstructed from its
+    /// device-bound `dataRepresentation`. Signing happens inside the
+    /// enclave, so the key never leaves it. All-platform (the Secure
+    /// Enclave exists on visionOS too).
+    case secureEnclave(NIOSSHPrivateKey)
     #if targetEnvironment(macCatalyst) && STANDALONE
     /// Key served by an external OpenSSH agent (1Password, Secretive,
     /// ssh-agent). Signing round-trips over the agent's unix socket.
@@ -305,7 +304,7 @@ class SSHKeyManager: ObservableObject {
 
     // MARK: - Secure Enclave Key Generation
 
-    /// Generates a P-256 signing key inside the Secure Enclave. The private
+    /// Generates a signing key inside the Secure Enclave. The private
     /// key is created in, and never leaves, the enclave: no software (this
     /// app included) can read it. Only the device-bound, opaque
     /// `dataRepresentation` reference is stored in the Keychain, so these
@@ -314,6 +313,7 @@ class SSHKeyManager: ObservableObject {
     ///
     /// - Parameters:
     ///   - name: User-facing key name.
+    ///   - curve: P-256, or P-384 where the device's enclave accepts it.
     ///   - authRequirement: `.none` signs silently while the device is
     ///     unlocked; `.perSession` / `.perUse` require Face ID / Touch ID
     ///     (or passcode) per the enclave key's own access control.
@@ -321,6 +321,7 @@ class SSHKeyManager: ObservableObject {
     ///   enclave).
     func createSecureEnclaveKey(
         name: String,
+        curve: SecureEnclaveCurve = .p256,
         authRequirement: KeyAuthRequirement = .perSession
     ) throws -> SSHKey {
         guard SecureEnclave.isAvailable else {
@@ -332,36 +333,46 @@ class SSHKeyManager: ObservableObject {
             throw ImportError.invalidName
         }
 
-        Self.logger.info("Generating Secure Enclave P-256 key '\(trimmedName)' (auth=\(authRequirement.rawValue))")
+        let keyType = curve.keyType
+        Self.logger.info("Generating \(keyType.rawValue) key '\(trimmedName)' (auth=\(authRequirement.rawValue))")
 
         // Build the enclave key's access control. The biometric/passcode
         // gate (when requested) is enforced here, at the key, rather than on
         // the Keychain item that stores its reference.
         let access = try Self.secureEnclaveAccessControl(for: authRequirement)
 
-        let seKey: SecureEnclave.P256.Signing.PrivateKey
+        let x963: Data
+        let dataRep: Data
+        let nioKey: NIOSSHPrivateKey
         do {
-            seKey = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
+            switch curve {
+            case .p256:
+                let seKey = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
+                x963 = Data(seKey.publicKey.x963Representation)
+                dataRep = seKey.dataRepresentation
+                nioKey = NIOSSHPrivateKey(secureEnclaveP256Key: seKey)
+            case .p384:
+                let seKey = try SecureEnclaveP384Key(accessControl: access)
+                x963 = Data(seKey.publicKey.x963Representation)
+                dataRep = seKey.dataRepresentation
+                nioKey = NIOSSHPrivateKey(custom: SecureEnclaveP384PrivateKey(key: seKey))
+            }
         } catch {
             Self.logger.error("Secure Enclave key creation failed: \(error.localizedDescription)")
             throw SecureEnclaveError.creationFailed(error)
         }
 
         // Fingerprint over the raw x963 public point, matching the ECDSA
-        // P-256 convention in SSHKeyParser / SSHKeyGenerator so dedup is
-        // consistent with imported / generated software P-256 keys.
-        let x963 = Data(seKey.publicKey.x963Representation)
+        // convention in SSHKeyParser / SSHKeyGenerator so dedup is
+        // consistent with imported / generated software ECDSA keys.
         let fingerprint = Self.sha256Hex(x963)
         if savedKeys.contains(where: { $0.fingerprint == fingerprint }) {
             throw ImportError.duplicateKey
         }
 
-        let dataRep = seKey.dataRepresentation
-        let nioKey = NIOSSHPrivateKey(secureEnclaveP256Key: seKey)
-
         var sshKey = SSHKey(
             name: trimmedName,
-            keyType: .secureEnclaveP256,
+            keyType: keyType,
             fingerprint: fingerprint,
             hasPassphrase: false,
             storageLevel: .deviceOnly,
@@ -374,7 +385,7 @@ class SSHKeyManager: ObservableObject {
         // nil on purpose: the enclave can't expose the scalar GPG's PKSIGN
         // needs, so SE keys must never be advertised as GPG identities.
         let signer = SSHAgentSigner(keyManager: self)
-        let blobBuffer = signer.generatePublicKeyBlob(from: .secureEnclaveP256(nioKey), keyType: .secureEnclaveP256)
+        let blobBuffer = signer.generatePublicKeyBlob(from: .secureEnclave(nioKey), keyType: keyType)
         sshKey.publicKeyBlob = blobBuffer.getData(at: blobBuffer.readerIndex, length: blobBuffer.readableBytes)
 
         // Store the opaque dataRepresentation (device-bound, useless
@@ -784,15 +795,35 @@ class SSHKeyManager: ObservableObject {
         let context = authManager.cachedSecureEnclaveContext(for: savedKey.id)
             ?? authManager.makeSecureEnclaveContext(for: savedKey, reason: reason)
         do {
-            let seKey = try SecureEnclave.P256.Signing.PrivateKey(
+            return try .secureEnclave(Self.secureEnclaveNIOKey(
+                keyType: savedKey.keyType,
                 dataRepresentation: dataRep,
                 authenticationContext: context
-            )
-            return .secureEnclaveP256(NIOSSHPrivateKey(secureEnclaveP256Key: seKey))
+            ))
         } catch {
             Self.logger.error("Failed to reconstruct Secure Enclave key: \(error.localizedDescription)")
             throw LoadError.invalidKeyData
         }
+    }
+
+    /// Rebuilds an enclave key from its stored reference, on the key's curve.
+    nonisolated private static func secureEnclaveNIOKey(
+        keyType: SSHKey.KeyType,
+        dataRepresentation: Data,
+        authenticationContext: LAContext?
+    ) throws -> NIOSSHPrivateKey {
+        if keyType == .secureEnclaveP384 {
+            let key = try SecureEnclaveP384Key(
+                dataRepresentation: dataRepresentation,
+                authenticationContext: authenticationContext
+            )
+            return NIOSSHPrivateKey(custom: SecureEnclaveP384PrivateKey(key: key))
+        }
+        let key = try SecureEnclave.P256.Signing.PrivateKey(
+            dataRepresentation: dataRepresentation,
+            authenticationContext: authenticationContext
+        )
+        return NIOSSHPrivateKey(secureEnclaveP256Key: key)
     }
 
     /// Authenticate a Secure Enclave key at LOAD time (off the SSH event
@@ -830,11 +861,11 @@ class SSHKeyManager: ObservableObject {
         }
 
         do {
-            let seKey = try SecureEnclave.P256.Signing.PrivateKey(
+            return try .secureEnclave(Self.secureEnclaveNIOKey(
+                keyType: savedKey.keyType,
                 dataRepresentation: dataRep,
                 authenticationContext: context
-            )
-            return .secureEnclaveP256(NIOSSHPrivateKey(secureEnclaveP256Key: seKey))
+            ))
         } catch {
             Self.logger.error("Failed to reconstruct Secure Enclave key: \(error.localizedDescription)")
             throw LoadError.invalidKeyData

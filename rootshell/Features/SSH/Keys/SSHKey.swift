@@ -85,17 +85,31 @@ nonisolated enum KeyAuthRequirement: String, Codable, CaseIterable, Sendable {
 // MARK: - SSH Key Model
 
 /// Represents an SSH private key stored in the keychain
-/// Metadata for an SSH key whose P-256 private key is generated inside the
+/// Metadata for an SSH key whose private key is generated inside the
 /// Secure Enclave and can never be read by software (not even this app).
 /// Only the public point is retained here so the SSH wire blob and
 /// fingerprint can be rebuilt without touching the Keychain. The opaque
 /// `dataRepresentation` reference (device-bound, useless elsewhere) lives in
 /// the Keychain under the private-key service, like any other key id.
 nonisolated struct SecureEnclaveKeyInfo: Codable, Hashable, Sendable {
-    /// Uncompressed EC public point (65 bytes: 0x04 || x || y).
+    /// Uncompressed EC public point (0x04 || x || y: 65 bytes for P-256, 97 for P-384).
     let publicKeyX963: Data
     /// When the enclave key was generated.
     let createdDate: Date
+}
+
+/// Curves a Secure Enclave key can be generated on.
+nonisolated enum SecureEnclaveCurve: Hashable, Sendable {
+    case p256
+    /// Generation throws on a device whose enclave rejects this curve.
+    case p384
+
+    var keyType: SSHKey.KeyType {
+        switch self {
+        case .p256: return .secureEnclaveP256
+        case .p384: return .secureEnclaveP384
+        }
+    }
 }
 
 /// An OpenSSH user certificate attached to a key (the contents of a `-cert.pub`
@@ -242,7 +256,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
     /// Apple FIDO2 credential info (for sk-ecdsa-sha2-nistp256 keys via AuthenticationServices)
     var appleFIDO2Info: AppleFIDO2CredentialInfo?
 
-    /// Secure Enclave metadata (for keys whose P-256 private key is
+    /// Secure Enclave metadata (for keys whose private key is
     /// generated in and never leaves the Secure Enclave). All-platform —
     /// the Secure Enclave exists on iOS, iPadOS, macOS (Apple silicon / T2),
     /// and visionOS. Presence marks the key as hardware-protected with no
@@ -423,8 +437,9 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         // Apple platform passkey (AuthenticationServices; any passkey provider)
         case applePasskey = "Passkey"
 
-        // Secure Enclave (P-256, hardware-protected; private key never leaves the device)
+        // Secure Enclave (hardware-protected; private key never leaves the device)
         case secureEnclaveP256 = "Secure Enclave P-256"
+        case secureEnclaveP384 = "Secure Enclave P-384"
 
         // External OpenSSH agent (1Password, Secretive, ssh-agent) on macOS.
         // The umbrella type for any algorithm; the real algorithm string
@@ -457,6 +472,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .appleFIDO2: return "FIDO2"
             case .applePasskey: return "PASSKEY"
             case .secureEnclaveP256: return "SE P256"
+            case .secureEnclaveP384: return "SE P384"
             case .externalAgent: return "AGENT"
             case .mldsa44Ed25519: return "MLDSA44"
             case .mldsa44: return "MLDSA44"
@@ -477,7 +493,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .yubiKeyFIDO2: return "cyan"
             case .appleFIDO2: return "teal"
             case .applePasskey: return "blue"
-            case .secureEnclaveP256: return "indigo"
+            case .secureEnclaveP256, .secureEnclaveP384: return "indigo"
             case .externalAgent: return "mint"
             case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: return "pink"
             }
@@ -496,6 +512,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .appleFIDO2: return "sk-ecdsa-sha2-nistp256@openssh.com"  // Apple FIDO2 is ECDSA P-256 only
             case .applePasskey: return "sk-ecdsa-sha2-nistp256@openssh.com"
             case .secureEnclaveP256: return "ecdsa-sha2-nistp256"  // Standard ECDSA P-256; key lives in the Secure Enclave
+            case .secureEnclaveP384: return "ecdsa-sha2-nistp384"
             case .externalAgent: return "ssh-ed25519"  // Placeholder; agent keys resolve via effectiveSSHKeyTypeString
             case .mldsa44Ed25519: return MLDSA44Ed25519SSH.algorithmName
             case .mldsa44: return "ssh-mldsa44"
@@ -507,7 +524,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         /// Whether this is a hardware security key type
         var isHardwareKey: Bool {
             switch self {
-            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256:
+            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384:
                 return true
             case .externalAgent:
                 // Not hardware, but shares the property that matters most
@@ -538,7 +555,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .rsa, .ed25519, .ecdsaP256, .ecdsaP384, .ecdsaP521,
                  .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
                 return true
-            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .externalAgent:
+            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent:
                 return false
             }
         }

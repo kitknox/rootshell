@@ -39,7 +39,7 @@ extension SSHKey.KeyType {
         case .yubiKeyFIDO2: .cyan
         case .appleFIDO2: .teal
         case .applePasskey: .blue
-        case .secureEnclaveP256: .indigo
+        case .secureEnclaveP256, .secureEnclaveP384: .indigo
         case .externalAgent: .mint
         case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: .pink
         }

@@ -172,7 +172,7 @@ private struct DefaultKeyRow: View {
         case .yubiKeyFIDO2: return .cyan
         case .appleFIDO2: return .teal
         case .applePasskey: return .blue
-        case .secureEnclaveP256: return .indigo
+        case .secureEnclaveP256, .secureEnclaveP384: return .indigo
         case .externalAgent: return .mint
         case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: return .pink
         }
@@ -219,7 +219,7 @@ private struct NonDefaultKeyRow: View {
         case .yubiKeyFIDO2: return .cyan
         case .appleFIDO2: return .teal
         case .applePasskey: return .blue
-        case .secureEnclaveP256: return .indigo
+        case .secureEnclaveP256, .secureEnclaveP384: return .indigo
         case .externalAgent: return .mint
         case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: return .pink
         }

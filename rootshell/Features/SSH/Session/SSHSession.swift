@@ -227,8 +227,8 @@ final class SSHSession: SSHTerminalSession {
                     Self.logger.info("Using ephemeral YubiKey (hardware)")
                 case .appleFIDO2:
                     Self.logger.info("Using ephemeral Apple FIDO2 key")
-                case .secureEnclaveP256:
-                    Self.logger.info("Using ephemeral Secure Enclave P-256 key")
+                case .secureEnclave:
+                    Self.logger.info("Using ephemeral Secure Enclave key")
                 #if targetEnvironment(macCatalyst) && STANDALONE
                 case .externalAgent:
                     Self.logger.info("Using ephemeral external-agent key")
@@ -277,8 +277,8 @@ final class SSHSession: SSHTerminalSession {
                         Self.logger.info("Loaded primary key: YubiKey hardware key")
                     case .appleFIDO2:
                         Self.logger.info("Loaded primary key: Apple FIDO2 security key")
-                    case .secureEnclaveP256:
-                        Self.logger.info("Loaded primary key: Secure Enclave P-256")
+                    case .secureEnclave:
+                        Self.logger.info("Loaded primary key: Secure Enclave")
                     #if targetEnvironment(macCatalyst) && STANDALONE
                     case .externalAgent:
                         Self.logger.info("Loaded primary key: external SSH agent")
@@ -1123,11 +1123,11 @@ final class FlexibleAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
                 let appleFIDO2NIO = createAppleFIDO2PrivateKey(reference: reference)
                 key = NIOSSHPrivateKey(custom: appleFIDO2NIO)
                 keyDescription = "apple-fido2"
-            case .secureEnclaveP256(let nioKey):
-                // Native NIOSSH Secure Enclave key — signing stays in the enclave
-                Self.logger.info("Auth - Trying key \(self.publicKeyIndex)/\(self.privateKeys.count): Secure Enclave P-256")
+            case .secureEnclave(let nioKey):
+                // Signing stays in the enclave
+                Self.logger.info("Auth - Trying key \(self.publicKeyIndex)/\(self.privateKeys.count): Secure Enclave")
                 key = nioKey
-                keyDescription = "secure-enclave-p256"
+                keyDescription = "secure-enclave"
             #if targetEnvironment(macCatalyst) && STANDALONE
             case .externalAgent(let reference):
                 // Signature comes from the external agent over its unix socket
