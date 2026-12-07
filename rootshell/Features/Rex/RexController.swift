@@ -622,10 +622,9 @@ final class RexController {
             }
             for tab in tabs.values where tab.rexSessionId == sessionID { tab.rexSessionLabel = label }
         case .blockOwnerChanged(let blockID, let owner, _, _):
+            // Bookkeeping only: the pane's grid follows the block's stream,
+            // which this event is not ordered with.
             blockOwners[blockID] = owner
-            // The block follows this client's size now, so the pane goes
-            // back to its own.
-            if owner == clientID { paneViews[blockID]?.herdrTargetGrid = nil }
         case .blockEvent(let blockEvent):
             handle(blockEvent)
         case .blockClosed(let blockID):

@@ -26,6 +26,8 @@ final class RexPaneSession: TerminalSession {
     /// is the program's screen, and typing reaches the program.
     var isStreamLive = false
     var lastSentGrid: (cols: Int, rows: Int)?
+    /// The surface's grid when no other grid pins it: this client's size.
+    var ownGrid: (cols: Int, rows: Int)?
     var lastSentTheme: HerdrHostTheme?
     var lastSentFocus: Bool?
 

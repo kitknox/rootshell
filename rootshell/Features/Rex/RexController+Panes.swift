@@ -53,13 +53,18 @@ extension RexController {
         _ = channel.send("session.own_block", RexOwnBlock(
             sessionId: session.sessionID, blockIds: [blockID], mode: visible ? "take" : "request"))
         if let size = view.surfaceSize, size.columns > 0, size.rows > 0 {
-            sendResize(
-                for: session,
-                cols: Int(size.columns),
-                rows: Int(size.rows),
-                cellWidthPx: Int(size.cell_width_px),
-                cellHeightPx: Int(size.cell_height_px)
-            )
+            // A pinned surface shows another grid; this client's own size
+            // is the one it had unpinned.
+            if view.herdrTargetGrid == nil { session.ownGrid = (Int(size.columns), Int(size.rows)) }
+            if let own = session.ownGrid {
+                sendResize(
+                    for: session,
+                    cols: own.cols,
+                    rows: own.rows,
+                    cellWidthPx: Int(size.cell_width_px),
+                    cellHeightPx: Int(size.cell_height_px)
+                )
+            }
         }
         sendTheme(for: session)
 
@@ -99,7 +104,7 @@ extension RexController {
               let session = paneSessions[blockID] else { return }
         switch event {
         case .live(let cols, let rows, let hold):
-            streamGridDidChange(session, cols: cols, rows: rows, hold: hold)
+            streamGridDidChange(session, cols: cols, rows: rows, ownedHere: false, hold: hold)
             // A stream that started over repainted the screen under any
             // prediction still drawn.
             if session.isStreamLive { paneViews[blockID]?.resetTypingPrediction() }
@@ -110,7 +115,7 @@ extension RexController {
             }
         case .resized(let cols, let rows, let owner, let hold):
             if let owner { blockOwners[blockID] = owner } else { blockOwners.removeValue(forKey: blockID) }
-            streamGridDidChange(session, cols: cols, rows: rows, hold: hold)
+            streamGridDidChange(session, cols: cols, rows: rows, ownedHere: owner != nil && owner == clientID, hold: hold)
         case .childExited:
             break
         case .ended(let message):
@@ -123,23 +128,27 @@ extension RexController {
 
     /// The block's output from here on is written for `cols` by `rows`, and
     /// the stream is holding it back until the pane's parser is at that
-    /// grid. A size this client set needs no wait: the pane is already
-    /// where the block is going, and waiting for a size it has since left
-    /// would stall its own resizes. Another client's size is taken on: the
-    /// pane is laid out at that grid and the output goes once the parser
-    /// confirms it, or after a moment if the pane cannot get there.
-    private func streamGridDidChange(_ session: RexPaneSession, cols: Int, rows: Int, hold: Int?) {
+    /// grid. Only the stream moves the pane's grid: ownership arrives on
+    /// the control connection, out of step with the output. Another
+    /// client's grid, or a snapshot's, pins the pane to it; this client's
+    /// sizes unpin it (`RexGridPolicy`). Output goes once the parser
+    /// confirms the grid, or after a moment if the pane cannot get there.
+    private func streamGridDidChange(_ session: RexPaneSession, cols: Int, rows: Int, ownedHere: Bool, hold: Int?) {
         guard let hold else { return }
         guard let view = paneViews[session.blockID] else {
             session.output.release(hold)
             return
         }
-        guard blockOwners[session.blockID] != clientID else {
-            view.herdrTargetGrid = nil
+        let surface = view.surfaceSize.map { (cols: Int($0.columns), rows: Int($0.rows)) }
+        if session.ownGrid == nil, view.herdrTargetGrid == nil, let surface, surface.cols > 0, surface.rows > 0 {
+            session.ownGrid = surface
+        }
+        let decision = RexGridPolicy.decide(stream: (cols, rows), own: session.ownGrid, surface: surface, ownedHere: ownedHere)
+        view.herdrTargetGrid = decision.pinned
+        if decision.releaseNow {
             session.output.release(hold)
             return
         }
-        view.herdrTargetGrid = (cols, rows)
         session.output.probe()
         let output = session.output
         Task {
@@ -227,6 +236,9 @@ extension RexController {
         guard cols > 0, rows > 0 else { return }
         // Output waiting for a grid goes once the parser says it is there.
         if session.output.isHolding { session.output.probe() }
+        // A pinned grid is the stream's, not a size this client wants.
+        guard paneViews[session.blockID]?.herdrTargetGrid == nil else { return }
+        session.ownGrid = (cols, rows)
         sendResize(for: session, cols: cols, rows: rows, cellWidthPx: cellWidthPx, cellHeightPx: cellHeightPx)
     }
 
@@ -309,15 +321,8 @@ extension RexController {
         blockOwners[blockID] = clientID
         _ = channel.send("session.own_block", RexOwnBlock(
             sessionId: session.sessionID, blockIds: [blockID], mode: "take"))
-        // The block follows this pane from here: it is no longer held to
-        // the size another client gave it. It leaves that size once it has
-        // read what it was sent for it.
-        guard let view = paneViews[blockID], view.herdrTargetGrid != nil else { return }
-        Task { [weak self, weak view] in
-            await view?.waitUntilOutputIsParsed()
-            guard let self, let view, self.blockOwners[blockID] == self.clientID else { return }
-            view.herdrTargetGrid = nil
-        }
+        // The pane keeps any grid it is pinned to: the stream's resize to
+        // this client's size unpins it, after the output written before it.
     }
 
     // MARK: - Tab selection

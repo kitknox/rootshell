@@ -713,4 +713,43 @@ final class RexStreamRecoveryTests: XCTestCase {
         XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data([0x41, 0xFF])), 2)
         XCTAssertEqual(RexInputQueue.wholeCharacterCount(of: Data([0x80, 0x80])), 2)
     }
+
+    // MARK: - Pane grid
+
+    private func decide(_ stream: (Int, Int), own: (Int, Int)?, surface: (Int, Int)?, ownedHere: Bool) -> RexGridPolicy.Decision {
+        RexGridPolicy.decide(
+            stream: (stream.0, stream.1),
+            own: own.map { (cols: $0.0, rows: $0.1) },
+            surface: surface.map { (cols: $0.0, rows: $0.1) },
+            ownedHere: ownedHere)
+    }
+
+    func testGridSnapshotAtAnotherGridPinsAndWaits() {
+        // A replay after a reconnect, taken while another client sized the block.
+        XCTAssertEqual(decide((120, 40), own: (80, 24), surface: (80, 24), ownedHere: false),
+                       .init(pinned: (120, 40), releaseNow: false))
+    }
+
+    func testGridSnapshotAtOwnGridReleases() {
+        XCTAssertEqual(decide((80, 24), own: (80, 24), surface: (80, 24), ownedHere: false),
+                       .init(pinned: nil, releaseNow: true))
+    }
+
+    func testGridReturnToOwnWhilePinnedWaitsForParser() {
+        // The block comes back to this client: output for it waits until the
+        // surface has left the other client's grid.
+        XCTAssertEqual(decide((80, 24), own: (80, 24), surface: (120, 40), ownedHere: true),
+                       .init(pinned: nil, releaseNow: false))
+    }
+
+    func testGridAnotherClientsSizeAtSurfaceGridReleases() {
+        XCTAssertEqual(decide((120, 40), own: (80, 24), surface: (120, 40), ownedHere: false),
+                       .init(pinned: (120, 40), releaseNow: true))
+    }
+
+    func testGridStaleOwnSizeNeitherPinsNorStalls() {
+        // A resize for a size this client has since left, mid-drag.
+        XCTAssertEqual(decide((90, 24), own: (100, 24), surface: (100, 24), ownedHere: true),
+                       .init(pinned: nil, releaseNow: true))
+    }
 }
