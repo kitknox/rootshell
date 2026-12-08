@@ -1582,7 +1582,7 @@ extension Ghostty.TerminalView {
         guard !coversGatewayShell else { return false }
         noteUserInput()
         invalidateWritingAssistance(resetDocument: true)
-        guard surface != nil, !text.isEmpty else { return false }
+        guard let surface, !ghostty_surface_input_suppressed(surface), !text.isEmpty else { return false }
 
         if recordHistory {
             ClipboardHistoryManager.shared.record(text, source: .paste)
@@ -1821,6 +1821,9 @@ extension Ghostty.TerminalView {
         // controller, so panes/normal terminals are unaffected.
         if data.count == 1, data.first == 0x1b, (tmuxController?.isActive == true || isTmuxGatewaySurfaceActive) {
             sendTmuxDetach()
+            return
+        }
+        if let surface, ghostty_surface_input_suppressed(surface) {
             return
         }
         // Normal typing already suppressed output coalescing in `noteUserInput()`;

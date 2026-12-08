@@ -886,6 +886,17 @@ actor TSSHCallGate {
         try await runOnWorker { try s.write(data) }
     }
 
+    /// Synchronous session write for per-transport serial send queues,
+    /// avoiding actor and continuation hops on every keystroke while keeping
+    /// `Iosbridge*` handles encapsulated inside the gate.
+    nonisolated func writeBlocking(_ sessionRef: TSSHSessionRef, _ data: Data) throws {
+        let session = registry.withLock { $0.sessions[sessionRef] }
+        guard let session else {
+            throw TSSHCallGateError.unknownSession
+        }
+        try session.write(data)
+    }
+
     func resize(_ sessionRef: TSSHSessionRef, rows: Int, cols: Int) async throws {
         let session = registry.withLock { $0.sessions[sessionRef] }
         guard let session else {

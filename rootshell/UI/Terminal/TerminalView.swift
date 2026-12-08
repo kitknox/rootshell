@@ -1158,6 +1158,10 @@ extension Ghostty {
             set { surfaceController.responseFd = newValue }
         }
 
+        var responseReceiptTracker: TerminalResponseReceiptTracker? {
+            surfaceController.responseReceiptTracker
+        }
+
         /// This gateway's owner-surface key (`Int(bitPattern:)`), used to key the
         /// tmux debug byte counters so simultaneous gateways don't share counts.
         /// 0 = none.
@@ -6440,11 +6444,10 @@ extension Ghostty.TerminalView {
             view.noteTypingPredictionKey(mayCarryInput: mayCarryInput)
             event.withCValue { ghostty_surface_key(surface, $0) }
             // A Rex pane's keys go to its server, except what the surface's
-            // own bindings took: a press a binding consumed, and the
-            // release that pairs with it. The surface says which after the
-            // fact, so a binding that declined or passes its key on still
-            // reaches the program. No surface is read for it: a binding
-            // that closes the pane counts, whenever the surface goes.
+            // own bindings took or input-suppression checks (read-only mode,
+            // VT Keyboard Action Mode, exited child) blocked. No surface is
+            // read for it: a binding that closes the pane counts, whenever
+            // the surface goes.
             if view.isRexPane, !ghostty_last_key_taken_by_binding() {
                 view.sendRexKey(
                     hidUsage: keyCode.rawValue, action: action, mods: mods, consumedMods: consumedMods,

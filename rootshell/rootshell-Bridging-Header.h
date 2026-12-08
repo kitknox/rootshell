@@ -134,6 +134,32 @@ bool ghostty_surface_selection_handle_drag_begin(ghostty_surface_t surface, bool
 /// that spans more than one screen. Returns false if there is no selection.
 bool ghostty_surface_selection_viewport_visibility(ghostty_surface_t surface, bool* start_visible, bool* end_visible);
 
+static inline uint64_t rootshell_receipt_ring_queued_count(const ghostty_prediction_receipt_ring_s* ring) {
+    return __atomic_load_n(&ring->queued_count, __ATOMIC_SEQ_CST);
+}
+
+static inline uint64_t rootshell_receipt_ring_written_count(const ghostty_prediction_receipt_ring_s* ring) {
+    return __atomic_load_n(&ring->written_count, __ATOMIC_SEQ_CST);
+}
+
+static inline bool rootshell_receipt_ring_read_entry(
+    const ghostty_prediction_receipt_ring_s* ring,
+    uint64_t index,
+    uint64_t* out_target_bytes,
+    uint64_t* out_noted_ns
+) {
+    uint64_t idx = index % GHOSTTY_PREDICTION_RECEIPT_RING_CAP;
+    uint64_t target = __atomic_load_n(&ring->target_bytes[idx], __ATOMIC_SEQ_CST);
+    uint64_t noted = __atomic_load_n(&ring->noted_ns[idx], __ATOMIC_SEQ_CST);
+    uint64_t begin = __atomic_load_n(&ring->write_begin, __ATOMIC_SEQ_CST);
+    if (begin - index > GHOSTTY_PREDICTION_RECEIPT_RING_CAP) {
+        return false;
+    }
+    *out_target_bytes = target;
+    *out_noted_ns = noted;
+    return true;
+}
+
 #ifdef __cplusplus
 }
 #endif

@@ -183,6 +183,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
 
 extension Ghostty.TerminalView {
     var terminalResponseFd: Int32 { responseFd }
+    var terminalResponseReceiptTracker: TerminalResponseReceiptTracker? { responseReceiptTracker }
     var terminalResponseReadQueue: DispatchQueue { readQueue }
     var terminalResponseTmuxGatewayOwnerKey: Int { tmuxGatewayOwnerKey }
     var terminalResponseHasTmuxController: Bool { tmuxController != nil }

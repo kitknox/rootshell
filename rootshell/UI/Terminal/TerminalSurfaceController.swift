@@ -60,6 +60,7 @@ final class TerminalSurfaceController: NSObject {
     private(set) var surface: ghostty_surface_t?
     var slaveFd: Int32 = -1
     var responseFd: Int32 = -1
+    private(set) var responseReceiptTracker: TerminalResponseReceiptTracker?
 
     private(set) var hasRenderedFirstFrame = false
     /// The frame the layer showed when the pane was occluded or re-shown. The
@@ -393,6 +394,13 @@ final class TerminalSurfaceController: NSObject {
 
         slaveFd = ghostty_surface_get_slave_fd(newSurface)
         responseFd = ghostty_surface_response_read_fd(newSurface)
+        if responseFd >= 0,
+           let tracker = Ghostty.SurfaceCallbackContext.receiptTracker(fromUserdata: surfaceCfg.userdata) {
+            ghostty_surface_set_response_receipt_target(newSurface, tracker.ringPointer)
+            responseReceiptTracker = tracker
+        } else {
+            responseReceiptTracker = nil
+        }
         host.surfaceOutputPipeline.configure(fd: slaveFd)
 
         if slaveFd >= 0 && responseFd >= 0 {
@@ -945,6 +953,7 @@ final class TerminalSurfaceController: NSObject {
         host.surfaceControllerDidSetSurface(nil)
         slaveFd = -1
         responseFd = -1
+        responseReceiptTracker = nil
 
         nonisolated(unsafe) let surfacePtr = surface
         Ghostty.TerminalView.ghosttyAPIQueue.async {

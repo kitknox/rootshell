@@ -14,6 +14,10 @@ extension Ghostty {
     /// a save timeout leaks it), so a late callback finds nil, not a freed view.
     nonisolated final class SurfaceCallbackContext: @unchecked Sendable {
         weak var owner: AnyObject?
+        /// Bound to the native surface's lifetime: released only after
+        /// `ghostty_surface_free` joins the IO thread (or retained with the
+        /// surface if a wedged scrollback save forces a surface leak).
+        let receiptTracker = TerminalResponseReceiptTracker()
 
         private init(owner: AnyObject) {
             self.owner = owner
@@ -33,6 +37,12 @@ extension Ghostty {
         /// pass nil userdata, so callbacks never reach here for them).
         static func owner(fromUserdata userdata: UnsafeMutableRawPointer) -> AnyObject? {
             (Unmanaged<AnyObject>.fromOpaque(userdata).takeUnretainedValue() as? SurfaceCallbackContext)?.owner
+        }
+
+        /// The response-pipe receipt tracker sharing this surface's lifetime.
+        static func receiptTracker(fromUserdata userdata: UnsafeMutableRawPointer?) -> TerminalResponseReceiptTracker? {
+            guard let userdata else { return nil }
+            return (Unmanaged<AnyObject>.fromOpaque(userdata).takeUnretainedValue() as? SurfaceCallbackContext)?.receiptTracker
         }
 
         /// Frees a terminal surface, then its context: no callback can follow

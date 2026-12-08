@@ -39,6 +39,10 @@ extension Ghostty.TerminalView {
     }
 
     func rexDeliver(_ incoming: RexIncomingFiles, origin: RexFileOrigin) {
+        if let surface, ghostty_surface_input_suppressed(surface) {
+            Self.removeTemporary(incoming.temporary)
+            return
+        }
         // A folder's path is typed, as in any other pane; a trailing space
         // keeps it apart from the paths the server types for the files.
         if !incoming.folders.isEmpty {

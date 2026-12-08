@@ -91,22 +91,26 @@ extension Ghostty.TerminalView {
         refreshTypingPrediction()
         guard typingPredictionMode != GHOSTTY_PREDICTION_OFF, !dictationDelivering,
               !data.isEmpty, let surface else { return }
-        if ghostty_surface_prediction_begin_input(surface) {
-            typingPredictionAckSession?.requestPredictionReceipt()
-        }
+        let wantsReceipt = ghostty_surface_prediction_begin_input(surface)
         data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             ghostty_surface_prediction_input(surface, base.assumingMemoryBound(to: CChar.self), UInt(data.count))
         }
+        if wantsReceipt, let ackSession = typingPredictionAckSession {
+            let sentBefore = SSHPredictionAckProbe.now()
+            if responseReceiptTracker?.deferIfPipeReceiptsPending(sentBefore: sentBefore) != true {
+                ackSession.requestPredictionReceipt(sentBefore: sentBefore)
+            }
+        }
     }
 
     /// A key is about to go through the terminal's key encoder, which notes
-    /// it for prediction itself; its bytes reach the session afterwards.
+    /// it for prediction itself and publishes the receipt offset and timestamp
+    /// into the surface's receipt ring before writing the encoded key bytes.
     func noteTypingPredictionKey(mayCarryInput: Bool) {
         refreshTypingPrediction()
-        guard mayCarryInput, typingPredictionMode != GHOSTTY_PREDICTION_OFF, let surface,
-              ghostty_surface_prediction_begin_input(surface) else { return }
-        typingPredictionAckSession?.requestPredictionReceipt()
+        guard mayCarryInput, typingPredictionMode != GHOSTTY_PREDICTION_OFF, let surface else { return }
+        _ = ghostty_surface_prediction_begin_input(surface)
     }
 
     private var resolvedTypingPredictionMode: ghostty_prediction_mode_e {
