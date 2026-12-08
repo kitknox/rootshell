@@ -9,6 +9,7 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import CoreGraphics
 import Foundation
 
 extension RexController {
