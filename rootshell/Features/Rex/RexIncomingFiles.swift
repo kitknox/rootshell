@@ -67,6 +67,7 @@ nonisolated struct RexIncomingFiles: Sendable {
         return data.map(Kind.data)
     }
 
+    @MainActor
     static func load(_ providers: [NSItemProvider]) async -> RexIncomingFiles {
         var result = RexIncomingFiles()
         let folder = FileManager.default.temporaryDirectory
@@ -103,9 +104,7 @@ nonisolated struct RexIncomingFiles: Sendable {
         }
         if !leftovers.isEmpty {
             let attachments = await withCheckedContinuation { continuation in
-                Task { @MainActor in
-                    PasteAttachmentDetector.load(from: leftovers) { continuation.resume(returning: $0) }
-                }
+                PasteAttachmentDetector.load(from: leftovers) { continuation.resume(returning: $0) }
             }
             for attachment in attachments where !attachment.data.isEmpty {
                 result.files.append(RexIncomingFile(source: .data(attachment.data, name: attachment.suggestedName), originalPath: nil))
@@ -175,10 +174,11 @@ nonisolated struct RexIncomingFiles: Sendable {
     /// The provider's file for `type`, copied into a folder of ours: the
     /// one it hands over is removed when the callback returns.
     private static func copyFile(from provider: NSItemProvider, type: String, into folder: URL) async -> URL? {
-        await withCheckedContinuation { continuation in
+        let suggestedName = provider.suggestedName
+        return await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
                 guard let url else { continuation.resume(returning: nil); return }
-                var name = provider.suggestedName.map(RexFileTransfer.safeFileName) ?? url.lastPathComponent
+                var name = suggestedName.map(RexFileTransfer.safeFileName) ?? url.lastPathComponent
                 if (name as NSString).pathExtension.isEmpty, let ext = UTType(type)?.preferredFilenameExtension {
                     name += "." + ext
                 }
