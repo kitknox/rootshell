@@ -14,7 +14,7 @@
 
 ## About
 
-rootshell is an MIT-licensed open source terminal emulator built for Apple platforms. It features GPU-accelerated rendering powered by libghostty, native SSH with post-quantum key exchange, Secure Enclave key storage, VPN tunneling, a built-in Tailscale client, HTTP and HTTPS traffic capture, high performance HEVC screen sharing for Mac and Linux, an agent inbox that tracks coding agents and long-running commands across sessions, end-to-end encrypted push notifications and coding-agent hooks, a built-in file browser and native git client, a voice-controlled AI agent, cloud provider integration (AWS, Azure, Linode, DigitalOcean), Kubernetes node debugging, native tmux and herdr control modes, and Rootshell Roam, a mosh-compatible and tssh (QUIC+KCP) mobile terminal protocol with seamless network roaming and session persistence.
+rootshell is an MIT-licensed open source terminal emulator built for Apple platforms. It features GPU-accelerated rendering powered by libghostty, native SSH with post-quantum key exchange, Secure Enclave key storage, VPN tunneling, a built-in Tailscale client, HTTP and HTTPS traffic capture, high performance HEVC screen sharing for Mac and Linux, an agent inbox that tracks coding agents and long-running commands across sessions, end-to-end encrypted push notifications and coding-agent hooks, a built-in file browser and native git client, a voice-controlled AI agent, cloud provider integration (AWS, Azure, Linode, DigitalOcean), Kubernetes node debugging, native tmux, herdr, and Rex server integration, and Rootshell Roam, a mosh-compatible and tssh (QUIC+KCP) mobile terminal protocol with seamless network roaming and session persistence.
 
 For full feature details, screenshots, and documentation, visit **[www.rootshell.com](https://www.rootshell.com)**.
 
@@ -76,7 +76,7 @@ brew install --cask rootshell
 - **Tabs & Splits** - Resizable split windows within tabs with session persistence
 - **Tab Bar Position** - Put any horizontal tab style at the top or below the terminal, above the keyboard or toolbar when it is visible
 - **Rounded Panes** - Optional style that draws panes, splits, and docked sidebars as separate rounded cards with lit edges and gaps between them; integrated tabs join the card and show progress
-- **Program Icons** - Tabs and the sidebar show the logo of the program in the focused pane: shells (bash, zsh, fish, Nushell, Elvish, xonsh), editors (Vim, Neovim, Helix, Emacs), monitors (htop, btop), and tools such as Git, Python, Ruby, Node.js, Cargo, Deno, Homebrew, and tmux, with category icons for everything else. Automatic in macOS local shells and tmux and herdr control mode; elsewhere, source the [bash/zsh](scripts/shell-integration-demo.sh) or [fish](scripts/shell-integration-demo.fish) shell integration demo
+- **Program Icons** - Tabs and the sidebar show the logo of the program in the focused pane: shells (bash, zsh, fish, Nushell, Elvish, xonsh), editors (Vim, Neovim, Helix, Emacs), monitors (htop, btop), and tools such as Git, Python, Ruby, Node.js, Cargo, Deno, Homebrew, and tmux, with category icons for everything else. Automatic in macOS local shells, Rex, and tmux and herdr control mode; elsewhere, source the [bash/zsh](scripts/shell-integration-demo.sh) or [fish](scripts/shell-integration-demo.fish) shell integration demo
 - **Session Restoration** - Tabs, splits, themes, and connections restore automatically on launch
 - **Nerd Fonts** - Multiple monospace Nerd Fonts built-in with full icon support
 - **Custom Font Import** - Import TTF and OTF fonts with live preview, auto-grouped by family, or choose monospace fonts installed by other apps
@@ -113,6 +113,16 @@ Requires **rootshell 1.0.12-147 or newer** and **herdr 0.9.0 or newer** on the h
 
 See the [herdr control mode guide](docs/herdr-control-mode.md) for setup, the fork and fallback comparison, installation, returning to upstream herdr, and protocol details.
 
+### Rex
+
+- **Flexible Connections** - Connect to a local Rex server on Mac, over SSH or tssh (with session discovery and profile auto-start for the last-used or a named session), at a Tailscale address, or by scanning a QR code or pasting a pairing link over an encrypted relay tunnel with no account required (direct pairing and tailnet connections are excluded from China App Store builds)
+- **Native Sessions, Tabs & Splits** - Persistent Rex sessions stay running on the server after you disconnect and appear under one server header in the sidebar as native tabs and splits. Create and rename sessions and tabs, split, move, resize, or zoom panes, reopen closed tabs, and detach without stopping remote programs. On attach or reconnect, each pane restores its screen, scrollback, and cursor before streaming live output
+- **Floating Panes** - Open, float, dock, move, resize, minimize, and restore floating panes over a window's layout (⌘⌥N, ⌘⌥Return, ⌘⌥M, ⌘⌥⇧Return). Floating panes match your tab style, corners, program icons, and agent badges, and minimized panes can be tapped to restore or dragged to another corner
+- **Typing Prediction & Offline Recovery** - Local echo on remote Rex servers reduces perceived latency. Reconnecting panes accept typing while offline and deliver queued keystrokes to the original pane in order when the connection returns; over tssh, panes show the roaming banner and wait out longer outages
+- **File Transfers & Path Tools** - Drag, drop, or paste files, images, and folders into a Rex pane to upload them and insert the remote path (local Mac servers reuse readable paths directly). Browse the remote program's folder with **Insert → Path**, preview paths shown in a pane with Quick Look, and transfer files or directories (`-r`) between the local shell and a connected Rex server using `rex cp` (for example, `rex cp report.pdf :docs/` or `rex cp :docs/report.pdf .`)
+- **Remote Control & Server Actions** - Optionally enable Remote Control (off by default in Settings → Connections → Multiplexers) so `rex open` can open server files, URLs, or forwarded localhost sign-in pages (over SSH) on your device and `rex do` can split, close, or move panes and tabs. Run server-defined actions from **Run Rex Action** in the tab menu, including text prompts and searchable pickers
+- **Agent Status & Connection Info** - Coding agent badges restore on attach and update live in Rex panes. Connection Info reports the Rex server version, connection state, working directory, active sizing client, and SSH or tssh gateway details
+
 ### Visual Effects
 - **Custom Shaders** - Import shaders directly from Shadertoy with full uniform support
 - **Cursor Effects** - Warp, Sweep, Tail, and Blaze cursor animations
@@ -144,8 +154,8 @@ See the [herdr control mode guide](docs/herdr-control-mode.md) for setup, the fo
 - **Native SCP & SFTP** - Built-in `scp` and interactive `sftp` client with tab completion, glob patterns, and real-time progress
 - **File Manager** - Two-pane browser (⌘⇧U) for local folders, SSH and tssh hosts, and S3-compatible cloud storage, with a transfer queue, Quick Look previews, pasting files from the clipboard, and hardware keyboard navigation. **Browse as Root** switches a remote pane to sudo, with password and one-time-code prompts in a sheet
 - **Background SSH Tunnels** - Maintain port forwards without a terminal UI with auto-start on launch and byte transfer statistics
-- **Auto-start Multiplexer** - Automatically attach to or create a tmux, herdr or zmx session on connect
-- **Multiplexer Session Discovery** - After connecting, lists active tmux, zellij, herdr and zmx sessions with per-multiplexer detail and a live terminal preview
+- **Auto-start Multiplexer** - Automatically attach to or create a tmux, herdr, Rex, or zmx session on connect
+- **Multiplexer Session Discovery** - After connecting, lists active tmux, zellij, herdr, Rex, and zmx sessions with per-multiplexer detail and a live terminal preview
 - **Host Shorthand (HSS)** - Pattern-based hostname expansion with YAML configuration
 - **Connection Health** - Real-time RTT and packet loss tracking with time series chart and negotiated cryptographic algorithm details
 - **Transfer to Nearby Device** - Hand off a live tssh session to another iCloud-paired device; the receiver reattaches to the same tsshd PTY with recent scrollback intact
@@ -229,7 +239,7 @@ To start capturing:
 
 ### Agent Inbox
 - **Coding Agent Cards** - Claude Code, Codex, Cursor, Copilot, OpenCode, Antigravity, and Pi are recognized in any tab and shown in the vertical tab bar as cards with live status: working, waiting for your input, or done
-- **On-Device Detection** - Detection reads the terminal screen on device, so it works identically for local shells, SSH, tssh, and tmux control mode panes with nothing to install on the server. Split tabs are pane-aware: tapping a card focuses the exact pane
+- **On-Device Detection** - Detection reads the terminal screen on device, so it works identically for local shells, SSH, tssh, Rex, and tmux control mode panes with nothing to install on the server. Split tabs are pane-aware: tapping a card focuses the exact pane
 - **Program Status Protocol** - Programs can report working, idle, waiting, completed, and failed states plus progress directly over OSC 7501, taking priority over screen detection. The bundled Vim and Helix report their own status, including failed saves
 - **Smart Notifications** - One notification per event, and an agent that delegates to background agents is tracked through the wait instead of reported done early
 - **Agent Messages** - Notifications from coding-agent hooks collect in an inbox panel (⌃⌘I) with Needs You, Working, Done, Failed, and Archived sections; select one to open its pane. The Live Activity can show an unread count or unread statuses
