@@ -318,11 +318,11 @@ extension MainView {
 
         for tab in terminals {
             if tab.id == selectedID || tab.id == previewedID || exposeVisibleIDs.contains(tab.id) {
-                for terminal in tab.splitTree { terminal.setOcclusion(true) }
+                tab.splitTree.setOcclusion(visible: true)
             } else if preserveIDs.contains(tab.id) {
                 continue
             } else {
-                for terminal in tab.splitTree { terminal.setOcclusion(false) }
+                tab.splitTree.setOcclusion(visible: false)
             }
         }
 
@@ -903,7 +903,7 @@ extension MainView {
                     // chunked replay. All panes: VNC panes clear their
                     // presentation suspend through setOcclusion(true) too.
                     let currentVisiblePanes: [SplitPaneView] =
-                        resolveVisibleTab().map { Array($0.splitTree) } ?? []
+                        resolveVisibleTab().map { $0.splitTree.shownLeaves } ?? []
                     for pane in currentVisiblePanes {
                         pane.setOcclusion(true)
                     }
@@ -927,7 +927,7 @@ extension MainView {
                 //    resumes alongside the terminal renderers.
                 let occStart = CFAbsoluteTimeGetCurrent()
                 let currentVisiblePanes: [SplitPaneView] =
-                    currentTab.map { Array($0.splitTree) } ?? []
+                    currentTab.map { $0.splitTree.shownLeaves } ?? []
                 for pane in currentVisiblePanes {
                     pane.setOcclusion(true)
                 }
@@ -948,7 +948,7 @@ extension MainView {
             }
         } else {
             let occStart = CFAbsoluteTimeGetCurrent()
-            let visiblePanes: [SplitPaneView] = visibleTab.map { Array($0.splitTree) } ?? []
+            let visiblePanes: [SplitPaneView] = visibleTab.map { $0.splitTree.shownLeaves } ?? []
             for pane in visiblePanes {
                 pane.setOcclusion(true)
                 if pane.asTerminal != nil {

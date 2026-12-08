@@ -238,11 +238,16 @@ extension MainView {
             }
             // Keep the dialog's view builder outside this large modifier chain.
             .modifier(CloseConfirmationDialogModifier(
-                title: "Close Pane?",
-                confirmTitle: "Close Pane",
-                message: "Closing this pane will end its current session.",
+                title: pendingClosePaneCompanionIDs.isEmpty ? "Close Pane?" : "Close Panes?",
+                confirmTitle: pendingClosePaneCompanionIDs.isEmpty ? "Close Pane" : "Close Panes",
+                message: pendingClosePaneCompanionIDs.isEmpty
+                    ? "Closing this pane will end its current session."
+                    : "Closing these panes will end their current sessions.",
                 targetExists: pendingClosePaneExists,
-                dismiss: { pendingClosePaneID = nil },
+                dismiss: {
+                    pendingClosePaneID = nil
+                    pendingClosePaneCompanionIDs = []
+                },
                 confirm: { confirmPendingPaneClose() }
             ))
             .modifier(CloseConfirmationDialogModifier(

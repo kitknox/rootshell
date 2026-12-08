@@ -6,12 +6,24 @@
 //  Captures tree structure and connection configs without UIView references.
 //
 
+import CoreGraphics
 import Foundation
 
 /// Codable representation of a split tree for state persistence
 nonisolated struct SerializableSplitTree: Codable, Equatable, Sendable {
     let root: SerializableNode?
     let zoomedPath: [PathComponent]?  // Path to zoomed node (if any)
+    /// A local tab's floating groups, back to front. Nil in older saves.
+    let floating: [FloatingLayer]?
+
+    nonisolated struct FloatingLayer: Codable, Equatable, Sendable {
+        let id: String
+        /// x, y, width and height as fractions of the tab.
+        let frame: [Double]
+        let node: SerializableNode
+        let isMinimized: Bool
+        let title: String?
+    }
 
     nonisolated enum PathComponent: String, Codable, Sendable {
         case left
@@ -83,14 +95,14 @@ nonisolated struct SerializableSplitTree: Codable, Equatable, Sendable {
 
     /// Create an empty tree
     init() {
-        self.root = nil
-        self.zoomedPath = nil
+        self.init(root: nil, zoomedPath: nil)
     }
 
     /// Create from root and zoomed path
-    init(root: SerializableNode?, zoomedPath: [PathComponent]?) {
+    init(root: SerializableNode?, zoomedPath: [PathComponent]?, floating: [FloatingLayer]? = nil) {
         self.root = root
         self.zoomedPath = zoomedPath
+        self.floating = floating
     }
 
     /// Whether the tree is empty
@@ -98,16 +110,19 @@ nonisolated struct SerializableSplitTree: Codable, Equatable, Sendable {
         root == nil
     }
 
+    /// The layout's nodes, then each floating group's.
+    private var nodes: [SerializableNode] {
+        (root.map { [$0] } ?? []) + (floating ?? []).map(\.node)
+    }
+
     /// Get all terminal IDs in the tree (in order)
     var allTerminalIds: [UUID] {
-        guard let root = root else { return [] }
-        return root.allTerminalIds
+        nodes.flatMap(\.allTerminalIds)
     }
 
     /// Get all leaf data in the tree (in order)
     var allLeaves: [SerializableNode.LeafData] {
-        guard let root = root else { return [] }
-        return root.allLeaves
+        nodes.flatMap(\.allLeaves)
     }
 }
 
@@ -152,7 +167,20 @@ extension SplitTree where ViewType == SplitPaneView {
             zoomedPath = pathToNode(zoomed)
         }
 
-        return SerializableSplitTree(root: serializedRoot, zoomedPath: zoomedPath)
+        // Only the app's own groups: a server's are rebuilt from the server.
+        // A minimized group keeps its capsule's title.
+        let shown = floating.map { ($0, false, $0.title) }
+        let hidden = minimized.compactMap { entry in entry.layer.map { ($0, true, entry.title) } }
+        let layers = (shown + hidden).compactMap { layer, isMinimized, title -> SerializableSplitTree.FloatingLayer? in
+            guard LocalFloatingPanes.isLocalLayer(layer.id), let node = serializeNode(layer.node) else { return nil }
+            let frame = layer.frame
+            return SerializableSplitTree.FloatingLayer(
+                id: layer.id, frame: [frame.minX, frame.minY, frame.width, frame.height].map(Double.init),
+                node: node, isMinimized: isMinimized, title: title.isEmpty ? nil : title)
+        }
+
+        return SerializableSplitTree(root: serializedRoot, zoomedPath: zoomedPath,
+                                     floating: layers.isEmpty ? nil : layers)
     }
 
     /// Serialize a single node. Returns nil for leaves that cannot be

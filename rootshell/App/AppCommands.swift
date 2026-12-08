@@ -31,6 +31,10 @@ private struct MinimizesFloatingPanesKey: FocusedValueKey {
     typealias Value = Bool
 }
 
+private struct OpensFloatingPanesKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
 extension FocusedValues {
     var canChoosePaneToSwap: Bool? {
         get { self[CanChoosePaneToSwapKey.self] }
@@ -40,15 +44,21 @@ extension FocusedValues {
         get { self[CanChoosePaneToZoomKey.self] }
         set { self[CanChoosePaneToZoomKey.self] = newValue }
     }
-    /// The selected tab's window can hold floating panes (Rex, tmux 3.8).
+    /// The selected tab's window can hold floating panes (Rex, tmux 3.8, local tabs).
     var holdsFloatingPanes: Bool? {
         get { self[HoldsFloatingPanesKey.self] }
         set { self[HoldsFloatingPanesKey.self] = newValue }
     }
-    /// ...and can minimize them (Rex; tmux 3.8 cannot hide a floating pane).
+    /// ...and can minimize them.
     var minimizesFloatingPanes: Bool? {
         get { self[MinimizesFloatingPanesKey.self] }
         set { self[MinimizesFloatingPanesKey.self] = newValue }
+    }
+    /// ...and can open a new one there: a tab of remote screens alone has
+    /// no shell to copy.
+    var opensFloatingPanes: Bool? {
+        get { self[OpensFloatingPanesKey.self] }
+        set { self[OpensFloatingPanesKey.self] = newValue }
     }
 }
 
@@ -620,6 +630,7 @@ struct TerminalCommands: Commands {
     @FocusedValue(\.canChoosePaneToSwap) private var canChoosePaneToSwap
     @FocusedValue(\.holdsFloatingPanes) private var holdsFloatingPanes
     @FocusedValue(\.minimizesFloatingPanes) private var minimizesFloatingPanes
+    @FocusedValue(\.opensFloatingPanes) private var opensFloatingPanes
 
     var body: some Commands {
         CommandMenu("Terminal") {
@@ -717,6 +728,7 @@ struct TerminalCommands: Commands {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuNewFloatingPane(_:)))
                 }
                 .modifier(DynamicShortcut(action: .new_floating_pane, shortcuts: shortcutState.shortcuts))
+                .disabled(opensFloatingPanes != true)
                 Button("Float or Dock Pane") {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuFloatPane(_:)))
                 }

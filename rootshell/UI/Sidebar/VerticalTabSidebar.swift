@@ -1871,6 +1871,7 @@ struct VerticalTabSidebar: View {
         connectionInfoItem(for: tab)
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
         RexTabMenuItems(tab: tab)
+        LocalFloatingPanesMenuItems(tab: tab)
         transferAndThemeItems(for: tab)
         moveToWindowItems(for: tab)
         groupOverrideMenuItem(for: tab)

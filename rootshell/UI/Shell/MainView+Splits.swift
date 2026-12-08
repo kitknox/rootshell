@@ -186,7 +186,47 @@ extension MainView {
             return
         }
 
-        guard let app = ghosttyApp.app else { return }
+        guard let newTerminalView = makeSplitTerminal(
+            from: focusedTerminal, startDirectory: startDirectory, tabID: terminals[selectedTabIndex].id) else { return }
+
+        // Insert the new split
+        do {
+            terminals[selectedTabIndex].splitTree = try terminals[selectedTabIndex].splitTree.insert(
+                view: newTerminalView,
+                at: focusedTerminal,
+                direction: direction
+            )
+            setFocusedTerminal(newTerminalView, inTab: selectedTabIndex)
+
+            // Post layout invalidation to ensure all terminals receive resize notification
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                NotificationCenter.default.post(name: .terminalLayoutInvalidation, object: nil)
+            }
+        } catch {
+            Ghostty.logger.error("Failed to create split: \(error)")
+        }
+    }
+
+    /// Opens a shell like the tab's focused one in a new floating pane over
+    /// a local tab's layout, and gives it the keyboard.
+    func createLocalFloatingPane(inTabWithID tabID: UUID) {
+        guard let tabIndex = terminals.firstIndex(where: { $0.id == tabID }) else { return }
+        let tab = terminals[tabIndex]
+        guard LocalFloatingPanes.manages(tab),
+              let source = LocalFloatingPanes.sourceTerminal(in: tab),
+              let view = makeSplitTerminal(from: source, startDirectory: nil, tabID: tab.id) else { return }
+        LocalFloatingPanes.shared.addLayer(holding: view, to: tab)
+        if tabIndex == selectedTabIndex {
+            setFocusedTerminal(view, inTab: tabIndex)
+        } else {
+            tab.focusedPane = view
+        }
+    }
+
+    /// A new terminal for a split of `focusedTerminal`'s tab, connected as it is.
+    private func makeSplitTerminal(from focusedTerminal: Ghostty.TerminalView, startDirectory: String?,
+                                   tabID: UUID) -> Ghostty.TerminalView? {
+        guard let app = ghosttyApp.app else { return nil }
 
         // Get connection config from FOCUSED terminal (not tab level)
         // Use forNewSplit() to create fresh session IDs for K8s, etc.
@@ -229,33 +269,15 @@ extension MainView {
         }
 
         // Set containing tab ID before inserting
-        newTerminalView.containingTabID = terminals[selectedTabIndex].id
-
-        // Insert the new split
-        do {
-            terminals[selectedTabIndex].splitTree = try terminals[selectedTabIndex].splitTree.insert(
-                view: newTerminalView,
-                at: focusedTerminal,
-                direction: direction
-            )
-            setFocusedTerminal(newTerminalView, inTab: selectedTabIndex)
-
-            // Post layout invalidation to ensure all terminals receive resize notification
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                NotificationCenter.default.post(name: .terminalLayoutInvalidation, object: nil)
-            }
-        } catch {
-            Ghostty.logger.error("Failed to create split: \(error)")
-        }
+        newTerminalView.containingTabID = tabID
+        return newTerminalView
     }
 
     func navigateSplit(direction: SplitTree<SplitPaneView>.FocusDirection) {
         guard terminals.indices.contains(selectedTabIndex) else { return }
         guard let focusedPane = terminals[selectedTabIndex].focusedPane else { return }
         let tree = terminals[selectedTabIndex].splitTree
-        // A floating pane is a node of its own group, not of the layout.
-        guard let currentNode = tree.root?.node(view: focusedPane)
-            ?? tree.floatingLayer(containing: focusedPane)?.node.node(view: focusedPane) else { return }
+        guard let currentNode = tree.node(view: focusedPane) else { return }
 
         if let targetView = terminals[selectedTabIndex].splitTree.focusTarget(for: direction, from: currentNode) {
             setFocusedPane(targetView, inTab: selectedTabIndex)
@@ -384,7 +406,9 @@ extension MainView {
         let tab = terminals[selectedTabIndex]
         guard !tab.paneMove.isPending, tabsModel.fullScreenPaneID == nil else { return }
         let tree = tab.splitTree
-        let panes = Array(tree)
+        // Zoom is the layout's: local floating panes stay out of the cycle.
+        let panes = tree.terminalLeaves.contains(where: { $0.isTmuxPane || $0.isHerdrPane || $0.isRexPane })
+            ? Array(tree) : (tree.root?.leaves() ?? [])
         guard panes.count > 1 else {
             if forward { nextTab() } else { previousTab() }
             return
@@ -412,7 +436,8 @@ extension MainView {
         }
 
         terminals[selectedTabIndex].splitTree = SplitTree(
-            root: tree.root, zoomed: target.flatMap { tree.root?.node(view: $0) })
+            root: tree.root, zoomed: target.flatMap { tree.root?.node(view: $0) },
+            floating: tree.floating, minimized: tree.minimized)
         if let target {
             setFocusedPane(target, inTab: selectedTabIndex)
         }
@@ -449,6 +474,7 @@ extension MainView {
         // visible. Dismiss the stale dialog before tearing down its target.
         if pendingClosePaneID == paneToClose.uuid {
             pendingClosePaneID = nil
+            pendingClosePaneCompanionIDs = []
         }
         if pendingTabClose?.lastPaneID == paneToClose.uuid {
             pendingTabClose = nil
@@ -551,11 +577,7 @@ extension MainView {
             tabIndex = reindexed
         }
 
-        guard let root = terminals[tabIndex].splitTree.root else {
-            Ghostty.logger.warning("closeSplit: no root in splitTree (tab \(tabIndex))")
-            return
-        }
-        guard let currentNode = root.node(view: paneToClose) else {
+        guard let (newTree, nextFocusTarget) = removal(of: paneToClose, inTab: tabIndex) else {
             Ghostty.logger.warning("closeSplit: target pane not found in tree (tab \(tabIndex))")
             return
         }
@@ -582,19 +604,6 @@ extension MainView {
 
         if isLastSplitInTab { terminals[tabIndex].playCloseEffect() }
 
-        // Find a logical neighbor to focus before removing the node
-        // This ensures we focus the "other side" of the split that is disappearing
-        var nextFocusTarget: SplitPaneView?
-
-        if let neighbor = root.findNeighbor(of: currentNode) {
-            // If we have a neighbor, focus its most relevant leaf (e.g. leftmost)
-            // We could be smarter here based on direction, but leftmost is a reasonable default
-            nextFocusTarget = neighbor.leftmostLeaf()
-            Ghostty.logger.info("Found neighbor for closed split: \(String(describing: neighbor)), target view: \(nextFocusTarget?.uuid.uuidString ?? "nil")")
-        } else {
-            Ghostty.logger.warning("No neighbor found for closed split")
-        }
-
         // Resign first responder before cleanup (cleanup sets surface to nil,
         // which causes focusDidChange(false) to bail early without resigning)
         if paneToClose.isFirstResponder {
@@ -615,8 +624,6 @@ extension MainView {
         } else {
             paneToClose.prepareForClose()
         }
-
-        let newTree = terminals[tabIndex].splitTree.remove(currentNode)
 
         // Cascading close logic: split → tab → window
         if newTree.isEmpty {
@@ -666,62 +673,88 @@ extension MainView {
                 closeTab(at: tabIndex)
             }
         } else {
-            terminals[tabIndex].splitTree = newTree
+            commitRemoval(of: paneToClose, leaving: newTree, neighbor: nextFocusTarget, inTab: tabIndex)
+        }
+    }
 
-            // Determine the new focused split for this tab.
-            //
-            // If the dying split was NOT the tab's focused split and the
-            // currently focused split still exists in the new tree, preserve
-            // it. Only fall back to neighbor / first-leaf when the focused
-            // split is the one being closed (or was nil to begin with).
-            // Otherwise an async close on a non-focused split would yank
-            // focus to the dying split's neighbor — wrong in the active tab
-            // (steals the user's focus) and wrong in a background tab
-            // (overwrites the remembered focus the user will return to).
-            let currentFocused = terminals[tabIndex].focusedPane
-            let newFocus: SplitPaneView?
-            if let currentFocused, currentFocused !== paneToClose, newTree.contains(currentFocused) {
-                newFocus = currentFocused
-            } else if let target = nextFocusTarget, newTree.contains(target) {
-                newFocus = target
-            } else if let firstView = newTree.first {
-                Ghostty.logger.info("Neighbor target not found in new tree, falling back to first view: \(firstView.uuid.uuidString)")
-                newFocus = firstView
-            } else {
-                Ghostty.logger.warning("New tree is not empty but has no first view? Tree size: \(newTree.count)")
-                newFocus = nil
-            }
+    /// `pane`'s tab without it, and the pane beside it to focus in its
+    /// place. A local tab's layout never empties: when its last tiled pane
+    /// goes, a floating group moves in.
+    func removal(of pane: SplitPaneView, inTab tabIndex: Int)
+        -> (tree: SplitTree<SplitPaneView>, neighbor: SplitPaneView?)? {
+        let tree = terminals[tabIndex].splitTree
+        guard let node = tree.node(view: pane) else { return nil }
+        // The layout, or the floating group the pane is in.
+        let container = tree.root.flatMap { $0.path(to: node) != nil ? $0 : nil }
+            ?? (tree.floating + tree.hiddenLayers).first { $0.node.path(to: node) != nil }?.node
+        return (LocalFloatingPanes.settled(tree.remove(node)), container?.findNeighbor(of: node)?.leftmostLeaf())
+    }
 
-            if tabIndex == selectedTabIndex {
-                // Active tab: drive the full focus transfer (UIKit responder,
-                // Ghostty focus, focusGeneration bump, async retry).
-                // setFocusedPane short-circuits when newFocus === current
-                // focused pane, so the no-change case is a true no-op.
-                Ghostty.logger.info("Focusing target in active tab: \(newFocus?.uuid.uuidString ?? "nil")")
-                setFocusedPane(newFocus, inTab: tabIndex)
-            } else if newFocus !== currentFocused {
-                // Background tab, and the focused-split pointer actually
-                // changed (the dying split was the remembered focus): update
-                // the pointer and re-target title observation only. Do NOT
-                // touch isLogicallyFocused, first responder, or focusGeneration
-                // — inactive tabs must keep isLogicallyFocused = false (the
-                // invariant maintained by handleSelectedTabChange), and
-                // stealing first responder would disrupt the visible tab.
-                // When the user later switches to this tab,
-                // handleSelectedTabChange reads the focused pane and performs
-                // the full focus transfer.
-                Ghostty.logger.info("Updating focused-split pointer in background tab \(tabIndex): \(newFocus?.uuid.uuidString ?? "nil")")
-                terminals[tabIndex].focusedPane = newFocus
-                setupTitleObservation(at: tabIndex)
-            }
+    /// Puts the tree `removal(of:inTab:)` left in place and moves focus off
+    /// the pane that went.
+    func commitRemoval(of paneToClose: SplitPaneView, leaving newTree: SplitTree<SplitPaneView>,
+                       neighbor nextFocusTarget: SplitPaneView?, inTab tabIndex: Int) {
+        let hiddenBefore = Set(terminals[tabIndex].splitTree.hiddenLayers.flatMap { $0.node.leaves() }
+            .map(ObjectIdentifier.init))
+        terminals[tabIndex].splitTree = newTree
+        // A minimized group that moved into an emptied layout draws again.
+        LocalFloatingPanes.wake(newTree.shownLeaves.filter { hiddenBefore.contains(ObjectIdentifier($0)) },
+                                in: terminals[tabIndex])
+
+        // Determine the new focused split for this tab.
+        //
+        // If the dying split was NOT the tab's focused split and the
+        // currently focused split still exists in the new tree, preserve
+        // it. Only fall back to neighbor / first-leaf when the focused
+        // split is the one being closed (or was nil to begin with).
+        // Otherwise an async close on a non-focused split would yank
+        // focus to the dying split's neighbor — wrong in the active tab
+        // (steals the user's focus) and wrong in a background tab
+        // (overwrites the remembered focus the user will return to).
+        let currentFocused = terminals[tabIndex].focusedPane
+        let newFocus: SplitPaneView?
+        if let currentFocused, currentFocused !== paneToClose, newTree.contains(currentFocused) {
+            newFocus = currentFocused
+        } else if let target = nextFocusTarget, newTree.contains(target) {
+            newFocus = target
+        } else if let firstView = newTree.shownLeaves.first ?? newTree.first {
+            Ghostty.logger.info("Neighbor target not found in new tree, falling back to first view: \(firstView.uuid.uuidString)")
+            newFocus = firstView
+        } else {
+            Ghostty.logger.warning("New tree is not empty but has no first view? Tree size: \(newTree.count)")
+            newFocus = nil
+        }
+
+        if tabIndex == selectedTabIndex {
+            // Active tab: drive the full focus transfer (UIKit responder,
+            // Ghostty focus, focusGeneration bump, async retry).
+            // setFocusedPane short-circuits when newFocus === current
+            // focused pane, so the no-change case is a true no-op.
+            Ghostty.logger.info("Focusing target in active tab: \(newFocus?.uuid.uuidString ?? "nil")")
+            setFocusedPane(newFocus, inTab: tabIndex)
+        } else if newFocus !== currentFocused {
+            // Background tab, and the focused-split pointer actually
+            // changed (the dying split was the remembered focus): update
+            // the pointer and re-target title observation only. Do NOT
+            // touch isLogicallyFocused, first responder, or focusGeneration
+            // — inactive tabs must keep isLogicallyFocused = false (the
+            // invariant maintained by handleSelectedTabChange), and
+            // stealing first responder would disrupt the visible tab.
+            // When the user later switches to this tab,
+            // handleSelectedTabChange reads the focused pane and performs
+            // the full focus transfer.
+            Ghostty.logger.info("Updating focused-split pointer in background tab \(tabIndex): \(newFocus?.uuid.uuidString ?? "nil")")
+            terminals[tabIndex].focusedPane = newFocus
+            setupTitleObservation(at: tabIndex)
         }
     }
 
     /// Applies the optional confirmations only to an explicit Close Tab/Split
     /// command: the pane one while another pane will remain, the tab one when
     /// this is the tab's last pane. Automatic session-end teardown calls
-    /// `closeSplit` directly and never reaches here.
-    func requestUserCloseSplit(targeting targetPane: SplitPaneView? = nil) {
+    /// `closeSplit` directly and never reaches here. `companions` close
+    /// with the target under the same confirmation.
+    func requestUserCloseSplit(targeting targetPane: SplitPaneView? = nil, companions: [SplitPaneView] = []) {
         let resolved: (tabIndex: Int, pane: SplitPaneView)?
         if let targetPane,
            let tabIndex = terminals.firstIndex(where: {
@@ -746,6 +779,7 @@ extension MainView {
             paneCount: paneCount
         ) {
             pendingClosePaneID = resolved.pane.uuid
+            pendingClosePaneCompanionIDs = companions.map(\.uuid)
             return
         }
         if paneCount == 1, PaneCloseConfirmationPolicy.closeTabNeedsConfirm(
@@ -755,20 +789,23 @@ extension MainView {
             pendingTabClose = PendingTabClose(tabID: tab.id, lastPaneID: resolved.pane.uuid)
             return
         }
-        closeSplitAfterPreDisconnect(resolved.pane)
+        ([resolved.pane] + companions).forEach(closeSplitAfterPreDisconnect)
     }
 
-    /// Closes the pane captured when the confirmation was requested, rather
+    /// Closes the panes captured when the confirmation was requested, rather
     /// than whichever pane happens to be focused when the user responds.
     func confirmPendingPaneClose() {
         guard let paneID = pendingClosePaneID else { return }
+        let paneIDs = [paneID] + pendingClosePaneCompanionIDs
         pendingClosePaneID = nil
+        pendingClosePaneCompanionIDs = []
 
-        guard let pane = terminals.lazy.compactMap({ tab in
-            tab.splitTree.first(where: { $0.uuid == paneID })
-        }).first else { return }
-
-        closeSplitAfterPreDisconnect(pane)
+        for paneID in paneIDs {
+            guard let pane = terminals.lazy.compactMap({ tab in
+                tab.splitTree.first(where: { $0.uuid == paneID })
+            }).first else { continue }
+            closeSplitAfterPreDisconnect(pane)
+        }
     }
 
     /// Closes the current window/scene properly

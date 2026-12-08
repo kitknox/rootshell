@@ -10,8 +10,9 @@ struct SplitTree<ViewType: UIView & Identifiable> {
     /// size of the view area where the splits are shown.
     let zoomed: Node?
 
-    /// Panes that float over the layout, back to front: a Rex window's or a
-    /// tmux 3.8 window's. Every edit of the layout below keeps them.
+    /// Panes that float over the layout, back to front: a Rex window's, a
+    /// tmux 3.8 window's, or a local tab's. Every edit of the layout
+    /// below keeps them.
     var floating: [Floating] = []
 
     /// Floating groups minimized out of sight, back to front, by id and
@@ -23,14 +24,25 @@ struct SplitTree<ViewType: UIView & Identifiable> {
         let title: String
         /// Its pane's logo, as the pane's tab would show it.
         var mark: BrandMark? = nil
+        /// A local group keeps its panes here while hidden; a server's
+        /// group runs on the server instead.
+        var layer: Floating? = nil
     }
 
     /// A group of panes floating over the layout at a place of its own.
     struct Floating: Equatable {
         let id: String
         /// x, y, width and height as fractions of the layout's area.
-        let frame: CGRect
-        let node: Node
+        var frame: CGRect
+        var node: Node
+
+        /// The group without `target`; nil when nothing of it is left.
+        func removing(_ target: Node) -> Floating? {
+            guard node != target, let rest = node.remove(target) else { return nil }
+            var layer = self
+            layer.node = rest
+            return layer
+        }
         /// A zoomed pane over the whole area: no card, nothing to drag.
         var fillsWindow = false
         /// What the card is called when none of its panes has a title.
@@ -139,9 +151,19 @@ extension SplitTree {
         if case .split = root { return true } else { return false }
     }
 
-    /// Panes the window holds: its leaves, and at least one per minimized
-    /// group, which keeps running out of the tree.
-    var paneCount: Int { count + minimized.count }
+    /// Panes the window holds: its leaves, and at least one per server
+    /// group minimized out of the tree.
+    var paneCount: Int { count + minimized.filter { $0.layer == nil }.count }
+
+    /// Local groups minimized with their panes.
+    var hiddenLayers: [Floating] { minimized.compactMap(\.layer) }
+
+    /// The panes on screen in keyboard order: the layout's, then each
+    /// floating group's by id, so raising a card never reorders them.
+    var shownLeaves: [ViewType] {
+        let groups = floating.sorted { $0.id.compare($1.id, options: .numeric) == .orderedAscending }
+        return (root?.leaves() ?? []) + groups.flatMap { $0.node.leaves() }
+    }
 
     init() {
         self.init(root: nil, zoomed: nil, floating: [])
@@ -160,7 +182,7 @@ extension SplitTree {
     /// Checks if the tree contains the specified view instance.
     func contains(_ view: ViewType) -> Bool {
         if root?.contains(view) == true { return true }
-        return floating.contains { $0.node.contains(view) }
+        return floating.contains { $0.node.contains(view) } || hiddenLayers.contains { $0.node.contains(view) }
     }
 
     /// The floating group holding `view`, if it floats.
@@ -168,8 +190,23 @@ extension SplitTree {
         floating.first { $0.node.contains(view) }
     }
 
+    /// The node holding `view`, wherever it is: the layout, a floating
+    /// group, or a minimized local group.
+    func node(view: ViewType) -> Node? {
+        if let node = root?.node(view: view) { return node }
+        return (floating + hiddenLayers).lazy.compactMap { $0.node.node(view: view) }.first
+    }
+
     /// Insert a new view at the given view point by creating a split in the given direction.
+    /// A pane in a local floating group splits inside its card; a server's
+    /// group changes only through its server.
     func insert(view: ViewType, at: ViewType, direction: NewDirection) throws -> Self {
+        if let index = floating.firstIndex(where: { $0.node.contains(at) }) {
+            guard LocalFloatingPanes.isLocalLayer(floating[index].id) else { throw SplitError.viewNotFound }
+            var tree = self
+            tree.floating[index].node = try floating[index].node.insert(view: view, at: at, direction: direction)
+            return tree
+        }
         guard let root else { throw SplitError.viewNotFound }
         return .init(
             root: try root.insert(view: view, at: at, direction: direction),
@@ -190,21 +227,28 @@ extension SplitTree {
     /// Find a node containing a view with the specified ID.
     func find(id: ViewType.ID) -> Node? {
         if let found = root?.find(id: id) { return found }
-        return floating.lazy.compactMap { $0.node.find(id: id) }.first
+        return (floating + hiddenLayers).lazy.compactMap { $0.node.find(id: id) }.first
     }
 
     /// Remove a node from the tree.
     func remove(_ target: Node) -> Self {
-        if let index = floating.firstIndex(where: { $0.node.path(to: target) != nil }) {
-            var floating = self.floating
-            let layer = floating[index]
-            if let node = layer.node == target ? nil : layer.node.remove(target) {
-                floating[index] = Floating(
-                    id: layer.id, frame: layer.frame, node: node, fillsWindow: layer.fillsWindow, title: layer.title)
+        if let index = minimized.firstIndex(where: { $0.layer?.node.path(to: target) != nil }) {
+            var tree = self
+            if let rest = minimized[index].layer?.removing(target) {
+                tree.minimized[index].layer = rest
             } else {
-                floating.remove(at: index)
+                tree.minimized.remove(at: index)
             }
-            return .init(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
+            return tree
+        }
+        if let index = floating.firstIndex(where: { $0.node.path(to: target) != nil }) {
+            var tree = self
+            if let rest = floating[index].removing(target) {
+                tree.floating[index] = rest
+            } else {
+                tree.floating.remove(at: index)
+            }
+            return tree
         }
 
         guard let root else { return self }
@@ -238,7 +282,7 @@ extension SplitTree {
         switch direction {
         case .previous:
             // The layout's panes, then each floating group's.
-            let allLeaves = Array(self)
+            let allLeaves = shownLeaves
             let currentView = currentNode.leftmostLeaf()
             guard let currentIndex = allLeaves.firstIndex(where: { $0 === currentView }) else {
                 return nil
@@ -247,7 +291,7 @@ extension SplitTree {
             return allLeaves[index]
 
         case .next:
-            let allLeaves = Array(self)
+            let allLeaves = shownLeaves
             let currentView = currentNode.rightmostLeaf()
             guard let currentIndex = allLeaves.firstIndex(where: { $0 === currentView }) else {
                 return nil
@@ -256,9 +300,11 @@ extension SplitTree {
             return allLeaves[index]
 
         case .spatial(let spatialDirection):
-            // Directions follow the layout; floating panes sit outside it.
-            guard let root, root.path(to: currentNode) != nil else { return nil }
-            let spatial = root.spatial()
+            // Directions follow the layout, or the card a floating pane is in;
+            // they never cross between the two.
+            let containers = (root.map { [$0] } ?? []) + floating.map(\.node)
+            guard let container = containers.first(where: { $0.path(to: currentNode) != nil }) else { return nil }
+            let spatial = container.spatial()
             let nodes = spatial.slots(in: spatialDirection, from: currentNode)
 
             if nodes.isEmpty {
@@ -808,11 +854,12 @@ extension SplitTree: Sequence {
         allLeaves.makeIterator()
     }
 
-    /// The layout's leaves, then each floating group's.
+    /// The layout's leaves, then each floating group's, then the panes of
+    /// minimized local groups, which still run.
     private var allLeaves: [ViewType] {
         let tiled = root?.leaves() ?? []
-        guard !floating.isEmpty else { return tiled }
-        return tiled + floating.flatMap { $0.node.leaves() }
+        guard !floating.isEmpty || !minimized.isEmpty else { return tiled }
+        return tiled + floating.flatMap { $0.node.leaves() } + hiddenLayers.flatMap { $0.node.leaves() }
     }
 }
 

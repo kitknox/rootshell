@@ -81,9 +81,8 @@ extension RexController {
             throw RexActionFailure.refused("rootshell is not connected")
         }
         let pane = tab.focusedTerminal
-        // Each new one a little lower and to the right, so none hides another.
-        let step = Double(min(window(of: tab)?.floatingLayers.count ?? 0, 5)) * 0.03
-        let bounds = [0.15 + step, 0.12 + step, 0.6, 0.6]
+        let frame = FloatingPanes.cascadedFrame(after: window(of: tab)?.floatingLayers.count ?? 0, size: 0.6)
+        let bounds = [frame.minX, frame.minY, frame.width, frame.height].map(Double.init)
         var directory: String?
         if let binding = pane?.rexPaneBinding {
             directory = await refreshWorkingDirectory(for: binding) ?? pane?.rexWorkingDirectory

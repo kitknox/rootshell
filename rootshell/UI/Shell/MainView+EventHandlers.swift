@@ -506,9 +506,7 @@ extension MainView {
 
         // Mark all surfaces in new tab as visible before focusing (idempotent
         // no-op when `applyTabSwitch` already un-occluded eagerly or tab is warm).
-        for terminal in newTab.splitTree {
-            terminal.setOcclusion(true)
-        }
+        newTab.splitTree.setOcclusion(visible: true)
 
         // Set up the focused pane reference
         var paneToFocus = newTab.focusedPane

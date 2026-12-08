@@ -19,22 +19,14 @@ extension MainView {
     /// it cannot safely cover a rendered split tree that includes a VNC pane.
     /// A zoomed node is the only node on screen and is therefore evaluated on
     /// its own; an unzoomed mixed tree disables the effect for the whole tab.
+    /// Floating cards are on screen over either, so they count too.
     func tabAllowsTerminalEffects(_ tab: TerminalTab) -> Bool {
-        guard let renderedNode = tab.splitTree.zoomed ?? tab.splitTree.root else {
+        let tree = tab.splitTree
+        guard let renderedNode = tree.zoomed ?? tree.root else {
             return false
         }
-
-        func containsOnlyTerminals(_ node: SplitTree<SplitPaneView>.Node) -> Bool {
-            switch node {
-            case .leaf(let pane):
-                return pane.asTerminal != nil
-            case .split(let split):
-                return containsOnlyTerminals(split.left)
-                    && containsOnlyTerminals(split.right)
-            }
-        }
-
-        return containsOnlyTerminals(renderedNode)
+        let shown = renderedNode.leaves() + tree.floating.flatMap { $0.node.leaves() }
+        return shown.allSatisfy { $0.asTerminal != nil }
     }
 
     /// Whether the single window-wide effect layer may be shown for every tab

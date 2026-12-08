@@ -47,8 +47,7 @@ extension TmuxController: FloatingPaneController {
     }
 
     func displayTitle(of view: Ghostty.TerminalView) -> String? {
-        let title = view.presentation.title
-        return title.isEmpty ? nil : title
+        FloatingPanes.title(of: view)
     }
 
     // MARK: - Requests

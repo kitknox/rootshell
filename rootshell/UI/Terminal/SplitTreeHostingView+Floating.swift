@@ -2,13 +2,12 @@
 //  SplitTreeHostingView+Floating.swift
 //  rootshell
 //
-//  Panes that float over a tab's layout (a Rex window's floating layers or
-//  a tmux window's floating panes):
+//  Panes that float over a tab's layout (a Rex window's floating layers,
+//  a tmux window's floating panes, or a local tab's own):
 //  each group sits in a card of its own, headed by its pane drawn as a tab
 //  of the window's tab style, shaped like the window's panes, with buttons
-//  to dock and minimize it and edges to resize it from. The server decides
-//  where a group sits; a drag shows its new place until the server's next
-//  view agrees.
+//  to dock and minimize it and edges to resize it from. Its owner decides
+//  where a group sits; a drag shows its new place until the owner agrees.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -31,7 +30,7 @@ extension SplitTreeHostingView {
         }()
         if host.superview !== self { addSubview(host) }
         host.frame = bounds
-        // Only a change the server made animates, never a tab coming on screen.
+        // Only a change the owner made animates, never a tab coming on screen.
         let animates = floatingTransitionPending && window != nil
         floatingTransitionPending = false
         let capsulesBefore = animates ? floatingTaskbar?.capsuleFrames(in: host) ?? [:] : [:]
@@ -221,6 +220,12 @@ extension SplitTreeHostingView {
         floatingContainers[identifier] = container
         if container.superview !== content {
             container.removeFromSuperview()
+            // As in the layout: a pane's child view controller needs its new
+            // parent before UIKit inserts its view.
+            guard pane.prepareForAttachment(to: nearestViewController()) else {
+                setNeedsLayout()
+                return
+            }
             content.addSubview(container)
         }
         container.frame = frame
@@ -255,7 +260,10 @@ extension SplitTreeHostingView {
         }
         header.onClose = { [weak self] in self?.floatingAction(id: id) { $0.requestCloseLayer(id, in: $1) } }
         header.onRaise = { [weak self] in self?.floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) } }
-        header.onDock = { [weak card] in card?.header.pane?.menuFloatPane(nil) }
+        header.onDock = { [weak self] in
+            guard let self, let pane = self.dockTarget(ofLayer: id) else { return }
+            self.floatingAction(id: id) { controller, _ in controller.requestDock(pane) }
+        }
         card.menuElements = { [weak card] in card?.header.pane?.floatingMenuElements() ?? [] }
         floatingLayerViews[id] = card
         return card
@@ -303,12 +311,18 @@ extension SplitTreeHostingView {
         }
     }
 
-    /// Runs a request on behalf of a floating group, through one of its panes.
+    /// The pane a group's Dock button docks: its focused one, else its first.
+    private func dockTarget(ofLayer id: String) -> SplitPaneView? {
+        guard let layer = tree?.floating.first(where: { $0.id == id }) else { return nil }
+        return focusedPane.flatMap { layer.node.contains($0) ? $0 : nil } ?? layer.node.leftmostLeaf()
+    }
+
+    /// Runs a request on behalf of a floating group, through its tab's
+    /// controller: the group may hold no terminal, only a remote screen.
     private func floatingAction(id: String, _ action: (any FloatingPaneController, TabModel) -> Void) {
-        guard let layer = tree?.floating.first(where: { $0.id == id }),
-              let context = layer.node.leaves().lazy.compactMap({ $0.asTerminal?.floatingPaneContext }).first
-        else { return }
-        action(context.controller, context.tab)
+        guard tree?.floating.contains(where: { $0.id == id }) == true,
+              let (controller, tab) = floatingContext else { return }
+        action(controller, tab)
     }
 
     static func floatingFrame(_ fractions: CGRect, in bounds: CGRect) -> CGRect {

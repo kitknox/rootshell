@@ -331,10 +331,7 @@ extension MainView {
         // restored selection remains at its initial tab.
         if let selectedID = tabsModel.selectedTabID {
             for tab in terminals {
-                let isSelected = tab.id == selectedID
-                for pane in tab.splitTree {
-                    pane.setOcclusion(isSelected)
-                }
+                tab.splitTree.setOcclusion(visible: tab.id == selectedID)
             }
         }
 
@@ -450,14 +447,23 @@ extension MainView {
             return nil
         }
 
-        let splitTree = SplitTree<SplitPaneView>(root: liveRoot, zoomed: nil)
-
-        let focused: SplitPaneView?
-        if let focusedId = savedTab.focusedTerminalId {
-            focused = allPanes.first { $0.uuid == focusedId } ?? allPanes.first
-        } else {
-            focused = allPanes.first
+        var splitTree = SplitTree<SplitPaneView>(root: liveRoot, zoomed: nil)
+        for saved in savedTab.splitTree.floating ?? [] {
+            guard saved.frame.count == 4, let node = buildNode(from: saved.node, paneViews: &allPanes) else { continue }
+            let f = saved.frame.map { CGFloat($0) }
+            let layer = SplitTree<SplitPaneView>.Floating(
+                id: saved.id, frame: CGRect(x: f[0], y: f[1], width: f[2], height: f[3]), node: node,
+                title: saved.title ?? "")
+            if saved.isMinimized {
+                splitTree.minimized.append(.init(id: saved.id, title: saved.title ?? FloatingPanes.untitled, layer: layer))
+            } else {
+                splitTree.floating.append(layer)
+            }
         }
+
+        // A pane restored minimized waits out of sight; focus one on screen.
+        let shown = splitTree.shownLeaves
+        let focused = savedTab.focusedTerminalId.flatMap { id in shown.first { $0.uuid == id } } ?? shown.first
 
         // Use the restoration initializer so the saved title survives:
         // the initializer calls startObserving(preserveExistingTitle: true)

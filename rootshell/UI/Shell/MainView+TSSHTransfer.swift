@@ -190,24 +190,11 @@ extension MainView {
             return
         }
 
-        // Multi-leaf tab: drop just this leaf. Mirrors the structural side
-        // of MainViewSplits.closeSplit, but without firing terminate() on
-        // the session — that already happened via .transferOut cleanup.
-        guard let root = terminals[tabIndex].splitTree.root,
-              let leafNode = root.node(view: leaf) else {
-            return
-        }
-
-        var nextFocus: SplitPaneView?
-        if let neighbor = root.findNeighbor(of: leafNode) {
-            nextFocus = neighbor.leftmostLeaf()
-        }
-
-        terminals[tabIndex].splitTree = terminals[tabIndex].splitTree.remove(leafNode)
-        if let nextFocus {
-            terminals[tabIndex].focusedPane = nextFocus
-            setFocusedPane(nextFocus, inTab: tabIndex)
-        }
+        // Multi-leaf tab: drop just this leaf, as closeSplit does, but
+        // without firing terminate() on the session — that already happened
+        // via .transferOut cleanup.
+        guard let (tree, neighbor) = removal(of: leaf, inTab: tabIndex) else { return }
+        commitRemoval(of: leaf, leaving: tree, neighbor: neighbor, inTab: tabIndex)
     }
 }
 

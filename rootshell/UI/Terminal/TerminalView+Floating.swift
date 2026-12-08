@@ -4,7 +4,8 @@
 //
 //  Floating panes from a pane's own menu and the menu bar: open a new one,
 //  float or dock this pane, minimize it, and bring minimized ones back. Any
-//  pane whose window can hold floating panes (Rex, tmux 3.8) offers them.
+//  pane whose tab can hold floating panes (Rex, tmux 3.8, a local tab)
+//  offers them.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //

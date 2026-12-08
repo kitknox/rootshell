@@ -1677,7 +1677,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
-    private func nearestViewController() -> UIViewController? {
+    func nearestViewController() -> UIViewController? {
         var responder: UIResponder? = next
         while let current = responder {
             if let viewController = current as? UIViewController {

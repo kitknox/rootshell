@@ -156,6 +156,8 @@ struct MainView: View {
     /// User-requested pane close awaiting confirmation. The UUID preserves the
     /// original target if focus or tab selection changes while the dialog is up.
     @State var pendingClosePaneID: UUID?
+    /// Panes the confirmed close takes along: the rest of a floating group.
+    @State var pendingClosePaneCompanionIDs: [UUID] = []
     /// User-requested tab close awaiting confirmation.
     @State var pendingTabClose: PendingTabClose?
     @State var pendingNewTabRequest: NewTabRequest?
@@ -738,6 +740,9 @@ struct MainView: View {
                                 && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
             .focusedSceneValue(\.holdsFloatingPanes, selectedTabFloatingPanes != nil)
             .focusedSceneValue(\.minimizesFloatingPanes, selectedTabFloatingPanes?.supportsMinimizingFloatingPanes == true)
+            .focusedSceneValue(\.opensFloatingPanes, selectedTabFloatingPanes.map {
+                $0.canOpenFloatingPane(in: terminals[selectedTabIndex])
+            } == true)
     }
 
     private var selectedTabFloatingPanes: (any FloatingPaneController)? {

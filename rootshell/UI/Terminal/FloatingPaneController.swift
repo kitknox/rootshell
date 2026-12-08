@@ -2,10 +2,11 @@
 //  FloatingPaneController.swift
 //  rootshell
 //
-//  A multiplexer whose windows can hold panes floating over the layout: a
-//  Rex window's floating layers, or a tmux 3.8 window's floating panes. The
-//  cards, pane menus, menu bar and key bindings all go through this, and
-//  each backend turns them into its server's own requests.
+//  Whatever owns a tab's panes when they can float over its layout: a Rex
+//  window's floating layers, a tmux 3.8 window's floating panes, or the app
+//  itself for a tab no multiplexer owns. The cards, pane menus, menu bar and
+//  key bindings all go through this, and each backend turns them into its
+//  own requests.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -33,9 +34,13 @@ protocol FloatingPaneController: AnyObject {
     /// What the pane's card is called, as its tab would be.
     func displayTitle(of view: Ghostty.TerminalView) -> String?
 
+    /// Whether `requestNewFloatingPane` can open one in `tab`.
+    func canOpenFloatingPane(in tab: TabModel) -> Bool
     func requestNewFloatingPane(in tab: TabModel)
     /// Floats a pane of the layout, or docks a floating one.
     func requestFloat(_ view: Ghostty.TerminalView)
+    /// Docks a floating pane of any kind.
+    func requestDock(_ pane: SplitPaneView)
     func requestRaiseLayer(_ layerID: String, in tab: TabModel)
     func requestCloseLayer(_ layerID: String, in tab: TabModel)
 
@@ -59,6 +64,15 @@ extension FloatingPaneController {
 }
 
 extension FloatingPaneController {
+    /// A server opens a shell of its own.
+    func canOpenFloatingPane(in tab: TabModel) -> Bool { true }
+
+    /// A server's floating panes are its terminals.
+    func requestDock(_ pane: SplitPaneView) {
+        guard let view = pane.asTerminal, floatingLayer(of: view) != nil else { return }
+        requestFloat(view)
+    }
+
     func frontFloatingLayer(of tab: TabModel) -> String? {
         floatingLayers(of: tab).last { !$0.isMinimized }?.id
     }
@@ -111,11 +125,24 @@ enum FloatingPanes {
            controller.supportsFloatingPanes(in: tab) {
             return controller
         }
-        return nil
+        return LocalFloatingPanes.manages(tab) ? LocalFloatingPanes.shared : nil
     }
 
     static var untitled: String {
         String(localized: "Floating Pane", comment: "Title of a floating pane with no title")
+    }
+
+    /// A pane's own title, when its program set one.
+    static func title(of pane: Ghostty.TerminalView) -> String? {
+        let title = pane.presentation.title
+        return title.isEmpty ? nil : title
+    }
+
+    /// Where a new floating group goes, as fractions of the tab: each one
+    /// a little lower and to the right of the last, so none hides another.
+    static func cascadedFrame(after count: Int, size: CGFloat) -> CGRect {
+        let step = CGFloat(min(count, 5)) * 0.03
+        return CGRect(x: 0.15 + step, y: 0.12 + step, width: size, height: size)
     }
 
     /// A floating pane's logo, as its tab would show it.
@@ -140,6 +167,7 @@ extension Ghostty.TerminalView {
            let tab = controller.windowTab(windowId: binding.windowId), controller.supportsFloatingPanes(in: tab) {
             return (controller, tab)
         }
-        return nil
+        guard rexPaneBinding == nil, tmuxPaneBinding == nil, let tab = LocalFloatingPanes.tab(of: self) else { return nil }
+        return (LocalFloatingPanes.shared, tab)
     }
 }

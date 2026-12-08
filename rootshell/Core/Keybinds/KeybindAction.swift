@@ -141,7 +141,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
     case choose_pane_to_zoom = "choose_tmux_pane_to_zoom"
     /// Swap the focused tmux control-mode pane with a numbered target.
     case choose_pane_to_swap = "choose_tmux_pane_to_swap"
-    /// Floating panes (Rex, tmux 3.8): open one, float or dock the focused pane, and
+    /// Floating panes (Rex, tmux 3.8, local tabs): open one, float or dock the focused pane, and
     /// minimize or show one or all of them, as toggles.
     case new_floating_pane = "new_floating_pane"
     case toggle_floating_pane = "toggle_floating_pane"

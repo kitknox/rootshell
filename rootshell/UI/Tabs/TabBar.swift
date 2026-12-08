@@ -575,6 +575,7 @@ struct TabBar: View {
         )
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
         RexTabMenuItems(tab: tab)
+        LocalFloatingPanesMenuItems(tab: tab)
         if canTransferToNearby(tab) {
             Button {
                 onTransferToNearby(tab)

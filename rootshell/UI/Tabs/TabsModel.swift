@@ -1226,7 +1226,7 @@ final class TabsModel {
         }
         // Only keep tabs that have actually rendered a frame warm; an unrendered
         // tab passed through during scrubbing shouldn't occupy a warm slot.
-        guard tab.splitTree.terminalLeaves.allSatisfy({ $0.hasRenderedFirstFrame }) else {
+        guard tab.splitTree.shownTerminalLeaves.allSatisfy({ $0.hasRenderedFirstFrame }) else {
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -2505,7 +2505,7 @@ final class TabsModel {
         if let releasing = heldCloses[closingID] { return !releasing }
         guard closingID == displayedTabID, let successorID,
               let successor = tab(withID: successorID) else { return false }
-        let pending = successor.splitTree.terminalLeaves.filter { !$0.hasRenderedFirstFrame }
+        let pending = successor.splitTree.shownTerminalLeaves.filter { !$0.hasRenderedFirstFrame }
         guard !pending.isEmpty else { return false }
 
         heldCloses[closingID] = false
@@ -2516,11 +2516,11 @@ final class TabsModel {
             self.heldCloses[closingID] = nil
         }
         // Hidden at opacity 0, it renders without showing.
-        for pane in successor.splitTree { pane.setOcclusion(true) }
+        for pane in successor.splitTree.shownLeaves { pane.setOcclusion(true) }
         for view in pending {
             view.notifyOnFirstFrame { [weak self] in
                 guard let self, let successor = self.tab(withID: successorID),
-                      successor.splitTree.terminalLeaves.allSatisfy({ $0.hasRenderedFirstFrame }) else { return }
+                      successor.splitTree.shownTerminalLeaves.allSatisfy({ $0.hasRenderedFirstFrame }) else { return }
                 // Off the first-frame callback loop.
                 Task { @MainActor in release() }
             }
@@ -2555,7 +2555,7 @@ final class TabsModel {
         if displayedTabID == target.id {
             // Settled, unless a placeholder just received its first panes.
             let isFirstContent = !target.splitTree.isEmpty
-                && target.splitTree.terminalLeaves.allSatisfy { !$0.hasRenderedFirstFrame }
+                && target.splitTree.shownTerminalLeaves.allSatisfy { !$0.hasRenderedFirstFrame }
             if !isFirstContent { return }
             displayedTabID = nil
         }
@@ -2564,7 +2564,8 @@ final class TabsModel {
             displayedTabID = nil
         }
 
-        let pending = target.splitTree.terminalLeaves.filter { !$0.hasRenderedFirstFrame }
+        // Minimized panes have no surface until shown; they never draw here.
+        let pending = target.splitTree.shownTerminalLeaves.filter { !$0.hasRenderedFirstFrame }
         if pending.isEmpty {
             displayedTabID = target.id
             return
@@ -2584,7 +2585,7 @@ final class TabsModel {
                 guard let self, self.displayRevealGeneration == generation else { return }
                 guard self.displayedTabID != targetID else { return }
                 guard let target = self.tab(withID: targetID) else { return }
-                guard target.splitTree.terminalLeaves.allSatisfy({ $0.hasRenderedFirstFrame }) else { return }
+                guard target.splitTree.shownTerminalLeaves.allSatisfy({ $0.hasRenderedFirstFrame }) else { return }
                 self.displayedTabID = targetID
             }
         }

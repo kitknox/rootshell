@@ -13,6 +13,9 @@ enum GhosttyCommandRouting {
     /// command. Session-end notifications intentionally omit this key so they
     /// can tear down panes without presenting user confirmation UI.
     static let userInitiatedCloseSplitKey = "userInitiatedCloseSplit"
+    /// Panes a user-initiated close takes along with its target, under one
+    /// confirmation: the rest of a floating group.
+    static let closeSplitCompanionsKey = "closeSplitCompanions"
     static let paneCommandNotification = Notification.Name("com.rootshell.menuPaneCommand")
     static let paneCommandKey = "paneCommand"
 

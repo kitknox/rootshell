@@ -45,6 +45,9 @@ extension MainView {
         guard tabIndex < terminals.count else { return }
         let current = terminals[tabIndex].focusedPane
         if current == nil && pane == nil { return }
+        // A local floating pane comes forward, out of a minimized group too,
+        // before it takes the keyboard.
+        if let pane { LocalFloatingPanes.shared.bringForward(pane, in: terminals[tabIndex]) }
         // Initialize the keyboard-ownership gate for the target pane up
         // front — BEFORE the same-pane early return below. A new tab is
         // created with its focused pane pre-populated
@@ -515,9 +518,7 @@ extension MainView {
 
     func setTabOcclusion(tabID: UUID, visible: Bool) {
         guard let tab = tabsModel.tab(withID: tabID) else { return }
-        for terminal in tab.splitTree {
-            terminal.setOcclusion(visible)
-        }
+        tab.splitTree.setOcclusion(visible: visible)
     }
 
     /// Suppress (or restore) touch-selection handles on a tab's terminals for
@@ -722,14 +723,16 @@ extension MainView {
         // Exposé mirrors keep their renderers awake.
         let exposeLiveIDs = tabExpose.isActive ? tabExpose.liveTabIDs : []
         for (index, tab) in terminals.enumerated() {
-            let isSelected = index == selectedIndex
-            if !isSelected, exposeLiveIDs.contains(tab.id) { continue }
+            if index == selectedIndex {
+                tab.splitTree.setOcclusion(visible: true)
+                continue
+            }
+            if exposeLiveIDs.contains(tab.id) { continue }
             for terminal in tab.splitTree {
                 // Re-occluding a hidden pane is a no-op, but with hundreds of
                 // multiplexer panes the per-call hops add up.
-                if !isSelected, let view = terminal.asTerminal,
-                   view.hasExplicitTabVisibility, !view.isTabVisible { continue }
-                terminal.setOcclusion(isSelected)
+                if let view = terminal.asTerminal, view.hasExplicitTabVisibility, !view.isTabVisible { continue }
+                terminal.setOcclusion(false)
             }
         }
 

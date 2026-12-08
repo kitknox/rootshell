@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  A tab's Floating Panes submenu: open, float or dock, and show or hide
-//  the window's floating panes. Rex and tmux tabs share it.
+//  the window's floating panes. Rex, tmux and local tabs share it.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -19,10 +19,12 @@ struct FloatingPanesMenu: View {
         let pane = tab.focusedTerminal
         let minimizes = controller.supportsMinimizingFloatingPanes
         Menu {
-            Button {
-                controller.requestNewFloatingPane(in: tab)
-            } label: {
-                Label("New Floating Pane", systemImage: "macwindow.badge.plus")
+            if controller.canOpenFloatingPane(in: tab) {
+                Button {
+                    controller.requestNewFloatingPane(in: tab)
+                } label: {
+                    Label("New Floating Pane", systemImage: "macwindow.badge.plus")
+                }
             }
             if let pane {
                 if controller.canFloat(pane) {
@@ -69,6 +71,18 @@ struct FloatingPanesMenu: View {
             }
         } label: {
             Label("Floating Panes", systemImage: "macwindow.on.rectangle")
+        }
+    }
+}
+
+/// The Floating Panes submenu of a tab no multiplexer owns. Renders nothing
+/// for other tabs, whose own menus offer it.
+struct LocalFloatingPanesMenuItems: View {
+    let tab: TabModel
+
+    var body: some View {
+        if LocalFloatingPanes.manages(tab), !tab.splitTree.isEmpty {
+            FloatingPanesMenu(tab: tab, controller: LocalFloatingPanes.shared)
         }
     }
 }

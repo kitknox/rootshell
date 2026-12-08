@@ -208,6 +208,17 @@ extension SplitTree where ViewType == SplitPaneView {
     var terminalLeaves: [Ghostty.TerminalView] {
         compactMap { $0.asTerminal }
     }
+
+    /// The terminals on screen: not those of minimized local groups.
+    var shownTerminalLeaves: [Ghostty.TerminalView] {
+        shownLeaves.compactMap { $0.asTerminal }
+    }
+
+    /// Shows or occludes the tab's panes; minimized panes stay occluded.
+    func setOcclusion(visible: Bool) {
+        let shown = visible ? Set(shownLeaves.map(ObjectIdentifier.init)) : []
+        for pane in self { pane.setOcclusion(shown.contains(ObjectIdentifier(pane))) }
+    }
 }
 
 // MARK: - App-Tab Swipe Notification Plumbing

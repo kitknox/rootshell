@@ -186,6 +186,13 @@ extension MainView {
             self.createSplit(direction: splitDirection)
         }
 
+        // Tab ids are unique across windows, so only the owning window acts.
+        observerBag.observeOnMainActor(.newLocalFloatingPane) { [self] notification in
+            guard let tabID = notification.userInfo?[LocalFloatingPanes.tabIDKey] as? UUID,
+                  self.terminals.contains(where: { $0.id == tabID }) else { return }
+            self.createLocalFloatingPane(inTabWithID: tabID)
+        }
+
         observerBag.observeOnMainActor(.navigateSplit) { [self] notification in
             // Handle both UIKeyCommand (with terminal) and SwiftUI Commands (nil object)
             guard self.shouldHandleNotification(notification) else { return }
@@ -221,9 +228,11 @@ extension MainView {
                 // can't redirect the close to another pane.
                 guard let pane = target ?? (self.terminals.indices.contains(self.selectedTabIndex)
                     ? self.terminals[self.selectedTabIndex].focusedPane : nil) else { return }
+                let companions = notification.userInfo?[GhosttyCommandRouting.closeSplitCompanionsKey]
+                    as? [SplitPaneView] ?? []
                 DispatchQueue.main.async {
                     guard self.terminals.contains(where: { $0.splitTree.contains { $0 === pane } }) else { return }
-                    self.requestUserCloseSplit(targeting: pane)
+                    self.requestUserCloseSplit(targeting: pane, companions: companions)
                 }
             } else {
                 self.closeSplit(targeting: target, leaveMuxSession: leaveMux)

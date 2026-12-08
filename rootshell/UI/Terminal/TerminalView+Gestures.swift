@@ -3042,7 +3042,7 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
         ])
         menuItems.append(splitMenu)
 
-        // Floating panes (Rex, tmux 3.8): float, dock, minimize, and bring them back.
+        // Floating panes (Rex, tmux 3.8, local tabs): float, dock, minimize, and bring them back.
         menuItems.append(contentsOf: floatingMenuElements())
 
         // Re-run multiplexer discovery. High in the menu because this is the only
