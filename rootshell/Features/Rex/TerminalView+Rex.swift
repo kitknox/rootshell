@@ -209,6 +209,84 @@ extension Ghostty.TerminalView {
         }
     }
 
+    // MARK: - Program status (OSC 7501)
+
+    /// The block's records as the server holds them, replacing the pane's.
+    /// The stream's snapshot carries none, so this is how a pane attached
+    /// mid-task learns an agent is working or waiting. The local prompt
+    /// rule (`dropUnfinished` at OSC 133;D) still applies on top.
+    func replaceRexProgramStatus(with records: [RexProgramStatusRecord]) {
+        let had = !programStatusRecords.records.isEmpty
+        programStatusRecords.removeAll()
+        for record in records {
+            if let report = Self.programStatusReport(id: record.id ?? "", record: record) {
+                programStatusRecords.apply(report)
+            }
+        }
+        logRexProgramStatus("replaced")
+        if had || !programStatusRecords.records.isEmpty { syncProgramStatus() }
+    }
+
+    func applyRexProgramStatus(_ change: RexProgramStatusChanged) {
+        guard let report = Self.programStatusReport(id: change.id, record: change.record) else { return }
+        programStatusRecords.apply(report)
+        logRexProgramStatus("applied id=\"\(change.id)\"")
+        syncProgramStatus()
+    }
+
+    func removeRexProgramStatus(ids: [String]) {
+        let before = programStatusRecords.records.count
+        programStatusRecords.remove(ids: ids)
+        guard programStatusRecords.records.count != before else { return }
+        logRexProgramStatus("removed \(ids)")
+        syncProgramStatus()
+    }
+
+    /// Drops these records unless they hold a finished result, which
+    /// stays until its program replaces or clears it.
+    func removeUnfinishedRexProgramStatus(ids: [String]) {
+        let unfinished = ids.filter { id in
+            guard let state = programStatusRecords.records[id]?.state else { return false }
+            return state != .done && state != .error
+        }
+        guard !unfinished.isEmpty else { return }
+        removeRexProgramStatus(ids: unfinished)
+    }
+
+    private func logRexProgramStatus(_ what: String) {
+        guard ProgramStatusDebugLogger.shared.isEnabled else { return }
+        ProgramStatusDebugLogger.shared.event(
+            "RECORDS", "pane=\(uuid) rex \(what) -> \(programStatusRecords.logDescription)")
+    }
+
+    /// The shell's own reports describe the pane, not a program, and keep
+    /// arriving through the stream; the server's copies of them are skipped.
+    private static func programStatusReport(id: String, record: RexProgramStatusRecord) -> Ghostty.Action.ProgramStatus? {
+        guard !ShellProgramReports.owns(id: id) else { return nil }
+        let state: Ghostty.Action.ProgramStatus.State = switch record.state {
+        case "working": .working
+        case "done": .done
+        case "blocked": .blocked
+        case "error": .error
+        default: .idle
+        }
+        let kind: Ghostty.Action.ProgramStatus.Kind = switch record.kind {
+        case "permission": .permission
+        case "question": .question
+        case "auth": .auth
+        default: .none
+        }
+        return Ghostty.Action.ProgramStatus(
+            id: id,
+            state: state,
+            kind: kind,
+            progress: record.progress.map { UInt8(clamping: $0) },
+            app: record.effectiveApp ?? record.app ?? "",
+            title: record.title ?? "",
+            msg: record.msg ?? ""
+        )
+    }
+
     private static func rexMods(_ mods: Ghostty.Input.Mods) -> RexKeyMods {
         RexKeyMods(
             shift: mods.contains(.shift),

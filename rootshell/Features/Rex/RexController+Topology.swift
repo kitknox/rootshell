@@ -311,6 +311,8 @@ extension RexController {
         paneViews.removeValue(forKey: blockID)
         blockOwners.removeValue(forKey: blockID)
         blockDirectories.removeValue(forKey: blockID)
+        programStatusReads.removeValue(forKey: blockID)
+        programStatusOwners.removeValue(forKey: blockID)
         tickets.removeValue(forKey: blockID)
         view.isLogicallyFocused = false
         view.shouldBecomeFirstResponderWhenReady = false

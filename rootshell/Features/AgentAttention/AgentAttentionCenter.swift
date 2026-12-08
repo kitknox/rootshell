@@ -2026,6 +2026,34 @@ final class AgentAttentionCenter {
     /// Blocking here is not an option: a sustained output flood can hold the
     /// mutex for long stretches, and a parked main thread is what turned
     /// into the 0x8BADF00D watchdog kills on build 131.
+    /// An OSC 7501 hold ends with a clear, a prompt mark or the shell back
+    /// in the foreground. A pane with none of those (plain SSH, no shell
+    /// integration) keeps an exited agent's last report forever, and agy
+    /// reports idle as it quits. So an idle hold whose agent's chrome has
+    /// left the primary screen for a few scans is dropped like a prompt
+    /// would drop it. Working and blocked holds are left alone: an agent's
+    /// chrome can be hard to see mid-task, and those it must clear itself.
+    private func releaseProgramStatusLeftBehind(
+        _ monitor: AgentPaneMonitor, terminal: Ghostty.TerminalView, surface: ghostty_surface_t, lines: [String]
+    ) {
+        guard programStatusPanes.contains(monitor.paneUUID), let agent = monitor.agent,
+              !terminal.followsForegroundProgram,
+              terminal.programStatusRecords.summary?.state == .idle else {
+            monitor.noteProgramStatusAgentPresent()
+            return
+        }
+        var altActive = false
+        guard ghostty_surface_try_is_alternate_active(surface, &altActive) else { return }
+        let input = AgentDetectionInput(
+            lines: lines, oscTitle: terminal.sessionProvidedTitle ?? "", altScreenActive: altActive)
+        // A full-screen agent holding the alt screen is still up.
+        if altActive || AgentDetectionManifest.bundled.agentStillPresent(agent, in: input) {
+            monitor.noteProgramStatusAgentPresent()
+        } else if monitor.noteProgramStatusAgentAbsent() {
+            terminal.dropProgramStatusLeftBehind("\(agent.id) gone from the screen")
+        }
+    }
+
     private func scan(_ monitor: AgentPaneMonitor, now: Date) -> Bool {
         // herdr owns identity and state, but not claude's background-agent
         // list: the screen read below only feeds the fleet.
@@ -2055,6 +2083,7 @@ final class AgentAttentionCenter {
         if herdrOwned {
             let input = AgentDetectionInput(lines: (text ?? "").components(separatedBy: "\n"))
             noteFleet(monitor, input: input, now: now)
+            releaseProgramStatusLeftBehind(monitor, terminal: terminal, surface: surface, lines: input.lines)
             return true
         }
 

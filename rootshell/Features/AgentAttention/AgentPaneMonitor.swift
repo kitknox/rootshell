@@ -206,6 +206,22 @@ final class AgentPaneMonitor {
     /// while the alt screen is off; drives identity clearing.
     private var noSignalScanStreak = 0
 
+    /// Consecutive scans that found an idle OSC 7501 agent's chrome gone
+    /// from a pane nothing reports the foreground program of.
+    private(set) var programStatusAbsentScans = 0
+
+    /// Counts one such scan; true once the agent has been gone long enough.
+    func noteProgramStatusAgentAbsent() -> Bool {
+        programStatusAbsentScans += 1
+        guard programStatusAbsentScans >= Tuning.noSignalClearStreak else { return false }
+        programStatusAbsentScans = 0
+        return true
+    }
+
+    func noteProgramStatusAgentPresent() {
+        programStatusAbsentScans = 0
+    }
+
     // MARK: - Timing / inbox fields
 
     private(set) var workingSince: Date?
@@ -928,7 +944,7 @@ final class AgentPaneMonitor {
 
     /// Streak in progress: the scheduler scans these at the active
     /// cadence so a gone agent clears in seconds, not staleness cycles.
-    var hasNoSignalStreak: Bool { noSignalScanStreak > 0 }
+    var hasNoSignalStreak: Bool { noSignalScanStreak > 0 || programStatusAbsentScans > 0 }
 
     func resetNoSignalStreak() {
         noSignalScanStreak = 0

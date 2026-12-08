@@ -281,6 +281,43 @@ final class RexProtocolTests: XCTestCase {
         }
     }
 
+    func testProgramStatusDecodes() throws {
+        let changed = #"{"type":"event","seq":9,"payload":{"type":"session_event","payload":{"session_id":"session:s","event":{"type":"block_event","payload":{"block_id":"block:a","creator_name":"com.superlogical.terminal","name":"program_status_changed","payload":{"id":"build/test","record":{"id":"build/test","state":"blocked","kind":"permission","progress":40,"effective_app":"claude","title":"test","msg":"Allow?","updated_at":"2026-12-07T21:39:35.011646-08:00","owner":{"pid":38034,"name":"bash"}},"reason":"report"}}}}}}"#
+        guard case .event(9, .session(_, .blockEvent(let event))) = try RexInbound.parse(Data(changed.utf8)),
+              let change = event.decode(RexProgramStatusChanged.self) else {
+            return XCTFail("expected a program status change")
+        }
+        XCTAssertEqual(change.id, "build/test")
+        XCTAssertEqual(change.record.state, "blocked")
+        XCTAssertEqual(change.record.kind, "permission")
+        XCTAssertEqual(change.record.progress, 40)
+        XCTAssertNil(change.record.app)
+        XCTAssertEqual(change.record.effectiveApp, "claude")
+        XCTAssertEqual(change.record.msg, "Allow?")
+
+        let removed = try Rex.decoder.decode(RexProgramStatusRemoved.self, from: Data(#"{"ids":["","build"],"reason":"foreground"}"#.utf8))
+        XCTAssertEqual(removed.ids, ["", "build"])
+
+        let listed = try Rex.decoder.decode(RexProgramStatusResult.self, from: Data(#"{"records":[{"state":"working","app":"claude","effective_app":"claude","updated_at":"2026-12-07T21:39:34Z","owner":null}]}"#.utf8))
+        XCTAssertNil(listed.records.first?.id)
+        XCTAssertEqual(listed.records.first?.state, "working")
+        XCTAssertFalse(listed.records[0].isOrphaned(foreground: [1, 2]), "no owner: nothing to judge by")
+    }
+
+    func testOrphanedProgramStatusFollowsTheForegroundChain() throws {
+        let process = try Rex.decoder.decode(RexProcessChanged.self, from: Data(#"{"generation":4,"foreground":{"pid":30,"name":"curl"},"ancestors":[{"pid":20,"name":"agy"},{"pid":10,"name":"bash"}]}"#.utf8))
+        XCTAssertEqual(process.foregroundChain, [30, 20, 10])
+        func record(_ state: String, owner: Int) throws -> RexProgramStatusRecord {
+            try Rex.decoder.decode(RexProgramStatusRecord.self, from: Data(#"{"state":"\#(state)","owner":{"pid":\#(owner),"name":"x"}}"#.utf8))
+        }
+        // A tool the agent runs in the foreground keeps the agent's record.
+        XCTAssertFalse(try record("working", owner: 20).isOrphaned(foreground: process.foregroundChain))
+        // Back at the shell, the quit agent's idle report is left behind.
+        XCTAssertTrue(try record("idle", owner: 20).isOrphaned(foreground: [10, 5]))
+        XCTAssertFalse(try record("done", owner: 20).isOrphaned(foreground: [10, 5]))
+        XCTAssertFalse(try record("idle", owner: 20).isOrphaned(foreground: []))
+    }
+
     func testRequestsFromOtherClientsCarryTheirArguments() throws {
         let perform = #"{"type":"event","seq":7,"payload":{"type":"client_perform_requested","payload":{"call_id":"3","action":"client.url.open","args":{"url":"file:///tmp/a.txt","index":2},"origin":"cli","session_id":"session:s","block_id":"block:b","requester":{"client_id":"client:c","info":{"kind":"cli","name":"rex"},"principal":{"kind":"peer","transport":"unix","display":"uid 501"}}}}}"#
         guard case .event(7, .performRequested(let request)) = try RexInbound.parse(Data(perform.utf8)) else {

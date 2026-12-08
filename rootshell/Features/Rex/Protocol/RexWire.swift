@@ -261,7 +261,7 @@ nonisolated enum RexEvent: Sendable {
     case performRequested(RexPerformRequest)
     case callRequested(RexCallRequest)
     /// An event was too large to send; re-read what it would have changed.
-    case dropped(eventType: String, sessionID: String?)
+    case dropped(eventType: String, sessionID: String?, blockID: String?)
     case unknown(String)
 
     init(envelope: [String: Any]) throws {
@@ -320,7 +320,7 @@ nonisolated enum RexEvent: Sendable {
                 args: try fields["args"].map(RexInbound.json)
             ))
         case "event_dropped":
-            self = .dropped(eventType: string("event_type") ?? "", sessionID: string("session_id"))
+            self = .dropped(eventType: string("event_type") ?? "", sessionID: string("session_id"), blockID: string("block_id"))
         default:
             self = .unknown(type)
         }

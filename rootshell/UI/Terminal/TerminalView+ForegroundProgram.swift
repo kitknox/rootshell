@@ -20,9 +20,21 @@ extension Ghostty.TerminalView {
         let previous = presentation.foregroundProgram
         guard previous != resolved else { return }
         presentation.foregroundProgram = resolved
+        // The shell has the terminal back: whatever program reported status
+        // quit or stopped. Rex panes judge this by each record's owner.
+        if let resolved, resolved.isShell, resolved.source != .loginShell,
+           previous.map({ !$0.isShell }) == true, !isRexPane {
+            dropProgramStatusLeftBehind("shell back in the foreground")
+        }
         // A second source catching up on the same program keeps its card.
         guard previous?.name != resolved?.name || previous?.isShell != resolved?.isShell else { return }
         scheduleForegroundProgramCard(for: resolved)
+    }
+
+    /// Something reports this pane's foreground program as it changes, so
+    /// a program quitting is seen rather than guessed from the screen.
+    var followsForegroundProgram: Bool {
+        isRexPane || foregroundProgramSources.keys.contains { $0 != .loginShell }
     }
 
     /// The Show Program Icons setting changed: drop or restart the card.

@@ -126,6 +126,17 @@ extension Ghostty.Action {
             msg = c.msg.map { String(cString: $0) } ?? ""
         }
 
+        /// A report that did not come through this app's own parser.
+        init(id: String, state: State, kind: Kind, progress: UInt8?, app: String, title: String, msg: String) {
+            self.id = id
+            self.state = state
+            self.kind = kind
+            self.progress = progress
+            self.app = app
+            self.title = title
+            self.msg = msg
+        }
+
         /// One line for ProgramStatusDebugLogger.
         var logDescription: String {
             "id=\"\(id)\" state=\(state) kind=\(kind) progress=\(progress.map(String.init) ?? "nil")"

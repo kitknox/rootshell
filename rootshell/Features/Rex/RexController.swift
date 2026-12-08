@@ -170,6 +170,11 @@ final class RexController {
     @ObservationIgnored var blockOwners: [String: String] = [:]
     /// Where the server last found each block's foreground program.
     @ObservationIgnored var blockDirectories: [String: String] = [:]
+    /// Blocks whose program status is being read, with the status events
+    /// that arrived meanwhile; those past the read's seq apply after it.
+    @ObservationIgnored var programStatusReads: [String: (read: UUID, events: [(seq: Int, event: RexBlockEvent)])] = [:]
+    /// The process that made each block's records, by record id.
+    @ObservationIgnored var programStatusOwners: [String: [String: Int]] = [:]
     /// A window this client just created, to select once its tab exists.
     @ObservationIgnored var pendingSelection: String?
     /// A pane a floating-layer request should leave the keyboard in.
@@ -553,7 +558,7 @@ final class RexController {
             for await (seq, event) in channel.events {
                 guard let self, self.generation == generation, !Task.isCancelled else { return }
                 // Events up to the bootstrap's seq are already in its result.
-                if seq > baseline { self.handle(event) }
+                if seq > baseline { self.handle(event, seq: seq) }
             }
         }
     }
@@ -625,7 +630,7 @@ final class RexController {
 
     // MARK: - Events
 
-    private func handle(_ event: RexEvent) {
+    private func handle(_ event: RexEvent, seq: Int) {
         switch event {
         case .sessionCreated(let session):
             if !sessions.contains(where: { $0.sessionId == session.sessionId }) { sessions.append(session) }
@@ -639,9 +644,11 @@ final class RexController {
         case .sessionMoved:
             refreshSessionList()
         case .session(let sessionID, let inner):
-            handle(inner, in: sessionID)
-        case .dropped(_, let sessionID):
+            handle(inner, in: sessionID, seq: seq)
+        case .dropped(_, let sessionID, let blockID):
             if let sessionID { fetchView(sessionID) } else { refreshSessionList() }
+            // The lost event may have been a status report.
+            if let binding = blockID.flatMap({ paneViews[$0]?.rexPaneBinding }) { readProgramStatus(for: binding) }
         case .promptRequested(let callID, let action, let prompt, let timeoutMs):
             showPrompt(callID: callID, action: action, prompt: prompt, timeoutMs: timeoutMs)
         case .promptEnded(let callID):
@@ -657,7 +664,7 @@ final class RexController {
         }
     }
 
-    private func handle(_ event: RexSessionEvent, in sessionID: String) {
+    private func handle(_ event: RexSessionEvent, in sessionID: String, seq: Int) {
         guard attachedSessionIDs.contains(sessionID) else { return }
         switch event {
         case .viewChanged(let revision):
@@ -672,7 +679,7 @@ final class RexController {
             // which this event is not ordered with.
             blockOwners[blockID] = owner
         case .blockEvent(let blockEvent):
-            handle(blockEvent)
+            handle(blockEvent, seq: seq)
         case .blockClosed(let blockID):
             blockStreams.removeValue(forKey: blockID)?.stop(end: false)
         case .activeWindowChanged, .blockCreated, .windowCreated, .windowClosed, .windowLabelChanged, .unknown:

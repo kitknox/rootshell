@@ -54,6 +54,15 @@ struct ProgramStatusRecords {
         }
     }
 
+    /// Removes exactly these ids, leaving any records beneath them.
+    mutating func remove(ids: [String]) {
+        for id in ids { records[id] = nil }
+    }
+
+    mutating func removeAll() {
+        records.removeAll()
+    }
+
     /// A new prompt or the program exiting ends working, blocked and idle
     /// records, so a program killed before its `clear` doesn't keep the pane.
     /// Finished results stay until the program replaces or clears them.

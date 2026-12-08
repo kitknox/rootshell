@@ -112,6 +112,7 @@ extension RexController {
             paneViews[blockID]?.refreshTypingPrediction()
             if let binding = paneViews[blockID]?.rexPaneBinding {
                 Task { [weak self] in _ = await self?.refreshWorkingDirectory(for: binding) }
+                readProgramStatus(for: binding)
             }
         case .resized(let cols, let rows, let owner, let hold):
             if let owner { blockOwners[blockID] = owner } else { blockOwners.removeValue(forKey: blockID) }
@@ -353,10 +354,12 @@ extension RexController {
 
     // MARK: - Block events
 
-    func handle(_ event: RexBlockEvent) {
+    func handle(_ event: RexBlockEvent, seq: Int) {
         guard event.creatorName == nil || event.creatorName == Rex.terminalCreator,
               let view = paneViews[event.blockID] else { return }
         switch event.name {
+        case "program_status_changed", "program_status_removed":
+            applyOrHoldProgramStatus(event, seq: seq, to: view)
         case "process_changed":
             guard let change = event.decode(RexProcessChanged.self) else { return }
             if let cwd = change.foreground?.cwd, cwd.hasPrefix("/") {
@@ -370,9 +373,80 @@ extension RexController {
                 )
             }
             view.setForegroundProgram(program, from: .rex)
+            applyOrHoldProgramStatus(event, seq: seq, to: view)
         default:
             // A pane with a live stream reads its title, directory, bell,
             // clipboard and notifications from the stream itself.
+            break
+        }
+    }
+
+    // MARK: - Program status (OSC 7501)
+
+    /// Reads the block's OSC 7501 records, which no snapshot carries. The
+    /// server's events for the block wait until the answer is in.
+    func readProgramStatus(for binding: Ghostty.TerminalView.RexPaneBinding) {
+        guard isActive, let channel else { return }
+        let blockID = binding.blockID
+        let read = UUID()
+        programStatusReads[blockID] = (read, programStatusReads[blockID]?.events ?? [])
+        let generation = self.generation
+        Task { [weak self] in
+            let call = RexBlockCall(sessionId: binding.sessionID, blockId: blockID, args: RexEmptyPayload())
+            async let status = channel.request(RexTerminalMethod.programStatus, call, as: RexProgramStatusResult.self)
+            async let process = channel.request(RexTerminalMethod.process, call, as: RexProcessResult.self)
+            let reply = try? await status
+            let foreground = (try? await process)?.value.foregroundChain ?? []
+            guard let self, self.generation == generation, self.programStatusReads[blockID]?.read == read,
+                  let waiting = self.programStatusReads.removeValue(forKey: blockID)?.events,
+                  let view = self.paneViews[blockID] else { return }
+            if let reply {
+                // The server keeps a quit program's last report until
+                // something replaces it; it must not show as running here.
+                let kept = reply.value.records.filter { !$0.isOrphaned(foreground: foreground) }
+                self.programStatusOwners[blockID] = Dictionary(
+                    kept.compactMap { record in record.owner.map { (record.id ?? "", $0.pid) } },
+                    uniquingKeysWith: { _, newer in newer })
+                view.replaceRexProgramStatus(with: kept)
+            }
+            // Each event replaces or removes whole records, so replaying in
+            // order lands on the server's state.
+            let included = reply?.seq ?? Int.min
+            for (seq, event) in waiting where seq > included {
+                self.applyProgramStatus(event, to: view)
+            }
+        }
+    }
+
+    private func applyOrHoldProgramStatus(_ event: RexBlockEvent, seq: Int, to view: Ghostty.TerminalView) {
+        if programStatusReads[event.blockID] != nil {
+            programStatusReads[event.blockID]?.events.append((seq, event))
+        } else {
+            applyProgramStatus(event, to: view)
+        }
+    }
+
+    private func applyProgramStatus(_ event: RexBlockEvent, to view: Ghostty.TerminalView) {
+        let blockID = event.blockID
+        switch event.name {
+        case "program_status_changed":
+            guard let change = event.decode(RexProgramStatusChanged.self) else { return }
+            programStatusOwners[blockID, default: [:]][change.id] = change.record.owner?.pid
+            view.applyRexProgramStatus(change)
+        case "program_status_removed":
+            guard let removal = event.decode(RexProgramStatusRemoved.self) else { return }
+            for id in removal.ids { programStatusOwners[blockID]?[id] = nil }
+            view.removeRexProgramStatus(ids: removal.ids)
+        case "process_changed":
+            // A program that quit or went to the background leaves its last
+            // report behind on the server; this event follows that report.
+            guard let chain = event.decode(RexProcessChanged.self)?.foregroundChain, !chain.isEmpty,
+                  let owners = programStatusOwners[blockID] else { return }
+            let gone = owners.filter { !chain.contains($0.value) }.map(\.key)
+            guard !gone.isEmpty else { return }
+            for id in gone { programStatusOwners[blockID]?[id] = nil }
+            view.removeUnfinishedRexProgramStatus(ids: gone)
+        default:
             break
         }
     }

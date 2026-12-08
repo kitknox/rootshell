@@ -209,6 +209,7 @@ nonisolated enum RexTerminalMethod {
     static let resize = Rex.terminalCreator + ".resize"
     static let setTheme = Rex.terminalCreator + ".set_theme"
     static let process = Rex.terminalCreator + ".process"
+    static let programStatus = Rex.terminalCreator + ".program_status"
     static let downloadBegin = Rex.terminalCreator + ".download_begin"
 
     struct Write: Encodable, Sendable {
@@ -281,6 +282,13 @@ nonisolated struct RexProcessChanged: Decodable, Sendable {
         let cwd: String?
     }
     let foreground: Process?
+    /// The foreground process's parents, nearest first.
+    let ancestors: [RexProcessID]?
+
+    /// The foreground process and every process above it.
+    var foregroundChain: Set<Int> {
+        Set([foreground?.pid].compactMap { $0 } + (ancestors ?? []).map(\.pid))
+    }
 }
 
 /// What a terminal block answers about its processes.
@@ -288,6 +296,11 @@ nonisolated struct RexProcessResult: Decodable, Sendable {
     /// The process the terminal started, usually a shell.
     let child: RexProcessChanged.Process?
     let foreground: RexProcessChanged.Process?
+    let ancestors: [RexProcessID]?
+
+    var foregroundChain: Set<Int> {
+        RexProcessChanged(foreground: foreground, ancestors: ancestors).foregroundChain
+    }
 
     /// Where the block's work is happening: the foreground program's
     /// directory, else its shell's.
@@ -298,4 +311,50 @@ nonisolated struct RexProcessResult: Decodable, Sendable {
 
 nonisolated struct RexTitleChanged: Decodable, Sendable {
     let title: String
+}
+
+/// One OSC 7501 record a terminal block holds, as the server keeps it.
+nonisolated struct RexProgramStatusRecord: Decodable, Sendable {
+    /// Missing for the root record, which holds reports that give no id.
+    let id: String?
+    let state: String
+    let kind: String?
+    let progress: Int?
+    let app: String?
+    /// `app`, else the nearest parent record's.
+    let effectiveApp: String?
+    let title: String?
+    let msg: String?
+    /// The foreground process when the report arrived.
+    let owner: RexProcessID?
+
+    /// Unfinished work whose reporting process is neither in the
+    /// foreground nor above it was left behind by a program that quit or
+    /// went to the background. Finished results stay.
+    func isOrphaned(foreground: Set<Int>) -> Bool {
+        guard let owner, !foreground.isEmpty, state != "done", state != "error" else { return false }
+        return !foreground.contains(owner.pid)
+    }
+}
+
+nonisolated struct RexProcessID: Decodable, Sendable {
+    let pid: Int
+}
+
+nonisolated struct RexProgramStatusResult: Decodable, Sendable {
+    let records: [RexProgramStatusRecord]
+}
+
+/// A report created or replaced one record.
+nonisolated struct RexProgramStatusChanged: Decodable, Sendable {
+    /// Empty for the root record.
+    let id: String
+    let record: RexProgramStatusRecord
+}
+
+/// The server dropped records: a clear, a new prompt, the reporting
+/// program leaving the foreground, an exit or a reset.
+nonisolated struct RexProgramStatusRemoved: Decodable, Sendable {
+    /// Exact ids, not prefixes; the root record is the empty string.
+    let ids: [String]
 }

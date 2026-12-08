@@ -5550,6 +5550,20 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         if hadProgramStatus, programStatusRecords.records.isEmpty { syncProgramStatus() }
     }
 
+    /// A program that reported OSC 7501 status is gone without clearing it
+    /// (agy reports idle as it exits): the same rule as a new prompt, for
+    /// panes whose shell sends no OSC 133.
+    func dropProgramStatusLeftBehind(_ why: String) {
+        let before = programStatusRecords.records.count
+        programStatusRecords.dropUnfinished()
+        guard programStatusRecords.records.count != before else { return }
+        if ProgramStatusDebugLogger.shared.isEnabled {
+            ProgramStatusDebugLogger.shared.event(
+                "RECORDS", "pane=\(uuid) \(why), dropped unfinished -> \(programStatusRecords.logDescription)")
+        }
+        syncProgramStatus()
+    }
+
     func handlePwdChange(_ reported: String) {
         // Decode OSC 7/file URLs at the point where all pwd sources converge.
         let pwd = WorkingDirectoryURI.path(reported)
@@ -6055,6 +6069,9 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
             applyShellProgramReport(report)
             return
         }
+        // A Rex pane follows its server's records, which also see reports
+        // sent before this client attached and the server's own removals.
+        if isRexPane { return }
         // A clear with no id removes every record, the shell's included.
         if report.state == .clear, report.id.isEmpty {
             clearShellProgramReports()
@@ -6069,7 +6086,7 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
 
     /// Pushes the pane's most urgent OSC 7501 record to the progress
     /// indicator and the agent inbox.
-    private func syncProgramStatus() {
+    func syncProgramStatus() {
         let summary = programStatusRecords.summary
         if ProgramStatusDebugLogger.shared.isEnabled {
             ProgramStatusDebugLogger.shared.event(
