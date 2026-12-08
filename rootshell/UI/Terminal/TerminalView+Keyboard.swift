@@ -3063,6 +3063,22 @@ extension Ghostty.TerminalView {
             cycleInputSource()
             return
 
+        case .new_floating_pane:
+            menuRexNewFloatingPane(nil)
+            return
+
+        case .toggle_floating_pane:
+            menuRexFloatPane(nil)
+            return
+
+        case .toggle_floating_pane_minimized:
+            menuRexToggleFloatingPaneMinimized(nil)
+            return
+
+        case .toggle_all_floating_panes_minimized:
+            menuRexToggleAllFloatingPanesMinimized(nil)
+            return
+
         default:
             break
         }

@@ -1594,12 +1594,12 @@ class CatalystAppDelegate: AppDelegate {
                           action: #selector(Ghostty.TerminalView.menuRexNewFloatingPane(_:))),
                 UICommand(title: String(localized: "Float or Dock Pane"),
                           action: #selector(Ghostty.TerminalView.menuRexFloatPane(_:))),
-                UICommand(title: String(localized: "Minimize Floating Pane"),
-                          action: #selector(Ghostty.TerminalView.menuRexMinimizeFloatingPane(_:))),
+                UICommand(title: String(localized: "Minimize or Show Floating Pane"),
+                          action: #selector(Ghostty.TerminalView.menuRexToggleFloatingPaneMinimized(_:))),
+                UICommand(title: String(localized: "Minimize or Show All Floating Panes"),
+                          action: #selector(Ghostty.TerminalView.menuRexToggleAllFloatingPanesMinimized(_:))),
                 UICommand(title: String(localized: "Show Minimized Floating Panes"),
                           action: #selector(Ghostty.TerminalView.menuRexShowFloatingPanes(_:))),
-                UICommand(title: String(localized: "Minimize All Floating Panes"),
-                          action: #selector(Ghostty.TerminalView.menuRexMinimizeAllFloatingPanes(_:))),
             ]),
         ])
 

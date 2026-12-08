@@ -130,6 +130,8 @@ final class KeybindCommandGenerator: ObservableObject {
              .select_tab_9, .split_right, .split_down, .navigate_split_left,
              .navigate_split_right, .navigate_split_up, .navigate_split_down,
              .toggle_split_zoom, .equalize_splits, .choose_pane_to_zoom, .choose_pane_to_swap,
+             .new_floating_pane, .toggle_floating_pane, .toggle_floating_pane_minimized,
+             .toggle_all_floating_panes_minimized,
              .open_settings, .toggle_quick_settings, .open_in_folder,
              .toggle_file_manager, .toggle_ip_lookup, .toggle_http_capture, .toggle_agent_inbox, .toggle_git_diff, .browse_hosts,
              .browse_profiles, .toggle_ai_agent, .toggle_voice_agent, .toggle_dictation, .toggle_tab_bar, .toggle_group_mode, .toggle_tab_switcher,

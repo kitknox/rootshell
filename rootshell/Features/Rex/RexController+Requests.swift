@@ -162,12 +162,9 @@ extension RexController {
         case .newFloatingPane:
             try await newFloatingPane(in: try requireTab())
         case .minimizeFloating:
-            let tab = try requireTab()
-            guard let sessionID = tab.rexSessionId,
-                  let layer = pane.flatMap({ floatingLayer(of: $0) }) ?? frontFloatingLayer(of: tab) else { return }
-            try await setLayerState(layer, sessionID: sessionID, minimized: true)
+            try await toggleMinimized(in: try requireTab(), from: pane)
         case .minimizeAllFloating:
-            try await minimizeAllFloating(in: try requireTab())
+            try await toggleAllMinimized(in: try requireTab())
         }
     }
 

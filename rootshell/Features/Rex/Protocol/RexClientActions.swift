@@ -54,8 +54,8 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
         case .zoomPane: return "Zoom Pane"
         case .floatPane: return "Float Pane"
         case .newFloatingPane: return "New Floating Pane"
-        case .minimizeFloating: return "Minimize Floating Pane"
-        case .minimizeAllFloating: return "Minimize All Floating Panes"
+        case .minimizeFloating: return "Minimize or Show Floating Pane"
+        case .minimizeAllFloating: return "Minimize or Show All Floating Panes"
         }
     }
 

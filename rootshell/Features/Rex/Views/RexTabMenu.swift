@@ -72,13 +72,13 @@ struct RexFloatingMenu: View {
                 Label("New Floating Pane", systemImage: "macwindow.badge.plus")
             }
             if let pane {
-                if controller.floatingLayer(of: pane) == nil {
+                if controller.canFloat(pane) {
                     Button {
                         controller.requestFloat(pane)
                     } label: {
                         Label("Float Pane", systemImage: "rectangle.on.rectangle")
                     }
-                } else {
+                } else if controller.floatingLayer(of: pane) != nil {
                     Button {
                         controller.requestFloat(pane)
                     } label: {

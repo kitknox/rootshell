@@ -69,6 +69,13 @@ extension RexController {
         return nil
     }
 
+    /// Whether `view` may float. The layout must keep another pane: the
+    /// server has no way to put one back into an emptied layout.
+    func canFloat(_ view: Ghostty.TerminalView) -> Bool {
+        guard floatingLayer(of: view) == nil, let tab = tab(of: view) else { return false }
+        return (window(of: tab)?.tiledLayer?.blocks.count ?? 0) > 1
+    }
+
     func frontFloatingLayer(of tab: TabModel) -> String? {
         window(of: tab)?.floatingLayers.last { !$0.isMinimized }?.layerId
     }
@@ -114,6 +121,11 @@ extension RexController {
             throw RexActionFailure.refused("rootshell is not connected")
         }
         guard floatingLayer(of: view) != nil else {
+            guard canFloat(view) else {
+                throw RexActionFailure.refused(String(
+                    localized: "The last pane in the layout can't float",
+                    comment: "Rex: floating the only pane left in a tab's layout"))
+            }
             try await outcome(of: channel.send("session.float_block", RexFloatBlock(
                 sessionId: binding.sessionID, blockId: binding.blockID, bounds: [0.15, 0.12, 0.7, 0.7])))
             return
@@ -172,6 +184,36 @@ extension RexController {
         guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
         for layer in floatingLayers(of: tab) where layer.isMinimized {
             try await setLayerState(layer.id, sessionID: sessionID, minimized: false)
+        }
+    }
+
+    func requestToggleMinimized(in tab: TabModel, from view: Ghostty.TerminalView?) {
+        reportFailure { try await $0.toggleMinimized(in: tab, from: view) }
+    }
+
+    /// Minimizes the floating pane `view` is in; from the layout, shows the
+    /// top minimized pane again, else minimizes the front one.
+    func toggleMinimized(in tab: TabModel, from view: Ghostty.TerminalView?) async throws {
+        guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
+        if let own = view.flatMap({ floatingLayer(of: $0) }) {
+            try await setLayerState(own, sessionID: sessionID, minimized: true)
+        } else if let hidden = floatingLayers(of: tab).last(where: \.isMinimized) {
+            try await setLayerState(hidden.id, sessionID: sessionID, minimized: false)
+        } else if let front = frontFloatingLayer(of: tab) {
+            try await setLayerState(front, sessionID: sessionID, minimized: true)
+        }
+    }
+
+    func requestToggleAllMinimized(in tab: TabModel) {
+        reportFailure { try await $0.toggleAllMinimized(in: tab) }
+    }
+
+    /// Minimizes every shown floating pane, or shows them all when none is.
+    func toggleAllMinimized(in tab: TabModel) async throws {
+        if floatingLayers(of: tab).contains(where: { !$0.isMinimized }) {
+            try await minimizeAllFloating(in: tab)
+        } else {
+            try await showAllFloating(in: tab)
         }
     }
 

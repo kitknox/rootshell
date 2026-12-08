@@ -706,17 +706,21 @@ struct TerminalCommands: Commands {
                 Button("New Floating Pane") {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexNewFloatingPane(_:)))
                 }
+                .modifier(DynamicShortcut(action: .new_floating_pane, shortcuts: shortcutState.shortcuts))
                 Button("Float or Dock Pane") {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexFloatPane(_:)))
                 }
-                Button("Minimize Floating Pane") {
-                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexMinimizeFloatingPane(_:)))
+                .modifier(DynamicShortcut(action: .toggle_floating_pane, shortcuts: shortcutState.shortcuts))
+                Button("Minimize or Show Floating Pane") {
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexToggleFloatingPaneMinimized(_:)))
                 }
+                .modifier(DynamicShortcut(action: .toggle_floating_pane_minimized, shortcuts: shortcutState.shortcuts))
+                Button("Minimize or Show All Floating Panes") {
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexToggleAllFloatingPanesMinimized(_:)))
+                }
+                .modifier(DynamicShortcut(action: .toggle_all_floating_panes_minimized, shortcuts: shortcutState.shortcuts))
                 Button("Show Minimized Floating Panes") {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexShowFloatingPanes(_:)))
-                }
-                Button("Minimize All Floating Panes") {
-                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexMinimizeAllFloatingPanes(_:)))
                 }
             }
             .disabled(isRexTab != true)

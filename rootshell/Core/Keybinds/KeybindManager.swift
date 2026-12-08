@@ -132,6 +132,12 @@ final class KeybindManager: ObservableObject {
             Keybind(key: .p, modifiers: [.command, .option], action: .choose_pane_to_zoom),
             Keybind(key: .s, modifiers: [.command, .option], action: .choose_pane_to_swap),
 
+            // Rex floating panes
+            Keybind(key: .n, modifiers: [.command, .option], action: .new_floating_pane),
+            Keybind(key: .enter, modifiers: [.command, .option], action: .toggle_floating_pane),
+            Keybind(key: .m, modifiers: [.command, .option], action: .toggle_floating_pane_minimized),
+            Keybind(key: .enter, modifiers: [.command, .option, .shift], action: .toggle_all_floating_panes_minimized),
+
             // View
             Keybind(key: .equal, modifiers: .command, action: .increase_font_size),
             Keybind(key: .plus, modifiers: .command, action: .increase_font_size),  // Shift+= on US keyboard

@@ -52,7 +52,7 @@ extension Ghostty.TerminalView {
                 image: UIImage(systemName: "minus.rectangle")) { _ in
                     controller.requestLayerState(ownLayer, in: tab, minimized: true)
                 })
-        } else {
+        } else if controller.canFloat(self) {
             items.append(UIAction(
                 title: String(localized: "Float Pane", comment: "Rex: float a pane over the layout"),
                 image: UIImage(systemName: "rectangle.on.rectangle")) { [weak self] _ in
@@ -101,11 +101,9 @@ extension Ghostty.TerminalView {
         controller.requestFloat(self)
     }
 
-    @objc func menuRexMinimizeFloatingPane(_ sender: Any?) {
+    @objc func menuRexToggleFloatingPaneMinimized(_ sender: Any?) {
         guard case let (controller, tab)? = rexFloatingContext else { return }
-        let layer = controller.floatingLayer(of: self) ?? controller.frontFloatingLayer(of: tab)
-        guard let layer else { return }
-        controller.requestLayerState(layer, in: tab, minimized: true)
+        controller.requestToggleMinimized(in: tab, from: self)
     }
 
     @objc func menuRexShowFloatingPanes(_ sender: Any?) {
@@ -113,23 +111,25 @@ extension Ghostty.TerminalView {
         controller.requestShowAllFloating(in: tab)
     }
 
-    @objc func menuRexMinimizeAllFloatingPanes(_ sender: Any?) {
+    @objc func menuRexToggleAllFloatingPanesMinimized(_ sender: Any?) {
         guard case let (controller, tab)? = rexFloatingContext else { return }
-        controller.requestMinimizeAllFloating(in: tab)
+        controller.requestToggleAllMinimized(in: tab)
     }
 
     /// Whether a floating command applies here; nil for any other action.
     func canPerformRexFloatingAction(_ action: Selector) -> Bool? {
         let actions: [Selector] = [
             #selector(menuRexNewFloatingPane(_:)), #selector(menuRexFloatPane(_:)),
-            #selector(menuRexMinimizeFloatingPane(_:)), #selector(menuRexShowFloatingPanes(_:)),
-            #selector(menuRexMinimizeAllFloatingPanes(_:)),
+            #selector(menuRexToggleFloatingPaneMinimized(_:)), #selector(menuRexShowFloatingPanes(_:)),
+            #selector(menuRexToggleAllFloatingPanesMinimized(_:)),
         ]
         guard actions.contains(action) else { return nil }
         guard case let (controller, tab)? = rexFloatingContext else { return false }
         switch action {
-        case #selector(menuRexMinimizeFloatingPane(_:)), #selector(menuRexMinimizeAllFloatingPanes(_:)):
-            return controller.frontFloatingLayer(of: tab) != nil
+        case #selector(menuRexFloatPane(_:)):
+            return controller.floatingLayer(of: self) != nil || controller.canFloat(self)
+        case #selector(menuRexToggleFloatingPaneMinimized(_:)), #selector(menuRexToggleAllFloatingPanesMinimized(_:)):
+            return !controller.floatingLayers(of: tab).isEmpty
         case #selector(menuRexShowFloatingPanes(_:)):
             return controller.floatingLayers(of: tab).contains(where: \.isMinimized)
         default:

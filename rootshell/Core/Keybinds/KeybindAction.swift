@@ -141,6 +141,12 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
     case choose_pane_to_zoom = "choose_tmux_pane_to_zoom"
     /// Swap the focused tmux control-mode pane with a numbered target.
     case choose_pane_to_swap = "choose_tmux_pane_to_swap"
+    /// Rex floating panes: open one, float or dock the focused pane, and
+    /// minimize or show one or all of them, as toggles.
+    case new_floating_pane = "new_floating_pane"
+    case toggle_floating_pane = "toggle_floating_pane"
+    case toggle_floating_pane_minimized = "toggle_floating_pane_minimized"
+    case toggle_all_floating_panes_minimized = "toggle_all_floating_panes_minimized"
 
     // Shell Operations
     /// Open settings
@@ -330,7 +336,9 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
 
         case .split_right, .split_down,
              .navigate_split_left, .navigate_split_right, .navigate_split_up, .navigate_split_down,
-             .toggle_split_zoom, .equalize_splits, .choose_pane_to_zoom, .choose_pane_to_swap:
+             .toggle_split_zoom, .equalize_splits, .choose_pane_to_zoom, .choose_pane_to_swap,
+             .new_floating_pane, .toggle_floating_pane, .toggle_floating_pane_minimized,
+             .toggle_all_floating_panes_minimized:
             return .splits
 
         case .increase_font_size, .decrease_font_size, .reset_font_size, .start_search,
@@ -406,6 +414,10 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .equalize_splits: return String(localized: "Equalize Splits", comment: "Keybind action")
         case .choose_pane_to_zoom: return String(localized: "Choose Pane to Zoom", comment: "Keybind action")
         case .choose_pane_to_swap: return String(localized: "Choose Pane to Swap", comment: "Keybind action")
+        case .new_floating_pane: return String(localized: "New Floating Pane", comment: "Keybind action: Rex floating pane")
+        case .toggle_floating_pane: return String(localized: "Float or Dock Pane", comment: "Keybind action: Rex floating pane")
+        case .toggle_floating_pane_minimized: return String(localized: "Minimize or Show Floating Pane", comment: "Keybind action: Rex floating pane")
+        case .toggle_all_floating_panes_minimized: return String(localized: "Minimize or Show All Floating Panes", comment: "Keybind action: Rex floating panes")
 
         case .toggle_visor: return String(localized: "Toggle Visor")
         case .toggle_quick_settings: return String(localized: "Quick Settings")
@@ -656,6 +668,8 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
              .select_tab_9, .split_right, .split_down, .navigate_split_left,
              .navigate_split_right, .navigate_split_up, .navigate_split_down,
              .toggle_split_zoom, .equalize_splits, .choose_pane_to_zoom, .choose_pane_to_swap,
+             .new_floating_pane, .toggle_floating_pane, .toggle_floating_pane_minimized,
+             .toggle_all_floating_panes_minimized,
              .open_settings, .toggle_quick_settings, .open_in_folder,
              .toggle_file_manager, .toggle_ip_lookup, .toggle_http_capture, .toggle_agent_inbox, .toggle_git_diff, .browse_hosts,
              .browse_profiles, .toggle_ai_agent, .toggle_voice_agent, .toggle_dictation, .toggle_tab_bar, .toggle_group_mode,
