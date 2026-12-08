@@ -1587,19 +1587,19 @@ class CatalystAppDelegate: AppDelegate {
             sendEscape
         ])
 
-        // Rex floating panes, for the focused pane; disabled on any other.
+        // Floating panes (Rex, tmux 3.8), for the focused pane; disabled on any other.
         let floatingGroup = UIMenu(title: "", options: .displayInline, children: [
             UIMenu(title: String(localized: "Floating Panes"), image: UIImage(systemName: "macwindow.on.rectangle"), children: [
                 UICommand(title: String(localized: "New Floating Pane"),
-                          action: #selector(Ghostty.TerminalView.menuRexNewFloatingPane(_:))),
+                          action: #selector(Ghostty.TerminalView.menuNewFloatingPane(_:))),
                 UICommand(title: String(localized: "Float or Dock Pane"),
-                          action: #selector(Ghostty.TerminalView.menuRexFloatPane(_:))),
+                          action: #selector(Ghostty.TerminalView.menuFloatPane(_:))),
                 UICommand(title: String(localized: "Minimize or Show Floating Pane"),
-                          action: #selector(Ghostty.TerminalView.menuRexToggleFloatingPaneMinimized(_:))),
+                          action: #selector(Ghostty.TerminalView.menuToggleFloatingPaneMinimized(_:))),
                 UICommand(title: String(localized: "Minimize or Show All Floating Panes"),
-                          action: #selector(Ghostty.TerminalView.menuRexToggleAllFloatingPanesMinimized(_:))),
+                          action: #selector(Ghostty.TerminalView.menuToggleAllFloatingPanesMinimized(_:))),
                 UICommand(title: String(localized: "Show Minimized Floating Panes"),
-                          action: #selector(Ghostty.TerminalView.menuRexShowFloatingPanes(_:))),
+                          action: #selector(Ghostty.TerminalView.menuShowFloatingPanes(_:))),
             ]),
         ])
 

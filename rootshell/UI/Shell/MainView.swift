@@ -732,13 +732,13 @@ struct MainView: View {
             .focusedSceneValue(\.canChoosePaneToSwap,
                                canChooseSelectedPaneToZoom
                                 && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
-            .focusedSceneValue(\.isRexTab, isSelectedTabRex)
+            .focusedSceneValue(\.holdsFloatingPanes, selectedTabFloatingPanes != nil)
+            .focusedSceneValue(\.minimizesFloatingPanes, selectedTabFloatingPanes?.supportsMinimizingFloatingPanes == true)
     }
 
-    private var isSelectedTabRex: Bool {
-        guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return false }
-        let tab = terminals[selectedTabIndex]
-        return tab.isRexWindow && RexController.controller(forTab: tab)?.isActive == true
+    private var selectedTabFloatingPanes: (any FloatingPaneController)? {
+        guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return nil }
+        return FloatingPanes.controller(forTab: terminals[selectedTabIndex])
     }
 
     private var canChooseSelectedPaneToZoom: Bool {

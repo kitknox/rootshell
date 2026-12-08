@@ -19,7 +19,7 @@ enum TmuxSplitEqualizer {
         let tree: TmuxLayoutNode
         let hasDecorations: Bool
         let version: String
-        /// Includes floating panes, which the legacy layout omits.
+        /// Includes floating panes, which `tree` leaves out.
         let paneCount: Int
 
         init(_ reply: String) throws {
@@ -30,7 +30,7 @@ enum TmuxSplitEqualizer {
                   fields[1] == "0" || fields[1] == "1",
                   fields[2].first == "%", let paneID = Int(fields[2].dropFirst()), paneID >= 0,
                   let paneCount = Int(fields[6]),
-                  let tree = TmuxLayoutNode.parseServerLayout(String(fields[0])) else {
+                  let tree = TmuxWindowLayout.parse(String(fields[0]))?.tiled else {
                 throw Failure.invalidSnapshot
             }
             self.tree = tree
@@ -74,7 +74,7 @@ enum TmuxSplitEqualizer {
             guard snapshot.tree.hasSameTopology(as: layout) else { throw Failure.layoutChanged }
             guard !snapshot.hasDecorations else { throw Failure.unsafeLayout }
             // A floating pane's group still exists on the server but collapses
-            // in the legacy layout, hiding nesting that the gate must see.
+            // in the parsed tree, hiding nesting that the gate must see.
             if skipsNestedGroups && snapshot.paneCount != snapshot.tree.paneIDs.count {
                 throw Failure.unsafeLayout
             }

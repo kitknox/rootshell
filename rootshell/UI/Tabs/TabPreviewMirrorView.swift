@@ -29,6 +29,11 @@ final class TabPreviewMirrorView: UIView {
     }
 
     private var mirrors: [ObjectIdentifier: PaneMirror] = [:]
+    /// Mirrors bottom to top: the layout, then floating panes back to front.
+    private var stackOrder: [ObjectIdentifier] = []
+    /// Minimized floating panes wait as capsules in the tab's corner.
+    private var taskbarSnapshot: UIView?
+    private var lastTaskbarSnapshotAt: CFTimeInterval = 0
     /// Shown where a pane has no frame yet (fresh surface, VNC without a snapshot).
     private let placeholderSymbol = "terminal"
 
@@ -74,10 +79,19 @@ final class TabPreviewMirrorView: UIView {
         defer { CATransaction.commit() }
 
         var seen: Set<ObjectIdentifier> = []
+        var order: [ObjectIdentifier] = []
         for pane in tab.splitTree {
             let key = ObjectIdentifier(pane)
             seen.insert(key)
+            order.append(key)
             let mirror = mirrors[key] ?? makeMirror(for: key)
+            // A floating pane reads as raised over the layout, as its card does.
+            let floats = tab.splitTree.floatingLayer(containing: pane).map { !$0.fillsWindow } ?? false
+            let rim: CGFloat = floats ? 1 / max(traitCollection.displayScale, 1) : 0
+            if mirror.layer.borderWidth != rim {
+                mirror.layer.borderWidth = rim
+                mirror.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
+            }
 
             // Where the pane's picture actually sits inside the tab, in host coords.
             let sourceRect: CGRect
@@ -124,6 +138,49 @@ final class TabPreviewMirrorView: UIView {
         for key in Array(mirrors.keys) where !seen.contains(key) {
             guard let mirror = mirrors.removeValue(forKey: key) else { continue }
             removeMirror(mirror)
+        }
+        restack(order)
+        syncMinimizedTaskbar(of: host, scaleX: scaleX, scaleY: scaleY)
+    }
+
+    /// Pictures the tab's minimized capsules over its panes, about twice a
+    /// second as VNC panes are: they are views, not renderer frames.
+    private func syncMinimizedTaskbar(of host: UIView, scaleX: CGFloat, scaleY: CGFloat) {
+        guard let bar = (host as? SplitTreeHostingView)?.floatingTaskbar, bar.window != nil else {
+            taskbarSnapshot?.removeFromSuperview()
+            taskbarSnapshot = nil
+            return
+        }
+        let now = CACurrentMediaTime()
+        if taskbarSnapshot == nil || now - lastTaskbarSnapshotAt > 0.5,
+           let snapshot = bar.snapshotView(afterScreenUpdates: false) {
+            lastTaskbarSnapshotAt = now
+            snapshot.isUserInteractionEnabled = false
+            taskbarSnapshot?.removeFromSuperview()
+            taskbarSnapshot = snapshot
+            addSubview(snapshot)
+        }
+        guard let snapshot = taskbarSnapshot else { return }
+        let rect = bar.convert(bar.bounds, to: host)
+        snapshot.frame = CGRect(x: rect.minX * scaleX, y: rect.minY * scaleY,
+                                width: rect.width * scaleX, height: rect.height * scaleY)
+        // Restacked mirror layers can land above it.
+        if layer.sublayers?.last !== snapshot.layer {
+            snapshot.removeFromSuperview()
+            addSubview(snapshot)
+        }
+    }
+
+    /// Mirrors are created as panes appear, so a pane floated later can sit
+    /// under the layout. Stack them as the tab does whenever that changes.
+    private func restack(_ order: [ObjectIdentifier]) {
+        guard order != stackOrder else { return }
+        stackOrder = order
+        for key in order {
+            guard let mirror = mirrors[key] else { continue }
+            layer.addSublayer(mirror.layer)
+            if let placeholder = mirror.placeholder { layer.addSublayer(placeholder) }
+            if let snapshot = mirror.vncSnapshot { bringSubviewToFront(snapshot) }
         }
     }
 
@@ -200,5 +257,8 @@ final class TabPreviewMirrorView: UIView {
             removeMirror(mirror)
         }
         mirrors.removeAll()
+        stackOrder.removeAll()
+        taskbarSnapshot?.removeFromSuperview()
+        taskbarSnapshot = nil
     }
 }

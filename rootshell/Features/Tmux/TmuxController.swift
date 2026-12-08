@@ -61,7 +61,7 @@ nonisolated enum TmuxReconcileOp: Equatable {
     /// The viewer pointers are passed to ghostty_surface_new_tmux_pane.
     case ensurePane(windowId: Int, paneId: Int, viewerTerminal: UnsafeMutableRawPointer?, viewerPane: UnsafeMutableRawPointer?)
     /// `zoomedPaneId` is nil when not zoomed; not a 0 sentinel since `%0` is real (id=tmux-zoom).
-    case setLayout(windowId: Int, layout: TmuxLayoutNode, zoomedPaneId: Int?)
+    case setLayout(windowId: Int, layout: TmuxWindowLayout, zoomedPaneId: Int?)
     case setFocus(windowId: Int, paneId: Int)
     /// Remove any windows/panes whose IDs are not in these sorted sets.
     case pruneAbsent(windowIds: [Int], paneIds: [Int])
@@ -121,7 +121,7 @@ nonisolated enum TmuxReconcileDecoder {
                 if let layout = cop.layout {
                     ops.append(.setLayout(
                         windowId: Int(cop.window_id),
-                        layout: decodeLayout(layout),
+                        layout: decodeWindowLayout(layout),
                         zoomedPaneId: cop.has_zoomed_pane_id ? Int(cop.zoomed_pane_id) : nil))
                 }
             case GHOSTTY_TMUX_OP_SET_FOCUS:
@@ -144,6 +144,30 @@ nonisolated enum TmuxReconcileDecoder {
             }
         }
         return ops
+    }
+
+    /// The tiled tree (absent when every pane floats) and the floating panes.
+    private static func decodeWindowLayout(_ layout: UnsafeRawPointer) -> TmuxWindowLayout {
+        var info = ghostty_tmux_layout_info_s()
+        ghostty_tmux_layout_info(layout, &info)
+        let count = ghostty_tmux_layout_floating_count(layout)
+        var floating: [TmuxFloatingPane] = []
+        floating.reserveCapacity(Int(count))
+        var index: UInt = 0
+        while index < count {
+            var pane = ghostty_tmux_floating_pane_s()
+            if ghostty_tmux_layout_floating(layout, index, &pane) {
+                floating.append(TmuxFloatingPane(
+                    paneId: Int(pane.pane_id), x: Int(pane.x), y: Int(pane.y),
+                    width: Int(pane.width), height: Int(pane.height), z: Int(pane.z),
+                    aboveZoom: pane.above_zoom, minimized: pane.minimized))
+            }
+            index += 1
+        }
+        return TmuxWindowLayout(
+            tiled: info.kind == GHOSTTY_TMUX_LAYOUT_EMPTY ? nil : decodeLayout(layout),
+            floating: floating, width: Int(info.width), height: Int(info.height),
+            supportsFloating: ghostty_tmux_layout_format(layout) >= 2)
     }
 
     private static func decodeLayout(_ layout: UnsafeRawPointer) -> TmuxLayoutNode {
@@ -738,7 +762,7 @@ final class TmuxController {
                 if panes > maxTopologyPanes { return true }
             case let .setLayout(_, layout, _):
                 // A malformed layout can reference panes without ensure ops.
-                if paneCount(layout) > maxTopologyPanes { return true }
+                if layout.paneIDs.count > maxTopologyPanes { return true }
             default:
                 break
             }
@@ -771,7 +795,7 @@ final class TmuxController {
         case let .ensurePane(w, p, vt, vp):
             dbg.op("ensurePane", [("win", w), ("pane", p), ("vt", vt != nil), ("vp", vp != nil)])
         case let .setLayout(w, layout, zoom):
-            dbg.op("setLayout", [("win", w), ("panes", Self.paneCount(layout)), ("depth", Self.layoutDepth(layout)), ("zoom", zoom.map { "%\($0)" } ?? "none")])
+            dbg.op("setLayout", [("win", w), ("panes", layout.paneIDs.count), ("floating", layout.floating.count), ("depth", layout.tiled.map(Self.layoutDepth) ?? 0), ("zoom", zoom.map { "%\($0)" } ?? "none")])
         case let .setFocus(w, p):
             dbg.op("setFocus", [("win", w), ("pane", p)])
         case let .pruneAbsent(windowIds, paneIds):
@@ -827,6 +851,7 @@ final class TmuxController {
                 view.tmuxPaneRetired = true
                 view.cleanup(reason: .userClose)
                 paneViews.removeValue(forKey: paneId)
+                pendingMinimized.removeValue(forKey: paneId)
             }
             windowFontSize.removeValue(forKey: windowId)
             lastPushedWindowSize.removeValue(forKey: windowId)
@@ -997,7 +1022,7 @@ final class TmuxController {
     func requestEqualizeSplits(_ tab: TabModel) {
         guard isActive, !tab.paneMove.isPending, let windowID = tab.tmuxWindowId,
               windowTabs[windowID] === tab, !equalizingWindows.contains(windowID),
-              let layout = appliedLayout(for: windowID), layout.paneIDs.count > 1 else { return }
+              let layout = appliedLayout(for: windowID)?.tiled, layout.paneIDs.count > 1 else { return }
         equalizingWindows.insert(windowID)
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1006,7 +1031,7 @@ final class TmuxController {
                 try await TmuxSplitEqualizer.run(windowID: windowID, layout: layout) { command in
                     guard self.isActive, !tab.paneMove.isPending,
                           self.windowTabs[windowID] === tab,
-                          self.appliedLayout(for: windowID)?.hasSameTopology(as: layout) == true else {
+                          self.appliedLayout(for: windowID)?.tiled?.hasSameTopology(as: layout) == true else {
                         throw TmuxSplitEqualizer.Failure.layoutChanged
                     }
                     return try await self.sendCommandWithReply(command)
@@ -1032,7 +1057,10 @@ final class TmuxController {
         guard isActive, !paneZoomSelectionWindows.contains(windowID),
               let tab = windowTabs[windowID], !tab.paneMove.isPending,
               let layout = appliedLayout(for: windowID),
-              Set(layout.paneIDs) == expectedPaneIDs, expectedPaneIDs.contains(paneID),
+              // The picker offers the panes on screen, as the tab still
+              // shows them: not those minimized or hidden by a zoom.
+              Set(tab.splitTree.terminalLeaves.compactMap { $0.tmuxPaneBinding?.paneId }) == expectedPaneIDs,
+              expectedPaneIDs.contains(paneID),
               expectedPaneIDs.contains(sourcePaneID ?? paneID),
               paneViews[paneID]?.tmuxPaneBinding?.windowId == windowID,
               let pane = paneViews[sourcePaneID ?? paneID], pane.tmuxPaneBinding?.windowId == windowID,
@@ -1085,12 +1113,13 @@ final class TmuxController {
     func requestResizeDivider(windowID: Int, horizontal: Bool,
                               leftPaneIDs: [Int], rightPaneIDs: [Int], delta: Int) {
         guard isActive, let tab = windowTabs[windowID], !tab.paneMove.isPending,
-              let layout = appliedLayout(for: windowID) else { return }
-        guard let target = TmuxDividerResize.target(in: layout, horizontal: horizontal,
+              let windowLayout = appliedLayout(for: windowID) else { return }
+        guard let layout = windowLayout.tiled,
+              let target = TmuxDividerResize.target(in: layout, horizontal: horizontal,
                                                    leftPaneIDs: leftPaneIDs, rightPaneIDs: rightPaneIDs,
                                                    delta: delta),
               let pane = paneViews[target.paneID], pane.tmuxPaneBinding?.windowId == windowID else {
-            _ = setLayout(windowId: windowID, layout: layout, zoomedPaneId: nil)
+            _ = setLayout(windowId: windowID, layout: windowLayout, zoomedPaneId: nil)
             return
         }
         pane.requestTmuxResizePane(horizontal: horizontal, cells: target.size)
@@ -1107,7 +1136,7 @@ final class TmuxController {
         }
     }
 
-    private func appliedLayout(for windowID: Int) -> TmuxLayoutNode? {
+    func appliedLayout(for windowID: Int) -> TmuxWindowLayout? {
         guard let ops = lastAppliedTopologyOps else { return nil }
         for case let .setLayout(id, layout, _) in ops where id == windowID {
             return layout
@@ -1117,21 +1146,26 @@ final class TmuxController {
 
     /// Returns false on a missing tab or pane view; the batch must not be recorded.
     /// ROOTSHELL-TMUX (id=tmux-reconcile-dedup-failure)
-    private func setLayout(windowId: Int, layout: TmuxLayoutNode, zoomedPaneId: Int?) -> Bool {
+    private func setLayout(windowId: Int, layout: TmuxWindowLayout, zoomedPaneId: Int?) -> Bool {
         guard let tab = windowTabs[windowId] else {
             TmuxDebugLogger.shared.event("LAYOUT", "setLayout FAILED (no tab) win=\(windowId)")
             return false
         }
-        guard let root = buildNode(layout, metrics: paneMetrics(for: layout)) else {
-            TmuxDebugLogger.shared.event("LAYOUT", "setLayout FAILED (missing pane view) win=\(windowId) panes=\(Self.paneCount(layout))")
+        var root: SplitTree<SplitPaneView>.Node?
+        if let tiled = layout.tiled {
+            root = buildNode(tiled, metrics: paneMetrics(for: tiled))
+        }
+        guard (root != nil) == (layout.tiled != nil),
+              let (floating, minimized) = floatingCards(of: layout, windowId: windowId, zoomedPaneId: zoomedPaneId) else {
+            TmuxDebugLogger.shared.event("LAYOUT", "setLayout FAILED (missing pane view) win=\(windowId) panes=\(layout.paneIDs.count)")
             return false
         }
         // %layout-change is when a foreign client resizes the window.
-        let rootSize = Self.layoutSize(layout)
-        storeReportedWindowCells(windowId: windowId, cols: rootSize.cols, rows: rootSize.rows)
-        // Pane count changed: the size driver hands over, so re-arm the size dedup.
+        storeReportedWindowCells(windowId: windowId, cols: layout.width, rows: layout.height)
+        // Tiled pane count changed: the size driver hands over (a sole tiled
+        // pane drives the window itself), so re-arm the size dedup.
         // ROOTSHELL-TMUX (id=tmux-size-floor)
-        let paneCount = Self.paneCount(layout)
+        let paneCount = layout.tiled.map(Self.paneCount) ?? 0
         if let previous = lastLayoutPaneCount[windowId], previous != paneCount {
             lastPushedWindowSize.removeValue(forKey: windowId)
             if isActiveWindow(windowId: windowId) { lastPushedGlobalSize = nil }
@@ -1139,12 +1173,16 @@ final class TmuxController {
         }
         lastLayoutPaneCount[windowId] = paneCount
         // Focus before assigning the tree so didMoveToWindow makes it first responder.
-        if tab.focusedPane == nil, let first = firstPaneView(layout) {
+        if tab.focusedPane == nil,
+           let first = layout.paneIDs.lazy.filter({ !self.isMinimized($0, in: layout) }).compactMap({ self.paneViews[$0] }).first {
             focusPane(first, in: tab)
         }
-        // Zoomed node matches the root leaf by view identity. ROOTSHELL-TMUX (id=tmux-zoom)
+        // Zoomed node matches the root leaf by view identity; a zoomed
+        // floating pane fills the window as a layer instead. ROOTSHELL-TMUX
+        // (id=tmux-zoom)
         let zoomedNode: SplitTree<SplitPaneView>.Node?
-        if let zoomedPaneId, let view = paneViews[zoomedPaneId] {
+        if let zoomedPaneId, layout.tiled?.paneIDs.contains(zoomedPaneId) == true,
+           let view = paneViews[zoomedPaneId] {
             zoomedNode = .leaf(view: view)
         } else {
             zoomedNode = nil
@@ -1152,8 +1190,9 @@ final class TmuxController {
         // Every full reconcile re-sends every window; an unchanged tree must
         // not invalidate SwiftUI or resize panes tmux did not reflow.
         let treeChanged = tab.splitTree.root != root || tab.splitTree.zoomed != zoomedNode
+            || tab.splitTree.floating != floating || tab.splitTree.minimized != minimized
         if treeChanged {
-            tab.splitTree = SplitTree(root: root, zoomed: zoomedNode)
+            tab.splitTree = SplitTree(root: root, zoomed: zoomedNode, floating: floating, minimized: minimized)
         }
         fulfillPendingSplitFocus(windowId: windowId, layout: layout, tab: tab)
         let layoutChanged = lastAppliedLayout[windowId] != layout
@@ -1165,7 +1204,7 @@ final class TmuxController {
 
         // tmux reflowed these panes; force a size sync after layout, since a tiny
         // frame change would otherwise skip set_size and leave a stale frame.
-        let views = panes(in: layout)
+        let views = layout.paneIDs.compactMap { paneViews[$0] }
         DispatchQueue.main.async {
             for view in views {
                 view.invalidateCachedSize()
@@ -1175,9 +1214,60 @@ final class TmuxController {
         return true
     }
 
-    private func fulfillPendingSplitFocus(windowId: Int, layout: TmuxLayoutNode, tab: TabModel) {
+    /// The panes floating over `layout`, back to front, as cards, and those
+    /// minimized. While zoomed only those kept above the zoom (`new-pane -A`)
+    /// show, over a zoomed floating pane that fills the window. Nil when a
+    /// pane has no view yet.
+    private func floatingCards(of layout: TmuxWindowLayout, windowId: Int, zoomedPaneId: Int?)
+        -> ([SplitTree<SplitPaneView>.Floating], [SplitTree<SplitPaneView>.Minimized])? {
+        for pane in layout.floating where pendingMinimized[pane.paneId] == pane.minimized {
+            pendingMinimized[pane.paneId] = nil
+        }
+        var shown = layout.floating.filter { $0.paneId == zoomedPaneId || !isMinimized($0.paneId, in: layout) }
+        if let zoomedPaneId {
+            shown = shown.filter { $0.paneId == zoomedPaneId } + shown.filter { $0.aboveZoom && $0.paneId != zoomedPaneId }
+        }
+        var minimized: [SplitTree<SplitPaneView>.Minimized] = []
+        for pane in layout.floating where pane.paneId != zoomedPaneId && isMinimized(pane.paneId, in: layout) {
+            guard let view = paneViews[pane.paneId] else { return nil }
+            minimized.append(.init(id: Self.floatingLayerID(pane.paneId),
+                                   title: displayTitle(of: view) ?? FloatingPanes.untitled,
+                                   mark: FloatingPanes.mark(of: view)))
+        }
+        var layers: [SplitTree<SplitPaneView>.Floating] = []
+        for pane in shown {
+            guard let view = paneViews[pane.paneId] else { return nil }
+            // A lone floating pane's layout carries no window size.
+            let reported = reportedWindowCellsByWindow[windowId]
+            let cols = CGFloat(max(layout.width > 0 ? layout.width : Int(reported?.cols ?? 1), 1))
+            let rows = CGFloat(max(layout.height > 0 ? layout.height : Int(reported?.rows ?? 1), 1))
+            layers.append(.init(
+                id: Self.floatingLayerID(pane.paneId),
+                frame: CGRect(x: CGFloat(pane.x) / cols, y: CGFloat(pane.y) / rows,
+                              width: CGFloat(pane.width) / cols, height: CGFloat(pane.height) / rows),
+                node: .leaf(view: view),
+                fillsWindow: pane.paneId == zoomedPaneId))
+        }
+        return (layers, minimized)
+    }
+
+    static func floatingLayerID(_ paneId: Int) -> String { "%\(paneId)" }
+
+    /// Our own minimize or show shows at once; tmux's layout subscription
+    /// reports the pane option within a second.
+    func isMinimized(_ paneId: Int, in layout: TmuxWindowLayout) -> Bool {
+        guard let pane = layout.floating.first(where: { $0.paneId == paneId }) else { return false }
+        return pendingMinimized[paneId] ?? pane.minimized
+    }
+
+    func setPendingMinimized(_ minimized: Bool?, paneIds: [Int], windowId: Int) {
+        for paneId in paneIds { pendingMinimized[paneId] = minimized }
+        reapplyLayout(windowID: windowId)
+    }
+
+    private func fulfillPendingSplitFocus(windowId: Int, layout: TmuxWindowLayout, tab: TabModel) {
         guard let pending = pendingSplitFocus[windowId],
-              let paneId = firstPaneId(in: layout, notIn: pending.existingPaneIds),
+              let paneId = layout.paneIDs.first(where: { !pending.existingPaneIds.contains($0) }),
               let view = paneViews[paneId]
         else { return }
 
@@ -1187,29 +1277,6 @@ final class TmuxController {
         hostModel.selectedTabID = tab.id
         hostModel.pendingScrollToTabID = tab.id
         focusPane(view, in: tab)
-    }
-
-    private func firstPaneId(in node: TmuxLayoutNode, notIn existingPaneIds: Set<Int>) -> Int? {
-        switch node {
-        case let .pane(paneId, _, _, _, _):
-            return existingPaneIds.contains(paneId) ? nil : paneId
-        case let .split(_, children, _, _, _, _):
-            for child in children {
-                if let paneId = firstPaneId(in: child, notIn: existingPaneIds) {
-                    return paneId
-                }
-            }
-            return nil
-        }
-    }
-
-    private func panes(in node: TmuxLayoutNode) -> [Ghostty.TerminalView] {
-        switch node {
-        case let .pane(paneId, _, _, _, _):
-            return paneViews[paneId].map { [$0] } ?? []
-        case let .split(_, children, _, _, _, _):
-            return children.flatMap { panes(in: $0) }
-        }
     }
 
     private func focusPane(_ view: Ghostty.TerminalView, in tab: TabModel) {
@@ -1294,7 +1361,7 @@ final class TmuxController {
 
     /// Converts layout cells to points including padding and dividers.
     /// ROOTSHELL-TMUX (id=tmux-split-chrome-ratio)
-    private struct PaneMetrics {
+    struct PaneMetrics {
         let cellW: CGFloat
         let cellH: CGFloat
         let padX: CGFloat
@@ -1304,7 +1371,7 @@ final class TmuxController {
         let topInset: CGFloat
     }
 
-    private func paneMetrics(for layout: TmuxLayoutNode) -> PaneMetrics? {
+    func paneMetrics(for layout: TmuxLayoutNode) -> PaneMetrics? {
         guard let view = firstPaneView(layout),
               let size = view.surfaceSize,
               size.cell_width_px > 0, size.cell_height_px > 0
@@ -1601,6 +1668,7 @@ final class TmuxController {
                 }
             }
             _ = try? await self.sendCommandWithReply("select-pane -t %\(paneId)", timeout: .seconds(3))
+            self.raiseIfFloating(windowId: windowId, paneId: paneId)
             TmuxReconcileSerializer.shared.enqueue { [weak self] in
                 self?.localFocusGate.noteCompleted(token)
             }
@@ -1641,6 +1709,7 @@ final class TmuxController {
             view.tmuxPaneRetired = true
             view.cleanup(reason: .userClose)
             paneViews.removeValue(forKey: paneId)
+            pendingMinimized.removeValue(forKey: paneId)
         }
         for (windowId, tab) in windowsToRemove {
             let hostModel = hostTabsModel(forWindowId: windowId)
@@ -1952,7 +2021,10 @@ final class TmuxController {
     private var lastLayoutPaneCount: [Int: Int] = [:]
 
     /// Layout each window last applied; an unchanged one skips the resize pass.
-    private var lastAppliedLayout: [Int: TmuxLayoutNode] = [:]
+    private var lastAppliedLayout: [Int: TmuxWindowLayout] = [:]
+    /// Floating panes we minimized or showed, by pane id, until tmux's
+    /// layout agrees.
+    private var pendingMinimized: [Int: Bool] = [:]
 
     /// What tmux reports, which a smaller foreign client can hold below what we requested.
     private var reportedWindowCellsByWindow: [Int: (cols: UInt16, rows: UInt16)] = [:]
@@ -2113,19 +2185,18 @@ final class TmuxController {
         }
     }
 
-    private static func layoutSize(_ node: TmuxLayoutNode) -> (cols: Int, rows: Int) {
-        switch node {
-        case let .pane(_, width, height, _, _):
-            return (width, height)
-        case let .split(_, _, width, height, _, _):
-            return (width, height)
-        }
-    }
+    func windowTab(windowId: Int) -> TabModel? { windowTabs[windowId] }
+    func paneView(paneId: Int) -> Ghostty.TerminalView? { paneViews[paneId] }
+    /// The layout last applied to a window, from any reconcile.
+    func windowLayout(windowId: Int) -> TmuxWindowLayout? { lastAppliedLayout[windowId] }
 
-    /// A sole pane drives the window size itself; the split container skips it.
-    func isSolePane(windowId: Int) -> Bool {
+    /// A sole tiled pane drives the window size itself; the split container
+    /// skips it. Floating panes never size the window.
+    func isSolePane(windowId: Int, paneId: Int) -> Bool {
+        let floating = Set(lastAppliedLayout[windowId]?.floating.map(\.paneId) ?? [])
+        guard !floating.contains(paneId) else { return false }
         var count = 0
-        for view in paneViews.values where view.tmuxPaneBinding?.windowId == windowId {
+        for (id, view) in paneViews where view.tmuxPaneBinding?.windowId == windowId && !floating.contains(id) {
             count += 1
             if count > 1 { return false }
         }
@@ -2164,7 +2235,9 @@ final class TmuxController {
 
     /// (id=tmux-zoom)
     func isWindowZoomed(windowId: Int) -> Bool {
-        windowTabs[windowId]?.splitTree.zoomed != nil
+        guard let tree = windowTabs[windowId]?.splitTree else { return false }
+        // A zoomed floating pane fills the window as a layer.
+        return tree.zoomed != nil || tree.floating.contains(where: \.fillsWindow)
     }
 
     /// Resolve the controller projecting a tmux window TAB. Prefer a live pane

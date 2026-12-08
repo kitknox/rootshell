@@ -608,4 +608,72 @@ final class TmuxLayoutTests: XCTestCase {
         } catch TmuxSplitEqualizer.Failure.layoutChanged {
         } catch { XCTFail("Unexpected error: \(error)") }
     }
+
+    // MARK: - tmux 3.8 JSON layouts (verbatim server output)
+
+    func testJSONLayoutLiftsFloatingPanesOutBackToFront() throws {
+        let layout = try XCTUnwrap(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"h","w":120,"h":40,"x":0,"y":0,"c":[{"t":"p","w":60,"h":40,"x":0,"y":0,"l":2,"i":0,"I":"%0"},{"t":"p","w":59,"h":40,"x":61,"y":0,"l":1,"i":1,"I":"%1"},{"t":"p","w":38,"h":8,"x":6,"y":4,"l":0,"i":2,"z":1,"I":"%2"},{"t":"p","w":60,"h":10,"x":4,"y":2,"a":true,"i":3,"z":0,"I":"%3"}]}}"#))
+        XCTAssertTrue(layout.supportsFloating)
+        XCTAssertEqual(layout.width, 120)
+        XCTAssertEqual(layout.height, 40)
+        XCTAssertEqual(layout.tiled, .split(direction: .horizontal, children: [
+            .pane(paneId: 0, width: 60, height: 40, x: 0, y: 0),
+            .pane(paneId: 1, width: 59, height: 40, x: 61, y: 0),
+        ], width: 120, height: 40, x: 0, y: 0))
+        XCTAssertEqual(layout.floating, [
+            TmuxFloatingPane(paneId: 2, x: 6, y: 4, width: 38, height: 8, z: 1),
+            TmuxFloatingPane(paneId: 3, x: 4, y: 2, width: 60, height: 10, z: 0),
+        ])
+        XCTAssertEqual(layout.paneIDs, [0, 1, 2, 3])
+    }
+
+    func testJSONLayoutCollapsesASplitLeftWithOneTiledPane() throws {
+        let layout = try XCTUnwrap(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"v","w":100,"h":30,"x":0,"y":0,"c":[{"t":"p","w":100,"h":30,"x":0,"y":0,"l":0,"i":0,"I":"%4"},{"t":"p","w":50,"h":7,"x":4,"y":2,"a":true,"i":1,"z":0,"I":"%5"}]}}"#))
+        XCTAssertEqual(layout.tiled, .pane(paneId: 4, width: 100, height: 30, x: 0, y: 0))
+        XCTAssertEqual(layout.floating.map(\.paneId), [5])
+    }
+
+    func testJSONLayoutWithEveryPaneFloatingHasNoTiledTree() throws {
+        let layout = try XCTUnwrap(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"v","w":100,"h":30,"x":0,"y":0,"c":[{"t":"p","w":50,"h":7,"x":8,"y":4,"l":0,"i":0,"z":1,"I":"%4"},{"t":"p","w":50,"h":7,"x":4,"y":2,"a":true,"i":1,"z":0,"I":"%6"}]}}"#))
+        XCTAssertNil(layout.tiled)
+        XCTAssertEqual(layout.width, 100)
+        XCTAssertEqual(layout.floating.map(\.paneId), [4, 6])
+        let lone = try XCTUnwrap(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"p","w":50,"h":7,"x":8,"y":4,"a":true,"i":0,"z":0,"I":"%4"}}"#))
+        XCTAssertNil(lone.tiled)
+        XCTAssertEqual(lone.floating.count, 1)
+        XCTAssertEqual(lone.width, 0)
+        let off = try XCTUnwrap(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"p","w":50,"h":7,"x":-4,"y":-2,"a":true,"i":0,"z":0,"I":"%4"}}"#))
+        XCTAssertEqual(off.floating.first?.x, -4)
+    }
+
+    func testJSONLayoutRejectsMalformedInputAndKeepsLegacyParsing() throws {
+        for bad in [
+            "{", #"{"V":3,"L":{"t":"p","w":8,"h":2,"x":0,"y":0,"i":0,"I":"%1"}}"#, #"{"V":2}"#,
+            #"{"V":2,"L":{"t":"q","w":8,"h":2,"x":0,"y":0}}"#,
+            #"{"V":2,"L":{"t":"p","w":8,"h":2,"x":-1,"y":0,"i":0,"I":"%1"}}"#,
+            #"{"V":2,"L":{"t":"p","w":8,"h":2,"x":0,"y":0,"i":0}}"#,
+            #"{"V":2,"L":{"t":"h","w":8,"h":2,"x":0,"y":0,"c":[{"t":"p","w":4,"h":2,"x":0,"y":0,"I":"%1"},{"t":"p","w":3,"h":2,"x":5,"y":0,"I":"%1"}]}}"#,
+        ] {
+            XCTAssertNil(TmuxWindowLayout.parse(bad), bad)
+        }
+        // A floating pane may hang off the window.
+        XCTAssertEqual(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"h","w":80,"h":24,"x":0,"y":0,"c":[{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0,"I":"%1"},{"t":"p","w":20,"h":5,"x":-3,"y":-1,"i":1,"z":0,"I":"%2"}]}}"#)?.floating.first?.x, -3)
+        let legacy = try XCTUnwrap(TmuxWindowLayout.parse("b25d,80x24,0,0,0"))
+        XCTAssertFalse(legacy.supportsFloating)
+        XCTAssertEqual(legacy.tiled, pane(0, width: 80, height: 24))
+    }
+
+    func testWindowTopologyComparesFloatingPanesAsASet() throws {
+        let a = TmuxWindowLayout(tiled: pane(0), floating: [
+            TmuxFloatingPane(paneId: 1, x: 0, y: 0, width: 5, height: 5, z: 0),
+            TmuxFloatingPane(paneId: 2, x: 9, y: 0, width: 5, height: 5, z: 1),
+        ], width: 20, height: 24, supportsFloating: true)
+        var raised = a
+        raised.floating.reverse()
+        XCTAssertTrue(a.hasSameTopology(as: raised))
+        var docked = a
+        docked.floating.removeLast()
+        XCTAssertFalse(a.hasSameTopology(as: docked))
+        XCTAssertFalse(a.hasSameTopology(as: TmuxWindowLayout(tiled: nil, floating: a.floating, width: 20, height: 24)))
+    }
 }

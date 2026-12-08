@@ -1,3 +1,5 @@
+import Foundation
+
 /// A node in a tmux window's layout tree, decoded from the opaque
 /// `ghostty_tmux_layout_*` accessors. Geometry is in terminal cells.
 ///
@@ -389,7 +391,7 @@ extension TmuxLayoutNode {
 
     /// Parse the legacy window_layout emitted to control clients (including
     /// while zoomed). Unknown formats fail closed; never spread an unchecked tree.
-    static func parseServerLayout(_ value: String) -> TmuxLayoutNode? {
+    nonisolated static func parseServerLayout(_ value: String) -> TmuxLayoutNode? {
         let bytes = Array(value.utf8)
         guard bytes.count > 5, bytes.count <= 131_072, bytes[4] == 44,
               let expected = UInt16(String(decoding: bytes.prefix(4), as: UTF8.self), radix: 16) else { return nil }
@@ -450,5 +452,128 @@ private nonisolated struct ServerLayoutParser {
         guard extent == (direction == .horizontal ? width : height),
               children.allSatisfy({ direction == .horizontal ? $0.height == height : $0.width == width }) else { return nil }
         return .split(direction: direction, children: children, width: width, height: height, x: x, y: y)
+    }
+}
+
+/// A tmux 3.8 floating pane: its content area in window cells. `x`/`y` may
+/// be negative; tmux lets a floating pane hang off the window's edge.
+nonisolated struct TmuxFloatingPane: Equatable, Sendable {
+    let paneId: Int
+    let x: Int
+    let y: Int
+    let width: Int
+    let height: Int
+    /// 0 is the front.
+    let z: Int
+    /// Still shown while the window is zoomed (`new-pane -A`).
+    var aboveZoom = false
+    /// Minimized by a client: a pane option of ours, as tmux has no hidden
+    /// floating panes. Not in the layout tmux sends.
+    var minimized = false
+}
+
+/// One tmux window's layout: the tiled tree, when any pane is tiled, and the
+/// panes floating over it, back to front.
+nonisolated struct TmuxWindowLayout: Equatable, Sendable {
+    var tiled: TmuxLayoutNode?
+    var floating: [TmuxFloatingPane] = []
+    /// The window's cells; 0 when its only pane floats (tmux reports that
+    /// pane's box instead).
+    let width: Int
+    let height: Int
+    /// Sent as tmux 3.8's JSON layout: floating panes are reported, and the
+    /// server takes the commands that create, move, float and dock them.
+    var supportsFloating = false
+
+    var paneIDs: [Int] { (tiled?.paneIDs ?? []) + floating.map(\.paneId) }
+
+    /// The same tiled placement and the same floating panes; geometry and
+    /// stacking may differ.
+    func hasSameTopology(as other: TmuxWindowLayout) -> Bool {
+        guard Set(floating.map(\.paneId)) == Set(other.floating.map(\.paneId)) else { return false }
+        switch (tiled, other.tiled) {
+        case (nil, nil): return true
+        case let (lhs?, rhs?): return lhs.hasSameTopology(as: rhs)
+        default: return false
+        }
+    }
+
+    init(tiled: TmuxLayoutNode?, floating: [TmuxFloatingPane] = [], width: Int, height: Int,
+         supportsFloating: Bool = false) {
+        self.tiled = tiled
+        self.floating = floating
+        self.width = width
+        self.height = height
+        self.supportsFloating = supportsFloating
+    }
+
+    init(_ tiled: TmuxLayoutNode) {
+        self.init(tiled: tiled, width: tiled.width, height: tiled.height)
+    }
+
+    /// `#{window_layout}` as either kind of client receives it: JSON from
+    /// tmux 3.8 (control clients that set `new-layouts`, and every plain
+    /// client), else the checksummed legacy string. Fails closed.
+    static func parse(_ value: String) -> TmuxWindowLayout? {
+        guard value.first == "{" else { return TmuxLayoutNode.parseServerLayout(value).map(Self.init) }
+        let bytes = Data(value.utf8)
+        guard bytes.count <= 262_144,
+              let top = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              top["V"] as? Int == 2, let root = top["L"] as? [String: Any],
+              let box = JSONLayoutParser.box(root) else { return nil }
+        var parser = JSONLayoutParser()
+        guard let tiled = parser.node(root, depth: 0) else { return nil }
+        // When the window's only pane floats, the root is that pane, not the
+        // window: its size is unknown (0).
+        let rootFloats = tiled == nil && root["z"] != nil
+        let layout = TmuxWindowLayout(
+            tiled: tiled, floating: parser.floating.sorted { $0.z > $1.z },
+            width: rootFloats ? 0 : box.width, height: rootFloats ? 0 : box.height, supportsFloating: true)
+        let ids = layout.paneIDs
+        guard !ids.isEmpty, Set(ids).count == ids.count else { return nil }
+        return layout
+    }
+}
+
+private nonisolated struct JSONLayoutParser {
+    var floating: [TmuxFloatingPane] = []
+    var nodes = 0
+
+    static func box(_ object: [String: Any]) -> (width: Int, height: Int, x: Int, y: Int)? {
+        guard let width = object["w"] as? Int, width > 0, let height = object["h"] as? Int, height > 0,
+              let x = object["x"] as? Int, let y = object["y"] as? Int else { return nil }
+        return (width, height, x, y)
+    }
+
+    /// The node's tiled part, `.some(nil)` when all of it floats, nil when malformed.
+    mutating func node(_ object: [String: Any], depth: Int) -> TmuxLayoutNode?? {
+        nodes += 1
+        guard depth < 64, nodes <= 2048, let kind = object["t"] as? String,
+              let box = Self.box(object) else { return nil }
+        if kind == "p" {
+            // "I" is the pane id; "i" is only its index in the window.
+            guard let ref = object["I"] as? String, ref.first == "%",
+                  let id = Int(ref.dropFirst()), id >= 0 else { return nil }
+            if object["z"] != nil {
+                guard let z = object["z"] as? Int, z >= 0 else { return nil }
+                floating.append(TmuxFloatingPane(paneId: id, x: box.x, y: box.y,
+                                                 width: box.width, height: box.height, z: z))
+                return .some(nil)
+            }
+            guard box.x >= 0, box.y >= 0 else { return nil }
+            return .pane(paneId: id, width: box.width, height: box.height, x: box.x, y: box.y)
+        }
+        guard kind == "h" || kind == "v", let children = object["c"] as? [[String: Any]],
+              children.count >= 2 else { return nil }
+        var tiled: [TmuxLayoutNode] = []
+        for child in children {
+            guard let parsed = node(child, depth: depth + 1) else { return nil }
+            if let parsed { tiled.append(parsed) }
+        }
+        // A split whose other children float collapses into its one tiled child.
+        guard tiled.count > 1 else { return .some(tiled.first) }
+        guard box.x >= 0, box.y >= 0 else { return nil }
+        return .split(direction: kind == "h" ? .horizontal : .vertical, children: tiled,
+                      width: box.width, height: box.height, x: box.x, y: box.y)
     }
 }

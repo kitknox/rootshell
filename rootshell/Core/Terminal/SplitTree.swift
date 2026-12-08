@@ -10,8 +10,8 @@ struct SplitTree<ViewType: UIView & Identifiable> {
     /// size of the view area where the splits are shown.
     let zoomed: Node?
 
-    /// Panes that float over the layout, back to front. Only a Rex window
-    /// has any; every edit of the layout below keeps them.
+    /// Panes that float over the layout, back to front: a Rex window's or a
+    /// tmux 3.8 window's. Every edit of the layout below keeps them.
     var floating: [Floating] = []
 
     /// Floating groups minimized out of sight, back to front, by id and
@@ -129,13 +129,19 @@ struct SplitTree<ViewType: UIView & Identifiable> {
 // MARK: - SplitTree Basic Operations
 
 extension SplitTree {
+    /// Nothing to show: a window whose panes are all minimized still shows
+    /// them waiting to come back.
     var isEmpty: Bool {
-        root == nil && floating.isEmpty
+        root == nil && floating.isEmpty && minimized.isEmpty
     }
 
     var isSplit: Bool {
         if case .split = root { return true } else { return false }
     }
+
+    /// Panes the window holds: its leaves, and at least one per minimized
+    /// group, which keeps running out of the tree.
+    var paneCount: Int { count + minimized.count }
 
     init() {
         self.init(root: nil, zoomed: nil, floating: [])

@@ -53,6 +53,8 @@ final class FloatingPaneHeaderModel {
     var surface: Color?
     /// Bumped when a title source that is not observable changes.
     var titleRevision = 0
+    /// The server can hide a floating pane: show Minimize.
+    var canMinimize = true
     @ObservationIgnored weak var pane: Ghostty.TerminalView?
     @ObservationIgnored var paneTitle: (Ghostty.TerminalView) -> String? = { _ in nil }
     @ObservationIgnored var onRaise: () -> Void = {}
@@ -71,7 +73,7 @@ final class FloatingPaneHeaderModel {
 
     static let height = TabMetrics.tabBarHeight
     static let controlWidth: CGFloat = 36
-    static let controlCount: CGFloat = 2
+    var controlCount: CGFloat { canMinimize ? 2 : 1 }
 
     /// An Integrated tab rises from the card with nothing beside it, as the
     /// selected tab rises from its pane; the other styles head a strip.
@@ -90,7 +92,7 @@ final class FloatingPaneHeaderModel {
     /// The tab's width in a card `width` wide. A joined tab carries the
     /// controls; otherwise they follow it on the strip.
     func tabWidth(inCardOf width: CGFloat) -> CGFloat {
-        let controls = Self.controlWidth * Self.controlCount
+        let controls = Self.controlWidth * controlCount
         let available = width - tabInset - (joinsTab ? 0 : controls) - 8
         return max(0, min(240 + (joinsTab ? controls : 0), available)).rounded()
     }
@@ -176,10 +178,12 @@ struct FloatingPaneHeaderView: View {
     private var controls: some View {
         HStack(spacing: 0) {
             control("rectangle.split.2x1", label: String(localized: "Dock Pane",
-                                              comment: "Rex: put a floating pane back into the layout"),
+                                              comment: "Floating panes: put a floating pane back into the layout"),
                     action: model.onDock)
-            control("minus", label: String(localized: "Minimize", comment: "Rex: minimize a floating pane"),
-                    action: model.onMinimize)
+            if model.canMinimize {
+                control("minus", label: String(localized: "Minimize", comment: "Floating panes: minimize a floating pane"),
+                        action: model.onMinimize)
+            }
         }
     }
 

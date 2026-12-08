@@ -141,7 +141,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
     case choose_pane_to_zoom = "choose_tmux_pane_to_zoom"
     /// Swap the focused tmux control-mode pane with a numbered target.
     case choose_pane_to_swap = "choose_tmux_pane_to_swap"
-    /// Rex floating panes: open one, float or dock the focused pane, and
+    /// Floating panes (Rex, tmux 3.8): open one, float or dock the focused pane, and
     /// minimize or show one or all of them, as toggles.
     case new_floating_pane = "new_floating_pane"
     case toggle_floating_pane = "toggle_floating_pane"
@@ -414,10 +414,10 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .equalize_splits: return String(localized: "Equalize Splits", comment: "Keybind action")
         case .choose_pane_to_zoom: return String(localized: "Choose Pane to Zoom", comment: "Keybind action")
         case .choose_pane_to_swap: return String(localized: "Choose Pane to Swap", comment: "Keybind action")
-        case .new_floating_pane: return String(localized: "New Floating Pane", comment: "Keybind action: Rex floating pane")
-        case .toggle_floating_pane: return String(localized: "Float or Dock Pane", comment: "Keybind action: Rex floating pane")
-        case .toggle_floating_pane_minimized: return String(localized: "Minimize or Show Floating Pane", comment: "Keybind action: Rex floating pane")
-        case .toggle_all_floating_panes_minimized: return String(localized: "Minimize or Show All Floating Panes", comment: "Keybind action: Rex floating panes")
+        case .new_floating_pane: return String(localized: "New Floating Pane", comment: "Keybind action: floating pane")
+        case .toggle_floating_pane: return String(localized: "Float or Dock Pane", comment: "Keybind action: floating pane")
+        case .toggle_floating_pane_minimized: return String(localized: "Minimize or Show Floating Pane", comment: "Keybind action: floating pane")
+        case .toggle_all_floating_panes_minimized: return String(localized: "Minimize or Show All Floating Panes", comment: "Keybind action: floating panes")
 
         case .toggle_visor: return String(localized: "Toggle Visor")
         case .toggle_quick_settings: return String(localized: "Quick Settings")

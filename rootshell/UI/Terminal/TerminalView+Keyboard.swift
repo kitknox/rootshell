@@ -3064,19 +3064,19 @@ extension Ghostty.TerminalView {
             return
 
         case .new_floating_pane:
-            menuRexNewFloatingPane(nil)
+            menuNewFloatingPane(nil)
             return
 
         case .toggle_floating_pane:
-            menuRexFloatPane(nil)
+            menuFloatPane(nil)
             return
 
         case .toggle_floating_pane_minimized:
-            menuRexToggleFloatingPaneMinimized(nil)
+            menuToggleFloatingPaneMinimized(nil)
             return
 
         case .toggle_all_floating_panes_minimized:
-            menuRexToggleAllFloatingPanesMinimized(nil)
+            menuToggleAllFloatingPanesMinimized(nil)
             return
 
         default:

@@ -135,14 +135,15 @@ extension RexController {
         guard let tabsModel else { return }
         let root = window.tiledLayer?.layout.flatMap { buildNode($0) }
         let floating = floatingGroups(of: window)
-        // A window whose layout emptied keeps its floating panes.
-        guard root != nil || !floating.isEmpty else { return }
+        let minimized = window.floatingLayers.filter(\.isMinimized).map {
+            SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0), mark: mark(of: $0))
+        }
+        // A window whose layout emptied keeps its floating panes, minimized
+        // ones too.
+        guard root != nil || !floating.isEmpty || !minimized.isEmpty else { return }
         var zoomed: SplitTree<SplitPaneView>.Node?
         if root != nil, let block = window.tiledZoomedBlockId, let view = paneViews[block] {
             zoomed = .leaf(view: view)
-        }
-        let minimized = window.floatingLayers.filter(\.isMinimized).map {
-            SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0), mark: mark(of: $0))
         }
         let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
         let structureChanged = tab.splitTree.structuralIdentity != tree.structuralIdentity

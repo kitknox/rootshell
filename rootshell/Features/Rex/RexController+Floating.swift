@@ -20,13 +20,6 @@ extension RexController {
         case layer(String)
     }
 
-    /// A floating layer, as the menus list it.
-    struct FloatingLayerSummary: Identifiable {
-        let id: String
-        let title: String
-        let isMinimized: Bool
-    }
-
     private func window(of tab: TabModel) -> RexWindow? {
         guard let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId else { return nil }
         return views[sessionID]?.windows.first { $0.windowId == windowID }
@@ -45,17 +38,12 @@ extension RexController {
         let pane = layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first
         return pane.flatMap { displayTitle(of: $0) }
             ?? layer.blocks.lazy.compactMap { $0.label }.first { !$0.isEmpty }
-            ?? String(localized: "Floating Pane", comment: "Rex: title of a floating pane with no title")
+            ?? FloatingPanes.untitled
     }
 
     /// A layer's logo, as its pane's tab would show it.
     func mark(of layer: RexLayer) -> BrandMark? {
-        guard let pane = layer.blocks.lazy.compactMap({ self.paneViews[$0.blockId] }).first else { return nil }
-        let store = SettingsStore.shared
-        return AgentBrandMark.logoMark(
-            agentID: pane.presentation.detectedAgentRow?.agentID, presentation: pane.presentation,
-            agentMarks: store.value(Settings.CodingAgents.attentionBadges),
-            programIcons: store.value(Settings.Tabs.programIcons))
+        layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first.flatMap(FloatingPanes.mark(of:))
     }
 
     /// The floating layer `view`'s block is in; nil when it is in the layout.
@@ -145,16 +133,19 @@ extension RexController {
             direction: "horizontal", side: "after")))
     }
 
-    func requestLayerState(_ layerID: String, in tab: TabModel, minimized: Bool) {
-        guard let sessionID = tab.rexSessionId else { return }
-        requestLayerState(layerID, sessionID: sessionID, minimized: minimized)
+    func requestLayerStates(_ layerIDs: [String], in tab: TabModel, minimized: Bool) {
+        reportFailure { try await $0.setLayerStates(layerIDs, in: tab, minimized: minimized) }
+    }
+
+    /// One at a time, so the last layer shown is the one focused.
+    func setLayerStates(_ layerIDs: [String], in tab: TabModel, minimized: Bool) async throws {
+        guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
+        for layerID in layerIDs {
+            try await setLayerState(layerID, sessionID: sessionID, minimized: minimized)
+        }
     }
 
     /// Minimizes a layer, or shows it again in front with its pane focused.
-    func requestLayerState(_ layerID: String, sessionID: String, minimized: Bool) {
-        reportFailure { try await $0.setLayerState(layerID, sessionID: sessionID, minimized: minimized) }
-    }
-
     func setLayerState(_ layerID: String, sessionID: String, minimized: Bool) async throws {
         guard isActive, let channel else { throw RexActionFailure.refused("rootshell is not connected") }
         // A layer shown again takes the keyboard with the pane the server focuses.
@@ -164,57 +155,14 @@ extension RexController {
             focus: minimized ? nil : true)))
     }
 
-    func requestMinimizeAllFloating(in tab: TabModel) {
-        reportFailure { try await $0.minimizeAllFloating(in: tab) }
-    }
-
-    func minimizeAllFloating(in tab: TabModel) async throws {
-        guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
-        for layer in floatingLayers(of: tab) where !layer.isMinimized {
-            try await setLayerState(layer.id, sessionID: sessionID, minimized: true)
-        }
-    }
-
-    func requestShowAllFloating(in tab: TabModel) {
-        reportFailure { try await $0.showAllFloating(in: tab) }
-    }
-
-    /// Brings back every minimized layer; the last one shown takes focus.
-    func showAllFloating(in tab: TabModel) async throws {
-        guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
-        for layer in floatingLayers(of: tab) where layer.isMinimized {
-            try await setLayerState(layer.id, sessionID: sessionID, minimized: false)
-        }
-    }
-
-    func requestToggleMinimized(in tab: TabModel, from view: Ghostty.TerminalView?) {
-        reportFailure { try await $0.toggleMinimized(in: tab, from: view) }
-    }
-
-    /// Minimizes the floating pane `view` is in; from the layout, shows the
-    /// top minimized pane again, else minimizes the front one.
     func toggleMinimized(in tab: TabModel, from view: Ghostty.TerminalView?) async throws {
-        guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
-        if let own = view.flatMap({ floatingLayer(of: $0) }) {
-            try await setLayerState(own, sessionID: sessionID, minimized: true)
-        } else if let hidden = floatingLayers(of: tab).last(where: \.isMinimized) {
-            try await setLayerState(hidden.id, sessionID: sessionID, minimized: false)
-        } else if let front = frontFloatingLayer(of: tab) {
-            try await setLayerState(front, sessionID: sessionID, minimized: true)
-        }
+        guard let toggle = minimizeToggle(in: tab, from: view) else { return }
+        try await setLayerStates([toggle.id], in: tab, minimized: toggle.minimized)
     }
 
-    func requestToggleAllMinimized(in tab: TabModel) {
-        reportFailure { try await $0.toggleAllMinimized(in: tab) }
-    }
-
-    /// Minimizes every shown floating pane, or shows them all when none is.
     func toggleAllMinimized(in tab: TabModel) async throws {
-        if floatingLayers(of: tab).contains(where: { !$0.isMinimized }) {
-            try await minimizeAllFloating(in: tab)
-        } else {
-            try await showAllFloating(in: tab)
-        }
+        let toggle = allMinimizedToggle(in: tab)
+        try await setLayerStates(toggle.ids, in: tab, minimized: toggle.minimized)
     }
 
     /// The tab `view` is showing in.
@@ -296,31 +244,34 @@ extension RexController {
     }
 }
 
-/// Requests a floating group's card makes through one of its panes.
-extension Ghostty.TerminalView {
-    func requestRexLayerState(_ layerID: String, minimized: Bool) {
-        guard let binding = rexPaneBinding else { return }
-        RexController.controller(for: self)?.requestLayerState(layerID, sessionID: binding.sessionID, minimized: minimized)
+extension RexController: FloatingPaneController {
+    var supportsMinimizingFloatingPanes: Bool { true }
+
+    func requestRaiseLayer(_ layerID: String, in tab: TabModel) {
+        guard let sessionID = tab.rexSessionId, frontFloatingLayer(of: tab) != layerID else { return }
+        requestRaiseLayer(layerID, sessionID: sessionID)
     }
 
-    func requestRexCloseLayer(_ layerID: String) {
-        guard let binding = rexPaneBinding else { return }
-        RexController.controller(for: self)?.requestCloseLayer(layerID, sessionID: binding.sessionID)
+    func requestCloseLayer(_ layerID: String, in tab: TabModel) {
+        guard let sessionID = tab.rexSessionId else { return }
+        requestCloseLayer(layerID, sessionID: sessionID)
     }
 
-    func requestRexRaiseLayer(_ layerID: String) {
-        guard let binding = rexPaneBinding,
-              let controller = RexController.controller(for: self),
-              let tab = controller.tabs.values.first(where: { $0.id == containingTabID }),
-              controller.frontFloatingLayer(of: tab) != layerID else { return }
-        controller.requestRaiseLayer(layerID, sessionID: binding.sessionID)
+    /// The server places a layer by fractions of the window.
+    func cardFrame(for layer: SplitTree<SplitPaneView>.Floating, in tab: TabModel, bounds: CGRect) -> CGRect {
+        SplitTreeHostingView.floatingFrame(layer.frame, in: bounds)
     }
 
-    func requestRexMoveLayer(_ layerID: String, bounds: [Double], completion: @escaping (Bool) -> Void) {
-        guard let binding = rexPaneBinding, let controller = RexController.controller(for: self) else {
+    func requestMoveLayer(_ layerID: String, in tab: TabModel, from start: CGRect, to cardFrame: CGRect,
+                          bounds: CGRect, completion: @escaping (Bool) -> Void) {
+        guard let sessionID = tab.rexSessionId, bounds.width > 0, bounds.height > 0 else {
             completion(false)
             return
         }
-        controller.requestMoveLayer(layerID, sessionID: binding.sessionID, bounds: bounds, completion: completion)
+        let fractions = [
+            Double((cardFrame.minX - bounds.minX) / bounds.width), Double((cardFrame.minY - bounds.minY) / bounds.height),
+            Double(cardFrame.width / bounds.width), Double(cardFrame.height / bounds.height),
+        ]
+        requestMoveLayer(layerID, sessionID: sessionID, bounds: fractions, completion: completion)
     }
 }

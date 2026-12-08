@@ -99,6 +99,10 @@ struct TmuxTabMenuItems: View {
                 } label: {
                     Label("Hide Tab", systemImage: "eye.slash")
                 }
+                // tmux 3.8 and later.
+                if let floating = FloatingPanes.controller(forTab: tab) {
+                    FloatingPanesMenu(tab: tab, controller: floating)
+                }
             }
         } else if tab.isTmuxGateway, let controller, controller.isActive {
             Button {

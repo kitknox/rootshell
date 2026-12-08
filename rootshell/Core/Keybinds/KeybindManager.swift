@@ -132,7 +132,7 @@ final class KeybindManager: ObservableObject {
             Keybind(key: .p, modifiers: [.command, .option], action: .choose_pane_to_zoom),
             Keybind(key: .s, modifiers: [.command, .option], action: .choose_pane_to_swap),
 
-            // Rex floating panes
+            // Floating panes (Rex, tmux 3.8)
             Keybind(key: .n, modifiers: [.command, .option], action: .new_floating_pane),
             Keybind(key: .enter, modifiers: [.command, .option], action: .toggle_floating_pane),
             Keybind(key: .m, modifiers: [.command, .option], action: .toggle_floating_pane_minimized),

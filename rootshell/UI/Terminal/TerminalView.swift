@@ -5125,7 +5125,7 @@ extension Ghostty {
                    !tmuxPaneRetired,  // a dying pane must not size the window
                    let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
                    controller.isActive,
-                   controller.isSolePane(windowId: binding.windowId) {
+                   controller.isSolePane(windowId: binding.windowId, paneId: binding.paneId) {
                     // Pin THIS window's size with its own per-window entry (base
                     // AND font-overridden windows), so it stays independent of
                     // every other window.

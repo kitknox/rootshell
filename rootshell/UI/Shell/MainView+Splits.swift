@@ -466,7 +466,7 @@ extension MainView {
             // per-pane kill-pane below. (id=tmux-tab-close-action)
             if let tab = terminals.first(where: { $0.splitTree.contains(where: { $0 === terminalToClose }) }),
                tab.isTmuxWindow,
-               tab.splitTree.terminalLeaves.filter({ $0.isTmuxPane }).count == 1,
+               tab.splitTree.terminalLeaves.filter({ $0.isTmuxPane }).count + tab.splitTree.minimized.count == 1,
                handleTmuxWindowTabClose(tab) {
                 return
             }
@@ -497,7 +497,7 @@ extension MainView {
             if MultiplexerTabCloseAction.current != .closeWindow,
                let tab = terminals.first(where: { $0.splitTree.contains(where: { $0 === terminalToClose }) }),
                tab.isRexWindow,
-               tab.splitTree.terminalLeaves.filter({ $0.isRexPane }).count == 1,
+               tab.splitTree.terminalLeaves.filter({ $0.isRexPane }).count + tab.splitTree.minimized.count == 1,
                handleRexWindowTabClose(tab) {
                 return
             }
@@ -740,7 +740,7 @@ extension MainView {
             return
         }
         let tab = terminals[resolved.tabIndex]
-        let paneCount = tab.splitTree.count
+        let paneCount = tab.splitTree.paneCount
         if PaneCloseConfirmationPolicy.shouldConfirm(
             isEnabled: SettingsStore.shared.value(Settings.Window.confirmBeforeClosingPane),
             paneCount: paneCount

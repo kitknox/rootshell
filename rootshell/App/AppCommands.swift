@@ -23,7 +23,11 @@ private struct CanChoosePaneToSwapKey: FocusedValueKey {
     typealias Value = Bool
 }
 
-private struct IsRexTabKey: FocusedValueKey {
+private struct HoldsFloatingPanesKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
+private struct MinimizesFloatingPanesKey: FocusedValueKey {
     typealias Value = Bool
 }
 
@@ -36,10 +40,15 @@ extension FocusedValues {
         get { self[CanChoosePaneToZoomKey.self] }
         set { self[CanChoosePaneToZoomKey.self] = newValue }
     }
-    /// The selected tab is a window of a connected Rex server.
-    var isRexTab: Bool? {
-        get { self[IsRexTabKey.self] }
-        set { self[IsRexTabKey.self] = newValue }
+    /// The selected tab's window can hold floating panes (Rex, tmux 3.8).
+    var holdsFloatingPanes: Bool? {
+        get { self[HoldsFloatingPanesKey.self] }
+        set { self[HoldsFloatingPanesKey.self] = newValue }
+    }
+    /// ...and can minimize them (Rex; tmux 3.8 cannot hide a floating pane).
+    var minimizesFloatingPanes: Bool? {
+        get { self[MinimizesFloatingPanesKey.self] }
+        set { self[MinimizesFloatingPanesKey.self] = newValue }
     }
 }
 
@@ -609,7 +618,8 @@ struct TerminalCommands: Commands {
     @ObservedObject var shortcutState: MenuShortcutState
     @FocusedValue(\.canChoosePaneToZoom) private var canChoosePaneToZoom
     @FocusedValue(\.canChoosePaneToSwap) private var canChoosePaneToSwap
-    @FocusedValue(\.isRexTab) private var isRexTab
+    @FocusedValue(\.holdsFloatingPanes) private var holdsFloatingPanes
+    @FocusedValue(\.minimizesFloatingPanes) private var minimizesFloatingPanes
 
     var body: some Commands {
         CommandMenu("Terminal") {
@@ -704,26 +714,29 @@ struct TerminalCommands: Commands {
 
             Menu("Floating Panes") {
                 Button("New Floating Pane") {
-                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexNewFloatingPane(_:)))
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuNewFloatingPane(_:)))
                 }
                 .modifier(DynamicShortcut(action: .new_floating_pane, shortcuts: shortcutState.shortcuts))
                 Button("Float or Dock Pane") {
-                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexFloatPane(_:)))
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuFloatPane(_:)))
                 }
                 .modifier(DynamicShortcut(action: .toggle_floating_pane, shortcuts: shortcutState.shortcuts))
                 Button("Minimize or Show Floating Pane") {
-                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexToggleFloatingPaneMinimized(_:)))
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuToggleFloatingPaneMinimized(_:)))
                 }
                 .modifier(DynamicShortcut(action: .toggle_floating_pane_minimized, shortcuts: shortcutState.shortcuts))
+                .disabled(minimizesFloatingPanes != true)
                 Button("Minimize or Show All Floating Panes") {
-                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexToggleAllFloatingPanesMinimized(_:)))
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuToggleAllFloatingPanesMinimized(_:)))
                 }
                 .modifier(DynamicShortcut(action: .toggle_all_floating_panes_minimized, shortcuts: shortcutState.shortcuts))
+                .disabled(minimizesFloatingPanes != true)
                 Button("Show Minimized Floating Panes") {
-                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuRexShowFloatingPanes(_:)))
+                    UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuShowFloatingPanes(_:)))
                 }
+                .disabled(minimizesFloatingPanes != true)
             }
-            .disabled(isRexTab != true)
+            .disabled(holdsFloatingPanes != true)
 
             Divider()
 
