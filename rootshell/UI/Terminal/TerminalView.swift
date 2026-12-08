@@ -2177,6 +2177,18 @@ extension Ghostty {
             onKeyboardInteractiveChallengeRequired = nil
         }
 
+        /// The external display's scale while this window presents there, else the screen's.
+        var resolvedContentScale: CGFloat {
+            ExternalDisplayPresentation.contentScale(forWindow: windowId) ?? traitCollection.displayScale
+        }
+
+        func refreshContentScale() {
+            let scale = resolvedContentScale
+            guard contentScaleFactor != scale else { return }
+            contentScaleFactor = scale
+            setNeedsLayout()
+        }
+
         // MARK: - View Setup
 
         private func setupView() {
@@ -2190,10 +2202,9 @@ extension Ghostty {
             
             // FIX: Set content scale to match screen for Retina rendering
             // By default UIView has contentScaleFactor = 1.0, but we need 2.0+ for Retina
-            self.contentScaleFactor = traitCollection.displayScale
+            self.contentScaleFactor = resolvedContentScale
             registerForTraitChanges([UITraitDisplayScale.self]) { (view: TerminalView, _) in
-                view.contentScaleFactor = view.traitCollection.displayScale
-                view.setNeedsLayout()
+                view.refreshContentScale()
             }
             
             // Log display properties
@@ -3884,6 +3895,7 @@ extension Ghostty {
         override func retargetWindow(to newWindowId: String) {
             guard windowId != newWindowId else { return }
             windowId = newWindowId
+            refreshContentScale()
             guard let surface else { return }
             ghosttyAppRef?.registerSurfaceWindow(surface, windowId: newWindowId)
             ghosttyAppRef?.refreshSurfaceTheme(surface, tabId: containingTabID, windowId: newWindowId)
@@ -4078,6 +4090,10 @@ extension Ghostty {
                 return
             }
             
+            // A pane reattached after its window started or stopped presenting
+            // on an external display (a minimized tmux pane) takes that scale
+            // before its surface is sized.
+            refreshContentScale()
             registerWindowFocusObservers()
             updateHerdrGatewayOverlay()
             updateRexGatewayOverlay()

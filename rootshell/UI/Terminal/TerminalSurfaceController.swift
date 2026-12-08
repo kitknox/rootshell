@@ -538,6 +538,13 @@ final class TerminalSurfaceController: NSObject {
         let afterSize: Bool
     }
 
+    /// False while the window presents on an external display: its terminals lay
+    /// out at the display's size, which the keyboard never moves, so the
+    /// keyboard and overlay resize gates below would only drop real resizes.
+    private var keyboardMovesSize: Bool {
+        ExternalDisplayPresentation.contentScale(forWindow: host.surfaceWindowID) == nil
+    }
+
     /// `deferringToSize`: the caller pushes the size next. When that size will
     /// change too, both go in one block, so the grid never passes through a
     /// size neither the old nor the new layout has (a glass toolbar's underlap
@@ -549,13 +556,13 @@ final class TerminalSurfaceController: NSObject {
         // same transition gates as the framebuffer size, otherwise a skipped
         // size update can still reflow the grid at the old dimensions.
         guard !sizeUpdatesSuppressed else { return }
-        if lastFramebufferSize != nil, KeyboardTracker.shared.isHoldingResizesForKeyboard { return }
+        if keyboardMovesSize, lastFramebufferSize != nil, KeyboardTracker.shared.isHoldingResizesForKeyboard { return }
         // The overlay round trip's safe-area shuffle moves this inset in
         // lockstep with the (dropped) size change — applying it against the
         // unchanged surface size would reflow the grid on its own. Dropped
         // together with the size (never-sized surfaces exempt); the
         // latch-release flush re-applies both.
-        if lastFramebufferSize != nil,
+        if keyboardMovesSize, lastFramebufferSize != nil,
            KeyboardTracker.shared.isPreservingKeyboardForOverlay(in: host.surfaceView.window) {
             return
         }
@@ -658,7 +665,7 @@ final class TerminalSurfaceController: NSObject {
         // keyboard transition is settling — including the minimized-keyboard
         // pill a pencil tap summons — otherwise renders a default-sized grid
         // with the theme background filling the rest of the drawable.
-        if lastFramebufferSize != nil, KeyboardTracker.shared.isHoldingResizesForKeyboard {
+        if keyboardMovesSize, lastFramebufferSize != nil, KeyboardTracker.shared.isHoldingResizesForKeyboard {
             Ghostty.logger.debug("sizeDidChange: HELD for keyboard settle (size=\(size.width)x\(size.height))")
             return
         }
@@ -671,7 +678,7 @@ final class TerminalSurfaceController: NSObject {
         // .overlayKeyboardPreservationEnded and the flush self-dedupes when
         // bounds returned to the size last sent. Never drop a never-sized
         // surface's first size (tab created while an overlay is open).
-        if lastFramebufferSize != nil,
+        if keyboardMovesSize, lastFramebufferSize != nil,
            KeyboardTracker.shared.isPreservingKeyboardForOverlay(in: host.surfaceView.window) {
             return
         }

@@ -63,7 +63,7 @@ struct PortPreviewTabView: View {
 
             Divider()
 
-            PortPreviewWebView(initialURL: preview.url, fontSize: preview.fontSize, browser: browser)
+            PortPreviewWebView(previewID: preview.id, initialURL: preview.url, fontSize: preview.fontSize, browser: browser)
                 .overlay {
                     if let message = browser.errorMessage {
                         Text(message)
@@ -200,7 +200,13 @@ final class PortPreviewBrowser: NSObject, WKNavigationDelegate {
     }
 }
 
+extension PortPreview {
+    /// Each page tab's web view by preview id, so an external display can picture it.
+    static let webViews = NSMapTable<NSUUID, WKWebView>.strongToWeakObjects()
+}
+
 private struct PortPreviewWebView: UIViewRepresentable {
+    let previewID: UUID
     let initialURL: URL
     let fontSize: Double
     let browser: PortPreviewBrowser
@@ -216,6 +222,7 @@ private struct PortPreviewWebView: UIViewRepresentable {
         // terminal and the page's body text read at the same size.
         webView.pageZoom = CGFloat(fontSize / 16.0)
         browser.attach(webView, forwardedPort: initialURL.port)
+        PortPreview.webViews.setObject(webView, forKey: previewID as NSUUID)
         browser.load(initialURL)
         return webView
     }

@@ -124,7 +124,15 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
-    var surfaceTabID: UUID?
+    var surfaceTabID: UUID? {
+        didSet {
+            if let surfaceTabID, surfaceTabID != oldValue {
+                Self.hostsByTab.setObject(self, forKey: surfaceTabID as NSUUID)
+            }
+        }
+    }
+    /// Each tab's host, for pictures of a tab whose every pane is minimized.
+    static let hostsByTab = NSMapTable<NSUUID, SplitTreeHostingView>.strongToWeakObjects()
     var integratedTabSurface: IntegratedTabSurface? {
         didSet {
             guard oldValue !== integratedTabSurface else { return }

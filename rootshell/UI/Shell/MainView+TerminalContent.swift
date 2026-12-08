@@ -1103,17 +1103,31 @@ extension MainView {
             touchKeyboardFrame: touchKeyboardFrame,
             containerBottomSafeAreaExpansion: containerBottomSafeAreaExpansion
         )
+        // Presenting on an external display: the tabs lay out at its size and
+        // the stage, not each slot, keeps clear of the keyboard and toolbar.
+        let stageWidth = externalDisplay.stageSize?.width
+        let stageBottomInset: CGFloat = stageWidth == nil ? 0 : terminalBottomPadding(
+            containerFrame: containerFrame,
+            containerSafeAreaBottom: containerSafeAreaBottom,
+            keyboardFrame: keyboardFrame,
+            keyboardHeight: keyboardHeight,
+            reservedBottomToolbarHeight: selectedBottomToolbarHeight,
+            accessoryFrame: accessoryFrame,
+            touchKeyboardFrame: touchKeyboardFrame,
+            containerBottomSafeAreaExpansion: containerBottomSafeAreaExpansion,
+            terminalEffectsEnabled: false
+        )
         ZStack {
             ForEach(Array(terminals.enumerated()), id: \.element.id) { index, tab in
                 TerminalTabSlotView(
                     tab: tab,
                     index: index,
                     layer: layer,
-                    width: width,
+                    width: stageWidth ?? width,
                     appTabSwipeState: appTabSwipeState,
                     selectedBottomToolbarHeight: selectedBottomToolbarHeight,
                     toolbarIsGlass: toolbarIsGlass,
-                    tabletopUnderlap: tabletopUnderlap,
+                    tabletopUnderlap: stageWidth == nil ? tabletopUnderlap : 0,
                     roundedPanes: roundedPanes,
                     showsHorizontalTabs: showsHorizontalTabs,
                     topTabStyle: topTabStyle,
@@ -1127,8 +1141,9 @@ extension MainView {
                         && tabsModel.fullScreenPaneID == nil,
                     tabAllowsTerminalEffects: tabAllowsTerminalEffects(tab),
                     layoutSignature: layoutSignature,
+                    presentsExternally: stageWidth != nil,
                     computeBottomPadding: { reservedHeight, effectsEnabled in
-                        terminalBottomPadding(
+                        stageWidth != nil ? 0 : terminalBottomPadding(
                             containerFrame: containerFrame,
                             containerSafeAreaBottom: containerSafeAreaBottom,
                             keyboardFrame: keyboardFrame,
@@ -1154,7 +1169,8 @@ extension MainView {
         // Clip at the expanded terminal viewport (which already includes the
         // bottom safe-area escape) so they cannot smear beneath the sidebar.
         // Tabletop's underlap continues below it, past the fold.
-        .clipShape(BottomExtendedRect(bottom: tabletopUnderlap))
+        .clipShape(BottomExtendedRect(bottom: stageWidth == nil ? tabletopUnderlap : 0))
+        .modifier(ExternalDisplayStageModifier(presentation: externalDisplay, bottomInset: stageBottomInset))
     }
 
     /// A pane may be a leaf of exactly one tab's split tree. Two tabs sharing a
@@ -1853,6 +1869,9 @@ private struct TerminalTabSlotView: View, Equatable {
     let allowsPaneRearrangement: Bool
     let tabAllowsTerminalEffects: Bool
     let layoutSignature: TerminalTabSlotLayoutSignature
+    /// Equality ignores the padding closure, and a stage as wide as the device
+    /// area changes nothing else when presenting starts or stops.
+    let presentsExternally: Bool
     let computeBottomPadding: (CGFloat, Bool) -> CGFloat
     let onResize: (SplitTree<SplitPaneView>.Node, Double) -> Void
     let onMove: (SplitPaneView, SplitPaneView, PaneDropZone) -> Void
@@ -1877,6 +1896,7 @@ private struct TerminalTabSlotView: View, Equatable {
             && lhs.allowsPaneRearrangement == rhs.allowsPaneRearrangement
             && lhs.tabAllowsTerminalEffects == rhs.tabAllowsTerminalEffects
             && lhs.layoutSignature == rhs.layoutSignature
+            && lhs.presentsExternally == rhs.presentsExternally
     }
 
     private func visualMetrics(isDisplayed: Bool) -> (opacity: Double, offsetX: CGFloat, zIndex: Double) {

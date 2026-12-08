@@ -94,6 +94,8 @@ struct MainView: View {
     /// reads at property granularity, so a title change on one tab no longer
     /// invalidates sibling tabs or the surrounding chrome.
     @State var tabsModel = TabsModel()
+    /// Presenter mode on a connected display or AirPlay receiver.
+    @State var externalDisplay = ExternalDisplayPresentation()
 
     /// Source-compat shim. Most call sites use `terminals[i].xxx` (which works
     /// in-place because `TabModel` is a class) or array-mutating helpers like
@@ -728,6 +730,8 @@ struct MainView: View {
         let alertContent = applyAlertModifiers(overlayContent)
         return applyLifecycleHandlers(alertContent)
             .iPadVisor(ghosttyApp: ghosttyApp, windowID: windowId, modalPresented: isAnySheetPresented)
+            .modifier(ExternalDisplayAccessoryModifier(
+                presentation: externalDisplay, tabsModel: tabsModel, windowId: windowId))
             .focusedSceneValue(\.canChoosePaneToZoom, canChooseSelectedPaneToZoom)
             .focusedSceneValue(\.canChoosePaneToSwap,
                                canChooseSelectedPaneToZoom

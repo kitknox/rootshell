@@ -275,6 +275,11 @@ nonisolated extension Settings {
         static let quickSettingsHUDHeight = SettingKey(
             "quickSettings.hud.height", default: 560.0, group: .window, policy: .deviceOnly,
             title: String(localized: "Quick Settings Overlay Height", comment: "Setting title"))
+        /// Off leaves connected displays and AirPlay to the system mirror.
+        static let externalDisplayEnabled = SettingKey(
+            "externalDisplayEnabled", default: true, group: .window, policy: .localByDefault,
+            configKey: "external-display",
+            title: String(localized: "Use External Display", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
             hideTitleBar.erased, tabsInTitlebar.erased, fullScreenMode.erased,
@@ -285,6 +290,7 @@ nonisolated extension Settings {
             confirmBeforeClosingPane.erased, confirmBeforeClosingTab.erased,
             lastWidth.erased, lastHeight.erased, lastOriginX.erased, lastOriginY.erased, lastHasOrigin.erased,
             titlebarLeadingInset.erased, quickSettingsHUDWidth.erased, quickSettingsHUDHeight.erased,
+            externalDisplayEnabled.erased,
         ]
     }
 

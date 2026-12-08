@@ -1109,12 +1109,36 @@ struct WindowDisplaySettingsView: View {
                 }
             }
             #endif
+
+            #if !targetEnvironment(macCatalyst) && !os(visionOS)
+            if #available(iOS 27.0, *) {
+                externalDisplaySection
+            }
+            #endif
         }
         .themedList()
         .navigationTitle("Display")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
+
+#if !targetEnvironment(macCatalyst) && !os(visionOS)
+extension WindowDisplaySettingsView {
+    @ViewBuilder
+    fileprivate var externalDisplaySection: some View {
+        Section {
+            SettingDescribedToggle(
+                Settings.Window.externalDisplayEnabled,
+                title: "Use External Display",
+                description: "Shows the terminal full screen on a connected display or AirPlay receiver, at the display's own resolution. This window shows it scaled to fit, where you type and touch as usual. Off mirrors the screen instead."
+            )
+            .themedRow()
+        } header: {
+            Text("External Display")
+        }
+    }
+}
+#endif
 
 // MARK: - Text Selection
 

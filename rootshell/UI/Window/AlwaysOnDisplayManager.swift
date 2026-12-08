@@ -129,6 +129,12 @@ final class AlwaysOnDisplayManager {
 
     @ObservationIgnored private var isReloading = false
 
+    /// A window presenting on an external display keeps the screen awake
+    /// whatever the setting: an auto-lock would end the presentation.
+    @ObservationIgnored var holdsForExternalDisplay = false {
+        didSet { if holdsForExternalDisplay != oldValue { armHold() } }
+    }
+
     /// Bridge for `Slider`, which works in `Double` while the setting is a
     /// discrete step. Reads `duration`, so @Observable still tracks it.
     var sliderValue: Double {
@@ -265,7 +271,7 @@ final class AlwaysOnDisplayManager {
             return
         }
 
-        UIApplication.shared.isIdleTimerDisabled = duration.keepsScreenAwake
+        UIApplication.shared.isIdleTimerDisabled = duration.keepsScreenAwake || holdsForExternalDisplay
 
         guard let interval = duration.holdInterval else { return }
         lastArmed = ContinuousClock.now
@@ -292,7 +298,7 @@ final class AlwaysOnDisplayManager {
         guard timer === holdTimer else { return }
         holdTimer = nil
         lastArmed = nil
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = holdsForExternalDisplay
     }
 
     /// Going to the background: drop the assertion and the pending timer but

@@ -239,6 +239,12 @@ enum QuickSettingsCatalog {
                     .annotated(String(localized: "Text behind the camera will be hidden.")),
             ]
         }
+        if #available(iOS 27.0, *) {
+            entries += [
+                toggle(Settings.Window.externalDisplayEnabled)
+                    .annotated(String(localized: "Off mirrors the screen on connected displays instead.")),
+            ]
+        }
         #endif
         entries += [
             choices(Settings.Power.maxRefreshRate, label: { $0.displayName }, set: { PowerManager.shared.maxRefreshRate = $0 }),

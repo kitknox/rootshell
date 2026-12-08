@@ -65,7 +65,12 @@ final class TabPreviewMirrorView: UIView {
     /// display-link tick while the exposé is visible.
     func sync() {
         guard !Ghostty.isSecureDrawProhibitedAtomic else { return }
-        guard let tab, let host = tab.splitTree.first?.enclosingSplitHost else {
+        // A zoomed pane leaves the others outside the host, so find it from
+        // any hosted pane and picture only the panes inside it. With every
+        // pane minimized none is hosted, but the taskbar still shows.
+        guard let tab,
+              let host = tab.splitTree.lazy.compactMap(\.enclosingSplitHost).first
+                ?? SplitTreeHostingView.hostsByTab.object(forKey: tab.id as NSUUID) else {
             removeAllMirrors()
             return
         }
@@ -80,7 +85,7 @@ final class TabPreviewMirrorView: UIView {
 
         var seen: Set<ObjectIdentifier> = []
         var order: [ObjectIdentifier] = []
-        for pane in tab.splitTree {
+        for pane in tab.splitTree where pane.enclosingSplitHost === host {
             let key = ObjectIdentifier(pane)
             seen.insert(key)
             order.append(key)
