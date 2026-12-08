@@ -6,6 +6,9 @@
 //  are methods the server runs in order, so they go out at once, one after
 //  another. Raw bytes are not: a write waits until everything before it has
 //  been answered, and holds what comes after until it is answered itself.
+//  Keys typed while there is no connection wait for the next one; what
+//  went out on a connection that was lost is not sent again, and neither
+//  are bytes, whose start may be what was lost.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -20,7 +23,7 @@ final class RexInputQueue {
         var item: RexInputItem
     }
 
-    var channel: RexControlChannel?
+    private(set) var channel: RexControlChannel?
     /// Told when bytes could not be delivered, with what was left of them
     /// dropped: a paste's tail is not typed without its head.
     var onWriteFailure: ((Error) -> Void)?
@@ -45,10 +48,21 @@ final class RexInputQueue {
         pump()
     }
 
-    /// Nothing typed before a lost connection is replayed into the next one.
+    /// Sends what waited for a connection, then whatever is typed next.
+    func attach(_ channel: RexControlChannel) {
+        self.channel = channel
+        pump()
+    }
+
+    /// What was sent and not yet answered is dropped: the server may have
+    /// run it. So are waiting bytes: a paste comes in many reads, and its
+    /// tail must not be typed without its head. Keys wait for `attach`.
     func channelClosed() {
         channel = nil
-        reset()
+        epoch += 1
+        keysInFlight = 0
+        writeInFlight = false
+        queue.removeAll { if case .write = $0.item { true } else { false } }
     }
 
     func reset() {
@@ -58,21 +72,31 @@ final class RexInputQueue {
         writeInFlight = false
     }
 
-    private func pump() {
-        guard let channel else {
-            queue.removeAll()
-            return
+    private func dropWaitingWrites(for blockID: String) {
+        while let waiting = queue.first, waiting.blockID == blockID, case .write = waiting.item {
+            queue.removeFirst()
         }
+    }
+
+    private func pump() {
+        guard let channel else { return }
         while let next = queue.first, !writeInFlight {
             let epoch = self.epoch
             switch next.item {
             case .key(let key):
+                // A channel that closed keeps what it refused for `attach`.
+                guard let response = channel.sendIfOpen(
+                    "client.key", RexClientKey(sessionId: next.sessionID, blockId: next.blockID, key: key)
+                ) else { return }
                 queue.removeFirst()
                 keysInFlight += 1
-                let response = channel.send(
-                    "client.key", RexClientKey(sessionId: next.sessionID, blockId: next.blockID, key: key))
                 Task { [weak self] in
-                    _ = try? await response.value()
+                    do {
+                        _ = try await response.value()
+                    } catch RexError.closed {
+                        // A lost connection is `channelClosed`'s to handle.
+                        return
+                    } catch {}
                     guard let self, self.epoch == epoch else { return }
                     self.keysInFlight -= 1
                     self.pump()
@@ -90,17 +114,17 @@ final class RexInputQueue {
                     if whole == 0 { return }
                     chunk = chunk.prefix(whole)
                 }
+                guard let response = channel.sendIfOpen(RexTerminalMethod.write, RexBlockCall(
+                    sessionId: next.sessionID,
+                    blockId: next.blockID,
+                    args: RexTerminalMethod.Write(data: String(decoding: chunk, as: UTF8.self))
+                )) else { return }
                 if chunk.count < data.count {
                     queue[0].item = .write(Data(data.dropFirst(chunk.count)))
                 } else {
                     queue.removeFirst()
                 }
                 writeInFlight = true
-                let response = channel.send(RexTerminalMethod.write, RexBlockCall(
-                    sessionId: next.sessionID,
-                    blockId: next.blockID,
-                    args: RexTerminalMethod.Write(data: String(decoding: chunk, as: UTF8.self))
-                ))
                 let blockID = next.blockID
                 Task { [weak self] in
                     var failure: Error?
@@ -109,12 +133,11 @@ final class RexInputQueue {
                     } catch {
                         failure = error
                     }
+                    if let failure, case RexError.closed = failure { return }
                     guard let self, self.epoch == epoch else { return }
                     self.writeInFlight = false
                     if let failure {
-                        while let waiting = self.queue.first, waiting.blockID == blockID, case .write = waiting.item {
-                            self.queue.removeFirst()
-                        }
+                        self.dropWaitingWrites(for: blockID)
                         self.onWriteFailure?(failure)
                     }
                     self.pump()

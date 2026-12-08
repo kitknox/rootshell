@@ -215,25 +215,34 @@ extension RexController {
 
     // MARK: - Input
 
+    /// Keys are held while the connection is down. While it is up, a pane
+    /// whose stream ended shows a stale screen: nothing typed there is sent.
+    private func acceptsInput(for session: RexPaneSession) -> Bool {
+        guard acceptsInput else { return false }
+        return !isActive || session.isStreamLive || blockStreams[session.blockID] != nil
+    }
+
     /// A key the surface was given. The surface does not write it: the
-    /// server encodes it against its own terminal state.
+    /// server encodes it against its own terminal state. Typed while the
+    /// connection is down, it goes once it is back.
     func sendKey(_ key: RexKey, from session: RexPaneSession) {
-        guard isActive, session.isStreamLive else { return }
+        guard acceptsInput(for: session) else { return }
         takeOwnership(of: session)
         input.enqueue([.key(key)], sessionID: session.sessionID, blockID: session.blockID)
     }
 
     /// Bytes the app typed for the user.
     func sendTyped(_ data: Data, from session: RexPaneSession) {
-        guard isActive else { return }
+        guard acceptsInput(for: session) else { return }
         takeOwnership(of: session)
         input.enqueue(RexTypedInput.items(for: data), sessionID: session.sessionID, blockID: session.blockID)
     }
 
     /// Bytes the surface wrote itself that are the user's: a paste, a mouse
-    /// report.
+    /// report. Never held for a reconnect: a paste arrives in reads that
+    /// cannot be told apart, so a held read could be a tail without its head.
     func sendWrite(_ data: Data, from session: RexPaneSession) {
-        guard isActive else { return }
+        guard isActive, acceptsInput(for: session) else { return }
         input.enqueue([.write(data)], sessionID: session.sessionID, blockID: session.blockID)
     }
 

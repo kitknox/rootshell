@@ -23,7 +23,7 @@ final class RexPaneSession: TerminalSession {
     /// Fed off-main by the block's stream reader.
     let output = RexPaneOutput()
     /// The block's stream has delivered its snapshot: what the surface shows
-    /// is the program's screen, and typing reaches the program.
+    /// is the program's screen.
     var isStreamLive = false
     var lastSentGrid: (cols: Int, rows: Int)?
     /// The surface's grid when no other grid pins it: this client's size.
@@ -71,7 +71,6 @@ final class RexPaneSession: TerminalSession {
 
     /// Bytes the app typed for the user, outside the terminal's key encoder.
     func sendInput(_ data: Data) {
-        guard isStreamLive else { return }
         controller?.sendTyped(data, from: self)
     }
 
@@ -104,7 +103,7 @@ final class RexPaneSession: TerminalSession {
 
     private func forward(_ data: Data) {
         let input = HerdrReplyFilter.strippingAutomaticReplies(data)
-        guard !input.isEmpty, isStreamLive else { return }
+        guard !input.isEmpty else { return }
         controller?.sendWrite(input, from: self)
     }
 

@@ -10,6 +10,8 @@ private actor FakeRexPipe: AsyncBytePipe {
     private var readers: [CheckedContinuation<Data?, Error>] = []
     private var closed = false
     private(set) var written = Data()
+    /// Writes fail while reads still wait, as on a link that broke one way.
+    private var writesFail = false
     private var writeWaiters: [(Int, CheckedContinuation<Void, Error>)] = []
 
     func feed(_ data: Data) {
@@ -35,8 +37,12 @@ private actor FakeRexPipe: AsyncBytePipe {
         return try await withCheckedThrowingContinuation { readers.append($0) }
     }
 
+    func failWrites() {
+        writesFail = true
+    }
+
     func write(_ data: Data) async throws {
-        guard !closed else { throw RexError.closed }
+        guard !closed, !writesFail else { throw RexError.closed }
         written.append(data)
         let ready = writeWaiters.filter { written.count >= $0.0 }
         writeWaiters.removeAll { written.count >= $0.0 }
@@ -99,9 +105,11 @@ private func clientFrames(_ data: Data) -> [(opcode: UInt8, payload: Data)] {
 
 /// Answers the upgrade request on `pipe` and returns its length.
 private func acceptUpgrade(on pipe: FakeRexPipe, subprotocol: String) async throws -> Int {
-    var request = ""
+    // A fresh pipe: the request may already be written in full by now.
+    try await pipe.waitForWritten(1)
+    var request = String(decoding: await pipe.written, as: UTF8.self)
     while !request.contains("\r\n\r\n") {
-        try await pipe.waitForWritten(await pipe.written.count + (request.isEmpty ? 1 : 0))
+        try await pipe.waitForWritten(await pipe.written.count + 1)
         request = String(decoding: await pipe.written, as: UTF8.self)
     }
     let key = request.components(separatedBy: "\r\n")
@@ -110,6 +118,31 @@ private func acceptUpgrade(on pipe: FakeRexPipe, subprotocol: String) async thro
     let accept = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
     await pipe.feed(Data("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\nSec-WebSocket-Protocol: \(subprotocol)\r\n\r\n".utf8))
     return request.utf8.count
+}
+
+/// A control channel on a fresh fake pipe, past its welcome. `offset` is
+/// how much the client had written by then.
+private func openControlChannel(maxMessageBytes: Int = 1048576) async throws -> (pipe: FakeRexPipe, channel: RexControlChannel, offset: Int) {
+    let pipe = FakeRexPipe()
+    async let opening = RexWebSocket.connect(
+        pipe: pipe, host: "rex", path: "/api/control", subprotocol: Rex.controlSubprotocol)
+    let upgrade = try await acceptUpgrade(on: pipe, subprotocol: Rex.controlSubprotocol)
+    let socket = try await opening
+    let hello = RexHello(
+        apiRevision: Rex.apiRevision, apiMinRevision: Rex.apiRevision,
+        client: RexClientInfo(platform: "ios", name: "rootshell", version: "1.0", label: nil))
+    async let channelOpening = RexControlChannel.open(socket: socket, hello: hello, onClose: { _ in })
+    try await pipe.waitForWritten(upgrade + 8)
+    await pipe.feed(serverFrame(1, Data(#"{"type":"welcome","protocol":"rex.control.v1","limits":{"max_message_bytes":\#(maxMessageBytes)},"client":{"id":"client:c","reconnect_token":"tok"},"api_revision":31}"#.utf8)))
+    let channel = try await channelOpening
+    return (pipe, channel, await pipe.written.count)
+}
+
+/// The requests among what the client wrote from `offset` on.
+private func sentRequests(_ pipe: FakeRexPipe, from offset: Int) async throws -> [[String: Any]] {
+    try clientFrames(await pipe.written(from: offset)).filter { $0.opcode == 1 }.map {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: $0.payload) as? [String: Any])
+    }
 }
 
 final class RexProtocolTests: XCTestCase {
@@ -726,6 +759,99 @@ final class RexDiscoveryTests: XCTestCase {
         XCTAssertEqual(RexDiscoveryParser.parse(output: "{\"sessions\":[]}\n::REXD:CLIENTS::\n{\"clients\":[]}\n"), [])
         // Cut off mid-list.
         XCTAssertEqual(RexDiscoveryParser.parse(output: "{\"sessions\":[{\"session_id\":\"s"), [])
+    }
+}
+
+@MainActor
+final class RexInputQueueTests: XCTestCase {
+
+    func testInputTypedWithoutAConnectionGoesInOrderOnceOneIsThere() async throws {
+        let queue = RexInputQueue()
+        queue.enqueue([.key(.text("ls")), .key(.named("enter"))], sessionID: "session:s", blockID: "block:b")
+        let (pipe, channel, offset) = try await openControlChannel()
+        try await Task.sleep(for: .milliseconds(50))
+        let writtenBefore = await pipe.written.count
+        XCTAssertEqual(writtenBefore, offset)
+
+        queue.attach(channel)
+        queue.enqueue([.key(.text("x"))], sessionID: "session:s", blockID: "block:b")
+        try await pipe.waitForWritten(offset + 1)
+        try await Task.sleep(for: .milliseconds(50))
+        let sent = try await sentRequests(pipe, from: offset)
+        XCTAssertEqual(sent.map { $0["method"] as? String }, ["client.key", "client.key", "client.key"])
+        let keys = sent.map { (($0["payload"] as? [String: Any])?["key"] as? [String: Any])?["key"] as? String }
+        let texts = sent.map { (($0["payload"] as? [String: Any])?["key"] as? [String: Any])?["text"] as? String }
+        XCTAssertEqual(keys, ["unidentified", "enter", "unidentified"])
+        XCTAssertEqual(texts, ["ls", "", "x"])
+        channel.close()
+    }
+
+    func testALostConnectionKeepsKeysNotSentAndDropsTheRest() async throws {
+        let queue = RexInputQueue()
+        let first = try await openControlChannel()
+        queue.attach(first.channel)
+        // The key goes out and is never answered; the bytes and the key
+        // after them wait behind it.
+        queue.enqueue(
+            [.key(.text("a")), .write(Data("paste".utf8)), .key(.text("c"))],
+            sessionID: "session:s", blockID: "block:b")
+        try await first.pipe.waitForWritten(first.offset + 1)
+        try await Task.sleep(for: .milliseconds(50))
+        let firstSent = try await sentRequests(first.pipe, from: first.offset)
+        XCTAssertEqual(firstSent.count, 1)
+
+        queue.channelClosed()
+        first.channel.abort()
+        queue.enqueue([.key(.text("b"))], sessionID: "session:s", blockID: "block:b")
+
+        let second = try await openControlChannel()
+        queue.attach(second.channel)
+        try await second.pipe.waitForWritten(second.offset + 1)
+        try await Task.sleep(for: .milliseconds(50))
+        let sent = try await sentRequests(second.pipe, from: second.offset)
+        // The unanswered key and the waiting bytes are gone; the keys that
+        // never went out follow in order.
+        XCTAssertEqual(sent.map { $0["method"] as? String }, ["client.key", "client.key"])
+        let texts = sent.map { (($0["payload"] as? [String: Any])?["key"] as? [String: Any])?["text"] as? String }
+        XCTAssertEqual(texts, ["c", "b"])
+        second.channel.close()
+    }
+
+    func testAPasteCaughtPartwayIsNotFinishedOnTheNextConnection() async throws {
+        let queue = RexInputQueue()
+        // Each request carries about 170 bytes of text at this limit.
+        let first = try await openControlChannel(maxMessageBytes: 2048)
+        queue.attach(first.channel)
+        queue.enqueue([.write(Data(repeating: UInt8(ascii: "a"), count: 400))], sessionID: "session:s", blockID: "block:b")
+        try await first.pipe.waitForWritten(first.offset + 1)
+        try await Task.sleep(for: .milliseconds(50))
+        let firstSent = try await sentRequests(first.pipe, from: first.offset)
+        XCTAssertEqual(firstSent.count, 1)
+
+        queue.channelClosed()
+        first.channel.abort()
+        queue.enqueue([.key(.text("b"))], sessionID: "session:s", blockID: "block:b")
+
+        let second = try await openControlChannel()
+        queue.attach(second.channel)
+        try await second.pipe.waitForWritten(second.offset + 1)
+        try await Task.sleep(for: .milliseconds(50))
+        let sent = try await sentRequests(second.pipe, from: second.offset)
+        XCTAssertEqual(sent.map { $0["method"] as? String }, ["client.key"])
+        second.channel.close()
+    }
+
+    func testAFailedWriteEndsTheSocketsReads() async throws {
+        let pipe = FakeRexPipe()
+        async let opening = RexWebSocket.connect(pipe: pipe, host: "rex", path: "/api/control", subprotocol: Rex.controlSubprotocol)
+        _ = try await acceptUpgrade(on: pipe, subprotocol: Rex.controlSubprotocol)
+        let socket = try await opening
+        await pipe.failWrites()
+        socket.send(text: Data("{}".utf8))
+        do {
+            _ = try await socket.receive()
+            XCTFail("expected the socket to end")
+        } catch {}
     }
 }
 

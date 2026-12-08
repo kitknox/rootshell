@@ -136,6 +136,13 @@ final class RexController {
 
     var isActive: Bool { phase == .connected && !didEnd }
 
+    /// Typed input is kept for delivery: now, or after a reconnect.
+    var acceptsInput: Bool {
+        if didEnd { return false }
+        if case .failed = phase { return false }
+        return true
+    }
+
     // MARK: - Connection state
 
     @ObservationIgnored private(set) var transport: (any RexTransport)?
@@ -449,7 +456,9 @@ final class RexController {
             let channel: RexControlChannel
             do {
                 let socket = try await transport.openSocket(path: "/api/control", subprotocol: Rex.controlSubprotocol)
-                channel = try await RexControlChannel.open(socket: socket, hello: hello) { [weak self] error in
+                channel = try await RexControlChannel.open(
+                    socket: socket, hello: hello, silenceLimit: transport.silenceLimit
+                ) { [weak self] error in
                     Task { @MainActor [weak self] in self?.channelDidClose(error, generation: generation) }
                 }
             } catch {
@@ -465,7 +474,6 @@ final class RexController {
             self.channel = channel
             controlOpenedAt = Date()
             reconnectToken = channel.welcome.client?.reconnectToken
-            input.channel = channel
 
             var request = RexBootstrapRequest()
             if wasConnected {
@@ -492,6 +500,8 @@ final class RexController {
             reconnectAttempt = 0
             phase = .connected
             attachPendingPanes()
+            // Input held while disconnected follows the panes' claims.
+            input.attach(channel)
             fetchServerVersion()
             // A session opened on purpose opens on a shell. One a relaunch
             // or a reconnect brings back stays as it was left.
@@ -591,19 +601,21 @@ final class RexController {
     private func connectionFailed(_ error: Error) {
         let message = Self.describe(error)
         Self.logger.error("rex connect failed: \(message, privacy: .public)")
-        if case RexError.incompatible = error {
-            phase = .failed(message)
-            return
-        }
-        if case RexError.refused(let status, _) = error, status == 403 {
-            phase = .failed(message)
-            return
-        }
-        if case RexPairingError.notPaired = error {
+        if Self.isFinal(error) {
+            // No retry is coming: held input would land much later.
+            input.reset()
             phase = .failed(message)
             return
         }
         scheduleReconnect(reason: message)
+    }
+
+    /// Retrying cannot help until something changes.
+    private static func isFinal(_ error: Error) -> Bool {
+        if case RexError.incompatible = error { return true }
+        if case RexError.refused(let status, _) = error, status == 403 { return true }
+        if case RexPairingError.notPaired = error { return true }
+        return false
     }
 
     private func scheduleReconnect(reason: String) {

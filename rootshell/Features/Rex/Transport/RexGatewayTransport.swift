@@ -54,7 +54,10 @@ enum RexGatewayTransport {
             throw RemoteExecProbe.ProbeError.unsupportedSession
             #endif
         }
-        return RexPipeTransport(isRemote: true, socketPath: path, dial: { [weak gateway] in
+        // tssh keeps a stream through an outage and fails it only when its
+        // transport is rebuilt; a silence timeout would cut it short.
+        let silenceLimit: TimeInterval? = gateway.connectionConfig.isTrzsz ? nil : 110
+        return RexPipeTransport(isRemote: true, socketPath: path, silenceLimit: silenceLimit, dial: { [weak gateway] in
             guard let gateway else { throw RexError.closed }
             return try await RemoteExecProbe.openUnixSocket(path, on: gateway)
         })

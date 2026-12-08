@@ -76,11 +76,17 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
         outbound = continuation
         writer = Task.detached {
             // After a failed write the rest are dropped, but their waiters
-            // still hear about it.
+            // still hear about it. The pipe closes so the reader fails too:
+            // a socket that can no longer send must not look open.
             var failed = false
             for await item in stream {
                 if !failed {
-                    do { try await pipe.write(item.frame) } catch { failed = true }
+                    do {
+                        try await pipe.write(item.frame)
+                    } catch {
+                        failed = true
+                        await pipe.close()
+                    }
                 }
                 item.written?.resume(returning: !failed)
             }

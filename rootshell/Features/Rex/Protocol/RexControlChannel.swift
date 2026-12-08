@@ -82,14 +82,20 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
     private var reader: Task<Void, Never>?
     private var keepalive: Task<Void, Never>?
     private let onClose: @Sendable (Error) -> Void
+    /// A peer silent this long is gone. Nil leaves that to the transport.
+    private let silenceLimit: TimeInterval?
 
-    /// Pings go out this often; a peer silent for `silenceLimit` is gone.
     private static let pingInterval: Duration = .seconds(45)
-    private static let silenceLimit: TimeInterval = 110
 
-    private init(socket: any RexSocket, welcome: RexWelcome, onClose: @escaping @Sendable (Error) -> Void) {
+    private init(
+        socket: any RexSocket,
+        welcome: RexWelcome,
+        silenceLimit: TimeInterval?,
+        onClose: @escaping @Sendable (Error) -> Void
+    ) {
         self.socket = socket
         self.welcome = welcome
+        self.silenceLimit = silenceLimit
         self.onClose = onClose
         (events, eventContinuation) = AsyncStream<(seq: Int, event: RexEvent)>.makeStream()
     }
@@ -98,6 +104,7 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
     static func open(
         socket: any RexSocket,
         hello: RexHello,
+        silenceLimit: TimeInterval? = 110,
         onClose: @escaping @Sendable (Error) -> Void
     ) async throws -> RexControlChannel {
         socket.send(text: try hello.encoded())
@@ -114,7 +121,7 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
         guard welcome.protocol == Rex.controlSubprotocol else {
             throw RexError.malformed("unexpected protocol \(welcome.protocol)")
         }
-        let channel = RexControlChannel(socket: socket, welcome: welcome, onClose: onClose)
+        let channel = RexControlChannel(socket: socket, welcome: welcome, silenceLimit: silenceLimit, onClose: onClose)
         channel.start()
         return channel
     }
@@ -133,11 +140,11 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
             }
             self?.finish(failure)
         }
-        keepalive = Task.detached { [weak self, socket] in
+        keepalive = Task.detached { [weak self, socket, silenceLimit] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pingInterval)
                 guard !Task.isCancelled else { return }
-                if socket.secondsSinceInbound > Self.silenceLimit {
+                if let silenceLimit, socket.secondsSinceInbound > silenceLimit {
                     socket.abort()
                     self?.finish(RexWebSocketError.closed(code: 1006, reason: "keepalive timeout"))
                     return
@@ -180,6 +187,14 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
 
     /// Queues a request and returns at once; the wire order is the call order.
     func send(_ method: String, payload: Data?) -> RexPendingResponse {
+        if let response = sendIfOpen(method, payload: payload) { return response }
+        let response = RexPendingResponse(method: method)
+        response.fulfill(.failure(RexError.closed))
+        return response
+    }
+
+    /// As `send`, but nil once the connection has ended: nothing went out.
+    func sendIfOpen(_ method: String, payload: Data?) -> RexPendingResponse? {
         let response = RexPendingResponse(method: method)
         let id = state.withLock { state -> String? in
             guard !state.closed else { return nil }
@@ -188,10 +203,7 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
             state.pending[id] = response
             return id
         }
-        guard let id else {
-            response.fulfill(.failure(RexError.closed))
-            return response
-        }
+        guard let id else { return nil }
         let message = RexRequest.encode(id: id, method: method, payload: payload)
         guard message.count <= welcome.limits.maxMessageBytes else {
             _ = state.withLock { $0.pending.removeValue(forKey: id) }
@@ -205,6 +217,16 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
     func send<Payload: Encodable>(_ method: String, _ payload: Payload) -> RexPendingResponse {
         do {
             return send(method, payload: try Rex.encoder.encode(payload))
+        } catch {
+            let response = RexPendingResponse(method: method)
+            response.fulfill(.failure(error))
+            return response
+        }
+    }
+
+    func sendIfOpen<Payload: Encodable>(_ method: String, _ payload: Payload) -> RexPendingResponse? {
+        do {
+            return sendIfOpen(method, payload: try Rex.encoder.encode(payload))
         } catch {
             let response = RexPendingResponse(method: method)
             response.fulfill(.failure(error))

@@ -21,6 +21,10 @@ nonisolated protocol RexTransport: Sendable {
     /// The server socket the connection dials, when it dials one.
     var socketPath: String? { get }
 
+    /// How long the control connection may hear nothing before it counts
+    /// as lost. Nil when what carries it outlasts an outage on its own.
+    var silenceLimit: TimeInterval? { get }
+
     /// Tears down whatever carries the sockets. Idempotent.
     func shutdown() async
 }
@@ -28,6 +32,7 @@ nonisolated protocol RexTransport: Sendable {
 nonisolated extension RexTransport {
     func shutdown() async {}
     var socketPath: String? { nil }
+    var silenceLimit: TimeInterval? { 110 }
 }
 
 /// A transport whose connections are plain byte streams: a unix socket, an
@@ -37,6 +42,7 @@ nonisolated struct RexPipeTransport: RexTransport {
     /// Over a socket or tunnel the server accepts any host name.
     var host = "rex"
     var socketPath: String?
+    var silenceLimit: TimeInterval? = 110
     let dial: @Sendable () async throws -> any AsyncBytePipe
     var onShutdown: (@Sendable () async -> Void)?
 
