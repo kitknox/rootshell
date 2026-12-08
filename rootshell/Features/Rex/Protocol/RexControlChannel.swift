@@ -107,19 +107,31 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
         silenceLimit: TimeInterval? = 110,
         onClose: @escaping @Sendable (Error) -> Void
     ) async throws -> RexControlChannel {
-        socket.send(text: try hello.encoded())
         let welcome: RexWelcome
         do {
-            guard case .text(let data) = try await socket.receive(),
+            socket.send(text: try hello.encoded())
+            // A replaced attempt must not keep waiting: a blocked read ends
+            // only when its socket does.
+            let first = try await withTaskCancellationHandler {
+                try await socket.receive()
+            } onCancel: {
+                socket.abort()
+            }
+            guard case .text(let data) = first,
                   case .welcome(let value) = try RexInbound.parse(data) else {
                 throw RexError.malformed("the first message was not a welcome")
             }
+            guard value.protocol == Rex.controlSubprotocol else {
+                throw RexError.malformed("unexpected protocol \(value.protocol)")
+            }
             welcome = value
-        } catch RexWebSocketError.closed(let code, let reason) where code == 1008 {
-            throw RexError.incompatible(reason.isEmpty ? "This Rex server speaks a different API revision" : reason)
-        }
-        guard welcome.protocol == Rex.controlSubprotocol else {
-            throw RexError.malformed("unexpected protocol \(welcome.protocol)")
+        } catch {
+            // Nobody holds the socket yet: a failed open closes it here.
+            socket.abort()
+            if case RexWebSocketError.closed(let code, let reason) = error, code == 1008 {
+                throw RexError.incompatible(reason.isEmpty ? "This Rex server speaks a different API revision" : reason)
+            }
+            throw error
         }
         let channel = RexControlChannel(socket: socket, welcome: welcome, silenceLimit: silenceLimit, onClose: onClose)
         channel.start()

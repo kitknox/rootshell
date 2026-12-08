@@ -153,6 +153,10 @@ final class RexController {
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var reconnectAttempt = 0
+    /// The attempt under way, if any; a second resume signal must not
+    /// restart it. One that failed moved `generation` on and no longer counts.
+    @ObservationIgnored private var connectingGeneration: UUID?
+    private var isConnecting: Bool { connectingGeneration != nil && connectingGeneration == generation }
     /// Distinguishes a late callback from an earlier connection.
     @ObservationIgnored private(set) var generation = UUID()
     /// When the current control connection opened; restarts on reconnect.
@@ -354,17 +358,43 @@ final class RexController {
         lifecycleObservers.append(center.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applicationDidBecomeActive() }
+            MainActor.assumeIsolated { self?.foregroundDidResume() }
+        })
+        lifecycleObservers.append(center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.awaitsResume = true }
         })
     }
 
-    private func applicationDidBecomeActive() {
-        guard !didEnd else { return }
-        if case .reconnecting = phase {
+    /// The app went to the background since the last resume. The next one
+    /// replaces an attempt in flight: its handshake may have stalled across
+    /// the suspension, and no timeout ends it.
+    @ObservationIgnored private var awaitsResume = false
+
+    /// The app's foreground gate opened. On iOS it opens after
+    /// `didBecomeActive`, and a reconnect or stream skipped while it was
+    /// shut has nothing else to start it again.
+    static func foregroundGateDidOpen() {
+        for controller in all { controller.foregroundDidResume() }
+    }
+
+    private func foregroundDidResume() {
+        guard !didEnd, !Ghostty.isAppBackgroundedAtomic else { return }
+        let resuming = awaitsResume
+        awaitsResume = false
+        switch phase {
+        case .reconnecting:
             // Coming back to the app is not the user asking for a server.
-            reconnectNow()
-        } else if isActive {
+            // A second signal for the same resume leaves its attempt alone.
+            if resuming || !isConnecting { reconnectNow() }
+        case .connecting:
+            // The first attempt can stall the same way, and offers no retry.
+            if resuming { reconnectNow() }
+        case .connected:
             attachPendingPanes()
+        case .failed:
+            break
         }
     }
 
@@ -377,6 +407,7 @@ final class RexController {
         self.generation = generation
         // Nothing of an earlier attempt keeps running beside this one.
         dropConnection()
+        connectingGeneration = generation
         connectTask = Task { [weak self] in
             await self?.performConnect(generation: generation)
         }
@@ -430,6 +461,7 @@ final class RexController {
     }
 
     private func performConnect(generation: UUID) async {
+        defer { if connectingGeneration == generation { connectingGeneration = nil } }
         let wasConnected = clientID != nil
         do {
             let transport: any RexTransport

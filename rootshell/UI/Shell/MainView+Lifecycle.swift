@@ -1268,8 +1268,13 @@ extension MainView {
                 ])
                 return
             }
+            // Only a gate that was shut has Rex work to pick up; an
+            // inactive-to-active return must not cut a reconnect's backoff.
+            let gateWasShut = Ghostty.isAppBackgroundedAtomic
             ghosttyApp.isInBackground = false
             Ghostty.isAppBackgroundedAtomic = false
+            #else
+            let gateWasShut = false
             #endif
             let suppressedSnapshot = LifecycleDebugLogger.shared.snapshotAndResetSuppression()
             LifecycleDebugLogger.shared.checkpoint("FG.gate.flipped", ms: nil, [
@@ -1295,6 +1300,9 @@ extension MainView {
 
             // Tmux topology and OSC 52 writes held while processing in the background.
             ghosttyApp.releaseBackgroundHolds()
+
+            // Rex reconnects and pane streams skipped while the gate was shut.
+            if gateWasShut { RexController.foregroundGateDidOpen() }
 
             // BISECT GATE 3: defer the appTick mailbox drain during the
             // resume quiet window. Toggle via BisectFlags.gate3_appTick.
