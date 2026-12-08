@@ -18,8 +18,14 @@ extension MainView {
         isPhone || gitDiffPresentation == .overlay
     }
 
+    /// A Screen Sharing or KVM pane has focus: nothing draws over it.
+    var gitDiffYieldsToRemoteScreen: Bool {
+        terminals.indices.contains(selectedTabIndex)
+            && terminals[selectedTabIndex].focusedPane is any RemoteScreenPane
+    }
+
     var gitDiffShowsPill: Bool {
-        showGitDiff && gitDiffStore != nil && gitDiffCollapses && gitDiffCollapsed
+        showGitDiff && gitDiffStore != nil && gitDiffCollapses && gitDiffCollapsed && !gitDiffYieldsToRemoteScreen
     }
 
     var gitDiffShowsSidebar: Bool {
@@ -29,6 +35,7 @@ extension MainView {
     /// The floating or full-size HUD.
     var gitDiffShowsOverlay: Bool {
         showGitDiff && gitDiffStore != nil && !isPhone && gitDiffPresentation != .sidebar && !gitDiffShowsPill
+            && !gitDiffYieldsToRemoteScreen
     }
 
     private var gitDiffShowsSheet: Bool {
@@ -157,6 +164,13 @@ extension MainView {
             setGitDiffCollapsed(true)
         } else {
             closeGitDiff()
+        }
+    }
+
+    /// The hidden HUD's follow modifier is gone, so stop probing the pane it last followed.
+    func applyGitDiffHandlers<V: View>(_ view: V) -> some View {
+        view.onChange(of: gitDiffYieldsToRemoteScreen) { _, yields in
+            if yields { gitDiffStore?.setTarget(nil) }
         }
     }
 

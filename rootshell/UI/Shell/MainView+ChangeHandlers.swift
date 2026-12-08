@@ -276,7 +276,7 @@ extension MainView {
     // type-checker's budget when the VNC alert handler joined it.
     @ViewBuilder
     private func applyTailHandlers<V: View>(_ view: V) -> some View {
-        applyHerdrAlertHandlers(applyVNCFullScreenHandlers(view))
+        applyHerdrAlertHandlers(applyGitDiffHandlers(applyVNCFullScreenHandlers(view)))
             .onChange(of: alerts.showHelperMissingAlert) { oldValue, newValue in
                 if newValue {
                     alerts.enqueue(.helperMissing)
