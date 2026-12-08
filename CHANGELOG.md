@@ -3,6 +3,45 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.19-189 - December 8, 2026
+
+### Typing Prediction
+
+- **Typing Prediction** is on by default. The SSH and tssh latency cutoff drops from 60 ms to 1 ms, so predicted text can appear even on fast connections. On slow SSH links, a delayed echo for an earlier keystroke no longer clears newer predicted text.
+- **Underline on Slow Connections** is off by default for SSH, tssh, and Mosh. Turn it back on in SSH Transport or under Mosh Settings in Roam.
+
+### Floating Panes in Rex and tmux 3.8
+
+- **Floating Panes** are available in Rex and tmux 3.8 control mode. Drag a pane by its title to move it or by an edge or corner to resize it. Floating panes follow your tab style, including corners, icons, and agent badges.
+- **Keyboard shortcuts** open a floating pane (Cmd+Option+N), float or dock a pane (Cmd+Option+Return), minimize or restore one pane (Cmd+Option+M), or toggle all floating panes (Cmd+Option+Shift+Return).
+- **Minimized panes** can be restored with a tap. Drag their row to move it to another corner. Other rootshell clients honor a tmux pane’s minimized state.
+- **Tab previews** follow pane stacking order. Exposé shows tmux panes above a zoomed pane and omits floating panes hidden in Zellij.
+
+### Rex Sessions and Files
+
+- **Reconnecting panes** accept typing while offline and send queued keystrokes to the original pane in order when the connection returns. Rex discards the unsent part of an interrupted paste and can wait out longer outages over tssh.
+- **Connection Info** shows the Rex server version, connection state, working directory, which client sizes the pane, and SSH or tssh gateway details.
+- **Agent badges** are restored on attach and update live in Rex. Stale badges clear when an agent exits, including idle badges in plain SSH sessions.
+- **File uploads** from a drop or paste insert the uploaded file’s path. Use Insert to choose a file or photo. Pasting a folder inserts its path, and local Rex servers on Mac reuse paths they can read.
+- **Insert > Path** browses the remote program’s folder. Quick Look previews files whose paths appear in the pane.
+- **`rex cp`** transfers files between the local shell on iPhone, iPad, or Vision Pro and the connected Rex server. Run `rex cp report.pdf :docs/` to upload or `rex cp :docs/report.pdf .` to download. Add `-r` for folders.
+- **Remote Control** is off by default in Settings > Connections > Multiplexers. Turn it on to use `rex open` for files or links on your device, including the server’s localhost sign-in pages over SSH, or `rex do` to split or close panes or switch tabs.
+- **Run Rex Action** in the tab menu lists server-defined actions. Actions can ask for text or show a searchable list.
+
+### SSH and Roaming
+
+- **New SSH keys** default to ECDSA P-384. On supported devices, choose Secure Enclave P-384 for SSH sign-in and agent forwarding with a private key that stays on the device.
+- **tssh** sends keystrokes in order on a dedicated queue to reduce typing delays. Rex and herdr-core panes show the roaming banner when tssh loses contact.
+- **Push notification pairing** fills in the remote host name from the focused Rex, herdr, or herdr-core pane.
+
+### Keyboard, Appearance, and Stability
+
+- **Git Diff** hides its overlay and collapsed button when a Screen Sharing or KVM pane is focused.
+- **Dripping Slime** stretches the closing tab into glossy strands. Find it under Settings > Appearance > Tab Close Effects.
+- **Read-only panes** block pasted text and dictation. Read-only Rex panes also block keystrokes and uploads from pasted or dropped files.
+- **Terminal Keyboard settings** on iPhone and iPad group layout, typing, and appearance options and include docked and detached previews and Gesture Help. Translations are updated for keyboard settings, Rex, and typing prediction.
+- **Crash fixes** cover opening HTTP Capture from iPhone Settings, closing a terminal during mouse capture or a herdr theme change, and backgrounding the app after a font scan. Swiping a sheet closed now restores keyboard focus.
+
 ## 1.0.19-188 - December 6, 2026
 
 ### Rex Sessions
