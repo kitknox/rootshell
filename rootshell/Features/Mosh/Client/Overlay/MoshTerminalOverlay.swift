@@ -531,9 +531,12 @@ final class MoshPredictionEngine {
     // Default to adaptive to avoid over-triggering predictions.
     private var displayPreference: DisplayPreference = .adaptive
     private var predictOverwrite: Bool = false
+    /// Whether flagged predictions are drawn underlined.
+    private var underline: Bool = true
 
     func setDisplayPreference(_ pref: DisplayPreference) { displayPreference = pref }
     func setPredictOverwrite(_ overwrite: Bool) { predictOverwrite = overwrite }
+    func setUnderline(_ enabled: Bool) { underline = enabled }
 
 
     func setLocalFrameSent(_ x: UInt64) { localFrameSent = x }
@@ -563,7 +566,7 @@ final class MoshPredictionEngine {
             cursor.apply(fb, confirmedEpoch: confirmedEpoch)
         }
         for row in overlays {
-            row.apply(fb, confirmedEpoch: confirmedEpoch, flag: flagging)
+            row.apply(fb, confirmedEpoch: confirmedEpoch, flag: flagging && underline)
         }
     }
 

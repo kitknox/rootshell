@@ -498,6 +498,7 @@ final class MoshStateSync {
             delegate?.stateSync(self, didReceiveResize: UInt32(lastRemoteSize.width), height: UInt32(lastRemoteSize.height))
         }
 
+        overlays.getPredictionEngine().setUnderline(SettingsStore.shared.value(Settings.Connections.typingPredictionUnderline))
         overlays.apply(remoteFb)
         let diff = display.renderDelta(initialized: !repaintRequested, last: localFramebuffer, f: remoteFb)
         emitOutput(diff)

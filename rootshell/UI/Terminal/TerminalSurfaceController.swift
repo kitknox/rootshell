@@ -1047,10 +1047,11 @@ extension Ghostty.TerminalView: TerminalSurfaceHost {
     func surfaceControllerDidSetSurface(_ surface: ghostty_surface_t?) {
         self.surface = surface
         self.lastAppliedGhosttyFocus = nil
-        // A new surface starts with prediction off and the default cutoff;
-        // never compare against a freed one.
+        // A new surface starts with prediction off and the default cutoff and
+        // underline; never compare against a freed one.
         self.typingPredictionSurface = nil
         self.typingPredictionCutoff = nil
+        self.typingPredictionUnderline = nil
         if let surface {
             // New surfaces start capturing; carry the pane's override over.
             if mouseCaptureOverrideActive {

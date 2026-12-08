@@ -64,11 +64,14 @@ struct SSHTransportSettingsView: View {
                         .settingRow(Settings.Connections.typingPredictionCutoff)
                     }
                     .themedRow()
+
+                    SettingToggle(Settings.Connections.typingPredictionUnderline, title: "Underline on Slow Connections", icon: "underline")
+                        .themedRow()
                 }
             } header: {
                 SettingGroupHeader("Typing", group: .connections)
             } footer: {
-                Text("On slow connections, shows what you type right away instead of waiting for the server to echo it. Predictions appear once echoes take longer than the latency cutoff, are underlined when the connection is very slow, and are removed if the server shows something else. Applies to SSH and tssh sessions, including herdr control mode, herdr-core, and tmux control mode panes.")
+                Text("On slow connections, shows what you type right away instead of waiting for the server to echo it. Predictions appear once echoes take longer than the latency cutoff, are underlined when the connection is very slow (unless turned off), and are removed if the server shows something else. Applies to SSH and tssh sessions, including herdr control mode, herdr-core, and tmux control mode panes. Mosh sessions follow the underline choice too.")
             }
 
             Section {

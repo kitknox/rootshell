@@ -65,6 +65,13 @@ struct RoamSettingsView: View {
                 .themedRow()
 
                 SettingDescribedToggle(
+                    Settings.Connections.typingPredictionUnderline,
+                    title: "Underline on Slow Connections",
+                    description: "Underline predictions when the connection is very slow. Shared with SSH typing prediction."
+                )
+                .themedRow()
+
+                SettingDescribedToggle(
                     Settings.Roam.moshAltScreen,
                     title: "Use Alternate Screen",
                     description: "Isolate Mosh rendering from the primary terminal screen."

@@ -37,6 +37,11 @@ extension Ghostty.TerminalView {
                 typingPredictionCutoff = cutoff
                 ghostty_surface_set_prediction_show_threshold(surface, UInt32(clamping: cutoff))
             }
+            let underline = SettingsStore.shared.value(Settings.Connections.typingPredictionUnderline)
+            if underline != typingPredictionUnderline {
+                typingPredictionUnderline = underline
+                ghostty_surface_set_prediction_underline(surface, underline)
+            }
         }
         let ackSession = mode == GHOSTTY_PREDICTION_ACKED ? typingPredictionRemoteSession as? CitadelSSHSession : nil
         guard mode != typingPredictionMode || ackSession !== typingPredictionAckSession

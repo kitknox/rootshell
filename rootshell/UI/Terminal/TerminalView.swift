@@ -1591,6 +1591,8 @@ extension Ghostty {
         var typingPredictionAckGeneration: UInt64 = 0
         /// The latency cutoff this surface was last given, in milliseconds.
         var typingPredictionCutoff: Int?
+        /// The underline choice this surface was last given.
+        var typingPredictionUnderline: Bool?
 
         /// Long-press spacebar trackpad state. iOS reports drag offsets via
         /// `updateFloatingCursor(at:)`; we bucket them into whole-cell steps and
