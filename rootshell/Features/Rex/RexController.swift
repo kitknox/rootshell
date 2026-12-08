@@ -148,7 +148,10 @@ final class RexController {
     @ObservationIgnored private var reconnectAttempt = 0
     /// Distinguishes a late callback from an earlier connection.
     @ObservationIgnored private(set) var generation = UUID()
-    @ObservationIgnored let connectedAt = Date()
+    /// When the current control connection opened; restarts on reconnect.
+    @ObservationIgnored private(set) var controlOpenedAt: Date?
+    /// Tells a Connection Info request from a later controller on the same pane.
+    @ObservationIgnored let connectionInfoID = UUID()
 
     // MARK: - Projection
 
@@ -455,6 +458,7 @@ final class RexController {
             }
             self.transport = transport
             self.channel = channel
+            controlOpenedAt = Date()
             reconnectToken = channel.welcome.client?.reconnectToken
             input.channel = channel
 
@@ -906,10 +910,6 @@ final class RexController {
             selectedWindowID: connected ? mine?.rexWindowId : restoreSelectedWindowID,
             gatewayTerminalUUID: gatewayTerminal?.uuid
         )
-    }
-
-    var connectionInfo: ConnectionInfo? {
-        .local(shell: "Rex: \(serverName)", workingDirectory: nil, connectedAt: connectedAt)
     }
 }
 

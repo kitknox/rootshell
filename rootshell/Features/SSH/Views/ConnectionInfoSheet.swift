@@ -27,6 +27,9 @@ struct ConnectionInfoSheet: View {
                 if case .herdr(let request, _) = info {
                     HerdrConnectionInfoSections(request: request)
                 }
+                if case .rex(let request, _) = info {
+                    RexConnectionInfoSections(request: request)
+                }
                 if let transport = info.transportInfo {
                     switch transport {
                     case .ssh(let sshInfo):
@@ -45,7 +48,7 @@ struct ConnectionInfoSheet: View {
                         vncContent(vncInfo)
                     case .kvm(let kvmInfo):
                         KVMConnectionInfoSections(info: kvmInfo)
-                    case .tmux, .herdr:
+                    case .tmux, .herdr, .rex:
                         EmptyView() // transportInfo unwraps all multiplexer layers.
                     }
                 }

@@ -451,6 +451,10 @@ final class TabModel: Identifiable {
            let info = controller.gatewayConnectionInfo {
             return info
         }
+        if let terminal, let controller = RexController.controller(forGateway: terminal.uuid),
+           controller.showsGatewayCard {
+            return controller.connectionInfo()
+        }
         if let info = terminal?.session?.connectionInfo { return info }
         if isTmuxWindow, let owner = owningGatewayTerminalUUID {
             return tmuxConnectionInfo(owner: owner, windowID: tmuxWindowId, paneID: nil)
@@ -460,6 +464,9 @@ final class TabModel: Identifiable {
         }
         if isHerdrCoreWindow, let owner = owningGatewayTerminalUUID {
             return HerdrCoreController.controller(forGateway: owner)?.gatewayConnectionInfo
+        }
+        if isRexWindow || isRexGateway, let owner = rexGatewayUUID {
+            return RexController.connectionInfo(gatewayUUID: owner, sessionID: rexSessionId, windowID: rexWindowId)
         }
         return nil
     }

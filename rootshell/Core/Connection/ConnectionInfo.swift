@@ -19,6 +19,7 @@ enum ConnectionInfo: Identifiable, Sendable {
     case kvm(KVMConnectionInfo)
     indirect case tmux(TmuxConnectionInfo, transport: ConnectionInfo?)
     indirect case herdr(HerdrConnectionInfo, transport: ConnectionInfo?)
+    indirect case rex(RexConnectionInfo, transport: ConnectionInfo?)
 
     var id: String {
         switch self {
@@ -26,6 +27,8 @@ enum ConnectionInfo: Identifiable, Sendable {
             return "tmux-\(info.gatewayID)-\(info.controllerID?.uuidString ?? "pending")-\(info.windowID.map(String.init) ?? "gateway")-\(info.paneID.map(String.init) ?? "none")"
         case .herdr(let info, _):
             return "herdr-\(info.gatewayID)-\(info.controllerID?.uuidString ?? "pending")-\(info.tabID ?? "gateway")-\(info.terminalID ?? "none")"
+        case .rex(let info, _):
+            return "rex-\(info.gatewayID)-\(info.controllerID?.uuidString ?? "pending")-\(info.windowID ?? info.sessionID ?? "gateway")-\(info.blockID ?? "none")"
         case .local: return "local"
         case .ssh(let info): return "ssh-\(info.host)-\(info.port)"
         case .kubernetes(let cluster, let node, _): return "k8s-\(cluster)-\(node)"
@@ -42,6 +45,7 @@ enum ConnectionInfo: Identifiable, Sendable {
         switch self {
         case .tmux: return "tmux Control Mode"
         case .herdr: return "herdr Control Mode"
+        case .rex: return "Rex"
         case .local: return "Local Shell"
         case .ssh: return "SSH"
         case .kubernetes: return "Kubernetes"
@@ -58,6 +62,7 @@ enum ConnectionInfo: Identifiable, Sendable {
         switch self {
         case .tmux(let info, let transport): return transport?.connectedAt ?? info.openedAt
         case .herdr(let info, let transport): return transport?.connectedAt ?? info.openedAt
+        case .rex(let info, let transport): return transport?.connectedAt ?? info.openedAt
         case .local(_, _, let date): return date
         case .ssh(let info): return info.connectedAt
         case .kubernetes(_, _, let date): return date
@@ -78,7 +83,8 @@ enum ConnectionInfo: Identifiable, Sendable {
     /// The actual transport beneath any multiplexer layer.
     var transportInfo: ConnectionInfo? {
         switch self {
-        case .tmux(_, let transport), .herdr(_, let transport): return transport?.transportInfo
+        case .tmux(_, let transport), .herdr(_, let transport), .rex(_, let transport):
+            return transport?.transportInfo
         default: return self
         }
     }
@@ -87,6 +93,10 @@ enum ConnectionInfo: Identifiable, Sendable {
     var copyableHostname: String? {
         switch self {
         case .tmux(_, let transport), .herdr(_, let transport): return transport?.copyableHostname
+        case .rex(let info, let transport):
+            if let host = transport?.copyableHostname { return host }
+            if case .tailnet(let url) = info.endpoint { return url.host }
+            return nil
         case .ssh(let info), .mosh(let info), .trzsz(let info, _, _):
             return info.host
         case .vnc(let info):
@@ -101,7 +111,8 @@ enum ConnectionInfo: Identifiable, Sendable {
     /// Resolved address for live SSH-family sessions, when available.
     var copyableIPAddress: String? {
         switch self {
-        case .tmux(_, let transport), .herdr(_, let transport): return transport?.copyableIPAddress
+        case .tmux(_, let transport), .herdr(_, let transport), .rex(_, let transport):
+            return transport?.copyableIPAddress
         case .ssh(let info), .mosh(let info), .trzsz(let info, _, _):
             return info.resolvedIP
         case .local, .kubernetes, .console, .vnc, .kvm:

@@ -46,7 +46,7 @@ final class RexPaneSession: TerminalSession {
     var onDisconnect: ((ReconnectionManager.DisconnectReason) -> Void)?
 
     var connectionInfo: ConnectionInfo? {
-        controller?.connectionInfo
+        controller?.connectionInfo(sessionID: sessionID, blockID: blockID)
     }
 
     init(controller: RexController, sessionID: String, blockID: String) {

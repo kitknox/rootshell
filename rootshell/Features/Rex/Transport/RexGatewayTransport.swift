@@ -54,7 +54,7 @@ enum RexGatewayTransport {
             throw RemoteExecProbe.ProbeError.unsupportedSession
             #endif
         }
-        return RexPipeTransport(isRemote: true, dial: { [weak gateway] in
+        return RexPipeTransport(isRemote: true, socketPath: path, dial: { [weak gateway] in
             guard let gateway else { throw RexError.closed }
             return try await RemoteExecProbe.openUnixSocket(path, on: gateway)
         })

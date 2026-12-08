@@ -18,12 +18,16 @@ nonisolated protocol RexTransport: Sendable {
     /// no latency for typing prediction to hide.
     var isRemote: Bool { get }
 
+    /// The server socket the connection dials, when it dials one.
+    var socketPath: String? { get }
+
     /// Tears down whatever carries the sockets. Idempotent.
     func shutdown() async
 }
 
 nonisolated extension RexTransport {
     func shutdown() async {}
+    var socketPath: String? { nil }
 }
 
 /// A transport whose connections are plain byte streams: a unix socket, an
@@ -32,6 +36,7 @@ nonisolated struct RexPipeTransport: RexTransport {
     let isRemote: Bool
     /// Over a socket or tunnel the server accepts any host name.
     var host = "rex"
+    var socketPath: String?
     let dial: @Sendable () async throws -> any AsyncBytePipe
     var onShutdown: (@Sendable () async -> Void)?
 
@@ -60,7 +65,7 @@ nonisolated enum RexLocalSocket {
     }
 
     static func transport(path: String = defaultPath) -> RexPipeTransport {
-        RexPipeTransport(isRemote: false, host: "localhost") {
+        RexPipeTransport(isRemote: false, host: "localhost", socketPath: path) {
             try connect(path: path)
         }
     }
