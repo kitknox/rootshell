@@ -66,8 +66,11 @@ nonisolated struct ZellijExposeAdapter: MultiplexerExposeAdapter {
             let cols = info.mxInt("display_area_columns") ?? info.mxInt("viewport_columns") ?? 0
             let rows = info.mxInt("display_area_rows") ?? info.mxInt("viewport_rows") ?? 0
             var panes: [MuxPane] = []
+            // A tab's floating panes can be hidden all at once.
+            let floatsHidden = info["are_floating_panes_visible"] != nil && !info.mxBool("are_floating_panes_visible")
             let members = (panesByTab[tabID] ?? [])
                 .filter { !$0.mxBool("is_suppressed") && $0.mxBool("is_selectable") }
+                .filter { !(floatsHidden && $0.mxBool("is_floating")) }
                 // Tiled first so floating panes draw on top.
                 .sorted { !$0.mxBool("is_floating") && $1.mxBool("is_floating") }
             for pane in members {
