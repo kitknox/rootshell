@@ -198,6 +198,25 @@ struct ResolvedTabBarTheme: Equatable {
         return opacity > 0 ? inactiveHoverBackground(for: style).opacity(opacity) : nil
     }
 
+    /// A selected tab's fill; an Integrated one is the terminal surface it joins.
+    func selectedFill(for style: TopTabStyle) -> Color {
+        style == .integrated ? (terminalSurfaceBackground ?? selectedBackground) : selectedBackground
+    }
+
+    func titleColor(for style: TopTabStyle, selected: Bool) -> Color {
+        style == .integrated && selected ? integratedSelectedText : tabText
+    }
+
+    func indicatorColor(for style: TopTabStyle) -> Color {
+        style == .ledger ? ledgerIndicator : tabText
+    }
+
+    /// The strip behind the tabs. Rounded panes sit on the strip color so
+    /// cards stand out from it.
+    func chromeBackground(style: TopTabStyle, roundedPanes: Bool) -> Color {
+        style == .integrated || roundedPanes ? integratedStripBackground : tabBarBackground
+    }
+
     /// Appearance of the surface under one tab's title and marks, measured
     /// from what is drawn there: the terminal, the selected capsule, or
     /// whatever is stacked on the strip beneath an inactive tab. `backdrop`
@@ -402,10 +421,7 @@ extension MainView {
     }
 
     func tabBarChromeBackground(_ theme: ResolvedTabBarTheme) -> Color {
-        // Rounded panes sit on the strip color so cards stand out from it.
-        topTabStyle == .integrated || roundedPanes
-            ? theme.integratedStripBackground
-            : theme.tabBarBackground
+        theme.chromeBackground(style: topTabStyle, roundedPanes: roundedPanes)
     }
 
     /// Leading padding for tab bar content (accounts for window controls on Catalyst)

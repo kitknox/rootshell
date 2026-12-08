@@ -145,10 +145,18 @@ extension TabModel {
     /// The focused pane's agent mark under the agent-badge setting, else its
     /// shell or program mark under its own toggle.
     func logoMark(agentMarks: Bool, programIcons: Bool) -> BrandMark? {
-        if agentMarks, let asset = AgentBrandMark.assetName(for: agentID) {
-            return .asset(asset)
-        }
+        AgentBrandMark.logoMark(agentID: agentID, presentation: (focusedPane ?? splitTree.first)?.presentation,
+                                agentMarks: agentMarks, programIcons: programIcons)
+    }
+}
+
+extension AgentBrandMark {
+    /// An agent's mark under the agent-badge setting, else the pane's shell
+    /// or program mark under its own toggle.
+    static func logoMark(agentID: String?, presentation: PanePresentationState?,
+                         agentMarks: Bool, programIcons: Bool) -> BrandMark? {
+        if agentMarks, let asset = assetName(for: agentID) { return .asset(asset) }
         guard programIcons else { return nil }
-        return (focusedPane ?? splitTree.first)?.presentation.foregroundProgram?.mark
+        return presentation?.foregroundProgram?.mark
     }
 }

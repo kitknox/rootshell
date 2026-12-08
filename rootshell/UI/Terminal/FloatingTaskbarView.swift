@@ -2,13 +2,15 @@
 //  FloatingTaskbarView.swift
 //  rootshell
 //
-//  A tab's minimized floating panes, lined up as capsules in a corner of
-//  the tab. A tap brings one back; its menu closes it or moves the row,
-//  and a drag carries the row to another corner.
+//  A tab's minimized floating panes, lined up as chips in a corner of the
+//  tab, dressed as the tab bar's selected tab with the pane's logo. A tap
+//  brings one back; its menu closes it or moves the row, and a drag carries
+//  the row to another corner.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import SwiftUI
 import UIKit
 
 final class FloatingTaskbarView: UIView {
@@ -16,6 +18,7 @@ final class FloatingTaskbarView: UIView {
     struct Item: Equatable {
         let id: String
         let title: String
+        let mark: BrandMark?
     }
 
     static let margin: CGFloat = 10
@@ -26,6 +29,13 @@ final class FloatingTaskbarView: UIView {
     var onRestore: ((String) -> Void)?
     var onRestoreAll: (() -> Void)?
     var onClose: ((String) -> Void)?
+    /// The tab bar's look, which the chips wear.
+    var look = FloatingPaneTheme.fallback {
+        didSet {
+            guard oldValue != look else { return }
+            for item in items { if let capsule = capsules[item.id] { style(capsule, as: item) } }
+        }
+    }
 
     private(set) var items: [Item] = []
     private var capsules: [String: UIButton] = [:]
@@ -62,32 +72,19 @@ final class FloatingTaskbarView: UIView {
             capsules.removeValue(forKey: id)
         }
         for item in items {
-            let capsule = capsules[item.id] ?? makeCapsule(id: item.id)
-            var configuration = capsule.configuration
-            configuration?.title = item.title
-            capsule.configuration = configuration
-            capsule.accessibilityLabel = String(
-                localized: "Show \(item.title)", comment: "Rex: bring back a minimized floating pane")
+            style(capsules[item.id] ?? makeCapsule(id: item.id), as: item)
         }
         order = items.map(\.id)
     }
 
     private func makeCapsule(id: String) -> UIButton {
         var configuration = UIButton.Configuration.filled()
-        configuration.cornerStyle = .capsule
-        configuration.image = UIImage(systemName: "macwindow",
-                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
         configuration.imagePadding = 6
-        configuration.baseForegroundColor = .label
-        configuration.background.visualEffect = UIBlurEffect(style: .systemThickMaterial)
-        configuration.background.backgroundColor = .clear
-        configuration.background.strokeColor = .separator
-        configuration.background.strokeWidth = 1
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 12)
         configuration.titleLineBreakMode = .byTruncatingTail
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
-            attributes.font = .systemFont(ofSize: 12, weight: .semibold)
+            attributes.font = .systemFont(ofSize: 13, weight: .medium)
             return attributes
         }
         let capsule = UIButton(configuration: configuration)
@@ -105,6 +102,41 @@ final class FloatingTaskbarView: UIView {
         capsules[id] = capsule
         addSubview(capsule)
         return capsule
+    }
+
+    /// The selected tab's fill and title, in the tab style's shape.
+    private func style(_ capsule: UIButton, as item: Item) {
+        let theme = look.theme
+        let text = UIColor(theme.tabText)
+        guard var configuration = capsule.configuration else { return }
+        configuration.title = item.title
+        configuration.baseForegroundColor = text
+        configuration.cornerStyle = look.style.usesStripLayout ? .fixed : .capsule
+        configuration.background.cornerRadius = 8
+        configuration.background.backgroundColor = UIColor(theme.selectedBackground)
+        configuration.background.strokeColor = look.keyline
+        configuration.background.strokeWidth = 1 / max(1, traitCollection.displayScale)
+        configuration.image = item.mark.flatMap { markImage($0, tint: theme.tabText) }
+            ?? UIImage(systemName: "macwindow", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+        capsule.configuration = configuration
+        capsule.accessibilityLabel = String(localized: "Show \(item.title)", comment: "Rex: bring back a minimized floating pane")
+    }
+
+    /// The pane's logo drawn as its tab draws it.
+    private func markImage(_ mark: BrandMark, tint: Color) -> UIImage? {
+        let scheme = ColorScheme(lightSurface: look.theme.selectedBackground.isLight)
+        let renderer = ImageRenderer(content: AgentBrandMark(mark: mark, size: 14, tint: tint, surfaceScheme: scheme))
+        renderer.scale = max(1, traitCollection.displayScale)
+        return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+    }
+
+    /// Where each chip is, in `view`'s coordinates.
+    func capsuleFrames(in view: UIView) -> [String: CGRect] {
+        capsules.mapValues { convert($0.frame, to: view) }
+    }
+
+    func capsuleFrame(for id: String, in view: UIView) -> CGRect? {
+        capsules[id].map { convert($0.frame, to: view) }
     }
 
     private func menuElements(for id: String) -> [UIMenuElement] {

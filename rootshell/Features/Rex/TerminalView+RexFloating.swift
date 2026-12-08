@@ -19,6 +19,11 @@ extension Ghostty.TerminalView {
         return (controller, tab)
     }
 
+    /// What this pane's tab would call it.
+    var rexDisplayTitle: String? {
+        RexController.controller(for: self)?.displayTitle(of: self)
+    }
+
     func requestRexShowAllFloating() {
         guard case let (controller, tab)? = rexFloatingContext else { return }
         controller.requestShowAllFloating(in: tab)

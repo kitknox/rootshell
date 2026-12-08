@@ -142,7 +142,7 @@ extension RexController {
             zoomed = .leaf(view: view)
         }
         let minimized = window.floatingLayers.filter(\.isMinimized).map {
-            SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0))
+            SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0), mark: mark(of: $0))
         }
         let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
         let structureChanged = tab.splitTree.structuralIdentity != tree.structuralIdentity

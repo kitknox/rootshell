@@ -3,14 +3,16 @@
 //  rootshell
 //
 //  Panes that float over a tab's layout (a Rex window's floating layers):
-//  each group sits in a card of its own with a title bar to drag it by,
-//  buttons to minimize and close it, and a corner to resize it from. The
-//  server decides where a group sits; a drag shows its new place until the
-//  server's next view agrees.
+//  each group sits in a card of its own, headed by its pane drawn as a tab
+//  of the window's tab style, shaped like the window's panes, with buttons
+//  to dock and minimize it and edges to resize it from. The server decides
+//  where a group sits; a drag shows its new place until the server's next
+//  view agrees.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import SwiftUI
 import UIKit
 
 extension SplitTreeHostingView {
@@ -28,11 +30,16 @@ extension SplitTreeHostingView {
         }()
         if host.superview !== self { addSubview(host) }
         host.frame = bounds
+        // Only a change the server made animates, never a tab coming on screen.
+        let animates = floatingTransitionPending && window != nil
+        floatingTransitionPending = false
+        let capsulesBefore = animates ? floatingTaskbar?.capsuleFrames(in: host) ?? [:] : [:]
 
         var usedPanes = Set<ObjectIdentifier>()
         var liveLayers = Set<String>()
         for layer in layers {
             liveLayers.insert(layer.id)
+            let isNew = floatingLayerViews[layer.id] == nil
             let card = floatingLayerViews[layer.id] ?? makeFloatingCard(id: layer.id)
             if card.superview !== host { host.addSubview(card) }
             host.bringSubviewToFront(card)
@@ -40,16 +47,19 @@ extension SplitTreeHostingView {
             card.frame = layer.fillsWindow
                 ? bounds
                 : floatingFrameOverrides[layer.id] ?? Self.floatingFrame(layer.frame, in: bounds)
-            card.highlightColor = highlightColor
+            configureFloatingCard(card, for: layer)
             card.layoutIfNeeded()
-            let terminals = layer.node.leaves().compactMap(\.asTerminal)
-            card.holdsFocus = focusedPane.map { layer.node.contains($0) } ?? false
-            let named = (focusedPane?.asTerminal).flatMap { terminals.contains($0) ? $0 : nil } ?? terminals.first
-            let paneTitle = named.map { $0.title == "ghostty" ? "" : $0.title } ?? ""
-            card.title = paneTitle.isEmpty ? layer.title : paneTitle
             layoutFloating(node: layer.node, in: card.contentView.bounds, content: card.contentView, used: &usedPanes)
+            if isNew, animates, !layer.fillsWindow { card.animateIn(from: capsulesBefore[layer.id]) }
         }
+        var departing: [(id: String, snapshot: UIView)] = []
         for (id, card) in floatingLayerViews where !liveLayers.contains(id) {
+            // Taken before its panes leave, so it can fly to its capsule.
+            if animates, !card.fillsWindow, let snapshot = card.snapshotView(afterScreenUpdates: false) {
+                snapshot.frame = card.frame
+                host.addSubview(snapshot)
+                departing.append((id, snapshot))
+            }
             card.removeFromSuperview()
             floatingLayerViews.removeValue(forKey: id)
             floatingFrameOverrides.removeValue(forKey: id)
@@ -60,9 +70,41 @@ extension SplitTreeHostingView {
             floatingContainers.removeValue(forKey: identifier)
         }
         layoutFloatingTaskbar(minimized, in: host)
+        for (id, snapshot) in departing {
+            FloatingPaneLayerView.animateOut(snapshot, to: floatingTaskbar?.capsuleFrame(for: id, in: host))
+        }
         // Above the layout and its dividers; the drag preview and pickers
         // that follow bring themselves forward again.
         bringSubviewToFront(host)
+    }
+
+    /// Restyles the cards and capsules for a focus, theme or setting change.
+    func refreshFloatingCards() {
+        for layer in tree?.floating ?? [] {
+            guard let card = floatingLayerViews[layer.id] else { continue }
+            configureFloatingCard(card, for: layer)
+        }
+        floatingTaskbar?.look = floatingTheme
+    }
+
+    private func configureFloatingCard(_ card: FloatingPaneLayerView, for layer: SplitTree<SplitPaneView>.Floating) {
+        let terminals = layer.node.leaves().compactMap(\.asTerminal)
+        let focused = (focusedPane?.asTerminal).flatMap { terminals.contains($0) ? $0 : nil }
+        let named = focused ?? terminals.first
+        card.holdsFocus = focusedPane.map { layer.node.contains($0) } ?? false
+        let borderStyle = SettingsStore.shared.value(Settings.Window.splitFocusBorderStyle)
+        card.focusBorder = card.holdsFocus && borderStyle != .none
+            ? .init(color: resolvedBorderColor().withAlphaComponent(borderStyle.opacity), width: borderStyle.borderWidth)
+            : nil
+        card.rounded = roundsPanes
+        card.look = floatingTheme
+        card.surface = named?.paneBackgroundColor
+        let header = card.header
+        if header.pane !== named {
+            header.pane = named
+            header.titleRevision &+= 1
+        }
+        if header.fallbackTitle != layer.title { header.fallbackTitle = layer.title }
     }
 
     func detachFloatingLayers() {
@@ -94,10 +136,12 @@ extension SplitTreeHostingView {
             floatingTaskbar = bar
             return bar
         }()
+        bar.look = floatingTheme
         if bar.superview !== host { host.addSubview(bar) }
         host.bringSubviewToFront(bar)
         // Clear of the screen's rounded corners and home indicator.
-        bar.place(minimized.map { .init(id: $0.id, title: $0.title) }, in: host.bounds.inset(by: host.safeAreaInsets))
+        bar.place(minimized.map { .init(id: $0.id, title: $0.title, mark: $0.mark) },
+                  in: host.bounds.inset(by: host.safeAreaInsets))
     }
 
     /// Any pane of the tab, to send a window-wide request through.
@@ -165,7 +209,6 @@ extension SplitTreeHostingView {
 
     private func makeFloatingCard(id: String) -> FloatingPaneLayerView {
         let card = FloatingPaneLayerView()
-        card.highlightColor = highlightColor
         card.onDrag = { [weak self, weak card] translation, phase in
             guard let self, let card else { return }
             self.dragFloating(id: id, card: card, phase: phase) { start in
@@ -178,9 +221,13 @@ extension SplitTreeHostingView {
                 Self.resized(start, edges: edges, by: translation, in: self.bounds)
             }
         }
-        card.onMinimize = { [weak self] in self?.floatingAction(id: id) { $0.requestRexLayerState(id, minimized: true) } }
-        card.onClose = { [weak self] in self?.floatingAction(id: id) { $0.requestRexCloseLayer(id) } }
-        card.onRaise = { [weak self] in self?.floatingAction(id: id) { $0.requestRexRaiseLayer(id) } }
+        let header = card.header
+        header.paneTitle = { $0.rexDisplayTitle }
+        header.onMinimize = { [weak self] in self?.floatingAction(id: id) { $0.requestRexLayerState(id, minimized: true) } }
+        header.onClose = { [weak self] in self?.floatingAction(id: id) { $0.requestRexCloseLayer(id) } }
+        header.onRaise = { [weak self] in self?.floatingAction(id: id) { $0.requestRexRaiseLayer(id) } }
+        header.onDock = { [weak card] in card?.header.pane?.menuRexFloatPane(nil) }
+        card.menuElements = { [weak card] in card?.header.pane?.rexFloatingMenuElements() ?? [] }
         floatingLayerViews[id] = card
         return card
     }
@@ -194,6 +241,7 @@ extension SplitTreeHostingView {
         switch phase {
         case .began:
             card.dragStart = card.frame
+            card.isLifted = true
             floatingAction(id: id) { $0.requestRexRaiseLayer(id) }
         case .changed:
             guard let start = card.dragStart else { return }
@@ -207,6 +255,7 @@ extension SplitTreeHostingView {
             }
         case .ended:
             card.dragStart = nil
+            card.isLifted = false
             guard let moved = floatingFrameOverrides[id], bounds.width > 0, bounds.height > 0 else { return }
             let fractions = [
                 Double(moved.minX / bounds.width), Double(moved.minY / bounds.height),
@@ -221,6 +270,7 @@ extension SplitTreeHostingView {
             }
         default:
             card.dragStart = nil
+            card.isLifted = false
             floatingFrameOverrides.removeValue(forKey: id)
             setNeedsLayout()
         }
@@ -277,105 +327,140 @@ final class FloatingPaneHostView: UIView {
     }
 }
 
-/// Where a floating group's panes go, below its title bar.
+/// Where a floating group's panes go, below its header.
 final class FloatingPaneContentView: UIView {}
 
-/// The card one floating group sits in.
+/// The card one floating group sits in: a pane card raised over the layout.
 final class FloatingPaneLayerView: UIView {
-    static let minimumSize = CGSize(width: 180, height: 110)
-    private static let titleHeight: CGFloat = 26
-    private static let cornerRadius: CGFloat = 10
+    static let minimumSize = CGSize(width: 220, height: 120)
+
+    struct FocusBorder: Equatable {
+        let color: UIColor
+        let width: CGFloat
+    }
 
     var onDrag: ((CGPoint, UIGestureRecognizer.State) -> Void)?
     var onResize: ((FloatingResizeEdges, CGPoint, UIGestureRecognizer.State) -> Void)?
-    var onMinimize: (() -> Void)?
-    var onClose: (() -> Void)?
-    var onRaise: (() -> Void)?
+    var menuElements: (() -> [UIMenuElement])?
     var dragStart: CGRect?
 
-    var highlightColor: UIColor = .systemBlue {
-        didSet { updateBorder() }
+    let header: FloatingPaneHeaderModel
+    let contentView = FloatingPaneContentView()
+
+    /// Rounded Panes: the docked cards' radius and rim. Square otherwise.
+    var rounded = false {
+        didSet {
+            guard oldValue != rounded else { return }
+            header.rounded = rounded
+            updateChrome()
+        }
+    }
+    var look = FloatingPaneTheme.fallback {
+        didSet {
+            guard oldValue != look else { return }
+            header.look = look
+            updateChrome()
+        }
+    }
+    /// The pane's own background, which the card is filled with.
+    var surface: UIColor? {
+        didSet {
+            guard oldValue != surface else { return }
+            header.surface = surface.map { Color(uiColor: $0) }
+            updateChrome()
+        }
     }
     var holdsFocus = false {
         didSet {
             guard oldValue != holdsFocus else { return }
-            updateBorder()
+            header.isFocused = holdsFocus
+            updateChrome(animated: true)
         }
+    }
+    /// Drawn in place of the rim, as on a focused docked pane.
+    var focusBorder: FocusBorder? {
+        didSet { if oldValue != focusBorder { updateChrome(animated: true) } }
+    }
+    /// Held up while it is dragged or resized.
+    var isLifted = false {
+        didSet { if oldValue != isLifted { updateChrome(animated: true) } }
     }
     /// A pane zoomed over the whole window: the card has no chrome.
     var fillsWindow = false {
         didSet {
             guard oldValue != fillsWindow else { return }
-            titleBar.isHidden = fillsWindow
-            resizeGrip.isHidden = fillsWindow
             for handle in resizeHandleViews { handle.isHidden = fillsWindow }
-            layer.shadowOpacity = fillsWindow ? 0 : 0.35
-            clip.layer.cornerRadius = fillsWindow ? 0 : Self.cornerRadius
-            updateBorder()
+            headerView.isHidden = fillsWindow
+            updateChrome()
             setNeedsLayout()
         }
     }
-    var title: String {
-        get { titleLabel.text ?? "" }
-        set {
-            let text = newValue.isEmpty ? String(localized: "Floating Pane", comment: "Rex: title of a floating pane with no title") : newValue
-            if titleLabel.text != text { titleLabel.text = text }
-        }
-    }
 
-    let contentView = FloatingPaneContentView()
     private let clip = UIView()
-    private let titleBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-    private let titleLabel = UILabel()
-    private let minimizeButton = UIButton(type: .system)
-    private let closeButton = UIButton(type: .system)
-    private let resizeGrip = UIImageView()
+    private let headerHost: UIHostingController<FloatingPaneHeaderView>
+    private var headerView: UIView { headerHost.view }
+    private let ambientShadow = CALayer()
+    private let rim = CardRimView()
+    private let border = CAShapeLayer()
+    private let grip = CAShapeLayer()
     fileprivate var resizeHandleViews: [FloatingResizeHandle] = []
     /// How far the resize handles reach past the card, and into it.
     fileprivate static let resizeHandleOutset: CGFloat = 10
     fileprivate static let resizeHandleInset: CGFloat = 6
 
+    private var cornerRadius: CGFloat { fillsWindow || !rounded ? 0 : PaneCardStyle.cornerRadius }
+    /// A joined Integrated tab rises from the pane with clear space beside it.
+    private var joinsTab: Bool { header.joinsTab && !fillsWindow }
+    private var headerHeight: CGFloat { fillsWindow ? 0 : FloatingPaneHeaderModel.height }
+    /// The pane: below a joined tab, else the whole card.
+    private var bodyRect: CGRect {
+        joinsTab ? CGRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight)) : bounds
+    }
+    private var tabRect: CGRect {
+        CGRect(x: header.tabInset, y: 0, width: header.tabWidth, height: headerHeight)
+    }
+
+    /// The card's outline: the pane, joined by its tab where one rises from it.
+    private var outline: CGPath {
+        let body = UIBezierPath(roundedRect: bodyRect, cornerRadius: cornerRadius).cgPath
+        guard joinsTab else { return body }
+        return body.union(IntegratedTabGeometry(in: tabRect).silhouettePath.cgPath)
+    }
+
     override init(frame: CGRect) {
+        let model = FloatingPaneHeaderModel()
+        header = model
+        headerHost = UIHostingController(rootView: FloatingPaneHeaderView(model: model))
         super.init(frame: frame)
         layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.35
-        layer.shadowRadius = 14
-        layer.shadowOffset = CGSize(width: 0, height: 6)
+        ambientShadow.shadowColor = UIColor.black.cgColor
+        ambientShadow.shadowOffset = CGSize(width: 0, height: 1)
+        ambientShadow.shadowRadius = 2
+        layer.addSublayer(ambientShadow)
 
-        clip.layer.cornerRadius = Self.cornerRadius
         clip.layer.cornerCurve = .continuous
         clip.clipsToBounds = true
-        clip.backgroundColor = .systemBackground
         addSubview(clip)
 
         contentView.clipsToBounds = true
         clip.addSubview(contentView)
-        clip.addSubview(titleBar)
 
-        titleLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-        titleLabel.textColor = .secondaryLabel
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleBar.contentView.addSubview(titleLabel)
-
-        configure(minimizeButton, symbol: "minus", label: String(localized: "Minimize", comment: "Rex: minimize a floating pane"))
-        minimizeButton.addAction(UIAction { [weak self] _ in self?.onMinimize?() }, for: .primaryActionTriggered)
-        configure(closeButton, symbol: "xmark", label: String(localized: "Close", comment: "Rex: close a floating pane"))
-        closeButton.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .primaryActionTriggered)
-
-        let drag = UIPanGestureRecognizer(target: self, action: #selector(dragTitle(_:)))
+        headerHost.safeAreaRegions = []
+        headerView.backgroundColor = .clear
+        clip.addSubview(headerView)
+        let drag = UIPanGestureRecognizer(target: self, action: #selector(dragHeader(_:)))
         drag.maximumNumberOfTouches = 1
-        titleBar.addGestureRecognizer(drag)
-        titleBar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapTitle)))
+        headerView.addGestureRecognizer(drag)
+        headerView.addInteraction(UIContextMenuInteraction(delegate: self))
 
-        resizeGrip.image = UIImage(systemName: "arrow.down.right",
-                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold))
-        resizeGrip.tintColor = .tertiaryLabel
-        resizeGrip.contentMode = .center
-        // A cue only; the bottom right handle takes the drag.
-        resizeGrip.isUserInteractionEnabled = false
-        resizeGrip.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.6)
-        resizeGrip.layer.cornerRadius = 4
-        clip.addSubview(resizeGrip)
+        grip.fillColor = nil
+        grip.lineWidth = 1.25
+        grip.lineCap = .round
+        clip.layer.addSublayer(grip)
+
+        addSubview(rim)
+        border.fillColor = nil
+        layer.addSublayer(border)
 
         let positions: [FloatingResizeEdges] = [
             .top, .bottom, .left, .right,
@@ -389,60 +474,179 @@ final class FloatingPaneLayerView: UIView {
             resizeHandleViews.append(handle)
         }
 
-        updateBorder()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.updateBorder() }
+        updateChrome()
+        registerForTraitChanges([UITraitDisplayScale.self]) { (self: Self, _) in self.setNeedsLayout() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private func configure(_ button: UIButton, symbol: String, label: String) {
-        var configuration = UIButton.Configuration.plain()
-        configuration.image = UIImage(systemName: symbol,
-                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
-        configuration.baseForegroundColor = .secondaryLabel
-        configuration.contentInsets = .zero
-        button.configuration = configuration
-        button.accessibilityLabel = label
-        titleBar.contentView.addSubview(button)
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
-        clip.frame = bounds
-        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: Self.cornerRadius).cgPath
-        let titleHeight = fillsWindow ? 0 : Self.titleHeight
-        titleBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: titleHeight)
-        let buttonSize = CGSize(width: 28, height: titleHeight)
-        closeButton.frame = CGRect(origin: CGPoint(x: bounds.width - buttonSize.width - 4, y: 0), size: buttonSize)
-        minimizeButton.frame = closeButton.frame.offsetBy(dx: -buttonSize.width, dy: 0)
-        titleLabel.frame = CGRect(x: 10, y: 0, width: max(0, minimizeButton.frame.minX - 14), height: titleHeight)
-        contentView.frame = CGRect(x: 0, y: titleHeight, width: bounds.width, height: max(0, bounds.height - titleHeight))
-        resizeGrip.frame = CGRect(x: bounds.width - 18, y: bounds.height - 18, width: 16, height: 16)
-        clip.bringSubviewToFront(resizeGrip)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        // The header heads the pane inside its clip, or stands on it as a tab.
+        let headerParent: UIView = joinsTab ? self : clip
+        if headerView.superview !== headerParent {
+            if joinsTab { insertSubview(headerView, aboveSubview: clip) } else { clip.addSubview(headerView) }
+        }
+        let tabWidth = header.tabWidth(inCardOf: bounds.width)
+        if header.tabWidth != tabWidth { header.tabWidth = tabWidth }
+        clip.frame = bodyRect
+        headerView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
+        contentView.frame = joinsTab
+            ? clip.bounds
+            : CGRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight))
+
+        let shape = outline
+        layer.shadowPath = shape
+        ambientShadow.frame = bounds
+        ambientShadow.shadowPath = shape
+        rim.frame = bounds
+        let scale = max(1, traitCollection.displayScale)
+        // Opens under a joined tab, whose own outline carries the rim on.
+        let tab = tabRect
+        rim.update(cards: [bodyRect], color: look.keyline, lineWidth: 1 / scale,
+                   opening: joinsTab ? tab.minX...tab.maxX : nil, openingEdgeY: bodyRect.minY,
+                   cornerRadius: cornerRadius)
+        if let focusBorder {
+            // Stroked on the outline at twice its width, the outer half masked
+            // away, so it follows a joined tab's curves too.
+            border.frame = bounds
+            border.path = shape
+            border.lineWidth = focusBorder.width * 2
+            let mask = (border.mask as? CAShapeLayer) ?? CAShapeLayer()
+            mask.frame = bounds
+            mask.path = shape
+            border.mask = mask
+        }
+        // Two short strokes in the corner the grip resizes from, inside its curve.
+        let corner = CGPoint(x: clip.bounds.maxX - (rounded ? 5 : 4), y: clip.bounds.maxY - (rounded ? 5 : 4))
+        let path = UIBezierPath()
+        for length: CGFloat in [10, 5] {
+            path.move(to: CGPoint(x: corner.x - length, y: corner.y))
+            path.addLine(to: CGPoint(x: corner.x, y: corner.y - length))
+        }
+        grip.path = path.cgPath
         layoutResizeHandles()
     }
 
-    private func updateBorder() {
-        guard !fillsWindow else {
-            clip.layer.borderWidth = 0
-            return
+    /// Fill, outline, focus and depth, from the card's state.
+    private func updateChrome(animated: Bool = false) {
+        let resolved = look.theme
+        clip.backgroundColor = surface ?? look.stripColor
+        clip.layer.cornerRadius = cornerRadius
+        rim.isHidden = fillsWindow || focusBorder != nil
+        grip.isHidden = fillsWindow
+        grip.strokeColor = UIColor(resolved.tabSecondaryText).withAlphaComponent(0.55).cgColor
+
+        let depth: (opacity: Float, radius: CGFloat, offset: CGFloat) = fillsWindow ? (0, 0, 0)
+            : isLifted ? (0.42, 28, 14)
+            : holdsFocus ? (0.34, 22, 10)
+            : (0.2, 14, 6)
+        // Shadows read heavier on a light surface.
+        let lightScale: Float = resolved.isLight ? 0.6 : 1
+        let opacity = depth.opacity * lightScale
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if animated {
+            let presented = layer.presentation() ?? layer
+            let fade = CABasicAnimation(keyPath: "shadowOpacity")
+            fade.fromValue = presented.shadowOpacity
+            let spread = CABasicAnimation(keyPath: "shadowRadius")
+            spread.fromValue = presented.shadowRadius
+            let group = CAAnimationGroup()
+            group.animations = [fade, spread]
+            group.duration = 0.18
+            group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(group, forKey: "depth")
         }
-        clip.layer.borderWidth = holdsFocus ? 1.5 : 1
-        clip.layer.borderColor = (holdsFocus ? highlightColor : UIColor.separator).cgColor
+        layer.shadowOpacity = opacity
+        layer.shadowRadius = depth.radius
+        layer.shadowOffset = CGSize(width: 0, height: depth.offset)
+        ambientShadow.shadowOpacity = fillsWindow ? 0 : 0.18 * lightScale
+        border.isHidden = fillsWindow || focusBorder == nil
+        border.strokeColor = focusBorder?.color.cgColor
+        CATransaction.commit()
+        setNeedsLayout()
     }
 
-    @objc private func dragTitle(_ recognizer: UIPanGestureRecognizer) {
+    @objc private func dragHeader(_ recognizer: UIPanGestureRecognizer) {
         onDrag?(recognizer.translation(in: superview), recognizer.state)
-    }
-
-    @objc private func tapTitle() {
-        onRaise?()
     }
 
     /// The resize handles reach past the card's edges.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let reach = fillsWindow ? 0 : Self.resizeHandleOutset
         return bounds.insetBy(dx: -reach, dy: -reach).contains(point)
+    }
+
+    /// Beside a joined tab the layout shows through, and takes the touch.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        guard joinsTab, let hit, hit === headerView || hit.isDescendant(of: headerView),
+              !tabRect.contains(point) else { return hit }
+        return nil
+    }
+}
+
+// MARK: - Arriving and leaving
+
+extension FloatingPaneLayerView {
+    /// Grows in from its capsule when it comes back from minimized, else
+    /// settles in from slightly smaller.
+    func animateIn(from capsule: CGRect?) {
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        alpha = 0
+        if !reduceMotion {
+            transform = capsule.map { Self.transform(from: frame, to: $0) }
+                ?? CGAffineTransform(translationX: 0, y: 10).scaledBy(x: 0.94, y: 0.94)
+        }
+        UIView.animate(springDuration: reduceMotion ? 0.2 : 0.42, bounce: 0.12) {
+            self.alpha = 1
+            self.transform = .identity
+        }
+    }
+
+    /// Flies a departing card's snapshot into its capsule, or fades it away.
+    static func animateOut(_ snapshot: UIView, to capsule: CGRect?) {
+        snapshot.isUserInteractionEnabled = false
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        UIView.animate(springDuration: reduceMotion ? 0.18 : 0.36, bounce: 0) {
+            snapshot.alpha = 0
+            if !reduceMotion {
+                snapshot.transform = capsule.map { transform(from: snapshot.frame, to: $0) }
+                    ?? CGAffineTransform(scaleX: 0.96, y: 0.96)
+            }
+        } completion: { _ in
+            snapshot.removeFromSuperview()
+        }
+    }
+
+    /// Maps `frame` onto `target`'s center, uniformly scaled so text stays square.
+    private static func transform(from frame: CGRect, to target: CGRect) -> CGAffineTransform {
+        guard frame.width > 0, frame.height > 0 else { return .identity }
+        let scale = max(target.width / frame.width, target.height / frame.height)
+        return CGAffineTransform(translationX: target.midX - frame.midX, y: target.midY - frame.midY)
+            .scaledBy(x: scale, y: scale)
+    }
+}
+
+// MARK: - Header menu
+
+extension FloatingPaneLayerView: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard !fillsWindow else { return nil }
+        let elements = menuElements?() ?? []
+        let close = UIAction(title: String(localized: "Close", comment: "Rex: close a floating pane"),
+                             image: UIImage(systemName: "xmark"), attributes: .destructive) { [weak self] _ in
+            self?.header.onClose()
+        }
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            UIMenu(children: elements + [UIMenu(options: .displayInline, children: [close])])
+        })
     }
 }
 
@@ -455,14 +659,17 @@ extension FloatingPaneLayerView {
     fileprivate func layoutResizeHandles() {
         let outset = Self.resizeHandleOutset, inset = Self.resizeHandleInset, corner: CGFloat = 16
         let width = bounds.width, height = bounds.height
+        // Beside a joined tab the top edge is the pane's, below the tab's height.
+        let top = joinsTab ? headerHeight : 0
+        let topStart = joinsTab ? tabRect.maxX : inset
         for handle in resizeHandleViews {
             let frame: CGRect = switch handle.edges {
-            case .top: CGRect(x: inset, y: -outset, width: width - inset * 2, height: outset + inset)
+            case .top: CGRect(x: topStart, y: top - outset, width: max(0, width - inset - topStart), height: outset + inset)
             case .bottom: CGRect(x: corner, y: height - inset, width: width - corner * 2, height: outset + inset)
-            case .left: CGRect(x: -outset, y: inset, width: outset + inset, height: height - inset - corner)
-            case .right: CGRect(x: width - inset, y: inset, width: outset + inset, height: height - inset - corner)
-            case [.top, .left]: CGRect(x: -outset, y: -outset, width: outset + inset, height: outset + inset)
-            case [.top, .right]: CGRect(x: width - inset, y: -outset, width: outset + inset, height: outset + inset)
+            case .left: CGRect(x: -outset, y: top + inset, width: outset + inset, height: height - top - inset - corner)
+            case .right: CGRect(x: width - inset, y: top + inset, width: outset + inset, height: height - top - inset - corner)
+            case [.top, .left]: CGRect(x: -outset, y: top - outset, width: outset + inset, height: outset + inset)
+            case [.top, .right]: CGRect(x: width - inset, y: top - outset, width: outset + inset, height: outset + inset)
             case [.bottom, .left]: CGRect(x: -outset, y: height - corner, width: outset + corner, height: outset + corner)
             default: CGRect(x: width - corner, y: height - corner, width: outset + corner, height: outset + corner)
             }
@@ -586,3 +793,15 @@ extension FloatingResizeHandle: UIPointerInteractionDelegate {
     }
 }
 #endif
+
+extension UIView {
+    /// The floating card this view sits in, if any.
+    var enclosingFloatingCard: FloatingPaneLayerView? {
+        var view = superview
+        while let current = view {
+            if let card = current as? FloatingPaneLayerView { return card }
+            view = current.superview
+        }
+        return nil
+    }
+}

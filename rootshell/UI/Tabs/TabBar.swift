@@ -1462,15 +1462,13 @@ struct TabBarItem: View, Equatable {
             id: tab.id,
             title: tab.title,
             isSelected: isOnly || isSelected,
-            selectedBackgroundColor: style == .integrated
-                ? (theme.terminalSurfaceBackground ?? theme.selectedBackground)
-                : theme.selectedBackground,
+            selectedBackgroundColor: theme.selectedFill(for: style),
             unselectedBackgroundColor: theme.inactiveHoverBackground(for: style),
-            textColor: style == .integrated && (isOnly || isSelected) ? theme.integratedSelectedText : theme.tabText,
+            textColor: theme.titleColor(for: style, selected: isOnly || isSelected),
             secondaryTextColor: theme.tabSecondaryText,
             isLightTheme: theme.isLight,
             integratedEdgePalette: theme.integratedEdgePalette,
-            indicatorColor: style == .ledger ? theme.ledgerIndicator : theme.tabText,
+            indicatorColor: theme.indicatorColor(for: style),
             namespace: tabNamespace,
             onTap: onTap,
             onClose: onClose,

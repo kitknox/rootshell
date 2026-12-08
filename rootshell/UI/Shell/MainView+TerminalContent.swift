@@ -1542,6 +1542,8 @@ extension MainView {
         }
         .environment(\.paneCardBackdrop, cardBackdrop)
         .environment(\.paneCardRimPalette, theme.integratedEdgePalette)
+        .environment(\.floatingPaneTheme, FloatingPaneTheme(
+            theme: theme, style: topTabStyle, strip: tabBarChromeBackground(theme)))
         // Keyboard too: a floating keyboard reports a strip-sized keyboard
         // region that would lift the cards out of the strip.
         .ignoresSafeArea([.container, .keyboard], edges: paneCardsEnterHomeIndicatorStrip ? .bottom : [])

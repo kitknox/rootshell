@@ -40,12 +40,22 @@ extension RexController {
         }
     }
 
-    /// A layer's name: its pane's title, else its block's label.
+    /// A layer's name: its pane's, as a tab would show it, else its block's label.
     func title(of layer: RexLayer) -> String {
         let pane = layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first
-        return pane.map { $0.title == "ghostty" ? "" : $0.title }.flatMap { $0.isEmpty ? nil : $0 }
+        return pane.flatMap { displayTitle(of: $0) }
             ?? layer.blocks.lazy.compactMap { $0.label }.first { !$0.isEmpty }
             ?? String(localized: "Floating Pane", comment: "Rex: title of a floating pane with no title")
+    }
+
+    /// A layer's logo, as its pane's tab would show it.
+    func mark(of layer: RexLayer) -> BrandMark? {
+        guard let pane = layer.blocks.lazy.compactMap({ self.paneViews[$0.blockId] }).first else { return nil }
+        let store = SettingsStore.shared
+        return AgentBrandMark.logoMark(
+            agentID: pane.presentation.detectedAgentRow?.agentID, presentation: pane.presentation,
+            agentMarks: store.value(Settings.CodingAgents.attentionBadges),
+            programIcons: store.value(Settings.Tabs.programIcons))
     }
 
     /// The floating layer `view`'s block is in; nil when it is in the layout.

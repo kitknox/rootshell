@@ -18,6 +18,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
     @Environment(\.terminalKeyboardUnderlap) private var terminalKeyboardUnderlap
     @Environment(\.paneCardBackdrop) private var paneCardBackdrop
     @Environment(\.paneCardRimPalette) private var paneCardRimPalette
+    @Environment(\.floatingPaneTheme) private var floatingPaneTheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     let tree: SplitTree<SplitPaneView>
     let onResize: (SplitTree<SplitPaneView>.Node, Double) -> Void
@@ -57,6 +58,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
         uiView.highlightColor = uiView.tintColor ?? UIColor.systemBlue
         uiView.cardBackdropColor = paneCardBackdrop.map { UIColor($0) }
         uiView.cardRimPalette = paneCardRimPalette ?? .fallback
+        uiView.floatingTheme = floatingPaneTheme
         uiView.cardRimIncreasedContrast = colorSchemeContrast == .increased
         uiView.integratedTabJoin = integratedTabJoin
         uiView.surfaceTabID = tabID
@@ -191,7 +193,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     private var paneSwapSourceViewID: UUID?
     private var sceneDeactivationObserver: NSObjectProtocol?
     private var roundedPanesObserver: NSObjectProtocol?
-    private var roundsPanes = PaneCardStyle.isEnabled
+    private(set) var roundsPanes = PaneCardStyle.isEnabled
     private var paneZoomPresentationGeneration = 0
 
     private var windowCanPresentPaneZoomPicker: Bool {
@@ -548,6 +550,12 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var floatingContainers: [ObjectIdentifier: UIView] = [:]
     var floatingFrameOverrides: [String: CGRect] = [:]
     var floatingTaskbar: FloatingTaskbarView?
+    /// The tab bar's look, which the cards' headers wear.
+    var floatingTheme = FloatingPaneTheme.fallback {
+        didSet { if oldValue != floatingTheme { refreshFloatingCards() } }
+    }
+    /// The server added, removed or minimized a group since the last layout.
+    var floatingTransitionPending = false
     private var hasCompletedHerdrLayout = false
     private let herdrMetricsRefresh = HerdrLayoutRefresh()
     private var needsFocusRestoration = false
@@ -734,6 +742,10 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         let treeChanged = self.tree?.root != tree.root || self.tree?.zoomed != tree.zoomed
             || self.tree?.floating != tree.floating || self.tree?.minimized != tree.minimized
         if self.tree?.floating != tree.floating { dropSettledFloatingOverrides(old: self.tree?.floating ?? [], new: tree.floating) }
+        if let old = self.tree,
+           old.floating.map(\.id) != tree.floating.map(\.id) || old.minimized.map(\.id) != tree.minimized.map(\.id) {
+            floatingTransitionPending = true
+        }
         let focusChanged = self.focusedPane !== focusedPane
         if treeChanged || focusChanged { dismissPaneZoomPicker(restoreFocus: false) }
         if treeChanged { hasCompletedHerdrLayout = false }
@@ -2062,7 +2074,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         paneCardGaps.update(gaps.copy(using: &transform), for: surfaceTabID, from: self)
     }
 
-    private func resolvedBorderColor() -> UIColor {
+    func resolvedBorderColor() -> UIColor {
         let store = SettingsStore.shared
         switch store.value(Settings.Window.splitFocusBorderColor) {
         case .accent:
@@ -2088,6 +2100,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
         // Rims step aside for the focus border.
         updateCardDepth()
+        refreshFloatingCards()
         // Corner radii and host tints were just applied.
         pushPaneUnderlay()
         pushIntegratedTabSurface()
@@ -2220,7 +2233,7 @@ final class CardRimView: UIView {
     /// for a bottom bar.
     func update(cards: [CGRect], color: UIColor, lineWidth: CGFloat,
                 opening: ClosedRange<CGFloat>?, openingEdgeY: CGFloat,
-                openingPosition: TabBarPosition = .top) {
+                openingPosition: TabBarPosition = .top, cornerRadius: CGFloat = PaneCardStyle.cornerRadius) {
         while rims.count < cards.count {
             let rim = Rim()
             layer.addSublayer(rim.host)
@@ -2228,7 +2241,7 @@ final class CardRimView: UIView {
         }
         let topColor = color.cgColor
         let bottomColor = color.withAlphaComponent(color.cgColor.alpha * PaneCardStyle.rimBottomFraction).cgColor
-        let radius = PaneCardStyle.cornerRadius
+        let radius = cornerRadius
         for (index, rim) in rims.enumerated() {
             guard index < cards.count else {
                 rim.host.isHidden = true
@@ -2245,7 +2258,7 @@ final class CardRimView: UIView {
             let inset = lineWidth / 2
             rim.stroke.path = UIBezierPath(
                 roundedRect: bounds.insetBy(dx: inset, dy: inset),
-                cornerRadius: radius - inset).cgPath
+                cornerRadius: max(0, radius - inset)).cgPath
 
             // Only the straight edge of an edge-row card opens. Off-card,
             // the opening collapses toward the tab.

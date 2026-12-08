@@ -21,6 +21,8 @@ struct SplitTree<ViewType: UIView & Identifiable> {
     struct Minimized: Equatable {
         let id: String
         let title: String
+        /// Its pane's logo, as the pane's tab would show it.
+        var mark: BrandMark? = nil
     }
 
     /// A group of panes floating over the layout at a place of its own.
