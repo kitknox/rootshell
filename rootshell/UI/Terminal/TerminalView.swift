@@ -1237,14 +1237,15 @@ extension Ghostty {
             static let carriageReturn = "\r"
         }
 
+        /// Whether a pointer is over this view. Tracked on iPad too: Command
+        /// only re-checks the link under a pointer that is really here.
+        var isMouseInsideView: Bool = false
+
         #if targetEnvironment(macCatalyst)
         // MARK: Cursor Management (Mac Catalyst)
 
         /// Current cursor to display when mouse is over this view
         var currentCursor: NSCursor = .iBeam
-
-        /// Whether the mouse is currently inside this view's bounds
-        var isMouseInsideView: Bool = false
 
         /// Cursor registration token while hovered (Mac Catalyst only)
         var cursorToken: UUID?
@@ -1453,6 +1454,9 @@ extension Ghostty {
         /// libghostty no press, so the matching release must not reach it
         /// either: Ghostty opens links on release and would open it again.
         var mouseReleaseSuppressedForLink = false
+        /// Whether Ghostty holds a Command key press sent for link hover, so
+        /// its release goes out exactly once.
+        var linkHoverCommandKeySent = false
         var selectionMouseDragActive = false {
             didSet { if selectionMouseDragActive { cancelHerdrReturnToLive() } }
         }
@@ -1531,7 +1535,14 @@ extension Ghostty {
         /// Currently held hardware keyboard modifiers (tracked for mouse event modifier state).
         var heldHardwareModifiers: Ghostty.Input.Mods {
             get { inputController.heldHardwareModifiers }
-            set { inputController.heldHardwareModifiers = newValue }
+            set {
+                inputController.heldHardwareModifiers = newValue
+                #if !targetEnvironment(macCatalyst)
+                // iPad hover reads this value, so every writer also reports
+                // Command here. Catalyst reads live event flags instead.
+                syncLinkHoverCommandKey(mods: newValue)
+                #endif
+            }
         }
 
         // GCKeyboard modifier state can remain stale across app/window deactivation
@@ -2552,9 +2563,32 @@ extension Ghostty {
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
         }
 
+        /// Reports Command going down or up to Ghostty as a key event, as
+        /// AppKit's flagsChanged would. Ghostty answers a modifier key by
+        /// re-checking the link under the pointer: no motion report, no pointer reveal.
+        func syncLinkHoverCommandKey(mods: Ghostty.Input.Mods) {
+            let down = mods.contains(.cmd)
+            guard down != linkHoverCommandKeySent else { return }
+            // A press needs a pointer resting in the focused pane. The release
+            // always follows it, so an underline can never stick.
+            if down {
+                guard surface != nil, isFirstResponder, windowIsActiveForFocus(),
+                      isMouseInsideView, !mousePressed else { return }
+            }
+            linkHoverCommandKeySent = down
+            guard let surface,
+                  let nativeKeyCode = Ghostty.Input.nativeKeyCode(for: .keyboardLeftGUI) else { return }
+            let event = Ghostty.Input.KeyEvent(
+                nativeKeyCode: nativeKeyCode,
+                action: down ? .press : .release,
+                mods: mods
+            )
+            _ = event.withCValue { ghostty_surface_key(surface, $0) }
+        }
+
         #if targetEnvironment(macCatalyst)
-        /// Command pressed or released over a resting pointer changes whether
-        /// the link under it is underlined.
+        /// On Mac a modifier pressed on its own reaches no key handler, so
+        /// AppKit's flags-changed events report Command for link hover.
         private func setupModifierFlagsObserver() {
             ModifierFlagsMonitor.installIfNeeded()
             let observer = NotificationCenter.default.addObserver(
@@ -2564,7 +2598,7 @@ extension Ghostty {
             ) { [weak self] note in
                 let flags = note.userInfo?[ModifierFlagsMonitor.flagsKey] as? UInt ?? 0
                 MainActor.assumeIsolated {
-                    self?.refreshLinkHoverForRestingPointer(mods: ModifierFlagsMonitor.ghosttyMods(flags))
+                    self?.syncLinkHoverCommandKey(mods: ModifierFlagsMonitor.ghosttyMods(flags))
                 }
             }
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
@@ -4117,6 +4151,8 @@ extension Ghostty {
                 syncSelectionHandlesForSurfaceActivity()
                 #if targetEnvironment(macCatalyst)
                 clearCursorRegistration()
+                #else
+                isMouseInsideView = false
                 #endif
                 return
             }
