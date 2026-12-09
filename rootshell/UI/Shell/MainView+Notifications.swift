@@ -187,6 +187,8 @@ extension MainView {
         }
 
         // Tab ids are unique across windows, so only the owning window acts.
+        setupBrowserObservers()
+
         observerBag.observeOnMainActor(.newLocalFloatingPane) { [self] notification in
             guard let tabID = notification.userInfo?[LocalFloatingPanes.tabIDKey] as? UUID,
                   self.terminals.contains(where: { $0.id == tabID }) else { return }
@@ -460,6 +462,7 @@ extension MainView {
 
         observerBag.observeOnMainActor(.increaseFontSize) { [self] notification in
             guard self.shouldHandleNotification(notification) else { return }
+            if let browser = self.focusedBrowserPane { browser.stepZoom(1); return }
             guard terminals.indices.contains(selectedTabIndex),
                   let focusedTerminal = terminals[selectedTabIndex].focusedTerminal,
                   focusedTerminal.surface != nil
@@ -475,6 +478,7 @@ extension MainView {
 
         observerBag.observeOnMainActor(.decreaseFontSize) { [self] notification in
             guard self.shouldHandleNotification(notification) else { return }
+            if let browser = self.focusedBrowserPane { browser.stepZoom(-1); return }
             guard terminals.indices.contains(selectedTabIndex),
                   let focusedTerminal = terminals[selectedTabIndex].focusedTerminal,
                   focusedTerminal.surface != nil
@@ -490,6 +494,7 @@ extension MainView {
 
         observerBag.observeOnMainActor(.resetFontSize) { [self] notification in
             guard self.shouldHandleNotification(notification) else { return }
+            if let browser = self.focusedBrowserPane { browser.setZoom(1); return }
             guard terminals.indices.contains(selectedTabIndex),
                   let focusedTerminal = terminals[selectedTabIndex].focusedTerminal,
                   focusedTerminal.surface != nil
@@ -505,6 +510,7 @@ extension MainView {
 
         observerBag.observeOnMainActor(.startSearch) { [self] notification in
             guard self.shouldHandleNotification(notification) else { return }
+            if let browser = self.focusedBrowserPane { browser.presentFind(); return }
             guard terminals.indices.contains(selectedTabIndex),
                   let focusedTerminal = terminals[selectedTabIndex].focusedTerminal
             else { return }
@@ -920,7 +926,7 @@ extension MainView {
     // MARK: - Window Filtering Helper
     
     /// Check if a TerminalView belongs to this window
-    private func belongsToThisWindow(_ pane: SplitPaneView?) -> Bool {
+    func belongsToThisWindow(_ pane: SplitPaneView?) -> Bool {
         guard let pane = pane else { return false }
 
         // Check if the pane exists in any of this window's tabs

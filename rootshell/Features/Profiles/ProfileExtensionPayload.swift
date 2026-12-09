@@ -27,6 +27,8 @@ struct ProfileExtensionPayload: Codable, Hashable, Sendable {
     var vncConfig: VNCConnectionConfig?
     /// KVM over IP configuration, when this profile is a KVM profile.
     var kvmConfig: KVMConnectionConfig?
+    /// Browser settings, when this profile is a browser profile.
+    var browserConfig: BrowserProfileConfig?
     var localConfig: LocalProfileConfig?
     var themeName: String?
     /// Independent revision for theme changes, including clearing an override.
@@ -37,6 +39,7 @@ struct ProfileExtensionPayload: Codable, Hashable, Sendable {
         version: Int = ProfileExtensionPayload.currentVersion,
         vncConfig: VNCConnectionConfig? = nil,
         kvmConfig: KVMConnectionConfig? = nil,
+        browserConfig: BrowserProfileConfig? = nil,
         localConfig: LocalProfileConfig? = nil,
         themeName: String? = nil,
         themeModifiedAt: Date? = nil,
@@ -46,6 +49,7 @@ struct ProfileExtensionPayload: Codable, Hashable, Sendable {
         self.trzszConnectTimeoutSec = trzszConnectTimeoutSec.flatMap { (1...120).contains($0) ? $0 : nil }
         self.vncConfig = vncConfig
         self.kvmConfig = kvmConfig
+        self.browserConfig = browserConfig
         self.localConfig = localConfig
         self.themeName = themeName
         self.themeModifiedAt = themeModifiedAt
@@ -54,11 +58,11 @@ struct ProfileExtensionPayload: Codable, Hashable, Sendable {
     /// True when nothing meaningful is stored. Empty envelopes are omitted
     /// from profile JSON and never written to CKRecords.
     var isEmpty: Bool {
-        vncConfig == nil && kvmConfig == nil && localConfig == nil && themeName == nil && themeModifiedAt == nil && trzszConnectTimeoutSec == nil
+        vncConfig == nil && kvmConfig == nil && browserConfig == nil && localConfig == nil && themeName == nil && themeModifiedAt == nil && trzszConnectTimeoutSec == nil
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, vncConfig, kvmConfig, localConfig, themeName, themeModifiedAt, trzszConnectTimeoutSec
+        case version, vncConfig, kvmConfig, browserConfig, localConfig, themeName, themeModifiedAt, trzszConnectTimeoutSec
     }
 
     init(from decoder: Decoder) throws {
@@ -69,6 +73,7 @@ struct ProfileExtensionPayload: Codable, Hashable, Sendable {
         // Field-level tolerance: a bad vncConfig must not sink the envelope.
         vncConfig = (try? container.decodeIfPresent(VNCConnectionConfig.self, forKey: .vncConfig)) ?? nil
         kvmConfig = (try? container.decodeIfPresent(KVMConnectionConfig.self, forKey: .kvmConfig)) ?? nil
+        browserConfig = (try? container.decodeIfPresent(BrowserProfileConfig.self, forKey: .browserConfig)) ?? nil
         localConfig = try? container.decodeIfPresent(LocalProfileConfig.self, forKey: .localConfig)
         themeName = try? container.decodeIfPresent(String.self, forKey: .themeName)
         themeModifiedAt = try? container.decodeIfPresent(Date.self, forKey: .themeModifiedAt)
@@ -87,6 +92,7 @@ struct ProfileExtensionPayload: Codable, Hashable, Sendable {
         try container.encodeIfPresent(trzszConnectTimeoutSec, forKey: .trzszConnectTimeoutSec)
         try container.encodeIfPresent(vncConfig, forKey: .vncConfig)
         try container.encodeIfPresent(kvmConfig, forKey: .kvmConfig)
+        try container.encodeIfPresent(browserConfig, forKey: .browserConfig)
         try container.encodeIfPresent(localConfig, forKey: .localConfig)
         try container.encodeIfPresent(themeName, forKey: .themeName)
         try container.encodeIfPresent(themeModifiedAt, forKey: .themeModifiedAt)

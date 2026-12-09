@@ -26,12 +26,11 @@ final class LocalFloatingPanes: FloatingPaneController {
 
     private init() {}
 
-    /// Whether `tab` holds its own panes: no multiplexer, gateway or web
-    /// page owns its layout.
+    /// Whether `tab` holds its own panes: no multiplexer or gateway owns
+    /// its layout.
     static func holds(_ tab: TabModel) -> Bool {
         guard !tab.isTmuxWindow, !tab.isTmuxGateway, !tab.isHerdrWindow, !tab.isHerdrGateway,
-              !tab.isHerdrCoreWindow, !tab.isHerdrCoreGateway, !tab.isRexWindow, !tab.isRexGateway,
-              tab.webPreview == nil else { return false }
+              !tab.isHerdrCoreWindow, !tab.isHerdrCoreGateway, !tab.isRexWindow, !tab.isRexGateway else { return false }
         return !tab.splitTree.terminalLeaves.contains {
             $0.isTmuxPane || $0.isHerdrPane || $0.isHerdrCorePane || $0.isRexPane
         }
@@ -90,24 +89,29 @@ final class LocalFloatingPanes: FloatingPaneController {
         return hidden + shown
     }
 
-    func floatingLayer(of view: Ghostty.TerminalView) -> String? {
+    func floatingLayer(of view: Ghostty.TerminalView) -> String? { floatingLayer(ofPane: view) }
+    func canFloat(_ view: Ghostty.TerminalView) -> Bool { canFloat(pane: view) }
+    func displayTitle(of view: Ghostty.TerminalView) -> String? { displayTitle(ofPane: view) }
+    func requestFloat(_ view: Ghostty.TerminalView) { requestFloat(pane: view) }
+
+    func floatingLayer(ofPane view: SplitPaneView) -> String? {
         guard let tree = Self.tab(of: view)?.splitTree else { return nil }
         return tree.floatingLayer(containing: view)?.id
     }
 
     /// The layout keeps another pane, so it never empties.
-    func canFloat(_ view: Ghostty.TerminalView) -> Bool {
+    func canFloat(pane view: SplitPaneView) -> Bool {
         guard let tab = Self.tab(of: view), Self.holds(tab), let root = tab.splitTree.root,
               root.contains(view) else { return false }
         return root.leaves().count > 1
     }
 
-    func displayTitle(of view: Ghostty.TerminalView) -> String? {
+    func displayTitle(ofPane view: SplitPaneView) -> String? {
         FloatingPanes.title(of: view)
     }
 
     private func title(of layer: Tree.Floating) -> String {
-        layer.node.leaves().lazy.compactMap(\.asTerminal).compactMap { FloatingPanes.title(of: $0) }.first
+        layer.node.leaves().lazy.compactMap { FloatingPanes.title(of: $0) }.first
             ?? (layer.title.isEmpty ? FloatingPanes.untitled : layer.title)
     }
 
@@ -120,7 +124,7 @@ final class LocalFloatingPanes: FloatingPaneController {
     }
 
     func canOpenFloatingPane(in tab: TabModel) -> Bool {
-        Self.sourceTerminal(in: tab) != nil
+        Self.sourceTerminal(in: tab) != nil || tab.focusedPane is BrowserPaneView
     }
 
     /// The window holding `tab` builds the shell, as it does a split's.
@@ -146,11 +150,11 @@ final class LocalFloatingPanes: FloatingPaneController {
 
     /// Floats a pane of the layout, or docks a floating one beside the
     /// layout's last pane. The pane keeps the keyboard either way.
-    func requestFloat(_ view: Ghostty.TerminalView) {
+    func requestFloat(pane view: SplitPaneView) {
         guard let tab = Self.tab(of: view) else { return }
         if tab.splitTree.floatingLayer(containing: view) != nil {
             requestDock(view)
-        } else if canFloat(view) {
+        } else if canFloat(pane: view) {
             tab.splitTree = Self.adding(view, to: tab.splitTree.remove(.leaf(view: view)), size: 0.7)
         }
     }
@@ -231,7 +235,7 @@ final class LocalFloatingPanes: FloatingPaneController {
         for id in layerIDs {
             if minimized, let index = tree.floating.firstIndex(where: { $0.id == id && Self.isLocalLayer(id) }) {
                 let layer = tree.floating.remove(at: index)
-                let mark = layer.node.leaves().lazy.compactMap(\.asTerminal).first.flatMap { FloatingPanes.mark(of: $0) }
+                let mark = layer.node.leaves().first.flatMap { FloatingPanes.mark(of: $0) }
                 tree.minimized.append(Tree.Minimized(id: id, title: title(of: layer), mark: mark, layer: layer))
                 moved.append(layer)
             } else if !minimized, let index = tree.minimized.firstIndex(where: { $0.id == id }),

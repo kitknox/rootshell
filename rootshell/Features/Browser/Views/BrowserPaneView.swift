@@ -1,0 +1,1063 @@
+//
+//  BrowserPaneView.swift
+//  rootshell
+//
+//  A web page as a split-tree pane: tiled beside terminals, floating or
+//  minimized. The WKWebView is a direct subview so it can hold the keyboard;
+//  the SwiftUI chrome sits above it. Pages load only after the session's
+//  proxy is up, so nothing leaves outside the chosen route.
+//
+//  Copyright (c) 2026 Kit Knox / Rootshell LLC
+//
+
+import Combine
+import SwiftUI
+import UIKit
+import WebKit
+
+/// What the chrome and overlays show for one pane.
+@MainActor
+@Observable
+final class BrowserPageModel {
+    enum Overlay: Equatable {
+        case start
+        case error(title: String, message: String)
+        case refused(host: String)
+        case certificate(host: String, port: Int, summary: String)
+        case suggestions
+    }
+
+    var url: URL?
+    var title = ""
+    var isLoading = false
+    var progress: Double = 0
+    var canGoBack = false
+    var canGoForward = false
+    var isSecure = false
+    var addressText = ""
+    var isEditingAddress = false
+    /// The address bar should hold the keyboard: set from the tap or ⌘L,
+    /// before SwiftUI focuses the field, and kept while the app or window
+    /// is away, so the page never takes the keyboard back mid-edit.
+    var addressFocusIntent = false
+    /// Bumped to put the caret in the address field.
+    var focusAddressRequest = 0
+    var overlay: Overlay?
+    var pageZoom: Double = 1
+    var downloads: [BrowserDownloadItem] = []
+
+    enum Sheet: String, Identifiable {
+        case log, library, downloads
+        var id: String { rawValue }
+    }
+
+    var sheet: Sheet?
+    var showsRoute = false
+    var showsShield = false
+    var showsCustomAgent = false
+    var customAgentText = ""
+    /// A Duo side rail carries the bar's buttons.
+    var controlsInRail = false
+    /// The bar sits at the bottom, in thumb reach (iPhone with a bottom tab bar).
+    var chromeAtBottom = false
+    /// This tab's route, mirrored for views that follow it.
+    var route: BrowserRoute = .automatic
+}
+
+struct BrowserDownloadItem: Identifiable, Equatable {
+    enum State: Equatable { case running, finished, failed(String) }
+    let id = UUID()
+    let filename: String
+    var fileURL: URL?
+    var state: State
+}
+
+/// A new browser page asked for by a keybind or menu.
+struct BrowserPageRequest {
+    enum Kind { case tab, privateTab, floating }
+    static let userInfoKey = "browserPageRequest"
+    let kind: Kind
+
+    init(kind: Kind) { self.kind = kind }
+
+    init(action: KeybindAction) {
+        switch action {
+        case .new_private_browser: kind = .privateTab
+        case .new_floating_browser: kind = .floating
+        default: kind = .tab
+        }
+    }
+}
+
+extension Notification.Name {
+    /// Asks the opener's window to place a page. Object: the opener pane;
+    /// userInfo: `BrowserPlacementRequest.userInfoKey`.
+    static let browserPaneRequestsPlacement = Notification.Name("com.rootshell.browserPaneRequestsPlacement")
+    /// A keybind or menu wants a new browser page; userInfo may carry a `BrowserPageRequest`.
+    static let newBrowserPage = Notification.Name("com.rootshell.newBrowserPage")
+}
+
+/// A page the opener wants placed: an already built pane (a popup WebKit is
+/// waiting on) or a config to build one from.
+struct BrowserPlacementRequest {
+    static let userInfoKey = "browserPlacement"
+    var pane: BrowserPaneView?
+    var config: BrowserSessionConfig
+    var placement: BrowserPlacement
+}
+
+final class BrowserPaneView: SplitPaneView, ConnectionPane {
+    static let chromeHeight: CGFloat = 44
+
+    private(set) var config: BrowserSessionConfig
+    /// This tab's jar and route; a route change moves the tab to another session.
+    private(set) var session: BrowserSession
+    let model = BrowserPageModel()
+    var windowId: String
+    var sourceProfileID: UUID? { config.profileID }
+    var userOverrideTitle: String? {
+        didSet { refreshTitle() }
+    }
+
+    private(set) var webView: WKWebView?
+    private var popupConfiguration: WKWebViewConfiguration?
+    private var chromeHost: UIHostingController<BrowserChromeView>?
+    private var overlayHost: UIHostingController<BrowserOverlayView>?
+    private let titleSubject = CurrentValueSubject<String, Never>("")
+    private var observations: [NSKeyValueObservation] = []
+    private var isClosed = false
+    private var isOccluded = false
+    private var overlayOwnsKeyboard = false
+    private var stateSaveTask: Task<Void, Never>?
+    private var pendingTrust: (trust: SecTrust, host: String, port: Int)?
+    private var backgroundObserver: NSObjectProtocol?
+    /// Downloads in flight and where each is saved.
+    private var downloadFiles: [ObjectIdentifier: URL] = [:]
+    private let openedAt = Date()
+
+    init(config: BrowserSessionConfig, windowId: String, uuid: UUID = UUID(),
+         popupConfiguration: WKWebViewConfiguration? = nil) {
+        self.config = config
+        self.windowId = windowId
+        self.popupConfiguration = popupConfiguration
+        self.session = BrowserSessions.session(for: config)
+        super.init(uuid: uuid, frame: .zero)
+        BrowserSessions.retain(session)
+        backgroundColor = .systemBackground
+        clipsToBounds = true
+        model.pageZoom = config.pageZoom ?? 1
+        model.route = config.route
+        if let url = config.url { model.url = url; model.addressText = Self.displayAddress(url) }
+        model.title = config.title ?? ""
+        refreshTitle()
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveStateNow() }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - ConnectionPane
+
+    var paneDisplayName: String { config.displayName }
+
+    var connectionConfig: ConnectionConfig {
+        var current = config
+        current.url = webView?.url ?? model.url ?? config.url
+        current.title = model.title.isEmpty ? config.title : model.title
+        current.pageZoom = model.pageZoom == 1 ? nil : model.pageZoom
+        current.route = session.route
+        return .browser(current)
+    }
+
+    var persistableConnectionConfig: ConnectionConfig? {
+        guard !session.key.isEphemeral, session.route.isPersistable, config.trustedLoopbackPort == nil else { return nil }
+        return connectionConfig
+    }
+
+    var connectionInfo: ConnectionInfo? {
+        let kind: String
+        switch session.key {
+        case .standard: kind = String(localized: "Browser", comment: "Browser session kind")
+        case .profile(let id): kind = ConnectionProfileManager.shared.profile(for: id)?.name ?? String(localized: "Profile", comment: "Browser session kind")
+        case .ephemeral: kind = String(localized: "Private", comment: "Browser session kind")
+        }
+        return .browser(BrowserConnectionInfo(url: webView?.url ?? model.url, routeDescription: session.routeLabel,
+                                              sessionDescription: kind, connectedAt: openedAt))
+    }
+
+    var displayTitlePublisher: AnyPublisher<String, Never> { titleSubject.eraseToAnyPublisher() }
+
+    var brandMark: BrandMark { .symbol(session.key.isEphemeral ? "eye.slash" : "globe") }
+
+    private func refreshTitle() {
+        let override = userOverrideTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved: String
+        if let override, !override.isEmpty {
+            resolved = override
+        } else if !model.title.isEmpty {
+            resolved = model.title
+        } else if let host = model.url?.host() {
+            resolved = host
+        } else {
+            resolved = String(localized: "New Page", comment: "Browser pane title before a page loads")
+        }
+        if presentation.title != resolved { presentation.title = resolved }
+        if titleSubject.value != resolved { titleSubject.send(resolved) }
+    }
+
+    // MARK: - Lifecycle
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, !isClosed else { return }
+        installHostsIfNeeded()
+        if !isOccluded { ensureWebView() }
+        if isLogicallyFocused, !overlayOwnsKeyboard {
+            session.presenter = self
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let atBottom = Self.prefersBottomChrome
+        if model.chromeAtBottom != atBottom { model.chromeAtBottom = atBottom }
+        let height = Self.chromeHeight
+        // A bar on top ignores the window's top inset, as the terminal does
+        // (on the Duo the camera sits beside the rail); one at the bottom
+        // stays clear of the home indicator.
+        let bottomInset = atBottom ? safeAreaInsets.bottom : 0
+        let chrome = atBottom
+            ? CGRect(x: 0, y: max(0, bounds.height - height - bottomInset), width: bounds.width, height: height + bottomInset)
+            : CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        let content = atBottom
+            ? CGRect(x: 0, y: 0, width: bounds.width, height: chrome.minY)
+            : CGRect(x: 0, y: chrome.maxY, width: bounds.width, height: max(0, bounds.height - chrome.maxY))
+        if let chromeHost {
+            let regions: SafeAreaRegions = atBottom ? .container : []
+            if chromeHost.safeAreaRegions != regions { chromeHost.safeAreaRegions = regions }
+        }
+        chromeHost?.view.frame = chrome
+        webView?.frame = content
+        overlayHost?.view.frame = content
+    }
+
+    /// On iPhone the bar follows the tab bar: at the bottom it is in thumb
+    /// reach, as phone browsers place it.
+    static var prefersBottomChrome: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone
+            && SettingsStore.shared.value(Settings.Tabs.barPosition) == .bottom
+    }
+
+    override func setOcclusion(_ visible: Bool) {
+        isOccluded = !visible
+        if visible {
+            if window != nil { ensureWebView() }
+            webView?.setAllMediaPlaybackSuspended(false)
+        } else {
+            webView?.setAllMediaPlaybackSuspended(true)
+        }
+    }
+
+    override func retargetWindow(to windowId: String) {
+        self.windowId = windowId
+    }
+
+    override func prepareForAttachment(to parentViewController: UIViewController?) -> Bool {
+        guard chromeHost != nil || overlayHost != nil else { return true }
+        guard let parentViewController else { return false }
+        for host in [chromeHost as UIViewController?, overlayHost] {
+            guard let host, host.parent !== parentViewController else { continue }
+            host.willMove(toParent: nil)
+            host.removeFromParent()
+            parentViewController.addChild(host)
+            host.didMove(toParent: parentViewController)
+        }
+        return true
+    }
+
+    override func prepareForClose() {
+        guard !isClosed else { return }
+        isClosed = true
+        stateSaveTask?.cancel()
+        BrowserStateStore.remove(for: uuid)
+        observations.removeAll()
+        if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
+        if let webView {
+            webView.stopLoading()
+            webView.navigationDelegate = nil
+            webView.uiDelegate = nil
+            webView.removeFromSuperview()
+        }
+        webView = nil
+        for host in [chromeHost as UIViewController?, overlayHost] {
+            host?.willMove(toParent: nil)
+            host?.view.removeFromSuperview()
+            host?.removeFromParent()
+        }
+        chromeHost = nil
+        overlayHost = nil
+        BrowserSessions.release(session)
+    }
+
+    // MARK: - Hosts
+
+    private func installHostsIfNeeded() {
+        guard chromeHost == nil, let parent = presentingController() else { return }
+        let chrome = UIHostingController(rootView: BrowserChromeView(pane: self, model: model, session: session))
+        chrome.view.backgroundColor = .clear
+        chrome.sizingOptions = []
+        parent.addChild(chrome)
+        addSubview(chrome.view)
+        chrome.didMove(toParent: parent)
+        chromeHost = chrome
+
+        let overlay = UIHostingController(rootView: BrowserOverlayView(pane: self, model: model, session: session))
+        overlay.view.backgroundColor = .clear
+        overlay.sizingOptions = []
+        parent.addChild(overlay)
+        addSubview(overlay.view)
+        overlay.didMove(toParent: parent)
+        overlayHost = overlay
+        updateOverlayVisibility()
+        setNeedsLayout()
+    }
+
+    func updateOverlayVisibility() {
+        overlayHost?.view.isHidden = model.overlay == nil
+        if let overlayHost, model.overlay != nil { bringSubviewToFront(overlayHost.view) }
+    }
+
+    func setOverlay(_ overlay: BrowserPageModel.Overlay?) {
+        model.overlay = overlay
+        updateOverlayVisibility()
+    }
+
+    func presentingController() -> UIViewController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let controller = current as? UIViewController { return controller }
+            responder = current.next
+        }
+        return nil
+    }
+
+    // MARK: - Web view
+
+    @discardableResult
+    func ensureWebView(loadsInitialPage: Bool = true) -> WKWebView {
+        if let webView { return webView }
+        let configuration = popupConfiguration ?? session.makeConfiguration()
+        let isPopup = popupConfiguration != nil
+        popupConfiguration = nil
+        let webView = WKWebView(frame: bounds, configuration: configuration)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.isInspectable = true
+        webView.isFindInteractionEnabled = true
+        webView.allowsLinkPreview = true
+        webView.customUserAgent = session.userAgent.string
+        webView.pageZoom = CGFloat(model.pageZoom)
+        webView.backgroundColor = .systemBackground
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        // Scrolling the page puts the keyboard away, as Safari does.
+        webView.scrollView.keyboardDismissMode = .interactive
+        let tap = UITapGestureRecognizer(target: self, action: #selector(pageTapped))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        webView.addGestureRecognizer(tap)
+        insertSubview(webView, at: 0)
+        self.webView = webView
+        observe(webView)
+        updateSwipeNavigation()
+        setNeedsLayout()
+        if !isPopup, loadsInitialPage { Task { await loadInitialPage() } }
+        return webView
+    }
+
+    private func observe(_ webView: WKWebView) {
+        observations = [
+            webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.urlDidChange(webView.url) }
+            },
+            webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.model.title = webView.title ?? ""
+                    self.refreshTitle()
+                }
+            },
+            webView.observe(\.isLoading, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.model.isLoading = webView.isLoading }
+            },
+            webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.model.progress = webView.estimatedProgress }
+            },
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.model.canGoBack = webView.canGoBack }
+            },
+            webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.model.canGoForward = webView.canGoForward }
+            },
+            webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.model.isSecure = webView.hasOnlySecureContent }
+            },
+        ]
+    }
+
+    private func urlDidChange(_ url: URL?) {
+        guard let url else { return }
+        model.url = url
+        if !model.isEditingAddress { model.addressText = Self.displayAddress(url) }
+        refreshTitle()
+    }
+
+    private func loadInitialPage() async {
+        guard await session.ensureStarted(), let webView, !isClosed else {
+            if case .unavailable(let message) = session.status {
+                setOverlay(.error(title: String(localized: "The browser could not start its route.", comment: "Browser error"), message: message))
+            }
+            return
+        }
+        if config.isPersistable, let state = BrowserStateStore.load(for: uuid) {
+            webView.interactionState = state
+            if webView.url != nil { return }
+        }
+        if let url = config.url ?? session.homepage {
+            load(url)
+        } else {
+            setOverlay(.start)
+            requestAddressFocus()
+        }
+    }
+
+    func load(_ url: URL) {
+        setOverlay(nil)
+        session.noteLoadStarted()
+        Task {
+            guard await session.ensureStarted() else { return }
+            ensureWebView().load(URLRequest(url: url))
+        }
+    }
+
+    /// Loads typed text: an address, or a search where the build allows it.
+    func submitAddress(_ text: String) {
+        let policy = BrowserDestinationPolicy.current
+        let template = SettingsStore.shared.value(Settings.Browser.searchTemplate)
+        guard let url = BrowserAddressInput.url(from: text, allowsSearch: policy.allowsSearch, searchTemplate: template) else {
+            requestAddressFocus()
+            return
+        }
+        model.isEditingAddress = false
+        model.addressFocusIntent = false
+        load(url)
+        focusWebView()
+    }
+
+    /// Whether a lost focus means the user left the field, rather than the
+    /// app or window going to the background with it.
+    var holdsActiveWindow: Bool {
+        window?.isKeyWindow == true && UIApplication.shared.applicationState == .active
+    }
+
+    /// What the address field shows when not editing: the host, and a port
+    /// when there is one, as browsers show the site rather than the URL.
+    static func displayAddress(_ url: URL?) -> String {
+        guard let url, let host = url.host(), !host.isEmpty else { return url?.absoluteString ?? "" }
+        return url.port.map { "\(host):\($0)" } ?? host
+    }
+
+    /// Pages see the tab theme's light or dark for prefers-color-scheme.
+    func applyAppearance(_ scheme: ColorScheme?) {
+        let style: UIUserInterfaceStyle = switch scheme {
+        case .dark: .dark
+        case .light: .light
+        default: .unspecified
+        }
+        if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style }
+    }
+
+    func requestAddressFocus() {
+        model.focusAddressRequest &+= 1
+    }
+
+    func reload(bypassingCache: Bool = false) {
+        setOverlay(nil)
+        guard let webView else { return }
+        if webView.url == nil, let url = model.url ?? config.url {
+            load(url)
+        } else if bypassingCache {
+            webView.reloadFromOrigin()
+        } else {
+            webView.reload()
+        }
+    }
+
+    func stopLoading() { webView?.stopLoading() }
+    func goBack() { webView?.goBack() }
+    func goForward() { webView?.goForward() }
+
+    func go(to item: WKBackForwardListItem) {
+        webView?.go(to: item)
+    }
+
+    func presentFind() {
+        #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        // The find bar rides on Apple's keyboard; under ours it's covered.
+        TextFieldTouchKeyboard.excludeNextField()
+        #endif
+        webView?.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
+
+    /// Closes this page's pane, as a tab's close button would.
+    func closePage() {
+        NotificationCenter.default.post(name: .closeSplit, object: self,
+                                        userInfo: [GhosttyCommandRouting.userInitiatedCloseSplitKey: true])
+    }
+
+    func stepZoom(_ direction: Int) {
+        let steps: [Double] = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+        let current = model.pageZoom
+        let next: Double
+        if direction > 0 {
+            next = steps.first { $0 > current + 0.001 } ?? steps.last!
+        } else {
+            next = steps.last { $0 < current - 0.001 } ?? steps.first!
+        }
+        setZoom(next)
+    }
+
+    func setZoom(_ zoom: Double) {
+        model.pageZoom = zoom
+        webView?.pageZoom = CGFloat(zoom)
+    }
+
+    func applySessionSettings() {
+        guard let webView else { return }
+        webView.customUserAgent = session.userAgent.string
+        webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = session.javaScriptEnabled
+        webView.reload()
+    }
+
+    private func updateSwipeNavigation() {
+        // Alone in its tab the page may swipe back; beside others the app's tab swipe wins.
+        let alone = LocalFloatingPanes.tab(of: self).map { $0.splitTree.paneCount <= 1 } ?? true
+        webView?.allowsBackForwardNavigationGestures = alone
+    }
+
+    // MARK: - Route
+
+    /// Moves this tab to `route`. WebKit sets the proxy per website data
+    /// store, so the tab joins that route's session and its page is rebuilt
+    /// there with its back and forward history.
+    func changeRoute(_ route: BrowserRoute) {
+        guard route != session.route, !isClosed else { return }
+        let state = webView?.interactionState
+        let url = webView?.url ?? model.url
+        if let old = webView {
+            observations.removeAll()
+            old.stopLoading()
+            old.navigationDelegate = nil
+            old.uiDelegate = nil
+            old.removeFromSuperview()
+            webView = nil
+        }
+        let previous = session
+        config.route = route
+        config.unrecognizedRoute = nil
+        // The forward vouched for loopback on the old route only.
+        config.trustedLoopbackPort = nil
+        session = BrowserSessions.session(for: config)
+        BrowserSessions.retain(session)
+        BrowserSessions.release(previous)
+        model.route = route
+        chromeHost?.rootView = BrowserChromeView(pane: self, model: model, session: session)
+        overlayHost?.rootView = BrowserOverlayView(pane: self, model: model, session: session)
+        if isLogicallyFocused { session.presenter = self }
+        let webView = ensureWebView(loadsInitialPage: false)
+        Task {
+            guard await session.ensureStarted(), !isClosed else { return }
+            if let state {
+                webView.interactionState = state
+            } else if let url {
+                webView.load(URLRequest(url: url))
+            }
+        }
+        scheduleStateSave()
+    }
+
+    // MARK: - Opening pages
+
+    /// Opens `url` in a new pane of this session.
+    func open(_ url: URL, placement: BrowserPlacement) {
+        var newConfig = config
+        newConfig.url = url
+        newConfig.title = nil
+        newConfig.route = session.route
+        newConfig.trustedLoopbackPort = nil
+        requestPlacement(BrowserPlacementRequest(pane: nil, config: newConfig, placement: placement))
+    }
+
+    private func requestPlacement(_ request: BrowserPlacementRequest) {
+        NotificationCenter.default.post(name: .browserPaneRequestsPlacement, object: self,
+                                        userInfo: [BrowserPlacementRequest.userInfoKey: request])
+    }
+
+    // MARK: - Focus and keyboard
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    @discardableResult
+    override func focusDidChange(_ focused: Bool, skipResign: Bool = false) -> Bool {
+        if focused {
+            session.presenter = self
+            MenuShortcutState.shared.setPaneShortcutPolicy(.releaseTerminalOnly, for: self)
+            guard !overlayOwnsKeyboard else { return false }
+            KeyboardTracker.shared.setInputOwnerWindow(window)
+            return focusWebView()
+        } else {
+            MenuShortcutState.shared.setPaneShortcutPolicy(.standard, for: self)
+            if !skipResign {
+                webView?.resignFirstResponder()
+                endEditing(true)
+            }
+            return false
+        }
+    }
+
+    @discardableResult
+    func focusWebView() -> Bool {
+        guard window != nil else { return false }
+        // The address field is part of this pane; leave it the keyboard, and
+        // hand it back if the app or window took it mid-edit.
+        if let chrome = chromeHost?.view, Self.containsFirstResponder(chrome) { return true }
+        if model.addressFocusIntent {
+            requestAddressFocus()
+            return true
+        }
+        if let webView, webView.becomeFirstResponder() { return true }
+        return becomeFirstResponder()
+    }
+
+    private static func containsFirstResponder(_ view: UIView) -> Bool {
+        if view.isFirstResponder { return true }
+        return view.subviews.contains { containsFirstResponder($0) }
+    }
+
+    override func setOverlayOwnsKeyboard(_ owns: Bool) {
+        guard overlayOwnsKeyboard != owns else { return }
+        overlayOwnsKeyboard = owns
+        if owns {
+            webView?.resignFirstResponder()
+            endEditing(true)
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.reclaimKeyboard(attempt: 0) }
+        }
+    }
+
+    /// A dismissing sheet keeps `presentedViewController` set for a while.
+    private func reclaimKeyboard(attempt: Int) {
+        guard !overlayOwnsKeyboard, isLogicallyFocused, !isClosed, window != nil else { return }
+        if window?.rootViewController?.presentedViewController != nil, attempt < 24 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.reclaimKeyboard(attempt: attempt + 1)
+            }
+            return
+        }
+        focusWebView()
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let manager = KeybindManager.shared
+        var commands = [
+            manager.keyCommand(for: .browser_focus_address, selector: #selector(handleFocusAddress), wantsPriority: true),
+            manager.keyCommand(for: .browser_reload, selector: #selector(handleReload), wantsPriority: true),
+            manager.keyCommand(for: .browser_back, selector: #selector(handleBack), wantsPriority: true),
+            manager.keyCommand(for: .browser_forward, selector: #selector(handleForward), wantsPriority: true),
+        ].compactMap { $0 }
+        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscape))
+        commands.append(escape)
+        if !MenuShortcutState.menuRailOwnsShortcuts {
+            commands += PaneKeybindDispatcher.appKeyCommands(selector: #selector(handlePaneKeybind(_:)))
+        }
+        return commands
+    }
+
+    @objc private func handleFocusAddress() { requestAddressFocus() }
+    @objc private func handleReload() { reload() }
+    @objc private func handleBack() { goBack() }
+    @objc private func handleForward() { goForward() }
+
+    @objc private func handleEscape() {
+        if model.isLoading { stopLoading() }
+    }
+
+    @objc private func handlePaneKeybind(_ command: UIKeyCommand) {
+        guard let raw = command.propertyList as? String, let action = KeybindAction(rawValue: raw) else { return }
+        PaneKeybindDispatcher.perform(action, from: self)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if let enabled = canPerformFloatingAction(action) { return enabled }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    // MARK: - State
+
+    private func scheduleStateSave() {
+        guard persistableConnectionConfig != nil else { return }
+        stateSaveTask?.cancel()
+        stateSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.saveStateNow()
+        }
+    }
+
+    private func saveStateNow() {
+        guard !isClosed, persistableConnectionConfig != nil, let webView else { return }
+        BrowserStateStore.save(webView.interactionState, for: uuid)
+    }
+
+    // MARK: - Certificates
+
+    func trustPendingCertificate() {
+        guard let pending = pendingTrust else { return }
+        session.trustCertificate(pending.trust, host: pending.host, port: pending.port)
+        pendingTrust = nil
+        setOverlay(nil)
+        if let url = model.url { load(url) }
+    }
+
+    fileprivate func describe(_ trust: SecTrust) -> String {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else {
+            return String(localized: "No certificate", comment: "Browser certificate summary")
+        }
+        let subject = SecCertificateCopySubjectSummary(leaf) as String? ?? "?"
+        let issuer = chain.count > 1 ? (SecCertificateCopySubjectSummary(chain[1]) as String? ?? "?") : subject
+        let fingerprint = BrowserSession.fingerprint(of: trust) ?? ""
+        let grouped = stride(from: 0, to: min(fingerprint.count, 64), by: 2).map { offset -> String in
+            let start = fingerprint.index(fingerprint.startIndex, offsetBy: offset)
+            return String(fingerprint[start..<fingerprint.index(start, offsetBy: 2)]).uppercased()
+        }.joined(separator: ":")
+        return String(localized: "Subject: \(subject)\nIssuer: \(issuer)\nSHA-256: \(grouped)", comment: "Browser certificate summary")
+    }
+}
+
+// MARK: - WKNavigationDelegate
+
+extension BrowserPaneView: WKNavigationDelegate {
+    /// Keys held when a link was clicked; iPadOS reports them from 18.4.
+    static func modifierFlags(of action: WKNavigationAction) -> UIKeyModifierFlags {
+        if #available(iOS 18.4, macCatalyst 18.4, *) { return action.modifierFlags }
+        return []
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        preferences.preferredContentMode = (session.requestsDesktopSite || session.userAgent.isDesktop) ? .desktop : .mobile
+        preferences.allowsContentJavaScript = session.javaScriptEnabled
+        guard let url = navigationAction.request.url else { return (.cancel, preferences) }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if !["http", "https", "about", "blob", "data"].contains(scheme) {
+            if navigationAction.targetFrame?.isMainFrame != false, UIApplication.shared.canOpenURL(url) {
+                await UIApplication.shared.open(url)
+            }
+            return (.cancel, preferences)
+        }
+        let flags = Self.modifierFlags(of: navigationAction)
+        if navigationAction.navigationType == .linkActivated, flags.contains(.command) {
+            open(url, placement: flags.contains(.shift) ? .split(.right) : .backgroundTab)
+            return (.cancel, preferences)
+        }
+        guard await session.allowsNavigation(to: url) else {
+            if navigationAction.targetFrame?.isMainFrame != false {
+                setOverlay(.refused(host: url.host() ?? url.absoluteString))
+            }
+            return (.cancel, preferences)
+        }
+        if navigationAction.shouldPerformDownload { return (.download, preferences) }
+        return (.allow, preferences)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        navigationResponse.canShowMIMEType ? .allow : .download
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if case .suggestions = model.overlay { return }
+        setOverlay(nil)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        scheduleStateSave()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let url = webView.url, !session.key.isEphemeral {
+            BrowserHistory.shared.record(url: url, title: webView.title ?? "", sessionKey: session.key)
+        }
+        scheduleStateSave()
+        updateSwipeNavigation()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        show(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        show(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard window != nil, !isOccluded else { return }
+        webView.reload()
+    }
+
+    func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge) async
+        -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        let space = challenge.protectionSpace
+        switch space.authenticationMethod {
+        case NSURLAuthenticationMethodServerTrust:
+            guard let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
+            if SecTrustEvaluateWithError(trust, nil) { return (.performDefaultHandling, nil) }
+            // A ports-pill page: the SSH tunnel already vouches for the host.
+            if let port = config.trustedLoopbackPort, space.port == port, BrowserAddressInput.isIPv4Loopback(space.host) {
+                return (.useCredential, URLCredential(trust: trust))
+            }
+            if session.isTrusted(trust, host: space.host, port: space.port) {
+                return (.useCredential, URLCredential(trust: trust))
+            }
+            pendingTrust = (trust, space.host, space.port)
+            setOverlay(.certificate(host: space.host, port: space.port, summary: describe(trust)))
+            return (.cancelAuthenticationChallenge, nil)
+        case NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodDefault:
+            if challenge.previousFailureCount == 0, let saved = challenge.proposedCredential, saved.hasPassword {
+                return (.useCredential, saved)
+            }
+            guard let credential = await promptForCredential(space: space, failed: challenge.previousFailureCount > 0) else {
+                return (.cancelAuthenticationChallenge, nil)
+            }
+            return (.useCredential, credential)
+        default:
+            return (.performDefaultHandling, nil)
+        }
+    }
+
+    private func show(_ error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+        if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }  // frame load interrupted
+        if case .refused = model.overlay { return }
+        if case .certificate = model.overlay { return }
+        var message = error.localizedDescription
+        let failedHost = (nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host() ?? webView?.url?.host()
+        if let failedHost, let reason = session.recentFailure(host: failedHost) {
+            message = reason
+        } else if case .unavailable(let reason) = session.status {
+            message = reason
+        }
+        let title: String
+        if case .network(let path) = session.route, path.unavailableReason() != nil {
+            title = String(localized: "\(path.shortName) is not available. This page is pinned to \(path.shortName) and was not sent another way.",
+                           comment: "Browser error when a pinned network is down")
+        } else {
+            title = String(localized: "The page could not be opened.", comment: "Browser error")
+        }
+        setOverlay(.error(title: title, message: message))
+    }
+
+    private func promptForCredential(space: URLProtectionSpace, failed: Bool) async -> URLCredential? {
+        guard let presenter = presentingController() else { return nil }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(
+                title: String(localized: "Sign in to \(space.host)", comment: "Browser HTTP authentication title"),
+                message: failed ? String(localized: "The user name or password was not accepted.", comment: "Browser HTTP authentication retry")
+                                : space.realm,
+                preferredStyle: .alert)
+            alert.addTextField { field in
+                field.placeholder = String(localized: "User Name", comment: "Browser HTTP authentication field")
+                field.textContentType = .username
+                field.autocapitalizationType = .none
+                field.autocorrectionType = .no
+            }
+            alert.addTextField { field in
+                field.placeholder = String(localized: "Password", comment: "Browser HTTP authentication field")
+                field.textContentType = .password
+                field.isSecureTextEntry = true
+            }
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in
+                continuation.resume(returning: nil)
+            })
+            alert.addAction(UIAlertAction(title: String(localized: "Sign In", comment: "Button"), style: .default) { _ in
+                let user = alert.textFields?[0].text ?? ""
+                let password = alert.textFields?[1].text ?? ""
+                continuation.resume(returning: URLCredential(user: user, password: password, persistence: .forSession))
+            })
+            presenter.present(alert, animated: true)
+        }
+    }
+}
+
+// MARK: - WKUIDelegate
+
+extension BrowserPaneView: WKUIDelegate {
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        var childConfig = config
+        childConfig.url = navigationAction.request.url
+        childConfig.title = nil
+        childConfig.route = session.route
+        childConfig.trustedLoopbackPort = nil
+        let child = BrowserPaneView(config: childConfig, windowId: windowId, popupConfiguration: configuration)
+        let childWebView = child.ensureWebView()
+        let sized = windowFeatures.width != nil || windowFeatures.height != nil
+        let placement: BrowserPlacement = Self.modifierFlags(of: navigationAction).contains(.command)
+            ? .backgroundTab : (sized ? .split(.right) : .tab)
+        requestPlacement(BrowserPlacementRequest(pane: child, config: childConfig, placement: placement))
+        return childWebView
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        NotificationCenter.default.post(name: .closeSplit, object: self)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async {
+        guard let presenter = presentingController() else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in
+                continuation.resume()
+            })
+            presenter.present(alert, animated: true)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        guard let presenter = presentingController() else { return false }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in
+                continuation.resume(returning: false)
+            })
+            alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in
+                continuation.resume(returning: true)
+            })
+            presenter.present(alert, animated: true)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+                 defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String? {
+        guard let presenter = presentingController() else { return nil }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: frame.securityOrigin.host, message: prompt, preferredStyle: .alert)
+            alert.addTextField { $0.text = defaultText }
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in
+                continuation.resume(returning: nil)
+            })
+            alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in
+                continuation.resume(returning: alert.textFields?.first?.text ?? "")
+            })
+            presenter.present(alert, animated: true)
+        }
+    }
+
+    func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? {
+        guard let url = elementInfo.linkURL else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] suggested in
+            guard let self else { return UIMenu(children: suggested) }
+            let opens = UIMenu(options: .displayInline, children: [
+                UIAction(title: String(localized: "Open in New Tab", comment: "Browser link menu"),
+                         image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.open(url, placement: .tab) },
+                UIAction(title: String(localized: "Open in Split", comment: "Browser link menu"),
+                         image: UIImage(systemName: "rectangle.split.2x1")) { [weak self] _ in self?.open(url, placement: .split(.right)) },
+                UIAction(title: String(localized: "Open in Floating Pane", comment: "Browser link menu"),
+                         image: UIImage(systemName: "macwindow.badge.plus")) { [weak self] _ in self?.open(url, placement: .floating) },
+            ])
+            let copy = UIAction(title: String(localized: "Copy Link", comment: "Browser link menu"),
+                                image: UIImage(systemName: "link")) { _ in UIPasteboard.general.url = url }
+            let share = UIAction(title: String(localized: "Share…", comment: "Browser link menu"),
+                                 image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.share(url) }
+            return UIMenu(children: [opens, copy, share])
+        }
+    }
+
+    func share(_ url: URL) {
+        guard let presenter = presentingController() else { return }
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.popoverPresentationController?.sourceView = chromeHost?.view ?? self
+        controller.popoverPresentationController?.sourceRect = CGRect(x: bounds.width - 40, y: 0, width: 40, height: Self.chromeHeight)
+        presenter.present(controller, animated: true)
+    }
+}
+
+// MARK: - Downloads
+
+extension BrowserPaneView: WKDownloadDelegate {
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        let folder = documents.appendingPathComponent("Downloads", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let base = (suggestedFilename as NSString).deletingPathExtension
+        let ext = (suggestedFilename as NSString).pathExtension
+        var candidate = folder.appendingPathComponent(suggestedFilename)
+        var index = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(index)" : "\(base) \(index).\(ext)")
+            index += 1
+        }
+        model.downloads.append(BrowserDownloadItem(filename: candidate.lastPathComponent, fileURL: candidate, state: .running))
+        downloadFiles[ObjectIdentifier(download)] = candidate
+        return candidate
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        updateDownload(download, state: .finished)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        updateDownload(download, state: .failed(error.localizedDescription))
+    }
+
+    private func updateDownload(_ download: WKDownload, state: BrowserDownloadItem.State) {
+        guard let url = downloadFiles.removeValue(forKey: ObjectIdentifier(download)),
+              let index = model.downloads.firstIndex(where: { $0.fileURL == url }) else { return }
+        model.downloads[index].state = state
+    }
+}
+
+
+// MARK: - Page taps
+
+extension BrowserPaneView: UIGestureRecognizerDelegate {
+    /// A tap on the page focuses this pane and ends address editing.
+    @objc fileprivate func pageTapped() {
+        model.addressFocusIntent = false
+        if model.isEditingAddress {
+            chromeHost?.view.endEditing(true)
+        }
+        if !isLogicallyFocused {
+            NotificationCenter.default.post(name: .focusSplit, object: self)
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+}

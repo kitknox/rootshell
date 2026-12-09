@@ -122,6 +122,10 @@ extension MainView {
                             onClose: { closeGitDiff() }
                         )
                     }
+                    // A focused web page's controls, so its own bar keeps only the address.
+                    if browserActionsInRail, let browser = focusedBrowserPane {
+                        BrowserRailItems(pane: browser)
+                    }
                     #if !CHINA_BUILD
                     if httpCaptureActionsInRail, let model = httpCaptureModel {
                         HTTPCaptureRailItems(

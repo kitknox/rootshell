@@ -16,7 +16,7 @@ struct FloatingPanesMenu: View {
 
     var body: some View {
         let layers = controller.floatingLayers(of: tab)
-        let pane = tab.focusedTerminal
+        let pane = tab.focusedPane
         let minimizes = controller.supportsMinimizingFloatingPanes
         Menu {
             if controller.canOpenFloatingPane(in: tab) {
@@ -27,15 +27,15 @@ struct FloatingPanesMenu: View {
                 }
             }
             if let pane {
-                if controller.canFloat(pane) {
+                if controller.canFloat(pane: pane) {
                     Button {
-                        controller.requestFloat(pane)
+                        controller.requestFloat(pane: pane)
                     } label: {
                         Label("Float Pane", systemImage: "rectangle.on.rectangle")
                     }
-                } else if controller.floatingLayer(of: pane) != nil {
+                } else if controller.floatingLayer(ofPane: pane) != nil {
                     Button {
-                        controller.requestFloat(pane)
+                        controller.requestFloat(pane: pane)
                     } label: {
                         Label("Dock Pane", systemImage: "rectangle.split.2x1")
                     }

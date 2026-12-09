@@ -55,8 +55,8 @@ final class FloatingPaneHeaderModel {
     var titleRevision = 0
     /// The server can hide a floating pane: show Minimize.
     var canMinimize = true
-    @ObservationIgnored weak var pane: Ghostty.TerminalView?
-    @ObservationIgnored var paneTitle: (Ghostty.TerminalView) -> String? = { _ in nil }
+    @ObservationIgnored weak var pane: SplitPaneView?
+    @ObservationIgnored var paneTitle: (SplitPaneView) -> String? = { _ in nil }
     @ObservationIgnored var onRaise: () -> Void = {}
     @ObservationIgnored var onClose: () -> Void = {}
     @ObservationIgnored var onMinimize: () -> Void = {}

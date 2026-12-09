@@ -399,11 +399,6 @@ final class TabModel: Identifiable {
         }
     }
 
-    /// A web page tab opened from the remote-port pill. Such a tab has an
-    /// empty split tree and renders a WKWebView instead of a terminal; it is
-    /// deliberately ephemeral and never serialized.
-    var webPreview: PortPreview?
-
     /// Setting this rewires title/health observation.
     var focusedPane: SplitPaneView? {
         didSet {
@@ -424,7 +419,7 @@ final class TabModel: Identifiable {
     /// Resolve the focused pane first, including tmux's transport-independent
     /// gateway. Projected windows and restored placeholders have no own session.
     var connectionInfo: ConnectionInfo? {
-        if let info = (focusedPane as? any RemoteScreenPane)?.connectionInfo {
+        if let info = (focusedPane as? any ConnectionPane)?.connectionInfo {
             return info
         }
         let terminal = focusedTerminal
@@ -639,8 +634,8 @@ final class TabModel: Identifiable {
             return
         }
         guard let focusedTerminal = pane.asTerminal else {
-            // Only remote-screen panes publish a title; others keep the current one.
-            if let remotePane = pane as? any RemoteScreenPane {
+            // Only connection panes publish a title; others keep the current one.
+            if let remotePane = pane as? any ConnectionPane {
                 let titlePublisher = preserveExistingTitle
                     ? remotePane.displayTitlePublisher.dropFirst().eraseToAnyPublisher()
                     : remotePane.displayTitlePublisher
@@ -887,6 +882,7 @@ final class TabModel: Identifiable {
         // Unreachable for terminals; kept for exhaustiveness.
         case .vnc(let config): return config.displayName
         case .kvm(let config): return config.displayName
+        case .browser(let config): return config.displayName
         }
     }
 
@@ -2443,7 +2439,7 @@ final class TabsModel {
     }
 
     private static func groupingConnectionConfig(for pane: SplitPaneView) -> ConnectionConfig? {
-        if let remotePane = pane as? any RemoteScreenPane {
+        if let remotePane = pane as? any ConnectionPane {
             return remotePane.connectionConfig
         }
         guard let terminal = pane.asTerminal else { return nil }
@@ -2471,6 +2467,8 @@ final class TabsModel {
             return TabGroupID.normalizeHost(vnc.host)
         case .kvm(let kvm):
             return TabGroupID.normalizeHost(kvm.host)
+        case .browser(let browser):
+            return browser.url?.host().map(TabGroupID.normalizeHost)
         default:
             return nil
         }

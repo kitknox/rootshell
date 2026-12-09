@@ -79,7 +79,7 @@ extension MainView {
                 return true
             case .local:
                 return terminal.hasActiveLocalTask
-            case .kubernetes, .console, .mosh, .trzszTransfer, .shellLaunchedMosh, .vnc, .kvm:
+            case .kubernetes, .console, .mosh, .trzszTransfer, .shellLaunchedMosh, .vnc, .kvm, .browser:
                 // `.vnc` is unreachable here (a VNC pane is not a terminal
                 // leaf, so the session guard above rejects it). Counted below.
                 return false

@@ -42,6 +42,7 @@ protocol AdHocForwardingProviding: AnyObject {
     /// `create: false` never builds a manager, so lookups and stops cannot
     /// spawn one that owns nothing.
     func adHocForwarding(create: Bool) -> AdHocForwarding?
+    func tunnelDial() -> SOCKS5ProxyServer.Dial?
 }
 
 nonisolated enum LoopbackPort {
@@ -81,4 +82,10 @@ nonisolated enum LoopbackPort {
             }
         }
     }
+}
+
+extension AdHocForwardingProviding {
+    /// A dial through this session's live connection for a browser page that
+    /// rides it, nil when the transport has none or is down.
+    func tunnelDial() -> SOCKS5ProxyServer.Dial? { nil }
 }

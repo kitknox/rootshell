@@ -604,7 +604,7 @@ import UserNotifications
     static func routeHostKeyValidation(
         _ request: HostKeyValidationRequest,
         sessionLabel: String,
-        from pane: (any RemoteScreenPane)?
+        from pane: (any ConnectionPane)?
     ) async -> HostKeyValidationResult {
         guard let pane, let controller = controllersByWindow[pane.windowId]?.controller else { return .reject }
         return await controller.handleHostKeyValidation(

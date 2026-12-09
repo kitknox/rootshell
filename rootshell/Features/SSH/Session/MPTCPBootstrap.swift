@@ -53,6 +53,13 @@ enum MPTCPBootstrap {
         return NIOTSEventLoopGroup(loopCount: loopCount, defaultQoS: .userInitiated)
     }()
 
+    /// The network every connect in this task must leave on (a browser route
+    /// or its SSH first hop). Nil or `.automatic` keeps the system's choice.
+    @TaskLocal static var requiredPath: BrowserNetworkPath?
+    /// Fail at once when the host refuses or the network is down, rather
+    /// than waiting for it to change (browser page connections).
+    @TaskLocal static var failsFast = false
+
     static var isEnabled: Bool {
         SettingsStore.shared.value(Settings.Roam.multipathTCP)
     }
@@ -92,7 +99,9 @@ enum MPTCPBootstrap {
         timeout: TimeAmount,
         interactive: Bool,
         forceIPv4: Bool,
-        multipathEnabled: Bool
+        multipathEnabled: Bool,
+        pin: BrowserNetworkPath.Pin?,
+        failsFast: Bool
     ) -> (bootstrap: NIOTSConnectionBootstrap, mode: String) {
         let tcpOptions = NWProtocolTCP.Options()
         tcpOptions.noDelay = true
@@ -110,6 +119,9 @@ enum MPTCPBootstrap {
         if interactive {
             bootstrap = bootstrap.withQoS(.userInteractive)
         }
+        if failsFast {
+            bootstrap = bootstrap.channelOption(NIOTSChannelOptions.waitForActivity, value: false)
+        }
         let mode: String
         if multipathEnabled {
             bootstrap = bootstrap.withMultipath(.interactive)
@@ -117,8 +129,9 @@ enum MPTCPBootstrap {
         } else {
             mode = interactive ? "niots+interactive" : "niots"
         }
-        if forceIPv4 || interactive {
+        if forceIPv4 || interactive || pin != nil {
             bootstrap = bootstrap.configureNWParameters { parameters in
+                pin?.apply(to: parameters)
                 if interactive {
                     // Marks packets for low-latency interactive scheduling
                     // (WMM AC_VI / Darwin FQ-CoDel interactive queue / DSCP).
@@ -151,8 +164,19 @@ enum MPTCPBootstrap {
         interactive: Bool = false
     ) async throws -> Channel {
         try Task.checkCancellation()
+        let path = requiredPath.flatMap { $0 == .automatic ? nil : $0 }
+        var pin: BrowserNetworkPath.Pin?
+        if let path {
+            guard let resolved = path.resolvePin() else {
+                throw SOCKS5DialError(status: SOCKS5Handler.replyNetworkUnreachable,
+                                      message: path.unavailableReason() ?? String(localized: "\(path.shortName) is not available.",
+                                                                                   comment: "Browser: a pinned network is down"))
+            }
+            pin = resolved
+        }
         #if !CHINA_BUILD
-        if let channel = try await TailnetDialer.channel(host: host, port: port, timeout: timeout) {
+        // A pinned path means a physical network, never the in-app tailnet.
+        if path == nil, let channel = try await TailnetDialer.channel(host: host, port: port, timeout: timeout) {
             logger.info("tailnet connect \(host):\(port)")
             return channel
         }
@@ -167,7 +191,9 @@ enum MPTCPBootstrap {
             timeout: timeout,
             interactive: interactive,
             forceIPv4: forceIPv4,
-            multipathEnabled: multipathEnabled
+            multipathEnabled: multipathEnabled,
+            pin: pin,
+            failsFast: failsFast
         )
         logger.info("\(mode) connect \(host):\(port) timeout=\(timeout.nanoseconds / 1_000_000_000)s")
         let channel: Channel
@@ -181,7 +207,9 @@ enum MPTCPBootstrap {
                     primaryMode: mode,
                     timeout: timeout,
                     interactive: interactive,
-                    multipathEnabled: multipathEnabled
+                    multipathEnabled: multipathEnabled,
+                    pin: pin,
+                    failsFast: failsFast
                 )
             } else {
                 channel = try await bootstrap.connect(host: host, port: port).get()
@@ -222,7 +250,9 @@ enum MPTCPBootstrap {
         primaryMode: String,
         timeout: TimeAmount,
         interactive: Bool,
-        multipathEnabled: Bool
+        multipathEnabled: Bool,
+        pin: BrowserNetworkPath.Pin?,
+        failsFast: Bool
     ) async throws -> Channel {
         let deadline = ContinuousClock.now + .nanoseconds(timeout.nanoseconds)
         // Give the primary dial a head start (up to 3s, or 1/3 of short timeouts)
@@ -296,7 +326,9 @@ enum MPTCPBootstrap {
                 timeout: fallbackTimeout,
                 interactive: interactive,
                 forceIPv4: true,
-                multipathEnabled: multipathEnabled
+                multipathEnabled: multipathEnabled,
+                pin: pin,
+                failsFast: failsFast
             )
             logger.info("\(v4Mode)+ipv4-fallback dial \(host):\(port) (\(reason), remaining=\(remainingNanos / 1_000_000)ms)")
             v4Bootstrap.connect(host: host, port: port).whenComplete { result in

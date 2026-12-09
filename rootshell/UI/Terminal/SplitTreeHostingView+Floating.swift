@@ -88,9 +88,9 @@ extension SplitTreeHostingView {
     }
 
     private func configureFloatingCard(_ card: FloatingPaneLayerView, for layer: SplitTree<SplitPaneView>.Floating) {
-        let terminals = layer.node.leaves().compactMap(\.asTerminal)
-        let focused = (focusedPane?.asTerminal).flatMap { terminals.contains($0) ? $0 : nil }
-        let named = focused ?? terminals.first
+        let panes = layer.node.leaves()
+        let focused = focusedPane.flatMap { pane in panes.contains { $0 === pane } ? pane : nil }
+        let named = focused ?? panes.first
         card.holdsFocus = focusedPane.map { layer.node.contains($0) } ?? false
         let borderStyle = SettingsStore.shared.value(Settings.Window.splitFocusBorderStyle)
         card.focusBorder = card.holdsFocus && borderStyle != .none
@@ -98,7 +98,7 @@ extension SplitTreeHostingView {
             : nil
         card.rounded = roundsPanes
         card.look = floatingTheme
-        card.surface = named?.paneBackgroundColor
+        card.surface = named.map { $0.asTerminal?.paneBackgroundColor ?? .systemBackground }
         let header = card.header
         if header.pane !== named {
             header.pane = named
@@ -158,7 +158,7 @@ extension SplitTreeHostingView {
     /// The tab's floating pane controller, found through any of its panes, or
     /// through the tab when every pane is minimized.
     private var floatingContext: (controller: any FloatingPaneController, tab: TabModel)? {
-        if let context = tree?.terminalLeaves.lazy.compactMap(\.floatingPaneContext).first { return context }
+        if let context = tree?.lazy.compactMap(\.paneFloatingContext).first { return context }
         guard let surfaceTabID,
               let tab = TmuxWindowRegistry.allTabsModels().lazy.compactMap({ $0.tab(withID: surfaceTabID) }).first,
               let controller = FloatingPanes.controller(forTab: tab) else { return nil }
@@ -254,7 +254,7 @@ extension SplitTreeHostingView {
             }
         }
         let header = card.header
-        header.paneTitle = { $0.floatingPaneContext?.controller.displayTitle(of: $0) }
+        header.paneTitle = { $0.paneFloatingContext?.controller.displayTitle(ofPane: $0) }
         header.onMinimize = { [weak self] in
             self?.floatingAction(id: id) { $0.requestLayerState(id, in: $1, minimized: true) }
         }

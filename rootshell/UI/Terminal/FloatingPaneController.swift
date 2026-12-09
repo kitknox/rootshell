@@ -41,6 +41,12 @@ protocol FloatingPaneController: AnyObject {
     func requestFloat(_ view: Ghostty.TerminalView)
     /// Docks a floating pane of any kind.
     func requestDock(_ pane: SplitPaneView)
+    /// Pane-level forms for panes of any kind; a server's floating panes
+    /// are its terminals, so the defaults go through them.
+    func floatingLayer(ofPane pane: SplitPaneView) -> String?
+    func canFloat(pane: SplitPaneView) -> Bool
+    func requestFloat(pane: SplitPaneView)
+    func displayTitle(ofPane pane: SplitPaneView) -> String?
     func requestRaiseLayer(_ layerID: String, in tab: TabModel)
     func requestCloseLayer(_ layerID: String, in tab: TabModel)
 
@@ -73,6 +79,22 @@ extension FloatingPaneController {
         requestFloat(view)
     }
 
+    func floatingLayer(ofPane pane: SplitPaneView) -> String? {
+        pane.asTerminal.flatMap { floatingLayer(of: $0) }
+    }
+
+    func canFloat(pane: SplitPaneView) -> Bool {
+        pane.asTerminal.map { canFloat($0) } ?? false
+    }
+
+    func requestFloat(pane: SplitPaneView) {
+        if let view = pane.asTerminal { requestFloat(view) }
+    }
+
+    func displayTitle(ofPane pane: SplitPaneView) -> String? {
+        pane.asTerminal.flatMap { displayTitle(of: $0) }
+    }
+
     func frontFloatingLayer(of tab: TabModel) -> String? {
         floatingLayers(of: tab).last { !$0.isMinimized }?.id
     }
@@ -89,7 +111,7 @@ extension FloatingPaneController {
         requestLayerStates(floatingLayers(of: tab).filter(\.isMinimized).map(\.id), in: tab, minimized: false)
     }
 
-    func requestToggleMinimized(in tab: TabModel, from view: Ghostty.TerminalView?) {
+    func requestToggleMinimized(in tab: TabModel, from view: SplitPaneView?) {
         guard let (id, minimized) = minimizeToggle(in: tab, from: view) else { return }
         requestLayerStates([id], in: tab, minimized: minimized)
     }
@@ -101,8 +123,8 @@ extension FloatingPaneController {
 
     /// Minimizes the floating pane `view` is in; from the layout, shows the
     /// top minimized pane again, else minimizes the front one.
-    func minimizeToggle(in tab: TabModel, from view: Ghostty.TerminalView?) -> (id: String, minimized: Bool)? {
-        if let own = view.flatMap({ floatingLayer(of: $0) }) { return (own, true) }
+    func minimizeToggle(in tab: TabModel, from view: SplitPaneView?) -> (id: String, minimized: Bool)? {
+        if let own = view.flatMap({ floatingLayer(ofPane: $0) }) { return (own, true) }
         if let hidden = floatingLayers(of: tab).last(where: \.isMinimized) { return (hidden.id, false) }
         return frontFloatingLayer(of: tab).map { ($0, true) }
     }
@@ -133,7 +155,7 @@ enum FloatingPanes {
     }
 
     /// A pane's own title, when its program set one.
-    static func title(of pane: Ghostty.TerminalView) -> String? {
+    static func title(of pane: SplitPaneView) -> String? {
         let title = pane.presentation.title
         return title.isEmpty ? nil : title
     }
@@ -146,7 +168,8 @@ enum FloatingPanes {
     }
 
     /// A floating pane's logo, as its tab would show it.
-    static func mark(of pane: Ghostty.TerminalView) -> BrandMark? {
+    static func mark(of pane: SplitPaneView) -> BrandMark? {
+        if pane.asTerminal == nil, let browser = pane as? BrowserPaneView { return browser.brandMark }
         let store = SettingsStore.shared
         return AgentBrandMark.logoMark(
             agentID: pane.presentation.detectedAgentRow?.agentID, presentation: pane.presentation,
@@ -168,6 +191,16 @@ extension Ghostty.TerminalView {
             return (controller, tab)
         }
         guard rexPaneBinding == nil, tmuxPaneBinding == nil, let tab = LocalFloatingPanes.tab(of: self) else { return nil }
+        return (LocalFloatingPanes.shared, tab)
+    }
+}
+
+extension SplitPaneView {
+    /// This pane's floating controller and tab: a terminal's multiplexer, or
+    /// the app's own for a tab no multiplexer owns.
+    var paneFloatingContext: (controller: any FloatingPaneController, tab: TabModel)? {
+        if let terminal = asTerminal { return terminal.floatingPaneContext }
+        guard let tab = LocalFloatingPanes.tab(of: self) else { return nil }
         return (LocalFloatingPanes.shared, tab)
     }
 }

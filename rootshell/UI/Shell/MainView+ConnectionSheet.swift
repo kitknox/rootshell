@@ -315,6 +315,10 @@ extension MainView {
             connectToKVMProfile(profile, splitOption: splitOption)
             return
         }
+        if profile.connectionProtocol == .browser {
+            connectToBrowserProfile(profile, splitOption: splitOption)
+            return
+        }
 
         var config = profile.sshConfig
         let connectionProtocol = profile.connectionProtocol
@@ -556,6 +560,11 @@ extension MainView {
                 connectToKVMProfile(profile, splitOption: splitOption)
             } else {
                 Ghostty.logger.warning("connectWithConfig called for a KVM profile without a source profile - ignoring")
+            }
+        case .browser:
+            if let sourceProfileID,
+               let profile = ConnectionProfileManager.shared.profile(for: sourceProfileID) {
+                connectToBrowserProfile(profile, splitOption: splitOption)
             }
         }
     }

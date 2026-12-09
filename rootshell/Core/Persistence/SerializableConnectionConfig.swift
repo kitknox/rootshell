@@ -23,6 +23,13 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         case shellLaunchedTrzsz
         case vnc
         case kvm
+        /// A type a newer build wrote; never encoded. Restore drops the pane.
+        case unrecognized
+
+        init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = ConfigType(rawValue: raw) ?? .unrecognized
+        }
     }
 
     let type: ConfigType
@@ -37,6 +44,64 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
     // Optional so window state written before this field decodes as nil
     let vncConfig: VNCConfigSafe?
     var kvmConfig: KVMConfigSafe? = nil
+    /// A browser pane. Written with `type: .local` so builds without the
+    /// browser restore a local shell there instead of failing the decode.
+    var browserConfig: BrowserConfigSafe? = nil
+
+    /// A browser pane's page and route, without credentials.
+    nonisolated struct BrowserConfigSafe: Codable, Equatable, Sendable {
+        let sessionKey: BrowserSessionKey?
+        let profileID: UUID?
+        let route: BrowserRoute?
+        let url: URL?
+        let title: String?
+        let pageZoom: Double?
+        /// A newer build's route, kept verbatim while `route` is `.unavailable`.
+        let unrecognizedRoute: Data?
+
+        private enum CodingKeys: String, CodingKey {
+            case sessionKey, profileID, route, url, title, pageZoom
+        }
+
+        init(from config: BrowserSessionConfig) {
+            sessionKey = config.sessionKey
+            profileID = config.profileID
+            route = config.route
+            url = config.url
+            title = config.title
+            pageZoom = config.pageZoom
+            unrecognizedRoute = config.unrecognizedRoute
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sessionKey = (try? c.decodeIfPresent(BrowserSessionKey.self, forKey: .sessionKey)) ?? nil
+            profileID = (try? c.decodeIfPresent(UUID.self, forKey: .profileID)) ?? nil
+            let saved = BrowserRoute.decodeSaved(from: c, forKey: .route)
+            route = saved.route
+            unrecognizedRoute = saved.unrecognized
+            url = (try? c.decodeIfPresent(URL.self, forKey: .url)) ?? nil
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil
+            pageZoom = (try? c.decodeIfPresent(Double.self, forKey: .pageZoom)) ?? nil
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(sessionKey, forKey: .sessionKey)
+            try c.encodeIfPresent(profileID, forKey: .profileID)
+            try BrowserRoute.encodeSaved(route, unrecognized: unrecognizedRoute, to: &c, forKey: .route)
+            try c.encodeIfPresent(url, forKey: .url)
+            try c.encodeIfPresent(title, forKey: .title)
+            try c.encodeIfPresent(pageZoom, forKey: .pageZoom)
+        }
+
+        func toBrowserConfig() -> BrowserSessionConfig {
+            var config = BrowserSessionConfig(sessionKey: sessionKey ?? .standard, profileID: profileID,
+                                              route: route ?? .automatic, url: url, title: title, pageZoom: pageZoom)
+            config.unrecognizedRoute = unrecognizedRoute
+            return config
+        }
+    }
 
     /// Mosh config with password cleared for safe persistence
     nonisolated struct MoshConfigSafe: Codable, Equatable, Sendable {
@@ -734,6 +799,19 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             self.shellWorkingDirectory = nil
             self.vncConfig = nil
             self.kvmConfig = KVMConfigSafe(from: kvm)
+
+        case .browser(let browser):
+            self.type = .local
+            self.localWorkingDirectory = nil
+            self.sshConfig = nil
+            self.moshConfig = nil
+            self.trzszConfig = nil
+            self.kubernetesConfig = nil
+            self.consoleConfig = nil
+            self.ec2ConsoleConfig = nil
+            self.shellWorkingDirectory = nil
+            self.vncConfig = nil
+            self.browserConfig = BrowserConfigSafe(from: browser)
         }
     }
 
@@ -743,6 +821,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
     /// toMoshConfig/toTrzszConfig). Called from `@MainActor` restore paths.
     @MainActor
     func toConnectionConfig() -> ConnectionConfig {
+        if let browserConfig { return .browser(browserConfig.toBrowserConfig()) }
         switch type {
         case .local:
             return .local(workingDirectory: localWorkingDirectory)
@@ -796,6 +875,9 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         case .kvm:
             guard let kvm = kvmConfig else { return .local() }
             return .kvm(kvm.toKVMConfig())
+
+        case .unrecognized:
+            return .local()
         }
     }
 
@@ -865,11 +947,24 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         }
         if let vnc = vncConfig { appendRemoteScreenEndpoint(host: vnc.host, jump: vnc.jump) }
         if let kvm = kvmConfig { appendRemoteScreenEndpoint(host: kvm.host, jump: kvm.jump) }
+        if let browser = browserConfig {
+            switch browser.route {
+            case .sshProfile(let id, _), .tsshProfile(let id):
+                if let profile = ConnectionProfileManager.shared.profile(for: id) {
+                    appendLiveSSHEndpoints(profile.sshConfig, includeDirectUDPTarget: false)
+                }
+            case .automatic, .tailnet, nil:
+                if let host = browser.url?.host(), !host.isEmpty { hosts.append(host) }
+            case .network, .liveSession, .unavailable:
+                break
+            }
+        }
         return hosts
     }
 
     /// Display name for UI
     var displayName: String {
+        if let browserConfig { return browserConfig.title ?? browserConfig.url?.host() ?? "Browser" }
         switch type {
         case .local:
             return "Local Shell"
@@ -895,6 +990,8 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             return vncConfig.map { "vnc \($0.host)" } ?? "Screen Sharing"
         case .kvm:
             return kvmConfig.map { "kvm \($0.host)" } ?? "KVM"
+        case .unrecognized:
+            return "Unknown"
         }
     }
 }

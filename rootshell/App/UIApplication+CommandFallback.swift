@@ -221,6 +221,21 @@ extension UIApplication {
         ghostty_postNotification(.newTab)
     }
 
+    @objc func menuNewBrowserTab(_ sender: Any?) {
+        if ghostty_openWindowIfNoneVisible() { return }
+        ghostty_postNotification(.newBrowserPage, userInfo: [BrowserPageRequest.userInfoKey: BrowserPageRequest(kind: .tab)])
+    }
+
+    @objc func menuNewPrivateBrowserTab(_ sender: Any?) {
+        if ghostty_openWindowIfNoneVisible() { return }
+        ghostty_postNotification(.newBrowserPage, userInfo: [BrowserPageRequest.userInfoKey: BrowserPageRequest(kind: .privateTab)])
+    }
+
+    @objc func menuNewFloatingBrowser(_ sender: Any?) {
+        if ghostty_openWindowIfNoneVisible() { return }
+        ghostty_postNotification(.newBrowserPage, userInfo: [BrowserPageRequest.userInfoKey: BrowserPageRequest(kind: .floating)])
+    }
+
     @objc func menuNewWindow(_ sender: Any?) {
         if ghostty_openWindowIfNoneVisible() { return }
         ghostty_postNotification(.newWindow)

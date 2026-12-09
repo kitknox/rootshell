@@ -48,6 +48,8 @@ private extension ConnectionConfig {
             return "display"
         case .kvm:
             return "pc"
+        case .browser:
+            return "safari"
         }
     }
 }

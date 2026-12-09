@@ -1,5 +1,5 @@
 //
-//  TerminalView+Floating.swift
+//  SplitPaneView+Floating.swift
 //  rootshell
 //
 //  Floating panes from a pane's own menu and the menu bar: open a new one,
@@ -12,13 +12,13 @@
 
 import UIKit
 
-extension Ghostty.TerminalView {
+extension SplitPaneView {
 
     /// The floating section of a pane's context menu.
     func floatingMenuElements() -> [UIMenuElement] {
-        guard let (controller, tab) = floatingPaneContext else { return [] }
+        guard let (controller, tab) = paneFloatingContext else { return [] }
         let layers = controller.floatingLayers(of: tab)
-        let ownLayer = controller.floatingLayer(of: self)
+        let ownLayer = controller.floatingLayer(ofPane: self)
         var items: [UIMenuElement] = [
             UIAction(title: String(localized: "New Floating Pane", comment: "Floating panes: open a shell in a new floating pane"),
                      image: UIImage(systemName: "macwindow.badge.plus")) { _ in
@@ -30,7 +30,7 @@ extension Ghostty.TerminalView {
                 title: String(localized: "Dock Pane", comment: "Floating panes: put a floating pane back into the layout"),
                 image: UIImage(systemName: "rectangle.split.2x1")) { [weak self] _ in
                     guard let self else { return }
-                    controller.requestFloat(self)
+                    controller.requestFloat(pane: self)
                 })
             if controller.supportsMinimizingFloatingPanes {
                 items.append(UIAction(
@@ -39,12 +39,12 @@ extension Ghostty.TerminalView {
                         controller.requestLayerState(ownLayer, in: tab, minimized: true)
                     })
             }
-        } else if controller.canFloat(self) {
+        } else if controller.canFloat(pane: self) {
             items.append(UIAction(
                 title: String(localized: "Float Pane", comment: "Floating panes: float a pane over the layout"),
                 image: UIImage(systemName: "rectangle.on.rectangle")) { [weak self] _ in
                     guard let self else { return }
-                    controller.requestFloat(self)
+                    controller.requestFloat(pane: self)
                 })
         }
         let minimized = layers.filter(\.isMinimized)
@@ -79,27 +79,27 @@ extension Ghostty.TerminalView {
     // MARK: - Menu bar
 
     @objc func menuNewFloatingPane(_ sender: Any?) {
-        guard let (controller, tab) = floatingPaneContext else { return }
+        guard let (controller, tab) = paneFloatingContext else { return }
         controller.requestNewFloatingPane(in: tab)
     }
 
     @objc func menuFloatPane(_ sender: Any?) {
-        guard let (controller, _) = floatingPaneContext else { return }
-        controller.requestFloat(self)
+        guard let (controller, _) = paneFloatingContext else { return }
+        controller.requestFloat(pane: self)
     }
 
     @objc func menuToggleFloatingPaneMinimized(_ sender: Any?) {
-        guard let (controller, tab) = floatingPaneContext else { return }
+        guard let (controller, tab) = paneFloatingContext else { return }
         controller.requestToggleMinimized(in: tab, from: self)
     }
 
     @objc func menuShowFloatingPanes(_ sender: Any?) {
-        guard let (controller, tab) = floatingPaneContext else { return }
+        guard let (controller, tab) = paneFloatingContext else { return }
         controller.requestShowAllFloating(in: tab)
     }
 
     @objc func menuToggleAllFloatingPanesMinimized(_ sender: Any?) {
-        guard let (controller, tab) = floatingPaneContext else { return }
+        guard let (controller, tab) = paneFloatingContext else { return }
         controller.requestToggleAllMinimized(in: tab)
     }
 
@@ -111,10 +111,10 @@ extension Ghostty.TerminalView {
             #selector(menuToggleAllFloatingPanesMinimized(_:)),
         ]
         guard actions.contains(action) else { return nil }
-        guard let (controller, tab) = floatingPaneContext else { return false }
+        guard let (controller, tab) = paneFloatingContext else { return false }
         switch action {
         case #selector(menuFloatPane(_:)):
-            return controller.floatingLayer(of: self) != nil || controller.canFloat(self)
+            return controller.floatingLayer(ofPane: self) != nil || controller.canFloat(pane: self)
         case #selector(menuToggleFloatingPaneMinimized(_:)), #selector(menuToggleAllFloatingPanesMinimized(_:)):
             return controller.supportsMinimizingFloatingPanes && !controller.floatingLayers(of: tab).isEmpty
         case #selector(menuShowFloatingPanes(_:)):

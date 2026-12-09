@@ -451,7 +451,7 @@ extension ConnectionProfile: CloudKitSyncable {
                     logger.debug("Raw sshConfig JSON: \(jsonString)")
                 }
             }
-        } else if connectionProtocol != .vnc && connectionProtocol != .kvm && connectionProtocol != .local {
+        } else if connectionProtocol != .vnc && connectionProtocol != .kvm && connectionProtocol != .browser && connectionProtocol != .local {
             logger.warning("ConnectionProfile '\(name)' missing sshConfig data")
         }
 
@@ -471,6 +471,9 @@ extension ConnectionProfile: CloudKitSyncable {
         } else if connectionProtocol == .kvm {
             // KVM records omit sshConfig like VNC ones.
             validSSHConfig = ConnectionProfile.kvmPlaceholderSSHConfig(for: extensionPayload?.kvmConfig)
+        } else if connectionProtocol == .browser {
+            // Browser records omit sshConfig like VNC ones.
+            validSSHConfig = ConnectionProfile.browserPlaceholderSSHConfig(for: extensionPayload?.browserConfig)
         } else {
             return nil
         }

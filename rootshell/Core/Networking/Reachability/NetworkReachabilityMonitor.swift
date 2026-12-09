@@ -38,6 +38,25 @@ final class NetworkReachabilityMonitor: ObservableObject {
     /// Whether the connection is constrained (Low Data Mode)
     @Published private(set) var isConstrained: Bool = false
 
+    /// Interfaces the current path can use, for per-connection pinning.
+    @Published private(set) var availableInterfaces: [AvailableInterface] = []
+
+    struct AvailableInterface: Hashable, Sendable {
+        let name: String
+        let type: NWInterface.InterfaceType
+    }
+
+    /// The live interface objects, readable off the main actor by dialers.
+    private nonisolated static let interfaceCache = OSAllocatedUnfairLock<[NWInterface]>(initialState: [])
+
+    nonisolated static func interface(named name: String) -> NWInterface? {
+        interfaceCache.withLock { $0.first { $0.name == name } }
+    }
+
+    nonisolated static func hasInterface(of type: NWInterface.InterfaceType) -> Bool {
+        interfaceCache.withLock { $0.contains { $0.type == type } }
+    }
+
     /// Whether the current network path supports IPv4
     @Published private(set) var supportsIPv4: Bool = true
 
@@ -472,6 +491,7 @@ final class NetworkReachabilityMonitor: ObservableObject {
     // MARK: - Private Methods
 
     private func handlePathUpdate(_ path: NWPath, synthesizeConnectivityRestored: Bool = false) {
+        Self.interfaceCache.withLock { $0 = path.availableInterfaces }
         // During the foreground resume quiet window, path-change @Published
         // mutations (`isConnected`, `connectionType`, `isExpensive`, …) +
         // PassthroughSubject sends are exactly the kind of cascade that
@@ -494,6 +514,8 @@ final class NetworkReachabilityMonitor: ObservableObject {
         // Same for the synthetic flag: if the prior payload's path was
         // overwritten by this fresh fire, its synthesis is no longer valid.
         deferredPath = nil
+        let interfaces = path.availableInterfaces.map { AvailableInterface(name: $0.name, type: $0.type) }
+        if availableInterfaces != interfaces { availableInterfaces = interfaces }
         deferredPathSynthesizesConnectivityRestored = false
 
         let wasConnected = isConnected

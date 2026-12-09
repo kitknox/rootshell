@@ -2706,7 +2706,11 @@ extension TrzszSession: SSHAuthBannerCardProviding {}
 
 // MARK: - AdHocForwardingProviding
 
-extension TrzszSession: AdHocForwardingProviding {}
+extension TrzszSession: AdHocForwardingProviding {
+    func tunnelDial() -> SOCKS5ProxyServer.Dial? {
+        goTransport?.activeTransportRef.map { TSSHStreamChannel.dial(on: $0) }
+    }
+}
 
 /// Lock-protected input path for `TrzszSession`, mirroring `CitadelSSHSession`'s
 /// `DirectInputState`. Serializes `SSHEscapeFilter` and hands filtered bytes

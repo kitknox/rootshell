@@ -17,6 +17,7 @@ enum ConnectionInfo: Identifiable, Sendable {
     case trzsz(SSHConnectionInfo, transportMode: String? = nil, transportRef: TSSHTransportRef? = nil)
     case vnc(VNCConnectionInfo)
     case kvm(KVMConnectionInfo)
+    case browser(BrowserConnectionInfo)
     indirect case tmux(TmuxConnectionInfo, transport: ConnectionInfo?)
     indirect case herdr(HerdrConnectionInfo, transport: ConnectionInfo?)
     indirect case rex(RexConnectionInfo, transport: ConnectionInfo?)
@@ -37,6 +38,7 @@ enum ConnectionInfo: Identifiable, Sendable {
         case .trzsz(let info, _, _): return "trzsz-\(info.host)-\(info.port)"
         case .vnc(let info): return "vnc-\(info.host)-\(info.port)"
         case .kvm(let info): return "kvm-\(info.host)-\(info.port)"
+        case .browser(let info): return "browser-\(info.host)-\(info.port)"
         }
     }
 
@@ -54,6 +56,7 @@ enum ConnectionInfo: Identifiable, Sendable {
         case .trzsz: return "Trzsz"
         case .vnc: return "VNC"
         case .kvm: return "KVM"
+        case .browser: return "Browser"
         }
     }
 
@@ -71,6 +74,7 @@ enum ConnectionInfo: Identifiable, Sendable {
         case .trzsz(let info, _, _): return info.connectedAt
         case .vnc(let info): return info.connectedAt
         case .kvm(let info): return info.connectedAt
+        case .browser(let info): return info.connectedAt
         }
     }
 
@@ -103,6 +107,8 @@ enum ConnectionInfo: Identifiable, Sendable {
             return info.host
         case .kvm(let info):
             return info.host
+        case .browser(let info):
+            return info.host.isEmpty ? nil : info.host
         case .local, .kubernetes, .console:
             return nil
         }
@@ -115,7 +121,7 @@ enum ConnectionInfo: Identifiable, Sendable {
             return transport?.copyableIPAddress
         case .ssh(let info), .mosh(let info), .trzsz(let info, _, _):
             return info.resolvedIP
-        case .local, .kubernetes, .console, .vnc, .kvm:
+        case .local, .kubernetes, .console, .vnc, .kvm, .browser:
             return nil
         }
     }

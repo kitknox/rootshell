@@ -480,7 +480,7 @@ final class TerminalSurfaceController: NSObject {
             Ghostty.logger.info("Surface config: Shell-launched Trzsz session - using external I/O (QUIC)")
         case .trzszTransfer:
             Ghostty.logger.info("Surface config: Trzsz transfer - using external I/O (QUIC)")
-        case .vnc, .kvm:
+        case .vnc, .kvm, .browser:
             Ghostty.logger.warning("Surface config: remote screen on a terminal surface - handled by its own pane, not expected here")
         }
     }

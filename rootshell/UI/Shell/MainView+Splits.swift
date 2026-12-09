@@ -156,6 +156,10 @@ extension MainView {
             createKVMSplit(with: kvm.config, direction: direction, sourceProfileID: kvm.sourceProfileID)
             return
         }
+        if let browser = terminals[selectedTabIndex].focusedPane as? BrowserPaneView {
+            openBrowserPage(config: browser.splitConfig(), placement: .split(direction))
+            return
+        }
         guard let focusedTerminal = terminals[selectedTabIndex].focusedTerminal else { return }
 
         // tmux control mode: the tmux server owns this window's topology. Ask it
@@ -212,6 +216,10 @@ extension MainView {
     func createLocalFloatingPane(inTabWithID tabID: UUID) {
         guard let tabIndex = terminals.firstIndex(where: { $0.id == tabID }) else { return }
         let tab = terminals[tabIndex]
+        if LocalFloatingPanes.sourceTerminal(in: tab) == nil, let browser = tab.focusedPane as? BrowserPaneView {
+            openBrowserPage(config: browser.splitConfig(), placement: .floating, inTabAt: tabIndex)
+            return
+        }
         guard LocalFloatingPanes.manages(tab),
               let source = LocalFloatingPanes.sourceTerminal(in: tab),
               let view = makeSplitTerminal(from: source, startDirectory: nil, tabID: tab.id) else { return }

@@ -227,7 +227,7 @@ final class BackgroundTunnel {
                 try await connect(using: resolvedConfig, generation: generation)
                 try await startPortForwards(generation: generation)
                 startHealthMonitoring(generation: generation)
-            case .vnc, .kvm, .local:
+            case .vnc, .kvm, .local, .browser:
                 // VNC profiles are never VPN-capable (isVPNCapable excludes them)
                 throw TunnelError.unsupportedProfile("This profile type cannot run tunnels")
             }
@@ -374,7 +374,7 @@ final class BackgroundTunnel {
                     self.handleSSHDisconnect(isJumpHost: false)
                 }
             }
-        case .vnc, .kvm, .local:
+        case .vnc, .kvm, .local, .browser:
             break
         }
     }
@@ -985,7 +985,7 @@ final class BackgroundTunnel {
                 try await self.connect(using: resolvedConfig, generation: generation)
                 try await self.startPortForwards(generation: generation)
                 self.startHealthMonitoring(generation: generation)
-            case .vnc, .kvm, .local:
+            case .vnc, .kvm, .local, .browser:
                 // VNC profiles are never VPN-capable (isVPNCapable excludes them)
                 throw TunnelError.unsupportedProfile("This profile type cannot run tunnels")
             }

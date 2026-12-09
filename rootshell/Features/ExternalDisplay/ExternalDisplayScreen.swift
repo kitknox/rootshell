@@ -158,15 +158,11 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         mirror.sync()
     }
 
-    /// A remote screen taken full screen leaves the split layout; a page tab
-    /// never had one. A page whose web view is not up yet shows its background.
+    /// A remote screen taken full screen leaves the split layout.
     private func snapshotSource(in tab: TabModel) -> (id: UUID, view: UIView?, fill: UIColor)? {
         if let paneID = tabsModel?.fullScreenPaneID,
            let pane = tab.splitTree.first(where: { $0.uuid == paneID }) {
             return (paneID, pane, .black)
-        }
-        if tab.splitTree.isEmpty, let preview = tab.webPreview {
-            return (preview.id, PortPreview.webViews.object(forKey: preview.id as NSUUID), .systemBackground)
         }
         return nil
     }

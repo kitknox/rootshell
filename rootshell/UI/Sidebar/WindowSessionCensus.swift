@@ -64,7 +64,7 @@ enum WindowSessionCensus {
             switch pane.connectionConfig {
             case .ssh, .mosh, .trzsz, .trzszTransfer, .kubernetes, .console, .ec2Console, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz, .vnc, .kvm:
                 return true
-            case .local:
+            case .local, .browser:
                 return false
             }
         }.count
@@ -81,7 +81,7 @@ enum WindowSessionCensus {
                 return true
             case .local:
                 return pane.hasActiveLocalTask
-            case .mosh, .trzsz, .trzszTransfer, .shellLaunchedMosh, .shellLaunchedTrzsz:
+            case .mosh, .trzsz, .trzszTransfer, .shellLaunchedMosh, .shellLaunchedTrzsz, .browser:
                 return false
             }
         }.count
@@ -99,7 +99,7 @@ enum WindowSessionCensus {
             if let terminal = pane.asTerminal {
                 profileID = terminal.isTmuxPane ? nil : terminal.sourceProfileID
             } else {
-                profileID = (pane as? any RemoteScreenPane)?.sourceProfileID
+                profileID = (pane as? any ConnectionPane)?.sourceProfileID
             }
             if let profileID {
                 profileCounts[profileID, default: 0] += 1
@@ -188,6 +188,8 @@ enum WindowSessionCensus {
                 if !hostNames.contains(config.host) {
                     hostNames.append(config.host)
                 }
+            case .browser:
+                break
             }
         }
 

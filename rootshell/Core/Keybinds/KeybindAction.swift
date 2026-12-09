@@ -16,6 +16,7 @@ enum KeybindCategory: String, CaseIterable, Identifiable {
     case view = "View"
     case shell = "Shell"
     case terminal = "Terminal"
+    case browser = "Browser"
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum KeybindCategory: String, CaseIterable, Identifiable {
         case .view: return String(localized: "View", comment: "Keybind category: view options")
         case .shell: return String(localized: "Shell", comment: "Keybind category: shell actions")
         case .terminal: return String(localized: "Terminal", comment: "Keybind category: terminal actions")
+        case .browser: return String(localized: "Browser", comment: "Keybind category: browser actions")
         }
     }
 
@@ -40,6 +42,7 @@ enum KeybindCategory: String, CaseIterable, Identifiable {
         case .view: return 4
         case .shell: return 5
         case .terminal: return 6
+        case .browser: return 7
         }
     }
 }
@@ -149,6 +152,19 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
     case toggle_floating_pane = "toggle_floating_pane"
     case toggle_floating_pane_minimized = "toggle_floating_pane_minimized"
     case toggle_all_floating_panes_minimized = "toggle_all_floating_panes_minimized"
+
+    // Browser
+    /// Open a browser page in a new tab.
+    case new_browser = "new_browser"
+    /// Open a private browser page (no cookies, history or restore).
+    case new_private_browser = "new_private_browser"
+    /// Open a browser page in a floating pane.
+    case new_floating_browser = "new_floating_browser"
+    /// Only while a browser pane has focus.
+    case browser_focus_address = "browser_focus_address"
+    case browser_reload = "browser_reload"
+    case browser_back = "browser_back"
+    case browser_forward = "browser_forward"
 
     // Shell Operations
     /// Open settings
@@ -361,6 +377,10 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
              .ctrl_v, .ctrl_w, .ctrl_x, .ctrl_y, .ctrl_z:
             return .terminal
 
+        case .new_browser, .new_private_browser, .new_floating_browser,
+             .browser_focus_address, .browser_reload, .browser_back, .browser_forward:
+            return .browser
+
         case .unbind:
             return .shell
         }
@@ -418,6 +438,13 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .choose_pane_to_zoom: return String(localized: "Choose Pane to Zoom", comment: "Keybind action")
         case .choose_pane_to_swap: return String(localized: "Choose Pane to Swap", comment: "Keybind action")
         case .new_floating_pane: return String(localized: "New Floating Pane", comment: "Keybind action: floating pane")
+        case .new_browser: return String(localized: "New Browser Tab", comment: "Keybind action: browser")
+        case .new_private_browser: return String(localized: "New Private Browser Tab", comment: "Keybind action: browser")
+        case .new_floating_browser: return String(localized: "New Floating Browser", comment: "Keybind action: browser")
+        case .browser_focus_address: return String(localized: "Focus Address Bar", comment: "Keybind action: browser")
+        case .browser_reload: return String(localized: "Reload Page", comment: "Keybind action: browser")
+        case .browser_back: return String(localized: "Back", comment: "Keybind action: browser")
+        case .browser_forward: return String(localized: "Forward", comment: "Keybind action: browser")
         case .toggle_floating_pane: return String(localized: "Float or Dock Pane", comment: "Keybind action: floating pane")
         case .toggle_floating_pane_minimized: return String(localized: "Minimize or Show Floating Pane", comment: "Keybind action: floating pane")
         case .toggle_all_floating_panes_minimized: return String(localized: "Minimize or Show All Floating Panes", comment: "Keybind action: floating panes")
@@ -551,6 +578,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .toggle_clipboard_manager: return .toggleClipboardManager
         case .toggle_background_effect: return .toggleBackgroundEffect
         case .toggle_full_screen: return .toggleFullScreen
+        case .new_browser, .new_private_browser, .new_floating_browser: return .newBrowserPage
 
         // toggle_compose and toggle_mouse_capture are handled directly in executeKeybindAction (not via notification)
         case .toggle_compose: return nil
@@ -675,6 +703,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
              .select_tab_9, .split_right, .split_down, .navigate_split_left,
              .navigate_split_right, .navigate_split_up, .navigate_split_down,
              .toggle_split_zoom, .equalize_splits, .choose_pane_to_zoom, .choose_pane_to_swap,
+             .new_browser, .new_private_browser, .new_floating_browser,
              .new_floating_pane, .toggle_floating_pane, .toggle_floating_pane_minimized,
              .toggle_all_floating_panes_minimized,
              .open_settings, .toggle_quick_settings, .open_in_folder,
@@ -706,6 +735,10 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .toggle_visor, .reset_terminal, .send_text, .send_esc, .send_csi, .open_profile:
             return false
 
+        // A focused browser pane owns these; they are never global.
+        case .browser_focus_address, .browser_reload, .browser_back, .browser_forward:
+            return false
+
         // Control characters are handled separately
         case .ctrl_a, .ctrl_b, .ctrl_c, .ctrl_d, .ctrl_e, .ctrl_f, .ctrl_g,
              .ctrl_h, .ctrl_i, .ctrl_j, .ctrl_k, .ctrl_l, .ctrl_m, .ctrl_n,
@@ -715,6 +748,17 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
 
         case .unbind:
             return false
+        }
+    }
+}
+
+extension KeybindAction {
+    /// Chords only a focused browser pane answers, so they never claim a
+    /// key in terminals.
+    var isBrowserPaneAction: Bool {
+        switch self {
+        case .browser_focus_address, .browser_reload, .browser_back, .browser_forward: return true
+        default: return false
         }
     }
 }

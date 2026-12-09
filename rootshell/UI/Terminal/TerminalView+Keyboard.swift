@@ -630,7 +630,7 @@ extension Ghostty.TerminalView {
             }
 
             if let keybind = KeybindManager.shared.keybind(for: trigger),
-               keybind.source != .default && !keybind.action.isControlCharacter {
+               keybind.source != .default && !keybind.action.isControlCharacter && !keybind.action.isBrowserPaneAction {
                 if effectiveModifiers.contains(.alternate) || consumedOption { didHandleOptionKey = true }
                 executeKeybindAction(keybind.action, parameter: keybind.actionParameter)
                 return (true, true)
@@ -3005,6 +3005,8 @@ extension Ghostty.TerminalView {
             if let parameter {
                 userInfo["profileID"] = parameter
             }
+        case .new_browser, .new_private_browser, .new_floating_browser:
+            userInfo[BrowserPageRequest.userInfoKey] = BrowserPageRequest(action: action)
         default:
             break
         }

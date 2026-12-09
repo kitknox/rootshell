@@ -125,9 +125,39 @@ final class MenuShortcutState: ObservableObject {
                     self?.refreshRemoteScreenForwarding()
                     #endif
                     self?.refreshSaveChordRelease()
+                    self?.refreshTerminalChordRelease()
                 }
             }
         }
+    }
+
+    enum PaneShortcutPolicy {
+        case standard
+        /// A focused web page: terminal-only chords (scrolling, clear, copy
+        /// and paste) go to the page instead of the menu.
+        case releaseTerminalOnly
+    }
+
+    private var terminalReleasingPanes: [ObjectIdentifier: WeakPane] = [:]
+    private(set) var releasesTerminalChords = false
+
+    static let terminalOnlyActions: Set<KeybindAction> = [
+        .scroll_page_up, .scroll_page_down, .scroll_to_top, .scroll_to_bottom, .clear_screen, .reset_terminal,
+        .select_all, .copy_to_clipboard, .paste_from_clipboard, .toggle_compose, .toggle_mouse_capture,
+        .cycle_input_source,
+    ]
+
+    func setPaneShortcutPolicy(_ policy: PaneShortcutPolicy, for pane: UIView) {
+        terminalReleasingPanes[ObjectIdentifier(pane)] = policy == .releaseTerminalOnly ? WeakPane(view: pane) : nil
+        refreshTerminalChordRelease()
+    }
+
+    private func refreshTerminalChordRelease() {
+        terminalReleasingPanes = terminalReleasingPanes.filter { $0.value.view != nil }
+        let releases = terminalReleasingPanes.values.contains { $0.view?.window?.isKeyWindow == true }
+        guard releases != releasesTerminalChords else { return }
+        releasesTerminalChords = releases
+        rebuildShortcuts()
     }
 
     /// Focused in-app file editors, one per window at most. Weak, so a torn-down editor never pins one.
@@ -300,6 +330,9 @@ final class MenuShortcutState: ObservableObject {
             if reservesForEditorSave(input: firstTrigger.uiKeyInput, modifiers: firstTrigger.uiModifierFlags) {
                 continue
             }
+            if releasesTerminalChords, Self.terminalOnlyActions.contains(binding.action) {
+                continue
+            }
 
             #if targetEnvironment(macCatalyst)
             // The fixed "Send Escape" menu item is the sole owner of ⌘. on
@@ -382,6 +415,21 @@ struct FileCommands: Commands {
                 )
             }
             .modifier(DynamicShortcut(action: .new_window, shortcuts: shortcutState.shortcuts))
+
+            Button("New Browser Tab") {
+                UIApplication.shared.sendMenuAction(#selector(UIApplication.menuNewBrowserTab(_:)), from: nil)
+            }
+            .modifier(DynamicShortcut(action: .new_browser, shortcuts: shortcutState.shortcuts))
+
+            Button("New Private Browser Tab") {
+                UIApplication.shared.sendMenuAction(#selector(UIApplication.menuNewPrivateBrowserTab(_:)), from: nil)
+            }
+            .modifier(DynamicShortcut(action: .new_private_browser, shortcuts: shortcutState.shortcuts))
+
+            Button("New Floating Browser") {
+                UIApplication.shared.sendMenuAction(#selector(UIApplication.menuNewFloatingBrowser(_:)), from: nil)
+            }
+            .modifier(DynamicShortcut(action: .new_floating_browser, shortcuts: shortcutState.shortcuts))
 
             Button("Duplicate Focused Tab") {
                 UIApplication.shared.sendMenuAction(

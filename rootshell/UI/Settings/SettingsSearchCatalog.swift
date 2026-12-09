@@ -65,6 +65,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case roam
     case screenSharing
     case screenSharingDownloads
+    case browser
     case uploads
     case sshTransport
     case multiplexers
@@ -325,6 +326,9 @@ extension SettingsSearchDestination {
             Meta(section: .connections, title: String(localized: "Screen Sharing Downloads"), systemImage: "arrow.down.circle",
                  keywords: ["downloads", "drag to download", "temporary files", "file transfer", "storage", "disk space",
                             "clear all", "delete", "export", "share", "vnc"])
+        case .browser:
+            Meta(section: .connections, title: String(localized: "Browser", comment: "Settings page title"), systemImage: "safari",
+                 keywords: ["web", "browser", "route", "proxy", "cellular", "wifi", "ad block", "content blocking", "user agent", "tailscale"])
         case .uploads:
             Meta(section: .connections, title: String(localized: "Uploads"), systemImage: "arrow.up.doc",
                  keywords: ["upload", "image", "paste", "drop", "attachment", "markdown", "sftp", "pdf", "screenshot"])
@@ -1368,6 +1372,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         ScreenSharingSettingsView()
     case .screenSharingDownloads:
         ScreenSharingDownloadsView()
+    case .browser:
+        BrowserSettingsView()
     case .uploads:
         AttachmentUploadSettingsView()
     case .sshTransport:

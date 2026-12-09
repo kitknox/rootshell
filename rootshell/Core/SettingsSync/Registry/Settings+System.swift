@@ -119,6 +119,7 @@ nonisolated extension Settings {
             Terminal.all, Gestures.all, Prompt.all, Locale.all, SessionRestore.all,
             Keyboard.all, KeyboardToolbar.all, Keybinds.all, Dictation.all,
             Connections.all, Multiplexer.all, SSHAgent.all, HostTrust.all, Roam.all, ScreenSharing.all, Transfer.all,
+            Browser.all,
             AI.all,
             Notifications.all, AgentInbox.all, CodingAgents.all, GitDiff.all, Sounds.all, LiveActivity.all, Privacy.all, Clipboard.all,
             System.all, Legacy.all,

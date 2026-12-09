@@ -371,12 +371,15 @@ extension MainView {
                         flushPendingTransferOffer()
                     }
                 },
-                phoneContent: { connectionSheetContentForPhone },
+                phoneContent: { connectionSheetContentForPhone.environment(\.browserPanePlacementAvailable, browserPanePlacementAvailable) },
                 // Same SidePanelOverlay re-hosting as the tab sidebar above:
                 // inject so @EnvironmentObject reads under this overlay can
                 // never hit the missing-object trap. (The phone path is an
                 // in-hierarchy sheet and inherits naturally.)
-                sidebarContent: { connectionSheetContent.environmentObject(ghosttyApp) }
+                sidebarContent: {
+                    connectionSheetContent.environmentObject(ghosttyApp)
+                        .environment(\.browserPanePlacementAvailable, browserPanePlacementAvailable)
+                }
             ))
             .sheet(isPresented: $showPasswordPromptSheet) {
                 if let profile = passwordPromptProfile {

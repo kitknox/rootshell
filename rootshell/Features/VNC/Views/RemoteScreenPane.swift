@@ -13,16 +13,7 @@ import UIKit
 import rootshellVNC
 
 @MainActor
-protocol RemoteScreenPane: SplitPaneView {
-    var windowId: String { get }
-    var sourceProfileID: UUID? { get }
-    var userOverrideTitle: String? { get set }
-    /// Fallback title and overlay subtitle.
-    var paneDisplayName: String { get }
-    var connectionConfig: ConnectionConfig { get }
-    var connectionInfo: ConnectionInfo? { get }
-    /// Emits the current title, then every change.
-    var displayTitlePublisher: AnyPublisher<String, Never> { get }
+protocol RemoteScreenPane: ConnectionPane {
 
     /// The full-screen takeover's failure card text, or nil when the pane
     /// shows its own recovery prompt. Observable through `withObservationTracking`.
