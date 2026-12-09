@@ -151,4 +151,147 @@ extension MainView {
         Ghostty.logger.info("[urlopen] replacing placeholder shell window=\(windowId, privacy: .public)")
         closeTab(at: index)
     }
+
+    private var regularConnectedWindowScenes: [UIWindowScene] {
+        let connected = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+        #if targetEnvironment(macCatalyst)
+        return connected.filter { !CatalystSceneDelegate.isVisorScene($0) }
+        #else
+        return connected
+        #endif
+    }
+
+    private var currentRegularWindowScene: UIWindowScene? {
+        guard !isVisorWindow else { return nil }
+        let scenes = regularConnectedWindowScenes
+        if let id = windowSceneSessionID {
+            return scenes.first { $0.session.persistentIdentifier == id }
+        }
+        return scenes.count == 1 ? scenes.first : nil
+    }
+
+    private func sceneHasFocus(_ scene: UIWindowScene) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        if let keyState = WindowAccessor.keyState(forSceneSessionId: scene.session.persistentIdentifier) {
+            return keyState
+        }
+        return scene.windows.contains {
+            $0.windowLevel == .normal && !$0.isHidden && $0.rootViewController != nil && $0.isKeyWindow
+        }
+        #else
+        // Match `MainViewWindowSceneReporter` and `KeyboardTracker`: on iPadOS 26+
+        // `isKeyWindow` stays true on unfocused foreground scenes, and system windows
+        // (`UITextEffectsWindow`) report `.active` even when the app window is unfocused.
+        return scene.windows.contains {
+            $0.windowLevel == .normal && !$0.isHidden && $0.rootViewController != nil
+                && $0.traitCollection.activeAppearance == .active
+        }
+        #endif
+    }
+
+    private func isEligibleToClaimModalRequest(allowNonKeyFallback: Bool) -> Bool {
+        guard let scene = currentRegularWindowScene,
+              scene.activationState == .foregroundActive else {
+            return false
+        }
+        let activeScenes = regularConnectedWindowScenes.filter {
+            $0.activationState == .foregroundActive
+        }
+        if activeScenes.count <= 1 { return true }
+        if sceneHasFocus(scene) {
+            return true
+        }
+        guard allowNonKeyFallback else { return false }
+        let anotherActiveSceneHasFocus = activeScenes.contains {
+            $0 !== scene && sceneHasFocus($0)
+        }
+        return !anotherActiveSceneHasFocus
+    }
+
+    func consumePendingModalIntentRequests() {
+        #if !CHINA_BUILD
+        consumePendingVPNIntent()
+        #endif
+        consumePendingTransferOffer()
+    }
+
+    #if !CHINA_BUILD
+    func consumePendingVPNIntent() {
+        guard !isVisorWindow, AppIntentCoordinator.shared.hasPendingVPNNavigation else { return }
+        if isEligibleToClaimModalRequest(allowNonKeyFallback: false) {
+            guard AppIntentCoordinator.shared.consumeVPNNavigation() else { return }
+            requestSettingsPresentation(destination: .vpn)
+            return
+        }
+        guard currentRegularWindowScene?.activationState == .foregroundActive else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard AppIntentCoordinator.shared.hasPendingVPNNavigation,
+                  isEligibleToClaimModalRequest(allowNonKeyFallback: true),
+                  AppIntentCoordinator.shared.consumeVPNNavigation() else { return }
+            requestSettingsPresentation(destination: .vpn)
+        }
+    }
+    #endif
+
+    func consumePendingTransferOffer() {
+        guard !isVisorWindow, AppIntentCoordinator.shared.hasPendingTransferOffer else { return }
+        if isEligibleToClaimModalRequest(allowNonKeyFallback: false) {
+            guard let offer = AppIntentCoordinator.shared.consumeTransferOffer() else { return }
+            presentIncomingTransferOffer(offer)
+            return
+        }
+        guard currentRegularWindowScene?.activationState == .foregroundActive else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard AppIntentCoordinator.shared.hasPendingTransferOffer,
+                  isEligibleToClaimModalRequest(allowNonKeyFallback: true),
+                  let offer = AppIntentCoordinator.shared.consumeTransferOffer() else { return }
+            presentIncomingTransferOffer(offer)
+        }
+    }
+
+    /// Matches `SettingsSheetModifier` and `ConnectionSidebarModifier`, which present
+    /// as UIKit sheets on phone idiom (including unfolded Duo) and visionOS.
+    private var modalPanelsPresentAsSheets: Bool {
+        #if os(visionOS)
+        return true
+        #else
+        return UIDevice.current.userInterfaceIdiom == .phone
+        #endif
+    }
+
+    private var hasPresentedViewControllerInScene: Bool {
+        guard let scene = currentRegularWindowScene else { return false }
+        return scene.windows.contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
+    private func presentIncomingTransferOffer(_ offer: TrzszTransferReceiver.Offer) {
+        if modalPanelsPresentAsSheets
+            && (showSettings || showConnectionSidebar || pendingTransferOfferAfterDismiss != nil) {
+            let awaitingDismiss = pendingTransferOfferAfterDismiss != nil
+            pendingTransferOfferAfterDismiss = offer
+            showSettings = false
+            showConnectionSidebar = false
+            guard !awaitingDismiss else { return }
+            // If the flag flipped true -> false before UIKit mounted a sheet controller,
+            // `onDismiss` won't fire; flush once no sheet controller is up.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard pendingTransferOfferAfterDismiss != nil,
+                      !hasPresentedViewControllerInScene else { return }
+                flushPendingTransferOffer()
+            }
+        } else {
+            trzszTransferIncomingOffer = offer
+        }
+    }
+
+    func flushPendingTransferOffer() {
+        guard !showSettings, !showConnectionSidebar,
+              let offer = pendingTransferOfferAfterDismiss else { return }
+        pendingTransferOfferAfterDismiss = nil
+        trzszTransferIncomingOffer = offer
+    }
 }

@@ -60,6 +60,9 @@ protocol TerminalKeyboardAccessoryHost: AnyObject {
     var keyboardSoftwareKeyboardRequest: Bool? { get }
     /// Focus left the app with nothing here wanting it, as during a Duo fold.
     var keyboardLostFocusOutsideWindow: Bool { get }
+    /// True while this host either holds or expects first responder in its window,
+    /// including across transient focus loss during a Duo fold.
+    var keyboardExpectsFocus: Bool { get }
     /// False where the host supplies the toolbar itself and wants keys only.
     var keyboardTouchKeyboardShowsToolbar: Bool { get }
     func keyboardPrepareTouchKeyboardSwitch()
@@ -81,6 +84,7 @@ extension TerminalKeyboardAccessoryHost {
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
     var keyboardSoftwareKeyboardRequest: Bool? { nil }
     var keyboardLostFocusOutsideWindow: Bool { false }
+    var keyboardExpectsFocus: Bool { keyboardIsFirstResponder }
     var keyboardTouchKeyboardShowsToolbar: Bool { true }
     func keyboardPrepareTouchKeyboardSwitch() {}
     #endif
@@ -162,6 +166,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
         KeyboardTracker.shared.setInputOwnerWindow(host?.keyboardHostView.window)
         guard let host, let keyboardHost = host.keyboardTouchKeyboardHost, let delegate = touchKeyboardDelegate,
               let window = host.keyboardHostView.window else { return }
+        if pendingHandoffRefresh {
+            consumeHandoffRefreshSoon()
+            scheduleHandoffRefreshFallback()
+        }
         guard touchKeyboardEnabled else {
             releaseTouchKeyboardState()
             return
@@ -251,6 +259,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         carriedToolbarReload?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            self.carriedToolbarReload = nil
             self.carriedToolbarReloadForced = false
             guard self.glassBarCarriesTouchToolbar, !self.pendingHandoffRefresh else { return }
             // Still moving: look again once it stops rather than drop the reload.
@@ -870,15 +879,31 @@ final class TerminalKeyboardAccessoryController: NSObject {
     private var pendingHandoffRefresh = false
     private var handoffRefreshRequestedAt: Date?
     private var handoffRefreshFallbackScheduled = false
+    private struct UnconfirmedDisplayResize {
+        let from: CGSize
+        let to: CGSize
+        let originDisplay: Bool
+        let previousWasSceneReady: Bool
+        let timestamp: Date
+    }
+
     /// The display a pending display change goes to (front or not).
     private var handoffDisplayTarget: Bool?
+    /// Outgoing window size at display-switch start, so an empty display-size cache
+    /// still waits for the window to leave the outgoing display's bounds.
+    private var handoffOutgoingSize: CGSize?
+    /// Preserved across a `display: false` refresh so a `.duoDisplayDidChange` that
+    /// arrives after the window already resized still knows the pre-resize bounds.
+    private var lastUnconfirmedResize: UnconfirmedDisplayResize?
     /// A fold change waits for the host layout after it, which reflects the new fold region.
     private var handoffAwaitsFoldLayout = false
     /// Set by the first `hostDidLayout()`; remote-screen hosts never report one.
     private var hostReportsLayout = false
     private var lastLaidOutHostSize: CGSize?
+    private var lastLayoutWasSceneReady = false
+    private var didSeedDisplaySize = false
     /// Confirmed window size per display (keyed by front): seeded by the first
-    /// layout, then written only when a display refresh runs on layout evidence.
+    /// active layout, then written only when a display refresh runs on layout evidence.
     private var laidOutSizeByDisplay: [Bool: CGSize] = [:]
     #endif
 
@@ -1295,7 +1320,12 @@ final class TerminalKeyboardAccessoryController: NSObject {
         if usesFullTouchKeyboard {
             // Reuse the retained iPad root when software input is requested
             // or the hardware keyboard disconnects.
-            return host?.keyboardHostView.traitCollection.userInterfaceIdiom == .pad ? nil : touchKeyboardInputView
+            if host?.keyboardHostView.traitCollection.userInterfaceIdiom == .pad { return nil }
+            let input = touchKeyboardInputView
+            if glassBarCarriesTouchToolbar, carriedToolbarReload == nil {
+                carriedToolbarReloadHeight = input?.intrinsicContentSize.height
+            }
+            return input
         }
         if usesCompactTouchKeyboard { return emptyInputView }
         #endif
@@ -1409,6 +1439,18 @@ final class TerminalKeyboardAccessoryController: NSObject {
             // destination starts over, timeout included.
             let target = DuoHingeEvents.isFrontDisplay
             if handoffDisplayTarget != target {
+                if handoffDisplayTarget == nil {
+                    handoffOutgoingSize = outgoingSizeForDisplaySwitch(to: target)
+                } else if let latest = lastLaidOutHostSize,
+                          handoffOutgoingSize.map({ !sizesMatch(latest, $0) }) ?? true {
+                    handoffOutgoingSize = latest
+                } else {
+                    handoffOutgoingSize = nil
+                }
+                if handoffOutgoingSize == nil {
+                    handoffAwaitsFoldLayout = true
+                    host?.keyboardHostView.setNeedsLayout()
+                }
                 handoffDisplayTarget = target
                 handoffRefreshRequestedAt = Date()
             }
@@ -1445,15 +1487,26 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
     private func consumeHandoffRefreshIfReady(skipsLayoutWait: Bool = false) {
         guard pendingHandoffRefresh else { return }
-        guard let host, host.keyboardIsFirstResponder, let window = host.keyboardHostView.window else {
-            // Nothing presents a toolbar to refresh.
+        guard let host, let window = host.keyboardHostView.window, host.keyboardExpectsFocus else {
+            // Nothing in this window expects a toolbar to refresh.
             clearHandoffRefresh()
             return
         }
+        guard host.keyboardIsFirstResponder else {
+            // Folding the Duo can briefly move focus outside the app; wait for
+            // the terminal to reclaim it unless the handoff window expired.
+            if skipsLayoutWait { clearHandoffRefresh() }
+            return
+        }
         let tracker = KeyboardTracker.shared
-        // Hard guards: a held or uncommitted keyboard frame would place the toolbar for the old pose.
-        guard UIApplication.shared.applicationState == .active, !tracker.isKeyboardAnimating,
-              !tracker.isPreservingSoftwareKeyboardLayout, !tracker.isAppTransitionKeyboardCommitPending
+        // Hard guards: a held, uncommitted, or secure-latched state would either
+        // drop the reload in TerminalView or place the toolbar for the old pose.
+        guard UIApplication.shared.applicationState == .active,
+              !Ghostty.isSecureDrawProhibitedAtomic,
+              window.windowScene?.activationState == .foregroundActive,
+              !tracker.isKeyboardAnimating,
+              !tracker.isPreservingSoftwareKeyboardLayout,
+              !tracker.isAppTransitionKeyboardCommitPending
         else { return }
         // Judged from the latest layout only, which must be of the current window.
         let latest = lastLaidOutHostSize
@@ -1464,7 +1517,13 @@ final class TerminalKeyboardAccessoryController: NSObject {
         guard laidOut || skipsLayoutWait else { return }
         if laidOut, hostReportsLayout, let target = handoffDisplayTarget, let latest {
             laidOutSizeByDisplay[target] = latest
+            if let other = laidOutSizeByDisplay[!target], sizesMatch(other, latest) {
+                laidOutSizeByDisplay.removeValue(forKey: !target)
+            }
         }
+        // Re-apply sizes while `pendingHandoffRefresh` is still true so its layout
+        // invalidation folds into the single reload below instead of firing extra reloads.
+        host.keyboardUpdateAccessoryForTraitCollection()
         clearHandoffRefresh()
         // The row may have to move between UIKit's slot and the fold host.
         if foldToolbarFrame == nil { reclaimFoldToolbar() }
@@ -1479,9 +1538,13 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     private func clearHandoffRefresh() {
+        if handoffDisplayTarget != nil {
+            lastUnconfirmedResize = nil
+        }
         pendingHandoffRefresh = false
         handoffDisplayTarget = nil
         handoffAwaitsFoldLayout = false
+        handoffOutgoingSize = nil
     }
     #endif
 
@@ -1692,7 +1755,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
                 MainActor.assumeIsolated {
                     #if !os(visionOS) && !targetEnvironment(macCatalyst)
                     // Before resizing, so the reload that resize asks for joins the handoff's.
-                    if note.name == .duoDisplayDidChange, self?.host?.keyboardIsFirstResponder == true {
+                    // Initial hinge discovery at launch only resizes; it is not a display handoff.
+                    if note.name == .duoDisplayDidChange, DuoHingeEvents.isSwitchingDisplay,
+                       let host = self?.host, host.keyboardHostView.window != nil, host.keyboardExpectsFocus {
                         self?.requestHandoffRefresh(display: true)
                     }
                     #endif
@@ -1701,6 +1766,12 @@ final class TerminalKeyboardAccessoryController: NSObject {
                           note.name == .duoDisplayDidChange
                             || toolbar.rowHeight != host.keyboardSizes.toolbar.height else { return }
                     host.keyboardUpdateAccessoryForTraitCollection()
+                    #if !os(visionOS) && !targetEnvironment(macCatalyst)
+                    if note.name == .duoDisplayDidChange, !DuoHingeEvents.isSwitchingDisplay,
+                       !self.pendingHandoffRefresh, host.keyboardIsFirstResponder {
+                        host.keyboardReloadInputViews()
+                    }
+                    #endif
                 }
             }
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(sizeObserver) })
@@ -1733,8 +1804,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.pendingHandoffRefresh else { return }
-                self.consumeHandoffRefreshIfReady()
-                if self.pendingHandoffRefresh { self.scheduleHandoffRefreshFallback() }
+                // Hop one turn so AppDelegate's secure-draw latch clear and
+                // scene activation's first-responder restore land first.
+                self.consumeHandoffRefreshSoon()
+                self.scheduleHandoffRefreshFallback()
             }
         }
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(activeObserver) })
@@ -1903,6 +1976,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
         // An already queued update then finds no fold frame and only reclaims.
         foldToolbarRetired = true
         accessoryWithheldForFold = false
+        carriedToolbarReload?.cancel()
+        carriedToolbarReload = nil
+        lastUnconfirmedResize = nil
         clearHandoffRefresh()
         reclaimFoldToolbar()
         #endif
@@ -2127,12 +2203,43 @@ final class TerminalKeyboardAccessoryController: NSObject {
     func hostDidLayout() {
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         hostReportsLayout = true
-        guard let size = host?.keyboardHostView.window?.bounds.size else { return }
+        guard let window = host?.keyboardHostView.window else { return }
+        let size = window.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        let previous = lastLaidOutHostSize
+        let previousWasSceneReady = lastLayoutWasSceneReady
+        let sceneReady = UIApplication.shared.applicationState == .active
+            && !Ghostty.isSecureDrawProhibitedAtomic
+            && window.windowScene?.activationState == .foregroundActive
+            && (window.windowScene.map { $0.coordinateSpace.bounds.size == size } ?? true)
         lastLaidOutHostSize = size
-        // Only the first layout seeds, once a hinge update has named the display
+        lastLayoutWasSceneReady = sceneReady
+        let meaningfulResize = previous.map { !sizesMatch(size, $0) } ?? false
+        if DuoHingeEvents.hasHinge, meaningfulResize, handoffDisplayTarget == nil {
+            // Either an unlock resized the current display without moving the hinge,
+            // or the window resized ahead of `.duoDisplayDidChange`. Drop only the
+            // current display's unconfirmed entry and keep the other display's size.
+            didSeedDisplaySize = true
+            laidOutSizeByDisplay.removeValue(forKey: DuoHingeEvents.isFrontDisplay)
+            if let previous {
+                lastUnconfirmedResize = UnconfirmedDisplayResize(
+                    from: previous,
+                    to: size,
+                    originDisplay: DuoHingeEvents.isFrontDisplay,
+                    previousWasSceneReady: previousWasSceneReady,
+                    timestamp: Date()
+                )
+            }
+            if !pendingHandoffRefresh, host?.keyboardExpectsFocus == true {
+                requestHandoffRefresh(display: false)
+            }
+        }
+        // Only the first active layout seeds, once a hinge update has named the display
         // (`isFrontDisplay` defaults to inner). A layout ahead of a display
-        // notification would file the new size under the old display.
-        if laidOutSizeByDisplay.isEmpty, DuoHingeEvents.hasHinge {
+        // notification or before unlock would file the wrong size under that display.
+        if !didSeedDisplaySize, laidOutSizeByDisplay.isEmpty, DuoHingeEvents.hasHinge,
+           sceneReady, !meaningfulResize, !pendingHandoffRefresh {
+            didSeedDisplaySize = true
             laidOutSizeByDisplay[DuoHingeEvents.isFrontDisplay] = size
         }
         guard pendingHandoffRefresh else { return }
@@ -2143,16 +2250,30 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
+    private func sizesMatch(_ a: CGSize, _ b: CGSize) -> Bool {
+        a == b || (a.width == b.height && a.height == b.width)
+    }
+
+    private func outgoingSizeForDisplaySwitch(to target: Bool) -> CGSize? {
+        if let resize = lastUnconfirmedResize,
+           resize.previousWasSceneReady,
+           resize.originDisplay == !target,
+           Date().timeIntervalSince(resize.timestamp) < 1.5,
+           let latest = lastLaidOutHostSize,
+           sizesMatch(latest, resize.to) {
+            return resize.from
+        }
+        return lastLaidOutHostSize
+    }
+
     /// A layout at `size` belongs to the `front` display: its confirmed size
     /// (either orientation), or, never confirmed, any size the other display
     /// doesn't have.
     private func isLayout(_ size: CGSize, for front: Bool) -> Bool {
-        func matches(_ known: CGSize) -> Bool {
-            size == known || (size.width == known.height && size.height == known.width)
-        }
-        if let known = laidOutSizeByDisplay[front] { return matches(known) }
-        if let other = laidOutSizeByDisplay[!front] { return !matches(other) }
-        return true
+        if let known = laidOutSizeByDisplay[front] { return sizesMatch(size, known) }
+        if let other = laidOutSizeByDisplay[!front] { return !sizesMatch(size, other) }
+        if let outgoing = handoffOutgoingSize { return !sizesMatch(size, outgoing) }
+        return !handoffAwaitsFoldLayout
     }
 
     private func consumeHandoffRefreshSoon() {
@@ -2305,14 +2426,18 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
         guard host?.keyboardIsFirstResponder == true else { return }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
-        // A Duo handoff's one reload picks this change up.
-        guard !pendingHandoffRefresh else { return }
+        // A Duo display change or initial hinge discovery batches its invalidations
+        // (`KeyboardToolbarManager` observes `.duoDisplayDidChange` ahead of this controller).
+        guard !pendingHandoffRefresh, !DuoHingeEvents.isBroadcastingDisplayChange else { return }
         #endif
 
         host?.keyboardReloadInputViews()
 
         Task { @MainActor [weak self] in
             guard let self, self.host?.keyboardIsFirstResponder == true else { return }
+            #if !os(visionOS) && !targetEnvironment(macCatalyst)
+            guard !self.pendingHandoffRefresh, !DuoHingeEvents.isBroadcastingDisplayChange else { return }
+            #endif
             self.host?.keyboardReloadInputViews()
             EffectManager.shared.notifyKeyboardToolbarLayoutChanged()
         }

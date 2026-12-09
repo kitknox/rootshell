@@ -227,4 +227,38 @@ final class AppIntentCoordinator {
         guard !pendingForNewWindow.isEmpty else { return nil }
         return pendingForNewWindow.removeFirst().request
     }
+
+    // MARK: - Modal / Sheet requests
+
+    #if !CHINA_BUILD
+    private(set) var hasPendingVPNNavigation = false
+
+    func depositVPNNavigation() {
+        hasPendingVPNNavigation = true
+        NotificationCenter.default.post(name: .vpnIntentReceived, object: nil)
+    }
+
+    func consumeVPNNavigation() -> Bool {
+        guard hasPendingVPNNavigation else { return false }
+        hasPendingVPNNavigation = false
+        return true
+    }
+    #endif
+
+    private var pendingTransferOffer: TrzszTransferReceiver.Offer?
+
+    var hasPendingTransferOffer: Bool {
+        pendingTransferOffer != nil
+    }
+
+    func depositTransferOffer(_ offer: TrzszTransferReceiver.Offer) {
+        pendingTransferOffer = offer
+        NotificationCenter.default.post(name: .trzszTransferOfferReceived, object: offer)
+    }
+
+    func consumeTransferOffer() -> TrzszTransferReceiver.Offer? {
+        let offer = pendingTransferOffer
+        pendingTransferOffer = nil
+        return offer
+    }
 }

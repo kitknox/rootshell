@@ -167,7 +167,10 @@ extension MainView {
                     settingsDestination = nil
                     // onDismiss runs inside SwiftUI's presentation-state write; resigning
                     // first responder there re-enters SheetBridge and traps.
-                    DispatchQueue.main.async { flushPendingHTTPCaptureOpen() }
+                    DispatchQueue.main.async {
+                        flushPendingHTTPCaptureOpen()
+                        flushPendingTransferOffer()
+                    }
                 },
                 openHTTPCapture: settingsOpenHTTPCapture,
                 themeColors: sheetTheme.themeColors,
@@ -340,10 +343,8 @@ extension MainView {
                 )
                 .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
             }
-            .onReceive(Self.trzszTransferOfferPublisher) { note in
-                if let offer = note.object as? TrzszTransferReceiver.Offer {
-                    trzszTransferIncomingOffer = offer
-                }
+            .onReceive(Self.trzszTransferOfferPublisher) { _ in
+                consumePendingTransferOffer()
             }
             .onReceive(Self.trzszTransferLeafShouldRemovePublisher) { note in
                 guard let info = note.userInfo,
@@ -364,7 +365,12 @@ extension MainView {
                 colorScheme: sheetTheme.colorScheme,
                 // onDismiss runs inside SwiftUI's presentation-state write; resigning
                 // first responder there re-enters SheetBridge and traps.
-                onSheetDismiss: { DispatchQueue.main.async { flushPendingFileManagerOpen() } },
+                onSheetDismiss: {
+                    DispatchQueue.main.async {
+                        flushPendingFileManagerOpen()
+                        flushPendingTransferOffer()
+                    }
+                },
                 phoneContent: { connectionSheetContentForPhone },
                 // Same SidePanelOverlay re-hosting as the tab sidebar above:
                 // inject so @EnvironmentObject reads under this overlay can

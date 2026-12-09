@@ -85,8 +85,9 @@ struct RootShellApp: App {
                     #if DEBUG
                     AgentInboxStore.shared.seedDemoIfRequested()
                     #endif
-                    // A locked launch runs this once the unlock work has primed settings.
-                    await LaunchReadiness.shared.waitUntilReady()
+                    // A locked launch runs this once the unlock work has primed settings,
+                    // without waiting for foreground activation on background launches.
+                    await LaunchReadiness.shared.waitUntilSettingsReady()
                     await ProtectedDataGuard.waitUntilAvailable()
 
                     // App-level startup work: run ONCE per launch, not on every
@@ -121,11 +122,13 @@ struct RootShellApp: App {
                     _ = LocationDiaryManager.shared
                     #endif
 
-                    // Re-check day/night theme now that the window exists and
+                    // Re-check day/night theme once the window exists and
                     // Ghostty.App is subscribed to themeDidChange. The initial
                     // check in DayNightThemeManager.init() runs before any
                     // window is available, so it can't detect dark mode.
-                    DayNightThemeManager.shared.recheckAppearance()
+                    LaunchReadiness.shared.whenReady {
+                        DayNightThemeManager.shared.recheckAppearance()
+                    }
 
                     // Restore bookmarked external folder access and symlinks.
                     // Resolution runs off main; local shells wait for it.
@@ -187,8 +190,9 @@ struct RootShellApp: App {
                        let profileID = UUID(uuidString: url.pathComponents[2]) {
                         #if !CHINA_BUILD
                         // Always navigate to the VPN view so the user sees connection status
-                        NotificationCenter.default.post(name: .vpnIntentReceived, object: nil)
+                        AppIntentCoordinator.shared.depositVPNNavigation()
                         Task {
+                            await LaunchReadiness.shared.waitUntilSettingsReady()
                             await VPNManager.shared.handleWidgetConnectRequest(profileID: profileID)
                         }
                         #else
@@ -198,7 +202,7 @@ struct RootShellApp: App {
                     // Handle rootshell://vpn/settings
                     else if url.scheme == "rootshell" && url.host == "vpn" {
                         #if !CHINA_BUILD
-                        NotificationCenter.default.post(name: .vpnIntentReceived, object: nil)
+                        AppIntentCoordinator.shared.depositVPNNavigation()
                         #endif
                     }
                     // rootshell://rex/local opens the Rex server on this Mac.
@@ -228,10 +232,7 @@ struct RootShellApp: App {
                     guard let offer = TrzszTransferReceiver.Offer(activity: activity) else {
                         return
                     }
-                    NotificationCenter.default.post(
-                        name: .trzszTransferOfferReceived,
-                        object: offer
-                    )
+                    AppIntentCoordinator.shared.depositTransferOffer(offer)
                 }
                 #if !targetEnvironment(macCatalyst)
                 // iOS: use UIKit activation notifications for app activation sync.
@@ -251,8 +252,8 @@ struct RootShellApp: App {
                     }
 
                     // A locked launch's first activation can precede readable defaults;
-                    // the startup task covers VPN and CloudKit once it is ready.
-                    guard LaunchReadiness.shared.isReady else { return }
+                    // the startup task covers VPN and CloudKit once settings are primed.
+                    guard LaunchReadiness.shared.isSettingsReady else { return }
 
                     // Capture the lifecycle background epoch at activation
                     // observe time. Every deferred closure below re-reads the

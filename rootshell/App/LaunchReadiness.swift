@@ -9,6 +9,9 @@
 
 import SwiftUI
 import os
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @MainActor @Observable
 final class LaunchReadiness {
@@ -18,19 +21,51 @@ final class LaunchReadiness {
 
     /// The process started while protected data was unavailable.
     let launchedLocked: Bool
+    /// The process started while the app was backgrounded (e.g. `devicectl` launch while locked).
+    /// Building scene views and `UIInputView`s before unlock binds Duo keyboard scenes to the wrong display.
+    let launchedInBackground: Bool
     /// Shared terminal runtime; every `LaunchGate` opens once it exists.
     private(set) var ghosttyApp: Ghostty.App?
+    /// True once protected data is available and `AppDelegate` has primed settings.
+    private(set) var isSettingsReady = false
     @ObservationIgnored private var readyActions: [@MainActor () -> Void] = []
+    @ObservationIgnored private var settingsReadyActions: [@MainActor () -> Void] = []
     @ObservationIgnored private var isOpening = false
+    @ObservationIgnored private var needsManagerRefreshBeforeOpen = false
+    @ObservationIgnored private var activationObserver: NSObjectProtocol?
 
     var isReady: Bool { ghosttyApp != nil }
 
     private init() {
         launchedLocked = !ProtectedDataGuard.isAvailable
+        #if !targetEnvironment(macCatalyst) && !os(visionOS)
+        launchedInBackground = UIApplication.shared.applicationState == .background
+        #else
+        launchedInBackground = false
+        #endif
         if launchedLocked {
+            needsManagerRefreshBeforeOpen = true
             Self.logger.warning("Launched before protected data was available; holding scene content")
+        } else if launchedInBackground {
+            Self.logger.info("Launched in background while locked/inactive; holding scene content until active")
+            installActivationObserverIfNeeded()
         } else {
             open()
+        }
+    }
+
+    func whenSettingsReady(_ action: @escaping @MainActor () -> Void) {
+        if isSettingsReady {
+            action()
+        } else {
+            settingsReadyActions.append(action)
+        }
+    }
+
+    func waitUntilSettingsReady() async {
+        if isSettingsReady { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            whenSettingsReady { continuation.resume() }
         }
     }
 
@@ -49,21 +84,95 @@ final class LaunchReadiness {
         }
     }
 
-    /// Called by the locked launch's unlock work once settings are primed.
+    /// Called by `AppDelegate` once protected data is available and settings are primed.
     func markReady() {
+        if !isSettingsReady {
+            isSettingsReady = true
+            let actions = settingsReadyActions
+            settingsReadyActions = []
+            for action in actions {
+                action()
+            }
+        }
+        attemptOpenIfReady()
+    }
+
+    private func attemptOpenIfReady() {
+        guard isSettingsReady, !isReady else { return }
+        guard ProtectedDataGuard.isAvailable else {
+            needsManagerRefreshBeforeOpen = true
+            ProtectedDataGuard.whenAvailable {
+                LaunchReadiness.shared.attemptOpenIfReady()
+            }
+            return
+        }
+        #if !targetEnvironment(macCatalyst) && !os(visionOS)
+        // `activationObserver` can run ahead of `AppDelegate`'s observer in the same
+        // `didBecomeActive` broadcast, so `isSecureDrawProhibitedAtomic` is checked
+        // on the next turn inside `scheduleOpenAfterUnlockIfNeeded()`.
+        guard UIApplication.shared.applicationState == .active else {
+            installActivationObserverIfNeeded()
+            return
+        }
+        #endif
+        scheduleOpenAfterUnlockIfNeeded()
+    }
+
+    private func installActivationObserverIfNeeded() {
+        #if !targetEnvironment(macCatalyst) && !os(visionOS)
+        guard activationObserver == nil else { return }
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let observer = self.activationObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                    self.activationObserver = nil
+                }
+                self.attemptOpenIfReady()
+            }
+        }
+        #endif
+    }
+
+    private func scheduleOpenAfterUnlockIfNeeded() {
         guard !isReady, !isOpening else { return }
         isOpening = true
         Task { @MainActor in
-            // Don't swap scene content inside a foreground transition.
+            // Let any active FrontBoard foreground/unlock transaction finish before
+            // building the scene hierarchy and acquiring first responder.
             var attempts = 0
             while ForegroundActivationGate.shared.isUnsafeForSceneMutation, attempts < 50 {
                 attempts += 1
                 try? await Task.sleep(for: .milliseconds(20))
             }
-            // Catches any manager something touched before unlock.
-            BackupImporter.refreshAllManagers()
+            self.isOpening = false
+            guard !self.isReady else { return }
+            guard ProtectedDataGuard.isAvailable else {
+                self.needsManagerRefreshBeforeOpen = true
+                Self.logger.info("Protected data became unavailable before launch gate opened; rearming wait")
+                ProtectedDataGuard.whenAvailable {
+                    LaunchReadiness.shared.attemptOpenIfReady()
+                }
+                return
+            }
+            #if !targetEnvironment(macCatalyst) && !os(visionOS)
+            guard UIApplication.shared.applicationState == .active,
+                  !Ghostty.isSecureDrawProhibitedAtomic else {
+                Self.logger.info("App left active state before launch gate opened; rearming activation wait")
+                self.installActivationObserverIfNeeded()
+                return
+            }
+            #endif
+            if self.needsManagerRefreshBeforeOpen {
+                self.needsManagerRefreshBeforeOpen = false
+                BackupImporter.refreshAllManagers()
+            }
             open()
-            Self.logger.info("Launch ready after unlock")
+            Self.logger.info("Launch ready after activation")
         }
     }
 

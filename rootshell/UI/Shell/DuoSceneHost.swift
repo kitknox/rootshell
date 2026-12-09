@@ -12,22 +12,40 @@ enum DuoHingeEvents {
     /// Lets UIKit views without the `duoLayout` environment pick per-display settings.
     private(set) static var isFrontDisplay = false
     private(set) static var hasHinge = false
+    /// True while `.duoDisplayDidChange` broadcasts an inner/front display switch,
+    /// not initial hinge discovery at launch.
+    private(set) static var isSwitchingDisplay = false
+    /// True while any `.duoDisplayDidChange` notification is being delivered, so
+    /// observers batch layout invalidations into a single reload after sizes update.
+    private(set) static var isBroadcastingDisplayChange = false
 
     static func noteChange(isFrontDisplay: Bool, hasHinge: Bool) {
         generation &+= 1
-        if hasHinge != self.hasHinge {
+        let hadHinge = self.hasHinge
+        if hasHinge != hadHinge {
             self.hasHinge = hasHinge
             if isFrontDisplay == self.isFrontDisplay {
-                NotificationCenter.default.post(name: .duoDisplayDidChange, object: nil)
+                postDisplayChange(switchingDisplay: false)
             }
         }
-        setFrontDisplay(isFrontDisplay)
+        setFrontDisplay(isFrontDisplay, switchingDisplay: hadHinge && hasHinge)
     }
 
-    static func setFrontDisplay(_ value: Bool) {
+    static func setFrontDisplay(_ value: Bool, switchingDisplay: Bool? = nil) {
         guard value != isFrontDisplay else { return }
+        let switching = switchingDisplay ?? hasHinge
         isFrontDisplay = value
+        postDisplayChange(switchingDisplay: switching)
+    }
+
+    private static func postDisplayChange(switchingDisplay: Bool) {
+        let previousSwitching = isSwitchingDisplay
+        let previousBroadcasting = isBroadcastingDisplayChange
+        isSwitchingDisplay = switchingDisplay
+        isBroadcastingDisplayChange = true
         NotificationCenter.default.post(name: .duoDisplayDidChange, object: nil)
+        isSwitchingDisplay = previousSwitching
+        isBroadcastingDisplayChange = previousBroadcasting
     }
 }
 

@@ -438,6 +438,7 @@ struct MainView: View {
     // Trzsz transfer (Continuity Handoff) state
     @State var trzszTransferOriginRequest: TrzszTransferOriginRequest?
     @State var trzszTransferIncomingOffer: TrzszTransferReceiver.Offer?
+    @State var pendingTransferOfferAfterDismiss: TrzszTransferReceiver.Offer?
     
     #if !CHINA_BUILD
     // AI Agent state
@@ -598,19 +599,20 @@ struct MainView: View {
                         if windowSceneSessionID != newID {
                             windowSceneSessionID = newID
                             TerminalWindowRegistry.updateSceneSessionId(newID, for: windowId)
-                            #if targetEnvironment(macCatalyst)
-                            // The scene link is now resolvable — this is the
-                            // precise event the geometry restore was waiting for.
-                            // Apply once (no-ops if nothing is pending or already
-                            // applied, or if onAppear hasn't stashed yet — in
-                            // which case onAppear's own call will apply it).
                             if newID != nil {
+                                #if targetEnvironment(macCatalyst)
+                                // The scene link is now resolvable — this is the
+                                // precise event the geometry restore was waiting for.
+                                // Apply once (no-ops if nothing is pending or already
+                                // applied, or if onAppear hasn't stashed yet — in
+                                // which case onAppear's own call will apply it).
                                 tryApplyPendingGeometry()
                                 // A URL open targeted at this scene may have
                                 // been deposited before the link resolved.
                                 consumePendingIntentRequests()
+                                #endif
+                                consumePendingModalIntentRequests()
                             }
-                            #endif
                         }
                         if windowSafeAreaInsets.top != newInsets.top ||
                             windowSafeAreaInsets.leading != newInsets.leading ||

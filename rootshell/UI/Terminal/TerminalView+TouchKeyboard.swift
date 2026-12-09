@@ -99,6 +99,7 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
 extension Ghostty.TerminalView {
     var keyboardTouchKeyboardHost: TerminalTouchKeyboardHost? { self }
     var keyboardTabID: UUID? { containingTabID }
+    var keyboardExpectsFocus: Bool { isFirstResponder || isLogicallyFocused }
     var keyboardLostFocusOutsideWindow: Bool { lostFocusOutsideWindow }
     func keyboardPrepareTouchKeyboardSwitch() { prepareTouchKeyboardSwitch() }
 }

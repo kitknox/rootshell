@@ -226,6 +226,7 @@ extension MainView {
     // Stored once so body evaluations don't tear down and resubscribe (see NotificationHandlersModifier).
     private static let herdrUpgradePromptPublisher = NotificationCenter.default.publisher(for: .herdrUpgradePromptRequested)
     private static let herdrTakeControlPublisher = NotificationCenter.default.publisher(for: .herdrTakeControlRequested)
+    private static let sceneDidActivatePublisher = NotificationCenter.default.publisher(for: UIScene.didActivateNotification)
     #if !targetEnvironment(macCatalyst)
     private static let willResignActivePublisher = NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
     private static let didEnterBackgroundPublisher = NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
@@ -354,6 +355,12 @@ extension MainView {
             // heavy scrollback/window persistence should not run on every Cmd-Tab.
             // Catalyst activation-only work remains in CatalystAppDelegate.
             #endif
+            .onReceive(Self.sceneDidActivatePublisher) { note in
+                guard let scene = note.object as? UIWindowScene else { return }
+                if scene.session.persistentIdentifier == windowSceneSessionID || windowSceneSessionID == nil {
+                    consumePendingModalIntentRequests()
+                }
+            }
             .onChange(of: windowIsKeyWindow) { _, newValue in
                 updateWindowFocusState()
                 if newValue {
@@ -361,6 +368,7 @@ extension MainView {
                     refreshSelectionAfterExternalTabMutation(allowFocus: !hudFieldOwnsKeyboard)
                     consumePendingFileOpens()
                     consumePendingIntentRequests()
+                    consumePendingModalIntentRequests()
                 }
             }
             .onChange(of: isAnySheetPresented) { _, sheetPresented in
