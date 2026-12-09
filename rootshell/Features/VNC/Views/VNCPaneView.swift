@@ -165,6 +165,32 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         clipboardSyncUsesGlobalPolicy = false
     }
 
+    /// The HUD menu's HDR choice. Every connection starts in standard range,
+    /// so the pane asks again after a reconnect. Never persisted.
+    private var wantsHDR = false
+
+    /// HDR needs a server that can switch its virtual display and a screen
+    /// with headroom above standard white to show it on.
+    fileprivate var canShowHDR: Bool {
+        #if os(visionOS)
+        return false
+        #else
+        guard session.canRequestVirtualDisplayHDR,
+              BrightnessManager.isHDRBoostAvailable else { return false }
+        return (window?.windowScene?.screen.potentialEDRHeadroom ?? 1.0) > 1.02
+        #endif
+    }
+
+    fileprivate func setHDREnabled(_ enabled: Bool) {
+        wantsHDR = enabled
+        session.setVirtualDisplayHDR(enabled)
+    }
+
+    private func restoreHDRIfNeeded() {
+        guard wantsHDR, canShowHDR, !session.isVirtualDisplayHDREnabled else { return }
+        session.setVirtualDisplayHDR(true)
+    }
+
     private func applyClipboardSyncDefault(
         encryption: VNCContentEncryption?
     ) {
@@ -833,11 +859,12 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// name into `displayTitle` once connected.
     private func observeSession() {
         guard !isClosed else { return }
-        let (state, serverName, encryption) = withObservationTracking {
+        let (state, serverName, encryption, canRequestHDR) = withObservationTracking {
             (
                 session.connectionState,
                 session.serverName,
-                session.negotiatedContentEncryption
+                session.negotiatedContentEncryption,
+                session.canRequestVirtualDisplayHDR
             )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -846,6 +873,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         }
 
         applyClipboardSyncDefault(encryption: encryption)
+        if canRequestHDR {
+            restoreHDRIfNeeded()
+        }
         logConnectionStateChangeIfNeeded(state)
         snapshots.sessionConnectionChanged(isConnected: state.isConnected)
 
@@ -1548,7 +1578,10 @@ struct VNCPaneRootView: View {
                     hostOwnsRecoveryChrome: true,
                     brightnessGain: brightnessManager.effectiveGain,
                     hudMenuExtras: VNCHUDMenuExtras(
-                        display: { VNCQuickModeMenu(pane: pane) },
+                        display: {
+                            VNCQuickModeMenu(pane: pane)
+                            VNCHDRMenuToggle(pane: pane)
+                        },
                         keyboard: {
                             #if !os(visionOS)
                             VNCKeyboardToolbarMenuToggle(pane: pane)
@@ -2291,6 +2324,30 @@ private struct VNCQuickModeMenu: View {
 
     private var highPerformanceAvailable: Bool {
         session.configuration.availableVideoQualityModes.contains(.adaptive)
+    }
+}
+
+/// HUD menu extra: HDR for the client-sized virtual display. Hidden, not
+/// greyed, when the session or this screen cannot do HDR. Observes the
+/// session directly for the same capture reason as VNCQuickModeMenu.
+private struct VNCHDRMenuToggle: View {
+    private let pane: VNCPaneView
+    @Bindable private var session: VNCSession
+
+    init(pane: VNCPaneView) {
+        self.pane = pane
+        self._session = Bindable(wrappedValue: pane.session)
+    }
+
+    var body: some View {
+        if pane.canShowHDR {
+            Toggle(isOn: Binding(
+                get: { session.isVirtualDisplayHDREnabled },
+                set: { pane.setHDREnabled($0) }
+            )) {
+                Label("HDR", systemImage: "sparkles.tv")
+            }
+        }
     }
 }
 
