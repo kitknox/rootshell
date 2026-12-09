@@ -133,6 +133,8 @@ extension Ghostty.TerminalView {
         guard !coversGatewayShell else {
             #if targetEnvironment(macCatalyst)
             clearCursorRegistration()
+            #else
+            isMouseInsideView = false
             #endif
             return
         }
@@ -163,6 +165,12 @@ extension Ghostty.TerminalView {
             lastMousePosition = point
             if herdrEndpointPane?.capturesMouse == true, !mousePressed { herdrEndpointPane?.mouseMove(at: point) }
 
+            #if !targetEnvironment(macCatalyst)
+            // Set before reporting Command, so a pointer that reappears in
+            // place with Command held underlines without moving.
+            isMouseInsideView = true
+            #endif
+
             // Send hover position to Ghostty so apps like tmux can track cursor position
             // This is critical for tmux divider detection - tmux needs to know the cursor
             // is on a divider BEFORE you click, not just when you click
@@ -171,7 +179,11 @@ extension Ghostty.TerminalView {
             // Pass modifier state so Cmd+hover triggers link detection (pointing hand cursor)
             if let surface = surface, !mousePressed {
                 let pixelPoint = viewToPixelCoordinates(point)
-                ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, currentMouseMods())
+                let mods = currentMouseMods()
+                // Command first: Ghostty re-checks the link for a modifier key
+                // only while its own modifiers still differ from the key's.
+                syncLinkHoverCommandKey(mods: Ghostty.Input.Mods(cMods: mods))
+                ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, mods)
             }
 
             #if targetEnvironment(macCatalyst)
@@ -201,6 +213,8 @@ extension Ghostty.TerminalView {
                 }
                 cursorToken = nil
             }
+            #else
+            isMouseInsideView = false
             #endif
         default:
             break
@@ -906,14 +920,13 @@ extension Ghostty.TerminalView {
 
     // MARK: - Modifier-Driven Link Refresh
 
-    /// Send a modifier key event to Ghostty when modifier keys change.
-    /// This mirrors macOS AppKit's `flagsChanged` → `ghostty_surface_key` path,
-    /// triggering `keyCallback` → `modsChanged` → `mouseRefreshLinks` in the
-    /// Zig backend to update link detection without requiring mouse movement.
+    /// Tracks a hardware modifier edge from GCKeyboard. Command reaches Ghostty
+    /// for link hover through `syncLinkHoverCommandKey`: from the held-modifier
+    /// setter on iPad, from AppKit's flags-changed events on Mac.
     func handleModifierKeyChange(keyCode: GCKeyCode, pressed: Bool) {
         lastHardwareTextInputTime = ProcessInfo.processInfo.systemUptime
         invalidateWritingAssistance()
-        guard let surface = surface else { return }
+        guard surface != nil else { return }
 
         // A live modifier transition from GCKeyboard means its snapshot is fresh
         // again after any prior app/window deactivation.
@@ -963,30 +976,6 @@ extension Ghostty.TerminalView {
 
         // Update heldHardwareModifiers so subsequent hover events have correct state
         heldHardwareModifiers = mods
-
-        // We only need to forward Command modifier transitions to Ghostty to
-        // trigger Cmd+hover link refresh. Forwarding Alt/Shift/Ctrl modifier-only
-        // events can interfere with terminal input handling.
-        let hidUsage: UIKeyboardHIDUsage
-        switch keyCode {
-        case .leftGUI:
-            hidUsage = .keyboardLeftGUI
-        case .rightGUI:
-            hidUsage = .keyboardRightGUI
-        default:
-            return
-        }
-        guard let nativeKeyCode = Ghostty.Input.nativeKeyCode(for: hidUsage) else { return }
-
-        let action: Ghostty.Input.Action = pressed ? .press : .release
-        let event = Ghostty.Input.KeyEvent(
-            nativeKeyCode: nativeKeyCode,
-            action: action,
-            mods: mods
-        )
-        event.withCValue { cEvent in
-            ghostty_surface_key(surface, cEvent)
-        }
     }
 
     // MARK: - Link Probing
@@ -4939,5 +4928,46 @@ private final class TouchLiftObserver: UIGestureRecognizer {
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+#endif
+
+#if targetEnvironment(macCatalyst)
+/// Reports AppKit's flags-changed events. On Mac a modifier key pressed or
+/// released on its own reaches neither `pressesBegan` nor `pressesEnded`, so
+/// UIKit gives no other way to notice Command going down over a link.
+@MainActor
+enum ModifierFlagsMonitor {
+    static let didChange = Notification.Name("rootshell.modifierFlagsDidChange")
+    static let flagsKey = "modifierFlags"
+    private static var monitor: AnyObject?
+
+    static func installIfNeeded() {
+        guard monitor == nil,
+              let eventClass = NSClassFromString("NSEvent"),
+              let metaclass = object_getClass(eventClass) else { return }
+        let selector = NSSelectorFromString("addLocalMonitorForEventsMatchingMask:handler:")
+        guard let implementation = class_getMethodImplementation(metaclass, selector) else { return }
+        typealias Handler = @convention(block) (NSObject) -> NSObject?
+        typealias AddMonitor = @convention(c) (AnyClass, Selector, UInt64, Handler) -> AnyObject?
+        let handler: Handler = { event in
+            let flags = event.value(forKey: "modifierFlags") as? UInt ?? 0
+            MainActor.assumeIsolated {
+                NotificationCenter.default.post(name: didChange, object: nil, userInfo: [flagsKey: flags])
+            }
+            return event
+        }
+        // NSEventTypeFlagsChanged is 12.
+        monitor = unsafeBitCast(implementation, to: AddMonitor.self)(eventClass, selector, 1 << 12, handler)
+    }
+
+    /// NSEvent modifier flags to Ghostty's binding modifiers.
+    static func ghosttyMods(_ flags: UInt) -> Ghostty.Input.Mods {
+        var mods = Ghostty.Input.Mods.none
+        if flags & (1 << 17) != 0 { mods.insert(.shift) }
+        if flags & (1 << 18) != 0 { mods.insert(.ctrl) }
+        if flags & (1 << 19) != 0 { mods.insert(.alt) }
+        if flags & (1 << 20) != 0 { mods.insert(.cmd) }
+        return mods
+    }
 }
 #endif

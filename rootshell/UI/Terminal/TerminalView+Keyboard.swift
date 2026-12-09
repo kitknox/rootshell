@@ -1105,6 +1105,8 @@ extension Ghostty.TerminalView {
         inputController.heldModifierKeys.removeAll()
         inputController.controlCharacterPresses.removeAll()
         heldHardwareModifiers = .none
+        // Catalyst's held-modifier setter does not report Command; release it here.
+        syncLinkHoverCommandKey(mods: .none)
         isGCKeyboardModifierStateTrusted = false
 
         if sendSyntheticKeyReleases {
