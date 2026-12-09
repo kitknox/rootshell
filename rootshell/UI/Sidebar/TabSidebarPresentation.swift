@@ -113,6 +113,7 @@ private struct TabSidebarUIKitOverlay<SidebarContent: View>: UIViewControllerRep
         overlayController.allowPhoneBottom = true
         overlayController.clearsWindowControls = true
         overlayController.resignFirstResponderOnDismiss = true
+        overlayController.unmountsContentWhenHidden = true
         // NOTE: do NOT set escapeDismisses here. The tab sidebar's search field
         // (SidebarSearchField) auto-focuses on open and owns first responder so
         // it can drive Up/Down tab navigation (pressesBegan) and two-stage
@@ -401,6 +402,7 @@ private final class TabSidebarOverlayViewController: SidePanelOverlayViewControl
         } completion: { _ in
             if !self.currentPresented {
                 self.view.isUserInteractionEnabled = false
+                self.clearHostedContentIfUnmounting()
             }
         }
     }

@@ -80,6 +80,7 @@ extension Ghostty.TerminalView {
         let displayLink = CADisplayLink(target: self, selector: #selector(momentumTick))
         displayLink.add(to: .main, forMode: .common)
         momentumDisplayLink = displayLink
+        refreshNativeScrollActivity()
     }
 
     @objc private func momentumTick(_ link: CADisplayLink) {
@@ -128,7 +129,32 @@ extension Ghostty.TerminalView {
         scrollVelocityX = 0
         scrollVelocityY = 0
         lastScrollTime = 0
+        refreshNativeScrollActivity()
         return hadMomentum
+    }
+
+    /// Reports whether this terminal view is actively handling a capture-mode,
+    /// trackpad/wheel, or momentum scroll outside `UIScrollView`.
+    func refreshNativeScrollActivity() {
+        let capturePanActive: Bool = {
+            guard let state = captureScrollPanGesture?.state else { return false }
+            return state == .began || state == .changed
+        }()
+        #if targetEnvironment(macCatalyst)
+        let platformScrollActive = scrollEndTimer != nil
+        #else
+        let twoFingerActive: Bool = {
+            guard let state = twoFingerScrollGesture?.state else { return false }
+            return state == .began || state == .changed
+        }()
+        let platformScrollActive = iosScrollEndTimer != nil || twoFingerActive
+        #endif
+        let active = momentumDisplayLink != nil || capturePanActive || platformScrollActive
+        TerminalScrollActivity.setScrolling(active, ObjectIdentifier(self))
+    }
+
+    func clearNativeScrollActivity() {
+        TerminalScrollActivity.setScrolling(false, ObjectIdentifier(self))
     }
 
     /// Public method to cancel momentum from external sources
@@ -144,6 +170,7 @@ extension Ghostty.TerminalView {
     func sendNativeScrollEvent(deltaX: CGFloat, deltaY: CGFloat) {
         guard let surface = surface else { return }
         guard abs(deltaX) > 0.1 || abs(deltaY) > 0.1 else { return }
+        AgentAttentionCenter.shared.noteUserScrolling()
 
         // Use last known mouse position or center of view
         let scrollPosition = lastMousePosition != .zero
@@ -272,6 +299,7 @@ extension Ghostty.TerminalView {
 
             let location = gesture.location(in: self)
             lastMousePosition = location
+            refreshNativeScrollActivity()
 
         case .changed:
             let translation = gesture.translation(in: self)
@@ -280,12 +308,15 @@ extension Ghostty.TerminalView {
             _ = trackScrollVelocity(translation: translation, gesture: gesture)
 
             sendNativeScrollEvent(deltaX: translation.x * 2, deltaY: translation.y * 2)
+            refreshNativeScrollActivity()
 
         case .ended:
             finalizeVelocityAndStartMomentum(gesture: gesture)
+            refreshNativeScrollActivity()
 
         case .cancelled, .failed:
             stopMomentumScrolling()
+            refreshNativeScrollActivity()
 
         default:
             break
@@ -789,6 +820,7 @@ extension Ghostty.TerminalView {
         scrollEndTimer = nil
         cancelMomentumScrolling()
         stopCaptureAutoScroll()
+        clearNativeScrollActivity()
     }
 
     private func armCatalystMouseCaptureObservation(generation: UInt64) {
@@ -815,6 +847,7 @@ extension Ghostty.TerminalView {
         scrollEndTimer?.invalidate()
         scrollEndTimer = nil
         stopCaptureAutoScroll()
+        clearNativeScrollActivity()
     }
 
     @objc private func handleCatalystScrollGesture(_ gesture: UIPanGestureRecognizer) {
@@ -843,8 +876,14 @@ extension Ghostty.TerminalView {
         // Schedule momentum start after scroll events stop
         // 50ms timeout - long enough to batch scroll events, short enough to feel responsive
         scrollEndTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.startMomentumFromTrackedVelocity() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.scrollEndTimer = nil
+                self.startMomentumFromTrackedVelocity()
+                self.refreshNativeScrollActivity()
+            }
         }
+        refreshNativeScrollActivity()
     }
 }
 #endif
@@ -971,6 +1010,7 @@ extension Ghostty.TerminalView {
         iosScrollEndTimer = nil
         cancelMomentumScrolling()
         stopCaptureAutoScroll()
+        clearNativeScrollActivity()
     }
 
     private func armIOSMouseCaptureObservation(generation: UInt64) {
@@ -1052,6 +1092,7 @@ extension Ghostty.TerminalView {
         // and non-app swipe bindings keep the existing terminal-forwarding path.
         if handlesAppTabSwipe {
             clearTrackedScrollVelocity()
+            refreshNativeScrollActivity()
             return
         }
 
@@ -1063,8 +1104,14 @@ extension Ghostty.TerminalView {
         // Schedule momentum start after scroll events stop
         // 50ms timeout - long enough to batch scroll events, short enough to feel responsive
         iosScrollEndTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.startMomentumFromTrackedVelocity() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.iosScrollEndTimer = nil
+                self.startMomentumFromTrackedVelocity()
+                self.refreshNativeScrollActivity()
+            }
         }
+        refreshNativeScrollActivity()
     }
 
     /// Handle two-finger touch scroll in capture mode
@@ -1084,6 +1131,7 @@ extension Ghostty.TerminalView {
             } else {
                 lastMousePosition = gesture.location(in: self)
             }
+            refreshNativeScrollActivity()
 
         case .changed:
             let translation = gesture.translation(in: self)
@@ -1094,12 +1142,15 @@ extension Ghostty.TerminalView {
 
             // Send scroll event with 2x multiplier
             sendNativeScrollEvent(deltaX: translation.x * 2, deltaY: translation.y * 2)
+            refreshNativeScrollActivity()
 
         case .ended:
             finalizeVelocityAndStartMomentum(gesture: gesture)
+            refreshNativeScrollActivity()
 
         case .cancelled, .failed:
             stopMomentumScrolling()
+            refreshNativeScrollActivity()
 
         default:
             break
@@ -1114,6 +1165,7 @@ extension Ghostty.TerminalView {
         iosScrollEndTimer?.invalidate()
         iosScrollEndTimer = nil
         stopCaptureAutoScroll()
+        clearNativeScrollActivity()
     }
 }
 #endif

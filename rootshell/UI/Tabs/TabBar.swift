@@ -833,14 +833,7 @@ struct TabBar: View {
         // for the close callback. (id=tmux-hidden-windows)
         if let tab = navigationTabs.first {
             let rawIndex = tabsModel.index(of: tab.id) ?? 0
-            let tabWidth = usesCompactSpacing ? fallbackWidth : TabBarSizingPolicy.singleTabWidth(
-                availableWidth: max(0, availableWidth - activeScopeMenuWidth),
-                item: sizingItem(for: tab, navigationIndex: 0, gatewayOwnerIDs: gatewayOwnerIDs),
-                title: tab.title,
-                showHealthIndicator: sshHealthMonitoringEnabled && tab.connectionHealth?.quality == .poor,
-                healthRTTMilliseconds: tab.connectionHealth?.rttMilliseconds
-            )
-            let resolvedWidth = tabWidth > 0 ? tabWidth : fallbackWidth
+            let itemSizing = sizingItem(for: tab, navigationIndex: 0, gatewayOwnerIDs: gatewayOwnerIDs)
             HStack(spacing: 0) {
                 if !usesCompactSpacing {
                     singleTabFlexibleMargin()
@@ -850,35 +843,44 @@ struct TabBar: View {
                     leadingScopeMenu
                     compactScopeMenuSpacer
                     cardLeadingGutter
-                    troughWell(segmentCount: 1, segmentWidth: resolvedWidth) {
-                        let item = tabItem(
-                            for: tab,
-                            index: rawIndex,
-                            navigationIndex: 0,
-                            isOnly: true,
-                            gatewayOwnerIDs: gatewayOwnerIDs,
-                            tabWidth: resolvedWidth
-                        )
-                        TabContextMenuRow(identity: tabMenuIdentity(
-                            item: item,
-                            moveLeftTarget: nil,
-                            moveRightTarget: nil,
-                            includeThemeOverrideClear: true
-                        )) {
-                            item
-                                .frame(width: resolvedWidth)
-                        } menu: {
-                            // Full shared menu — a lone visible tab can still be a
-                            // tmux gateway/window. No move targets with one tab.
-                            tabContextMenu(
+                    SingleTabWidthReader(
+                        tab: tab,
+                        fallbackWidth: fallbackWidth,
+                        availableWidth: max(0, availableWidth - activeScopeMenuWidth),
+                        usesCompactSpacing: usesCompactSpacing,
+                        sshHealthMonitoringEnabled: sshHealthMonitoringEnabled,
+                        sizingItem: itemSizing
+                    ) { resolvedWidth in
+                        troughWell(segmentCount: 1, segmentWidth: resolvedWidth) {
+                            let item = tabItem(
                                 for: tab,
                                 index: rawIndex,
+                                navigationIndex: 0,
+                                isOnly: true,
+                                gatewayOwnerIDs: gatewayOwnerIDs,
+                                tabWidth: resolvedWidth
+                            )
+                            TabContextMenuRow(identity: tabMenuIdentity(
+                                item: item,
                                 moveLeftTarget: nil,
                                 moveRightTarget: nil,
                                 includeThemeOverrideClear: true
-                            )
+                            )) {
+                                item
+                                    .frame(width: resolvedWidth)
+                            } menu: {
+                                // Full shared menu — a lone visible tab can still be a
+                                // tmux gateway/window. No move targets with one tab.
+                                tabContextMenu(
+                                    for: tab,
+                                    index: rawIndex,
+                                    moveLeftTarget: nil,
+                                    moveRightTarget: nil,
+                                    includeThemeOverrideClear: true
+                                )
+                            }
+                            .equatable()
                         }
-                        .equatable()
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
@@ -1216,6 +1218,30 @@ struct TabBar: View {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// Scopes `tab.title` and `tab.connectionHealth` observation for Pills single-tab
+/// width sizing to a child view so live title/RTT ticks do not invalidate `TabBar.body`.
+private struct SingleTabWidthReader<Content: View>: View {
+    let tab: TabModel
+    let fallbackWidth: CGFloat
+    let availableWidth: CGFloat
+    let usesCompactSpacing: Bool
+    let sshHealthMonitoringEnabled: Bool
+    let sizingItem: TabBarSizingPolicy.Item
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        let tabWidth = usesCompactSpacing ? fallbackWidth : TabBarSizingPolicy.singleTabWidth(
+            availableWidth: availableWidth,
+            item: sizingItem,
+            title: tab.title,
+            showHealthIndicator: sshHealthMonitoringEnabled && tab.connectionHealth?.quality == .poor,
+            healthRTTMilliseconds: tab.connectionHealth?.rttMilliseconds
+        )
+        let resolvedWidth = tabWidth > 0 ? tabWidth : fallbackWidth
+        content(resolvedWidth)
     }
 }
 

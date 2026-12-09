@@ -2232,6 +2232,11 @@ extension Ghostty {
             let surfaceId = Int(bitPattern: surface)
             surfaceDelegates[surfaceId] = WeakActionDelegate(delegate: delegate)
             // Metrics held for an earlier surface at this address are not ours.
+            // Do NOT clear pendingScrollbars / pendingTitles / pendingContentChanges
+            // here: ghostty_surface_new can emit initial callbacks synchronously
+            // before installSurface calls registerSurfaceDelegate, and those
+            // queued tasks expect to run right after registration. Stale entries
+            // from prior lifetimes are cleared on unregisterSurfaceDelegate.
             Self.heldCellSizes.withLock { _ = $0.removeValue(forKey: surfaceId) }
             Self.heldScrollbars.withLock { _ = $0.removeValue(forKey: surfaceId) }
         }
@@ -2242,6 +2247,9 @@ extension Ghostty {
             surfaceDelegates.removeValue(forKey: surfaceId)
             Self.heldCellSizes.withLock { _ = $0.removeValue(forKey: surfaceId) }
             Self.heldScrollbars.withLock { _ = $0.removeValue(forKey: surfaceId) }
+            Self.pendingScrollbars.withLock { _ = $0.removeValue(forKey: surfaceId) }
+            Self.pendingTitles.withLock { _ = $0.removeValue(forKey: surfaceId) }
+            Self.pendingContentChanges.withLock { _ = $0.remove(surfaceId) }
         }
 
         /// The live `TerminalView` registered as `surface`'s action delegate, or
@@ -2288,6 +2296,12 @@ extension Ghostty {
         /// Latest scrollbar per surface. A surface present here already has a
         /// delivery task queued, which reads whatever value is newest when it runs.
         private nonisolated static let pendingScrollbars = OSAllocatedUnfairLock(initialState: [Int: PendingScrollbar]())
+
+        /// Latest title per surface with a delivery task already in flight.
+        private nonisolated static let pendingTitles = OSAllocatedUnfairLock(initialState: [Int: String]())
+
+        /// Surfaces with a content-changed delivery task already in flight.
+        private nonisolated static let pendingContentChanges = OSAllocatedUnfairLock(initialState: Set<Int>())
 
         /// Latest scrollbar per surface reported while backgrounded, applied by
         /// `applyHeldScrollbars`. Written and drained on the main actor only:
@@ -2608,10 +2622,17 @@ extension Ghostty {
             // Handle specific actions
             switch action.tag {
             case GHOSTTY_ACTION_SURFACE_CONTENT_CHANGED:
-                if isBackgrounded { return true }
                 if target.tag == GHOSTTY_TARGET_SURFACE {
                     let surfaceId = Int(bitPattern: target.target.surface)
+                    if isBackgrounded {
+                        pendingContentChanges.withLock { _ = $0.remove(surfaceId) }
+                        return true
+                    }
+                    let needsTask = pendingContentChanges.withLock { $0.insert(surfaceId).inserted }
+                    guard needsTask else { return true }
                     Task { @MainActor in
+                        guard pendingContentChanges.withLock({ $0.remove(surfaceId) != nil }) else { return }
+                        guard !Ghostty.isAppBackgroundedAtomic else { return }
                         appInstance.surfaceDelegates[surfaceId]?.delegate?
                             .handleSurfaceContentChanged()
                     }
@@ -2619,7 +2640,6 @@ extension Ghostty {
                 return true
 
             case GHOSTTY_ACTION_SET_TITLE:
-                if isBackgrounded && !isBackgroundProcessing { return true }
                 let titleAction = action.action.set_title
 
                 // Route to the appropriate surface delegate
@@ -2627,21 +2647,42 @@ extension Ghostty {
                     let surface = target.target.surface
                     let surfaceId = Int(bitPattern: surface)
 
-                    guard let titleCStr = titleAction.title else { return true }
-                    guard let title = String(cString: titleCStr, encoding: .utf8) else { return true }
-
-                    // Background tick on main: deliver inline so a title flood
-                    // never becomes a queue of tasks. The handler caches only.
-                    if isBackgroundProcessing && Thread.isMainThread {
-                        MainActor.assumeIsolated {
-                            appInstance.surfaceDelegates[surfaceId]?.delegate?.handleTitleChange(title)
-                        }
+                    if isBackgrounded && !isBackgroundProcessing {
+                        // Drop incoming background updates without spawning tasks,
+                        // but leave any already-accepted foreground entry intact so
+                        // its in-flight task still caches the last pre-background
+                        // title into `sessionProvidedTitle`.
                         return true
                     }
 
-                    Task { @MainActor in
-                        if let delegate = appInstance.surfaceDelegates[surfaceId]?.delegate {
+                    guard let titleCStr = titleAction.title else { return true }
+                    guard let title = String(cString: titleCStr, encoding: .utf8) else { return true }
+
+                    // Background tick on main: deliver inline when the delegate is
+                    // already registered so a title flood never becomes a queue of
+                    // tasks. If called inside ghostty_surface_new before registration,
+                    // fall through to pendingTitles so delivery runs after installSurface.
+                    if isBackgroundProcessing && Thread.isMainThread {
+                        let deliveredInline = MainActor.assumeIsolated { () -> Bool in
+                            guard let delegate = appInstance.surfaceDelegates[surfaceId]?.delegate else {
+                                return false
+                            }
+                            pendingTitles.withLock { _ = $0.removeValue(forKey: surfaceId) }
                             delegate.handleTitleChange(title)
+                            return true
+                        }
+                        if deliveredInline { return true }
+                    }
+
+                    let needsTask = pendingTitles.withLock { pending in
+                        pending.updateValue(title, forKey: surfaceId) == nil
+                    }
+                    guard needsTask else { return true }
+
+                    Task { @MainActor in
+                        guard let latestTitle = pendingTitles.withLock({ $0.removeValue(forKey: surfaceId) }) else { return }
+                        if let delegate = appInstance.surfaceDelegates[surfaceId]?.delegate {
+                            delegate.handleTitleChange(latestTitle)
                         } else {
                             Ghostty.logger.error("No delegate found for set_title action, surfaceId=\(String(format: "0x%lx", surfaceId))")
                         }

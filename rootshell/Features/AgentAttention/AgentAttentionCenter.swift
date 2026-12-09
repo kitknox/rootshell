@@ -207,6 +207,10 @@ final class AgentAttentionCenter {
     @ObservationIgnored private var scrollHoldUntil: Date?
     /// When the current run of scroll deferrals began; bounds the wait.
     @ObservationIgnored private var scrollHoldStartedAt: Date?
+    /// Live UI rollup publish deferred while a scroll hold was active; drained by `runDueWork`.
+    @ObservationIgnored private var pendingScrollHoldPublish = false
+    /// Records whether any monitor transition already routed while UI rollups were held.
+    @ObservationIgnored private var pendingScrollHoldTransitionsChanged = false
 
     private enum Tuning {
         /// Heavy-read budget per deadline firing, app-wide.
@@ -286,7 +290,14 @@ final class AgentAttentionCenter {
                 AgentAttentionCenter.shared.visibilityDidChange()
             }
         }
-        observers = [foreground, background, keyWindow]
+        let scrollActivity = NotificationCenter.default.addObserver(
+            forName: TerminalScrollActivity.didChange, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                AgentAttentionCenter.shared.scrollActivityDidChange()
+            }
+        }
+        observers = [foreground, background, keyWindow, scrollActivity]
         let changes = SettingsStore.shared.changes()
         programIconsTask = Task { @MainActor in
             for await change in changes where change.contains(Settings.Tabs.programIcons.name) {
@@ -502,6 +513,27 @@ final class AgentAttentionCenter {
         rescheduleTimer()
     }
 
+    /// Called once `Ghostty.isAppBackgroundedAtomic` flips false on resume so
+    /// UI rollups skipped or held while the presentation gate was shut flush once.
+    func foregroundPresentationGateDidOpen() {
+        guard started, foregroundActive, !Ghostty.isAppBackgroundedAtomic else { return }
+        let now = Date()
+        guard wasEnabled, AgentAttentionSettings.anyDetectionEnabled else {
+            publishPresentationRollups(now: now)
+            return
+        }
+        if scrollHoldEnd(now: now) != nil {
+            if scrollHoldStartedAt == nil {
+                scrollHoldStartedAt = now
+            }
+            pendingScrollHoldPublish = true
+            rescheduleTimer()
+            return
+        }
+        publishUIRollups(now: now, transitionsChanged: false)
+        rescheduleTimer()
+    }
+
     private func setCoreEventsEnabled(_ enabled: Bool) {
         guard coreEventsEnabled != enabled else { return }
         coreEventsEnabled = enabled
@@ -537,12 +569,46 @@ final class AgentAttentionCenter {
 
     /// Where a scroll in progress pushes due work to, or nil to run now.
     private func scrollHoldEnd(now: Date) -> Date? {
+        if TerminalScrollActivity.isActive {
+            let extended = now.addingTimeInterval(Tuning.scrollHold)
+            if let existing = scrollHoldUntil {
+                if extended > existing { scrollHoldUntil = extended }
+            } else {
+                scrollHoldUntil = extended
+            }
+        }
         guard let until = scrollHoldUntil, now < until else { return nil }
         if let started = scrollHoldStartedAt,
            now.timeIntervalSince(started) >= Tuning.maxScrollHold {
             return nil
         }
         return until
+    }
+
+    private func scrollActivityDidChange() {
+        guard canScheduleWork, !TerminalScrollActivity.isActive else { return }
+        let now = Date()
+        let settleTarget = now.addingTimeInterval(0.05)
+        if let until = scrollHoldUntil, until > settleTarget {
+            scrollHoldUntil = settleTarget
+            rescheduleTimer()
+        }
+    }
+
+    private func publishRespectingScrollHold(now: Date) {
+        let transitionsChanged = routeMonitorTransitions(now: now)
+        guard canScheduleWork, scrollHoldEnd(now: now) != nil else {
+            publishUIRollups(now: now, transitionsChanged: transitionsChanged)
+            return
+        }
+        if scrollHoldStartedAt == nil {
+            scrollHoldStartedAt = now
+        }
+        pendingScrollHoldPublish = true
+        if transitionsChanged {
+            pendingScrollHoldTransitionsChanged = true
+        }
+        rescheduleTimer()
     }
 
     /// The shell reported a new working directory (OSC 7). Free evidence: it
@@ -553,7 +619,7 @@ final class AgentAttentionCenter {
         guard canScheduleWork, let monitor = monitors[terminal.uuid] else { return }
         guard resolveReportedProject(for: monitor) else { return }
         applyCachedRepoFacts(to: monitor)
-        publish(now: Date())
+        publishRespectingScrollHold(now: Date())
         // The agent moved to a directory we may know nothing about, so its
         // repository facts need resolving. Unprobed paths only — an already
         // answered one costs nothing here.
@@ -706,7 +772,7 @@ final class AgentAttentionCenter {
                 requestedHosts.insert(hostKey)
             }
         }
-        if changed { publish(now: now) }
+        if changed { publishRespectingScrollHold(now: now) }
     }
 
     /// Records the pane's own reported directory as its project.
@@ -1090,7 +1156,7 @@ final class AgentAttentionCenter {
         if !repositoryNeedsRefresh {
             changed = applyCachedRepoFacts(to: monitor) || changed
         }
-        if changed { publish(now: Date()) }
+        if changed { publishRespectingScrollHold(now: Date()) }
 
         // Then ALWAYS make sure repository facts follow, whoever set the
         // directory. Bailing out when another source won the race left that
@@ -1168,7 +1234,7 @@ final class AgentAttentionCenter {
             else { continue }
             changed = applyCachedRepoFacts(to: monitor) || changed
         }
-        if changed { publish(now: Date()) }
+        if changed { publishRespectingScrollHold(now: Date()) }
         return rejectedSupersededAnswer
     }
 
@@ -1242,7 +1308,7 @@ final class AgentAttentionCenter {
             changed = applyCachedRepoFacts(to: monitor) || changed
             touched.append(monitor)
         }
-        if changed { publish(now: Date()) }
+        if changed { publishRespectingScrollHold(now: Date()) }
 
         // Only now do these panes have directories to ask about, so this is
         // the earliest point a branch lookup can be made. Requesting it at
@@ -1280,7 +1346,7 @@ final class AgentAttentionCenter {
             )
         )
         changed = applyCachedRepoFacts(to: monitor) || changed
-        if changed { publish(now: Date()) }
+        if changed { publishRespectingScrollHold(now: Date()) }
         if monitor.agent != nil {
             _ = requestRepositoryFacts(for: monitor)
         }
@@ -1355,7 +1421,12 @@ final class AgentAttentionCenter {
     /// A pane's Running card appeared or went away. Only the tab rollups
     /// follow it: the card is presentation, with no monitor or inbox state.
     func foregroundProgramCardDidChange() {
-        publishPresentationRollups(now: Date())
+        let now = Date()
+        if canScheduleWork {
+            publishRespectingScrollHold(now: now)
+        } else {
+            publishPresentationRollups(now: now)
+        }
     }
 
     func noteProgressChanged(terminal: Ghostty.TerminalView) {
@@ -1387,7 +1458,7 @@ final class AgentAttentionCenter {
         }
 
         if change == .semantic {
-            publish(now: now)
+            publishRespectingScrollHold(now: now)
         }
     }
 
@@ -1428,7 +1499,7 @@ final class AgentAttentionCenter {
         // An OSC 7501 program outranks herdr while it has records.
         guard !programStatusPanes.contains(monitor.paneUUID) else {
             if refreshProject(for: monitor, now: now) {
-                publish(now: now)
+                publishRespectingScrollHold(now: now)
                 return true
             }
             return false
@@ -1445,7 +1516,7 @@ final class AgentAttentionCenter {
         // for panes never visited/rendered and after an early probe failure.
         let projectChanged = refreshProject(for: monitor, now: now)
         if changed || projectChanged {
-            publish(now: now)
+            publishRespectingScrollHold(now: now)
             return true
         }
         return false
@@ -1478,11 +1549,11 @@ final class AgentAttentionCenter {
                 let hadMessage = monitor.promptSummary != nil || monitor.failureSummary != nil
                 monitor.notePromptSummary(nil)
                 monitor.noteFailureSummary(nil)
-                if !applyHerdrReport(herdr, to: monitor), hadMessage { publish(now: Date()) }
+                if !applyHerdrReport(herdr, to: monitor), hadMessage { publishRespectingScrollHold(now: Date()) }
                 return
             }
             let now = Date()
-            if monitor.releaseExternalReport(now: now) { publish(now: now) }
+            if monitor.releaseExternalReport(now: now) { publishRespectingScrollHold(now: now) }
             return
         }
         let name = app.flatMap { $0.isEmpty ? nil : $0 }
@@ -1526,7 +1597,7 @@ final class AgentAttentionCenter {
             seq: nextSeq
         )
         if changed || messageChanged {
-            publish(now: now)
+            publishRespectingScrollHold(now: now)
         }
     }
 
@@ -1573,7 +1644,7 @@ final class AgentAttentionCenter {
                 resetProjectForNewAgent(monitor)
                 requestProjectIfNeeded(for: monitor)
                 scheduleScan(monitor, reasonDelay: Tuning.contentQuiescence)
-                publish(now: now)
+                publishRespectingScrollHold(now: now)
             }
             return
         }
@@ -1587,7 +1658,7 @@ final class AgentAttentionCenter {
             let changed = monitor.applyClassification(classification, now: now, seq: nextSeq)
             scheduleFollowups(for: monitor, now: now)
             if changed {
-                publish(now: now)
+                publishRespectingScrollHold(now: now)
             }
         }
         scheduleScan(monitor, reasonDelay: Tuning.contentQuiescence)
@@ -1609,7 +1680,7 @@ final class AgentAttentionCenter {
                 viewedNow: monitor.isViewedNow(),
                 now: now
             )
-            publish(now: now)
+            publishRespectingScrollHold(now: now)
             return
         }
         // Capture BEFORE: `commandFinished` clears an active agent, and an
@@ -1623,7 +1694,7 @@ final class AgentAttentionCenter {
             viewedNow: monitor.isViewedNow(),
             now: now
         )
-        publish(now: now)
+        publishRespectingScrollHold(now: now)
         guard accepted else { return }
 
         // OSC 133 does not include the command text, so every completion is
@@ -1819,7 +1890,12 @@ final class AgentAttentionCenter {
 
     private func rescheduleTimer() {
         guard canScheduleWork else { return }
-        let next = [scanDeadlines.nextDeadline, livenessDeadlines.nextDeadline]
+        let now = Date()
+        let holdEnd = scrollHoldEnd(now: now)
+        let pendingPublishDeadline: Date? = (pendingScrollHoldPublish && !Ghostty.isAppBackgroundedAtomic)
+            ? (holdEnd ?? now)
+            : nil
+        let next = [scanDeadlines.nextDeadline, livenessDeadlines.nextDeadline, pendingPublishDeadline]
             .compactMap { $0 }
             .min()
         guard var next else {
@@ -1828,7 +1904,7 @@ final class AgentAttentionCenter {
             scheduledWakeDeadline = nil
             return
         }
-        if let holdEnd = scrollHoldEnd(now: Date()), next < holdEnd {
+        if let holdEnd, next < holdEnd {
             // A wake already inside the hold re-checks it when it fires.
             if schedulerTask != nil, let scheduled = scheduledWakeDeadline,
                scheduled <= holdEnd {
@@ -1863,7 +1939,7 @@ final class AgentAttentionCenter {
             return
         }
         // Still scrolling past the cap: one scan, then defer again.
-        let scrolling = scrollHoldUntil.map { now < $0 } ?? false
+        let scrolling = (scrollHoldUntil.map { now < $0 } ?? false) || TerminalScrollActivity.isActive
         scrollHoldStartedAt = nil
 
         var dueScans = scanDeadlines.takeDue(at: now)
@@ -2439,6 +2515,14 @@ final class AgentAttentionCenter {
     /// onto TabModel, transitions feed the notification router, and one
     /// revision bump covers aggregate consumers.
     private func publish(now: Date) {
+        let transitionsChanged = routeMonitorTransitions(now: now)
+        publishUIRollups(now: now, transitionsChanged: transitionsChanged)
+    }
+
+    /// Non-observable transition pass: updates `monitor.lastPublishedEvent` and
+    /// feeds `AgentAttentionNotificationRouter` immediately so scrolling never
+    /// collapses `nil -> working -> blocked` into `nil -> blocked`.
+    private func routeMonitorTransitions(now: Date) -> Bool {
         var changed = false
         var reconciled = false
 
@@ -2519,14 +2603,26 @@ final class AgentAttentionCenter {
         // Deadlines armed above land after this publish pass, so the timer
         // has to be re-read for them.
         if reconciled { rescheduleTimer() }
+        return changed
+    }
 
-        // Model writes follow the app-wide rule: no @Observable mutations
-        // while backgrounded (watchdog). Transitions above still flow so
-        // background notifications fire; the foreground catch-up pass
-        // catches the models up.
-        guard !Ghostty.isAppBackgroundedAtomic else { return }
+    /// Model writes follow the app-wide rule: no @Observable mutations
+    /// while backgrounded (watchdog), and deferred during active scroll holds.
+    private func publishUIRollups(now: Date, transitionsChanged: Bool) {
+        guard !Ghostty.isAppBackgroundedAtomic else {
+            if transitionsChanged {
+                pendingScrollHoldTransitionsChanged = true
+            }
+            return
+        }
 
-        changed = updatePresentationRollups(now: now) || changed
+        pendingScrollHoldPublish = false
+        let deferredTransitionsChanged = pendingScrollHoldTransitionsChanged
+        pendingScrollHoldTransitionsChanged = false
+
+        let changed = updatePresentationRollups(now: now)
+            || transitionsChanged
+            || deferredTransitionsChanged
 
         if changed {
             revision &+= 1
@@ -2651,6 +2747,8 @@ final class AgentAttentionCenter {
         livenessDeadlines.removeAll()
         wasEnabled = false
         burstScansRemaining = 0
+        pendingScrollHoldPublish = false
+        pendingScrollHoldTransitionsChanged = false
         monitors.removeAll()
         AgentAttentionNotificationRouter.removeAll()
         for model in TmuxWindowRegistry.allTabsModels() {

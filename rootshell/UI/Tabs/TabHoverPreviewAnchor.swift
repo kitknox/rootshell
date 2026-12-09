@@ -29,9 +29,9 @@ final class TabHoverPreviewAnchorRegistry {
         weak var view: TabHoverPreviewAnchorView?
     }
 
-    /// Several anchors can share a key: the floating tab sidebar stays
-    /// mounted off screen while closed, so a pinned column and the hidden
-    /// floating copy both register every row. Lookup picks the visible one.
+    /// Several anchors can briefly share a key while a floating tab sidebar is
+    /// open or animating closed alongside a pinned column. Lookup picks the
+    /// visible one.
     private var anchors: [Key: [Weak]] = [:]
 
     func register(_ view: TabHoverPreviewAnchorView) {

@@ -513,12 +513,14 @@ final class TabModel: Identifiable {
     /// Latest title held back while the tab-switch gate is up.
     @ObservationIgnored private var deferredTitle: String?
 
-    /// Leading-and-trailing throttle so ~10 Hz agent title spinners don't
-    /// invalidate the whole window graph on every frame.
-    @ObservationIgnored private var pendingPublishedTitle: String?
+    /// Leading-and-trailing throttle with bounded scroll deferral so ~10 Hz
+    /// agent title spinners don't invalidate SwiftUI chrome on every frame or
+    /// mid-scroll flick.
+    @ObservationIgnored private var titleThrottle = TerminalTitlePublicationThrottle(
+        minimumInterval: 0.2,
+        maxScrollDeferral: 0.4
+    )
     @ObservationIgnored private var titlePublicationTimer: Timer?
-    @ObservationIgnored private var lastTitlePublicationUptime: TimeInterval = 0
-    private var minimumTitlePublicationInterval: TimeInterval { isHerdrWindow ? 0.075 : 0.2 }
 
     private func markGroupingChanged<T: Equatable>(_ oldValue: T, _ newValue: T) {
         if oldValue != newValue {
@@ -617,6 +619,7 @@ final class TabModel: Identifiable {
         observationCancellables.removeAll()
         observedTerminal = nil
         cancelPendingTitlePublication()
+        subscribeToScrollActivityNotifications()
         if isHerdrWindow {
             HerdrController.controller(forTab: self)?.refreshTitle(of: self)
         }
@@ -644,7 +647,7 @@ final class TabModel: Identifiable {
                 titlePublisher
                     .receive(on: DispatchQueue.main)
                     .sink { [weak self] newTitle in
-                        guard let self, self.title != newTitle else { return }
+                        guard let self else { return }
                         self.applyResolvedTitle(newTitle)
                     }
                     .store(in: &observationCancellables)
@@ -759,48 +762,102 @@ final class TabModel: Identifiable {
         scheduleTitlePublication(pending)
     }
 
-    private func scheduleTitlePublication(_ resolved: String) {
-        guard title != resolved || pendingPublishedTitle != nil else { return }
-        pendingPublishedTitle = resolved
+    private func subscribeToScrollActivityNotifications() {
+        NotificationCenter.default.publisher(for: TerminalScrollActivity.didChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, !TerminalScrollActivity.isActive else { return }
+                self.titleThrottle.noteScrollingEnded()
+                if self.titleThrottle.hasPendingValue {
+                    self.publishPendingTitle()
+                }
+            }
+            .store(in: &observationCancellables)
+    }
 
-        let now = ProcessInfo.processInfo.systemUptime
-        let elapsed = now - lastTitlePublicationUptime
-        if lastTitlePublicationUptime == 0 || elapsed >= minimumTitlePublicationInterval {
-            publishPendingTitle()
+    var hasBackgroundDeferredTitle: Bool {
+        titleThrottle.hasPendingValue
+    }
+
+    func replayBackgroundDeferredTitleIfNeeded() {
+        guard !Ghostty.isAppBackgroundedAtomic, titleThrottle.hasPendingValue else { return }
+        publishPendingTitle()
+    }
+
+    private func scheduleTitlePublication(_ resolved: String) {
+        if Ghostty.isAppBackgroundedAtomic {
+            titlePublicationTimer?.invalidate()
+            titlePublicationTimer = nil
+            titleThrottle.holdForBackground(resolved, currentPublished: title)
             return
         }
-
-        guard titlePublicationTimer == nil else { return }
-        let timer = Timer(
-            timeInterval: minimumTitlePublicationInterval - elapsed,
-            repeats: false
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.publishPendingTitle()
-            }
-        }
-        titlePublicationTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        let decision = titleThrottle.submit(
+            resolved,
+            currentPublished: title,
+            now: ProcessInfo.processInfo.systemUptime,
+            isScrolling: TerminalScrollActivity.isActive
+        )
+        applyTitlePublicationDecision(decision)
     }
 
     private func publishPendingTitle() {
-        titlePublicationTimer?.invalidate()
-        titlePublicationTimer = nil
-        guard let pending = pendingPublishedTitle else { return }
-        pendingPublishedTitle = nil
-        lastTitlePublicationUptime = ProcessInfo.processInfo.systemUptime
-        let signpost = TmuxPipelineSignposts.begin("tab.title.publish")
-        defer { TmuxPipelineSignposts.end("tab.title.publish", signpost) }
-        if title != pending { title = pending }
+        if Ghostty.isAppBackgroundedAtomic {
+            titlePublicationTimer?.invalidate()
+            titlePublicationTimer = nil
+            return
+        }
+        if tabsModel?.isTabSwitchAnimating == true {
+            titlePublicationTimer?.invalidate()
+            titlePublicationTimer = nil
+            if deferredTitle == nil, let pending = titleThrottle.pendingValue {
+                deferredTitle = pending
+            }
+            return
+        }
+        let decision = titleThrottle.pollDue(
+            currentPublished: title,
+            now: ProcessInfo.processInfo.systemUptime,
+            isScrolling: TerminalScrollActivity.isActive
+        )
+        applyTitlePublicationDecision(decision)
+    }
+
+    private func applyTitlePublicationDecision(_ decision: TerminalTitlePublicationThrottle.Decision) {
+        switch decision {
+        case .noop:
+            if !titleThrottle.hasPendingValue {
+                titlePublicationTimer?.invalidate()
+                titlePublicationTimer = nil
+            }
+        case .publishNow(let next):
+            titlePublicationTimer?.invalidate()
+            titlePublicationTimer = nil
+            let signpost = TmuxPipelineSignposts.begin("tab.title.publish")
+            defer { TmuxPipelineSignposts.end("tab.title.publish", signpost) }
+            if title != next { title = next }
+        case .scheduleAfter(let delay):
+            titlePublicationTimer?.invalidate()
+            let timer = Timer(
+                timeInterval: max(0.005, delay),
+                repeats: false
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.titlePublicationTimer = nil
+                    self.publishPendingTitle()
+                }
+            }
+            titlePublicationTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
     }
 
     /// So a stale timer can't overwrite the new pane's initial title.
     private func cancelPendingTitlePublication() {
         titlePublicationTimer?.invalidate()
         titlePublicationTimer = nil
-        pendingPublishedTitle = nil
+        titleThrottle.reset()
         deferredTitle = nil
-        lastTitlePublicationUptime = 0
     }
 
     func recomputeRoamProtocol() {

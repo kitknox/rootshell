@@ -114,6 +114,10 @@ final class TerminalPaneState {
     /// Latest title waiting out the quiet interval, and when it ends.
     @ObservationIgnored var pendingTitleChange: String?
     @ObservationIgnored var titleChangeDeadline: TimeInterval = 0
+    /// Leading-and-trailing throttle + bounded scroll deferral for `presentation.title`.
+    @ObservationIgnored var presentationTitleThrottle = TerminalTitlePublicationThrottle()
+    @ObservationIgnored var presentationTitleTimer: Timer?
+    @ObservationIgnored var presentationScrollActivityObserver: NSObjectProtocol?
 
     /// The current working directory.
     var pwd: String? = nil
@@ -267,6 +271,10 @@ final class TerminalPaneState {
 
     deinit {
         titleChangeTimer?.invalidate()
+        presentationTitleTimer?.invalidate()
+        if let observer = presentationScrollActivityObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     // MARK: - Background Gate & Foreground Replay
@@ -356,6 +364,13 @@ final class TerminalPaneState {
         titleChangeTimer?.invalidate()
         titleChangeTimer = nil
         pendingTitleChange = nil
+        presentationTitleTimer?.invalidate()
+        presentationTitleTimer = nil
+        presentationTitleThrottle.reset()
+        if let observer = presentationScrollActivityObserver {
+            NotificationCenter.default.removeObserver(observer)
+            presentationScrollActivityObserver = nil
+        }
         progressBox.tearDown()
         onTitleChanged = nil
         onUserOverrideTitleChanged = nil

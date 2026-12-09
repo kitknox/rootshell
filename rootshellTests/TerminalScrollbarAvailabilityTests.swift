@@ -265,4 +265,134 @@ final class TerminalScrollbarAvailabilityTests: XCTestCase {
             isTouchScrollbarDrag: false
         ))
     }
+
+    func testScrollbarGeometrySyncDeferralPolicy() {
+        // Case 1: Idle sibling pane defers silent updates immediately without querying incoming scrollbar.
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: false,
+                isThisPaneDraggingOrDecelerating: false,
+                isAnyTerminalScrolling: true,
+                isLiveScrollingThisPane: false,
+                multiplexerScrollActive: false,
+                isActivelySelecting: false,
+                hasExistingScrollbackDocument: false,
+                distanceToMaxOffsetY: 0,
+                viewportHeight: 800,
+                revealsIndicator: false
+            ),
+            .deferImmediately
+        )
+
+        // Explicit programmatic/keyboard scroll (`revealsIndicator == true`) on a non-dragged pane must NOT defer.
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: false,
+                isThisPaneDraggingOrDecelerating: false,
+                isAnyTerminalScrolling: true,
+                isLiveScrollingThisPane: false,
+                multiplexerScrollActive: false,
+                isActivelySelecting: false,
+                hasExistingScrollbackDocument: true,
+                distanceToMaxOffsetY: 1600,
+                viewportHeight: 800,
+                revealsIndicator: true
+            ),
+            .none
+        )
+
+        // Case 2: Dragging/decelerating pane well above bottom edge (> 1 viewport) defers even when
+        // `revealsIndicator == true` (ordinary drags call `noteUserScrollForScrollIndicator()`).
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: true,
+                isThisPaneDraggingOrDecelerating: true,
+                isAnyTerminalScrolling: true,
+                isLiveScrollingThisPane: true,
+                multiplexerScrollActive: false,
+                isActivelySelecting: false,
+                hasExistingScrollbackDocument: true,
+                distanceToMaxOffsetY: 950,
+                viewportHeight: 800,
+                revealsIndicator: true
+            ),
+            .deferIfIncomingHasScrollback
+        )
+
+        // Stationary touch (`isTracking` without dragging or deceleration) must NOT defer.
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: true,
+                isThisPaneDraggingOrDecelerating: false,
+                isAnyTerminalScrolling: false,
+                isLiveScrollingThisPane: false,
+                multiplexerScrollActive: false,
+                isActivelySelecting: false,
+                hasExistingScrollbackDocument: true,
+                distanceToMaxOffsetY: 1600,
+                viewportHeight: 800
+            ),
+            .none
+        )
+
+        // Within 1 viewport of the bottom edge, do NOT defer so downward scroll reaches new output.
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: true,
+                isThisPaneDraggingOrDecelerating: true,
+                isAnyTerminalScrolling: true,
+                isLiveScrollingThisPane: true,
+                multiplexerScrollActive: false,
+                isActivelySelecting: false,
+                hasExistingScrollbackDocument: true,
+                distanceToMaxOffsetY: 400,
+                viewportHeight: 800
+            ),
+            .none
+        )
+
+        // Never defer multiplexer copy-mode, active selection auto-scroll, or initial scrollback creation.
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: true,
+                isThisPaneDraggingOrDecelerating: true,
+                isAnyTerminalScrolling: true,
+                isLiveScrollingThisPane: true,
+                multiplexerScrollActive: true,
+                isActivelySelecting: false,
+                hasExistingScrollbackDocument: true,
+                distanceToMaxOffsetY: 1600,
+                viewportHeight: 800
+            ),
+            .none
+        )
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: false,
+                isThisPaneDraggingOrDecelerating: false,
+                isAnyTerminalScrolling: true,
+                isLiveScrollingThisPane: false,
+                multiplexerScrollActive: false,
+                isActivelySelecting: true,
+                hasExistingScrollbackDocument: true,
+                distanceToMaxOffsetY: 1600,
+                viewportHeight: 800
+            ),
+            .none
+        )
+        XCTAssertEqual(
+            TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+                isThisPaneUserInteracting: true,
+                isThisPaneDraggingOrDecelerating: true,
+                isAnyTerminalScrolling: true,
+                isLiveScrollingThisPane: true,
+                multiplexerScrollActive: false,
+                isActivelySelecting: false,
+                hasExistingScrollbackDocument: false,
+                distanceToMaxOffsetY: 1600,
+                viewportHeight: 800
+            ),
+            .none
+        )
+    }
 }

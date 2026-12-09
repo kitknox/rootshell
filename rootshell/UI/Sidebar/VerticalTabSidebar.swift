@@ -189,11 +189,27 @@ struct SidebarMetrics: Equatable {
 
 // MARK: - Vertical Tab Sidebar
 
+private final class SidebarScrollActivityBox: @unchecked Sendable {
+    func setScrolling(_ active: Bool) {
+        let id = ObjectIdentifier(self)
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { TerminalScrollActivity.setScrolling(active, id) }
+        } else {
+            Task { @MainActor in TerminalScrollActivity.setScrolling(active, id) }
+        }
+    }
+
+    deinit {
+        setScrolling(false)
+    }
+}
+
 struct VerticalTabSidebar: View {
     #if !os(visionOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @State private var panelHeight: CGFloat = 0
+    @State private var scrollActivityBox = SidebarScrollActivityBox()
     let tabsModel: TabsModel
     let windowId: String
     @Binding var collapsedGateways: Set<UUID>
@@ -931,6 +947,16 @@ struct VerticalTabSidebar: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
+        }
+        .onScrollPhaseChange { _, newPhase in
+            let userScrolling = newPhase == .interacting || newPhase == .decelerating
+            scrollActivityBox.setScrolling(userScrolling)
+            if userScrolling {
+                AgentAttentionCenter.shared.noteUserScrolling()
+            }
+        }
+        .onDisappear {
+            scrollActivityBox.setScrolling(false)
         }
         // A floating keyboard gives the docked column a bottom safe area, and
         // the scroll view extends into it, drawing rows over the usage footer.

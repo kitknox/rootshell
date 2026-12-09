@@ -156,11 +156,11 @@ class SidePanelOverlayViewController: UIViewController {
     /// Host `EmptyView` while the panel is fully dismissed. A "closed" panel
     /// is only translated offscreen — its hosting view stays in the window,
     /// fully live — so hidden content keeps ticking TimelineViews and
-    /// re-rendering on `objectWillChange` churn, burning idle CPU. Gesture-free
-    /// adopters opt in; the tab sidebar must stay false because its edge-swipe
-    /// drags the panel in before the binding flips, so content has to exist
-    /// while hidden. Behaviorally free for adopters: `presentationVersion`
-    /// already resets hosted @State on every fresh open.
+    /// re-rendering on observable churn, burning idle CPU. Adopters (including
+    /// the tab sidebar, whose interactive edge-swipe flips the presentation
+    /// binding at gesture-begin so content mounts at progress 0) opt in.
+    /// Behaviorally free for adopters: `presentationVersion` already resets
+    /// hosted @State on every fresh open.
     var unmountsContentWhenHidden = false
     /// Whether the hosting controller currently holds caller content (vs the
     /// EmptyView placeholder).

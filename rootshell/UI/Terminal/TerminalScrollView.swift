@@ -191,6 +191,9 @@ extension Ghostty {
     /// Notification observers
     private var observers: [NSObjectProtocol] = []
 
+    /// Whether a scrollbar geometry update was deferred while scrolling was active.
+    private var hasDeferredScrollbarUpdate = false
+
     /// Document view height constraint (stored for efficient updates)
     private var documentHeightConstraint: NSLayoutConstraint?
 
@@ -952,6 +955,18 @@ extension Ghostty {
             }
         }
         observers.append(selectionScrollIndicatorObserver)
+
+        let scrollActivityObserver = NotificationCenter.default.addObserver(
+            forName: TerminalScrollActivity.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !TerminalScrollActivity.isActive else { return }
+                self.flushDeferredScrollbarUpdateIfNeeded()
+            }
+        }
+        observers.append(scrollActivityObserver)
     }
 
     private func setupProgressBar() {
@@ -1669,13 +1684,14 @@ extension Ghostty {
 
     // MARK: - Scrollbar Update Handling
 
+    private enum SampledScrollbar {
+        case unsampled
+        case sampled(Ghostty.Action.Scrollbar?)
+    }
+
     /// Handle scrollbar state updates from Ghostty core
     private func handleScrollbarUpdate(revealsIndicator: Bool) {
         clearStaleLiveScrollStateIfNeeded()
-
-        let applyUpdate = {
-            self.applyScrollbarUpdate()
-        }
 
         #if !targetEnvironment(macCatalyst)
         if pendingStatusBarScrollIndicatorReveal {
@@ -1683,11 +1699,40 @@ extension Ghostty {
             // native indicator so the jump is visible (unlike silent output
             // syncs, which suppress it below).
             pendingStatusBarScrollIndicatorReveal = false
-            applyUpdate()
+            applyScrollbarUpdate()
             forceNativeVerticalScrollIndicatorVisible()
             return
         }
         #endif
+
+        var preSampled: SampledScrollbar = .unsampled
+        switch currentScrollbarDeferralCandidate(revealsIndicator: revealsIndicator) {
+        case .none:
+            break
+        case .deferImmediately:
+            hasDeferredScrollbarUpdate = true
+            return
+        case .deferIfIncomingHasScrollback:
+            let sample = terminalView.scrollbar
+            if let sample, sample.total > sample.len {
+                // Keep native indicator visibility independent from deferring
+                // document-height Auto Layout passes during an active drag.
+                if revealsIndicator, terminalView.nativeScrollIndicatorActive {
+                    restoreNativeScrollIndicatorWorkItem?.cancel()
+                    restoreNativeScrollIndicatorWorkItem = nil
+                    if !scrollView.showsVerticalScrollIndicator {
+                        scrollView.showsVerticalScrollIndicator = true
+                    }
+                }
+                hasDeferredScrollbarUpdate = true
+                return
+            }
+            preSampled = .sampled(sample)
+        }
+
+        let applyUpdate = {
+            self.applyScrollbarUpdate(sampledScrollbar: preSampled)
+        }
 
         // Terminal output can change contentSize/contentOffset while the user
         // is not scrolling. UIKit may reveal a previously dragged indicator
@@ -1710,7 +1755,38 @@ extension Ghostty {
         }
     }
 
-    private func applyScrollbarUpdate() {
+    private func currentScrollbarDeferralCandidate(
+        revealsIndicator: Bool = false
+    ) -> TerminalScrollbarAvailabilityPolicy.ScrollbarDeferralCandidate {
+        let hasExistingScrollbackDocument = (lastObservedScrollbar.map { $0.total > $0.len } ?? false)
+            && scrollView.contentSize.height > scrollView.bounds.height + 0.5
+        return TerminalScrollbarAvailabilityPolicy.scrollbarDeferralCandidate(
+            isThisPaneUserInteracting: isScrollViewUserInteracting,
+            isThisPaneDraggingOrDecelerating: scrollView.isDragging || scrollView.isDecelerating,
+            isAnyTerminalScrolling: TerminalScrollActivity.isActive,
+            isLiveScrollingThisPane: isLiveScrolling,
+            multiplexerScrollActive: terminalView.multiplexerScrollActive,
+            isActivelySelecting: terminalView.isActivelySelecting,
+            hasExistingScrollbackDocument: hasExistingScrollbackDocument,
+            distanceToMaxOffsetY: scrollableOffsetRangeY().upperBound - scrollView.contentOffset.y,
+            viewportHeight: scrollView.bounds.height,
+            revealsIndicator: revealsIndicator
+        )
+    }
+
+    private func flushDeferredScrollbarUpdateIfNeeded() {
+        guard hasDeferredScrollbarUpdate else { return }
+        guard currentScrollbarDeferralCandidate() == .none else { return }
+        hasDeferredScrollbarUpdate = false
+        if isLiveScrolling || isScrollViewUserInteracting {
+            applyScrollbarUpdate()
+        } else {
+            synchronizeToTerminalScrollbar()
+        }
+    }
+
+    private func applyScrollbarUpdate(sampledScrollbar: SampledScrollbar = .unsampled) {
+        hasDeferredScrollbarUpdate = false
         terminalScrollbarUpdateGeneration &+= 1
         let updateGeneration = terminalScrollbarUpdateGeneration
         isApplyingTerminalScrollbarUpdate = true
@@ -1721,7 +1797,15 @@ extension Ghostty {
             }
         }
 
-        guard let scrollbar = terminalView.scrollbar else {
+        let resolvedScrollbar: Ghostty.Action.Scrollbar?
+        switch sampledScrollbar {
+        case .unsampled:
+            resolvedScrollbar = terminalView.scrollbar
+        case .sampled(let sample):
+            resolvedScrollbar = sample
+        }
+
+        guard let scrollbar = resolvedScrollbar else {
             // Preserve geometry only when there is no tmux surface to query.
             // An existing surface's query returns false for empty history;
             // that must clear any previously observed scrollback geometry.
@@ -1839,6 +1923,7 @@ extension Ghostty {
         updateTerminalBottomInsetSuppression(rubberBanding: false)
         isTouchScrollbarDrag = false
         #endif
+        flushDeferredScrollbarUpdateIfNeeded()
     }
 
     /// Ensures non-drag scroll streams (such as discrete mouse wheel ticks on
@@ -2406,6 +2491,9 @@ extension Ghostty {
             isTouchScrollbarDrag = false
         }
         #endif
+        if !decelerate {
+            flushDeferredScrollbarUpdateIfNeeded()
+        }
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
@@ -2416,7 +2504,10 @@ extension Ghostty {
         // gap the user is holding (the top is unaffected because its gap doesn't
         // depend on the bottom inset). The true end — finger up, the spring
         // resumes and ends, or a new drag — runs this settle for real.
-        guard !scrollView.isTracking else { return }
+        guard !scrollView.isTracking else {
+            scheduleIdleLiveScrollReset()
+            return
+        }
         #if targetEnvironment(macCatalyst)
         restWatchTask?.cancel()
         restWatchTask = nil
@@ -2435,6 +2526,7 @@ extension Ghostty {
         #endif
         terminalView.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
         applyVerticalScrollState(isCaptured: terminalView.isMouseCaptured)
+        flushDeferredScrollbarUpdateIfNeeded()
     }
 
     #if targetEnvironment(macCatalyst)
@@ -2495,6 +2587,10 @@ extension Ghostty {
 
         AgentAttentionCenter.shared.noteUserScrolling()
         clearStaleLiveScrollStateIfNeeded()
+        if hasDeferredScrollbarUpdate,
+           scrollableOffsetRangeY().upperBound - scrollView.contentOffset.y <= scrollView.bounds.height {
+            flushDeferredScrollbarUpdateIfNeeded()
+        }
 
         #if targetEnvironment(macCatalyst)
         if scrollView.isDecelerating, !scrollView.isTracking {

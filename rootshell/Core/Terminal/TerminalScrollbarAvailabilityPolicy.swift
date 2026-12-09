@@ -140,4 +140,52 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
         guard !isLiveScrolling, !isAdjustingLayoutGeometry else { return false }
         return hasRecentDirectScrollInput || isTouchScrollbarDrag
     }
+
+    enum ScrollbarDeferralCandidate: Equatable {
+        case none
+        case deferImmediately
+        case deferIfIncomingHasScrollback
+    }
+
+    /// Cheap pre-query check deciding whether `TerminalScrollView` should defer
+    /// resizing `documentView` and running synchronous Auto Layout while a user
+    /// scroll gesture is active (either on an idle sibling pane, or on this pane
+    /// well above the bottom edge), before acquiring Ghostty's renderer mutex.
+    static func scrollbarDeferralCandidate(
+        isThisPaneUserInteracting: Bool,
+        isThisPaneDraggingOrDecelerating: Bool,
+        isAnyTerminalScrolling: Bool,
+        isLiveScrollingThisPane: Bool,
+        multiplexerScrollActive: Bool,
+        isActivelySelecting: Bool,
+        hasExistingScrollbackDocument: Bool,
+        distanceToMaxOffsetY: CGFloat,
+        viewportHeight: CGFloat,
+        revealsIndicator: Bool = false
+    ) -> ScrollbarDeferralCandidate {
+        guard !multiplexerScrollActive,
+              !isActivelySelecting,
+              viewportHeight > 0 else {
+            return .none
+        }
+        // Case 1: Another pane (or sidebar) is actively scrolling while this pane
+        // is completely idle — defer silent updates immediately without querying
+        // the renderer mutex. Explicit programmatic scroll actions (`revealsIndicator`)
+        // still apply immediately so keyboard/action jumps flash and scroll live.
+        if !revealsIndicator && !isThisPaneUserInteracting && !isLiveScrollingThisPane && isAnyTerminalScrolling {
+            return .deferImmediately
+        }
+        // Case 2: User is actively dragging or coasting THIS pane (excluding
+        // stationary `isTracking` touches, which emit no drag/decelerate end
+        // callback) well above the bottom edge (> 1 viewport of headroom).
+        // Applies even when `revealsIndicator` is true: ordinary drags call
+        // `noteUserScrollForScrollIndicator()`, and indicator visibility is
+        // handled separately from resizing the scroll document.
+        if isThisPaneDraggingOrDecelerating,
+           hasExistingScrollbackDocument,
+           distanceToMaxOffsetY > viewportHeight {
+            return .deferIfIncomingHasScrollback
+        }
+        return .none
+    }
 }

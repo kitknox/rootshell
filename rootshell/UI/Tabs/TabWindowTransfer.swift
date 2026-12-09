@@ -70,6 +70,10 @@ enum TerminalWindowRegistry {
         models[windowId]?.model
     }
 
+    static func allTabsModels() -> [TabsModel] {
+        models.values.compactMap(\.model)
+    }
+
     static func sceneSessionId(for windowId: String) -> String? {
         models[windowId]?.sceneSessionId
     }

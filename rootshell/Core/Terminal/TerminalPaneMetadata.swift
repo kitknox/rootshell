@@ -192,3 +192,103 @@ final class TerminalDeduplicatedProgressBox<Report: Equatable> {
         onAssigned = nil
     }
 }
+
+/// Leading-and-trailing throttle with bounded scroll deferral for live
+/// `@Observable` title publications (`TabModel.title`, `PanePresentationState.title`).
+/// Keeps steady-state spinner churn at <= 5 Hz while holding mid-flick updates
+/// until scrolling settles (or every `maxScrollDeferral` during continuous scrolls).
+nonisolated struct TerminalTitlePublicationThrottle {
+    enum Decision: Equatable {
+        case noop
+        case publishNow(String)
+        case scheduleAfter(TimeInterval)
+    }
+
+    let minimumInterval: TimeInterval
+    let maxScrollDeferral: TimeInterval
+
+    private(set) var lastPublishedUptime: TimeInterval?
+    private(set) var pendingValue: String?
+    private(set) var scrollDeferralStartUptime: TimeInterval?
+
+    var hasPendingValue: Bool { pendingValue != nil }
+
+    init(minimumInterval: TimeInterval = 0.2, maxScrollDeferral: TimeInterval = 0.4) {
+        self.minimumInterval = minimumInterval
+        self.maxScrollDeferral = maxScrollDeferral
+    }
+
+    mutating func submit(
+        _ candidate: String,
+        currentPublished: String,
+        now: TimeInterval,
+        isScrolling: Bool
+    ) -> Decision {
+        if candidate == currentPublished {
+            if pendingValue != nil {
+                pendingValue = nil
+                scrollDeferralStartUptime = nil
+            }
+            return .noop
+        }
+
+        pendingValue = candidate
+
+        let rateReadyUptime = lastPublishedUptime.map { $0 + minimumInterval } ?? now
+        let scrollReadyUptime: TimeInterval
+        if isScrolling {
+            let start = scrollDeferralStartUptime ?? now
+            scrollDeferralStartUptime = start
+            scrollReadyUptime = start + maxScrollDeferral
+        } else {
+            scrollDeferralStartUptime = nil
+            scrollReadyUptime = now
+        }
+
+        let targetUptime = max(rateReadyUptime, scrollReadyUptime)
+        if now + 0.001 >= targetUptime {
+            pendingValue = nil
+            lastPublishedUptime = now
+            scrollDeferralStartUptime = isScrolling ? now : nil
+            return .publishNow(candidate)
+        }
+        return .scheduleAfter(targetUptime - now)
+    }
+
+    mutating func pollDue(
+        currentPublished: String,
+        now: TimeInterval,
+        isScrolling: Bool
+    ) -> Decision {
+        guard let candidate = pendingValue else {
+            scrollDeferralStartUptime = nil
+            return .noop
+        }
+        return submit(candidate, currentPublished: currentPublished, now: now, isScrolling: isScrolling)
+    }
+
+    mutating func recordImmediatePublication(at now: TimeInterval) {
+        pendingValue = nil
+        scrollDeferralStartUptime = nil
+        lastPublishedUptime = now
+    }
+
+    mutating func holdForBackground(_ candidate: String, currentPublished: String) {
+        if candidate == currentPublished {
+            pendingValue = nil
+            scrollDeferralStartUptime = nil
+        } else {
+            pendingValue = candidate
+        }
+    }
+
+    mutating func noteScrollingEnded() {
+        scrollDeferralStartUptime = nil
+    }
+
+    mutating func reset() {
+        pendingValue = nil
+        scrollDeferralStartUptime = nil
+        lastPublishedUptime = nil
+    }
+}

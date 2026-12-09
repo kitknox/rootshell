@@ -1302,7 +1302,11 @@ extension MainView {
             ghosttyApp.releaseBackgroundHolds()
 
             // Rex reconnects and pane streams skipped while the gate was shut.
-            if gateWasShut { RexController.foregroundGateDidOpen() }
+            if gateWasShut {
+                RexController.foregroundGateDidOpen()
+                AgentAttentionCenter.shared.foregroundPresentationGateDidOpen()
+                self.schedulePostGateTitleReplay(bodyEpoch: bodyEpoch)
+            }
 
             // BISECT GATE 3: defer the appTick mailbox drain during the
             // resume quiet window. Toggle via BisectFlags.gate3_appTick.
@@ -1378,6 +1382,7 @@ extension MainView {
             // non-visible queue. (Idempotent guard via focusRestored.)
             if !focusRestored, index >= visibleCount {
                 focusRestored = true
+                self.tabsModel.selectedTab?.replayBackgroundDeferredTitleIfNeeded()
                 if canRestoreFocus,
                    let terminal = focusedTerminal,
                    terminal.isLogicallyFocused, !terminal.isFirstResponder {
@@ -1392,7 +1397,19 @@ extension MainView {
                 }
             }
 
-            guard index < combined.count else { return }
+            guard index < combined.count else {
+                if !Ghostty.isAppBackgroundedAtomic {
+                    let selected = self.tabsModel.selectedTab
+                    let orderedTabs = (selected.map { [$0] } ?? [])
+                        + self.tabsModel.tabs.filter { $0.id != selected?.id }
+                    Self.scheduleChunkedTabTitleReplay(
+                        tabs: orderedTabs,
+                        chunkSize: chunkSize,
+                        bodyEpoch: bodyEpoch
+                    )
+                }
+                return
+            }
             let endIndex = min(index + chunkSize, combined.count)
             let chunkStart = CFAbsoluteTimeGetCurrent()
             for i in index..<endIndex {
@@ -1410,6 +1427,116 @@ extension MainView {
             // from the same runloop iteration would all run together in the
             // next iteration.
             DispatchQueue.main.async { step() }
+        }
+
+        DispatchQueue.main.async { step() }
+    }
+
+    /// Replays cached pane/tab titles across every registered window once
+    /// `Ghostty.isAppBackgroundedAtomic` has flipped false at `FG.gate.flipped`.
+    /// Because the background atomic is app-wide, only the first `MainView` to
+    /// clear it observes `gateWasShut == true`; covering all registered windows
+    /// prevents a secondary iPad window whose earlier replay ran while the gate
+    /// was closed from keeping stale pane or tab titles.
+    @MainActor
+    private func schedulePostGateTitleReplay(bodyEpoch: UInt64) {
+        var seenModels = Set<ObjectIdentifier>()
+        var allModels: [TabsModel] = []
+        for model in [self.tabsModel] + TerminalWindowRegistry.allTabsModels() + TmuxWindowRegistry.allTabsModels() {
+            if seenModels.insert(ObjectIdentifier(model)).inserted {
+                allModels.append(model)
+            }
+        }
+
+        var seenTabIDs = Set<UUID>()
+        var activeTabs: [TabModel] = []
+        for model in allModels {
+            if let tab = model.selectedTab, seenTabIDs.insert(tab.id).inserted {
+                activeTabs.append(tab)
+            }
+        }
+        var otherTabs: [TabModel] = []
+        for model in allModels {
+            for tab in model.tabs where seenTabIDs.insert(tab.id).inserted {
+                otherTabs.append(tab)
+            }
+        }
+
+        let allTabs = activeTabs + otherTabs
+        let visibleLeaves = activeTabs.flatMap { $0.splitTree.terminalLeaves }
+        let otherLeaves = otherTabs.flatMap { $0.splitTree.terminalLeaves }
+        let combined = visibleLeaves + otherLeaves
+        let visibleCount = visibleLeaves.count
+        let chunkSize = 6
+
+        var index = 0
+        var activeTabsReplayed = visibleCount == 0
+
+        func step() {
+            #if !targetEnvironment(macCatalyst)
+            guard LifecycleEpoch.shared.background == bodyEpoch else { return }
+            #endif
+            guard !Ghostty.isAppBackgroundedAtomic else { return }
+
+            if !activeTabsReplayed, index >= visibleCount {
+                activeTabsReplayed = true
+                Self.scheduleChunkedTabTitleReplay(
+                    tabs: activeTabs,
+                    chunkSize: chunkSize,
+                    bodyEpoch: bodyEpoch
+                )
+            }
+
+            guard index < combined.count else {
+                Self.scheduleChunkedTabTitleReplay(
+                    tabs: allTabs,
+                    chunkSize: chunkSize,
+                    bodyEpoch: bodyEpoch
+                )
+                return
+            }
+
+            let endIndex = min(index + chunkSize, combined.count)
+            for i in index..<endIndex {
+                combined[i].replayCachedSessionStateOnForeground()
+            }
+            index = endIndex
+            DispatchQueue.main.async { step() }
+        }
+
+        DispatchQueue.main.async { step() }
+    }
+
+    /// Replays background-deferred `TabModel` titles in bounded batches across
+    /// run-loop ticks (`tabs` should already be ordered with selected tabs first)
+    /// so many pending titles never publish in one main-thread turn on resume.
+    @MainActor
+    private static func scheduleChunkedTabTitleReplay(
+        tabs: [TabModel],
+        chunkSize: Int,
+        bodyEpoch: UInt64
+    ) {
+        guard !tabs.isEmpty, chunkSize > 0 else { return }
+        var tabIndex = 0
+
+        func step() {
+            #if !targetEnvironment(macCatalyst)
+            guard LifecycleEpoch.shared.background == bodyEpoch else { return }
+            #endif
+            guard !Ghostty.isAppBackgroundedAtomic else { return }
+
+            var replayedInChunk = 0
+            while tabIndex < tabs.count, replayedInChunk < chunkSize {
+                let tab = tabs[tabIndex]
+                tabIndex += 1
+                guard tab.hasBackgroundDeferredTitle else { continue }
+                tab.replayBackgroundDeferredTitleIfNeeded()
+                replayedInChunk += 1
+            }
+
+            if tabIndex < tabs.count {
+                DispatchQueue.main.async { step() }
+            }
         }
 
         DispatchQueue.main.async { step() }
