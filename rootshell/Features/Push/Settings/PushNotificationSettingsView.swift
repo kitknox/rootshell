@@ -281,12 +281,12 @@ struct PushPairingView: View {
     }
 
     private static var focusedRemoteHost: String? {
-        if let host = PushCommandSection.focusedConnectionInfo?.transportInfo.flatMap(remoteHost) {
+        if let host = PushCommandSection.focusedConnectionInfo?.transportInfo.flatMap({ remoteHost($0) }) {
             return host
         }
         let terminal = PushCommandSection.focusedTerminal
         // A local shell running tssh reports itself, not the host.
-        if let host = ConnectionInfo.gateway(of: terminal?.session).flatMap(remoteHost) {
+        if let host = ConnectionInfo.gateway(of: terminal?.session).flatMap({ remoteHost($0) }) {
             return host
         }
         // Rex panes report the server, not the connection under it. Resolve

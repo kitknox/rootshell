@@ -45,7 +45,7 @@ struct GitDiffView: View {
     }
 
     /// The glyph the panel, its pill and its toolbar key share.
-    static let systemImage = "arrow.triangle.branch"
+    nonisolated static let systemImage = "arrow.triangle.branch"
 
     let store: GitDiffStore
     let style: Style

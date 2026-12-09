@@ -149,7 +149,7 @@ extension Ghostty.TerminalView {
             defer { Self.removeTemporary(temporary) }
             self?.rexPostUpload(.connecting)
             do {
-                try await transfer.upload(sources, sessionID: sessionID, blockID: blockID) { progress in
+                try await transfer.upload(sources, sessionID: sessionID, blockID: blockID) { [weak self] progress in
                     Task { @MainActor [weak self] in
                         self?.rexPostUpload(.uploading(
                             fileName: progress.fileName, fileIndex: progress.fileIndex,

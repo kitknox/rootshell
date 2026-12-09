@@ -5,7 +5,7 @@ import os.log
 
 /// A single keyboard-interactive (RFC 4256) prompt to present to the user.
 /// Value type so it is safe to hand across the NIO event-loop ↔ MainActor boundary.
-struct KeyboardInteractivePrompt: Sendable, Hashable {
+nonisolated struct KeyboardInteractivePrompt: Sendable, Hashable {
     let prompt: String
     /// Whether the typed response should be echoed. `false` for secrets
     /// (passwords, one-time codes); `true` for visible fields.
@@ -146,7 +146,7 @@ nonisolated enum KeyboardInteractiveText {
 /// Semantic classification of a no-echo keyboard-interactive prompt, derived
 /// from the server-supplied prompt text, used to pick the right iOS AutoFill
 /// content type. Visible (echo) prompts are not classified here.
-enum KeyboardInteractiveSecretKind: Sendable {
+nonisolated enum KeyboardInteractiveSecretKind: Sendable {
     case password      // -> .textContentType(.password)
     case oneTimeCode   // -> .textContentType(.oneTimeCode)
 

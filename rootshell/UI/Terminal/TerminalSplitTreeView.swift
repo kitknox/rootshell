@@ -2517,7 +2517,7 @@ extension Notification.Name {
     static let ghosttySessionDidChange = Notification.Name("com.rootshell.sessionDidChange")
     static let ghosttyEmbeddedMoshSessionDidChange = Notification.Name("com.rootshell.embeddedMoshSessionDidChange")
     static let ghosttyEmbeddedTrzszSessionDidChange = Notification.Name("com.rootshell.embeddedTrzszSessionDidChange")
-    static let ghosttyAttachmentUploadStateChanged = Notification.Name("com.rootshell.attachmentUploadStateChanged")
+    nonisolated static let ghosttyAttachmentUploadStateChanged = Notification.Name("com.rootshell.attachmentUploadStateChanged")
     static let bellTriggered = Notification.Name("com.rootshell.bellTriggered")
     static let toggleAIAgent = Notification.Name("com.rootshell.toggleAIAgent")
     static let toggleVoiceAgent = Notification.Name("com.rootshell.toggleVoiceAgent")

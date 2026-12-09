@@ -176,7 +176,7 @@ final class DayNightThemeManager: ObservableObject {
             queue: .main
         ) { [weak self] notification in
             guard let strongSelf = self else { return }
-            nonisolated(unsafe) let scene = notification.object as? UIScene
+            let scene = notification.object as? UIScene
             Task { @MainActor in
                 #if !targetEnvironment(macCatalyst)
                 if UIApplication.shared.applicationState == .background {

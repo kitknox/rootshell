@@ -4937,8 +4937,8 @@ private final class TouchLiftObserver: UIGestureRecognizer {
 /// UIKit gives no other way to notice Command going down over a link.
 @MainActor
 enum ModifierFlagsMonitor {
-    static let didChange = Notification.Name("rootshell.modifierFlagsDidChange")
-    static let flagsKey = "modifierFlags"
+    nonisolated static let didChange = Notification.Name("rootshell.modifierFlagsDidChange")
+    nonisolated static let flagsKey = "modifierFlags"
     private static var monitor: AnyObject?
 
     static func installIfNeeded() {

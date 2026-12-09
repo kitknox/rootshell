@@ -68,7 +68,7 @@ enum OpenSSHHostResolution {
 
     private static func takeProxyCommand(_ value: String?, into resolved: inout OpenSSHHostEntry) {
         guard let value, resolved.proxyCommand == nil else { return }
-        guard resolved.proxyJump.map(isNone) ?? true else { return }
+        guard resolved.proxyJump.map({ isNone($0) }) ?? true else { return }
         resolved.proxyCommand = value
     }
 

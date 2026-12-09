@@ -606,7 +606,7 @@ final class HerdrCoreController {
                 let stream = result.channel
                 let handler = HerdrCoreStreamHandler(
                     onData: { sink.emit($0) },
-                    onClose: { payload in
+                    onClose: { [weak self] payload in
                         Task { @MainActor [weak self] in
                             self?.streamDidClose(address: address, stream: stream, payload: payload)
                         }

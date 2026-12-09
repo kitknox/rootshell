@@ -30,7 +30,7 @@ extension SSHConfig {
     func reachesSameServer(as other: SSHConfig) -> Bool {
         guard port == other.port,
               jumpChain.count == other.jumpChain.count,
-              zip(jumpChain, other.jumpChain).allSatisfy(Self.sameJumpLocation) else { return false }
+              zip(jumpChain, other.jumpChain).allSatisfy({ Self.sameJumpLocation($0, $1) }) else { return false }
         return !hostCandidates.isDisjoint(with: other.hostCandidates)
     }
 

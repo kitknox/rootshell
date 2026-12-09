@@ -1983,18 +1983,19 @@ final class TerminalKeyboardAccessoryController: NSObject {
         guard usesHideIntent, host?.keyboardIsFirstResponder == true else { return }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         guard host?.keyboardSoftwareKeyboardRequest == nil else { return }
-        let showsHardwareToolbarOnly = !toolbarOnlyMode && hidesTouchKeyboardForHardware
-        #else
-        let showsHardwareToolbarOnly = false
         #endif
         let intent = hideIntent
         let previous: SoftwareKeyboardHideIntent
         if toolbarOnlyMode, intent.isHidden {
             previous = intent
-        } else if showsHardwareToolbarOnly, intent == .none {
-            previous = .none
         } else {
+            #if !os(visionOS) && !targetEnvironment(macCatalyst)
+            // A hardware keyboard showing only the toolbar.
+            guard !toolbarOnlyMode, hidesTouchKeyboardForHardware, intent == .none else { return }
+            previous = .none
+            #else
             return
+            #endif
         }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         let requestState: AnyObject? = currentTouchKeyboardState

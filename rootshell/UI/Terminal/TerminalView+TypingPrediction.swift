@@ -58,7 +58,7 @@ extension Ghostty.TerminalView {
         let generation = typingPredictionAckGeneration
         ackSession.startPredictionAck(
             onAck: { [weak self] sentBefore, rtt in
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     guard let self, self.typingPredictionAckGeneration == generation,
                           let surface = self.surface else { return }
                     ghostty_surface_prediction_ack(surface, sentBefore, rtt)
@@ -66,7 +66,7 @@ extension Ghostty.TerminalView {
             },
             onFailure: { [weak self, weak ackSession] in
                 // The server ignores keepalives: time this session instead.
-                Task { @MainActor in
+                Task { @MainActor [weak self, weak ackSession] in
                     guard let self, self.typingPredictionAckGeneration == generation else { return }
                     self.typingPredictionAckFailedSession = ackSession
                     self.refreshTypingPrediction()

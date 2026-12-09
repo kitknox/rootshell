@@ -18,7 +18,7 @@ final class ProgramStatusDebugLogger: Sendable {
     nonisolated static let enabledKey = "programStatusDebugLoggingEnabled"
 
     /// Max log file size before rotation (2 MB)
-    private static let maxFileSize: UInt64 = 2 * 1024 * 1024
+    private nonisolated static let maxFileSize: UInt64 = 2 * 1024 * 1024
 
     /// Serial queue for thread-safe file I/O
     private let ioQueue = DispatchQueue(label: "com.rootshell.programStatusDebugLogger")

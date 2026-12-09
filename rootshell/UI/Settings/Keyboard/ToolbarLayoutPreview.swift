@@ -39,18 +39,19 @@ nonisolated enum ToolbarPreviewSurface: Hashable, Sendable {
         #if os(visionOS)
         return [.systemKeyboard]
         #else
-        // A Mac has neither keyboard: only a remote screen's bar shows a toolbar there.
+        let bars: [ToolbarPreviewSurface]? = !context.usesGlassBar ? nil : floatingBar
+            ? [.glassBar(floating: true), .glassBar(floating: false)]
+            : [.glassBar(floating: false), .glassBar(floating: true)]
         #if targetEnvironment(macCatalyst)
-        let terminalKeyboard = false
-        #endif
-        guard context.usesGlassBar else {
+        // A Mac has neither keyboard: only a remote screen's bar shows a toolbar there.
+        return bars ?? [.systemKeyboard]
+        #else
+        guard let bars else {
             return terminalKeyboard ? [.terminalKeyboard, .systemKeyboard] : [.systemKeyboard]
         }
         // Docked with its keys up, the terminal keyboard shows the toolbar as its own row.
-        let bars: [ToolbarPreviewSurface] = floatingBar
-            ? [.glassBar(floating: true), .glassBar(floating: false)]
-            : [.glassBar(floating: false), .glassBar(floating: true)]
         return terminalKeyboard ? bars + [.terminalKeyboard] : bars
+        #endif
         #endif
     }
 }

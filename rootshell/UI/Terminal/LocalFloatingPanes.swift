@@ -107,7 +107,7 @@ final class LocalFloatingPanes: FloatingPaneController {
     }
 
     private func title(of layer: Tree.Floating) -> String {
-        layer.node.leaves().lazy.compactMap(\.asTerminal).compactMap(FloatingPanes.title(of:)).first
+        layer.node.leaves().lazy.compactMap(\.asTerminal).compactMap { FloatingPanes.title(of: $0) }.first
             ?? (layer.title.isEmpty ? FloatingPanes.untitled : layer.title)
     }
 
@@ -231,7 +231,7 @@ final class LocalFloatingPanes: FloatingPaneController {
         for id in layerIDs {
             if minimized, let index = tree.floating.firstIndex(where: { $0.id == id && Self.isLocalLayer(id) }) {
                 let layer = tree.floating.remove(at: index)
-                let mark = layer.node.leaves().lazy.compactMap(\.asTerminal).first.flatMap(FloatingPanes.mark(of:))
+                let mark = layer.node.leaves().lazy.compactMap(\.asTerminal).first.flatMap { FloatingPanes.mark(of: $0) }
                 tree.minimized.append(Tree.Minimized(id: id, title: title(of: layer), mark: mark, layer: layer))
                 moved.append(layer)
             } else if !minimized, let index = tree.minimized.firstIndex(where: { $0.id == id }),

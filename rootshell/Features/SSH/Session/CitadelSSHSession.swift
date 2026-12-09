@@ -291,18 +291,18 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 sink.emit(Data(text.utf8))
             },
             onDisconnect: { [weak self] in
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     self?.stop()
                 }
             },
             onShowConnectionInfo: { [weak self] in
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.onOutput?(self.formatConnectionInfoForEcho())
                 }
             },
             onListForwards: { [weak self] in
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.onOutput?(self.formatForwardsForEcho())
                 }

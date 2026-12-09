@@ -107,7 +107,8 @@ enum HostKeyValidationResult {
 extension HostKeyValidationRequest {
     /// Saves the key for `.accept`; remembers it for this run for `.acceptOnce`.
     @MainActor
-    func record(_ result: HostKeyValidationResult, in manager: KnownHostsManager = .shared) {
+    func record(_ result: HostKeyValidationResult, in manager: KnownHostsManager? = nil) {
+        let manager = manager ?? .shared
         switch result {
         case .accept:
             manager.addHost(KnownHost(
