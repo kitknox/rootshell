@@ -115,9 +115,9 @@ extension MainView {
         aiAgentSidebarVisibleTabs.remove(tabID)
         aiAgentWindowState.removeSession(tabID: tabID)
 
-        // If the sheet is currently showing this tab, dismiss it.
-        if isPhone,
-           showAIAgentOverlay,
+        // If the sheet is currently showing this tab, dismiss it. Only the
+        // phone path sets the flag, so no size-class check is needed.
+        if showAIAgentOverlay,
            terminals.indices.contains(selectedTabIndex),
            terminals[selectedTabIndex].id == tabID {
             showAIAgentOverlay = false
@@ -233,7 +233,7 @@ extension MainView {
         #endif
 
         // Different behavior based on device type
-        if isPhone {
+        if aiAgentUsesSheet(liveFrom: focusedTerminal) {
             // iPhone: use global sheet presentation
             Ghostty.logger.info("Opening AI Agent sheet: \(displayName)")
             showAIAgentOverlay = true
@@ -274,6 +274,31 @@ extension MainView {
                 }
             }
         }
+    }
+
+    /// A compact layout (Duo fold, Slide Over) hides the sidebar, but its tabs
+    /// would keep their terminals in AI mode, without the terminal keyboard.
+    /// Close them; on iPhone the current tab's chat moves to the sheet.
+    func moveAIAgentSidebarsOffCompactLayout() {
+        guard !aiAgentSidebarVisibleTabs.isEmpty else { return }
+        if UIDevice.current.userInterfaceIdiom == .phone,
+           terminals.indices.contains(selectedTabIndex),
+           aiAgentSidebarVisibleTabs.contains(terminals[selectedTabIndex].id) {
+            showAIAgentOverlay = true
+        }
+        aiAgentSidebarVisibleTabs.removeAll()
+    }
+
+    /// `isPhone`, read live. Notification handlers run on the MainView copy
+    /// captured at registration, whose environment size class goes stale when
+    /// a Duo fold changes it.
+    private func aiAgentUsesSheet(liveFrom view: UIView) -> Bool {
+        #if os(visionOS)
+        return false
+        #else
+        guard view.window != nil else { return isPhone }
+        return view.traitCollection.horizontalSizeClass != .regular
+        #endif
     }
 
     func currentAIAgentSession() -> AIAgentSession? {

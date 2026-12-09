@@ -261,6 +261,8 @@ struct AIAgentSidebarContainer: View {
     @Binding var isDragging: Bool
     @Binding var sidebarWidth: CGFloat
     let totalWidth: CGFloat
+    var actionsInRail = false
+    var bottomClearance: CGFloat = 0
 
     var body: some View {
         AIAgentSidebarView(
@@ -269,7 +271,9 @@ struct AIAgentSidebarContainer: View {
             tabID: tabID,
             isDragging: $isDragging,
             sidebarWidth: $sidebarWidth,
-            totalWidth: totalWidth
+            totalWidth: totalWidth,
+            actionsInRail: actionsInRail,
+            bottomClearance: bottomClearance
         )
         .transition(.move(edge: .trailing).combined(with: .opacity))
     }

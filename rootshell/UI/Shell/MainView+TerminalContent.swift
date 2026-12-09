@@ -1481,7 +1481,8 @@ extension MainView {
             httpCaptureSidebarColumn(width: httpCaptureWidth, totalWidth: geometry.size.width)
 
             if shouldShowSidebar, let currentTabId, let session = aiAgentSessions[currentTabId] {
-                aiSidebarView(currentTabId: currentTabId, session: session, sidebarWidth: sidebarWidth, totalWidth: geometry.size.width)
+                aiSidebarView(currentTabId: currentTabId, session: session, sidebarWidth: sidebarWidth, totalWidth: geometry.size.width,
+                              bottomClearance: trailingPanelBottomClearance(geometry))
             }
             #endif
         }
@@ -1752,7 +1753,8 @@ extension MainView {
 
     /// The AI Agent sidebar view.
     @ViewBuilder
-    func aiSidebarView(currentTabId: UUID, session: AIAgentSession, sidebarWidth: CGFloat, totalWidth: CGFloat) -> some View {
+    func aiSidebarView(currentTabId: UUID, session: AIAgentSession, sidebarWidth: CGFloat, totalWidth: CGFloat,
+                       bottomClearance: CGFloat = 0) -> some View {
         AIAgentSidebarContainer(
             isPresented: Binding(
                 get: { aiAgentSidebarVisibleTabs.contains(currentTabId) },
@@ -1768,7 +1770,10 @@ extension MainView {
             tabID: currentTabId,
             isDragging: $aiAgentSidebarIsDragging,
             sidebarWidth: $aiAgentSidebarWidth,
-            totalWidth: totalWidth
+            totalWidth: totalWidth,
+            // The rail itself, not its momentary visibility: switching would rebuild the chat.
+            actionsInRail: duoLayout.usesSideRail,
+            bottomClearance: bottomClearance
         )
         .frame(width: sidebarWidth)
         .transition(AnyTransition.move(edge: .trailing).combined(with: .opacity))

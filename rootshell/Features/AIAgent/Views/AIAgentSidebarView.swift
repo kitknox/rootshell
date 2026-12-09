@@ -19,6 +19,10 @@ struct AIAgentSidebarView: View {
     @Binding var isDragging: Bool  // Exposed to parent for animation control
     @Binding var sidebarWidth: CGFloat  // Binding to parent's local state for smooth updates
     let totalWidth: CGFloat  // Total available width from parent for max calculation
+    /// The window's side rail carries the panel's actions (Duo's inner display).
+    var actionsInRail = false
+    /// Lifts the content above a terminal-owned keyboard; the row ignores the keyboard.
+    var bottomClearance: CGFloat = 0
 
     var themeManager = ThemeManager.shared
     @Setting(Settings.Window.roundedPanes) private var roundedPanes
@@ -50,8 +54,10 @@ struct AIAgentSidebarView: View {
                 isPresented: $isPresented,
                 session: session,
                 tabID: tabID,
-                useWindowThemeColors: false
+                useWindowThemeColors: false,
+                actionsInRail: actionsInRail
             )
+                .padding(.bottom, bottomClearance)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(uiColor: .systemBackground))
                 .clipShape(PaneCardStyle.trailingColumnShape(rounded: roundedPanes))

@@ -528,6 +528,9 @@ extension MainView {
             .onChange(of: aiAgentSidebarVisibleTabs) { oldValue, newValue in
                 handleAIAgentSidebarVisibilityChange(oldValue: oldValue, newValue: newValue)
             }
+            .onChange(of: isPhone) { _, compact in
+                if compact { moveAIAgentSidebarsOffCompactLayout() }
+            }
             #endif
             .onChange(of: showSettings) { _, presented in
                 if presented { showQuickSettingsOverlay = false; showOpenInFolderOverlay = false; showIPLookup = false }

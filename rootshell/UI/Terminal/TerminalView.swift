@@ -897,6 +897,8 @@ extension Ghostty {
                 keyboardAccessoryController?.setAIAgentOverlayActive(aiAgentOverlayActive)
             }
         }
+        /// The AI Agent sidebar is open beside this terminal (touch platforms).
+        private(set) var aiAgentSidebarOpen = false
         /// Whether the theme picker overlay is visible over this terminal's tab.
         var themePickerOverlayActive: Bool = false
 
@@ -4125,6 +4127,15 @@ extension Ghostty {
             syncSelectionHandlesForSurfaceActivity()
         }
 
+        /// Beside the sidebar the terminal stays usable: AI mode holds only while it
+        /// isn't focused, so a tap brings its own keyboard and the chat's keyboard
+        /// gets no stray toolbar row.
+        func setAIAgentSidebarOpen(_ open: Bool) {
+            guard aiAgentSidebarOpen != open else { return }
+            aiAgentSidebarOpen = open
+            setAIAgentOverlayActive(open && !isFirstResponder)
+        }
+
         func setThemePickerOverlayActive(_ active: Bool) {
             guard themePickerOverlayActive != active else { return }
             themePickerOverlayActive = active
@@ -4375,6 +4386,9 @@ extension Ghostty {
                 return false
             }
 
+            // Before the input views are chosen, so they are the terminal's own.
+            if aiAgentSidebarOpen { setAIAgentOverlayActive(false) }
+
             // Apply the window's hide intent before acquiring first responder
             // so inputView already returns the toolbar/empty view and the
             // keyboard never flashes on tab switch or overlay dismissal.
@@ -4391,6 +4405,7 @@ extension Ghostty {
             } else {
                 result = super.becomeFirstResponder()
             }
+            if !result, aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
 
             if result {
                 // Consume the one-shot focus hint on EVERY successful
@@ -4459,6 +4474,7 @@ extension Ghostty {
             keyboardAccessoryController?.cancelTouchKeyboardInteraction()
             let result = super.resignFirstResponder()
             if result {
+                if aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
                 // Ownership ends only on a real focus loss. An incoming
                 // terminal has usually claimed the keyboard already, in which
                 // case this is a no-op and its floating card survives.

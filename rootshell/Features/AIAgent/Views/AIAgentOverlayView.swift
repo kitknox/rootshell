@@ -49,6 +49,8 @@ struct AIAgentOverlayView: View {
     let showCloseButton: Bool
     let useWindowThemeColors: Bool
     let tabID: UUID
+    /// The window's side rail carries the panel's actions (Duo's inner display).
+    let actionsInRail: Bool
 
     var effectManager = EffectManager.shared
     var themeManager = ThemeManager.shared
@@ -73,13 +75,15 @@ struct AIAgentOverlayView: View {
         session: AIAgentSession,
         tabID: UUID,
         showCloseButton: Bool = true,
-        useWindowThemeColors: Bool = false
+        useWindowThemeColors: Bool = false,
+        actionsInRail: Bool = false
     ) {
         self._isPresented = isPresented
         self.session = session
         self.tabID = tabID
         self.showCloseButton = showCloseButton
         self.useWindowThemeColors = useWindowThemeColors
+        self.actionsInRail = actionsInRail
         // Initialize with validated model selection (ensures model exists in available providers)
         self._selectedModelID = State(initialValue: AICredentialsManager.shared.validatedSelectedModelID)
         // Initialize approval mode from stored setting
@@ -98,156 +102,43 @@ struct AIAgentOverlayView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            GeometryReader { proxy in
-                VStack(spacing: 0) {
-                    // Connection status bar
-                    if !session.isConnected {
-                        connectionStatusBar
-                    }
-
-                                // Chat content
-                                if session.isConnected {
-                                    AIAgentChatView(session: session, scrollToBottomTrigger: $scrollToBottomTrigger)
-                                } else {
-                                    connectingView
-                                }
-                    
-                                // Input area at bottom
-                                if session.isConnected {
-                                    inputArea
-                                }
-                    
-                                // Hidden button for Escape shortcut - helps Mac Catalyst focus handling
-                                Button("") {
-                                    dismiss()
-                                }
-                                .keyboardShortcut(.escape, modifiers: [])
-                                .opacity(0)
-                                .accessibilityHidden(true)
-
-                            }                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // Keyboard avoidance: Some iPhone sheet presentations don't update keyboard safe-area in time,
-                // leaving the input covered. Add only the missing inset (keyboardHeight - current safe-area).
-                // EffectManager can retain the terminal's keyboard height while this sheet owns focus, so only
-                // treat that process-wide value as this view's keyboard while the composer is first responder.
-                .padding(.bottom, keyboardAvoidancePadding(safeAreaBottom: proxy.safeAreaInsets.bottom))
-                .animation(.easeOut(duration: 0.25), value: effectManager.keyboardHeight)
-                .animation(.easeOut(duration: 0.25), value: isInputFocused)
-                .onChange(of: effectManager.keyboardHeight) { oldHeight, newHeight in
-                    // Keyboard appeared - trigger scroll to bottom after layout settles
-                    if newHeight > oldHeight && newHeight > 0 {
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(100))
-                            scrollToBottomTrigger.toggle()
-                        }
-                    }
-                }
-                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(.container))
-                .onAppear { availableWidth = proxy.size.width }
-                .onChange(of: proxy.size.width) { _, newWidth in availableWidth = newWidth }
-            }
-            .navigationTitle("AI Agent")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if showCloseButton {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Close") {
-                            dismiss()
-                        }
-                        .keyboardShortcut(.escape, modifiers: [])
-                    }
-                }
-
-                ToolbarItem(placement: .principal) {
-                    if session.isConnected {
-                        HStack(spacing: 6) {
-                            AIAgentModelPickerToolbar(
-                                sessionID: session.id,
-                                selectedModelID: $selectedModelID,
-                                cachedModels: cachedModels,
-                                // The standalone effort capsule shares the principal slot.
-                                availableWidth: availableWidth - (showsStandaloneEffortCapsule ? 70 : 0),
-                                useWindowThemeColors: useWindowThemeColors,
-                                themeBackgroundHex: themeColors?.background,
-                                // On narrow layouts the effort switcher lives inside
-                                // this menu instead of its own capsule.
-                                effortContext: chatGPTEffortContext,
-                                selectedEffort: selectedEffort,
-                                showsEmbeddedEffort: chatGPTEffortContext != nil && !showsStandaloneEffortCapsule,
-                                onSelectionChange: handleModelSelectionChange,
-                                onEffortChange: handleEffortChange
-                            )
-                            .equatable()
-
-                            if showsStandaloneEffortCapsule, let effortContext = chatGPTEffortContext {
-                                AIAgentReasoningEffortToolbar(
-                                    sessionID: session.id,
-                                    modelID: effortContext.modelID,
-                                    ladder: effortContext.ladder,
-                                    defaultEffort: effortContext.defaultEffort,
-                                    selectedEffort: selectedEffort,
-                                    useWindowThemeColors: useWindowThemeColors,
-                                    themeBackgroundHex: themeColors?.background,
-                                    onChange: handleEffortChange
-                                )
-                                .equatable()
-                            }
-                        }
-                    }
-                }
-
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if session.isConnected && !session.messages.isEmpty {
-                        // New Chat button - only show when there are messages
-                        Button(action: {
-                            Task { await session.resetToNewChat() }
-                        }) {
-                            Image(systemName: "square.and.pencil")
-                        }
-                        .disabled(session.state.isBusy)
-                    }
-
-                    AIAgentOverflowMenu(
-                        sessionID: session.id,
-                        approvalMode: $approvalMode,
-                        isConnected: session.isConnected,
-                        presentationMode: AICredentialsManager.shared.aiAgentPresentationMode,
-                        onSettings: { showSettings = true },
-                        onRefreshFingerprint: {
-                            Task { await session.collectFingerprint(forceRefresh: true) }
-                        },
-                        onDisconnect: { Task { await session.disconnect() } },
-                        onSwitchPresentationMode: switchPresentationMode
-                    )
-                    .equatable()
+        Group {
+            if actionsInRail {
+                // A nested stack would claim the window's bar; the actions join its rail instead.
+                withRailItems(chatPanel)
+            } else {
+                NavigationStack {
+                    chatPanel
+                        .navigationTitle("AI Agent")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { barItems }
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                AIAgentSettingsSheet()
-            }
-            .onChange(of: showSettings) { _, isShowing in
-                // Refresh model cache when settings sheet closes
-                if !isShowing {
-                    refreshModelCache()
-                }
-            }
-            .alert("Error", isPresented: $showError) {
-                Button("OK") { showError = false }
-            } message: {
-                Text(errorMessage)
-            }
-            .task(id: session.id) {
-                await connectIfNeeded()
-            }
-            .onAppear {
-                // Refresh model cache on appear
+        }
+        .sheet(isPresented: $showSettings) {
+            AIAgentSettingsSheet()
+        }
+        .onChange(of: showSettings) { _, isShowing in
+            // Refresh model cache when settings sheet closes
+            if !isShowing {
                 refreshModelCache()
-                scheduleAutoFocusIfNeeded(isConnected: session.isConnected)
             }
-            .onChange(of: session.isConnected) { _, isConnected in
-                scheduleAutoFocusIfNeeded(isConnected: isConnected)
-            }
+        }
+        .alert("Error", isPresented: $showError) {
+            Button("OK") { showError = false }
+        } message: {
+            Text(errorMessage)
+        }
+        .task(id: session.id) {
+            await connectIfNeeded()
+        }
+        .onAppear {
+            // Refresh model cache on appear
+            refreshModelCache()
+            scheduleAutoFocusIfNeeded(isConnected: session.isConnected)
+        }
+        .onChange(of: session.isConnected) { _, isConnected in
+            scheduleAutoFocusIfNeeded(isConnected: isConnected)
         }
         .interactiveDismissDisabled(session.state.isBusy)
         .focusable()
@@ -264,6 +155,196 @@ struct AIAgentOverlayView: View {
             return .ignored
         }
     }
+
+    private var chatPanel: some View {
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
+                // Connection status bar
+                if !session.isConnected {
+                    connectionStatusBar
+                }
+
+                // Chat content
+                if session.isConnected {
+                    AIAgentChatView(session: session, scrollToBottomTrigger: $scrollToBottomTrigger)
+                } else {
+                    connectingView
+                }
+
+                // Input area at bottom
+                if session.isConnected {
+                    inputArea
+                }
+
+                // Hidden button for Escape shortcut - helps Mac Catalyst focus handling
+                Button("") {
+                    dismiss()
+                }
+                .keyboardShortcut(.escape, modifiers: [])
+                .opacity(0)
+                .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // Keyboard avoidance: Some iPhone sheet presentations don't update keyboard safe-area in time,
+            // leaving the input covered. Add only the missing inset (keyboardHeight - current safe-area).
+            // EffectManager can retain the terminal's keyboard height while this sheet owns focus, so only
+            // treat that process-wide value as this view's keyboard while the composer is first responder.
+            .padding(.bottom, keyboardAvoidancePadding(safeAreaBottom: proxy.safeAreaInsets.bottom))
+            .animation(.easeOut(duration: 0.25), value: effectManager.keyboardHeight)
+            .animation(.easeOut(duration: 0.25), value: isInputFocused)
+            .onChange(of: effectManager.keyboardHeight) { oldHeight, newHeight in
+                // Keyboard appeared - trigger scroll to bottom after layout settles
+                if newHeight > oldHeight && newHeight > 0 {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(100))
+                        scrollToBottomTrigger.toggle()
+                    }
+                }
+            }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(.container))
+            .onAppear { availableWidth = proxy.size.width }
+            .onChange(of: proxy.size.width) { _, newWidth in availableWidth = newWidth }
+        }
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var barItems: some ToolbarContent {
+        if showCloseButton {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Close") {
+                    dismiss()
+                }
+                .keyboardShortcut(.escape, modifiers: [])
+            }
+        }
+
+        ToolbarItem(placement: .principal) {
+            if session.isConnected {
+                HStack(spacing: 6) {
+                    // The standalone effort capsule shares the principal slot.
+                    modelPicker(width: availableWidth - (showsStandaloneEffortCapsule ? 70 : 0),
+                                embedsEffort: !showsStandaloneEffortCapsule)
+
+                    if showsStandaloneEffortCapsule, let effortContext = chatGPTEffortContext {
+                        AIAgentReasoningEffortToolbar(
+                            sessionID: session.id,
+                            modelID: effortContext.modelID,
+                            ladder: effortContext.ladder,
+                            defaultEffort: effortContext.defaultEffort,
+                            selectedEffort: selectedEffort,
+                            useWindowThemeColors: useWindowThemeColors,
+                            themeBackgroundHex: themeColors?.background,
+                            onChange: handleEffortChange
+                        )
+                        .equatable()
+                    }
+                }
+            }
+        }
+
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.isConnected && !session.messages.isEmpty {
+                // New Chat button - only show when there are messages
+                newChatButton
+            }
+            overflowMenu
+        }
+    }
+
+    /// On narrow layouts the effort switcher lives inside the model menu instead of its own capsule.
+    private func modelPicker(width: CGFloat, embedsEffort: Bool) -> some View {
+        modelPickerMenu(width: width, embedsEffort: embedsEffort).equatable()
+    }
+
+    private func modelPickerMenu(width: CGFloat, embedsEffort: Bool) -> AIAgentModelPickerToolbar {
+        AIAgentModelPickerToolbar(
+            sessionID: session.id,
+            selectedModelID: $selectedModelID,
+            cachedModels: cachedModels,
+            availableWidth: width,
+            useWindowThemeColors: useWindowThemeColors,
+            themeBackgroundHex: themeColors?.background,
+            effortContext: chatGPTEffortContext,
+            selectedEffort: selectedEffort,
+            showsEmbeddedEffort: chatGPTEffortContext != nil && embedsEffort,
+            onSelectionChange: handleModelSelectionChange,
+            onEffortChange: handleEffortChange
+        )
+    }
+
+    private var newChatButton: some View {
+        Button(String(localized: "New Chat", comment: "AI Agent: start a new conversation"), systemImage: "square.and.pencil") {
+            startNewChat()
+        }
+        .labelStyle(.iconOnly)
+        .disabled(session.state.isBusy)
+    }
+
+    private func startNewChat() {
+        Task { await session.resetToNewChat() }
+    }
+
+    private var overflowMenu: some View {
+        overflowMenuContent.equatable()
+    }
+
+    private var overflowMenuContent: AIAgentOverflowMenu {
+        AIAgentOverflowMenu(
+            sessionID: session.id,
+            approvalMode: $approvalMode,
+            isConnected: session.isConnected,
+            presentationMode: AICredentialsManager.shared.aiAgentPresentationMode,
+            onSettings: { showSettings = true },
+            onRefreshFingerprint: {
+                Task { await session.collectFingerprint(forceRefresh: true) }
+            },
+            onDisconnect: { Task { await session.disconnect() } },
+            onSwitchPresentationMode: switchPresentationMode
+        )
+    }
+
+    @ViewBuilder
+    private func withRailItems<Content: View>(_ content: Content) -> some View {
+        #if !targetEnvironment(macCatalyst) && !os(visionOS)
+        if #available(iOS 27.1, *) {
+            content.toolbar { railItems }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    #if !targetEnvironment(macCatalyst) && !os(visionOS)
+    /// Two fixed items, the most the rail fits beside the keyboard next to the
+    /// window's own. They never come and go: UIKit can drop rail items that do.
+    @available(iOS 27.1, *)
+    @ToolbarContentBuilder
+    private var railItems: some ToolbarContent {
+        // A gap sets the panel's items apart from the window's own.
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(String(localized: "Close AI Agent", comment: "AI Agent close button"), systemImage: "xmark") {
+                dismiss()
+            }
+            .labelStyle(.iconOnly)
+        }
+        .visibilityPriority(.high)
+        ToolbarItem(placement: .topBarTrailing) {
+            AIAgentRailMenu(
+                picker: modelPickerMenu(width: availableWidth, embedsEffort: true),
+                overflow: overflowMenuContent,
+                canStartNewChat: session.isConnected && !session.messages.isEmpty && !session.state.isBusy,
+                onNewChat: startNewChat
+            )
+            .equatable()
+        }
+        .visibilityPriority(.high)
+    }
+    #endif
 
     // MARK: - Connection Status
 
@@ -448,6 +529,11 @@ struct AIAgentOverlayView: View {
         }
         cachedModels.displayNames = names
 
+        // Providers may have changed since init; the menus check this id.
+        let validated = cm.validatedSelectedModelID
+        if validated != selectedModelID {
+            selectedModelID = validated
+        }
         selectedEffort = ChatGPTReasoningSettings.storedEffort(for: selectedModelID)
 
         // A stale lineup refreshes in the background; fold the result back in.
@@ -773,52 +859,53 @@ private struct AIAgentModelPickerToolbar: View, Equatable {
     }
 
     var body: some View {
-        #if targetEnvironment(macCatalyst)
         Menu {
-            let sections = modelSections
+            menuItems
+        } label: {
+            label
+        }
+        #if !targetEnvironment(macCatalyst)
+        .onChange(of: selectedModelID) { _, newValue in
+            onSelectionChange(newValue)
+        }
+        #endif
+    }
 
-            if sections.isEmpty {
-                Text("No providers configured")
-            } else {
-                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                    Section(header: Text(section.title)) {
-                        ForEach(section.models) { model in
-                            Button {
-                                selectModelFromMenu(model.id)
-                            } label: {
-                                HStack {
-                                    Text(model.displayName)
-                                    if model.id == selectedModelID {
-                                        Spacer()
-                                        Image(systemName: "checkmark")
-                                    }
+    /// The model list with its reasoning and plan sections; the side rail's menu shares it.
+    @ViewBuilder
+    var menuItems: some View {
+        #if targetEnvironment(macCatalyst)
+        let sections = modelSections
+
+        if sections.isEmpty {
+            Text("No providers configured")
+        } else {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                Section(header: Text(section.title)) {
+                    ForEach(section.models) { model in
+                        Button {
+                            selectModelFromMenu(model.id)
+                        } label: {
+                            HStack {
+                                Text(model.displayName)
+                                if model.id == selectedModelID {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
                                 }
                             }
                         }
                     }
                 }
             }
-
-            embeddedEffortMenu
-            chatGPTPlanSection
-        } label: {
-            label
         }
         #else
-        Menu {
-            Picker("Model", selection: $selectedModelID) {
-                modelOptions
-            }
-
-            embeddedEffortMenu
-            chatGPTPlanSection
-        } label: {
-            label
-        }
-        .onChange(of: selectedModelID) { _, newValue in
-            onSelectionChange(newValue)
+        Picker("Model", selection: $selectedModelID) {
+            modelOptions
         }
         #endif
+
+        embeddedEffortMenu
+        chatGPTPlanSection
     }
 
     /// The narrow-layout effort switcher, rendered as a submenu at the bottom
@@ -969,7 +1056,7 @@ private struct AIAgentModelPickerToolbar: View, Equatable {
         return cachedModels.displayNames[selectedModelID] ?? "Model"
     }
 
-    private var hasAnyModels: Bool {
+    var hasAnyModels: Bool {
         cachedModels.hasOpenAI || cachedModels.hasChatGPT ||
         cachedModels.hasAnthropic ||
         cachedModels.hasBedrock ||
@@ -1156,49 +1243,91 @@ private struct AIAgentOverflowMenu: View, Equatable {
 
     var body: some View {
         Menu {
-            Picker("Approval Mode", selection: $approvalMode) {
-                ForEach(CommandApprovalMode.allCases, id: \.self) { mode in
-                    Label(mode.displayName, systemImage: mode.icon)
-                        .tag(mode)
-                }
-            }
-            .onChange(of: approvalMode) { _, newValue in
-                AICredentialsManager.shared.approvalMode = newValue
-            }
-
-            Divider()
-
-            #if os(iOS) || targetEnvironment(macCatalyst)
-            if UIDevice.current.userInterfaceIdiom != .phone {
-                Button(action: onSwitchPresentationMode) {
-                    Label(
-                        presentationMode == .sidebar ? "Open in Window" : "Open in Sidebar",
-                        systemImage: presentationMode == .sidebar ? "macwindow" : "sidebar.right"
-                    )
-                }
-
-                Divider()
-            }
-            #endif
-
-            Button(action: onSettings) {
-                Label("Settings", systemImage: "gear")
-            }
-
-            if isConnected {
-                Button(action: onRefreshFingerprint) {
-                    Label("Refresh Host Info", systemImage: "arrow.clockwise")
-                }
-
-                Divider()
-
-                Button(role: .destructive, action: onDisconnect) {
-                    Label("Disconnect", systemImage: "wifi.slash")
-                }
-            }
+            menuItems
         } label: {
             Image(systemName: "ellipsis.circle")
         }
     }
+
+    /// Shared with the side rail's menu.
+    @ViewBuilder
+    var menuItems: some View {
+        Picker("Approval Mode", selection: $approvalMode) {
+            ForEach(CommandApprovalMode.allCases, id: \.self) { mode in
+                Label(mode.displayName, systemImage: mode.icon)
+                    .tag(mode)
+            }
+        }
+        .onChange(of: approvalMode) { _, newValue in
+            AICredentialsManager.shared.approvalMode = newValue
+        }
+
+        Divider()
+
+        #if os(iOS) || targetEnvironment(macCatalyst)
+        if UIDevice.current.userInterfaceIdiom != .phone {
+            Button(action: onSwitchPresentationMode) {
+                Label(
+                    presentationMode == .sidebar ? "Open in Window" : "Open in Sidebar",
+                    systemImage: presentationMode == .sidebar ? "macwindow" : "sidebar.right"
+                )
+            }
+
+            Divider()
+        }
+        #endif
+
+        Button(action: onSettings) {
+            Label("Settings", systemImage: "gear")
+        }
+
+        if isConnected {
+            Button(action: onRefreshFingerprint) {
+                Label("Refresh Host Info", systemImage: "arrow.clockwise")
+            }
+
+            Divider()
+
+            Button(role: .destructive, action: onDisconnect) {
+                Label("Disconnect", systemImage: "wifi.slash")
+            }
+        }
+    }
 }
+
+#if !targetEnvironment(macCatalyst) && !os(visionOS)
+/// The panel's one menu in the side rail: the model list, New Chat, then the
+/// overflow actions. Beside the keyboard the rail fits only two of the panel's items.
+private struct AIAgentRailMenu: View, Equatable {
+    let picker: AIAgentModelPickerToolbar
+    let overflow: AIAgentOverflowMenu
+    let canStartNewChat: Bool
+    let onNewChat: () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.picker == rhs.picker && lhs.overflow == rhs.overflow && lhs.canStartNewChat == rhs.canStartNewChat
+    }
+
+    var body: some View {
+        Menu {
+            if overflow.isConnected {
+                picker.menuItems
+            }
+            Section {
+                Button(String(localized: "New Chat", comment: "AI Agent: start a new conversation"),
+                       systemImage: "square.and.pencil", action: onNewChat)
+                    .disabled(!canStartNewChat)
+            }
+            overflow.menuItems
+        } label: {
+            Label(String(localized: "AI Agent"),
+                  systemImage: picker.hasAnyModels ? "cpu" : "exclamationmark.triangle.fill")
+                .labelStyle(.iconOnly)
+        }
+        .onChange(of: picker.selectedModelID) { _, newValue in
+            picker.onSelectionChange(newValue)
+        }
+    }
+}
+#endif
 #endif

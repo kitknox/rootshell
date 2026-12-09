@@ -47,15 +47,23 @@ extension MainView {
         // iPad/Catalyst/visionOS: Update terminals in tabs where AI Agent sidebar visibility changed
         let changedTabs = oldValue.symmetricDifference(newValue)
         for tab in terminals where changedTabs.contains(tab.id) {
-            let isActive = newValue.contains(tab.id)
+            let isCurrent = terminals.indices.contains(selectedTabIndex) && tab.id == terminals[selectedTabIndex].id
+            let sidebarOpen = newValue.contains(tab.id)
+            // The current tab's chat may have moved to the sheet (compact layout).
+            let sheetOpen = isCurrent && showAIAgentOverlay
             for terminalView in tab.splitTree.terminalLeaves {
-                terminalView.setAIAgentOverlayActive(isActive)
+                #if targetEnvironment(macCatalyst)
+                // Mac keeps AI mode for Escape routing.
+                terminalView.setAIAgentOverlayActive(sidebarOpen || sheetOpen)
+                #else
+                // The sidebar leaves the terminal on screen and usable.
+                terminalView.setAIAgentSidebarOpen(sidebarOpen)
+                if sheetOpen { terminalView.setAIAgentOverlayActive(true) }
+                #endif
             }
 
             // Return focus to terminal when sidebar is dismissed for the current tab
-            if !isActive,
-               terminals.indices.contains(selectedTabIndex),
-               tab.id == terminals[selectedTabIndex].id {
+            if !sidebarOpen, !sheetOpen, isCurrent {
                 if let terminal = tab.focusedTerminal {
                     _ = terminal.becomeFirstResponder()
                 }
