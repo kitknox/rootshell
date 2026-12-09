@@ -2667,6 +2667,7 @@ extension Ghostty.TerminalView {
         if let state = herdrEndpointPane { state.mouseDown(at: point, right: isRightClick); return }
         invalidateWritingAssistance()
         stopCaptureAutoScroll()
+        mouseReleaseSuppressedForLink = false
         guard let surface = surface else { return }
 
         // If we're already tracking a right-click from context menu, don't process again
@@ -2708,6 +2709,8 @@ extension Ghostty.TerminalView {
             lastProbedLinkURL = nil
             // Reset modifier state so link underline doesn't persist
             ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, Ghostty.Input.Mods.none.cMods)
+            // No press went to libghostty, so its release must not either.
+            mouseReleaseSuppressedForLink = true
             openLink(linkURL)
             return
         }
@@ -2746,6 +2749,13 @@ extension Ghostty.TerminalView {
         let mods = currentMouseMods()
         let pixelPoint = viewToPixelCoordinates(point)
         ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, mods)
+        // handleMouseDown already opened a Cmd-clicked link. Ghostty opens
+        // links on a left release with Cmd held, so sending this release
+        // would open it a second time.
+        if mouseReleaseSuppressedForLink {
+            mouseReleaseSuppressedForLink = false
+            return
+        }
         sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: Self.pressedMouseButton, mods: mods)
     }
 }
