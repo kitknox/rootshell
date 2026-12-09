@@ -11,10 +11,9 @@ import Foundation
 /// still alive but no longer reading: the probe waits in the terminal's input
 /// queue, and the shell reads it as typed input once ssh exits.
 ///
-/// So the session asks `allowsWrite()` right before each write and calls
-/// `jobExited()` when the job's leader exits, both on its serial write queue.
-/// Exit flushes the input the job left unread, so anything written while it
-/// was dying is discarded, and every later write is dropped.
+/// The session checks the foreground group before each write and when the
+/// group's leader exits, both on its serial write queue. Once the group is
+/// gone, the guard flushes unread input and drops subsequent writes.
 /// ROOTSHELL-TMUX (id=tmux-gateway-job-guard)
 nonisolated final class TmuxGatewayJobGuard: @unchecked Sendable {
     private let lock = NSLock()
@@ -55,16 +54,21 @@ nonisolated final class TmuxGatewayJobGuard: @unchecked Sendable {
             gatewayGroup: gatewayGroup,
             gatewayGroupExists: { groupExists(gatewayGroup) })
         lock.unlock()
-        if gone { trip() }
+        if gone { jobExited() }
         return !gone
     }
 
-    /// The job's leader process exited.
-    func jobExited() {
-        trip()
+    /// A pipeline can outlive its leader. After the one-shot exit notification,
+    /// keep checking its remaining members even when there are no more writes.
+    func checkAfterLeaderExit(on writeQueue: DispatchQueue) {
+        guard allowsWrite() else { return }
+        writeQueue.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+            self?.checkAfterLeaderExit(on: writeQueue)
+        }
     }
 
-    private func trip() {
+    /// The gateway group has exited or lost the foreground.
+    func jobExited() {
         lock.lock()
         let first = !tripped
         tripped = true

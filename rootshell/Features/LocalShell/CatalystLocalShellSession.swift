@@ -410,8 +410,8 @@ public class CatalystLocalShellSession: TerminalSession {
     }
 
     /// Guards writes while a tmux gateway runs in this terminal: the job in
-    /// the foreground now is the one speaking tmux. When it leaves the
-    /// terminal, or its leader exits, input it left unread is flushed, later
+    /// the foreground now is the one speaking tmux. When the group leaves
+    /// the foreground or its last member exits, unread input is flushed, later
     /// writes are dropped, and `onGone` runs once. See `TmuxGatewayJobGuard`.
     /// ROOTSHELL-TMUX (id=tmux-gateway-job-guard)
     func installGatewayJobGuard(onGone: @escaping @Sendable () -> Void) {
@@ -427,7 +427,9 @@ public class CatalystLocalShellSession: TerminalSession {
         // before the exit and before any queued after it.
         let exitSource = DispatchSource.makeProcessSource(
             identifier: jobGuard.gatewayGroup, eventMask: .exit, queue: writeQueue)
-        exitSource.setEventHandler { [weak jobGuard] in jobGuard?.jobExited() }
+        exitSource.setEventHandler { [weak jobGuard, writeQueue] in
+            jobGuard?.checkAfterLeaderExit(on: writeQueue)
+        }
         gatewayJobGate.install(jobGuard, exitSource: exitSource)
         exitSource.resume()
     }
@@ -555,7 +557,8 @@ public class CatalystLocalShellSession: TerminalSession {
         if masterFD >= 0, !closeScheduled {
             closeScheduled = true
             let fd = masterFD
-            writeQueue.async {
+            writeQueue.async { [gatewayJobGate] in
+                gatewayJobGate.install(nil, exitSource: nil)
                 close(fd)
             }
         }
