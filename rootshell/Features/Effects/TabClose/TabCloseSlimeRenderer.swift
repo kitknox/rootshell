@@ -1,21 +1,21 @@
 import Metal
 
-@MainActor
-final class TabCloseSlimeRenderer: TabCloseSceneRenderer {
+nonisolated final class TabCloseSlimeRenderer: TabCloseSceneRenderer {
     /// Matches `slimeDuration` in TabCloseShaderCommon.h.
     private static let duration: Float = 2.0
 
-    private let gpu: TabCloseGPU
+    private let device: MTLDevice
     private let gooPipeline: MTLRenderPipelineState
     private let composite: MTLRenderPipelineState
     private let bloom: TabCloseBloom
     private var goo: MTLTexture?
     private(set) var isFinished = false
 
+    @MainActor
     init?(gpu: TabCloseGPU) {
         guard let gooPipeline = gpu.pipeline(.slime), let composite = gpu.pipeline(.resolveSlime),
               let bloomKernels = gpu.bloomKernels else { return nil }
-        self.gpu = gpu
+        self.device = gpu.device
         self.gooPipeline = gooPipeline
         self.composite = composite
         // Only glints brighter than the display scatter.
@@ -28,7 +28,7 @@ final class TabCloseSlimeRenderer: TabCloseSceneRenderer {
                                                             width: width, height: height, mipmapped: false)
         desc.storageMode = .private
         desc.usage = [.renderTarget,.shaderRead]
-        goo = gpu.device.makeTexture(descriptor: desc)
+        goo = device.makeTexture(descriptor: desc)
         goo?.label = "Slime radiance"
         return goo
     }

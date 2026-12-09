@@ -77,7 +77,7 @@ final class TabCloseEffectStage: UIView {
     private var closingID: UUID?
 
     func stop() {
-        player?.isPaused = true
+        player?.stop()
         player?.removeFromSuperview()
         player = nil
         closingID = nil

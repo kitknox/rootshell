@@ -1,21 +1,21 @@
 import Metal
 
-@MainActor
-final class TabCloseHoleRenderer: TabCloseSceneRenderer {
+nonisolated final class TabCloseHoleRenderer: TabCloseSceneRenderer {
     /// Matches `holeDuration` in TabCloseShaderCommon.h.
     private static let duration: Float = 1.78
 
-    private let gpu: TabCloseGPU
+    private let device: MTLDevice
     private let diskPipeline: MTLRenderPipelineState
     private let lensPipeline: MTLRenderPipelineState
     private let bloom: TabCloseBloom
     private(set) var isFinished = false
     private var lightTexture: MTLTexture?
 
+    @MainActor
     init?(gpu: TabCloseGPU) {
         guard let diskPipeline = gpu.pipeline(.accretion), let lensPipeline = gpu.pipeline(.lens),
               let bloomKernels = gpu.bloomKernels else { return nil }
-        self.gpu = gpu
+        self.device = gpu.device
         self.diskPipeline = diskPipeline
         self.lensPipeline = lensPipeline
         self.bloom = TabCloseBloom(device: gpu.device, kernels: bloomKernels, threshold: 0.30)
@@ -27,7 +27,7 @@ final class TabCloseHoleRenderer: TabCloseSceneRenderer {
                                                             width: width, height: height, mipmapped: false)
         desc.storageMode = .private
         desc.usage = [.renderTarget,.shaderRead]
-        lightTexture = gpu.device.makeTexture(descriptor: desc)
+        lightTexture = device.makeTexture(descriptor: desc)
         lightTexture?.label = "Accretion radiance and extinction"
         return lightTexture
     }

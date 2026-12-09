@@ -128,8 +128,8 @@ extension Logger {
     static let tabClose = Logger(subsystem: Bundle.main.bundleIdentifier ?? "rootshell", category: "TabCloseEffect")
 }
 
-@MainActor
-protocol TabCloseSceneRenderer {
+/// Built on the main actor, then driven only by the view's render thread.
+nonisolated protocol TabCloseSceneRenderer: AnyObject {
     var isFinished: Bool { get }
     func draw(command: MTLCommandBuffer, target: MTLRenderPassDescriptor,
               uniforms: SIMD4<Float>, source: MTLTexture, backdrop: MTLTexture?) -> Bool

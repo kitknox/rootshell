@@ -1,8 +1,10 @@
 import Metal
 
-@MainActor
-final class TabCloseGlassRenderer: TabCloseSceneRenderer {
-    private let gpu: TabCloseGPU
+nonisolated final class TabCloseGlassRenderer: TabCloseSceneRenderer {
+    private let device: MTLDevice
+    private let depthState: MTLDepthStencilState
+    private let particleDepthState: MTLDepthStencilState
+    private let sampleCount: Int
     private let platePipeline: MTLRenderPipelineState
     private let dustPipeline: MTLRenderPipelineState
     private let composite: MTLRenderPipelineState
@@ -19,10 +21,11 @@ final class TabCloseGlassRenderer: TabCloseSceneRenderer {
     private var depth: MTLTexture?
     private(set) var isFinished = false
 
+    @MainActor
     init?(gpu: TabCloseGPU, width: Int, height: Int, seed: Float) {
         guard let platePipeline = gpu.pipeline(.plates), let dustPipeline = gpu.pipeline(.dust),
               let composite = gpu.pipeline(.resolveGlass), let bloomKernels = gpu.bloomKernels,
-              gpu.depth != nil, gpu.particleDepth != nil else { return nil }
+              let depthState = gpu.depth, let particleDepthState = gpu.particleDepth else { return nil }
         let mesh = TabCloseGlassMesh(width: width, height: height, seed: seed)
         let flight = TabCloseGlassFlight(mesh: mesh, seed: seed)
         let particles = TabCloseGlassDust(mesh: mesh, flight: flight, seed: seed)
@@ -33,7 +36,10 @@ final class TabCloseGlassRenderer: TabCloseSceneRenderer {
             }
         }
         guard let vertices = buffer(mesh.vertices), let shards = buffer(flight.shards) else { return nil }
-        self.gpu = gpu
+        self.device = gpu.device
+        self.depthState = depthState
+        self.particleDepthState = particleDepthState
+        self.sampleCount = gpu.glassSampleCount
         self.vertices = vertices
         self.vertexCount = mesh.vertices.count
         self.shards = shards
@@ -53,20 +59,20 @@ final class TabCloseGlassRenderer: TabCloseSceneRenderer {
                                                             height: height, mipmapped: false)
         desc.storageMode = .private
         desc.usage = [.renderTarget,.shaderRead]
-        color = gpu.device.makeTexture(descriptor: desc)
-        if gpu.glassSampleCount > 1 {
+        color = device.makeTexture(descriptor: desc)
+        if sampleCount > 1 {
             desc.textureType = .type2DMultisample
-            desc.sampleCount = gpu.glassSampleCount
+            desc.sampleCount = sampleCount
             desc.usage = .renderTarget
             #if !targetEnvironment(macCatalyst) && !os(macOS)
             desc.storageMode = .memoryless
             #endif
-            multisampleColor = gpu.device.makeTexture(descriptor: desc)
+            multisampleColor = device.makeTexture(descriptor: desc)
             guard multisampleColor != nil else { color = nil; return false }
         }
         desc.pixelFormat = .depth32Float
         desc.usage = .renderTarget
-        depth = gpu.device.makeTexture(descriptor: desc)
+        depth = device.makeTexture(descriptor: desc)
         return color != nil && depth != nil
     }
 
@@ -111,7 +117,7 @@ final class TabCloseGlassRenderer: TabCloseSceneRenderer {
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.label = "Pane, shard shadows, glass and dust"
         encoder.setRenderPipelineState(platePipeline)
-        encoder.setDepthStencilState(gpu.depth)
+        encoder.setDepthStencilState(depthState)
         encoder.setVertexBytes(&u,length: MemoryLayout.size(ofValue: u),index: 0)
         encoder.setFragmentBytes(&u,length: MemoryLayout.size(ofValue: u),index: 0)
         encoder.setFragmentBytes(&scene,length: MemoryLayout.size(ofValue: scene),index: 1)
@@ -121,7 +127,7 @@ final class TabCloseGlassRenderer: TabCloseSceneRenderer {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount, instanceCount: 3)
         if let dust, dustCount > 0 {
             encoder.setRenderPipelineState(dustPipeline)
-            encoder.setDepthStencilState(gpu.particleDepth)
+            encoder.setDepthStencilState(particleDepthState)
             encoder.setVertexBuffer(dust,offset: 0,index: 1)
             encoder.setVertexBytes(&scene,length: MemoryLayout.size(ofValue: scene),index: 2)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: dustCount)

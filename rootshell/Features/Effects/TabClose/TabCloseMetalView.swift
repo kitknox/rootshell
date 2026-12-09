@@ -1,53 +1,61 @@
 import MetalKit
+import UIKit
 import os
 
 /// Own the transient textures for exactly one close. Only the device-wide
-/// compiled programs survive view teardown.
-final class TabCloseMetalView: MTKView {
+/// compiled programs survive view teardown. Frames come from a private
+/// display-link thread, so presenting a sheet or rebuilding SwiftUI on the
+/// main thread cannot stall the animation.
+final class TabCloseMetalView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
     var onFinish: (() -> Void)?
     /// Supplies the revealed tab for effects that bend it. Polled until it succeeds.
-    var successorFrame: (() -> CGImage?)?
+    var successorFrame: (() -> CGImage?)? {
+        didSet { updateSuccessorPolling() }
+    }
 
     private let gpu: TabCloseGPU
-    private let renderer: any TabCloseSceneRenderer
-    private let source: MTLTexture
-    private let seed: Float
-    private var backdrop: MTLTexture?
-    private var lastFrame: CFTimeInterval?
-    private var elapsed: CFTimeInterval = 0
-    private var unavailableSince: CFTimeInterval?
+    private let playback: TabClosePlayback
+    private var started = false
+    private var ended = false
+    private var successorLink: CADisplayLink?
+    private var deactivation: NSObjectProtocol?
 
-    private func finish() {
-        isPaused = true
-        onFinish?()
-    }
+    private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
 
     init?(effect: TabCloseEffect, source image: CGImage) {
         guard effect != .off, let gpu = TabCloseGPU.shared, let source = gpu.texture(from: image) else { return nil }
         let seed = Float.random(in: 0..<1024)
+        let renderer: any TabCloseSceneRenderer
         switch effect {
         case .glass:
-            guard let renderer = TabCloseGlassRenderer(gpu: gpu, width: image.width, height: image.height, seed: seed)
+            guard let glass = TabCloseGlassRenderer(gpu: gpu, width: image.width, height: image.height, seed: seed)
             else { return nil }
-            self.renderer = renderer
+            renderer = glass
         case .blackHole:
-            guard let renderer = TabCloseHoleRenderer(gpu: gpu) else { return nil }
-            self.renderer = renderer
+            guard let hole = TabCloseHoleRenderer(gpu: gpu) else { return nil }
+            renderer = hole
         case .slime:
-            guard let renderer = TabCloseSlimeRenderer(gpu: gpu) else { return nil }
-            self.renderer = renderer
+            guard let slime = TabCloseSlimeRenderer(gpu: gpu) else { return nil }
+            renderer = slime
         case .off:
             return nil
         }
         self.gpu = gpu
-        self.source = source
-        self.seed = seed
-        super.init(frame: .zero, device: gpu.device)
+        self.playback = TabClosePlayback(renderer: renderer, queue: gpu.queue, source: source, seed: seed)
+        super.init(frame: .zero)
+        let layer = metalLayer
+        layer.device = gpu.device
+        layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = true
+        layer.isOpaque = false
+        playback.layer = layer
+        playback.onEnd = { [weak self] in
+            Task { @MainActor [weak self] in self?.finish() }
+        }
         backgroundColor = .clear
         isOpaque = false
-        layer.isOpaque = false
-        clearColor = MTLClearColorMake(0, 0, 0, 0)
-        preferredFramesPerSecond = 60
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
     }
@@ -55,38 +63,169 @@ final class TabCloseMetalView: MTKView {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func draw(_ rect: CGRect) {
-        guard let window else { return }
-        let now = CACurrentMediaTime()
-        guard !renderer.isFinished, !Ghostty.isSecureDrawProhibitedAtomic,
-              window.windowScene?.activationState == .foregroundActive else {
-            finish()
+    deinit {
+        playback.cancel()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = traitCollection.displayScale
+        metalLayer.contentsScale = scale
+        metalLayer.drawableSize = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        startIfReady()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if let deactivation { NotificationCenter.default.removeObserver(deactivation) }
+        deactivation = nil
+        guard let scene = window?.windowScene else { return stop() }
+        deactivation = NotificationCenter.default.addObserver(
+            forName: UIScene.willDeactivateNotification, object: scene, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finish() }
+        }
+        setNeedsLayout()
+    }
+
+    /// Stops rendering at once. The last presented frame stays until removal.
+    func stop() {
+        ended = true
+        playback.cancel()
+        successorLink?.invalidate()
+        successorLink = nil
+        if let deactivation { NotificationCenter.default.removeObserver(deactivation) }
+        deactivation = nil
+    }
+
+    private func startIfReady() {
+        guard !started, !ended, let scene = window?.windowScene, scene.activationState == .foregroundActive,
+              bounds.width >= 1, bounds.height >= 1 else { return }
+        started = true
+        playback.start()
+        updateSuccessorPolling()
+    }
+
+    private func finish() {
+        guard !ended else { return }
+        stop()
+        onFinish?()
+    }
+
+    private func updateSuccessorPolling() {
+        guard started, successorFrame != nil, successorLink == nil else { return }
+        let link = CADisplayLink(target: SuccessorPoll(self), selector: #selector(SuccessorPoll.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        successorLink = link
+    }
+
+    /// The selection changes after the close callback returns. Capture the
+    /// revealed tab once, before the outgoing frame thins enough to show it.
+    fileprivate func pollSuccessor() {
+        guard let successorFrame, playback.elapsed < 0.4 else {
+            successorLink?.invalidate()
+            successorLink = nil
             return
         }
-        // A delayed drawable must not skip the release or the final light pulse.
-        let nextElapsed = elapsed + min(1.0/15, now - (lastFrame ?? now))
-        // The selection changes after the close callback returns. Capture the
-        // revealed tab once, before the outgoing frame thins enough to show it.
-        if nextElapsed < 0.4, let successorFrame, let image = successorFrame() {
-            self.successorFrame = nil
-            backdrop = gpu.texture(from: image)
+        guard let image = successorFrame(), let texture = gpu.texture(from: image) else { return }
+        self.successorFrame = nil
+        successorLink?.invalidate()
+        successorLink = nil
+        playback.setBackdrop(texture)
+    }
+
+    /// Breaks the display link's strong reference to the view.
+    private final class SuccessorPoll: NSObject {
+        weak var view: TabCloseMetalView?
+        init(_ view: TabCloseMetalView) { self.view = view }
+        @objc func tick(_ link: CADisplayLink) { view?.pollSuccessor() }
+    }
+}
+
+/// Everything the render thread touches. The renderer and clock belong to that
+/// thread; the backdrop, elapsed time and cancel flag cross under a lock.
+private nonisolated final class TabClosePlayback: NSObject, @unchecked Sendable {
+    var layer: CAMetalLayer?
+    var onEnd: (@Sendable () -> Void)?
+
+    private let renderer: any TabCloseSceneRenderer
+    private let queue: MTLCommandQueue
+    private let source: MTLTexture
+    private let seed: Float
+    private let shared = OSAllocatedUnfairLock(initialState: Shared())
+    private var link: CADisplayLink?
+    private var lastFrame: CFTimeInterval?
+    private var clock: CFTimeInterval = 0
+    private var unavailableSince: CFTimeInterval?
+
+    private struct Shared {
+        var backdrop: MTLTexture?
+        var cancelled = false
+        var elapsed: CFTimeInterval = 0
+    }
+
+    init(renderer: any TabCloseSceneRenderer, queue: MTLCommandQueue, source: MTLTexture, seed: Float) {
+        self.renderer = renderer
+        self.queue = queue
+        self.source = source
+        self.seed = seed
+    }
+
+    var elapsed: CFTimeInterval { shared.withLock { $0.elapsed } }
+
+    func setBackdrop(_ texture: MTLTexture) {
+        shared.withLock { $0.backdrop = texture }
+    }
+
+    func cancel() {
+        shared.withLock { $0.cancelled = true }
+    }
+
+    func start() {
+        let thread = Thread { [self] in
+            let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            link.add(to: .current, forMode: .default)
+            self.link = link
+            CFRunLoopRun()
         }
-        guard drawableSize.width > 0, drawableSize.height > 0,
-              let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
-              let command = gpu.queue.makeCommandBuffer() else {
+        thread.name = "Tab close effect"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+    }
+
+    private func end(notify: Bool) {
+        link?.invalidate()
+        link = nil
+        CFRunLoopStop(CFRunLoopGetCurrent())
+        if notify { onEnd?() }
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        let (cancelled, backdrop) = shared.withLock { ($0.cancelled, $0.backdrop) }
+        if cancelled { return end(notify: false) }
+        guard !renderer.isFinished, !Ghostty.isSecureDrawProhibitedAtomic, let layer else { return end(notify: true) }
+        let now = CACurrentMediaTime()
+        // A delayed drawable must not skip the release or the final light pulse.
+        let next = clock + min(1.0/15, now - (lastFrame ?? now))
+        guard let drawable = layer.nextDrawable(), let command = queue.makeCommandBuffer() else {
             let since = unavailableSince ?? now
             unavailableSince = since
-            if now - since > 0.5 { finish() }
+            if now - since > 0.5 { end(notify: true) }
             return
         }
         unavailableSince = nil
-        let uniforms = SIMD4(Float(drawableSize.width), Float(drawableSize.height), Float(nextElapsed), seed)
-        guard renderer.draw(command: command, target: pass, uniforms: uniforms, source: source, backdrop: backdrop) else {
-            finish()
-            return
-        }
+        let target = MTLRenderPassDescriptor()
+        target.colorAttachments[0].texture = drawable.texture
+        target.colorAttachments[0].loadAction = .clear
+        target.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
+        target.colorAttachments[0].storeAction = .store
+        let uniforms = SIMD4(Float(drawable.texture.width), Float(drawable.texture.height), Float(next), seed)
+        guard renderer.draw(command: command, target: target, uniforms: uniforms, source: source, backdrop: backdrop)
+        else { return end(notify: true) }
         lastFrame = now
-        elapsed = nextElapsed
+        clock = next
+        shared.withLock { $0.elapsed = next }
         command.present(drawable)
         command.commit()
     }

@@ -2,8 +2,7 @@ import Metal
 
 /// A scatter pyramid in linear HDR. The narrow levels catch a moving bevel;
 /// the wide levels carry atmospheric light across the silhouette of the disk.
-@MainActor
-final class TabCloseBloom {
+nonisolated final class TabCloseBloom {
     struct Kernels {
         let reduce: MTLComputePipelineState
         let scatter: MTLComputePipelineState
