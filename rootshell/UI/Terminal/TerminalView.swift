@@ -3080,6 +3080,9 @@ extension Ghostty {
             mods: ghostty_input_mods_e = Ghostty.Input.Mods.none.cMods
         ) {
             invalidateWritingAssistance()
+            // A forwarded press owns the next release, even if a consumed
+            // Cmd-click's release never arrived to clear the suppression.
+            if action == GHOSTTY_MOUSE_PRESS { mouseReleaseSuppressedForLink = false }
             if let state = herdrEndpointPane {
                 if state.capturesMouse {
                     state.mouse(kind: action == GHOSTTY_MOUSE_PRESS ? 0 : 1,
