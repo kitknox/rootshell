@@ -1160,6 +1160,11 @@ final class TerminalSessionController {
 
     func clearGatewayFastPath() {
         responsePipeline.clearGatewayFastPath()
+        #if targetEnvironment(macCatalyst)
+        // Control mode is over: the shell's input is the shell's again.
+        // ROOTSHELL-TMUX (id=tmux-gateway-job-guard)
+        (session as? CatalystLocalShellSession)?.removeGatewayJobGuard()
+        #endif
     }
 
     func startConnectionSuccessTimer(connectionConfig: ConnectionConfig) {
