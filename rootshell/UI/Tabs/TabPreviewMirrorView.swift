@@ -23,6 +23,9 @@ final class TabPreviewMirrorView: UIView {
 
     private final class PaneMirror {
         let layer = CALayer()
+        /// Remote screens, followed live from their own layers.
+        var live: PaneLayerMirror?
+        /// Other panes without a renderer, pictured about twice a second.
         var vncSnapshot: UIView?
         var lastVNCSnapshotAt: CFTimeInterval = 0
         var placeholder: CALayer?
@@ -121,6 +124,14 @@ final class TabPreviewMirrorView: UIView {
                     ? terminal.paneBackgroundColor?.withAlphaComponent(TransparencyManager.shared.effectiveBackgroundOpacity)
                     : terminal.backgroundColor
                 mirror.layer.backgroundColor = paneFill?.cgColor ?? backgroundColor?.cgColor
+            } else if PaneLayerMirror.canMirror(pane) {
+                sourceRect = pane.convert(pane.bounds, to: host)
+                if mirror.live == nil {
+                    let live = PaneLayerMirror()
+                    mirror.layer.addSublayer(live.layer)
+                    mirror.layer.backgroundColor = UIColor.black.cgColor
+                    mirror.live = live
+                }
             } else {
                 sourceRect = pane.convert(pane.bounds, to: host)
                 refreshVNCSnapshot(for: pane, mirror: mirror)
@@ -134,7 +145,21 @@ final class TabPreviewMirrorView: UIView {
             )
             mirror.layer.frame = frame
             mirror.vncSnapshot?.frame = frame
-            if mirror.layer.contents == nil, mirror.vncSnapshot == nil {
+            if let live = mirror.live {
+                live.layer.frame = mirror.layer.bounds
+                live.sync(pane: pane, scaleX: scaleX, scaleY: scaleY)
+                // No shareable picture yet (connecting, a CGImage fallback):
+                // picture the pane as before, over the live layers.
+                if live.showsPicture {
+                    mirror.vncSnapshot?.removeFromSuperview()
+                    mirror.vncSnapshot = nil
+                    mirror.lastVNCSnapshotAt = 0
+                } else {
+                    refreshVNCSnapshot(for: pane, mirror: mirror)
+                    mirror.vncSnapshot?.frame = frame
+                }
+            }
+            if mirror.layer.contents == nil, mirror.vncSnapshot == nil, mirror.live == nil {
                 ensurePlaceholder(mirror, in: frame)
             }
             mirror.placeholder?.position = CGPoint(x: frame.midX, y: frame.midY)
@@ -215,7 +240,7 @@ final class TabPreviewMirrorView: UIView {
         mirror.placeholder = symbol
     }
 
-    /// VNC panes have no shared surface; take a cheap snapshot at ~2 Hz.
+    /// A pane with nothing to follow live is pictured at ~2 Hz.
     private func refreshVNCSnapshot(for pane: SplitPaneView, mirror: PaneMirror) {
         let now = CACurrentMediaTime()
         guard now - mirror.lastVNCSnapshotAt > 0.5 else { return }
@@ -226,6 +251,8 @@ final class TabPreviewMirrorView: UIView {
         mirror.vncSnapshot?.removeFromSuperview()
         mirror.vncSnapshot = snapshot
         addSubview(snapshot)
+        // On top of every pane now; restack to put it back in its pane's place.
+        stackOrder.removeAll()
         mirror.placeholder?.removeFromSuperlayer()
         mirror.placeholder = nil
     }
@@ -245,6 +272,8 @@ final class TabPreviewMirrorView: UIView {
 
     private func removeMirror(_ mirror: PaneMirror) {
         mirror.layer.contents = nil
+        mirror.live?.releaseContents()
+        mirror.live = nil
         mirror.layer.removeFromSuperlayer()
         mirror.vncSnapshot?.removeFromSuperview()
         mirror.vncSnapshot = nil

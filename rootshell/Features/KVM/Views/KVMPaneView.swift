@@ -762,6 +762,9 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
 
 extension KVMPaneView: RemoteScreenPane {
     var paneDisplayName: String { config.displayName }
+    var videoRenderers: [VideoBandLayerRenderer] { [session.renderer] }
+    /// Teardown keeps the renderer's last frame for the dated placeholder.
+    var presentsLivePicture: Bool { session.hasFirstFrame }
     var connectionConfig: ConnectionConfig { .kvm(config) }
     var displayTitlePublisher: AnyPublisher<String, Never> { $displayTitle.eraseToAnyPublisher() }
     /// A rejected password shows the in-pane password card instead.

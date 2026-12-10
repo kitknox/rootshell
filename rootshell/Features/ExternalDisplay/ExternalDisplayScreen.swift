@@ -5,9 +5,9 @@
 //  The accessory scene's content: the window's selected tab, mirrored frame
 //  by frame from its renderers. The terminals already render at this
 //  display's size and density (see ExternalDisplayPresentation), so the
-//  mirror maps their pixels one to one. What has no renderer (a page tab, a
-//  remote screen taken full screen) is pictured a few times a second, as the
-//  tab mirror pictures VNC panes.
+//  mirror maps their pixels one to one. A remote screen taken full screen is
+//  followed live from its own layers (PaneLayerMirror); a page tab is
+//  pictured a few times a second.
 //
 
 #if !targetEnvironment(macCatalyst) && !os(visionOS)
@@ -37,6 +37,9 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
     private var snapshot: UIView?
     private var snapshotSourceID: UUID?
     private var lastSnapshotAt: CFTimeInterval = 0
+    /// A remote screen taken full screen, followed live, and whose it is.
+    private var liveMirror: PaneLayerMirror?
+    private var liveSourceID: UUID?
 
     init(presentation: ExternalDisplayPresentation, tabsModel: TabsModel) {
         self.presentation = presentation
@@ -115,6 +118,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
     private func releaseContents() {
         mirror.releaseContents()
         clearSnapshot()
+        releaseLive()
     }
 
     // MARK: - Frames
@@ -129,10 +133,22 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         let tab = tabsModel.flatMap { model in model.displayedTabID.flatMap(model.tab(withID:)) }
         if let tab, let source = snapshotSource(in: tab) {
             if mirror.tab != nil { mirror.releaseContents() }
-            syncSnapshot(of: source.view, id: source.id, fill: source.fill)
+            if let view = source.view, PaneLayerMirror.canMirror(view) {
+                syncLive(of: view, id: source.id, fill: source.fill)
+                // No shareable picture yet (connecting, a CGImage fallback).
+                if liveMirror?.showsPicture == true {
+                    clearSnapshot()
+                } else {
+                    syncSnapshot(of: view, id: source.id, fill: source.fill)
+                }
+            } else {
+                releaseLive()
+                syncSnapshot(of: source.view, id: source.id, fill: source.fill)
+            }
             return
         }
         clearSnapshot()
+        releaseLive()
         if mirror.tab !== tab { mirror.tab = tab }
         // Text Above Effect leaves frames glyph-only: each pane brings its own background.
         mirror.fillsPaneBackgrounds = EffectManager.shared.isTextAboveEffectActive
@@ -152,6 +168,42 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
             return (preview.id, PortPreview.webViews.object(forKey: preview.id as NSUUID), .systemBackground)
         }
         return nil
+    }
+
+    /// Fitted whole and centered, frame by frame from the pane's own layers.
+    private func syncLive(of view: UIView, id: UUID, fill: UIColor) {
+        if liveSourceID != id {
+            releaseLive()
+            liveSourceID = id
+        }
+        if backgroundColor != fill { backgroundColor = fill }
+        guard view.window != nil, view.bounds.width > 0, view.bounds.height > 0 else { return }
+        let live: PaneLayerMirror
+        if let liveMirror {
+            live = liveMirror
+        } else {
+            live = PaneLayerMirror()
+            layer.addSublayer(live.layer)
+            liveMirror = live
+        }
+        let scale = min(bounds.width / view.bounds.width, bounds.height / view.bounds.height)
+        let size = CGSize(width: view.bounds.width * scale, height: view.bounds.height * scale)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        live.layer.frame = CGRect(
+            x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+            width: size.width, height: size.height)
+        CATransaction.commit()
+        live.sync(pane: view, scaleX: scale, scaleY: scale)
+    }
+
+    /// Kept while secure drawing is prohibited, as the tab mirror keeps its
+    /// panes; the next release after unlock drops it.
+    private func releaseLive() {
+        guard liveMirror?.releaseContents() ?? true else { return }
+        liveMirror?.layer.removeFromSuperlayer()
+        liveMirror = nil
+        liveSourceID = nil
     }
 
     /// Fitted whole and centered, at about four pictures a second.

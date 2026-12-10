@@ -36,6 +36,12 @@ protocol RemoteScreenPane: SplitPaneView {
     func retryRemoteConnection()
     func cancelFailedConnection()
 
+    /// Renderers whose video layers this pane shows, for live mirrors.
+    var videoRenderers: [VideoBandLayerRenderer] { get }
+    /// Whether the pane's picture layers show this connection live. A
+    /// reconnecting or retired connection keeps its last frame on them.
+    var presentsLivePicture: Bool { get }
+
     var keyboardCapture: VNCKeyboardCapture { get }
     var keyboardCoordinator: VNCKeyboardAccessoryCoordinator? { get }
     var effectiveKeyboardToolbarPreference: VNCConnectionConfig.KeyboardToolbarPreference { get }

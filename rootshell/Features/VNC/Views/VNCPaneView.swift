@@ -1507,6 +1507,9 @@ extension VNCPaneView {
 
 extension VNCPaneView: RemoteScreenPane {
     var paneDisplayName: String { config.displayName }
+    var videoRenderers: [VideoBandLayerRenderer] { [session.videoBandRenderer, session.secondaryVideoBandRenderer] }
+    /// Automatic reconnect keeps the framebuffer up behind its overlay.
+    var presentsLivePicture: Bool { session.connectionState.isConnected && session.isPresentingPicture }
     var connectionConfig: ConnectionConfig { .vnc(config) }
     var displayTitlePublisher: AnyPublisher<String, Never> { $displayTitle.eraseToAnyPublisher() }
     var fullScreenFailureMessage: String? {
