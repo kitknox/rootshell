@@ -7362,7 +7362,7 @@
 			repositoryURL = "https://github.com/kitknox/ghosttykit-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.2.35;
+				version = 0.2.36;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
