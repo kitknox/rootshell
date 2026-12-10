@@ -1454,6 +1454,8 @@ struct SSHConnectionView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
+            // Sits under the sheet's nav bar, whose top edge effect blurs the chips.
+            .modifier(ScrollEdgeEffectHiddenModifier())
             .onAppear {
                 proxy.scrollTo(connectionType, anchor: .center)
             }
