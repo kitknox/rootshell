@@ -416,9 +416,9 @@ struct VNCConnectionFormSections: View {
                     isOn: $form.promptForLoginPasswordAtLoginWindow)
                 if form.promptForLoginPasswordAtLoginWindow && form.savePassword {
                     Toggle(
-                        "Automatically Log In to Mac",
+                        "Unlock Mac with Face ID or Touch ID",
                         isOn: $form.automaticallyLogInAtMacLoginWindow)
-                    Text("Submit the saved password once when the Mac confirms its login window over an encrypted connection. Other detections still ask.")
+                    Text("Use Face ID or Touch ID to enter the saved password when the Mac confirms its login window. If verification is unavailable or cancelled, type the Mac password yourself.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {

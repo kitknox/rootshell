@@ -2479,34 +2479,66 @@
         }
       }
     },
-    "Automatically Log In to Mac" : {
+    "Enter Mac Password" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动登录 Mac"
+            "value" : "输入 Mac 密码"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動登入 Mac"
+            "value" : "輸入 Mac 密碼"
           }
         }
       }
     },
-    "Submit the saved password once when the Mac confirms its login window over an encrypted connection. Other detections still ask." : {
+    "Unlock Mac with Face ID or Touch ID" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac 通过加密连接确认已进入登录窗口后，自动提交一次已保存的密码。其他情况仍需确认。"
+            "value" : "用面容 ID 或触控 ID 解锁 Mac"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac 透過加密連線確認已進入登入視窗後，自動提交一次已儲存的密碼。其他情況仍需確認。"
+            "value" : "用 Face ID 或 Touch ID 解鎖 Mac"
+          }
+        }
+      }
+    },
+    "Unlock the remote Mac with its saved password." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用已保存的密码解锁远程 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用已儲存的密碼解鎖遠端 Mac。"
+          }
+        }
+      }
+    },
+    "Use Face ID or Touch ID to enter the saved password when the Mac confirms its login window. If verification is unavailable or cancelled, type the Mac password yourself." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 确认进入登录窗口后，可通过面容 ID 或触控 ID 填写已保存的密码。验证不可用或取消时，请手动输入 Mac 密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 確認進入登入視窗後，可透過 Face ID 或 Touch ID 填入已儲存的密碼。驗證無法使用或取消時，請手動輸入 Mac 密碼。"
           }
         }
       }

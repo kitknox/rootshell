@@ -8,6 +8,7 @@
 
 import SwiftUI
 import UIKit
+import LocalAuthentication
 import Combine
 import os
 import rootshellVNC
@@ -1531,6 +1532,7 @@ extension VNCPaneView: RemoteScreenPane {
     }
 
     func typePasswordFromKeyboardToolbar(pressingReturn: Bool) {
+        guard session.canSendSavedPasswordManually else { return }
         keyboardCapture.noteExternalInput()
         // Outside the Login Window the password goes to the field the user chose.
         session.sendLoginPassword(pressingReturn: pressingReturn, keepingFocus: true)
@@ -1550,6 +1552,21 @@ struct VNCPaneRootView: View {
     @Setting(Settings.ScreenSharing.pointerSpeed) private var pointerSpeed
     @Setting(Settings.ScreenSharing.cursorSizeDefault) private var cursorSizeDefault
     private var touchGestures = ScreenSharingTouchGestureSettings()
+
+    private static func authenticateMacLogin() async -> Bool {
+        let context = LAContext()
+        let policy = LAPolicy.deviceOwnerAuthenticationWithBiometrics
+        guard context.canEvaluatePolicy(policy, error: nil) else { return false }
+        context.localizedFallbackTitle = ""
+        context.localizedCancelTitle = String(localized: "Enter Mac Password")
+        return await withTaskCancellationHandler {
+            (try? await context.evaluatePolicy(
+                policy,
+                localizedReason: String(localized: "Unlock the remote Mac with its saved password."))) == true
+        } onCancel: {
+            context.invalidate()
+        }
+    }
 
     var body: some View {
         // The themed surface wraps the package view too: its residual chrome
@@ -1590,7 +1607,8 @@ struct VNCPaneRootView: View {
                             }
                             #endif
                         },
-                        session: { VNCConnectionInfoMenuItem(pane: pane) })
+                        session: { VNCConnectionInfoMenuItem(pane: pane) }),
+                    authenticateMacLogin: Self.authenticateMacLogin
                 )
                 .screenPlaceholder {
                     RemoteScreenLastSeenPlaceholder(recorder: pane.snapshots)

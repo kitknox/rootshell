@@ -229,7 +229,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
     /// type the saved connection password after user confirmation.
     var promptForLoginPasswordAtLoginWindow: Bool
 
-    /// Opt in to submitting the saved password at a confirmed Mac Login Window.
+    /// Opt in to biometrically authorized submission at a confirmed Mac Login Window.
     var automaticallyLogInAtMacLoginWindow: Bool
 
     /// Transport jump for the TCP quality modes.

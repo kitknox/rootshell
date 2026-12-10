@@ -2837,7 +2837,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -2899,7 +2899,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -2961,7 +2961,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4086,7 +4086,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4203,7 +4203,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4331,7 +4331,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4461,7 +4461,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4811,7 +4811,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -4870,7 +4870,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5107,7 +5107,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5173,7 +5173,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5238,7 +5238,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5298,7 +5298,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5358,7 +5358,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5419,7 +5419,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5479,7 +5479,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5537,7 +5537,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5868,7 +5868,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -5933,7 +5933,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6646,7 +6646,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6712,7 +6712,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6779,7 +6779,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6841,7 +6841,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
@@ -6899,7 +6899,7 @@
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Rootshell uses NFC to communicate with your YubiKey for secure SSH authentication.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan QR codes, such as a server pairing code or a YubiKey provisioning code.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use SSH keys stored in the Keychain";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Authenticate to use saved SSH keys or unlock your remote Mac";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Rootshell uses your local network for croc transfers, device discovery, and direct terminal connections.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
