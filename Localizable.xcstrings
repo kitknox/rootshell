@@ -2479,6 +2479,38 @@
         }
       }
     },
+    "Automatically Log In to Mac" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动登录 Mac"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動登入 Mac"
+          }
+        }
+      }
+    },
+    "Submit the saved password once when the Mac confirms its login window over an encrypted connection. Other detections still ask." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 通过加密连接确认已进入登录窗口后，自动提交一次已保存的密码。其他情况仍需确认。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 透過加密連線確認已進入登入視窗後，自動提交一次已儲存的密碼。其他情況仍需確認。"
+          }
+        }
+      }
+    },
     "—" : {
       "localizations" : {
         "ar" : {

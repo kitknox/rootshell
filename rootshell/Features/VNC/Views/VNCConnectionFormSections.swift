@@ -53,6 +53,7 @@ struct VNCFormState: Hashable {
     var enableRemoteAudio: Bool = true
     var syncVideoToAudio: Bool = false
     var promptForLoginPasswordAtLoginWindow: Bool = true
+    var automaticallyLogInAtMacLoginWindow: Bool = false
 
     /// Action run before an intentional disconnect.
     var preDisconnect = VNCPreDisconnectAction()
@@ -94,6 +95,7 @@ struct VNCFormState: Hashable {
         syncVideoToAudio = config.syncVideoToAudio
         promptForLoginPasswordAtLoginWindow =
             config.promptForLoginPasswordAtLoginWindow
+        automaticallyLogInAtMacLoginWindow = config.automaticallyLogInAtMacLoginWindow
         preDisconnect = config.preDisconnectAction
 
         switch config.jump {
@@ -255,6 +257,7 @@ struct VNCFormState: Hashable {
             syncVideoToAudio: syncVideoToAudio,
             promptForLoginPasswordAtLoginWindow:
                 promptForLoginPasswordAtLoginWindow,
+            automaticallyLogInAtMacLoginWindow: savePassword && automaticallyLogInAtMacLoginWindow,
             jump: jump,
             keyboardToolbar: keyboardToolbar,
             remoteSystem: remoteSystem,
@@ -411,9 +414,18 @@ struct VNCConnectionFormSections: View {
                 Toggle(
                     "Prompt at Mac Login",
                     isOn: $form.promptForLoginPasswordAtLoginWindow)
-                Text("When an Apple Login Window or lock screen is detected, offer to type the saved password after confirmation.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if form.promptForLoginPasswordAtLoginWindow && form.savePassword {
+                    Toggle(
+                        "Automatically Log In to Mac",
+                        isOn: $form.automaticallyLogInAtMacLoginWindow)
+                    Text("Submit the saved password once when the Mac confirms its login window over an encrypted connection. Other detections still ask.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("When an Apple Login Window or lock screen is detected, offer to type the saved password after confirmation.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 Picker("Security", selection: $form.security) {
                     ForEach(VNCConnectionConfig.SecurityPreference.allCases, id: \.self) { preference in
