@@ -601,6 +601,10 @@ extension Ghostty {
         /// A size found too large for a grid in a slot: growing back stops
         /// short of it, so rounding of the cell size cannot swing the size.
         var rexFitCeiling: (cols: Int, rows: Int, slot: CGSize, size: Double)?
+        /// The fit font change the surface has not applied yet: until it
+        /// has, its cell size belongs to the size before.
+        var rexFitInFlight: (change: UInt64, size: Double?, skippedFit: Bool)?
+        var rexFitChangeCount: UInt64 = 0
         var herdrTitleState = HerdrPaneTitleState()
         var herdrTitlePublicationUptime: TimeInterval?
 

@@ -175,6 +175,12 @@ extension Ghostty.TerminalView {
             }
             return
         }
+        // `required` is measured in cells of the size before a change still
+        // in flight: fitting now would shrink twice and set a false ceiling.
+        guard rexFitInFlight == nil else {
+            rexFitInFlight?.skippedFit = true
+            return
+        }
         let own = fontSizeOverride ?? FontManager.shared.currentFontSize
         let current = rexFitFontSize ?? own
         if let ceiling = rexFitCeiling,
@@ -198,14 +204,29 @@ extension Ghostty.TerminalView {
     }
 
     private func setRexFitFontSize(_ size: Double?) {
-        guard size != rexFitFontSize, let surface, let ghosttyApp else { return }
-        rexFitFontSize = size
+        // Against the size on its way, so repeated layouts don't queue it again.
+        let pending = rexFitInFlight.map { $0.size } ?? rexFitFontSize
+        guard size != pending, let surface, let ghosttyApp else { return }
+        rexFitChangeCount &+= 1
+        let change = rexFitChangeCount
+        rexFitInFlight = (change, size, false)
+        // Completions arrive in order, so `rexFitFontSize` is always the size
+        // the surface last applied; a refused change leaves it alone.
+        let applied: @MainActor @Sendable (Bool) -> Void = { [weak self] ok in
+            guard let self else { return }
+            if ok { self.rexFitFontSize = size }
+            guard let inFlight = self.rexFitInFlight, inFlight.change == change else { return }
+            self.rexFitInFlight = nil
+            // Fit again from the new cells, even when they came out the same.
+            // After a refusal, only if a fit was skipped meanwhile: no retry loop.
+            if ok || inFlight.skippedFit { self.enclosingSplitHost?.setNeedsLayout() }
+        }
         if let size {
-            ghosttyApp.setFontSize(surface: surface, points: size)
+            ghosttyApp.setFontSize(surface: surface, points: size, completion: applied)
         } else if let own = fontSizeOverride {
-            ghosttyApp.setFontSize(surface: surface, points: own)
+            ghosttyApp.setFontSize(surface: surface, points: own, completion: applied)
         } else {
-            ghosttyApp.resetFontSize(surface: surface)
+            ghosttyApp.resetFontSize(surface: surface, completion: applied)
         }
     }
 

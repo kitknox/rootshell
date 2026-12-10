@@ -942,29 +942,29 @@ extension Ghostty {
         }
 
         /// An absolute size, in points, for this surface alone.
-        func setFontSize(surface: ghostty_surface_t, points: Double) {
+        /// `completion` runs on main, in order, once the change is applied
+        /// (true) or refused (false).
+        func setFontSize(
+            surface: ghostty_surface_t, points: Double, completion: (@MainActor @Sendable (Bool) -> Void)? = nil
+        ) {
             let action = String(format: "set_font_size:%.1f", points)
             let actionLen = UInt(action.utf8.count)
             nonisolated(unsafe) let surface = surface
             Ghostty.TerminalView.ghosttyAPIQueue.async {
-                action.withCString { cAction in
-                    if !ghostty_surface_binding_action(surface, cAction, actionLen) {
-                        Ghostty.logger.warning("set font size action failed")
-                    }
-                }
+                let applied = action.withCString { ghostty_surface_binding_action(surface, $0, actionLen) }
+                if !applied { Ghostty.logger.warning("set font size action failed") }
+                if let completion { DispatchQueue.main.async { MainActor.assumeIsolated { completion(applied) } } }
             }
         }
 
-        func resetFontSize(surface: ghostty_surface_t) {
+        func resetFontSize(surface: ghostty_surface_t, completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
             let action = "reset_font_size"
             let actionLen = UInt(action.utf8.count)
             nonisolated(unsafe) let surface = surface
             Ghostty.TerminalView.ghosttyAPIQueue.async {
-                action.withCString { cAction in
-                    if !ghostty_surface_binding_action(surface, cAction, actionLen) {
-                        Ghostty.logger.warning("reset font size action failed")
-                    }
-                }
+                let applied = action.withCString { ghostty_surface_binding_action(surface, $0, actionLen) }
+                if !applied { Ghostty.logger.warning("reset font size action failed") }
+                if let completion { DispatchQueue.main.async { MainActor.assumeIsolated { completion(applied) } } }
             }
         }
 
