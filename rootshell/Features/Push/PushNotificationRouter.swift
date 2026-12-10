@@ -4,7 +4,7 @@
 //
 //  Presentation, tap routing, and cross-source arbitration for decrypted
 //  push notifications (category com.rootshell.push). Routes resolve to the
-//  window + tab + pane the hook ran in, including tmux and herdr control panes.
+//  window + tab + pane the hook ran in, including tmux, herdr and Rex panes.
 //
 
 import Foundation
@@ -149,6 +149,7 @@ enum PushNotificationRouter {
     /// TerminalView UUID. A control-mode pane is identified independently of
     /// any rootshell client by its canonical tmux server lifetime plus the
     /// server-global tmux pane ID, or herdr namespace plus terminal ID.
+    /// A Rex pane is identified by its block ID, which Rex keeps unique.
     /// The host and working directory fields are descriptive metadata,
     /// never routing keys.
     static func resolve(_ route: PushRoute?) -> Resolved? {
@@ -158,7 +159,9 @@ enum PushNotificationRouter {
         let tmuxPaneId = route.tmuxPane.flatMap {
             $0.hasPrefix("%") ? Int($0.dropFirst()) : nil
         }
+        let rexBlock = route.hasRexRoute ? route.rexBlock : nil
         var canonicalTmuxMatches: [Resolved] = []
+        var rexMatches: [Resolved] = []
         var legacyBoundMatches: [Resolved] = []
         var unboundUUIDMatches: [Resolved] = []
 
@@ -168,7 +171,10 @@ enum PushNotificationRouter {
                 tabID: tab.id,
                 surfaceID: view.uuid
             )
-            if let tmuxPaneId, let binding = view.tmuxPaneBinding,
+            if let rexBlock, let binding = view.rexPaneBinding, binding.blockID == rexBlock,
+               let controller = RexController.controller(forGateway: binding.gatewayUUID), !controller.didEnd {
+                rexMatches.append(resolved)
+            } else if let tmuxPaneId, let binding = view.tmuxPaneBinding,
                binding.paneId == tmuxPaneId,
                let tmuxServer = route.tmuxServer,
                let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
@@ -183,7 +189,7 @@ enum PushNotificationRouter {
                 // Exact compatibility path for notifications sent by a
                 // pre-canonical rootshell-notify build.
                 legacyBoundMatches.append(resolved)
-            } else if let paneUUID,
+            } else if let paneUUID, rexBlock == nil,
                       view.tmuxPaneBinding == nil,
                       view.herdrPaneBinding == nil,
                       !view.isLiveMultiplexerGateway,
@@ -196,16 +202,20 @@ enum PushNotificationRouter {
                 unboundUUIDMatches.append(resolved)
             }
         }
+        // A pane UUID in a Rex block came from the server's environment, so
+        // a Rex route never falls back to it.
         let matches: [Resolved]
         if !canonicalTmuxMatches.isEmpty {
             matches = canonicalTmuxMatches
+        } else if rexBlock != nil {
+            matches = rexMatches
         } else if !legacyBoundMatches.isEmpty {
             matches = legacyBoundMatches
         } else {
             matches = unboundUUIDMatches
         }
         guard matches.count == 1 else {
-            logger.info("resolve: exact route produced canonical=\(canonicalTmuxMatches.count, privacy: .public) legacy=\(legacyBoundMatches.count, privacy: .public) unbound=\(unboundUUIDMatches.count, privacy: .public) matches")
+            logger.info("resolve: exact route produced canonical=\(canonicalTmuxMatches.count, privacy: .public) rex=\(rexMatches.count, privacy: .public) legacy=\(legacyBoundMatches.count, privacy: .public) unbound=\(unboundUUIDMatches.count, privacy: .public) matches")
             return nil
         }
         return matches[0]
@@ -326,7 +336,7 @@ enum PushNotificationRouter {
             return
         }
         let r = header.route
-        logger.info("tap route pane=\(r?.pane ?? "-", privacy: .public) tmux=\(r?.tmuxPane ?? "-", privacy: .public) server=\(r?.tmuxServer ?? "-", privacy: .public) host=\(r?.host ?? "-", privacy: .public) cwd=\(r?.cwd ?? "-", privacy: .public) resolved=\(String(describing: resolve(r)), privacy: .public)")
+        logger.info("tap route pane=\(r?.pane ?? "-", privacy: .public) tmux=\(r?.tmuxPane ?? "-", privacy: .public) server=\(r?.tmuxServer ?? "-", privacy: .public) rex=\(r?.rexBlock ?? "-", privacy: .public) host=\(r?.host ?? "-", privacy: .public) cwd=\(r?.cwd ?? "-", privacy: .public) resolved=\(String(describing: resolve(r)), privacy: .public)")
         pending = header.route.map {
             PendingRoute(route: $0, expires: Date().addingTimeInterval(60))
         }

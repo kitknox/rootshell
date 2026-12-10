@@ -18,6 +18,8 @@ extension RexController {
     func apply(_ view: RexSessionView) {
         guard let tabsModel, attachedSessionIDs.contains(view.sessionId) else { return }
         if let current = views[view.sessionId], current.revision >= view.revision { return }
+        let panesBefore = Set(paneViews.keys)
+        defer { notePaneSetChange(since: panesBefore) }
         let first = views[view.sessionId] == nil
         views[view.sessionId] = view
         windowCounts[view.sessionId] = view.windows.count
@@ -293,17 +295,28 @@ extension RexController {
     }
 
     func removeSession(_ sessionID: String) {
+        let panesBefore = Set(paneViews.keys)
+        defer { notePaneSetChange(since: panesBefore) }
         views.removeValue(forKey: sessionID)
         windowCounts.removeValue(forKey: sessionID)
         prune(sessionID: sessionID, windows: [], blocks: [])
     }
 
     func pruneAll() {
+        let panesBefore = Set(paneViews.keys)
+        defer { notePaneSetChange(since: panesBefore) }
         for sessionID in Set(tabs.values.compactMap(\.rexSessionId)) {
             prune(sessionID: sessionID, windows: [], blocks: [])
         }
         views.removeAll()
         windowCounts.removeAll()
+    }
+
+    /// Push routes name Rex blocks; a tap or inbox row waiting on one
+    /// resolves once its pane is in a tab.
+    private func notePaneSetChange(since before: Set<String>) {
+        guard Set(paneViews.keys) != before else { return }
+        NotificationCenter.default.post(name: .rexPaneBindingsChanged, object: gatewayUUID)
     }
 
     private func retirePane(_ view: Ghostty.TerminalView, blockID: String) {

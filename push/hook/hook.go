@@ -313,6 +313,8 @@ func hashOf(s string) string {
 func Route(ctx context.Context, cwd string) *envelope.Route {
 	r := &envelope.Route{Pane: os.Getenv("LC_ROOTSHELL_PANE"), TmuxPane: os.Getenv("TMUX_PANE"), Cwd: cwd}
 	r.HerdrPane = os.Getenv("HERDR_PANE_ID")
+	// Rex block IDs are globally unique; the receiver ranks them against tmux and herdr.
+	r.RexBlock = strings.TrimSpace(os.Getenv("REX_BLOCK"))
 	if r.HerdrPane != "" {
 		populateHerdrRoute(ctx, r)
 	} else if os.Getenv("TMUX") != "" {

@@ -754,6 +754,12 @@ extension MainView {
         observerBag.observeOnMainActor(.herdrControlStateDidChange) { _ in
             PushNotificationRouter.bindingsDidChange()
         }
+        observerBag.observeOnMainActor(.rexPaneBindingsChanged) { _ in
+            PushNotificationRouter.bindingsDidChange()
+        }
+        observerBag.observeOnMainActor(.rexControllerDidEnd) { _ in
+            PushNotificationRouter.bindingsDidChange()
+        }
         PushNotificationRouter.bindingsDidChange()
 
         observerBag.observeOnMainActor(.showTabSwitcher) { [self] notification in

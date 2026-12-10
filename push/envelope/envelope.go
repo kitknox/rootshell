@@ -38,6 +38,7 @@ type Route struct {
 	HerdrServer   string `json:"herdr_server,omitempty"`   // hashed host/uid/socket namespace
 	HerdrTerminal string `json:"herdr_terminal,omitempty"` // stable server-owned terminal ID
 	HerdrPane     string `json:"herdr_pane,omitempty"`     // public pane ID; hint only
+	RexBlock      string `json:"rex_block,omitempty"`      // $REX_BLOCK, a Rex pane's block ID
 	Host          string `json:"host,omitempty"`           // user@hostname
 	Cwd           string `json:"cwd,omitempty"`
 }

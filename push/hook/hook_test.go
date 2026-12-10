@@ -176,10 +176,11 @@ func TestRoute(t *testing.T) {
 	t.Setenv("HERDR_PANE_ID", "")
 	t.Setenv("LC_ROOTSHELL_PANE", "pane-1")
 	t.Setenv("TMUX_PANE", "%3")
+	t.Setenv("REX_BLOCK", " block:01a25ce1-cb72-7e6f-bfa4-20dad6abe631\n")
 	t.Setenv("TMUX", "")
 	t.Setenv("USER", "kit")
 	r := Route(t.Context(), "/x")
-	if r.Pane != "pane-1" || r.TmuxPane != "%3" || r.Cwd != "/x" || !strings.HasPrefix(r.Host, "kit@") || strings.Contains(r.Host, ".") {
+	if r.Pane != "pane-1" || r.RexBlock != "block:01a25ce1-cb72-7e6f-bfa4-20dad6abe631" || r.TmuxPane != "%3" || r.Cwd != "/x" || !strings.HasPrefix(r.Host, "kit@") || strings.Contains(r.Host, ".") {
 		t.Fatalf("%+v", r)
 	}
 }

@@ -28,6 +28,7 @@ public struct PushRoute: Codable, Sendable, Equatable {
     public var herdrServer: String?
     public var herdrTerminal: String?
     public var herdrPane: String?
+    public var rexBlock: String?
     public var host: String?
     public var cwd: String?
 
@@ -39,20 +40,26 @@ public struct PushRoute: Codable, Sendable, Equatable {
         case herdrServer = "herdr_server"
         case herdrTerminal = "herdr_terminal"
         case herdrPane = "herdr_pane"
+        case rexBlock = "rex_block"
     }
 
     public init(pane: String? = nil, tmuxPane: String? = nil, tmuxServer: String? = nil,
                 tmuxSession: String? = nil, host: String? = nil, cwd: String? = nil,
-                herdrServer: String? = nil, herdrTerminal: String? = nil, herdrPane: String? = nil) {
+                herdrServer: String? = nil, herdrTerminal: String? = nil, herdrPane: String? = nil,
+                rexBlock: String? = nil) {
         self.pane = pane; self.tmuxPane = tmuxPane; self.tmuxServer = tmuxServer
         self.tmuxSession = tmuxSession; self.host = host; self.cwd = cwd
         self.herdrServer = herdrServer; self.herdrTerminal = herdrTerminal; self.herdrPane = herdrPane
+        self.rexBlock = rexBlock
     }
 
     /// An incomplete herdr route must not select an inherited gateway/tmux pane.
     public var hasHerdrRoute: Bool {
         herdrServer != nil || herdrTerminal != nil || herdrPane != nil
     }
+
+    /// `$REX_BLOCK`: a globally unique block ID, exact on its own.
+    public var hasRexRoute: Bool { rexBlock?.isEmpty == false }
 }
 
 public struct PushHeader: Codable, Sendable, Equatable {

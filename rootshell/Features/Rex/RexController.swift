@@ -18,6 +18,9 @@ import UIKit
 extension Notification.Name {
     /// Posted (object: gateway pane UUID) when a Rex controller ends.
     static let rexControllerDidEnd = Notification.Name("rexControllerDidEnd")
+    /// Posted when a Rex controller shows or retires panes, so push routes
+    /// that name their blocks resolve again.
+    static let rexPaneBindingsChanged = Notification.Name("rexPaneBindingsChanged")
 }
 
 @MainActor

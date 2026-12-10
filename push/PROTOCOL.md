@@ -99,6 +99,7 @@ showing twice.
     "tmux_pane": "%3",
     "tmux_server": "dev:/tmp/tmux-1000/default,42410,1788022920",
     "tmux_session": "main",
+    "rex_block": "block:01a25ce1-cb72-7e6f-bfa4-20dad6abe631",
     "host": "user@dev.example",
     "cwd": "/home/user/example-project"
   }
@@ -150,6 +151,15 @@ Control gateways and projected panes are excluded from this UUID path.
 Ambiguous matches remain unresolved; descriptive host/cwd hints never select
 a destination. The fields are optional additions to protocol version 1;
 older receivers ignore them and retain ordinary-tab routing.
+
+A Rex route adds one optional field, `rex_block`: the pane's full `$REX_BLOCK`
+value, such as `block:01a25ce1-cb72-7e6f-bfa4-20dad6abe631`. Rex sets it in
+every terminal it starts; the ID is unique across servers and survives tab
+moves, so it is the whole routing key. Receivers match it against a live Rex
+pane they show, after a canonical tmux match and before any `pane` UUID. A
+`pane` UUID inside a Rex terminal was inherited from the server's environment
+and never selects a destination when `rex_block` is present. Ambiguous matches
+remain unresolved.
 
 The serialized header must be at most 1600 bytes. Unknown fields are
 ignored by receivers. There are no attachments.
