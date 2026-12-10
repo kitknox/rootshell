@@ -3,6 +3,48 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.19-190 - December 9, 2026
+
+### External Displays and AirPlay
+
+- **External displays and AirPlay** show the selected tab on iOS and iPadOS 27 or later. Terminal text renders at the display’s native resolution while you type, tap, and switch tabs on your device.
+- **Screen Sharing and KVM** can appear beside terminal splits or go full screen on the external display. Control the remote computer from your device.
+- **Display controls** let you adjust terminal text size on your device or tap Mirror to mirror your screen. Use External Display is on by default in Settings > Window > Display.
+
+### Floating Panes Without a Multiplexer
+
+- **Floating shells** open from Floating Panes in the tab menu or with Cmd+Option+N. In a split tab, Cmd+Option+Return floats or docks the focused terminal. Drag its title to move it or an edge to resize it.
+- **Minimized panes** keep running and can be minimized or restored with Cmd+Option+M. Pane positions are saved with the tab. If you close the last tiled pane, a floating pane takes its place.
+
+### Screen Sharing
+
+- **HDR** is available in the session menu on an HDR-capable display when connected to a compatible Mac using High Performance, Match Client, and full bandwidth. Cropped and combined views preserve highlights.
+- **Hold Left Button** in Trackpad mode on iPhone and iPad lets you drag across several swipes. The pointer stays where you lift your finger. Choose Release Left Button to drop.
+- **Remote Modifier Keys** on iPhone and iPad can hold Shift, Control, Option, or Command. For example, hold Command to select multiple Finder files, then tap Unlock All Modifier Keys.
+- **Pinch to Zoom Remote App** zooms a document or image in a supported Mac app. Turn it off to zoom your local view of the remote desktop instead.
+- **Display fixes** make High Performance clicks land under the pointer on Macs with offset displays and keep the last accepted layout when a desktop resize is rejected. Standard mode fixes misplaced tiles during screen updates.
+- **Connection and download safeguards** let you ask the person at the Mac for permission, reject weak key exchanges during Mac login, and skip links that could point outside a downloaded folder.
+
+### Agent Inbox
+
+- **Search, filters, and grouping** work in the Inbox and Archive. Search by message, agent, host, or tab. Filter by status, Unread Only, or This Tab Only, and group by host or status.
+- **Bulk actions** mark messages read or unread, archive, restore, or delete them. Undo reverses the last archive, restore, or deletion.
+- **On iPhone Duo**, open unread messages from the inner display’s side rail. An open inbox moves between the panel and sheet as you fold or unfold.
+
+### AI Agent on iPhone Duo
+
+- **Side-by-side chat** opens beside the terminal on the inner display. Tap the terminal to type with its keyboard while keeping the chat open. The chat input stays above the keyboard.
+- **Side rail controls** let you close AI Agent, change models, or start a new chat. Fold to the compact display and the current tab’s conversation moves into a sheet.
+
+### Terminal and Session Fixes
+
+- **Typing Prediction** no longer makes letters disappear and reappear while the server is slow to reply. Typing a space and immediately deleting it no longer makes the cursor jump forward and back a second time.
+- **Terminal links** underline as soon as you press Command while hovering, without moving the pointer. Cmd-click opens the link once.
+- **Tab updates** are smoother when programs rapidly change tab titles. Tab close effects keep animating when a sheet opens.
+- **Rex panes** resume when you return to the app, including after a connection attempt stalled in the background.
+- **tmux control mode** on Mac stops sending tmux commands into the local shell if its SSH connection dies during sleep. A foreground pipeline that is still running keeps its tmux attachment.
+- **The keyboard toolbar** appears on the iPhone Duo inner display after you unlock it, even if rootshell launched while the device was locked.
+
 ## 1.0.19-189 - December 8, 2026
 
 ### Typing Prediction
