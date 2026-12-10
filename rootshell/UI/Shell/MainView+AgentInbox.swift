@@ -25,8 +25,43 @@ extension MainView {
         showAgentInbox && (isPhone || agentInboxPresentation.ownsKeyboard)
     }
 
+    /// The window's side rail carries the open panel's actions (Duo's inner display).
+    /// The file manager, git diff and HTTP capture have the rail first.
+    var agentInboxActionsInRail: Bool {
+        guard showsDuoSideRail, agentInboxShowsSidebar || agentInboxShowsOverlay,
+              !fileManagerActionsInRail, !gitDiffActionsInRail else { return false }
+        #if !CHINA_BUILD
+        return !httpCaptureActionsInRail
+        #else
+        return true
+        #endif
+    }
+
+    /// Unread messages and no inbox up: the inner display's rail offers to open it.
+    /// The front rail has no slot to spare; its tab button's menu opens the inbox.
+    var agentInboxRailUnread: Int {
+        guard showsDuoSideRail, !duoLayout.isFrontDisplay, !showAgentInbox else { return 0 }
+        return AgentInboxStore.shared.unreadActions.count
+    }
+
     var agentInboxSidebarCurrentWidth: CGFloat {
         agentInboxShowsSidebar ? agentInboxSidebarWidth : 0
+    }
+
+    private var agentInboxCurrentTabID: UUID? {
+        terminals.indices.contains(selectedTabIndex) ? terminals[selectedTabIndex].id : nil
+    }
+
+    /// `isPhone`, read live. Notification handlers run on the MainView copy
+    /// captured at registration, whose size class goes stale after a Duo fold.
+    private var agentInboxCompactNow: Bool {
+        #if os(visionOS)
+        return false
+        #else
+        guard terminals.indices.contains(selectedTabIndex),
+              let view = terminals[selectedTabIndex].focusedTerminal, view.window != nil else { return isPhone }
+        return view.traitCollection.horizontalSizeClass != .regular
+        #endif
     }
 
     // MARK: - Toggle
@@ -41,6 +76,7 @@ extension MainView {
 
     func openAgentInbox() {
         guard !showAgentInbox else { return }
+        let compact = agentInboxCompactNow
         showThemePickerOverlay = false
         showClipboardManager = false
         showQuickSettingsOverlay = false
@@ -54,20 +90,20 @@ extension MainView {
         if showingTabSwitcher && !tabSidebarIsDocked {
             showingTabSwitcher = false
         }
-        yieldPanelSlotToAgentInbox(agentInboxPresentation)
+        if !compact { yieldPanelSlotToAgentInbox(agentInboxPresentation) }
 
-        if isPhone {
+        if compact {
             resignFirstResponderForSheetPresentation()
         } else if agentInboxPresentation == .sidebar {
             scheduleTerminalRelayout()
         }
         showAgentInbox = true
-        if agentInboxOwnsKeyboard { setOverlayOwnsKeyboardForAllTerminals(true) }
+        if compact || agentInboxPresentation.ownsKeyboard { setOverlayOwnsKeyboardForAllTerminals(true) }
     }
 
     func closeAgentInbox() {
         guard showAgentInbox else { return }
-        let wasSidebar = agentInboxShowsSidebar
+        let wasSidebar = !agentInboxCompactNow && agentInboxPresentation == .sidebar
         showAgentInbox = false
         setOverlayOwnsKeyboardForAllTerminals(isAnySheetPresented)
         if wasSidebar {
@@ -78,6 +114,22 @@ extension MainView {
         } else {
             restoreFirstResponderAfterSheetDismissal()
         }
+    }
+
+    /// A Duo fold or unfold moves an open inbox between the sheet and the
+    /// trailing panel; keyboard ownership follows the new host.
+    func agentInboxLayoutDidChange(compact: Bool) {
+        guard showAgentInbox else { return }
+        if compact {
+            resignFirstResponderForSheetPresentation()
+        } else {
+            yieldPanelSlotToAgentInbox(agentInboxPresentation)
+        }
+        setOverlayOwnsKeyboardForAllTerminals(isAnySheetPresented)
+        if !compact, !agentInboxPresentation.ownsKeyboard, terminals.indices.contains(selectedTabIndex) {
+            _ = terminals[selectedTabIndex].focusedTerminal?.becomeFirstResponder()
+        }
+        scheduleTerminalRelayout()
     }
 
     func switchAgentInboxPresentation(_ presentation: PanelPresentation) {
@@ -138,13 +190,18 @@ extension MainView {
     // MARK: - Views
 
     @ViewBuilder
-    func agentInboxSidebarColumn(width: CGFloat, totalWidth: CGFloat) -> some View {
+    func agentInboxSidebarColumn(width: CGFloat, totalWidth: CGFloat, bottomClearance: CGFloat = 0) -> some View {
         if agentInboxShowsSidebar {
             AgentInboxSidebarView(
                 width: $agentInboxSidebarWidth,
                 isDragging: $agentInboxSidebarIsDragging,
                 totalWidth: totalWidth,
                 theme: resolvedSheetTheme(),
+                model: agentInboxModel,
+                windowId: windowId,
+                currentTabID: agentInboxCurrentTabID,
+                actionsInRail: agentInboxActionsInRail,
+                bottomClearance: bottomClearance,
                 onClose: { closeAgentInbox() },
                 onSwitchPresentation: { switchAgentInboxPresentation($0) }
             )
@@ -160,6 +217,10 @@ extension MainView {
             AgentInboxHUD(
                 fills: fullSize,
                 theme: resolvedSheetTheme(),
+                model: agentInboxModel,
+                windowId: windowId,
+                currentTabID: agentInboxCurrentTabID,
+                actionsInRail: agentInboxActionsInRail,
                 onClose: { closeAgentInbox() },
                 onSwitchPresentation: { switchAgentInboxPresentation($0) },
                 integratedTabJoin: integratedTabsJoinCards && showsHorizontalTabs ? integratedTabJoin : nil
@@ -174,9 +235,13 @@ extension MainView {
         AgentInboxPhoneSheetModifier(
             isPresented: Binding(
                 get: { showAgentInbox && isPhone },
-                set: { if !$0 { closeAgentInbox() } }
+                // An unfold dismisses the sheet; the inbox moves to the trailing panel instead.
+                set: { if !$0, agentInboxCompactNow { closeAgentInbox() } }
             ),
             sheetTheme: sheetTheme,
+            model: agentInboxModel,
+            windowId: windowId,
+            currentTabID: agentInboxCurrentTabID,
             onClose: { closeAgentInbox() }
         )
     }

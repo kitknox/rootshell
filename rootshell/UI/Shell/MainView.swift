@@ -334,6 +334,8 @@ struct MainView: View {
     @State var agentInboxPresentation: PanelPresentation = SettingsStore.shared.value(Settings.AgentInbox.presentation)
     @State var agentInboxSidebarWidth: CGFloat = CGFloat(SettingsStore.shared.value(Settings.AgentInbox.sidebarWidth))
     @State var agentInboxSidebarIsDragging = false
+    /// Scope, filters, selection and undo, kept while the panel moves between hosts.
+    @State var agentInboxModel = AgentInboxPanelModel()
 
     // Git diff panel: follows the focused pane. The store is created on first
     // open and kept while hidden, so reopening shows the last diff at once.

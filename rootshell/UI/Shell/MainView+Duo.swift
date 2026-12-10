@@ -132,6 +132,16 @@ extension MainView {
                         )
                     }
                     #endif
+                    if agentInboxActionsInRail {
+                        AgentInboxRailItems(
+                            model: agentInboxModel,
+                            presentation: agentInboxPresentation,
+                            onSwitchPresentation: { switchAgentInboxPresentation($0) },
+                            onClose: { closeAgentInbox() }
+                        )
+                    } else if agentInboxRailUnread > 0 {
+                        AgentInboxRailOpenItem(unread: agentInboxRailUnread, onOpen: { openAgentInbox() })
+                    }
                 }
         } else {
             content
@@ -154,6 +164,7 @@ extension MainView {
                         if let position = tabsModel.index(of: tab.id) { requestUserCloseTab(at: position) }
                     },
                     onManage: { showingTabSwitcher = true },
+                    onOpenInbox: { openAgentInbox() },
                     onMountChange: noteDuoTabButtonMounted,
                     onRailPresenceChange: { inRail in
                         duoTabButtonsInRail = max(0, duoTabButtonsInRail + (inRail ? 1 : -1))
@@ -237,6 +248,7 @@ private struct DuoTabButton: View {
     let number: Int
     let onClose: () -> Void
     let onManage: () -> Void
+    let onOpenInbox: () -> Void
     let onMountChange: (Bool) -> Void
     let onRailPresenceChange: (Bool) -> Void
 
@@ -262,6 +274,10 @@ private struct DuoTabButton: View {
         .contextMenu {
             Button("Close Tab", systemImage: "xmark", action: onClose)
             Button("Manage Tabs", systemImage: "square.on.square", action: onManage)
+            Divider()
+            // Always reachable here, unlike the rail's own inbox item.
+            let unread = AgentInboxStore.shared.unreadActions.count
+            Button(unread > 0 ? "Agent Inbox (\(unread))" : "Agent Inbox", systemImage: "tray", action: onOpenInbox)
         }
     }
 }

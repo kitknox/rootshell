@@ -1472,7 +1472,8 @@ extension MainView {
             fileManagerSidebarColumn(width: fileManagerWidth, totalWidth: geometry.size.width,
                                      bottomClearance: fileManagerWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
 
-            agentInboxSidebarColumn(width: agentInboxWidth, totalWidth: geometry.size.width)
+            agentInboxSidebarColumn(width: agentInboxWidth, totalWidth: geometry.size.width,
+                                    bottomClearance: agentInboxWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
 
             gitDiffSidebarColumn(width: gitDiffWidth, totalWidth: geometry.size.width,
                                  bottomClearance: gitDiffWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)

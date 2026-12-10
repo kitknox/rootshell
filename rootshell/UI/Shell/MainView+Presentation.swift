@@ -532,6 +532,9 @@ extension MainView {
                 if compact { moveAIAgentSidebarsOffCompactLayout() }
             }
             #endif
+            .onChange(of: isPhone) { _, compact in
+                agentInboxLayoutDidChange(compact: compact)
+            }
             .onChange(of: showSettings) { _, presented in
                 if presented { showQuickSettingsOverlay = false; showOpenInFolderOverlay = false; showIPLookup = false }
             }

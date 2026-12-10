@@ -45,6 +45,12 @@ struct AgentInboxView: View {
     }
 
     let style: Style
+    @Bindable var model: AgentInboxPanelModel
+    /// The hosting window and its visible tab, for tab numbers and the tab filter.
+    var windowId: String?
+    var currentTabID: UUID?
+    /// A side rail carries close, the bulk actions and the presentation menu.
+    var actionsInRail = false
     let onClose: () -> Void
     /// Switches between presentations; nil where only one presentation exists.
     let onSwitchPresentation: ((PanelPresentation) -> Void)?
@@ -52,7 +58,6 @@ struct AgentInboxView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.sheetThemeColors) private var sheetThemeColors
     @State private var store = AgentInboxStore.shared
-    @State private var filter: Filter = .all
     @State private var highlight: String?
     @State private var flashTask: Task<Void, Never>?
     /// The row whose pane is no longer open, briefly.
@@ -63,26 +68,7 @@ struct AgentInboxView: View {
     /// Drives the relative timestamps.
     @State private var now = Date()
 
-    enum Filter: String, CaseIterable, Identifiable {
-        case all, needsYou, failed
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .all: String(localized: "All Messages", comment: "Inbox filter")
-            case .needsYou: String(localized: "Needs You", comment: "Inbox filter")
-            case .failed: String(localized: "Failed Runs", comment: "Inbox filter")
-            }
-        }
-    }
-
-    private var sections: [AgentInboxSection] {
-        switch filter {
-        case .all: [.needsYou, .failed, .working, .done, .archived]
-        case .needsYou: [.needsYou]
-        case .failed: [.failed]
-        }
-    }
+    private var touch: Bool { PanelTouch.isTouchPlatform }
 
     /// A dark terminal theme can run under a light system scheme; semantic
     /// colours must resolve against the panel's own surface.
@@ -91,22 +77,35 @@ struct AgentInboxView: View {
         return theme.isDarkSurface ? .dark : .light
     }
 
+    /// The floating HUD is glass: an opaque theme card reads as a hole in it.
+    private var onGlass: Bool { style == .overlay }
+
     private var cardFill: Color {
-        sheetThemeColors?.cardFill ?? Color(uiColor: .secondarySystemGroupedBackground)
+        if onGlass { return surfaceScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.45) }
+        return sheetThemeColors?.cardFill ?? Color(uiColor: .secondarySystemGroupedBackground)
     }
 
     private var cardStroke: Color {
-        sheetThemeColors?.cardStroke ?? Color(uiColor: .separator).opacity(0.5)
+        if onGlass { return surfaceScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08) }
+        return sheetThemeColors?.cardStroke ?? Color(uiColor: .separator).opacity(0.5)
+    }
+
+    /// The bars at the list's foot sit over scrolling rows.
+    private var footFill: AnyShapeStyle {
+        onGlass ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(cardFill)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            list
+            controls
+            content
         }
         .environment(\.colorScheme, surfaceScheme)
         .background(style == .sheet ? sheetThemeColors?.background.ignoresSafeArea() : nil)
+        .animation(.snappy(duration: 0.2), value: model.undo?.id)
+        .animation(.snappy(duration: 0.2), value: model.isSelecting)
         .task {
             while !Task.isCancelled {
                 now = Date()
@@ -115,103 +114,314 @@ struct AgentInboxView: View {
             }
         }
         .onAppear {
+            if let id = AgentInboxRouter.shared.highlightedID, let row = store.row(id: id) {
+                // The row the island points at may sit in the other scope.
+                model.scope = row.isArchived ? .archive : .inbox
+            }
             flash(AgentInboxRouter.shared.highlightedID)
             AgentInboxRouter.shared.highlightedID = nil
         }
+        .onDisappear { model.reset() }
     }
 
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 10) {
+        let unread = store.unreadActions.count
+        return HStack(spacing: 10) {
             Image(systemName: "tray").foregroundStyle(Color.accentColor)
-            Text(String(localized: "Agent Inbox", comment: "Inbox title"))
+            Text(model.isSelecting ? selectionTitle : String(localized: "Agent Inbox", comment: "Inbox title"))
                 .font(.headline)
+                .lineLimit(1)
+                .contentTransition(.opacity)
+            if unread > 0, !model.isSelecting {
+                Text(unread.formatted())
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.accentColor))
+                    .accessibilityLabel(String(localized: "\(unread) unread", comment: "Inbox unread count"))
+            }
             Spacer(minLength: 4)
-            if let onSwitchPresentation, let current = style.presentation {
-                PanelPresentationMenu(current: current, onSwitch: onSwitchPresentation, touchSized: PanelTouch.isTouchPlatform)
-                    .equatable()
+            if !actionsInRail {
+                AgentInboxMoreMenu(model: model, touchSized: touch)
+                if let onSwitchPresentation, let current = style.presentation {
+                    PanelPresentationMenu(current: current, onSwitch: onSwitchPresentation, touchSized: touch)
+                        .equatable()
+                }
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                        .panelTouchTarget(touch)
+                }
+                .help(String(localized: "Close (esc)", comment: "Agent inbox close button tooltip"))
+                .accessibilityLabel(String(localized: "Close Agent Inbox", comment: "Agent inbox close button"))
             }
-            Button(action: onClose) {
-                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
-                    .panelTouchTarget(PanelTouch.isTouchPlatform)
-            }
-            .help(String(localized: "Close (esc)", comment: "Agent inbox close button tooltip"))
-            .accessibilityLabel(String(localized: "Close Agent Inbox", comment: "Agent inbox close button"))
         }
         .buttonStyle(.borderless)
         // Touch buttons fill the row's height instead of adding to it.
         .padding(.leading, 12)
-        .padding(.trailing, PanelTouch.isTouchPlatform ? 4 : 12)
-        .padding(.vertical, PanelTouch.isTouchPlatform ? 0 : 8)
+        .padding(.trailing, touch && !actionsInRail ? 4 : 12)
+        .padding(.vertical, touch && !actionsInRail ? 0 : 8)
+        .frame(minHeight: actionsInRail ? 40 : nil)
+    }
+
+    private var selectionTitle: String {
+        model.selection.isEmpty
+            ? String(localized: "Select Messages", comment: "Inbox title while selecting")
+            : String(localized: "\(model.selection.count) Selected", comment: "Inbox title while selecting")
+    }
+
+    // MARK: - Controls
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            AgentInboxScopeBar(
+                scope: $model.scope,
+                inboxCount: store.rows.count(where: { !$0.isArchived }),
+                archiveCount: store.rows.count(where: \.isArchived)
+            )
+            HStack(spacing: 6) {
+                AgentInboxSearchField(text: $model.query)
+                AgentInboxFilterMenu(model: model, offersTabFilter: currentTabID != nil, touchSized: touch)
+                Button {
+                    model.isSelecting.toggle()
+                } label: {
+                    Text(model.isSelecting
+                         ? String(localized: "Done", comment: "Inbox: leave selection")
+                         : String(localized: "Select", comment: "Inbox: choose several messages"))
+                        .font(.subheadline.weight(model.isSelecting ? .semibold : .regular))
+                        .frame(minHeight: touch ? 36 : nil)
+                        .padding(.horizontal, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(store.isEmpty)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 
     // MARK: - List
 
-    /// A native list: rows scroll only vertically, and archive is the
-    /// system swipe action rather than a long-press lift.
     @ViewBuilder
-    private var list: some View {
-        VStack(spacing: 0) {
-            AgentInboxFilterBar(filter: $filter)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-
-            if store.isEmpty {
-                ContentUnavailableView(
-                    String(localized: "No Agent Messages", comment: "Inbox empty state title"),
-                    systemImage: "tray",
-                    description: Text(String(localized: "Hook messages from your agents land here.", comment: "Inbox empty state detail"))
-                )
-                .frame(maxHeight: .infinity)
+    private var content: some View {
+        let groups = model.groups(in: store, currentTabID: currentTabID)
+        Group {
+            if groups.isEmpty {
+                emptyState
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List {
-                    ForEach(sections, id: \.self) { section in
-                        let rows = store.rows(in: section)
-                        if !rows.isEmpty {
-                            Section {
-                                ForEach(rows) { row in
-                                    rowView(row)
-                                }
-                            } header: {
-                                AgentInboxSectionHeader(section: section, count: rows.count)
-                            }
+                list(groups)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                if let undo = model.undo {
+                    AgentInboxUndoToast(undo: undo, fill: footFill, stroke: cardStroke) {
+                        model.performUndo(in: store)
+                    } onExpire: {
+                        if model.undo?.id == undo.id { model.undo = nil }
+                    }
+                    .padding(.horizontal, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if model.isSelecting {
+                    AgentInboxSelectionBar(
+                        model: model,
+                        visibleIDs: groups.flatMap { $0.rows.map(\.id) },
+                        fill: footFill,
+                        touchSized: touch
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .padding(.bottom, model.isSelecting ? 0 : 10)
+        }
+    }
+
+    private func list(_ groups: [AgentInboxPanelModel.Group]) -> some View {
+        let tabNumbers = tabNumbers()
+        return ScrollViewReader { proxy in
+            List(selection: model.isSelecting ? $model.selection : nil) {
+                ForEach(groups) { group in
+                    Section {
+                        ForEach(group.rows) { row in
+                            rowView(row, tabNumber: row.windowId == windowId ? row.tabID.flatMap { tabNumbers[$0] } : nil)
+                        }
+                    } header: {
+                        AgentInboxGroupHeader(
+                            title: group.title,
+                            count: group.rows.count,
+                            action: groupAction(group)
+                        )
+                    } footer: {
+                        if model.scope == .archive, group.id == groups.last?.id {
+                            Text(String(localized: "Archived messages are removed two hours after they are archived.",
+                                        comment: "Inbox archive retention note"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .environment(\.editMode, .constant(model.isSelecting ? .active : .inactive))
+            .onChange(of: highlight) { _, id in
+                guard let id else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
             }
         }
     }
 
-    private func rowView(_ row: AgentInboxRow) -> some View {
-        let canArchive = row.section != .working && row.section != .archived
-        return AgentInboxRowView(
+    /// "Archive All" for a group with finished messages; "Clear" on the archive.
+    private func groupAction(_ group: AgentInboxPanelModel.Group) -> AgentInboxGroupHeader.Action? {
+        guard !model.isSelecting else { return nil }
+        switch model.scope {
+        case .inbox:
+            let ids = Set(group.archivable.map(\.id))
+            guard !ids.isEmpty else { return nil }
+            return .init(title: String(localized: "Archive All", comment: "Inbox section action")) {
+                model.archive(ids, in: store)
+            }
+        case .archive:
+            let ids = Set(group.rows.map(\.id))
+            return .init(title: String(localized: "Clear", comment: "Inbox archive section action"), destructive: true) {
+                model.delete(ids, in: store)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if store.isEmpty {
+            ContentUnavailableView(
+                String(localized: "No Agent Messages", comment: "Inbox empty state title"),
+                systemImage: "tray",
+                description: Text(String(localized: "Hook messages from your agents land here.", comment: "Inbox empty state detail"))
+            )
+        } else if !model.query.isEmpty || model.filtersActive {
+            ContentUnavailableView {
+                Label(String(localized: "No Matching Messages", comment: "Inbox empty filter title"), systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text(String(localized: "Try a different search or filter.", comment: "Inbox empty filter detail"))
+            } actions: {
+                Button(String(localized: "Clear Filters", comment: "Inbox empty filter action")) {
+                    model.query = ""
+                    model.statusFilter = .all
+                    model.unreadOnly = false
+                    model.currentTabOnly = false
+                }
+            }
+        } else if model.scope == .archive {
+            ContentUnavailableView(
+                String(localized: "Archive Is Empty", comment: "Inbox archive empty title"),
+                systemImage: "archivebox",
+                description: Text(String(localized: "Archived messages stay here for two hours.", comment: "Inbox archive empty detail"))
+            )
+        } else {
+            ContentUnavailableView(
+                String(localized: "All Caught Up", comment: "Inbox zero title"),
+                systemImage: "checkmark.circle",
+                description: Text(String(localized: "Messages you archive move to the archive.", comment: "Inbox zero detail"))
+            )
+        }
+    }
+
+    /// The hosting window's tabs as the rail and strip number them.
+    private func tabNumbers() -> [UUID: Int] {
+        guard let windowId, let tabsModel = TerminalWindowRegistry.tabsModel(for: windowId) else { return [:] }
+        var numbers: [UUID: Int] = [:]
+        for (index, tab) in tabsModel.navigationTabs.enumerated() { numbers[tab.id] = index + 1 }
+        return numbers
+    }
+
+    private func rowView(_ row: AgentInboxRow, tabNumber: Int?) -> some View {
+        AgentInboxRowView(
             row: row,
             now: now,
+            tabNumber: tabNumber,
+            isCurrentTab: row.tabID != nil && row.tabID == currentTabID,
             highlighted: highlight == row.id,
             unreachable: unreachableID == row.id,
             resolving: resolvingID == row.id,
-            onOpen: { open(row) }
+            onOpen: model.isSelecting || row.section == .working ? nil : { open(row) }
         )
+        .tag(row.id)
+        .id(row.id)
         .listRowBackground(cardFill)
         .listRowSeparatorTint(cardStroke)
         .listRowInsets(EdgeInsets())
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if row.status != .other {
+                Button { store.setRead(!row.isRead, ids: [row.id]) } label: {
+                    row.isRead
+                        ? Label(String(localized: "Mark as Unread", comment: "Inbox row action"), systemImage: "envelope.badge")
+                        : Label(String(localized: "Mark as Read", comment: "Inbox row action"), systemImage: "envelope.open")
+                }
+                .tint(.blue)
+            }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if canArchive {
-                Button { store.archive(row.id) } label: {
+            if row.isArchived {
+                Button(role: .destructive) { model.delete([row.id], in: store) } label: {
+                    Label(String(localized: "Delete", comment: "Inbox row action"), systemImage: "trash")
+                }
+                Button { model.unarchive([row.id], in: store) } label: {
+                    Label(String(localized: "Move to Inbox", comment: "Inbox row action"), systemImage: "tray.and.arrow.up")
+                }
+                .tint(.blue)
+            } else if row.canArchive {
+                Button { model.archive([row.id], in: store) } label: {
                     Label(String(localized: "Archive Message", comment: "Inbox row action"), systemImage: "archivebox")
                 }
                 .tint(.indigo)
             }
         }
-        .contextMenu {
-            if canArchive {
-                Button { store.archive(row.id) } label: {
-                    Label(String(localized: "Archive Message", comment: "Inbox row action"), systemImage: "archivebox")
-                }
+        .contextMenu { rowMenu(row) }
+    }
+
+    @ViewBuilder
+    private func rowMenu(_ row: AgentInboxRow) -> some View {
+        if row.section != .working {
+            Button { open(row) } label: {
+                Label(String(localized: "Open Pane", comment: "Inbox row action"), systemImage: "arrow.up.forward.square")
             }
+        }
+        if row.status != .other {
+            Button { store.setRead(!row.isRead, ids: [row.id]) } label: {
+                row.isRead
+                    ? Label(String(localized: "Mark as Unread", comment: "Inbox row action"), systemImage: "envelope.badge")
+                    : Label(String(localized: "Mark as Read", comment: "Inbox row action"), systemImage: "envelope.open")
+            }
+        }
+        if row.isArchived {
+            Button { model.unarchive([row.id], in: store) } label: {
+                Label(String(localized: "Move to Inbox", comment: "Inbox row action"), systemImage: "tray.and.arrow.up")
+            }
+        } else if row.canArchive {
+            Button { model.archive([row.id], in: store) } label: {
+                Label(String(localized: "Archive Message", comment: "Inbox row action"), systemImage: "archivebox")
+            }
+        }
+        if let summary = row.summary {
+            Button { UIPasteboard.general.string = summary } label: {
+                Label(String(localized: "Copy Message", comment: "Inbox row action"), systemImage: "doc.on.doc")
+            }
+        }
+        Button {
+            model.isSelecting = true
+            model.selection = [row.id]
+        } label: {
+            Label(String(localized: "Select", comment: "Inbox row action"), systemImage: "checkmark.circle")
+        }
+        Divider()
+        Button(role: .destructive) { model.delete([row.id], in: store) } label: {
+            Label(String(localized: "Delete", comment: "Inbox row action"), systemImage: "trash")
         }
     }
 
@@ -262,247 +472,5 @@ struct AgentInboxView: View {
             guard !Task.isCancelled else { return }
             highlight = nil
         }
-    }
-}
-
-private struct AgentInboxSectionHeader: View {
-    let section: AgentInboxSection
-    let count: Int
-
-    var body: some View {
-        HStack {
-            Text(section.title)
-            Spacer()
-            Text("\(count)").monospacedDigit()
-        }
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .textCase(nil)
-    }
-}
-
-private struct AgentInboxRowView: View {
-    let row: AgentInboxRow
-    let now: Date
-    let highlighted: Bool
-    let unreachable: Bool
-    let resolving: Bool
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            HStack(alignment: .top, spacing: 10) {
-                AgentInboxGlyph(agent: row.agent)
-                    .padding(.top, 1)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(row.summary ?? AgentInboxGlyph.displayName(for: row.agent))
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-
-                    // Hooks fire on several hosts at once; two rows can
-                    // otherwise look identical.
-                    if let host = row.host {
-                        HStack(spacing: 5) {
-                            AgentInboxHostChip(host: host)
-                            if let tab = row.tab {
-                                Text(tab)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .padding(.top, 1)
-                    } else if let tab = row.tab {
-                        Text(tab)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if unreachable {
-                        Text(String(localized: "This pane is no longer open.", comment: "Inbox row: its pane cannot be found"))
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 6) {
-                    if resolving {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Text(AgentInboxTime.short(row.receivedAt, now: now))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 4) {
-                        AgentInboxStatusDot(status: row.status)
-                        if let label = archivedStatusLabel {
-                            Text(label)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                .fixedSize()
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(highlighted ? Color.accentColor.opacity(0.10) : Color.clear)
-    }
-
-    /// The archive keeps the status the event had when it was moved there.
-    private var archivedStatusLabel: String? {
-        guard row.isArchived else { return nil }
-        switch row.status {
-        case .blocked: return String(localized: "Needs You", comment: "Archived row status")
-        case .failed: return String(localized: "Failed Runs", comment: "Archived row status")
-        case .done: return String(localized: "Finished", comment: "Archived row status")
-        case .other: return String(localized: "In Progress", comment: "Archived row status")
-        }
-    }
-}
-
-/// The agent's mark, drawn like the sidebar and tab bar draw it.
-struct AgentInboxGlyph: View {
-    let agent: String
-
-    var body: some View {
-        let id = AgentInboxAgentID.manifestID(for: agent)
-        if AgentBrandMark.mark(for: id) != nil {
-            AgentBrandMark(agentID: id, size: 18)
-                .frame(width: 22, height: 22)
-        } else {
-            AgentBrandMark(mark: .symbol("terminal"), size: 16)
-                .frame(width: 22, height: 22)
-        }
-    }
-
-    /// Product names are proper nouns and are not localized.
-    static func displayName(for agent: String) -> String {
-        switch AgentInboxAgentID.manifestID(for: agent) {
-        case "claude": "Claude"
-        case "codex": "Codex"
-        case "pi": "Pi"
-        case "omp": "oh-my-pi"
-        case "dsh": "DeepSeek"
-        case "hermes": "Hermes"
-        case "agy": "Antigravity"
-        default: agent
-        }
-    }
-}
-
-struct AgentInboxStatusDot: View {
-    let status: AgentInboxStatus
-
-    var body: some View {
-        Group {
-            if status == .done {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .black))
-                    .foregroundStyle(.green)
-            } else {
-                Circle()
-                    .strokeBorder(color, lineWidth: status == .other ? 1.5 : 0)
-                    .background(Circle().fill(status == .other ? .clear : color))
-                    .frame(width: 11, height: 11)
-            }
-        }
-        .frame(width: 15, height: 15)
-    }
-
-    private var color: Color {
-        switch status {
-        case .blocked: .orange
-        case .done: .green
-        case .failed: .red
-        case .other: .green
-        }
-    }
-}
-
-/// Compact elapsed time; `Text(_, style: .relative)` reads like a stopwatch.
-enum AgentInboxTime {
-    static func short(_ date: Date, now: Date = Date()) -> String {
-        let seconds = max(0, now.timeIntervalSince(date))
-        switch seconds {
-        case ..<60:
-            return String(localized: "Just Now", comment: "Inbox relative time")
-        case ..<3600:
-            return String(format: String(localized: "%lld min ago", comment: "Inbox relative time"), Int(seconds / 60))
-        case ..<86_400:
-            return String(format: String(localized: "%lld hr ago", comment: "Inbox relative time"), Int(seconds / 3600))
-        default:
-            return String(format: String(localized: "%lld d ago", comment: "Inbox relative time"), Int(seconds / 86_400))
-        }
-    }
-}
-
-private struct AgentInboxFilterBar: View {
-    @Binding var filter: AgentInboxView.Filter
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.sheetThemeColors) private var sheetThemeColors
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(AgentInboxView.Filter.allCases) { item in
-                let selected = item == filter
-                Button {
-                    withAnimation(.snappy(duration: 0.18)) { filter = item }
-                } label: {
-                    Text(item.title)
-                        .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(selected ? selectedFill : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(sheetThemeColors?.controlFill ?? (colorScheme == .dark ? Color.white.opacity(0.06) : Color(uiColor: .secondarySystemGroupedBackground)))
-        )
-    }
-
-    private var selectedFill: Color {
-        sheetThemeColors?.selectedControlFill ?? (colorScheme == .dark ? Color.white.opacity(0.14) : Color(uiColor: .systemBackground))
-    }
-}
-
-/// The machine a message came from.
-struct AgentInboxHostChip: View {
-    let host: String
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "server.rack")
-                .font(.system(size: 8, weight: .semibold))
-            Text(host)
-                .font(.caption2.weight(.medium))
-                .monospaced()
-                .lineLimit(1)
-        }
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 2)
-        .background(
-            Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05))
-        )
-        .accessibilityLabel(Text(String(localized: "Host", comment: "Inbox row host label") + " " + host))
     }
 }

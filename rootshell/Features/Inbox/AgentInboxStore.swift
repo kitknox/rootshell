@@ -56,8 +56,12 @@ nonisolated struct AgentInboxRow: Codable, Equatable, Sendable, Identifiable {
     /// When the row entered the archive. Retention runs from this moment, not
     /// from when the event arrived.
     var archivedAt: Date?
+    /// When the row last came back from the archive; the active lifetime restarts there.
+    var restoredAt: Date?
 
     var id: String { event.id }
+    /// When the row last entered the inbox.
+    var activeSince: Date { restoredAt ?? receivedAt }
     var agent: String { event.agent }
     var receivedAt: Date { event.at }
     var deepLink: URL { event.deepLink }
@@ -78,6 +82,9 @@ nonisolated struct AgentInboxRow: Codable, Equatable, Sendable, Identifiable {
     var isUnreadAction: Bool {
         !isRead && !isArchived && status != .other
     }
+
+    /// A running task is presence, not a finished message.
+    var canArchive: Bool { !isArchived && status != .other }
 
     init(event: AgentInboxItem, summary: String? = nil, host: String? = nil, tab: String? = nil,
          windowId: String? = nil, tabID: UUID? = nil, route: PushRoute? = nil,
@@ -107,15 +114,17 @@ nonisolated struct AgentInboxFeed: Codable, Equatable, Sendable {
 
     var isEmpty: Bool { rows.isEmpty }
 
+    /// Newest first; the archive by when rows entered it.
     func rows(in section: AgentInboxSection) -> [AgentInboxRow] {
-        rows.filter { $0.section == section }
-            .sorted { $0.receivedAt > $1.receivedAt }
+        let matching = rows.filter { $0.section == section }
+        guard section == .archived else { return matching.sorted { $0.receivedAt > $1.receivedAt } }
+        return matching.sorted { ($0.archivedAt ?? $0.receivedAt) > ($1.archivedAt ?? $1.receivedAt) }
     }
 
     /// Unread rows the island can act on, newest first. Rows past the active
     /// lifetime count as archived even before a sweep has run.
     func unreadActions(now: Date = Date()) -> [AgentInboxRow] {
-        rows.filter { $0.isUnreadAction && now.timeIntervalSince($0.receivedAt) < Self.activeLifetime }
+        rows.filter { $0.isUnreadAction && now.timeIntervalSince($0.activeSince) < Self.activeLifetime }
             .sorted { $0.receivedAt > $1.receivedAt }
     }
 
@@ -130,6 +139,7 @@ nonisolated struct AgentInboxFeed: Codable, Equatable, Sendable {
             merged.isRead = rows[index].isRead || row.isRead
             merged.isArchived = rows[index].isArchived
             merged.archivedAt = rows[index].archivedAt
+            merged.restoredAt = rows[index].restoredAt
             merged.summary = row.summary ?? rows[index].summary
             merged.host = row.host ?? rows[index].host
             merged.tab = row.tab ?? rows[index].tab
@@ -161,14 +171,67 @@ nonisolated struct AgentInboxFeed: Codable, Equatable, Sendable {
     static let archivedLifetime: TimeInterval = 2 * 60 * 60
 
     @discardableResult
+    mutating func setRead(_ read: Bool, ids: Set<String>) -> Bool {
+        var changed = false
+        for index in rows.indices where ids.contains(rows[index].id) && rows[index].isRead != read {
+            rows[index].isRead = read
+            changed = true
+        }
+        return changed
+    }
+
+    @discardableResult
     mutating func archive(_ id: String, now: Date = Date()) -> Bool {
-        guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
-        // A running task is presence, not a finished message.
-        guard rows[index].status != .other, !rows[index].isArchived else { return false }
-        rows[index].isArchived = true
-        rows[index].isRead = true
-        rows[index].archivedAt = now
-        return true
+        archive(ids: [id], now: now)
+    }
+
+    @discardableResult
+    mutating func archive(ids: Set<String>, now: Date = Date()) -> Bool {
+        var changed = false
+        for index in rows.indices where ids.contains(rows[index].id) && rows[index].canArchive {
+            rows[index].isArchived = true
+            rows[index].isRead = true
+            rows[index].archivedAt = now
+            changed = true
+        }
+        return changed
+    }
+
+    /// Moves archived rows back to the inbox for another active lifetime.
+    @discardableResult
+    mutating func unarchive(ids: Set<String>, now: Date = Date()) -> Bool {
+        var changed = false
+        for index in rows.indices where ids.contains(rows[index].id) && rows[index].isArchived {
+            rows[index].isArchived = false
+            rows[index].archivedAt = nil
+            rows[index].restoredAt = now
+            changed = true
+        }
+        return changed
+    }
+
+    @discardableResult
+    mutating func remove(ids: Set<String>) -> Bool {
+        let before = rows.count
+        rows.removeAll { ids.contains($0.id) }
+        return rows.count != before
+    }
+
+    /// Puts saved copies back as they were: the undo of archive, restore and delete.
+    @discardableResult
+    mutating func restore(_ saved: [AgentInboxRow]) -> Bool {
+        var changed = false
+        for row in saved {
+            if let index = rows.firstIndex(where: { $0.id == row.id }) {
+                guard rows[index] != row else { continue }
+                rows[index] = row
+            } else {
+                rows.append(row)
+            }
+            changed = true
+        }
+        if changed { rows.sort { $0.receivedAt > $1.receivedAt } }
+        return changed
     }
 
     /// Moves stale active rows into the archive and starts their retention.
@@ -184,7 +247,7 @@ nonisolated struct AgentInboxFeed: Codable, Equatable, Sendable {
                 continue
             }
             guard rows[index].status != .other,
-                  now.timeIntervalSince(rows[index].receivedAt) >= Self.activeLifetime else { continue }
+                  now.timeIntervalSince(rows[index].activeSince) >= Self.activeLifetime else { continue }
             rows[index].isArchived = true
             rows[index].isRead = true
             rows[index].archivedAt = now
@@ -249,7 +312,17 @@ final class AgentInboxStore {
            let decoded = try? JSONDecoder().decode(AgentInboxFeed.self, from: data) {
             feed = decoded
         }
-        if feed.sweepRetention(maxAge: Self.maxAge) { persist() }
+        let materialized = applyReadWatermark()
+        if feed.sweepRetention(maxAge: Self.maxAge) || materialized { persist() }
+    }
+
+    /// Writes the island's "mark all read" watermark into the rows and drops
+    /// it, so a row can be marked unread again afterwards.
+    @discardableResult
+    private func applyReadWatermark() -> Bool {
+        guard let readAt = AgentInboxReadMarker.lastReadAt() else { return false }
+        AgentInboxReadMarker.clear()
+        return feed.markRead { $0.receivedAt <= readAt }
     }
 
     var isEmpty: Bool { feed.isEmpty }
@@ -264,6 +337,12 @@ final class AgentInboxStore {
 
     func rows(in section: AgentInboxSection) -> [AgentInboxRow] { feed.rows(in: section) }
 
+    var rows: [AgentInboxRow] { feed.rows }
+
+    func rows(ids: Set<String>) -> [AgentInboxRow] {
+        feed.rows.filter { ids.contains($0.id) }
+    }
+
     func row(id: String) -> AgentInboxRow? {
         loadIfNeeded()
         return feed.rows.first { $0.id == id }
@@ -277,10 +356,8 @@ final class AgentInboxStore {
         guard isLoaded else { return false }
         let before = feed
         feed.insert(row)
-        // Materialize the island's "mark all read" watermark into the stored row.
-        if let readAt = AgentInboxReadMarker.lastReadAt() {
-            feed.markRead { $0.id == row.id && $0.receivedAt <= readAt }
-        }
+        // Materialize the island's "mark all read" watermark into the stored rows.
+        applyReadWatermark()
         // A late delivery can already be past the active lifetime.
         feed.sweepRetention(maxAge: Self.maxAge)
         guard feed != before else { return false }
@@ -291,7 +368,9 @@ final class AgentInboxStore {
 
     func sweepExpired(now: Date = Date()) {
         loadIfNeeded()
-        guard isLoaded, feed.sweepRetention(maxAge: Self.maxAge, now: now) else { return }
+        guard isLoaded else { return }
+        let materialized = applyReadWatermark()
+        guard feed.sweepRetention(maxAge: Self.maxAge, now: now) || materialized else { return }
         persist()
         islandNeedsUpdate()
     }
@@ -313,9 +392,32 @@ final class AgentInboxStore {
         mutate { $0.archive(id) }
     }
 
+    func archive(_ ids: Set<String>) {
+        mutate { $0.archive(ids: ids) }
+    }
+
+    func unarchive(_ ids: Set<String>) {
+        mutate { $0.unarchive(ids: ids) }
+    }
+
+    func setRead(_ read: Bool, ids: Set<String>) {
+        mutate { $0.setRead(read, ids: ids) }
+    }
+
+    func remove(_ ids: Set<String>) {
+        mutate { $0.remove(ids: ids) }
+    }
+
+    func restore(_ rows: [AgentInboxRow]) {
+        mutate { $0.restore(rows) }
+    }
+
     private func mutate(_ change: (inout AgentInboxFeed) -> Bool) {
         loadIfNeeded()
-        guard isLoaded, change(&feed) else { return }
+        guard isLoaded else { return }
+        // Before the change: "mark unread" must not be undone by an older watermark.
+        let materialized = applyReadWatermark()
+        guard change(&feed) || materialized else { return }
         persist()
         islandNeedsUpdate()
     }
@@ -360,6 +462,39 @@ final class AgentInboxStore {
                 deepLink: URL(string: "rootshell://pane/\(String(format: "%08d", index + 1))-0000-4000-8000-000000000000")!
             )
             record(AgentInboxRow(event: event, summary: summaries[index], host: seed.3, tab: seed.4), isNew: true)
+        }
+        // `-AgentInboxDemoLarge`: a busy inbox for bulk-action review.
+        guard arguments.contains("-AgentInboxDemoLarge") else { return }
+        let hosts = ["mac-mini-m4", "imac-zt", "oma.zt", "build-01"]
+        let tabs = ["web-app", "api", "docs", "infra", "app-ios"]
+        let statuses = ["done", "done", "blocked", "failed", "done"]
+        let agents = ["claude-code", "codex", "hermes", "oh-my-pi"]
+        for index in 0..<48 {
+            let event = AgentInboxItem(
+                id: "demo-bulk-\(index)",
+                agent: AgentInboxAgentID.manifestID(for: agents[index % agents.count]),
+                status: statuses[index % statuses.count],
+                at: now.addingTimeInterval(-Double(90 + index * 70)),
+                deepLink: AgentInboxLinks.inbox
+            )
+            let summary = String(format: String(localized: "Demo: task %lld finished its step", comment: "Demo seed text"), index + 1)
+            var row = AgentInboxRow(event: event, summary: summary, host: hosts[index % hosts.count], tab: tabs[index % tabs.count])
+            row.isRead = index % 3 == 0
+            record(row, isNew: false)
+        }
+        // A few already archived, so the archive has something to manage.
+        archive(Set((0..<10).map { "demo-bulk-\($0 * 4)" }))
+        // Bind some rows to the first window's tabs once it has registered.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard let windowId = TerminalWindowRegistry.registeredWindowIDs.first,
+                  let tabs = TerminalWindowRegistry.tabsModel(for: windowId)?.navigationTabs, !tabs.isEmpty else { return }
+            for index in 0..<12 {
+                guard var row = self.row(id: "demo-bulk-\(index)") else { continue }
+                row.windowId = windowId
+                row.tabID = tabs[index % tabs.count].id
+                self.restore([row])
+            }
         }
     }
     #endif

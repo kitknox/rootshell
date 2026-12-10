@@ -14,6 +14,12 @@ struct AgentInboxSidebarView: View {
     @Binding var isDragging: Bool
     let totalWidth: CGFloat
     let theme: ResolvedSheetTheme
+    let model: AgentInboxPanelModel
+    var windowId: String?
+    var currentTabID: UUID?
+    var actionsInRail = false
+    /// Lifts the content above a terminal-owned keyboard; the row ignores the keyboard.
+    var bottomClearance: CGFloat = 0
     let onClose: () -> Void
     let onSwitchPresentation: (PanelPresentation) -> Void
 
@@ -40,7 +46,9 @@ struct AgentInboxSidebarView: View {
                 backgroundColor: roundedPanes ? .clear : background,
                 onCommit: { SettingsStore.shared.set(Settings.AgentInbox.sidebarWidth, Double($0)) }
             )
-            AgentInboxView(style: .sidebar, onClose: onClose, onSwitchPresentation: onSwitchPresentation)
+            AgentInboxView(style: .sidebar, model: model, windowId: windowId, currentTabID: currentTabID,
+                           actionsInRail: actionsInRail, onClose: onClose, onSwitchPresentation: onSwitchPresentation)
+                .padding(.bottom, bottomClearance)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(background)
                 .clipShape(PaneCardStyle.trailingColumnShape(rounded: roundedPanes))
@@ -57,6 +65,10 @@ struct AgentInboxHUD: View {
     /// Covers the whole terminal area instead of floating.
     let fills: Bool
     let theme: ResolvedSheetTheme
+    let model: AgentInboxPanelModel
+    var windowId: String?
+    var currentTabID: UUID?
+    var actionsInRail = false
     let onClose: () -> Void
     let onSwitchPresentation: (PanelPresentation) -> Void
     /// Set while Integrated tabs join the terminal card this panel covers.
@@ -73,7 +85,8 @@ struct AgentInboxHUD: View {
             forwardsAgentInboxToggle: true,
             onDismiss: onClose
         ) {
-            AgentInboxView(style: fills ? .full : .overlay, onClose: onClose, onSwitchPresentation: onSwitchPresentation)
+            AgentInboxView(style: fills ? .full : .overlay, model: model, windowId: windowId, currentTabID: currentTabID,
+                           actionsInRail: actionsInRail, onClose: onClose, onSwitchPresentation: onSwitchPresentation)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .panelHUDBackground(fills: fills, theme: theme, rounded: roundedPanes, cardBackdrop: paneCardBackdrop,
                                     integratedTabJoin: integratedTabJoin)
@@ -93,13 +106,24 @@ extension HUDResizing {
 struct AgentInboxPhoneSheetModifier: ViewModifier {
     @Binding var isPresented: Bool
     let sheetTheme: ResolvedSheetTheme
+    let model: AgentInboxPanelModel
+    var windowId: String?
+    var currentTabID: UUID?
     let onClose: () -> Void
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $isPresented) {
-            AgentInboxView(style: .sheet, onClose: onClose, onSwitchPresentation: nil)
-                .presentationDetents([.large])
-                .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
+            // On a side-rail display (Duo's front) the sheet's own bar runs beside it.
+            PanelSheetNavigation {
+                PanelSideRailReader { inRail in
+                    AgentInboxView(style: .sheet, model: model, windowId: windowId, currentTabID: currentTabID,
+                                   actionsInRail: inRail, onClose: onClose, onSwitchPresentation: nil)
+                        .modifier(AgentInboxSheetRail(active: inRail, model: model, onClose: onClose))
+                }
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
         }
     }
 }

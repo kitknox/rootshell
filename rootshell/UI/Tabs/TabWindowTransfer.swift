@@ -74,6 +74,10 @@ enum TerminalWindowRegistry {
         models.values.compactMap(\.model)
     }
 
+    #if DEBUG
+    static var registeredWindowIDs: [String] { Array(models.keys) }
+    #endif
+
     static func sceneSessionId(for windowId: String) -> String? {
         models[windowId]?.sceneSessionId
     }
