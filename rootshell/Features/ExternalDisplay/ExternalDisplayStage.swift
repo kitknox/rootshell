@@ -90,12 +90,11 @@ struct ExternalDisplayStageModifier: ViewModifier {
     }
 }
 
-/// Under the scaled stage: what is happening, font size, and a way back to mirroring.
+/// Under the scaled stage: what is happening, and font size for terminal panes.
 struct ExternalDisplayStageBar: View {
     static let height: CGFloat = 40
 
     let presentation: ExternalDisplayPresentation
-    @Setting(Settings.Window.externalDisplayEnabled) private var enabled
 
     var body: some View {
         HStack(spacing: 4) {
@@ -104,21 +103,14 @@ struct ExternalDisplayStageBar: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
             Spacer(minLength: 4)
-            fontButton(.decreaseFontSize, systemImage: "textformat.size.smaller",
-                       label: String(localized: "Decrease Font Size", comment: "External display bar button"))
-            fontButton(.increaseFontSize, systemImage: "textformat.size.larger",
-                       label: String(localized: "Increase Font Size", comment: "External display bar button"))
-            Spacer(minLength: 4)
-            Button(String(localized: "Mirror", comment: "External display: stop presenting the terminal and mirror the screen")) {
-                enabled = false
+            // A page tab or a focused remote screen has no font to change.
+            if let terminal = presentation.focusedTerminal {
+                fontButton(.decreaseFontSize, terminal: terminal, systemImage: "textformat.size.smaller",
+                           label: String(localized: "Decrease Font Size", comment: "External display bar button"))
+                fontButton(.increaseFontSize, terminal: terminal, systemImage: "textformat.size.larger",
+                           label: String(localized: "Increase Font Size", comment: "External display bar button"))
+                    .padding(.trailing, 6)
             }
-            .font(.footnote.weight(.semibold))
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            // A config file without write-back pins these, as Settings shows.
-            .disabled(SettingFileLock.isReadOnly(Settings.Window.externalDisplayEnabled.name))
-            .padding(.trailing, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.regularMaterial, in: .rect(cornerRadius: 10))
@@ -128,11 +120,9 @@ struct ExternalDisplayStageBar: View {
 
     /// The same font size change as ⌘+ / ⌘− and pinch, on the focused pane.
     /// Posted from the pane so only this window takes it.
-    private func fontButton(_ name: Notification.Name, systemImage: String, label: String) -> some View {
-        // A page tab or a focused remote screen has no font to change.
-        let terminal = presentation.focusedTerminal
-        return Button {
-            guard let terminal else { return }
+    private func fontButton(_ name: Notification.Name, terminal: Ghostty.TerminalView,
+                            systemImage: String, label: String) -> some View {
+        Button {
             NotificationCenter.default.post(name: name, object: terminal)
         } label: {
             Image(systemName: systemImage)
@@ -140,8 +130,7 @@ struct ExternalDisplayStageBar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(terminal == nil ? .tertiary : .primary)
-        .disabled(terminal == nil)
+        .foregroundStyle(.primary)
         .accessibilityLabel(label)
     }
 }
