@@ -63,6 +63,7 @@ final class TabCloseGPU {
         case .glass: [.plates,.dust,.resolveGlass]
         case .blackHole: [.accretion,.lens]
         case .slime: [.slime,.resolveSlime]
+        case .crt: [.crt,.resolveCRT]
         case .off: []
         }
         for program in programs { _ = pipeline(program) }
@@ -70,7 +71,7 @@ final class TabCloseGPU {
     }
 
     enum Program {
-        case accretion, lens, plates, resolveGlass, dust, slime, resolveSlime
+        case accretion, lens, plates, resolveGlass, dust, slime, resolveSlime, crt, resolveCRT
 
         var fragment: String {
             switch self {
@@ -81,6 +82,8 @@ final class TabCloseGPU {
             case .dust: "closeDustFragment"
             case .slime: "closeSlimeFragment"
             case .resolveSlime: "closeSlimeComposite"
+            case .crt: "closeCRTFragment"
+            case .resolveCRT: "closeCRTComposite"
             }
         }
 
@@ -107,7 +110,9 @@ final class TabCloseGPU {
             descriptor.rasterSampleCount = glassSampleCount
         }
         let color = descriptor.colorAttachments[0]!
-        color.pixelFormat = glassGeometry || program == .accretion || program == .slime ? .rgba16Float : .bgra8Unorm
+        // The CRT resolve writes extended range straight to an EDR layer.
+        let halfFloat = glassGeometry || program == .accretion || program == .slime || program == .crt || program == .resolveCRT
+        color.pixelFormat = halfFloat ? .rgba16Float : .bgra8Unorm
         color.isBlendingEnabled = glassGeometry
         color.sourceRGBBlendFactor = .one
         color.sourceAlphaBlendFactor = .one
@@ -131,6 +136,12 @@ extension Logger {
 /// Built on the main actor, then driven only by the view's render thread.
 nonisolated protocol TabCloseSceneRenderer: AnyObject {
     var isFinished: Bool { get }
+    /// Peak EDR white over SDR white, set once before the first frame.
+    func prepare(headroom: Float)
     func draw(command: MTLCommandBuffer, target: MTLRenderPassDescriptor,
               uniforms: SIMD4<Float>, source: MTLTexture, backdrop: MTLTexture?) -> Bool
+}
+
+extension TabCloseSceneRenderer {
+    nonisolated func prepare(headroom: Float) {}
 }

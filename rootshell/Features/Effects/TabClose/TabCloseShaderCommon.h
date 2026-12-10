@@ -75,4 +75,11 @@ static inline float holeRadius(float t) {
 // Slime timeline end. TabCloseSlimeRenderer finishes here.
 constant float slimeDuration = 2.0;
 
+// CRT power-off timeline, in seconds. TabCloseCRTRenderer ends at crtDuration.
+constant float crtSquashStart = .03;
+constant float crtSquashEnd = .27;
+constant float crtSweepStart = .31;
+constant float crtDot = .45;
+constant float crtDuration = .86;
+
 }

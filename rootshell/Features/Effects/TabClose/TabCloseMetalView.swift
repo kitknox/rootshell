@@ -39,6 +39,9 @@ final class TabCloseMetalView: UIView {
         case .slime:
             guard let slime = TabCloseSlimeRenderer(gpu: gpu) else { return nil }
             renderer = slime
+        case .crt:
+            guard let crt = TabCloseCRTRenderer(gpu: gpu) else { return nil }
+            renderer = crt
         case .off:
             return nil
         }
@@ -47,7 +50,14 @@ final class TabCloseMetalView: UIView {
         super.init(frame: .zero)
         let layer = metalLayer
         layer.device = gpu.device
-        layer.pixelFormat = .bgra8Unorm
+        if effect == .crt {
+            // The collapsed beam and the spot are brighter than SDR white where the panel allows.
+            layer.pixelFormat = .rgba16Float
+            layer.colorspace = CGColorSpace(name: CGColorSpace.extendedSRGB)
+            layer.wantsExtendedDynamicRangeContent = true
+        } else {
+            layer.pixelFormat = .bgra8Unorm
+        }
         layer.framebufferOnly = true
         layer.isOpaque = false
         playback.layer = layer
@@ -102,8 +112,18 @@ final class TabCloseMetalView: UIView {
         guard !started, !ended, let scene = window?.windowScene, scene.activationState == .foregroundActive,
               bounds.width >= 1, bounds.height >= 1 else { return }
         started = true
-        playback.start()
+        playback.start(headroom: Float(edrHeadroom))
         updateSuccessorPolling()
+    }
+
+    /// Potential, not current: current collapses at full brightness and ramps
+    /// only once EDR content is on screen.
+    private var edrHeadroom: CGFloat {
+        #if os(visionOS)
+        1
+        #else
+        window?.windowScene?.screen.potentialEDRHeadroom ?? 1
+        #endif
     }
 
     private func finish() {
@@ -181,8 +201,9 @@ private nonisolated final class TabClosePlayback: NSObject, @unchecked Sendable 
         shared.withLock { $0.cancelled = true }
     }
 
-    func start() {
+    func start(headroom: Float) {
         let thread = Thread { [self] in
+            renderer.prepare(headroom: headroom)
             let link = CADisplayLink(target: self, selector: #selector(step(_:)))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
             link.add(to: .current, forMode: .default)
