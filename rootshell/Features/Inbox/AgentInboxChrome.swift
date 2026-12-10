@@ -335,26 +335,6 @@ struct AgentInboxRailItems: ToolbarContent {
         .visibilityPriority(.high)
     }
 }
-
-/// Opens the inbox from the window's rail while unread messages wait.
-@available(iOS 27.1, *)
-struct AgentInboxRailOpenItem: ToolbarContent {
-    let unread: Int
-    let onOpen: () -> Void
-
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button(action: onOpen) {
-                Label(String(localized: "Agent Inbox", comment: "Rail button that opens the agent inbox"), systemImage: "tray.full")
-            }
-            .labelStyle(.iconOnly)
-            .badge(unread)
-            .accessibilityValue(String(localized: "\(unread) unread", comment: "Inbox unread count"))
-        }
-        // The tab button keeps its slot; this one moves into "…" first.
-        .visibilityPriority(.low)
-    }
-}
 #endif
 
 /// The phone sheet's own rail, inside `PanelSheetNavigation`.

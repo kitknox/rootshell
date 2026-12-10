@@ -37,13 +37,6 @@ extension MainView {
         #endif
     }
 
-    /// Unread messages and no inbox up: the inner display's rail offers to open it.
-    /// The front rail has no slot to spare; its tab button's menu opens the inbox.
-    var agentInboxRailUnread: Int {
-        guard showsDuoSideRail, !duoLayout.isFrontDisplay, !showAgentInbox else { return 0 }
-        return AgentInboxStore.shared.unreadActions.count
-    }
-
     var agentInboxSidebarCurrentWidth: CGFloat {
         agentInboxShowsSidebar ? agentInboxSidebarWidth : 0
     }

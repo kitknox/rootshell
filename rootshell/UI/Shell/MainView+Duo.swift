@@ -139,8 +139,6 @@ extension MainView {
                             onSwitchPresentation: { switchAgentInboxPresentation($0) },
                             onClose: { closeAgentInbox() }
                         )
-                    } else if agentInboxRailUnread > 0 {
-                        AgentInboxRailOpenItem(unread: agentInboxRailUnread, onOpen: { openAgentInbox() })
                     }
                 }
         } else {
