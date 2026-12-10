@@ -51,6 +51,7 @@ final class ExternalDisplayPresentation {
     func attach(windowId: String, tabsModel: TabsModel) {
         if let old = self.windowId, old != windowId {
             Self.contentScales[old] = nil
+            Self.screens[old] = nil
         }
         self.windowId = windowId
         self.tabsModel = tabsModel
@@ -89,14 +90,30 @@ final class ExternalDisplayPresentation {
         contentScales[windowId]
     }
 
+    /// Window id to its display while presenting.
+    private static var screens: [String: Screen] = [:]
+
+    /// Display pixels per point of a view in this window while it presents:
+    /// the stage's content scale, or for a view shown whole and fitted (a
+    /// remote screen taken full screen) that fit at the display's scale.
+    static func mirroredPixelDensity(forWindow windowId: String, viewSize: CGSize, fitsWhole: Bool) -> CGFloat? {
+        guard let scale = contentScales[windowId] else { return nil }
+        guard fitsWhole, let screen = screens[windowId], viewSize.width > 0, viewSize.height > 0 else { return scale }
+        return min(screen.size.width / viewSize.width, screen.size.height / viewSize.height) * screen.scale
+    }
+
     private func applyContentScale() {
         guard let windowId else { return }
         let scale = screen.map { $0.scale * CGFloat(zoom) }
-        guard Self.contentScales[windowId] != scale else { return }
+        guard Self.contentScales[windowId] != scale || Self.screens[windowId] != screen else { return }
+        Self.screens[windowId] = screen
         Self.contentScales[windowId] = scale
         for tab in tabsModel?.tabs ?? [] {
             for terminal in tab.splitTree.terminalLeaves {
                 terminal.refreshContentScale()
+            }
+            for pane in tab.splitTree {
+                (pane as? VNCPaneView)?.refreshMatchClientDensity()
             }
         }
         #if !targetEnvironment(macCatalyst) && !os(visionOS)
