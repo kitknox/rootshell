@@ -3,6 +3,25 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.19-191 - December 10, 2026
+
+### External Displays and AirPlay
+
+- **KVM and Screen Sharing** show smoother pointer movement, panning, and zooming on external displays and AirPlay, both in split tabs and in full screen. Tab previews also show the live remote picture.
+- **Match Client** in High Performance Screen Sharing sizes the remote Mac desktop to the pixels the pane occupies on the external display. Entering or leaving full screen adjusts the size. A full-screen session can use standard resolution on a 1080p monitor and Retina resolution on a 4K monitor.
+- **Text-size controls** appear in the external display bar only when a terminal has focus. To return to screen mirroring, turn off Use External Display in Settings > Window > Display.
+
+### Rex Panes and Agent Inbox
+
+- **Agent notifications** open the Rex pane that sent them, even after you move it to another tab. Agent Inbox can also find the pane after it reattaches. Both require a version of `rootshell-notify` on the agent host that sends the Rex block ID.
+- **Rex pane text** grows back as space allows when another client controls the terminal dimensions. Previously, the text could stay stuck at a small size.
+- **On iPhone Duo**, press and hold the numbered tab button on the inner display’s side rail and choose Agent Inbox. The menu shows your unread count, and incoming messages no longer add a separate inbox button to the rail.
+
+### Tab Effects and Connections
+
+- **CRT Power-Off** collapses the closing tab into a bright horizontal line, then a glowing dot that fades. Try it with Preview Effect in Settings > Appearance > Tab Close Effects.
+- **Connection-type buttons** at the top of the iPad connection sheet stay sharp as you scroll through them.
+
 ## 1.0.19-190 - December 9, 2026
 
 ### External Displays and AirPlay
