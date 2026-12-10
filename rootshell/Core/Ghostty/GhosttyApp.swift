@@ -522,7 +522,7 @@ extension Ghostty {
                 userdata: Unmanaged.passUnretained(self).toOpaque(),
                 supports_selection_clipboard: true,
                 wakeup_cb: { userdata in App.wakeup(userdata) },
-                action_cb: { app, target, action in return App.action(app!, target: target, action: action) },
+                action_cb: { app, target, action in return App.action(app, target: target, action: action) },
                 read_clipboard_cb: { userdata, loc, state, mimes, mimesLen, list in
                     App.readClipboard(
                         userdata, location: loc, state: state,
@@ -540,8 +540,13 @@ extension Ghostty {
             )
 
             // Create the ghostty app
+            guard let cConfig = config.config else {
+                logger.critical("Ghostty config is missing; cannot create the app")
+                readiness = .error
+                return
+            }
             let appSP = LaunchSignposts.begin("launch.ghostty.appNew")
-            guard let app = ghostty_app_new(&runtime_cfg, config.config) else {
+            guard let app = ghostty_app_new(&runtime_cfg, cConfig) else {
                 LaunchSignposts.end("launch.ghostty.appNew", appSP)
                 logger.critical("ghostty_app_new returned nil!")
                 readiness = .error
@@ -1497,7 +1502,7 @@ extension Ghostty {
                 }
                 cStrings.append(dup)
             }
-            let pointers: [UnsafePointer<CChar>?] = cStrings.map { UnsafePointer($0) }
+            let pointers: [UnsafePointer<CChar>] = cStrings.map { UnsafePointer($0) }
             pointers.withUnsafeBufferPointer { buffer in
                 ghostty_surface_set_redact(surface, buffer.baseAddress, UInt(strings.count), 0, 1)
             }
@@ -2655,8 +2660,7 @@ extension Ghostty {
                         return true
                     }
 
-                    guard let titleCStr = titleAction.title else { return true }
-                    guard let title = String(cString: titleCStr, encoding: .utf8) else { return true }
+                    guard let title = String(cString: titleAction.title, encoding: .utf8) else { return true }
 
                     // Background tick on main: deliver inline when the delegate is
                     // already registered so a title flood never becomes a queue of
@@ -2704,8 +2708,8 @@ extension Ghostty {
                 // Phase 2 routes these ops to the surface's TmuxController to
                 // map windows->tabs and panes->splits. For now we walk the
                 // batch to validate the C ABI end to end, then free it.
-                if target.tag == GHOSTTY_TARGET_SURFACE,
-                   let payload = action.action.tmux_reconcile {
+                if target.tag == GHOSTTY_TARGET_SURFACE {
+                    let payload = action.action.tmux_reconcile
                     let surface = target.target.surface
                     // Decode synchronously (reads the payload's op accessors).
                     // Do NOT free the payload yet: it holds viewer-pane refcounts
@@ -2724,7 +2728,7 @@ extension Ghostty {
                     // so applying on the next main-actor turn is safe. The
                     // owner is held weakly; a tab closed before the apply
                     // runs just skips it.
-                    if let userdata = ghostty_surface_userdata(surface),
+                    if let surface, let userdata = ghostty_surface_userdata(surface),
                        let owner = Self.terminalView(fromSurfaceUserdata: userdata) {
                         let delivery = TmuxReconcileDelivery(owner: owner, ops: ops, payload: payload)
                         // Creating tabs and panes is UI work: hold it for the
@@ -2771,7 +2775,7 @@ extension Ghostty {
                         body = ""
                     }
                     let reply = TmuxCommandReply(tag: response.tag, body: body, isError: response.is_err)
-                    if let userdata = ghostty_surface_userdata(surface),
+                    if let surface, let userdata = ghostty_surface_userdata(surface),
                        let owner = Self.terminalView(fromSurfaceUserdata: userdata) {
                         Task { @MainActor in
                             owner.tmuxController?.handleCommandReply(reply)
@@ -2787,7 +2791,7 @@ extension Ghostty {
                 // would only matter mid-display anyway).
                 if target.tag == GHOSTTY_TARGET_SURFACE {
                     let surface = target.target.surface
-                    if let userdata = ghostty_surface_userdata(surface),
+                    if let surface, let userdata = ghostty_surface_userdata(surface),
                        let owner = Self.terminalView(fromSurfaceUserdata: userdata) {
                         Task { @MainActor in
                             owner.tmuxController?.noteSessionsChanged()
@@ -2811,7 +2815,7 @@ extension Ghostty {
                         name = ""
                     }
                     let sessionId = Int(clamping: info.session_id)
-                    if let userdata = ghostty_surface_userdata(surface),
+                    if let surface, let userdata = ghostty_surface_userdata(surface),
                        let owner = Self.terminalView(fromSurfaceUserdata: userdata) {
                         Task { @MainActor in
                             if let controller = owner.tmuxController {
@@ -2838,8 +2842,7 @@ extension Ghostty {
                     let surface = target.target.surface
                     let surfaceId = Int(bitPattern: surface)
 
-                    guard let pwdCStr = pwdAction.pwd else { return true }
-                    guard let pwd = String(cString: pwdCStr, encoding: .utf8) else { return true }
+                    guard let pwd = String(cString: pwdAction.pwd, encoding: .utf8) else { return true }
 
                     Task { @MainActor in
                         if let delegate = appInstance.surfaceDelegates[surfaceId]?.delegate {
@@ -2930,8 +2933,8 @@ extension Ghostty {
                     let surface = target.target.surface
                     let surfaceId = Int(bitPattern: surface)
 
-                    let title = notificationAction.title != nil ? String(cString: notificationAction.title!, encoding: .utf8) : nil
-                    let body = notificationAction.body != nil ? String(cString: notificationAction.body!, encoding: .utf8) : nil
+                    let title = String(cString: notificationAction.title, encoding: .utf8)
+                    let body = String(cString: notificationAction.body, encoding: .utf8)
 
                     Task { @MainActor in
                         if let delegate = appInstance.surfaceDelegates[surfaceId]?.delegate {
@@ -3057,8 +3060,8 @@ extension Ghostty {
                 // Not gated on isBackgrounded: like command finished, a program
                 // blocking or finishing while backgrounded must reach the inbox.
                 // The payload is only valid during this callback, so copy it here.
-                guard target.tag == GHOSTTY_TARGET_SURFACE,
-                      let payload = action.action.program_status else { return true }
+                guard target.tag == GHOSTTY_TARGET_SURFACE else { return true }
+                let payload = action.action.program_status
                 let surfaceId = Int(bitPattern: target.target.surface)
                 let report = Ghostty.Action.ProgramStatus(c: payload.pointee)
                 if ProgramStatusDebugLogger.shared.isEnabled {
@@ -3206,8 +3209,8 @@ extension Ghostty {
                     let surfaceId = Int(bitPattern: surface)
 
                     let url: String?
-                    if let urlPtr = mouseOverLink.url, mouseOverLink.len > 0 {
-                        let buf = UnsafeRawBufferPointer(start: urlPtr, count: Int(mouseOverLink.len))
+                    if mouseOverLink.len > 0 {
+                        let buf = UnsafeRawBufferPointer(start: mouseOverLink.url, count: Int(mouseOverLink.len))
                         url = String(bytes: buf, encoding: .utf8)
                     } else {
                         url = nil
@@ -3225,8 +3228,8 @@ extension Ghostty {
             case GHOSTTY_ACTION_OPEN_URL:
                 if isBackgrounded { return true }
                 let openUrl = action.action.open_url
-                guard let urlPtr = openUrl.url, openUrl.len > 0 else { return true }
-                let buf = UnsafeRawBufferPointer(start: urlPtr, count: Int(openUrl.len))
+                guard openUrl.len > 0 else { return true }
+                let buf = UnsafeRawBufferPointer(start: openUrl.url, count: Int(openUrl.len))
                 let urlString = String(bytes: buf, encoding: .utf8) ?? ""
                 let surfaceId = target.tag == GHOSTTY_TARGET_SURFACE ? Int(bitPattern: target.target.surface) : nil
 
@@ -3251,8 +3254,8 @@ extension Ghostty {
         private static func readClipboard(
             _ userdata: UnsafeMutableRawPointer?,
             location: ghostty_clipboard_e,
-            state: UnsafeMutableRawPointer?,
-            mimes: UnsafePointer<UnsafePointer<CChar>?>?,
+            state: UnsafeMutableRawPointer,
+            mimes: UnsafePointer<UnsafePointer<CChar>>,
             mimesLen: Int,
             list: Bool
         ) -> ghostty_clipboard_read_result_e {
@@ -3278,14 +3281,11 @@ extension Ghostty {
             let pasteboard = UIPasteboard.general
             var contents: [(mime: String, data: Data)] = []
             var seen = Set<String>()
-            if let mimes {
-                for i in 0..<mimesLen {
-                    guard let ptr = mimes[i] else { continue }
-                    let mime = String(cString: ptr)
-                    guard seen.insert(mime).inserted,
-                          let data = pasteboard.ghosttyData(forMime: mime) else { continue }
-                    contents.append((mime, data))
-                }
+            for i in 0..<mimesLen {
+                let mime = String(cString: mimes[i])
+                guard seen.insert(mime).inserted,
+                      let data = pasteboard.ghosttyData(forMime: mime) else { continue }
+                contents.append((mime, data))
             }
             let available = list ? pasteboard.ghosttyAvailableMimes() : []
 
@@ -3303,8 +3303,8 @@ extension Ghostty {
 
         private static func confirmReadClipboard(
             _ userdata: UnsafeMutableRawPointer?,
-            confirm: UnsafePointer<ghostty_clipboard_confirm_s>?,
-            state: UnsafeMutableRawPointer?,
+            confirm: UnsafePointer<ghostty_clipboard_confirm_s>,
+            state: UnsafeMutableRawPointer,
             request: ghostty_clipboard_request_e
         ) {
             #if os(iOS) || os(visionOS)
@@ -3315,10 +3315,6 @@ extension Ghostty {
             guard let userdata = userdata,
                   let terminalView = Self.terminalView(fromSurfaceUserdata: userdata),
                   let surface = terminalView.surface else { return }
-            guard let confirm else {
-                ghostty_surface_deny_clipboard_request(surface, state)
-                return
-            }
             let c = confirm.pointee
             var complete = ghostty_clipboard_complete_s(
                 contents: c.contents,
@@ -3337,7 +3333,7 @@ extension Ghostty {
             _ surface: ghostty_surface_t,
             contents: [(mime: String, data: Data)],
             available: [String],
-            state: UnsafeMutableRawPointer?
+            state: UnsafeMutableRawPointer
         ) {
             var cStrings: [UnsafeMutablePointer<CChar>] = []
             var cDatas: [UnsafeMutableRawPointer] = []
@@ -3365,7 +3361,7 @@ extension Ghostty {
                     len: entry.data.count))
             }
 
-            var cAvailable: [UnsafePointer<CChar>?] = []
+            var cAvailable: [UnsafePointer<CChar>] = []
             for mime in available {
                 guard let str = strdup(mime) else { continue }
                 cStrings.append(str)
@@ -3390,12 +3386,12 @@ extension Ghostty {
         private static func writeClipboard(
             _ userdata: UnsafeMutableRawPointer?,
             location: ghostty_clipboard_e,
-            content: UnsafePointer<ghostty_clipboard_content_s>?,
+            content: UnsafePointer<ghostty_clipboard_content_s>,
             len: Int,
             confirm: Bool
         ) {
             #if os(iOS) || os(visionOS)
-            guard let content = content, len > 0 else { return }
+            guard len > 0 else { return }
             // Preview surfaces replay captured remote output; never let it write.
             guard let userdata,
                   let terminalView = Self.terminalView(fromSurfaceUserdata: userdata) else { return }
@@ -3411,11 +3407,11 @@ extension Ghostty {
             var item: [String: String] = [:]
             for i in 0..<len {
                 let entry = content[i]
-                guard let mimePtr = entry.mime, let dataPtr = entry.data, entry.len > 0 else { continue }
-                let mime = String(cString: mimePtr)
+                guard entry.len > 0 else { continue }
+                let mime = String(cString: entry.mime)
                 guard let uti = Self.pasteboardUTI(forMime: mime),
                       UTType(uti)?.conforms(to: .text) == true else { continue }
-                let bytes = UnsafeRawBufferPointer(start: dataPtr, count: entry.len)
+                let bytes = UnsafeRawBufferPointer(start: entry.data, count: entry.len)
                 item[uti] = String(decoding: bytes, as: UTF8.self)
             }
 
