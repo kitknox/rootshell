@@ -3,9 +3,9 @@
 //  rootshell
 //
 //  Keeps one block's data stream running into its pane: opens it with a
-//  ticket, turns the snapshot into a replay, passes the program's output
-//  on, and after a dropped connection resumes from the exact byte reached
-//  or starts over. Runs off the main actor.
+//  ticket, puts the snapshot it starts with into the pane's surface, passes
+//  the program's output on, and after a dropped connection resumes from the
+//  exact byte reached or starts over. Runs off the main actor.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -15,8 +15,8 @@ import os
 
 nonisolated final class RexBlockStream: @unchecked Sendable {
     enum Event: Sendable {
-        /// The replay is on its way to the surface: the pane shows the block.
-        /// `hold` numbers the wait its output is under, if any.
+        /// The snapshot's screen is decoded and about to be shown, once the
+        /// pane is at its grid. `hold` numbers that wait, if there is one.
         case live(cols: Int, rows: Int, hold: Int?)
         case resized(cols: Int, rows: Int, owner: String?, hold: Int?)
         case childExited(code: Int)
@@ -35,12 +35,33 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
     private let onEvent: @Sendable (Event) -> Void
     /// Returns once the pane has read everything written to it so far.
     private let settled: @Sendable () async -> Void
+    /// A restore for the snapshot a stream starts with, made for the pane's
+    /// surface as it is now.
+    private let makeSnapshot: @Sendable () async -> GhosttySnapshotRestore?
+    /// Shows a decoded snapshot in the pane's surface, and says which one.
+    private let applySnapshot: @Sendable (GhosttySnapshotRestore, _ force: Bool) async -> (GhosttySnapshotRestore.Applied, SnapshotTarget?)
+    /// Feeds the snapshot's bytes after its screen into that same surface.
+    /// Nil when the surface is no longer the pane's.
+    private let feedSnapshot: @Sendable (GhosttySnapshotRestore, Data, SnapshotTarget) async -> GhosttySnapshotRestore.Status?
     private let state = OSAllocatedUnfairLock(initialState: State())
     private var task: Task<Void, Never>?
 
     private struct State {
         var stopped = false
         var stream: RexDataStream?
+    }
+
+    /// The surface a snapshot's screen went into. Its scrollback goes only
+    /// there: a pane whose surface was replaced since shows a fresh one.
+    struct SnapshotTarget: @unchecked Sendable {
+        weak var view: Ghostty.TerminalView?
+        let surfaceID: Int
+    }
+
+    /// The snapshot a stream starts with, while it is still arriving.
+    private struct Snapshot {
+        let restore: GhosttySnapshotRestore
+        var target: SnapshotTarget?
     }
 
     init(
@@ -51,6 +72,9 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
         output: RexPaneOutput,
         ticket: @escaping @Sendable () async throws -> String,
         settled: @escaping @Sendable () async -> Void,
+        makeSnapshot: @escaping @Sendable () async -> GhosttySnapshotRestore?,
+        applySnapshot: @escaping @Sendable (GhosttySnapshotRestore, _ force: Bool) async -> (GhosttySnapshotRestore.Applied, SnapshotTarget?),
+        feedSnapshot: @escaping @Sendable (GhosttySnapshotRestore, Data, SnapshotTarget) async -> GhosttySnapshotRestore.Status?,
         onEvent: @escaping @Sendable (Event) -> Void
     ) {
         self.id = id
@@ -60,6 +84,9 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
         self.output = output
         self.ticket = ticket
         self.settled = settled
+        self.makeSnapshot = makeSnapshot
+        self.applySnapshot = applySnapshot
+        self.feedSnapshot = feedSnapshot
         self.onEvent = onEvent
     }
 
@@ -87,30 +114,37 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
     private func run(first: String?) async {
         var nextTicket = first
         // `received` counts every byte the socket delivered, including what
-        // the parser is still holding (part of the snapshot, the start of a
-        // message), so a resume continues with that same parser.
-        var resume: (token: Data, received: UInt64, nonce: UInt64, parser: RexTerminalStreamParser, until: Date)?
+        // is still held (part of the snapshot, the start of a message), so a
+        // resume continues with the same snapshot and the same parser.
+        var resume: (
+            token: Data, received: UInt64, nonce: UInt64, parser: RexTerminalStreamParser,
+            snapshot: Snapshot?, proven: Bool, until: Date
+        )?
         var failures = 0
         while !isStopped {
             do {
                 let stream: RexDataStream
                 var parser: RexTerminalStreamParser
+                var snapshot: Snapshot?
                 var received: UInt64
+                var proven: Bool
                 let startsOver: Bool
                 if let pending = resume, pending.until > Date() {
                     resume = nil
                     stream = try await RexDataStream.resume(transport: transport, token: pending.token, received: pending.received)
                     if stream.nonce == pending.nonce {
                         parser = pending.parser
-                    } else if pending.parser.isBetweenMessages {
-                        parser = RexTerminalStreamParser(nonce: stream.nonce, resuming: true)
+                    } else if pending.snapshot == nil, pending.parser.isBetweenMessages {
+                        parser = RexTerminalStreamParser(nonce: stream.nonce)
                     } else {
                         // What the parser held cannot be read under another
                         // nonce: the stream starts over from a snapshot.
                         stream.end()
                         throw RexDataStreamError.restartRequired
                     }
+                    snapshot = pending.snapshot
                     received = pending.received
+                    proven = pending.proven
                     startsOver = false
                 } else {
                     resume = nil
@@ -119,7 +153,13 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
                     nextTicket = nil
                     stream = try await RexDataStream.open(transport: transport, ticket: fresh)
                     parser = RexTerminalStreamParser(nonce: stream.nonce)
+                    guard let restore = await makeSnapshot() else {
+                        stream.end()
+                        throw RexError.malformed("out of memory for the snapshot")
+                    }
+                    snapshot = Snapshot(restore: restore)
                     received = 0
+                    proven = false
                     startsOver = true
                 }
                 // Checked and cleared together: a stream that was stopped
@@ -134,20 +174,25 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
                     stream.drop()
                     return
                 }
-                // A resumed stream has proved itself. One that starts over
-                // has not until its snapshot is in: a snapshot the socket
-                // cannot carry fails the same way every time.
-                var proven = !startsOver
+                // A stream has proved itself once its snapshot is in: one the
+                // socket cannot carry fails the same way every time, resumed
+                // or not.
                 if proven { failures = 0 }
                 do {
                     while let chunk = try await stream.next() {
                         received += UInt64(chunk.count)
-                        for part in try parser.feed(chunk) {
+                        var rest = chunk
+                        if var arriving = snapshot {
+                            let after = try await restore(&arriving, chunk)
+                            snapshot = arriving
+                            guard let after else { continue }
+                            snapshot = nil
+                            rest = after
+                            proven = true
+                            failures = 0
+                        }
+                        for part in parser.feed(rest) {
                             await deliver(part)
-                            if !proven {
-                                proven = true
-                                failures = 0
-                            }
                         }
                     }
                     // The server ended the stream on purpose.
@@ -156,9 +201,14 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
                 } catch RexDataStreamError.interrupted {
                     let keep = Double(stream.keepInterval.components.seconds)
                     resume = (
-                        stream.resumeToken, received, stream.nonce, parser,
+                        stream.resumeToken, received, stream.nonce, parser, snapshot, proven,
                         Date().addingTimeInterval(max(keep - 2, 0))
                     )
+                } catch let error as RexError {
+                    // A stream this client gave up on is closed, not left for
+                    // the server to hold.
+                    stream.end()
+                    throw error
                 }
             } catch RexDataStreamError.blockClosed {
                 emit(.ended(nil))
@@ -195,25 +245,72 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
         state.withLockUnchecked { $0.stopped ? nil : change() }
     }
 
+    /// Gives the snapshot the next bytes of the stream. Returns nil while it
+    /// is still arriving, then whatever of `chunk` came after it.
+    private func restore(_ snapshot: inout Snapshot, _ chunk: Data) async throws -> Data? {
+        var status = await feed(&snapshot, chunk)
+        if status.state == .ready {
+            status = await show(&snapshot, cols: status.cols, rows: status.rows)
+        }
+        switch status.state {
+        case .failed:
+            throw RexError.malformed("the stream does not start with a snapshot")
+        case .finished:
+            if snapshot.target == nil {
+                // Nothing of it is on screen (it could not be read, or there
+                // was no surface for it). The output after it still reaches
+                // the pane; only what was there before is lost.
+                guard whileCurrent({ output.emit(Data("\u{1B}c".utf8)) }) != nil else { return nil }
+                emit(.live(cols: 0, rows: 0, hold: nil))
+            }
+            return status.trailing
+        case .more, .ready:
+            return nil
+        }
+    }
+
+    /// Feeds bytes to the snapshot, into its surface once it has one. A
+    /// surface that went away since leaves the rest of it unread.
+    private func feed(_ snapshot: inout Snapshot, _ bytes: Data) async -> GhosttySnapshotRestore.Status {
+        if let target = snapshot.target {
+            if let status = await feedSnapshot(snapshot.restore, bytes, target) { return status }
+            snapshot.target = nil
+            snapshot.restore.discard()
+        }
+        return snapshot.restore.feed(bytes, surface: nil)
+    }
+
+    /// The snapshot's screen is decoded. Its scrollback only fits a terminal
+    /// of its own width, so the pane is brought to that grid first: the
+    /// controller sees to it and ends the wait, in time or without.
+    private func show(_ snapshot: inout Snapshot, cols: Int, rows: Int) async -> GhosttySnapshotRestore.Status {
+        // What an earlier stream wrote is read by the surface before its
+        // terminal is replaced, or it would land on the new one.
+        await settled()
+        guard let wait = whileCurrent({ hold(cols: cols, rows: rows) }) else {
+            return GhosttySnapshotRestore.Status(state: .more, cols: cols, rows: rows, trailing: Data())
+        }
+        emit(.live(cols: cols, rows: rows, hold: wait))
+        await output.waitUntilReleased()
+
+        var shown: (applied: GhosttySnapshotRestore.Applied, target: SnapshotTarget?) = (.refused, nil)
+        if !isStopped { shown = await applySnapshot(snapshot.restore, false) }
+        if shown.applied == .gridDiffers, !isStopped {
+            // The pane could not get to that grid. Shown anyway, fitted to
+            // the grid it has; scrollback of another width is left out.
+            shown = await applySnapshot(snapshot.restore, true)
+        }
+        if shown.applied == .applied, let target = shown.target {
+            snapshot.target = target
+        } else {
+            snapshot.restore.discard()
+        }
+        // What arrived behind the screen has been waiting.
+        return await feed(&snapshot, Data())
+    }
+
     private func deliver(_ part: RexStreamPart) async {
         switch part {
-        case .snapshot(let snapshot):
-            guard let replay = GhosttySnapshotReplay(snapshot: snapshot) else {
-                // The live output after an unreadable snapshot still reaches
-                // the surface; only what was on screen before is lost.
-                guard whileCurrent({ output.emit(Data("\u{1B}c".utf8)) }) != nil else { return }
-                emit(.live(cols: 0, rows: 0, hold: nil))
-                return
-            }
-            // The replay reads right only on a terminal of its own grid, so
-            // it waits here until the pane's parser is at that grid. The
-            // controller sees to the pane and lets it go.
-            guard let wait = whileCurrent({ () -> Int? in
-                let wait = hold(cols: replay.cols, rows: replay.rows)
-                output.emit(replay.bytes)
-                return wait
-            }) else { return }
-            emit(.live(cols: replay.cols, rows: replay.rows, hold: wait))
         case .output(let data):
             _ = whileCurrent { output.emit(data) }
         case .message(.resize(let cols, let rows, _, _, let owner)):

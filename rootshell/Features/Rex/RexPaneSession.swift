@@ -77,8 +77,7 @@ final class RexPaneSession: TerminalSession {
     /// Bytes Ghostty wrote on its own. Keys never come this way (the surface
     /// does not write them), so what is left after the terminal's automatic
     /// replies are taken out is a paste or a mouse report.
-    func sendResponse(_ data: Data) {
-        let rest = output.consumeReplies(data)
+    func sendResponse(_ rest: Data) {
         guard !rest.isEmpty || !responseCarry.isEmpty else { return }
         responseCarryFlush?.cancel()
         responseCarryFlush = nil

@@ -159,6 +159,84 @@ extension Ghostty.TerminalView {
         }
     }
 
+    // MARK: - The block's snapshot
+
+    /// A restore for a snapshot meant for this pane's surface, which sets
+    /// how much image data it keeps.
+    func makeRexSnapshotRestore() async -> GhosttySnapshotRestore? {
+        guard let surface else { return GhosttySnapshotRestore(for: nil) }
+        nonisolated(unsafe) let pointer = surface
+        return await withCheckedContinuation { continuation in
+            Self.ghosttyAPIQueue.async {
+                continuation.resume(returning: GhosttySnapshotRestore(for: pointer))
+            }
+        }
+    }
+
+    /// Shows a decoded snapshot in this pane's surface, and says which
+    /// surface took it. On `ghosttyAPIQueue`: the surface cannot be freed
+    /// under the call, and the main actor never waits for the terminal.
+    func applyRexSnapshot(
+        _ restore: GhosttySnapshotRestore,
+        force: Bool
+    ) async -> (applied: GhosttySnapshotRestore.Applied, surfaceID: Int?) {
+        guard let surface else { return (.refused, nil) }
+        nonisolated(unsafe) let pointer = surface
+        let applied = await withCheckedContinuation { continuation in
+            Self.ghosttyAPIQueue.async {
+                continuation.resume(returning: restore.apply(to: pointer, force: force))
+            }
+        }
+        return (applied, Int(bitPattern: surface))
+    }
+
+    /// Feeds the rest of a snapshot into the surface that took its screen.
+    /// Nil if the pane has another surface by now.
+    func feedRexSnapshot(
+        _ restore: GhosttySnapshotRestore,
+        _ bytes: Data,
+        expectedSurface: Int
+    ) async -> GhosttySnapshotRestore.Status? {
+        guard let surface, Int(bitPattern: surface) == expectedSurface else { return nil }
+        nonisolated(unsafe) let pointer = surface
+        return await withCheckedContinuation { continuation in
+            Self.ghosttyAPIQueue.async {
+                continuation.resume(returning: restore.feed(bytes, surface: pointer))
+            }
+        }
+    }
+
+    /// The grid the surface's terminal is at, or nil when it is busy or has
+    /// none yet. Read without waiting, so it is safe on the main actor.
+    var rexTerminalGrid: (cols: Int, rows: Int)? {
+        guard let surface else { return nil }
+        var cols: UInt16 = 0
+        var rows: UInt16 = 0
+        guard ghostty_surface_terminal_grid(surface, &cols, &rows) else { return nil }
+        return (Int(cols), Int(rows))
+    }
+
+    /// Lets a Rex pane's held output go if the terminal is at the grid it
+    /// waits for. A terminal busy just now is asked a few more times; the
+    /// controller's own limit on the wait covers one that stays busy.
+    func confirmRexTerminalGrid(for session: RexPaneSession) {
+        if let grid = rexTerminalGrid {
+            session.output.confirmGrid(cols: grid.cols, rows: grid.rows)
+            return
+        }
+        guard session.output.isHolding else { return }
+        Task { @MainActor [weak self, weak session] in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(5))
+                guard let self, let session, session.output.isHolding else { return }
+                if let grid = self.rexTerminalGrid {
+                    session.output.confirmGrid(cols: grid.cols, rows: grid.rows)
+                    return
+                }
+            }
+        }
+    }
+
     /// The smallest text a pane shrinks to for another client's grid.
     private static let rexMinimumFitFontSize = 4.0
 

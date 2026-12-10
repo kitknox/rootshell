@@ -2,11 +2,12 @@
 //  RexTerminalStreamParser.swift
 //  rootshell
 //
-//  Splits a terminal block's stream into its parts: the binary snapshot it
-//  opens with, the program's output, and the server's own messages, which
-//  arrive as `ESC _ rex1;<nonce>;<json> ESC \` exactly where they take
-//  effect. A look-alike with another nonce is the program's and passes
-//  through as output.
+//  Splits what follows a terminal block's snapshot into its parts: the
+//  program's output, and the server's own messages, which arrive as
+//  `ESC _ rex1;<nonce>;<json> ESC \` exactly where they take effect. A
+//  look-alike with another nonce is the program's and passes through as
+//  output. The snapshot the stream opens with is read by Ghostty
+//  (`GhosttySnapshotRestore`), which also says where it ends.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -30,84 +31,34 @@ nonisolated struct RexStreamTheme: Decodable, Equatable, Sendable {
 }
 
 nonisolated enum RexStreamPart: Equatable, Sendable {
-    /// The whole snapshot, through its FINISH record.
-    case snapshot(Data)
     case output(Data)
     case message(RexStreamMessage)
 }
 
 nonisolated struct RexTerminalStreamParser {
-    static let snapshotMagic = Data("GHOSTSNP".utf8)
-    private static let envelopeLength = 10
-    private static let recordHeaderLength = 10
-    private static let finishTag: UInt16 = 6
-    private static let maxSnapshotBytes = 512 * 1024 * 1024
     private static let maxMessageBytes = 1024 * 1024
 
     private let prefix: [UInt8]
-    private var snapshotDone = false
-    /// Snapshot bytes so far, then any held start of a possible message.
+    /// The held start of a possible message.
     private var pending = Data()
-    /// Where the next snapshot record header starts in `pending`.
-    private var recordOffset = RexTerminalStreamParser.envelopeLength
 
     init(nonce: UInt64) {
         prefix = [0x1B, 0x5F] + Array("rex1;\(nonce);".utf8)
     }
 
-    /// A resumed stream continues after the snapshot.
-    init(nonce: UInt64, resuming: Bool) {
-        self.init(nonce: nonce)
-        snapshotDone = resuming
-    }
+    /// Holding nothing: a stream cut here can be read on by a parser that
+    /// never saw what came before.
+    var isBetweenMessages: Bool { pending.isEmpty }
 
-    /// Past the snapshot and holding nothing: a stream cut here can be read
-    /// on by a parser that never saw what came before.
-    var isBetweenMessages: Bool { snapshotDone && pending.isEmpty }
-
-    mutating func feed(_ chunk: Data) throws -> [RexStreamPart] {
+    mutating func feed(_ chunk: Data) -> [RexStreamPart] {
         var parts: [RexStreamPart] = []
         var data = chunk
-        if !snapshotDone {
-            pending.append(chunk)
-            guard let end = try snapshotEnd() else { return parts }
-            parts.append(.snapshot(Data(pending.prefix(end))))
-            data = Data(pending.dropFirst(end))
-            pending = Data()
-            snapshotDone = true
-        } else if !pending.isEmpty {
+        if !pending.isEmpty {
             data = pending + chunk
             pending = Data()
         }
         scan([UInt8](data), into: &parts)
         return parts
-    }
-
-    /// The offset just past FINISH once every record up to it has arrived.
-    private mutating func snapshotEnd() throws -> Int? {
-        guard pending.count >= Self.envelopeLength else {
-            guard Self.snapshotMagic.starts(with: pending.prefix(Self.snapshotMagic.count)) else {
-                throw RexError.malformed("the stream does not start with a snapshot")
-            }
-            return nil
-        }
-        guard pending.prefix(Self.snapshotMagic.count) == Self.snapshotMagic else {
-            throw RexError.malformed("the stream does not start with a snapshot")
-        }
-        let base = pending.startIndex
-        while pending.count >= recordOffset + Self.recordHeaderLength {
-            let header = base + recordOffset
-            let tag = UInt16(pending[header]) | UInt16(pending[header + 1]) << 8
-            var length = 0
-            for index in 0..<4 { length |= Int(pending[header + 2 + index]) << (8 * index) }
-            let next = recordOffset + Self.recordHeaderLength + length
-            guard next <= Self.maxSnapshotBytes else { throw RexError.malformed("the snapshot is too large") }
-            if tag == Self.finishTag {
-                return pending.count >= next ? next : nil
-            }
-            recordOffset = next
-        }
-        return nil
     }
 
     private mutating func scan(_ bytes: [UInt8], into parts: inout [RexStreamPart]) {

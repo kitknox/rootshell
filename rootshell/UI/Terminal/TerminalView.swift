@@ -5256,6 +5256,14 @@ extension Ghostty {
                 return
             }
 
+            // A Rex pane's held output waits for the terminal to reach a
+            // grid. This report says one was applied, but a later one may
+            // have been since, so the terminal is asked where it is now.
+            // Ahead of the checks below, which skip a size already sent on.
+            if applied != nil, let rex = session as? RexPaneSession, rex.output.isHolding {
+                confirmRexTerminalGrid(for: rex)
+            }
+
             // If the session instance changed (e.g., reconnect), resend size even if unchanged.
             let sessionID = ObjectIdentifier(session as AnyObject)
             let gridSize = applied.map { (rows: $0.rows, cols: $0.cols) }

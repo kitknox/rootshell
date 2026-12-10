@@ -87,6 +87,22 @@ extension RexController {
             settled: { @MainActor [weak self] in
                 await self?.paneViews[blockID]?.waitUntilOutputIsParsed()
             },
+            makeSnapshot: { @MainActor [weak self] in
+                guard let view = self?.paneViews[blockID] else { return GhosttySnapshotRestore(for: nil) }
+                return await view.makeRexSnapshotRestore()
+            },
+            applySnapshot: { @MainActor [weak self] restore, force in
+                guard let self, self.generation == generation, self.blockStreams[blockID]?.id == token,
+                      let view = self.paneViews[blockID] else { return (.refused, nil) }
+                let shown = await view.applyRexSnapshot(restore, force: force)
+                guard shown.applied == .applied, let surfaceID = shown.surfaceID else { return (shown.applied, nil) }
+                return (.applied, RexBlockStream.SnapshotTarget(view: view, surfaceID: surfaceID))
+            },
+            feedSnapshot: { @MainActor [weak self] restore, bytes, target in
+                guard let self, self.generation == generation, self.blockStreams[blockID]?.id == token,
+                      let view = target.view, self.paneViews[blockID] === view else { return nil }
+                return await view.feedRexSnapshot(restore, bytes, expectedSurface: target.surfaceID)
+            },
             onEvent: { [weak self] event in
                 Task { @MainActor [weak self] in
                     self?.streamEvent(event, blockID: blockID, stream: token, generation: generation)
@@ -140,17 +156,25 @@ extension RexController {
             session.output.release(hold)
             return
         }
+        // The grid the surface's terminal is at now. A terminal too busy to
+        // say counts as not there yet: the size last asked of it may still
+        // be on its way.
+        let terminal = view.rexTerminalGrid
         let surface = view.surfaceSize.map { (cols: Int($0.columns), rows: Int($0.rows)) }
         if session.ownGrid == nil, view.herdrTargetGrid == nil, let surface, surface.cols > 0, surface.rows > 0 {
             session.ownGrid = surface
         }
-        let decision = RexGridPolicy.decide(stream: (cols, rows), own: session.ownGrid, surface: surface, ownedHere: ownedHere)
+        let decision = RexGridPolicy.decide(
+            stream: (cols, rows), own: session.ownGrid, surface: terminal, ownedHere: ownedHere)
         view.herdrTargetGrid = decision.pinned
         if decision.releaseNow {
             session.output.release(hold)
             return
         }
-        session.output.probe()
+        // Each resize Ghostty applies has the terminal asked again
+        // (`updatePTYSize`), which ends the wait. So does asking now, once a
+        // terminal that was busy can answer.
+        view.confirmRexTerminalGrid(for: session)
         let output = session.output
         Task {
             try? await Task.sleep(for: .milliseconds(750))
@@ -250,8 +274,8 @@ extension RexController {
 
     func paneGridDidChange(_ session: RexPaneSession, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
         guard cols > 0, rows > 0 else { return }
-        // Output waiting for a grid goes once the parser says it is there.
-        if session.output.isHolding { session.output.probe() }
+        // Output waiting for a grid goes once the terminal is there.
+        if session.output.isHolding { paneViews[session.blockID]?.confirmRexTerminalGrid(for: session) }
         // A pinned grid is the stream's, not a size this client wants.
         guard paneViews[session.blockID]?.herdrTargetGrid == nil else { return }
         session.ownGrid = (cols, rows)

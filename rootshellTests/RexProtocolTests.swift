@@ -151,18 +151,16 @@ final class RexProtocolTests: XCTestCase {
 
     private let nonce: UInt64 = 751576704500644433
 
+    /// What follows a block's snapshot. Ghostty reads the snapshot itself
+    /// and says where it ends.
     private var sampleStream: (bytes: Data, parts: [RexStreamPart]) {
-        var snapshot = Data("GHOSTSNP".utf8) + Data([1, 0])
-        snapshot += Data([1, 0, 3, 0, 0, 0, 9, 9, 9, 9, 0xAA, 0xBB, 0xCC])
-        snapshot += Data([6, 0, 0, 0, 0, 0, 1, 2, 3, 4])
         let resize = Data("\u{1B}_rex1;\(nonce);{\"type\":\"resize\",\"cols\":80,\"rows\":24,\"cell_width_px\":8,\"cell_height_px\":16,\"owner\":null}\u{1B}\\".utf8)
         let foreign = Data("\u{1B}_rex1;42;{\"type\":\"resize\"}\u{1B}\\".utf8)
         let body = Data("hello \u{1B}[31mred\u{1B}[0m ".utf8)
         let exited = Data("\u{1B}_rex1;\(nonce);{\"type\":\"child_exited\",\"exit_code\":3}\u{1B}\\".utf8)
         return (
-            snapshot + resize + body + foreign + Data("tail".utf8) + exited,
+            resize + body + foreign + Data("tail".utf8) + exited,
             [
-                .snapshot(snapshot),
                 .message(.resize(cols: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 16, owner: nil)),
                 .output(body + foreign + Data("tail".utf8)),
                 .message(.childExited(code: 3)),
@@ -176,7 +174,7 @@ final class RexProtocolTests: XCTestCase {
         var offset = 0
         while offset < stream.count {
             let count = min(chunk, stream.count - offset)
-            for part in try parser.feed(Data(stream[offset..<(offset + count)])) {
+            for part in parser.feed(Data(stream[offset..<(offset + count)])) {
                 if case .output(let more) = part, case .output(let sofar)? = parts.last {
                     parts[parts.count - 1] = .output(sofar + more)
                 } else {
@@ -195,14 +193,9 @@ final class RexProtocolTests: XCTestCase {
         }
     }
 
-    func testStreamWithoutASnapshotIsRefused() {
+    func testPlainOutputPassesThrough() {
         var parser = RexTerminalStreamParser(nonce: nonce)
-        XCTAssertThrowsError(try parser.feed(Data("NOTASNAP..".utf8)))
-    }
-
-    func testResumedStreamHasNoSnapshot() throws {
-        var parser = RexTerminalStreamParser(nonce: nonce, resuming: true)
-        XCTAssertEqual(try parser.feed(Data("plain".utf8)), [.output(Data("plain".utf8))])
+        XCTAssertEqual(parser.feed(Data("plain".utf8)), [.output(Data("plain".utf8))])
     }
 
     // MARK: - Typed input
@@ -857,44 +850,38 @@ final class RexInputQueueTests: XCTestCase {
 
 final class RexStreamRecoveryTests: XCTestCase {
 
-    /// A snapshot of one empty record and FINISH, then output.
-    private func stream(nonce: UInt64) -> (bytes: Data, snapshotLength: Int) {
-        var snapshot = RexTerminalStreamParser.snapshotMagic
-        snapshot.append(contentsOf: [1, 0])                        // version
-        snapshot.append(contentsOf: [1, 0, 4, 0, 0, 0, 0, 0, 0, 0]) // tag 1, 4 bytes, crc
-        snapshot.append(contentsOf: [9, 9, 9, 9])
-        snapshot.append(contentsOf: [6, 0, 0, 0, 0, 0, 0, 0, 0, 0]) // FINISH, empty
-        var bytes = snapshot
-        bytes.append(Data("hello \u{1B}_rex1;\(nonce);{\"type\":\"resize\",\"cols\":80,\"rows\":24} \u{1B}\\ world".utf8))
-        return (bytes, snapshot.count)
+    /// Output around one of the server's messages, as it follows a snapshot.
+    private func stream(nonce: UInt64) -> Data {
+        Data("hello \u{1B}_rex1;\(nonce);{\"type\":\"resize\",\"cols\":80,\"rows\":24} \u{1B}\\ world".utf8)
     }
 
     func testAParserCarriedAcrossACutReadsTheStreamAsIfUncut() throws {
-        let (bytes, snapshotLength) = stream(nonce: 7)
+        let bytes = stream(nonce: 7)
         var whole = RexTerminalStreamParser(nonce: 7)
-        let expected = try whole.feed(bytes)
-        XCTAssertEqual(expected.first, .snapshot(Data(bytes.prefix(snapshotLength))))
+        let expected = whole.feed(bytes)
+        XCTAssertEqual(expected.count, 3)
 
-        // Cut inside the snapshot, right after a lone ESC, and inside the message.
+        // Cut right after a lone ESC, and inside the message.
         let escape = bytes.firstIndex(of: 0x1B)!
-        for cut in [5, snapshotLength - 3, escape + 1, escape + 9] {
+        for cut in [escape + 1, escape + 9] {
             var parser = RexTerminalStreamParser(nonce: 7)
-            var parts = try parser.feed(Data(bytes.prefix(cut)))
+            var parts = parser.feed(Data(bytes.prefix(cut)))
             XCTAssertEqual(parser.isBetweenMessages, false, "cut at \(cut)")
             // What a resume does: the same parser takes the bytes after the count.
             var carried = parser
-            parts += try carried.feed(Data(bytes.dropFirst(cut)))
+            parts += carried.feed(Data(bytes.dropFirst(cut)))
             XCTAssertEqual(Self.joined(parts), Self.joined(expected), "cut at \(cut)")
         }
     }
 
     func testAParserBetweenMessagesHoldsNothing() throws {
-        let (bytes, _) = stream(nonce: 7)
+        let bytes = stream(nonce: 7)
         var parser = RexTerminalStreamParser(nonce: 7)
-        _ = try parser.feed(bytes)
+        _ = parser.feed(bytes)
         XCTAssertTrue(parser.isBetweenMessages)
-        XCTAssertFalse(RexTerminalStreamParser(nonce: 7).isBetweenMessages)
-        XCTAssertTrue(RexTerminalStreamParser(nonce: 7, resuming: true).isBetweenMessages)
+        XCTAssertTrue(RexTerminalStreamParser(nonce: 7).isBetweenMessages)
+        _ = parser.feed(Data([0x1B]))
+        XCTAssertFalse(parser.isBetweenMessages)
     }
 
     /// Adjacent output joined, so chunking does not matter to the comparison.

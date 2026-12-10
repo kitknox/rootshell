@@ -4,7 +4,7 @@
 //
 //  What reaches one Rex pane's surface, and when. A block's stream is written
 //  for the grid its owner chose, so output that follows a change of grid is
-//  held until the surface's parser reports that grid, then released in order.
+//  held until the surface's terminal is at that grid, then released in order.
 //  Fed off the main actor by the block's stream reader.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
@@ -24,13 +24,12 @@ nonisolated final class RexPaneOutput: @unchecked Sendable {
     private var holdSequence = 0
     private var held: [Data] = []
     private var heldBytes = 0
-    private var parser = HerdrParserGrid()
     /// A stream reader paused at its next grid until this one's output goes.
     private var waiters: [CheckedContinuation<Void, Never>] = []
     /// Output a slow surface never confirmed is let through past this size.
     private static let maxHeldBytes = 32 * 1024 * 1024
 
-    /// Program output or a replay, in stream order.
+    /// Program output, in stream order.
     func emit(_ data: Data) {
         guard !data.isEmpty else { return }
         lock.withLock {
@@ -50,7 +49,6 @@ nonisolated final class RexPaneOutput: @unchecked Sendable {
     func hold(until grid: Grid) -> Int {
         lock.withLock {
             gate = grid
-            parser.request(grid)
             holdSequence += 1
             return holdSequence
         }
@@ -86,22 +84,13 @@ nonisolated final class RexPaneOutput: @unchecked Sendable {
         }
     }
 
-    /// Asks the surface's parser for its grid; the answer comes back on the
-    /// response pipe and is taken by `consumeReplies`.
-    func probe() {
+    /// The surface's terminal is at `cols` by `rows` right now, read from
+    /// it. Held output goes if that is the grid it waits for. Nothing is
+    /// written into the stream to find out: a query there would land inside
+    /// whatever sequence the program had left unfinished.
+    func confirmGrid(cols: Int, rows: Int) {
         lock.withLock {
-            guard gate != nil else { return }
-            sink.emit(parser.probe())
-        }
-    }
-
-    /// Takes grid reports out of the surface's replies and releases held
-    /// output once the wanted grid is confirmed. Returns the other bytes.
-    func consumeReplies(_ data: Data) -> Data {
-        lock.withLock {
-            let result = parser.consume(data)
-            if let gate, result.grids.last == gate { releaseLocked() }
-            return result.forward
+            if let gate, gate == Grid(cols: cols, rows: rows) { releaseLocked() }
         }
     }
 
@@ -118,7 +107,6 @@ nonisolated final class RexPaneOutput: @unchecked Sendable {
             gate = nil
             held.removeAll()
             heldBytes = 0
-            parser.invalidate()
             resumeWaitersLocked()
         }
     }
