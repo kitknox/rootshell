@@ -229,6 +229,9 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
     /// type the saved connection password after user confirmation.
     var promptForLoginPasswordAtLoginWindow: Bool
 
+    /// Opt in to biometrically authorized submission at a confirmed Mac Login Window.
+    var automaticallyLogInAtMacLoginWindow: Bool
+
     /// Transport jump for the TCP quality modes.
     var jump: Jump
 
@@ -257,6 +260,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         enableRemoteAudio: Bool = true,
         syncVideoToAudio: Bool = false,
         promptForLoginPasswordAtLoginWindow: Bool = true,
+        automaticallyLogInAtMacLoginWindow: Bool = false,
         jump: Jump = .none,
         keyboardToolbar: KeyboardToolbarPreference = .followAppSetting,
         remoteSystem: RemoteSystemPreference = .automatic,
@@ -274,6 +278,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         self.enableRemoteAudio = enableRemoteAudio
         self.syncVideoToAudio = syncVideoToAudio
         self.promptForLoginPasswordAtLoginWindow = promptForLoginPasswordAtLoginWindow
+        self.automaticallyLogInAtMacLoginWindow = automaticallyLogInAtMacLoginWindow
         self.jump = jump
         self.keyboardToolbar = keyboardToolbar
         self.remoteSystem = remoteSystem
@@ -287,6 +292,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         case host, port, username, quality, highPerformanceBandwidth, security
         case displaySizingModeRaw, displayModeRaw
         case enableRemoteAudio, syncVideoToAudio, promptForLoginPasswordAtLoginWindow
+        case automaticallyLogInAtMacLoginWindow
         case jump, keyboardToolbar, remoteSystem
         case automaticallyEnterFullScreen
         case preDisconnectAction
@@ -326,6 +332,9 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         promptForLoginPasswordAtLoginWindow = Self.lossyBool(
             in: container,
             forKey: .promptForLoginPasswordAtLoginWindow) ?? true
+        automaticallyLogInAtMacLoginWindow = Self.lossyBool(
+            in: container,
+            forKey: .automaticallyLogInAtMacLoginWindow) ?? false
         jump = ((try? container.decodeIfPresent(Jump.self, forKey: .jump)) ?? nil) ?? .none
         let toolbarRaw = Self.lossyString(in: container, forKey: .keyboardToolbar)
         keyboardToolbar = toolbarRaw.flatMap(KeyboardToolbarPreference.init(rawValue:))
@@ -421,6 +430,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         try container.encode(
             promptForLoginPasswordAtLoginWindow,
             forKey: .promptForLoginPasswordAtLoginWindow)
+        try container.encode(automaticallyLogInAtMacLoginWindow, forKey: .automaticallyLogInAtMacLoginWindow)
         try container.encode(jump, forKey: .jump)
         try container.encode(keyboardToolbar, forKey: .keyboardToolbar)
         try container.encode(remoteSystem, forKey: .remoteSystem)
@@ -524,6 +534,8 @@ extension VNCConnectionConfig {
         configuration.syncVideoToRemoteAudio = syncVideoToAudio
         configuration.promptForLoginPasswordAtLoginWindow =
             promptForLoginPasswordAtLoginWindow
+        configuration.automaticallyLogInAtMacLoginWindow =
+            automaticallyLogInAtMacLoginWindow
         configuration.cursorRendering = Self.resolvedCursorRendering()
         configuration.remoteSystem = switch remoteSystem {
         case .automatic: .automatic
