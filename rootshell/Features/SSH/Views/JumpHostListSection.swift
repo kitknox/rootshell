@@ -228,6 +228,7 @@ struct JumpHostListSection: View {
     var targetName: String?
     var defaultDraft: () -> JumpHostDraft
 
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
     @State private var editing: EditingHop?
 
     private struct EditingHop: Identifiable {
@@ -281,6 +282,7 @@ struct JumpHostListSection: View {
                 }
                 normalize()
             }
+            .themedSubSheet(sheetThemeColors)
         }
 
         if !hops.isEmpty {
@@ -385,6 +387,7 @@ struct JumpHostEditorSheet: View {
                 showsSavePasswordToggle: mode == .connection,
                 onForgetSavedPassword: forgetAction
             )
+            .themedRow()
         } footer: {
             if mode == .profile && draft.authMethod == .password {
                 if draft.hasSavedPassword {
@@ -414,32 +417,49 @@ struct JumpHostEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                fieldsSection
-
-                if showsRelay {
-                    relaySection
-                }
-
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(.red)
+            PanelSideRailReader { inRail in
+                editorForm
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            if inRail {
+                                Button("Cancel", systemImage: "xmark") { dismiss() }
+                            } else {
+                                Button("Cancel") { dismiss() }
+                            }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            if inRail {
+                                Button("Done", systemImage: "checkmark", action: save)
+                                    .buttonStyle(.borderedProminent)
+                            } else {
+                                Button("Done", action: save)
+                            }
+                        }
                     }
-                }
             }
-            .navigationTitle(String(localized: "Jump Host \(hopNumber)"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: save)
+        }
+    }
+
+    private var editorForm: some View {
+        Form {
+            fieldsSection
+
+            if showsRelay {
+                relaySection
+            }
+
+            if let errorMessage {
+                Section {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .themedRow()
                 }
             }
         }
+        .themedList()
+        .navigationTitle(String(localized: "Jump Host \(hopNumber)"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func save() {

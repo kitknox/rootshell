@@ -211,7 +211,7 @@ struct SSHHostBrowseListContent: View {
                             .font(.title3)
                         if !isAllAccountsSelected {
                             Circle()
-                                .fill(.blue)
+                                .fill(.tint)
                                 .frame(width: 8, height: 8)
                                 .offset(x: 2, y: -2)
                         }
@@ -222,6 +222,7 @@ struct SSHHostBrowseListContent: View {
                         accounts: vmCapableAccounts,
                         selectedAccountIDs: $selectedAccountIDs
                     )
+                    .themedSubSheet(sheetThemeColors)
                 }
             }
         }
@@ -274,7 +275,7 @@ struct SSHHostBrowseListContent: View {
                         .id(rowID)
                         .listRowBackground(
                             isItemHighlighted(rowID)
-                                ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                                ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                         )
                     }
                 }
@@ -307,7 +308,7 @@ struct SSHHostBrowseListContent: View {
                         .id(rowID)
                         .listRowBackground(
                             isItemHighlighted(rowID)
-                                ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                                ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                         )
                         .contextMenu {
                             HostAddressCopyActions(hostname: entry.host)
@@ -348,7 +349,7 @@ struct SSHHostBrowseListContent: View {
                         .id(rowID)
                         .listRowBackground(
                             isItemHighlighted(rowID)
-                                ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                                ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                         )
                     }
                 }

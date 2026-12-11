@@ -328,25 +328,28 @@ struct ProfilesBrowseSheet: View {
         ) {
             // Tag filter button (only show if tags exist)
             if !availableTags.isEmpty {
-                Button(action: { showTagFilter = true }) {
+                Button {
+                    isSearchFocused = false
+                    showTagFilter = true
+                } label: {
                     ZStack(alignment: .topTrailing) {
                         Image(systemName: "tag")
                             .font(.title3)
                         if !selectedTags.isEmpty {
                             Circle()
-                                .fill(.blue)
+                                .fill(.tint)
                                 .frame(width: 8, height: 8)
                                 .offset(x: 2, y: -2)
                         }
                     }
                 }
+                .accessibilityLabel("Filter by Tag")
                 .popover(isPresented: $showTagFilter, arrowEdge: .top) {
                     TagFilterPopover(
                         tags: availableTags,
                         selectedTags: $selectedTags
                     )
                     .themedSubSheet(sheetThemeColors)
-                    .presentationCompactAdaptation(.popover)
                 }
             }
 
@@ -403,7 +406,7 @@ struct ProfilesBrowseSheet: View {
                     .id("folder:\(folder.id)")
                     .listRowBackground(
                         isItemHighlighted(.folder(folder), in: parentPath)
-                            ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                            ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                     )
                 }
             }
@@ -452,7 +455,7 @@ struct ProfilesBrowseSheet: View {
                         .id("profile:\(profile.id.uuidString)")
                         .listRowBackground(
                             isItemHighlighted(.profile(profile), in: folder)
-                                ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                                ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                         )
                 }
             }
@@ -656,7 +659,7 @@ struct FolderRow: View {
     var body: some View {
         HStack {
             Image(systemName: "folder.fill")
-                .foregroundColor(.accentColor)
+                .foregroundStyle(.tint)
                 .frame(width: 24)
 
             Text(folder.name)
@@ -673,6 +676,7 @@ struct FolderRow: View {
 // MARK: - Profile Row
 
 struct ProfileRow: View {
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
     let profile: ConnectionProfile
     var action: (() -> Void)? = nil
 
@@ -744,7 +748,7 @@ struct ProfileRow: View {
         let iconColor: Color = if let colorTag = profile.colorTag {
             color(for: colorTag)
         } else {
-            .accentColor
+            sheetThemeColors?.accentColor ?? .accentColor
         }
 
         ProfileIconView(storageString: profile.iconName, tint: iconColor, host: profile.sshConfig.host)
@@ -775,13 +779,17 @@ struct TagFilterPopover: View {
     var body: some View {
         NavigationStack {
             List {
+                Button("Clear") { selectedTags.removeAll() }
+                    .disabled(selectedTags.isEmpty)
+                    .themedRow()
+
                 ForEach(tags) { tag in
                     Button {
                         toggleTag(tag.name)
                     } label: {
                         HStack {
                             Image(systemName: "tag.fill")
-                                .foregroundColor(.accentColor)
+                                .foregroundStyle(.tint)
 
                             Text(tag.name)
                                 .foregroundColor(.primary)
@@ -794,12 +802,13 @@ struct TagFilterPopover: View {
 
                             if selectedTags.contains(tag.name) {
                                 Image(systemName: "checkmark")
-                                    .foregroundColor(.accentColor)
+                                    .foregroundStyle(.tint)
                             }
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .themedRow()
                 }
             }
             .themedList()
@@ -809,16 +818,10 @@ struct TagFilterPopover: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
-
-                if !selectedTags.isEmpty {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Clear") { selectedTags.removeAll() }
-                    }
-                }
             }
         }
-        .presentationDetents([.medium])
-        .frame(minWidth: 300, minHeight: 300)
+        .presentationDetents([.medium, .large])
+        .frame(idealWidth: 320, idealHeight: 360)
     }
 
     private func toggleTag(_ name: String) {

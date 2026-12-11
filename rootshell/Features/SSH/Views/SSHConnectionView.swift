@@ -3537,7 +3537,7 @@ extension SSHConnectionView {
                         .font(.title3)
                     if !isAllAccountsSelected {
                         Circle()
-                            .fill(.blue)
+                            .fill(.tint)
                             .frame(width: 8, height: 8)
                             .offset(x: 2, y: -2)
                     }
@@ -3548,6 +3548,7 @@ extension SSHConnectionView {
                     accounts: consoleCapableAccounts,
                     selectedAccountIDs: $selectedConsoleAccountIDs
                 )
+                .themedSubSheet(sheetThemeColors)
             }
         }
     }
@@ -4048,25 +4049,28 @@ extension SSHConnectionView {
             ) {
                 // Tag filter button (only show if tags exist)
                 if !availableTags.isEmpty {
-                    Button(action: { showTagFilter = true }) {
+                    Button {
+                        isSearchFocused = false
+                        showTagFilter = true
+                    } label: {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: "tag")
                                 .font(.title3)
                             if !selectedTags.isEmpty {
                                 Circle()
-                                    .fill(.blue)
+                                    .fill(.tint)
                                     .frame(width: 8, height: 8)
                                     .offset(x: 2, y: -2)
                             }
                         }
                     }
+                    .accessibilityLabel("Filter by Tag")
                     .popover(isPresented: $showTagFilter, arrowEdge: .top) {
                         TagFilterPopover(
                             tags: availableTags,
                             selectedTags: $selectedTags
                         )
                         .themedSubSheet(sheetThemeColors)
-                        .presentationCompactAdaptation(.popover)
                     }
                 }
 
@@ -4113,7 +4117,7 @@ extension SSHConnectionView {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.accentColor.opacity(0.2))
+                        .background((sheetThemeColors?.accentColor ?? .accentColor).opacity(0.2))
                         .clipShape(Capsule())
                     }
                 }
@@ -4136,7 +4140,7 @@ extension SSHConnectionView {
                         .id("folder:\(subfolder.id)")
                         .listRowBackground(
                             isItemHighlighted(.folder(subfolder), in: folder)
-                            ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                            ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                         )
                     }
                 }
@@ -4185,7 +4189,7 @@ extension SSHConnectionView {
                             .id("profile:\(profile.id.uuidString)")
                             .listRowBackground(
                                 isItemHighlighted(.profile(profile), in: folder)
-                                ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                                ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                             )
                     }
                 }

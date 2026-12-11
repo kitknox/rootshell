@@ -6,7 +6,6 @@ struct AccountFilterPopover: View {
     @Binding var selectedAccountIDs: Set<UUID>
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.sheetThemeColors) private var sheetThemeColors
     @ObservedObject private var cacheManager = CloudCacheManager.shared
 
     var body: some View {
@@ -47,8 +46,8 @@ struct AccountFilterPopover: View {
                 }
             }
         }
-        .presentationDetents([.medium])
-        .frame(minWidth: 320, minHeight: 400)
+        .presentationDetents([.medium, .large])
+        .frame(idealWidth: 320, idealHeight: 400)
     }
 
     // Empty set means all accounts are selected
@@ -92,6 +91,7 @@ struct AccountFilterPopover: View {
 
 /// A row in the account filter popover showing account with checkbox
 struct AccountFilterRow: View {
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
     let account: CloudAccount
     let isSelected: Bool
     let onToggle: () -> Void
@@ -103,7 +103,7 @@ struct AccountFilterRow: View {
             HStack(spacing: 12) {
                 // Checkbox
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(isSelected ? .accentColor : .secondary)
+                    .foregroundColor(isSelected ? (sheetThemeColors?.accentColor ?? .accentColor) : .secondary)
                     .font(.title3)
 
                 // Provider icon
@@ -148,7 +148,7 @@ struct AccountFilterRow: View {
         } else {
             Image(systemName: providerIconName)
                 .font(.title2)
-                .foregroundColor(.accentColor)
+                .foregroundStyle(.tint)
         }
     }
 

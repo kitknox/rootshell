@@ -36,6 +36,8 @@ struct ProfileIconPicker: View {
         self._debouncedCustomHost = State(initialValue: initialCustomHost)
     }
 
+    private var iconAccent: Color { sheetThemeColors?.accentColor ?? .accentColor }
+
     private var trimmedSearch: String {
         searchText.trimmingCharacters(in: .whitespaces)
     }
@@ -88,7 +90,7 @@ struct ProfileIconPicker: View {
             Text("Selected:")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            ProfileIconView(icon: icon, host: trimmedHost)
+            ProfileIconView(icon: icon, tint: iconAccent, host: trimmedHost)
             Text(ProfileIconCatalog.displayName(for: icon))
                 .font(.callout.weight(.medium))
             Spacer()
@@ -155,7 +157,7 @@ struct ProfileIconPicker: View {
         } label: {
             ProfileIconView(icon: entry.icon, tint: .primary, size: 22)
                 .frame(width: 44, height: 44)
-                .background(selectedIcon == entry.icon.storageString ? Color.accentColor.opacity(0.2) : Color.clear)
+                .background(selectedIcon == entry.icon.storageString ? iconAccent.opacity(0.2) : Color.clear)
                 .cornerRadius(8)
         }
         .buttonStyle(.plain)
@@ -179,6 +181,7 @@ struct ProfileIconPicker: View {
             VStack(spacing: 16) {
                 ProfileIconView(
                     icon: .favicon(customHost: previewCustom.isEmpty ? nil : previewCustom),
+                    tint: iconAccent,
                     size: 48,
                     host: trimmedHost
                 )
