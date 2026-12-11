@@ -12,7 +12,7 @@
 import Foundation
 import NIOSSH
 import NIOCore
-import os.log
+import os
 
 // MARK: - Shared Logger
 
@@ -40,6 +40,8 @@ struct AppleFIDO2Reference: Sendable, Hashable {
 
     /// Authentication Services credential store used for assertions.
     let backing: AppleFIDO2CredentialBacking
+    let publicKeyPoint: Data
+    let requireVerification: Bool
 }
 
 // MARK: - ECDSA-SK P-256 Public Key for Apple FIDO2
@@ -64,7 +66,7 @@ struct AppleFIDO2ECDSASKP256PublicKey: NIOSSHPublicKeyProtocol, Hashable, Sendab
     init(reference: AppleFIDO2Reference) {
         self.publicKeyBlob = reference.publicKeyBlob
         self.application = AppleFIDO2CredentialInfo.sshRpID
-        self.publicKeyPoint = Self.extractECPoint(from: reference.publicKeyBlob)
+        self.publicKeyPoint = reference.publicKeyPoint
     }
 
     init(publicKeyPoint: Data, application: String = AppleFIDO2CredentialInfo.sshRpID) {
@@ -124,39 +126,6 @@ struct AppleFIDO2ECDSASKP256PublicKey: NIOSSHPublicKeyProtocol, Hashable, Sendab
         )
     }
 
-    private static func extractECPoint(from blob: Data) -> Data {
-        var offset = 0
-        let bytes = [UInt8](blob)
-
-        // Helper to read big-endian UInt32 without alignment issues
-        func readUInt32(at index: Int) -> UInt32 {
-            guard index + 4 <= bytes.count else { return 0 }
-            return UInt32(bytes[index]) << 24
-                 | UInt32(bytes[index + 1]) << 16
-                 | UInt32(bytes[index + 2]) << 8
-                 | UInt32(bytes[index + 3])
-        }
-
-        guard bytes.count > 4 else { return Data() }
-
-        // Skip algorithm string
-        let algorithmLength = Int(readUInt32(at: offset))
-        offset += 4 + algorithmLength
-
-        // Skip curve identifier
-        guard offset + 4 < bytes.count else { return Data() }
-        let curveLength = Int(readUInt32(at: offset))
-        offset += 4 + curveLength
-
-        // Read EC point
-        guard offset + 4 < bytes.count else { return Data() }
-        let pointLength = Int(readUInt32(at: offset))
-        offset += 4
-
-        guard offset + pointLength <= bytes.count else { return Data() }
-        return Data(bytes[offset..<offset+pointLength])
-    }
-
     private static func buildPublicKeyBlob(publicKeyPoint: Data, application: String) -> Data {
         var buffer = Data()
 
@@ -200,110 +169,31 @@ struct AppleFIDO2ECDSASKP256PublicKey: NIOSSHPublicKeyProtocol, Hashable, Sendab
 /// WebAuthn ECDSA P-256 SK signature format for Apple FIDO2
 /// Uses webauthn-sk-ecdsa-sha2-nistp256@openssh.com format which includes clientData
 struct AppleFIDO2ECDSASKP256Signature: NIOSSHSignatureProtocol, Hashable, Sendable {
-    // WebAuthn-specific signature type that includes clientData
-    static var signaturePrefix: String { "webauthn-sk-ecdsa-sha2-nistp256@openssh.com" }
-
-    private let flags: UInt8
-    private let counter: UInt32
-    private let signatureData: Data  // ECDSA signature in SSH mpint format (r || s)
-    private let origin: String       // Origin from clientDataJSON
-    private let clientDataJSON: Data // Raw clientDataJSON from WebAuthn
-    private let extensions: Data     // WebAuthn extensions (empty for now)
-
-    var rawRepresentation: Data {
-        var data = Data()
-        data.append(flags)
-        var counterBE = counter.bigEndian
-        data.append(Data(bytes: &counterBE, count: 4))
-        data.append(signatureData)
-        return data
-    }
-
-    init(flags: UInt8, counter: UInt32, signatureData: Data, origin: String, clientDataJSON: Data) {
-        self.flags = flags
-        self.counter = counter
-        self.signatureData = signatureData
-        self.origin = origin
-        self.clientDataJSON = clientDataJSON
-        self.extensions = Data()  // No extensions for now
-    }
+    static var signaturePrefix: String { AppleFIDO2SignatureResult.signaturePrefix }
+    let rawRepresentation: Data
 
     func write(to buffer: inout ByteBuffer) -> Int {
-        var written = 0
-
-        // WebAuthn SK signature format per PROTOCOL.u2f:
-        // string    ecdsa_signature
-        // byte      flags
-        // uint32    counter
-        // string    origin
-        // string    clientData
-        // string    extensions
-
-        // Write the ECDSA inner signature blob
-        written += buffer.writeInteger(UInt32(signatureData.count))
-        written += buffer.writeBytes(signatureData)
-
-        // Write flags (1 byte)
-        written += buffer.writeInteger(flags)
-
-        // Write counter (4 bytes, big-endian)
-        written += buffer.writeInteger(counter)
-
-        // Write origin string
-        let originData = origin.data(using: .utf8) ?? Data()
-        written += buffer.writeInteger(UInt32(originData.count))
-        written += buffer.writeBytes(originData)
-
-        // Write clientData (raw JSON bytes)
-        written += buffer.writeInteger(UInt32(clientDataJSON.count))
-        written += buffer.writeBytes(clientDataJSON)
-
-        // Write extensions (empty string for now)
-        written += buffer.writeInteger(UInt32(extensions.count))
-        written += buffer.writeBytes(extensions)
-
-        return written
+        buffer.writeBytes(rawRepresentation)
     }
 
-    static func read(from buffer: inout ByteBuffer) throws -> AppleFIDO2ECDSASKP256Signature {
-        guard let sigLength = buffer.readInteger(as: UInt32.self),
-              let sigData = buffer.readBytes(length: Int(sigLength)),
-              let flags = buffer.readInteger(as: UInt8.self),
-              let counter = buffer.readInteger(as: UInt32.self),
-              let originLength = buffer.readInteger(as: UInt32.self),
-              let originData = buffer.readBytes(length: Int(originLength)),
-              let clientDataLength = buffer.readInteger(as: UInt32.self),
-              let clientData = buffer.readBytes(length: Int(clientDataLength)),
-              let extLength = buffer.readInteger(as: UInt32.self),
-              let _ = buffer.readBytes(length: Int(extLength)) else {
-            throw AppleFIDO2Error.assertionFailed(
-                String(
-                    localized: "Failed to read the WebAuthn SK signature.",
-                    comment: "WebAuthn SSH signature parsing error detail"
-                )
-            )
+    static func read(from buffer: inout ByteBuffer) throws -> Self {
+        // Retain the original wire bytes including the signed extensions.
+        var cursor = buffer
+        guard let sigLength = cursor.readInteger(as: UInt32.self),
+              cursor.readSlice(length: Int(sigLength)) != nil,
+              let flags = cursor.readInteger(as: UInt8.self),
+              cursor.readInteger(as: UInt32.self) != nil,
+              let originLength = cursor.readInteger(as: UInt32.self),
+              cursor.readSlice(length: Int(originLength)) != nil,
+              let clientLength = cursor.readInteger(as: UInt32.self),
+              cursor.readSlice(length: Int(clientLength)) != nil,
+              let extLength = cursor.readInteger(as: UInt32.self),
+              (flags & 0x80 != 0) == (extLength > 0),
+              cursor.readSlice(length: Int(extLength)) != nil,
+              let bytes = buffer.readBytes(length: cursor.readerIndex - buffer.readerIndex) else {
+            throw AppleFIDO2Error.assertionFailed(String(localized: "Failed to read the WebAuthn SK signature."))
         }
-
-        return AppleFIDO2ECDSASKP256Signature(
-            flags: flags,
-            counter: counter,
-            signatureData: Data(sigData),
-            origin: String(data: Data(originData), encoding: .utf8) ?? "",
-            clientDataJSON: Data(clientData)
-        )
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(flags)
-        hasher.combine(counter)
-        hasher.combine(signatureData)
-        hasher.combine(origin)
-        hasher.combine(clientDataJSON)
-    }
-
-    static func == (lhs: AppleFIDO2ECDSASKP256Signature, rhs: AppleFIDO2ECDSASKP256Signature) -> Bool {
-        lhs.flags == rhs.flags && lhs.counter == rhs.counter && lhs.signatureData == rhs.signatureData &&
-        lhs.origin == rhs.origin && lhs.clientDataJSON == rhs.clientDataJSON
+        return Self(rawRepresentation: Data(bytes))
     }
 }
 
@@ -328,92 +218,34 @@ final class AppleFIDO2ECDSASKP256PrivateKey: NIOSSHPrivateKeyProtocol, @unchecke
     func signature<D: DataProtocol>(for data: D) throws -> NIOSSHSignatureProtocol {
         appleFIDO2NIOSSHLogger.info("ECDSA-SK P-256 signature requested for key \(self.reference.keyID)")
 
-        let (flags, counter, sigData, origin, clientDataJSON) = try performAppleFIDO2Signing(
-            data: data,
-            reference: reference,
-            timeout: Self.signingTimeout
-        )
-
-        return AppleFIDO2ECDSASKP256Signature(
-            flags: flags,
-            counter: counter,
-            signatureData: sigData,
-            origin: origin,
-            clientDataJSON: clientDataJSON
-        )
+        return try performAppleFIDO2Signing(data: Data(data), reference: reference, timeout: Self.signingTimeout)
     }
 }
 
-// MARK: - Shared Apple FIDO2 Signing Logic
-
-/// Performs the actual FIDO2 signing operation via Apple AuthenticationServices
-/// Bridges async signing to synchronous NIOSSH interface using semaphore
-private func performAppleFIDO2Signing<D: DataProtocol>(
-    data: D,
-    reference: AppleFIDO2Reference,
-    timeout: TimeInterval
-) throws -> (flags: UInt8, counter: UInt32, signature: Data, origin: String, clientDataJSON: Data) {
+// NIOSSH calls on its event loop. Keep the result synchronized even when the
+// caller times out, and dismiss the system sheet on cancellation.
+private func performAppleFIDO2Signing(
+    data: Data, reference: AppleFIDO2Reference, timeout: TimeInterval
+) throws -> AppleFIDO2ECDSASKP256Signature {
+    guard !Thread.isMainThread else {
+        throw AppleFIDO2Error.assertionFailed(String(localized: "Cannot present the security key prompt on a blocked UI thread."))
+    }
     let semaphore = DispatchSemaphore(value: 0)
-    var signingResult: Result<(UInt8, UInt32, Data, String, Data), Error>?
-
-    Task.detached(priority: .high) {
+    let result = OSAllocatedUnfairLock<Result<AppleFIDO2SignatureResult, Error>?>(initialState: nil)
+    let task = Task { @MainActor in
         do {
-            let dataArray = Array(data)
-            let sessionData = Data(dataArray)
-
-            appleFIDO2NIOSSHLogger.info("Apple FIDO2 signing with credential: \(reference.credentialID.prefix(16).base64EncodedString())...")
-
-            // `AppleFIDO2Signer` is `@MainActor` (it owns the
-            // ASAuthorizationController presentation), so calls into
-            // it auto-hop to main. Previously this routed through
-            // `MainActor.run { Task { … } }` which added an extra
-            // wrapping Task that was awaited synchronously — same
-            // outcome but two extra context flips per signature.
-            let signer = await AppleFIDO2Signer()
-            let signResult = try await signer.signSSHData(
-                credentialID: reference.credentialID,
-                backing: reference.backing,
-                sessionData: sessionData
-            )
-
-            appleFIDO2NIOSSHLogger.info("Got signature: flags=0x\(String(format: "%02x", signResult.flags)), counter=\(signResult.counter), origin=\(signResult.origin)")
-
-            signingResult = .success((signResult.flags, signResult.counter, signResult.sshSignatureData,
-                                      signResult.origin, signResult.clientDataJSON))
+            let signed = try await AppleFIDO2Signer().signSSHData(reference: reference, sessionData: data)
+            result.withLock { $0 = .success(signed) }
         } catch {
-            appleFIDO2NIOSSHLogger.error("Apple FIDO2 signing failed: \(error)")
-            signingResult = .failure(error)
+            result.withLock { $0 = .failure(error) }
         }
         semaphore.signal()
     }
-
-    let timeoutResult = semaphore.wait(timeout: .now() + timeout)
-
-    guard timeoutResult == .success else {
-        appleFIDO2NIOSSHLogger.error("Apple FIDO2 signing timed out after \(timeout) seconds")
-        throw AppleFIDO2Error.assertionFailed(
-            String(
-                localized: "Signing timed out.",
-                comment: "WebAuthn SSH signing error detail"
-            )
-        )
+    guard semaphore.wait(timeout: .now() + timeout) == .success, let signed = result.withLock({ $0 }) else {
+        task.cancel()
+        throw AppleFIDO2Error.assertionFailed(String(localized: "Signing timed out."))
     }
-
-    guard let result = signingResult else {
-        throw AppleFIDO2Error.assertionFailed(
-            String(
-                localized: "The signing operation returned no result.",
-                comment: "WebAuthn SSH signing error detail"
-            )
-        )
-    }
-
-    switch result {
-    case .success(let components):
-        return components
-    case .failure(let error):
-        throw error
-    }
+    return try AppleFIDO2ECDSASKP256Signature(rawRepresentation: signed.get().body)
 }
 
 // MARK: - Factory Function
@@ -422,7 +254,7 @@ private func performAppleFIDO2Signing<D: DataProtocol>(
 /// - Parameter reference: The Apple FIDO2 reference containing credential metadata
 /// - Returns: An ECDSA P-256 SK private key wrapper
 func createAppleFIDO2PrivateKey(reference: AppleFIDO2Reference) -> any NIOSSHPrivateKeyProtocol {
-    appleFIDO2NIOSSHLogger.info("Creating Apple FIDO2 private key for credential: \(reference.credentialID.prefix(16).base64EncodedString())...")
+    appleFIDO2NIOSSHLogger.info("Creating Apple FIDO2 private key for key \(reference.keyID)")
     return AppleFIDO2ECDSASKP256PrivateKey(reference: reference)
 }
 

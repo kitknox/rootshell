@@ -298,6 +298,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
     /// record can't crash decode; only the Catalyst Standalone build can
     /// actually sign with it.
     var externalAgentInfo: ExternalAgentKeyInfo?
+    var nativeFIDO2Info: NativeFIDO2Info?
 
     /// True when this key is an OpenPubkey identity.
     var isOpenPubkey: Bool { openPubkeyInfo != nil }
@@ -321,6 +322,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
 
     /// Returns the correct SSH key type string, considering YubiKey algorithm for PIV keys
     var effectiveSSHKeyTypeString: String {
+        if let nativeFIDO2Info { return nativeFIDO2Info.algorithm }
         // Agent keys carry their real algorithm in the info struct; the
         // KeyType value is just the "SSH Agent" umbrella.
         if let externalAgentInfo = externalAgentInfo {
@@ -382,7 +384,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         case userCertificate
         case openPubkeyInfo
         case stepCAInfo
-        case externalAgentInfo
+        case externalAgentInfo, nativeFIDO2Info
     }
 
     init(from decoder: Decoder) throws {
@@ -409,6 +411,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         userCertificate = try container.decodeIfPresent(SSHUserCertificateInfo.self, forKey: .userCertificate)
         openPubkeyInfo = try container.decodeIfPresent(OpenPubkeyInfo.self, forKey: .openPubkeyInfo)
         stepCAInfo = try container.decodeIfPresent(StepCAInfo.self, forKey: .stepCAInfo)
+        nativeFIDO2Info = try container.decodeIfPresent(NativeFIDO2Info.self, forKey: .nativeFIDO2Info)
         externalAgentInfo = try container.decodeIfPresent(ExternalAgentKeyInfo.self, forKey: .externalAgentInfo)
     }
 
@@ -432,6 +435,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         try container.encodeIfPresent(userCertificate, forKey: .userCertificate)
         try container.encodeIfPresent(openPubkeyInfo, forKey: .openPubkeyInfo)
         try container.encodeIfPresent(stepCAInfo, forKey: .stepCAInfo)
+        try container.encodeIfPresent(nativeFIDO2Info, forKey: .nativeFIDO2Info)
         try container.encodeIfPresent(externalAgentInfo, forKey: .externalAgentInfo)
     }
 
@@ -447,7 +451,10 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         case yubiKeyPIV = "YubiKey PIV"
         case yubiKeyFIDO2 = "YubiKey FIDO2"
 
-        // Apple FIDO2 (via AuthenticationServices - cross-platform USB-C/NFC/Lightning)
+        // Resident SSH credential accessed directly through CTAP2.
+        case nativeFIDO2 = "Native OpenSSH Security Key"
+
+        // Apple FIDO2 via AuthenticationServices
         case appleFIDO2 = "FIDO2 Security Key"
 
         // Apple platform passkey (AuthenticationServices; any passkey provider)
@@ -488,6 +495,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .ecdsaP521: return "P521"
             case .yubiKeyPIV: return "PIV"
             case .yubiKeyFIDO2: return "FIDO2"
+            case .nativeFIDO2: return "SK"
             case .appleFIDO2: return "FIDO2"
             case .applePasskey: return "PASSKEY"
             case .secureEnclaveP256: return "SE P256"
@@ -512,7 +520,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .ecdsaP521: return "purple"
             case .yubiKeyPIV: return "yellow"
             case .yubiKeyFIDO2: return "cyan"
-            case .appleFIDO2: return "teal"
+            case .nativeFIDO2, .appleFIDO2: return "teal"
             case .applePasskey: return "blue"
             case .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384: return "indigo"
             case .externalAgent: return "mint"
@@ -535,6 +543,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .secureEnclaveP256: return "ecdsa-sha2-nistp256"  // Standard ECDSA P-256; key lives in the Secure Enclave
             case .secureEnclaveP384: return "ecdsa-sha2-nistp384"
             case .secureEnclaveMLDSA87P384: return MLDSA87P384SSH.algorithmName
+            case .nativeFIDO2: return "sk" // Use effectiveSSHKeyTypeString for the actual algorithm.
             case .externalAgent: return "ssh-ed25519"  // Placeholder; agent keys resolve via effectiveSSHKeyTypeString
             case .mldsa44Ed25519: return MLDSA44Ed25519SSH.algorithmName
             case .mldsa87P384: return MLDSA87P384SSH.algorithmName
@@ -547,7 +556,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         /// Whether this is a hardware security key type
         var isHardwareKey: Bool {
             switch self {
-            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey,
+            case .yubiKeyPIV, .yubiKeyFIDO2, .nativeFIDO2, .appleFIDO2, .applePasskey,
                  .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
                 return true
             case .externalAgent:
@@ -562,7 +571,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         /// Whether this key type requires physical presence to sign
         var requiresPhysicalPresence: Bool {
             switch self {
-            case .yubiKeyFIDO2, .appleFIDO2, .applePasskey:
+            case .yubiKeyFIDO2, .nativeFIDO2, .appleFIDO2, .applePasskey:
                 return true  // FIDO2 always requires touch
             default:
                 return false  // Secure Enclave presence is governed by the per-key authRequirement, not the type
@@ -579,7 +588,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .rsa, .ed25519, .ecdsaP256, .ecdsaP384, .ecdsaP521,
                  .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87:
                 return true
-            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey,
+            case .yubiKeyPIV, .yubiKeyFIDO2, .nativeFIDO2, .appleFIDO2, .applePasskey,
                  .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384, .externalAgent:
                 return false
             }

@@ -382,8 +382,6 @@ struct ImportKeyResultView: View {
     let result: YubiKeyKeyImporter.ImportResult
     let onDismiss: () -> Void
 
-    @State private var copied = false
-
     var body: some View {
         NavigationStack {
             Form {
@@ -438,28 +436,10 @@ struct ImportKeyResultView: View {
                 }
 
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(result.publicKeyString)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .lineLimit(nil)
-                    }
-                    .themedRow()
-
-                    Button {
-                        UIPasteboard.general.string = result.publicKeyString
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                            copied = false
-                        }
-                    } label: {
-                        HStack {
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            Text(copied ? String(localized: "Copied!", comment: "Copy button state: copied") : String(localized: "Copy Public Key", comment: "Copy public key button"))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
+                    CopyableValueBlock(
+                        title: String(localized: "OpenSSH Format", comment: "Public key format label"),
+                        value: result.publicKeyString
+                    )
                     .themedRow()
                 } header: {
                     Text("Public Key")

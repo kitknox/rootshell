@@ -1043,8 +1043,6 @@ struct GeneratedKeyResultView: View {
     let key: GeneratedYubiKeyKey
     let onDismiss: () -> Void
 
-    @State private var copied = false
-
     var body: some View {
         NavigationStack {
             Form {
@@ -1068,28 +1066,10 @@ struct GeneratedKeyResultView: View {
                 }
 
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(key.sshPublicKeyString)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .lineLimit(nil)
-                    }
-                    .themedRow()
-
-                    Button {
-                        UIPasteboard.general.string = key.sshPublicKeyString
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                            copied = false
-                        }
-                    } label: {
-                        HStack {
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            Text(copied ? String(localized: "Copied!", comment: "Copy button state: copied") : String(localized: "Copy Public Key", comment: "Copy public key button"))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
+                    CopyableValueBlock(
+                        title: String(localized: "OpenSSH Format", comment: "Public key format label"),
+                        value: key.sshPublicKeyString
+                    )
                     .themedRow()
                 } header: {
                     Text("Public Key (for authorized_keys)")

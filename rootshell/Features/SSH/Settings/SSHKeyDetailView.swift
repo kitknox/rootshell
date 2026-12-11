@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 
 struct SSHKeyDetailView: View {
     @Environment(\.dismiss) var dismiss
@@ -6,6 +7,7 @@ struct SSHKeyDetailView: View {
     @StateObject private var sshKeyManager = SSHKeyManager.shared
 
     let key: SSHKey
+    var justSaved = false
 
     @State private var showingDeleteConfirmation = false
     @State private var showingError = false
@@ -112,16 +114,26 @@ struct SSHKeyDetailView: View {
                 }
             } header: {
                 Text("Public Key")
+            } footer: {
+                if currentKey.nativeFIDO2Info != nil || currentKey.appleFIDO2Info?.requireVerification == true {
+                    Text("To enforce user verification on the server, add verify-required followed by a space before this key in authorized_keys.")
+                }
             }
 
             // Fingerprint section
             Section("Fingerprint") {
-                CopyableValueBlock(
-                    title: "SHA256",
-                    value: fingerprintLines,
-                    copyText: "SHA256:\(key.colonFormattedFingerprint)"
-                )
-                .themedRow()
+                if (currentKey.nativeFIDO2Info != nil || currentKey.appleFIDO2Info != nil), let blob = currentKey.publicKeyBlob {
+                    let fingerprint = Data(SHA256.hash(data: blob)).base64EncodedString().replacingOccurrences(of: "=", with: "")
+                    CopyableValueBlock(title: "SHA256", value: fingerprint, copyText: "SHA256:\(fingerprint)")
+                        .themedRow()
+                } else {
+                    CopyableValueBlock(
+                        title: "SHA256",
+                        value: fingerprintLines,
+                        copyText: "SHA256:\(key.colonFormattedFingerprint)"
+                    )
+                    .themedRow()
+                }
             }
 
             // Details section
@@ -132,7 +144,13 @@ struct SSHKeyDetailView: View {
                     LabeledRow(label: String(localized: "Key Size"), value: String(localized: "\(bits) bits", comment: "SSH key length in bits"))
                         .themedRow()
                 }
-                if currentKey.externalAgentInfo != nil {
+                if let credential = currentKey.appleFIDO2Info {
+                    LabeledRow(label: String(localized: "User Verification"), value: credential.requireVerification
+                        ? String(localized: "Required") : String(localized: "Preferred")).themedRow()
+                    Text("ECDSA P-256 uses classical signatures. A post-quantum SSH key exchange protects the connection separately.")
+                        .font(.caption).foregroundStyle(.secondary).themedRow()
+                }
+                if currentKey.externalAgentInfo != nil || currentKey.nativeFIDO2Info != nil {
                     LabeledRow(label: "Algorithm", value: currentKey.effectiveSSHKeyTypeString)
                         .themedRow()
                 }
@@ -353,13 +371,26 @@ struct SSHKeyDetailView: View {
                 }
 
                 // Authentication requirement
-                HStack {
-                    Label("Authentication", systemImage: currentKey.authRequirement.iconName)
-                    Spacer()
-                    Text(currentKey.authRequirement.displayName)
-                        .foregroundColor(.secondary)
+                if currentKey.nativeFIDO2Info != nil {
+                    LabeledContent {
+                        Text("Required")
+                    } label: {
+                        Label("User Verification", systemImage: "lock.shield")
+                    }
+                    .themedRow()
+                } else {
+                    HStack {
+                        if currentKey.appleFIDO2Info != nil && !currentKey.isPasskey {
+                            Label("Device Authentication", systemImage: currentKey.authRequirement.iconName)
+                        } else {
+                            Label("Authentication", systemImage: currentKey.authRequirement.iconName)
+                        }
+                        Spacer()
+                        Text(currentKey.authRequirement.displayName)
+                            .foregroundColor(.secondary)
+                    }
+                    .themedRow()
                 }
-                .themedRow()
 
                 // Last modified date if available
                 if let modifiedDate = currentKey.securityModifiedDate {
@@ -382,6 +413,9 @@ struct SSHKeyDetailView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .themedRow()
+                } else if currentKey.nativeFIDO2Info != nil {
+                    Text("This resident OpenSSH key uses USB in rootshell Standalone on Mac or NFC on iPhone. Each signature requires verification. The reference stays on this device. Import it separately on compatible devices.")
+                        .font(.caption).foregroundStyle(.secondary).themedRow()
                 } else if currentKey.externalAgentInfo != nil {
                     Text("This key is served by an SSH agent on this Mac. It stays on this device and its security is managed by the agent, so storage and authentication settings can't be changed here.")
                         .font(.caption)
@@ -441,8 +475,13 @@ struct SSHKeyDetailView: View {
             }
         }
         .themedList()
-        .navigationTitle("SSH Key Details")
+        .navigationTitle(justSaved ? Text("Key Saved") : Text("SSH Key Details"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if justSaved {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
         .alert("Delete Key", isPresented: $showingDeleteConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
@@ -652,7 +691,7 @@ struct SSHKeyDetailView: View {
         if currentKey.yubiKeyInfo != nil {
             return StatusChip(title: String(localized: "YubiKey"), systemImage: "key.viewfinder", tint: .orange)
         }
-        if currentKey.appleFIDO2Info != nil {
+        if currentKey.appleFIDO2Info != nil || currentKey.nativeFIDO2Info != nil {
             return StatusChip(title: String(localized: "Security Key", comment: "SSH key chip: FIDO2 hardware key"), systemImage: "key.viewfinder", tint: .teal)
         }
         if currentKey.externalAgentInfo != nil {
@@ -711,7 +750,7 @@ struct SSHKeyDetailView: View {
     /// Keys backed by software material in the Keychain (not hardware/agent references)
     private var isSoftwareKey: Bool {
         currentKey.yubiKeyInfo == nil &&
-        currentKey.appleFIDO2Info == nil &&
+        currentKey.appleFIDO2Info == nil && currentKey.nativeFIDO2Info == nil &&
         currentKey.secureEnclaveInfo == nil &&
         currentKey.externalAgentInfo == nil
     }

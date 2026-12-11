@@ -32,13 +32,37 @@ struct KeyResolutionHint: Codable, Hashable, Sendable {
     /// Canonical hardware identifier in "piv:12345:9a" format
     var hardwareIdentifier: String?
 
+    // Optional marker keeps older clients able to decode synced profiles.
+    var nativeSecurityKey: Bool?
+
+    var availabilityAdvice: String? {
+        if nativeSecurityKey == true || keyType == .nativeFIDO2 {
+            return String(localized: "Import the resident key over USB in rootshell Standalone on Mac or via NFC on iPhone. On iPad, choose a different SSH key.")
+        }
+        switch keyType {
+        case .externalAgent:
+            return String(localized: "This key needs rootshell Standalone on Mac. Choose a different key on this device.")
+        case .appleFIDO2:
+            #if os(visionOS)
+            return String(localized: "External security keys are unavailable here. Choose a different key on this device.")
+            #else
+            return String(localized: "On the original device, open the security key’s settings and choose Sync with iCloud. You’ll also need the physical key.")
+            #endif
+        default: return nil
+        }
+    }
+
     /// Creates a resolution hint from an existing SSH key's metadata
     @MainActor
     static func from(key: SSHKey) -> KeyResolutionHint {
         var hint = KeyResolutionHint()
         hint.fingerprint = key.fingerprint
         hint.keyName = key.name
-        hint.keyType = key.keyType
+        if key.keyType == .nativeFIDO2 {
+            hint.nativeSecurityKey = true
+        } else {
+            hint.keyType = key.keyType
+        }
 
         if let yubiKeyInfo = key.yubiKeyInfo {
             hint.yubiKeySerial = yubiKeyInfo.serialNumber
@@ -46,7 +70,7 @@ struct KeyResolutionHint: Codable, Hashable, Sendable {
             hint.hardwareIdentifier = yubiKeyInfo.hardwareIdentifier
         }
 
-        if let fido2Info = key.appleFIDO2Info {
+        if key.storageLevel == .iCloudSync, let fido2Info = key.appleFIDO2Info {
             hint.fido2CredentialID = fido2Info.credentialID
         }
 

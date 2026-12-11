@@ -14,7 +14,7 @@
 //  system extension signs via the host broker.
 //
 
-#if (targetEnvironment(macCatalyst) && STANDALONE) || os(macOS)
+#if (os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE)) || os(macOS)
 
 import Foundation
 import NIOSSH
@@ -63,6 +63,24 @@ nonisolated enum AgentECDSAP521Spec: ExternalAgentAlgorithmSpec {
     static var keyName: String { "ecdsa-sha2-nistp521" }
     static var signatureName: String { "ecdsa-sha2-nistp521" }
     static var signFlags: UInt32 { 0 }
+}
+
+nonisolated enum AgentSKP256Spec: ExternalAgentAlgorithmSpec {
+    static let keyName = "sk-ecdsa-sha2-nistp256@openssh.com"
+    static let signatureName = keyName
+    static let signFlags: UInt32 = 0
+}
+
+nonisolated enum AgentSKP384Spec: ExternalAgentAlgorithmSpec {
+    static let keyName = "sk-ecdsa-sha2-nistp384@openssh.com"
+    static let signatureName = keyName
+    static let signFlags: UInt32 = 0
+}
+
+nonisolated enum AgentSKEd25519Spec: ExternalAgentAlgorithmSpec {
+    static let keyName = "sk-ssh-ed25519@openssh.com"
+    static let signatureName = keyName
+    static let signFlags: UInt32 = 0
 }
 
 nonisolated enum AgentRSASpec: ExternalAgentAlgorithmSpec {
@@ -117,15 +135,17 @@ nonisolated struct ExternalAgentPublicKey<Spec: ExternalAgentAlgorithmSpec>: NIO
 nonisolated struct ExternalAgentSignature<Spec: ExternalAgentAlgorithmSpec>: NIOSSHSignatureProtocol, Hashable, Sendable {
     static var signaturePrefix: String { Spec.signatureName }
 
-    /// Inner signature payload as returned by the agent (the bytes after the
-    /// algorithm string), emitted verbatim.
+    /// OpenSSH SK signatures append a flags byte and a big-endian counter
+    /// outside the signature string. Standard signatures have no suffix.
+    let suffix: Data
     let signatureData: Data
 
-    var rawRepresentation: Data { signatureData }
+    var rawRepresentation: Data { signatureData + suffix }
 
     func write(to buffer: inout ByteBuffer) -> Int {
         var written = buffer.writeInteger(UInt32(signatureData.count))
         written += buffer.writeBytes(signatureData)
+        written += buffer.writeBytes(suffix)
         return written
     }
 
@@ -134,7 +154,11 @@ nonisolated struct ExternalAgentSignature<Spec: ExternalAgentAlgorithmSpec>: NIO
               let bytes = buffer.readBytes(length: Int(length)) else {
             throw ExternalAgentError.protocolError("Failed to read signature data")
         }
-        return ExternalAgentSignature<Spec>(signatureData: Data(bytes))
+        let count = Spec.keyName.hasPrefix("sk-") ? 5 : 0
+        guard let suffix = buffer.readBytes(length: count) else {
+            throw ExternalAgentError.protocolError("missing security key flags or counter")
+        }
+        return ExternalAgentSignature<Spec>(suffix: Data(suffix), signatureData: Data(bytes))
     }
 }
 
@@ -176,14 +200,18 @@ nonisolated final class ExternalAgentPrivateKey<Spec: ExternalAgentAlgorithmSpec
                 "agent signed with \(algorithm), expected \(Spec.signatureName)"
             )
         }
-        return ExternalAgentSignature<Spec>(signatureData: rawSignature)
+        let suffix = reader.readRemaining()
+        guard !rawSignature.isEmpty, suffix.count == (Spec.keyName.hasPrefix("sk-") ? 5 : 0) else {
+            throw ExternalAgentError.protocolError("invalid signature length or security key trailer")
+        }
+        return ExternalAgentSignature<Spec>(suffix: suffix, signatureData: rawSignature)
     }
 }
 
 // MARK: - Factory
 
 /// Build the right per-algorithm wrapper for an agent identity. Throws for
-/// algorithms we don't offer (certificates, sk-*), which the import UI
+/// algorithms we don't offer (such as certificates), which the import UI
 /// already refuses.
 nonisolated func makeExternalAgentPrivateKey(
     publicKeyBlob: Data,
@@ -191,6 +219,12 @@ nonisolated func makeExternalAgentPrivateKey(
     signer: any ExternalAgentSignatureProvider
 ) throws -> any NIOSSHPrivateKeyProtocol {
     switch algorithm {
+    case AgentSKP256Spec.keyName:
+        return ExternalAgentPrivateKey<AgentSKP256Spec>(publicKeyBlob: publicKeyBlob, signer: signer)
+    case AgentSKP384Spec.keyName:
+        return ExternalAgentPrivateKey<AgentSKP384Spec>(publicKeyBlob: publicKeyBlob, signer: signer)
+    case AgentSKEd25519Spec.keyName:
+        return ExternalAgentPrivateKey<AgentSKEd25519Spec>(publicKeyBlob: publicKeyBlob, signer: signer)
     case AgentEd25519Spec.keyName:
         return ExternalAgentPrivateKey<AgentEd25519Spec>(publicKeyBlob: publicKeyBlob, signer: signer)
     case AgentECDSAP256Spec.keyName:
@@ -206,11 +240,14 @@ nonisolated func makeExternalAgentPrivateKey(
     }
 }
 
+#if (targetEnvironment(macCatalyst) && STANDALONE) || os(macOS)
 nonisolated extension ExternalSSHAgentClient: ExternalAgentSignatureProvider {
     func signBlob(keyBlob: Data, data: Data, flags: UInt32) throws -> Data {
         try sign(keyBlob: keyBlob, data: data, flags: flags)
     }
 }
+
+#endif
 
 #if targetEnvironment(macCatalyst) && STANDALONE
 /// App-side factory: signs directly against the agent's unix socket.

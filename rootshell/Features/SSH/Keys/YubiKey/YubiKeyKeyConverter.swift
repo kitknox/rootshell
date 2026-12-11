@@ -202,7 +202,7 @@ final class YubiKeyKeyConverter {
         case .mldsa87P384:
             throw YubiKeyError.unsupportedKeyTypeForImport("ML-DSA-87 + ECDSA P-384 (a PIV slot holds one key)")
 
-        case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
+        case .yubiKeyPIV, .yubiKeyFIDO2, .nativeFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
             throw YubiKeyError.keyAlreadyOnHardware
 
         case .externalAgent:
@@ -379,7 +379,7 @@ extension SSHKeyParser.ParsedKey {
         case .ecdsaP521, .mldsa44Ed25519, .mldsa87P384:
             // Not supported by YubiKey PIV
             return false
-        case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
+        case .yubiKeyPIV, .yubiKeyFIDO2, .nativeFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
             // Already on hardware / hardware-protected
             return false
         case .externalAgent:
@@ -397,7 +397,7 @@ extension SSHKeyParser.ParsedKey {
             return "ML-DSA-44 + Ed25519 keys cannot be stored in a single PIV slot"
         case .mldsa87P384:
             return "ML-DSA-87 + ECDSA P-384 keys cannot be stored in a single PIV slot"
-        case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
+        case .yubiKeyPIV, .yubiKeyFIDO2, .nativeFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
             return "Key is already stored on hardware"
         default:
             return nil

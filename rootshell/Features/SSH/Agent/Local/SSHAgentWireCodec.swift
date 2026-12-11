@@ -1,6 +1,5 @@
-// Compiled into the Catalyst Standalone app and the native-macOS rootshellvpn
-// host (external-agent signing broker) — keep this file pure Foundation/Darwin.
-#if (targetEnvironment(macCatalyst) && STANDALONE) || os(macOS)
+// Foundation-only wire types shared by WebAuthn, native SSH security keys,
+// the Mac Standalone agent and the native macOS VPN broker.
 
 import Foundation
 import Darwin
@@ -480,5 +479,3 @@ nonisolated struct SSHAgentWriter {
         return blob
     }
 }
-
-#endif

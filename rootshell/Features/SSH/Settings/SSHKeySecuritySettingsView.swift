@@ -54,7 +54,11 @@ struct SSHKeySecuritySettingsView: View {
                 } header: {
                     Text("New Storage Level")
                 } footer: {
-                    Text(selectedStorageLevel.description)
+                    if key.appleFIDO2Info != nil {
+                        Text("Storage applies only to the credential reference and public key. Choose Sync with iCloud to use the same physical security key on other devices.")
+                    } else {
+                        Text(selectedStorageLevel.description)
+                    }
                 }
 
                 // New auth requirement section

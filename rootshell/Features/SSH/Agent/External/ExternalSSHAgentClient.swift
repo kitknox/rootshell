@@ -9,7 +9,7 @@
 //  main actor (via Task.detached) and from NIO event-loop threads.
 //
 
-#if (targetEnvironment(macCatalyst) && STANDALONE) || os(macOS)
+#if (os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE)) || os(macOS)
 
 import Foundation
 import Darwin
@@ -71,6 +71,7 @@ nonisolated enum ExternalAgentError: LocalizedError, Sendable, Equatable {
     }
 }
 
+#if (targetEnvironment(macCatalyst) && STANDALONE) || os(macOS)
 /// Lets another thread abort a blocking agent round trip: `cancel()`
 /// shuts down the registered socket so the owning thread's blocked read
 /// returns immediately. Only `shutdown(2)` is issued from the cancelling
@@ -278,5 +279,7 @@ nonisolated final class ExternalSSHAgentClient: Sendable {
         return fd
     }
 }
+
+#endif
 
 #endif

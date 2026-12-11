@@ -176,7 +176,7 @@ final class GPGAgentManager: ObservableObject {
                 // load path). Returning .rsa is a no-op label — the
                 // gate downstream will mark the digest "OK" for RSA,
                 // then the actual signer rejects the operation.
-                case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey: return .rsa
+                case .yubiKeyPIV, .yubiKeyFIDO2, .nativeFIDO2, .appleFIDO2, .applePasskey: return .rsa
                 // External-agent keys are never advertised to GPG (the
                 // ssh-agent protocol can't produce GPG's raw signatures);
                 // same no-op label as the FIDO2 cases above.

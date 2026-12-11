@@ -1623,6 +1623,9 @@ struct ProfileEditorSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Key not available on this device")
                         .font(.subheadline)
+                    if let advice = hint?.availabilityAdvice {
+                        Text(advice).font(.caption).foregroundStyle(.secondary)
+                    }
                     if let name = hint?.keyName {
                         Text("Original: \(name)")
                             .font(.caption).foregroundStyle(.secondary)

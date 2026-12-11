@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import CryptoKit
 
 // MARK: - Credential Backing
 
@@ -33,7 +34,7 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
     /// Credential ID returned from registration (opaque blob)
     let credentialID: Data
 
-    /// Relying Party ID - always "ssh:" for SSH keys per OpenSSH standard
+    /// WebAuthn relying party ID embedded in the OpenSSH public key.
     let rpID: String
 
     /// User handle provided during credential creation
@@ -52,6 +53,9 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
     /// system passkey store. This determines which provider must be used for
     /// every future assertion.
     let backing: AppleFIDO2CredentialBacking
+
+    /// Older external keys request verification when available. Passkeys always require it.
+    let requireVerification: Bool
 
     /// Relying Party ID for FIDO2 credentials
     /// This must match the domain configured in Associated Domains entitlement
@@ -82,6 +86,7 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
         userName: String,
         publicKeyPoint: Data,
         backing: AppleFIDO2CredentialBacking = .securityKey,
+        requireVerification: Bool = false,
         createdDate: Date = Date()
     ) {
         self.credentialID = credentialID
@@ -90,6 +95,7 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
         self.userName = userName
         self.publicKeyPoint = publicKeyPoint
         self.backing = backing
+        self.requireVerification = backing.isPasskey || requireVerification
         self.createdDate = createdDate
     }
 
@@ -97,7 +103,7 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case credentialID, rpID, userHandle, userName, publicKeyPoint
-        case createdDate, backing
+        case createdDate, backing, requireVerification
     }
 
     init(from decoder: Decoder) throws {
@@ -114,6 +120,8 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
             AppleFIDO2CredentialBacking.self,
             forKey: .backing
         ) ?? .securityKey
+        let required = try container.decodeIfPresent(Bool.self, forKey: .requireVerification) ?? false
+        requireVerification = backing.isPasskey || required
     }
 
     func encode(to encoder: Encoder) throws {
@@ -125,6 +133,7 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
         try container.encode(publicKeyPoint, forKey: .publicKeyPoint)
         try container.encode(createdDate, forKey: .createdDate)
         try container.encode(backing, forKey: .backing)
+        try container.encode(requireVerification, forKey: .requireVerification)
     }
 
     /// Build SSH wire format public key blob
@@ -161,156 +170,54 @@ nonisolated struct AppleFIDO2CredentialInfo: Codable, Hashable, Sendable {
 
 // MARK: - Apple FIDO2 Signature Result
 
-/// Result from an Apple AuthenticationServices FIDO2 assertion
+/// Validated WebAuthn fields. Preserve both signed byte strings verbatim, including
+/// any CBOR extensions after the fixed 37-byte assertion header (OpenSSH PROTOCOL.u2f).
 nonisolated struct AppleFIDO2SignatureResult: Sendable {
-    /// Raw signature from the authenticator (ECDSA DER format)
-    let signature: Data
+    let flags: UInt8
+    let counter: UInt32
+    static let signaturePrefix = "webauthn-sk-ecdsa-sha2-nistp256@openssh.com"
+    let body: Data
 
-    /// Authenticator data containing flags and counter
-    let authenticatorData: Data
-
-    /// Raw client data JSON from WebAuthn (needed for webauthn-sk signature format)
-    let clientDataJSON: Data
-
-    /// Extracted flags byte from authenticator data
-    var flags: UInt8 {
-        guard authenticatorData.count >= 33 else { return 0x01 }
-        return authenticatorData[32]
+    var agentBlob: Data {
+        SSHAgentWriter.publicKeyBlobPrefix(Self.signaturePrefix) + body
     }
 
-    /// Extracted signature counter from authenticator data
-    var counter: UInt32 {
-        guard authenticatorData.count >= 37 else { return 0 }
-        // Read bytes individually to avoid misaligned memory access
-        return UInt32(authenticatorData[33]) << 24
-             | UInt32(authenticatorData[34]) << 16
-             | UInt32(authenticatorData[35]) << 8
-             | UInt32(authenticatorData[36])
-    }
-
-    /// Extract origin from clientDataJSON
-    var origin: String {
-        guard let json = try? JSONSerialization.jsonObject(with: clientDataJSON) as? [String: Any],
-              let origin = json["origin"] as? String else {
-            return ""
-        }
-        return origin
-    }
-
-    /// Convert DER signature to SSH mpint format (r || s)
-    /// SSH ECDSA signatures use two mpints, not DER encoding
-    var sshSignatureData: Data {
-        guard let (r, s) = parseDERSignature(signature) else {
-            return signature
-        }
-        return buildSSHECDSASignature(r: r, s: s)
-    }
-
-    init(signature: Data, authenticatorData: Data, clientDataJSON: Data) {
-        self.signature = signature
-        self.authenticatorData = authenticatorData
-        self.clientDataJSON = clientDataJSON
-    }
-
-    /// Parse DER-encoded ECDSA signature into r and s components
-    private func parseDERSignature(_ der: Data) -> (r: Data, s: Data)? {
-        let bytes = [UInt8](der)
-        var offset = 0
-
-        // SEQUENCE tag
-        guard offset < bytes.count, bytes[offset] == 0x30 else { return nil }
-        offset += 1
-
-        // Length byte (may be multi-byte for long signatures, but P-256 fits in single byte)
-        guard offset < bytes.count else { return nil }
-        if bytes[offset] & 0x80 != 0 {
-            // Multi-byte length - skip length bytes
-            let numLengthBytes = Int(bytes[offset] & 0x7F)
-            offset += 1 + numLengthBytes
-        } else {
-            offset += 1
+    init(signature: Data, authenticatorData: Data, clientDataJSON: Data, challenge: Data,
+         publicKeyPoint: Data, requireVerification: Bool) throws {
+        let rp = AppleFIDO2CredentialInfo.sshRpID
+        let auth = [UInt8](authenticatorData)
+        let expectedChallenge = challenge.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        guard auth.count >= 37, auth.prefix(32).elementsEqual(SHA256.hash(data: Data(rp.utf8))),
+              auth[32] & 0x01 != 0, auth[32] & 0x40 == 0,
+              (auth[32] & 0x80 != 0) == (auth.count > 37),
+              !requireVerification || auth[32] & 0x04 != 0,
+              let json = try? JSONSerialization.jsonObject(with: clientDataJSON) as? [String: Any],
+              json["type"] as? String == "webauthn.get",
+              json["challenge"] as? String == expectedChallenge,
+              let origin = json["origin"] as? String, origin == "https://\(rp)",
+              let key = try? P256.Signing.PublicKey(x963Representation: publicKeyPoint),
+              let parsed = try? P256.Signing.ECDSASignature(derRepresentation: signature),
+              key.isValidSignature(parsed, for: authenticatorData + Data(SHA256.hash(data: clientDataJSON)))
+        else {
+            throw AppleFIDO2Error.invalidCredential(String(localized: "The security key returned an invalid or unverified SSH assertion."))
         }
 
-        // First INTEGER (r)
-        guard offset < bytes.count, bytes[offset] == 0x02 else { return nil }
-        offset += 1
-
-        guard offset < bytes.count else { return nil }
-        let rLength = Int(bytes[offset])
-        offset += 1
-
-        guard offset + rLength <= bytes.count else { return nil }
-        var rBytes = [UInt8](bytes[offset..<offset+rLength])
-        offset += rLength
-
-        // Second INTEGER (s)
-        guard offset < bytes.count, bytes[offset] == 0x02 else { return nil }
-        offset += 1
-
-        guard offset < bytes.count else { return nil }
-        let sLength = Int(bytes[offset])
-        offset += 1
-
-        guard offset + sLength <= bytes.count else { return nil }
-        var sBytes = [UInt8](bytes[offset..<offset+sLength])
-
-        // Remove leading zero bytes added for positive sign
-        while rBytes.count > 32 && rBytes[0] == 0 {
-            rBytes.removeFirst()
-        }
-        while sBytes.count > 32 && sBytes[0] == 0 {
-            sBytes.removeFirst()
-        }
-
-        // Pad to 32 bytes if needed
-        while rBytes.count < 32 {
-            rBytes.insert(0, at: 0)
-        }
-        while sBytes.count < 32 {
-            sBytes.insert(0, at: 0)
-        }
-
-        return (Data(rBytes), Data(sBytes))
-    }
-
-    /// Build SSH ECDSA signature format: mpint(r) || mpint(s)
-    private func buildSSHECDSASignature(r: Data, s: Data) -> Data {
-        var buffer = Data()
-
-        // Write r as mpint
-        let rMpint = toSSHMpint(r)
-        var rLength = UInt32(rMpint.count).bigEndian
-        buffer.append(Data(bytes: &rLength, count: 4))
-        buffer.append(rMpint)
-
-        // Write s as mpint
-        let sMpint = toSSHMpint(s)
-        var sLength = UInt32(sMpint.count).bigEndian
-        buffer.append(Data(bytes: &sLength, count: 4))
-        buffer.append(sMpint)
-
-        return buffer
-    }
-
-    /// Convert unsigned integer bytes to SSH mpint format
-    /// Adds leading zero if high bit is set (to indicate positive)
-    private func toSSHMpint(_ data: Data) -> Data {
-        guard !data.isEmpty else { return Data([0]) }
-
-        // Convert to array to avoid SubSequence indexing issues
-        var bytes = [UInt8](data)
-
-        // Skip leading zeros
-        while bytes.count > 1 && bytes[0] == 0 {
-            bytes.removeFirst()
-        }
-
-        // Add leading zero if high bit set (to keep positive)
-        if bytes[0] & 0x80 != 0 {
-            bytes.insert(0, at: 0)
-        }
-
-        return Data(bytes)
+        flags = auth[32]
+        counter = auth[33..<37].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        let raw = parsed.rawRepresentation
+        var inner = Data()
+        SSHAgentWriter.appendMPInt(raw.prefix(32), to: &inner)
+        SSHAgentWriter.appendMPInt(raw.suffix(32), to: &inner)
+        var writer = SSHAgentWriter()
+        writer.writeString(inner)
+        writer.writeByte(flags)
+        writer.writeUInt32(counter)
+        writer.writeString(origin)
+        writer.writeString(clientDataJSON)
+        writer.writeString(Data(auth.dropFirst(37)))
+        body = writer.data
     }
 }
 
@@ -346,7 +253,7 @@ enum AppleFIDO2State: Equatable, Sendable {
 // MARK: - Apple FIDO2 Error
 
 /// Errors specific to Apple AuthenticationServices FIDO2 operations
-enum AppleFIDO2Error: LocalizedError, Sendable {
+nonisolated enum AppleFIDO2Error: LocalizedError, Sendable {
     /// User cancelled the operation
     case cancelled
 
@@ -373,6 +280,25 @@ enum AppleFIDO2Error: LocalizedError, Sendable {
 
     /// Invalid rpID for SSH
     case invalidRpID
+
+    case domainAssociation
+
+    // AuthenticationServices reports #778 as a generic failure. Inspect the
+    // underlying messages too, but never classify a generic failure by code alone.
+    static func isDomainAssociationFailure(_ error: Error) -> Bool {
+        var cause: NSError? = error as NSError
+        for _ in 0..<5 {
+            guard let current = cause else { break }
+            let details = [current.localizedDescription, current.localizedFailureReason,
+                           current.userInfo[NSDebugDescriptionErrorKey] as? String].compactMap { $0 }
+            if details.contains(where: {
+                $0.localizedCaseInsensitiveContains("not associated with domain")
+                    && $0.localizedCaseInsensitiveContains(AppleFIDO2CredentialInfo.sshRpID)
+            }) { return true }
+            cause = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
 
     /// Unknown AuthenticationServices error
     case authServicesError(String)
@@ -424,6 +350,8 @@ enum AppleFIDO2Error: LocalizedError, Sendable {
                 localized: "Invalid relying party ID for SSH.",
                 comment: "WebAuthn SSH credential error: invalid relying party"
             )
+        case .domainAssociation:
+            return String(localized: "The system couldn’t verify rootshell’s association with \(AppleFIDO2CredentialInfo.sshRpID). Check your internet connection and try again later. You don’t need to reset your security key or PIN.")
         case .authServicesError(let detail):
             return String(
                 localized: "Authentication error: \(detail)",
@@ -435,7 +363,7 @@ enum AppleFIDO2Error: LocalizedError, Sendable {
     /// Whether this error indicates the user should retry
     var isRetryable: Bool {
         switch self {
-        case .cancelled, .noSecurityKey, .passkeyUnavailable, .credentialNotFound:
+        case .domainAssociation, .cancelled, .noSecurityKey, .passkeyUnavailable, .credentialNotFound:
             return true
         default:
             return false

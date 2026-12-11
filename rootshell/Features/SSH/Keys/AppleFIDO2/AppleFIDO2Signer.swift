@@ -25,6 +25,8 @@ import os.log
     /// Continuation for async/await bridge
     private var signContinuation: CheckedContinuation<AppleFIDO2SignatureResult, Error>?
 
+    private var pending: (reference: AppleFIDO2Reference, challenge: Data)?
+
     /// Credential store selected for the in-flight assertion.
     private var currentBacking: AppleFIDO2CredentialBacking = .securityKey
 
@@ -40,21 +42,16 @@ import os.log
     /// - Parameter anchor: The window to present the authorization UI from
     func setPresentationAnchor(_ anchor: ASPresentationAnchor?) { self.presentationAnchor = anchor }
 
-    /// Sign data using a FIDO2 credential via Apple AuthenticationServices
-    ///
-    /// This method:
-    /// 1. Creates an assertion request with the credential ID
-    /// 2. Presents the system authorization UI
-    /// 3. Returns the signature, flags, and counter from the authenticator
-    ///
-    /// - Parameters:
-    ///   - credentialID: The credential ID from registration
-    ///   - challenge: The challenge to sign (typically SHA256 of SSH session data)
-    /// - Returns: The signature result containing signature, flags, and counter
-    /// - Throws: AppleFIDO2Error if signing fails
-    func sign(credentialID: Data, backing: AppleFIDO2CredentialBacking, challenge: Data) async throws -> AppleFIDO2SignatureResult {
-        Self.logger.info("Starting WebAuthn assertion for credential: \(credentialID.prefix(16).base64EncodedString())..., backing: \(backing.rawValue)")
-
+    /// WebAuthn wraps the raw SSH message as the base64url challenge.
+    func signSSHData(reference: AppleFIDO2Reference, sessionData challenge: Data) async throws -> AppleFIDO2SignatureResult {
+        let backing = reference.backing
+        let credentialID = reference.credentialID
+        guard pending == nil else { throw AppleFIDO2Error.assertionFailed(String(localized: "Signing is already in progress.")) }
+        try Task.checkCancellation()
+        pending = (reference, challenge)
+        defer { pending = nil }
+        try await SSHKeyManager.shared.authorizeSecurityKeySignature(reference)
+        try Task.checkCancellation()
         state = .waitingForSecurityKey(operation: String(localized: "Signing", comment: "WebAuthn assertion progress"))
         currentBacking = backing
 
@@ -73,7 +70,7 @@ import os.log
             request.allowedCredentials = [descriptor]
             // Same loop as registration (#778): with .discouraged a key that demands its PIN to
             // sign never receives it.
-            request.userVerificationPreference = .preferred
+            request.userVerificationPreference = reference.requireVerification ? .required : .preferred
             authorizationRequest = request
             #endif
 
@@ -91,29 +88,19 @@ import os.log
         authController.presentationContextProvider = self
         authorizationController = authController
 
-        return try await withCheckedThrowingContinuation { continuation in
-            self.signContinuation = continuation
-            authController.performRequests()
+        let controllerID = ObjectIdentifier(authController)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.signContinuation = continuation
+                authController.performRequests()
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard controllerID == self.authorizationController.map(ObjectIdentifier.init) else { return }
+                self.authorizationController?.cancel()
+                self.finishSigning(with: .failure(AppleFIDO2Error.cancelled))
+            }
         }
-    }
-
-    /// Sign SSH session data for authentication
-    ///
-    /// This is the main entry point for SSH authentication. It:
-    /// 1. Computes SHA256 of the session data (as per SSH SK spec)
-    /// 2. Calls the FIDO2 assertion
-    /// 3. Formats the result for SSH wire format
-    ///
-    /// - Parameters:
-    ///   - credentialID: The credential ID
-    ///   - sessionData: The SSH session data to sign
-    /// - Returns: The signature result
-    /// - Throws: AppleFIDO2Error if signing fails
-    func signSSHData(credentialID: Data, backing: AppleFIDO2CredentialBacking, sessionData: Data) async throws -> AppleFIDO2SignatureResult {
-        // Pass the session data directly as the challenge
-        // WebAuthn will compute SHA256 internally as part of clientDataHash
-        // The signature is over: authenticator_data || SHA256(challenge)
-        return try await sign(credentialID: credentialID, backing: backing, challenge: sessionData)
     }
 }
 
@@ -121,11 +108,12 @@ import os.log
 
 extension AppleFIDO2Signer: ASAuthorizationControllerDelegate {
     nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        let controllerID = ObjectIdentifier(controller)
         Task { @MainActor in
-            Self.logger.info("Authorization completed successfully")
+            guard controllerID == authorizationController.map(ObjectIdentifier.init), let pending else { return }
 
             guard let credential = authorization.credential as? any ASAuthorizationPublicKeyCredentialAssertion,
-                credentialMatchesCurrentBacking(authorization.credential)
+                credentialMatchesCurrentBacking(authorization.credential), credential.credentialID == pending.reference.credentialID
             else {
                 Self.logger.error("Unexpected credential type")
                 state = .failed(String(localized: "Unexpected credential type", comment: "WebAuthn assertion status error"))
@@ -147,23 +135,24 @@ extension AppleFIDO2Signer: ASAuthorizationControllerDelegate {
                 return
             }
 
-            // clientDataJSON is non-optional in ASAuthorizationSecurityKeyPublicKeyCredentialAssertion
-            let clientDataJSON = credential.rawClientDataJSON
-
-            let sigSize = signature.count
-            let authDataSize = authenticatorData.count
-            let clientDataSize = clientDataJSON.count
-            Self.logger.info("Got signature (\(sigSize) bytes), authenticator data (\(authDataSize) bytes), clientData (\(clientDataSize) bytes)")
-
-            let result = AppleFIDO2SignatureResult(signature: signature, authenticatorData: authenticatorData, clientDataJSON: clientDataJSON)
-
-            state = .success
-            finishSigning(with: .success(result))
+            do {
+                let result = try AppleFIDO2SignatureResult(
+                    signature: signature, authenticatorData: authenticatorData, clientDataJSON: credential.rawClientDataJSON,
+                    challenge: pending.challenge, publicKeyPoint: pending.reference.publicKeyPoint,
+                    requireVerification: pending.reference.requireVerification || currentBacking.isPasskey)
+                state = .success
+                finishSigning(with: .success(result))
+            } catch {
+                state = .failed(error.localizedDescription)
+                finishSigning(with: .failure(error))
+            }
         }
     }
 
     nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        let controllerID = ObjectIdentifier(controller)
         Task { @MainActor in
+            guard controllerID == authorizationController.map(ObjectIdentifier.init) else { return }
             Self.logger.error("Authorization failed: \(error.localizedDescription)")
 
             let appleFIDO2Error = mapAuthorizationError(error)
@@ -193,6 +182,10 @@ extension AppleFIDO2Signer: ASAuthorizationControllerDelegate {
 
     /// Map ASAuthorizationError to AppleFIDO2Error
     private func mapAuthorizationError(_ error: Error) -> AppleFIDO2Error {
+        if AppleFIDO2Error.isDomainAssociationFailure(error) {
+            Self.logger.error("WebAuthn domain association failed for \(AppleFIDO2CredentialInfo.sshRpID, privacy: .public)")
+            return .domainAssociation
+        }
         if let authError = error as? ASAuthorizationError {
             switch authError.code {
             case .canceled: return .cancelled

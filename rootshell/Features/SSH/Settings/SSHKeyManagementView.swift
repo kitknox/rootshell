@@ -11,6 +11,7 @@ struct SSHKeyManagementView: View {
     @State private var showingPasskeySheet = false
     #if !os(visionOS)
     @State private var showingFIDO2KeySheet = false
+    @State private var showingNativeSecurityKey = false
     #endif
     #if targetEnvironment(macCatalyst) && STANDALONE
     @State private var showingExternalAgents = false
@@ -96,6 +97,17 @@ struct SSHKeyManagementView: View {
                     #if !os(visionOS)
                     Button(action: { showingFIDO2KeySheet = true }) { Label("FIDO2 Security Key", systemImage: "key.viewfinder") }
                     #endif
+                    #if os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE)
+                    if NativeSecurityKey.isAvailable {
+                        Button(action: { showingNativeSecurityKey = true }) {
+                            #if targetEnvironment(macCatalyst)
+                            Label("Native OpenSSH Security Key (Mac USB)", systemImage: "desktopcomputer")
+                            #else
+                            Label("Native OpenSSH Security Key (iPhone NFC)", systemImage: "wave.3.right")
+                            #endif
+                        }
+                    }
+                    #endif
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -116,6 +128,9 @@ struct SSHKeyManagementView: View {
         .navigationDestination(isPresented: $showingStepCASignIn) {
             StepCASignInView(embedInNavigationStack: false)
         }
+        #if os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE)
+        .navigationDestination(isPresented: $showingNativeSecurityKey) { NativeSecurityKeyView() }
+        #endif
         #if targetEnvironment(macCatalyst) && STANDALONE
         .navigationDestination(isPresented: $showingExternalAgents) { ExternalSSHAgentsView() }
         #endif

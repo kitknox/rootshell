@@ -125,6 +125,9 @@ struct KeyResolutionSheet: View {
     private func hintInfoView(hint: KeyResolutionHint?) -> some View {
         if let hint {
             VStack(alignment: .leading, spacing: 4) {
+                if let advice = hint.availabilityAdvice {
+                    Text(advice).font(.caption).foregroundStyle(.secondary)
+                }
                 if let name = hint.keyName {
                     HStack {
                         Text("Original Key")

@@ -33,6 +33,8 @@ import os.log
     /// Credential store selected for the in-flight registration.
     private var currentBacking: AppleFIDO2CredentialBacking = .securityKey
 
+    private var requireVerification = false
+
     /// Presentation anchor for authorization UI
     private weak var presentationAnchor: ASPresentationAnchor?
 
@@ -58,14 +60,19 @@ import os.log
     ///   - userHandle: Unique identifier for the user (used as user.id)
     /// - Returns: The created credential info
     /// - Throws: AppleFIDO2Error if registration fails
-    func generateKey(userName: String, backing: AppleFIDO2CredentialBacking = .securityKey, userHandle: Data? = nil) async throws -> AppleFIDO2CredentialInfo {
+    func generateKey(userName: String, backing: AppleFIDO2CredentialBacking = .securityKey, userHandle: Data? = nil, requireVerification: Bool = false) async throws -> AppleFIDO2CredentialInfo {
+        guard registrationContinuation == nil else {
+            throw AppleFIDO2Error.registrationFailed(String(localized: "Registration is already in progress."))
+        }
+        try Task.checkCancellation()
         Self.logger.info("Starting WebAuthn registration for user: \(userName), backing: \(backing.rawValue)")
 
         state = .waitingForSecurityKey(operation: String(localized: "Creating credential", comment: "WebAuthn registration progress"))
 
         // Store for use in delegate
         self.currentUserName = userName
-        self.currentUserHandle = userHandle ?? generateUserHandle()
+        self.currentUserHandle = try userHandle ?? generateUserHandle()
+        self.requireVerification = backing.isPasskey || requireVerification
         self.currentBacking = backing
 
         // Create a random challenge (attestation doesn't need specific challenge for SSH)
@@ -90,7 +97,7 @@ import os.log
             request.residentKeyPreference = .preferred
             // A key with a PIN set refuses a resident credential without UV. With .discouraged the
             // system collects the PIN on PIN_REQUIRED but never sends it, so it loops (#778).
-            request.userVerificationPreference = .preferred
+            request.userVerificationPreference = requireVerification ? .required : .preferred
             request.attestationPreference = .none
             authorizationRequest = request
             #endif
@@ -110,16 +117,27 @@ import os.log
         authController.presentationContextProvider = self
         authorizationController = authController
 
-        return try await withCheckedThrowingContinuation { continuation in
-            self.registrationContinuation = continuation
-            authController.performRequests()
+        let controllerID = ObjectIdentifier(authController)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.registrationContinuation = continuation
+                authController.performRequests()
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard controllerID == self.authorizationController.map(ObjectIdentifier.init) else { return }
+                self.authorizationController?.cancel()
+                self.finishRegistration(with: .failure(AppleFIDO2Error.cancelled))
+            }
         }
     }
 
     /// Generate a random user handle
-    private func generateUserHandle() -> Data {
+    private func generateUserHandle() throws -> Data {
         var bytes = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw AppleFIDO2Error.registrationFailed(String(localized: "Could not generate a secure user handle."))
+        }
         return Data(bytes)
     }
 }
@@ -128,7 +146,9 @@ import os.log
 
 extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
     nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        let controllerID = ObjectIdentifier(controller)
         Task { @MainActor in
+            guard controllerID == authorizationController.map(ObjectIdentifier.init) else { return }
             Self.logger.info("Registration completed successfully")
 
             guard let credential = authorization.credential as? any ASAuthorizationPublicKeyCredentialRegistration,
@@ -150,7 +170,8 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
             Self.logger.info("Got credential ID: \(credentialID.count) bytes")
 
             // Extract public key from attestation object
-            guard let publicKeyPoint = extractPublicKeyFromAttestation(credential.rawAttestationObject) else {
+            guard let publicKeyPoint = extractPublicKeyFromAttestation(credential.rawAttestationObject, credentialID: credentialID),
+                  (try? P256.Signing.PublicKey(x963Representation: publicKeyPoint)) != nil else {
                 Self.logger.error("Failed to extract public key from attestation")
                 state = .failed(String(localized: "Failed to extract public key", comment: "WebAuthn registration status error"))
                 finishRegistration(
@@ -165,7 +186,7 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
             // Create credential info
             let credentialInfo = AppleFIDO2CredentialInfo(
                 credentialID: credentialID, rpID: AppleFIDO2CredentialInfo.sshRpID, userHandle: currentUserHandle, userName: currentUserName,
-                publicKeyPoint: publicKeyPoint, backing: currentBacking)
+                publicKeyPoint: publicKeyPoint, backing: currentBacking, requireVerification: requireVerification)
 
             state = .success
             finishRegistration(with: .success(credentialInfo))
@@ -173,7 +194,9 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
     }
 
     nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        let controllerID = ObjectIdentifier(controller)
         Task { @MainActor in
+            guard controllerID == authorizationController.map(ObjectIdentifier.init) else { return }
             Self.logger.error("Registration failed: \(error.localizedDescription)")
 
             let appleFIDO2Error = mapAuthorizationError(error)
@@ -202,7 +225,7 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
     }
 
     /// Extract public key from CBOR-encoded attestation object
-    private func extractPublicKeyFromAttestation(_ attestationObject: Data?) -> Data? {
+    private func extractPublicKeyFromAttestation(_ attestationObject: Data?, credentialID: Data) -> Data? {
         guard let attestation = attestationObject else {
             Self.logger.error("No attestation object")
             return nil
@@ -232,8 +255,9 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
         let flags = authData[flagIndex]
 
         // Check AT (attested credential data present) flag
-        guard flags & 0x40 != 0 else {
-            Self.logger.error("No attested credential data in authData")
+        guard flags & 0x41 == 0x41, !requireVerification || flags & 0x04 != 0,
+              authData.prefix(32).elementsEqual(SHA256.hash(data: Data(AppleFIDO2CredentialInfo.sshRpID.utf8))) else {
+            Self.logger.error("Unexpected RP or registration flags")
             return nil
         }
 
@@ -252,6 +276,8 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
         let credIdLength = Int(authData[offset]) << 8 | Int(authData[offset + 1])
         offset += 2
 
+        guard !credentialID.isEmpty, credentialID.count == credIdLength,
+              authData.dropFirst(offset).prefix(credIdLength).elementsEqual(credentialID) else { return nil }
         // Skip credential ID
         offset += credIdLength
 
@@ -283,20 +309,14 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
             return nil
         }
 
-        let mapSize: Int
-        if firstByte == 0xbf {
-            // Indefinite length - scan for "authData" key
-            mapSize = -1
-            offset += 1
-        } else {
-            mapSize = Int(firstByte & 0x1f)
-            offset += 1
-        }
+        let (mapSize, headerLength) = cborLength(firstByte: firstByte, bytes: bytes, offset: offset)
+        guard mapSize != nil || firstByte == 0xbf else { return nil }
+        offset += firstByte == 0xbf ? 1 : headerLength
 
         // Search for "authData" key
         var itemsProcessed = 0
         while offset < bytes.count {
-            if mapSize >= 0 && itemsProcessed >= mapSize * 2 { break }
+            if let mapSize, itemsProcessed >= mapSize * 2 { break }
 
             // Break marker for indefinite map
             if bytes[offset] == 0xff { break }
@@ -400,56 +420,25 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
     }
 
     /// Skip a CBOR item and return its length
-    private func skipCBORItem(bytes: [UInt8], offset: Int) -> Int? {
-        guard offset < bytes.count else { return nil }
+    private func skipCBORItem(bytes: [UInt8], offset: Int, depth: Int = 0) -> Int? {
+        guard offset < bytes.count, depth < 16 else { return nil }
         let firstByte = bytes[offset]
-        let majorType = (firstByte & 0xe0) >> 5
-
+        let majorType = firstByte >> 5
+        let (length, headerLen) = cborLength(firstByte: firstByte, bytes: bytes, offset: offset)
+        if majorType == 7 && firstByte == 0xfb { return bytes.count - offset >= 9 ? 9 : nil }
+        guard let length else { return nil }
         switch majorType {
-        case 0, 1:  // Unsigned/negative integer
-            let (_, headerLen) = cborLength(firstByte: firstByte, bytes: bytes, offset: offset)
-            return headerLen
-
-        case 2, 3:  // Byte/text string
-            let (length, headerLen) = cborLength(firstByte: firstByte, bytes: bytes, offset: offset)
-            guard let len = length else { return nil }
-            return headerLen + len
-
-        case 4:  // Array
-            let (length, headerLen) = cborLength(firstByte: firstByte, bytes: bytes, offset: offset)
-            guard let arrayLen = length else { return nil }
+        case 0, 1, 7: return headerLen
+        case 2, 3: return headerLen + length <= bytes.count - offset ? headerLen + length : nil
+        case 4, 5:
+            let count = majorType == 5 ? length * 2 : length
+            guard count <= bytes.count - offset - headerLen else { return nil }
             var total = headerLen
-            for _ in 0..<arrayLen {
-                guard let itemLen = skipCBORItem(bytes: bytes, offset: offset + total) else { return nil }
+            for _ in 0..<count {
+                guard let itemLen = skipCBORItem(bytes: bytes, offset: offset + total, depth: depth + 1) else { return nil }
                 total += itemLen
             }
             return total
-
-        case 5:  // Map
-            let (length, headerLen) = cborLength(firstByte: firstByte, bytes: bytes, offset: offset)
-            guard let mapLen = length else { return nil }
-            var total = headerLen
-            for _ in 0..<(mapLen * 2) {
-                guard let itemLen = skipCBORItem(bytes: bytes, offset: offset + total) else { return nil }
-                total += itemLen
-            }
-            return total
-
-        case 7:  // Simple/float
-            let additional = Int(firstByte & 0x1f)
-            if additional < 24 {
-                return 1
-            } else if additional == 24 {
-                return 2
-            } else if additional == 25 {
-                return 3
-            } else if additional == 26 {
-                return 5
-            } else if additional == 27 {
-                return 9
-            }
-            return 1
-
         default: return nil
         }
     }
@@ -465,8 +454,10 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
         let firstByte = bytes[offset]
         guard (firstByte & 0xe0) == 0xa0 else { return nil }
 
-        let mapSize = Int(firstByte & 0x1f)
-        offset += 1
+        let (size, headerLength) = cborLength(firstByte: firstByte, bytes: bytes, offset: offset)
+        guard let mapSize = size, mapSize <= bytes.count / 2 else { return nil }
+        offset += headerLength
+        var labels = Set<Int>()
 
         var x: Data?
         var y: Data?
@@ -475,27 +466,9 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
         var curve: Int?
 
         for _ in 0..<mapSize {
-            // Read key (negative integers use major type 1)
-            guard offset < bytes.count else { return nil }
-            let keyByte = bytes[offset]
-
-            let key: Int
-            if (keyByte & 0xe0) == 0x00 {
-                // Positive integer
-                key = Int(keyByte & 0x1f)
-                offset += 1
-            } else if (keyByte & 0xe0) == 0x20 {
-                // Negative integer: -1 - value
-                key = -1 - Int(keyByte & 0x1f)
-                offset += 1
-            } else {
-                // Skip unknown key type
-                guard let skipLen = skipCBORItem(bytes: bytes, offset: offset) else { return nil }
-                offset += skipLen
-                guard let skipLen2 = skipCBORItem(bytes: bytes, offset: offset) else { return nil }
-                offset += skipLen2
-                continue
-            }
+            guard let (key, keyLength) = readCBORInteger(bytes: bytes, offset: offset),
+                  labels.insert(key).inserted else { return nil }
+            offset += keyLength
 
             // Read value based on key
             switch key {
@@ -552,6 +525,10 @@ extension AppleFIDO2KeyGenerator: ASAuthorizationControllerDelegate {
 
     /// Map ASAuthorizationError to AppleFIDO2Error
     private func mapAuthorizationError(_ error: Error) -> AppleFIDO2Error {
+        if AppleFIDO2Error.isDomainAssociationFailure(error) {
+            Self.logger.error("WebAuthn domain association failed for \(AppleFIDO2CredentialInfo.sshRpID, privacy: .public)")
+            return .domainAssociation
+        }
         if let authError = error as? ASAuthorizationError {
             switch authError.code {
             case .canceled: return .cancelled

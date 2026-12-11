@@ -244,7 +244,7 @@ enum SSHConnectionHelper {
             return keyIDs.contains { id in
                 guard let key = SSHKeyManager.shared.savedKeys.first(where: { $0.id == id }) else { return true }
                 return key.authRequirement != .none || key.secureEnclaveInfo != nil
-                    || key.externalAgentInfo != nil
+                    || key.externalAgentInfo != nil || key.nativeFIDO2Info != nil
                     || key.openPubkeyInfo != nil || key.stepCAInfo != nil
             }
         }

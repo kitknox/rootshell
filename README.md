@@ -206,10 +206,14 @@ To start capturing:
 
 ### YubiKey & FIDO2
 - **YubiKey PIV** - SSH authentication with hardware-bound private keys via NFC or USB-C. Lightning is not enabled because Yubico has not provided MFi approval. Supports RSA, ECDSA, and Ed25519 (firmware 5.7+) with key generation directly on device
-- **FIDO2 Security Keys** - Any FIDO2-compatible key (YubiKey 5, SoloKeys, etc.) for touch-to-sign SSH authentication using `webauthn-sk-ecdsa-sha2-nistp256@openssh.com`
+- **FIDO2 Security Key (iPhone, iPad, and Mac Catalyst)** - Apple Authentication Services handles compatible external keys using WebAuthn ECDSA P-256. The credential reference defaults to encrypted device backups. Choose **Sync with iCloud** to use the same physical key on another device, or **This Device Only** to exclude the reference from backups. Enable **Require PIN or Biometrics** for mandatory user verification.
+- **Native OpenSSH Security Key (iPhone NFC or Mac Standalone USB)** - Create or import resident `ssh:` credentials directly on a CTAP2 key. New hardware credentials default to Ed25519-SK. Select P-256-SK for older hardware or P-384-SK when both the key and server support it. rootshell always uses the selected algorithm. Creation requires resident storage and `credProtect`, discovery requires credential management, and each signature requires user verification. Save the reference separately on each device. Use **FIDO2 Security Key** on iPad.
 - **Key Import** - Import existing SSH private keys to YubiKey PIV slots with optional keychain deletion
-- **Smart PIN Caching** - Wired connections cache for the session; NFC connections cache across taps with session batching for multi-tab signing
-- **iCloud Sync** - YubiKey references and FIDO2 credential metadata sync across devices; private keys never leave hardware
+- **YubiKey PIV PIN Caching** - Wired connections cache for the session. NFC connections cache across taps with session batching for multi-tab signing. Native FIDO2 requests never cache or automatically retry a PIN.
+
+To require user verification on the server, prefix the security key's line in `authorized_keys` with `verify-required `. If Apple reports a domain association error for `beta.rootshell.com`, check connectivity and retry later. Resetting the security key will not fix the association. Native OpenSSH credentials are separate from Apple WebAuthn credentials and need their own public key on the server.
+
+P-256, P-384, and Ed25519 are classical algorithms. For post-quantum authentication, choose a compatible ML-DSA hybrid under **Generate New Key**. Hybrid key exchange protects the session independently of the authentication key. See [NIST's post-quantum transition guidance](https://csrc.nist.gov/pubs/ir/8547/final).
 
 ### Rootshell Roam
 - **Mosh-Compatible Protocol** - Native [mosh](https://mosh.org)-compatible implementation built entirely in Swift with SSP (State Synchronization Protocol) support. Works with any standard mosh-server installation

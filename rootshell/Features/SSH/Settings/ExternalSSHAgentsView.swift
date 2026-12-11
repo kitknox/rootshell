@@ -345,11 +345,9 @@ struct ExternalAgentIdentitiesView: View {
         if identity.isCertificate {
             return String(localized: "Certificates aren't supported yet", comment: "External agent identity unsupported: certificate")
         }
-        if identity.isSecurityKey {
-            return String(localized: "Security keys aren't supported yet", comment: "External agent identity unsupported: sk- key")
-        }
         switch identity.algorithm {
-        case "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa":
+        case AgentSKP256Spec.keyName, AgentSKP384Spec.keyName, AgentSKEd25519Spec.keyName,
+             "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa":
             return nil
         default:
             return String(localized: "Unsupported key type", comment: "External agent identity unsupported: unknown algorithm")
