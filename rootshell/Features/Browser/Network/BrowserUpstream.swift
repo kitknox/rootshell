@@ -21,37 +21,6 @@ protocol BrowserUpstream: AnyObject, Sendable {
     var label: String { get }
     func dial(host: String, port: Int, bridge: ChannelBridge) async throws -> Channel
     func close() async
-    /// The addresses `host` has where this route resolves it, for routes
-    /// whose server does the resolving; nil when it can't tell.
-    func resolveRemotely(_ host: String) async -> [String]?
-}
-
-extension BrowserUpstream {
-    func resolveRemotely(_ host: String) async -> [String]? { nil }
-}
-
-/// Asks a route's server what a name resolves to, so a name only the server
-/// knows can be judged without leaking it to the local resolver.
-nonisolated enum RemoteHostResolution {
-    /// A lookup command for `host`, or nil when it isn't a plain DNS name
-    /// (the name is spliced into a shell command, so nothing else gets in).
-    static func command(for host: String) -> String? {
-        let name = host.lowercased()
-        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789.-")
-        guard (1...253).contains(name.count), name.contains("."), !name.hasPrefix("-"), !name.hasPrefix("."),
-              name.allSatisfy({ allowed.contains($0) }) else { return nil }
-        // getent on Linux and the BSDs, dscacheutil on macOS, host elsewhere.
-        return LoginShellCommand.runInPOSIXShell(
-            "getent ahosts \(name) 2>/dev/null || dscacheutil -q host -a name \(name) 2>/dev/null || host \(name) 2>/dev/null")
-    }
-
-    /// Every IP literal in the lookup's output.
-    static func addresses(in output: Data) -> [String] {
-        String(decoding: output, as: UTF8.self)
-            .split(whereSeparator: { $0.isWhitespace || $0 == "," })
-            .map(String.init)
-            .filter { IPAddressClass.parse($0) != nil }
-    }
 }
 
 nonisolated enum BrowserUpstreamError {
@@ -183,13 +152,6 @@ actor SSHProfileUpstream: BrowserUpstream {
         }
     }
 
-    func resolveRemotely(_ host: String) async -> [String]? {
-        guard let command = RemoteHostResolution.command(for: host),
-              let client = try? await connectedClient(),
-              let output = try? await client.executeCommand(command) else { return nil }
-        return RemoteHostResolution.addresses(in: Data(output.readableBytesView))
-    }
-
     private func connectedClient() async throws -> SSHClient {
         guard !closed else { throw BrowserUpstreamError.unreachable("Route closed") }
         if let client, client.isConnected { return client }
@@ -277,13 +239,6 @@ actor TSSHProfileUpstream: BrowserUpstream {
         case .disconnected, .failed: return true
         case .connecting, .connected, .reconnecting: return false
         }
-    }
-
-    func resolveRemotely(_ host: String) async -> [String]? {
-        guard let command = RemoteHostResolution.command(for: host),
-              let ref = try? await connectedRef(),
-              let output = try? await TSSHCallGate.shared.runRemoteCommand(on: ref, command: command) else { return nil }
-        return RemoteHostResolution.addresses(in: output)
     }
 
     private func connectedRef() async throws -> TSSHTransportRef {

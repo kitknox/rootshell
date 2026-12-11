@@ -10,9 +10,6 @@ import SwiftUI
 struct DebugSettingsView: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
     @Setting(Settings.System.screenshotMode) private var screenshotMode
-    #if DEBUG
-    @AppStorage(BrowserDestinationPolicy.debugUnrestrictedKey) private var browserUnrestricted: Bool = false
-    #endif
     @AppStorage(ResumeDebugLogger.enabledKey) private var resumeDebugLogging: Bool = false
     @AppStorage(LifecycleDebugLogger.enabledKey) private var lifecycleDebugLogging: Bool = false
     @AppStorage(SSHDebugLogger.enabledKey) private var sshDebugLogging: Bool = false
@@ -51,17 +48,6 @@ struct DebugSettingsView: View {
             } footer: {
                 Text("Sets the local shell prompt clock to 9:41 on the next prompt and hides the version and build date in Settings. This setting stays on this device.")
             }
-
-            #if DEBUG
-            Section {
-                Toggle("Open Any Site in Browser", isOn: $browserUnrestricted)
-                    .themedRow()
-            } header: {
-                Text("Browser")
-            } footer: {
-                Text("Debug builds only. App Store builds otherwise open private-network pages only; turn this on to test the unrestricted mode the standalone Mac build uses.")
-            }
-            #endif
 
             // MARK: - Onboarding
 

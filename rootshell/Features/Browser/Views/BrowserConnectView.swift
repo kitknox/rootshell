@@ -85,9 +85,9 @@ struct BrowserConnectView: View {
             }
             Section {
                 Group {
-                    TextField(String(localized: "Address, e.g. grafana.tailnet.ts.net or 192.168.1.10:8080", comment: "Browser connect address placeholder"),
+                    TextField(String(localized: "Search or enter address", comment: "Browser connect address placeholder"),
                               text: $address)
-                        .keyboardType(.URL)
+                        .keyboardType(.webSearch)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -99,11 +99,7 @@ struct BrowserConnectView: View {
             } header: {
                 Text(String(localized: "Page", comment: "Browser connect section"))
             } footer: {
-                if BrowserDestinationPolicy.current == .privateNetworks {
-                    Text(String(localized: "Pages on your own networks: tailnets, LANs, localhost, and hosts reached through SSH.", comment: "Browser connect footer"))
-                } else {
-                    Text(String(localized: "Leave empty to start on a blank page.", comment: "Browser connect footer"))
-                }
+                Text(String(localized: "Leave empty to start on a blank page.", comment: "Browser connect footer"))
             }
             Section {
                 Group {
@@ -130,7 +126,7 @@ struct BrowserConnectView: View {
             Section {
                 Group {
                     Button {
-                        profileName = BrowserAddressInput.url(from: address, allowsSearch: false)?.host() ?? ""
+                        profileName = BrowserAddressInput.url(from: address)?.host() ?? ""
                         showsSave = true
                     } label: {
                         HStack {
@@ -172,7 +168,7 @@ struct BrowserConnectView: View {
         BrowserSessionConfig(
             sessionKey: isPrivate ? .ephemeral(UUID()) : .standard,
             route: route,
-            url: BrowserAddressInput.url(from: address, allowsSearch: BrowserDestinationPolicy.current.allowsSearch,
+            url: BrowserAddressInput.url(from: address,
                                          searchTemplate: SettingsStore.shared.value(Settings.Browser.searchTemplate)))
     }
 

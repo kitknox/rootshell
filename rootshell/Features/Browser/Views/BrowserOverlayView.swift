@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  What covers the page area: the start page, address suggestions, and the
-//  error, private-network and certificate pages.
+//  error and certificate pages.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -37,18 +37,6 @@ private struct BrowserOverlayContent: View {
                 messageCard(symbol: "exclamationmark.triangle", title: title, message: message) {
                     Button(String(localized: "Try Again", comment: "Browser button")) { pane.reload() }
                         .buttonStyle(.borderedProminent)
-                }
-            case .refused(let host):
-                messageCard(
-                    symbol: "lock.shield",
-                    title: String(localized: "This page isn't on a private network.", comment: "Browser private-network policy title"),
-                    message: String(localized: "\(host) is on the public internet. This browser opens pages on your own networks: tailnets, LANs, and hosts you reach through SSH.",
-                                    comment: "Browser private-network policy message")) {
-                    Button(String(localized: "Go Back", comment: "Browser button")) {
-                        // The refused page never loaded; the current one is still there.
-                        pane.setOverlay(model.url == nil ? .start : nil)
-                    }
-                    .buttonStyle(.bordered)
                 }
             case .certificate(let host, let port, let summary):
                 messageCard(
@@ -122,7 +110,7 @@ struct BrowserSuggestionsView: View {
             if model.isEditingAddress, let typed = typedURL {
                 Section {
                     row(Item(id: "typed", title: typed.absoluteString,
-                             subtitle: BrowserDestinationPolicy.current.allowsSearch && !BrowserAddressInput.looksLikeAddress(model.addressText)
+                             subtitle: BrowserAddressInput.url(from: model.addressText) == nil
                                 ? String(localized: "Search", comment: "Browser suggestion kind") : String(localized: "Open", comment: "Browser suggestion kind"),
                              symbol: "arrow.up.right", url: typed))
                 }
@@ -174,7 +162,7 @@ struct BrowserSuggestionsView: View {
     }
 
     private var typedURL: URL? {
-        BrowserAddressInput.url(from: model.addressText, allowsSearch: BrowserDestinationPolicy.current.allowsSearch,
+        BrowserAddressInput.url(from: model.addressText,
                                 searchTemplate: SettingsStore.shared.value(Settings.Browser.searchTemplate))
     }
 
@@ -204,7 +192,7 @@ struct BrowserSuggestionsView: View {
             .filter { q.isEmpty || $0.lowercased().contains(q) }
             .prefix(model.isEditingAddress ? 5 : 12)
             .compactMap { host in
-                guard let url = BrowserAddressInput.url(from: host, allowsSearch: false) else { return nil }
+                guard let url = BrowserAddressInput.url(from: host) else { return nil }
                 return Item(id: "host-\(host)", title: host, subtitle: url.absoluteString, symbol: "server.rack", url: url)
             }
     }

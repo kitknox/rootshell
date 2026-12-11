@@ -22,7 +22,6 @@ final class BrowserPageModel {
     enum Overlay: Equatable {
         case start
         case error(title: String, message: String)
-        case refused(host: String)
         case certificate(host: String, port: Int, summary: String)
         case suggestions
     }
@@ -458,11 +457,10 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         }
     }
 
-    /// Loads typed text: an address, or a search where the build allows it.
+    /// Opens a typed address or searches with the selected engine.
     func submitAddress(_ text: String) {
-        let policy = BrowserDestinationPolicy.current
         let template = SettingsStore.shared.value(Settings.Browser.searchTemplate)
-        guard let url = BrowserAddressInput.url(from: text, allowsSearch: policy.allowsSearch, searchTemplate: template) else {
+        guard let url = BrowserAddressInput.url(from: text, searchTemplate: template) else {
             requestAddressFocus()
             return
         }
@@ -791,12 +789,6 @@ extension BrowserPaneView: WKNavigationDelegate {
             open(url, placement: flags.contains(.shift) ? .split(.right) : .backgroundTab)
             return (.cancel, preferences)
         }
-        guard await session.allowsNavigation(to: url) else {
-            if navigationAction.targetFrame?.isMainFrame != false {
-                setOverlay(.refused(host: url.host() ?? url.absoluteString))
-            }
-            return (.cancel, preferences)
-        }
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
         return (.allow, preferences)
     }
@@ -960,7 +952,6 @@ extension BrowserPaneView: WKNavigationDelegate {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
         if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }  // frame load interrupted
-        if case .refused = model.overlay { return }
         if case .certificate = model.overlay { return }
         var message = error.localizedDescription
         let failedHost = (nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host() ?? webView?.url?.host()

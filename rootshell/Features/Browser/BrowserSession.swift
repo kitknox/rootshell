@@ -118,7 +118,7 @@ final class BrowserSession {
         self.javaScriptEnabled = config?.javaScriptEnabled ?? true
         self.requestsDesktopSite = config?.requestsDesktopSite ?? false
         self.userAgent = config?.userAgent ?? BrowserUserAgent(storageValue: store.value(Settings.Browser.userAgent))
-        self.homepage = config?.homepageURL ?? BrowserAddressInput.url(from: store.value(Settings.Browser.homepage), allowsSearch: false)
+        self.homepage = config?.homepageURL ?? BrowserAddressInput.url(from: store.value(Settings.Browser.homepage))
         if let config {
             self.certificateExceptions = config.certificateExceptions
         } else {
@@ -340,44 +340,6 @@ final class BrowserSession {
     })();
     """
 
-    /// The build's destination policy, applied to every navigation.
-    func allowsNavigation(to url: URL) async -> Bool {
-        guard BrowserDestinationPolicy.current == .privateNetworks else { return true }
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        if ["about", "blob", "data"].contains(scheme) { return true }
-        guard ["http", "https"].contains(scheme), let host = url.host(), !host.isEmpty else { return false }
-        if let verdict = BrowserDestinationPolicy.staticVerdict(forHost: host) { return verdict }
-        #if !CHINA_BUILD
-        if TailnetRouting.shared.looksLikeTailnet(host) { return true }
-        #endif
-        if Self.savedHosts().contains(host.lowercased()) { return true }
-        switch route {
-        case .liveSession:
-            return true
-        case .unavailable:
-            // Its dial refuses everything and says why.
-            return true
-        case .sshProfile, .tsshProfile:
-            // The server resolves these names, so ask it: the local resolver
-            // would leak them, and its answer says nothing about the server's.
-            guard await ensureStarted(),
-                  let addresses = await holder.state.upstream?.resolveRemotely(host), !addresses.isEmpty else { return false }
-            return addresses.allSatisfy { IPAddressClass.parse($0).map(IPAddressClass.isPrivate) ?? false }
-        case .automatic, .network, .tailnet:
-            return await BrowserDestinationPolicy.resolvesOnlyToPrivate(host)
-        }
-    }
-
-    /// Hosts of saved profiles: the user's own servers.
-    private static func savedHosts() -> Set<String> {
-        Set(ConnectionProfileManager.shared.profiles.flatMap { profile -> [String] in
-            var hosts = [profile.sshConfig.host.lowercased()]
-            if let vnc = profile.vncConfig { hosts.append(vnc.host.lowercased()) }
-            if let kvm = profile.kvmConfig { hosts.append(kvm.host.lowercased()) }
-            return hosts.filter { !$0.isEmpty }
-        })
-    }
-
     // MARK: - Certificates
 
     func isTrusted(_ trust: SecTrust, host: String, port: Int) -> Bool {
@@ -488,7 +450,7 @@ final class BrowserSession {
     }
 
     /// Fetches the first usable favicon candidate strictly over this session's
-    /// SOCKS5 proxy (respecting route, destination policy, and TLS exceptions).
+    /// SOCKS5 proxy (respecting route and TLS exceptions).
     /// Returns nil without contacting the network if the proxy is not listening.
     func fetchFavicon(candidates: [URL], originKey: String, trustedLoopbackPort: Int?) async -> Data? {
         if let cached = faviconCache[originKey] { return cached }
@@ -533,21 +495,7 @@ final class BrowserSession {
         exceptions: [String: String],
         trustedLoopbackPort: Int?
     ) async -> Data? {
-        var allowedCandidates: [URL] = []
-        for url in candidates {
-            if Task.isCancelled { return nil }
-            let scheme = url.scheme?.lowercased()
-            if scheme == "data" {
-                if url.absoluteString.utf8.count <= Self.maxDataURILength {
-                    allowedCandidates.append(url)
-                }
-            } else if (scheme == "http" || scheme == "https"),
-                      url.absoluteString.utf8.count <= Self.maxHTTPURLLength,
-                      await allowsNavigation(to: url) {
-                allowedCandidates.append(url)
-            }
-        }
-        guard !allowedCandidates.isEmpty, !Task.isCancelled else { return nil }
+        guard !candidates.isEmpty, !Task.isCancelled else { return nil }
 
         let config = URLSessionConfiguration.ephemeral
         config.proxyConfigurations = [proxy]
@@ -559,30 +507,27 @@ final class BrowserSession {
 
         let delegate = BrowserFaviconSessionDelegate(
             certificateExceptions: exceptions,
-            trustedLoopbackPort: trustedLoopbackPort,
-            allowRedirect: { [weak self] url in
-                guard let self else { return false }
-                return await self.allowsNavigation(to: url)
-            }
+            trustedLoopbackPort: trustedLoopbackPort
         )
         let urlSession = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { urlSession.finishTasksAndInvalidate() }
 
-        for url in allowedCandidates {
+        for url in candidates {
             if Task.isCancelled { return nil }
             let rawData: Data?
-            if url.scheme?.lowercased() == "data" {
-                if url.absoluteString.utf8.count <= Self.maxDataURILength,
-                   let raw = try? Data(contentsOf: url),
-                   raw.count <= Self.maxFaviconBytes {
-                    rawData = raw
-                } else {
-                    rawData = nil
-                }
-            } else {
+            switch url.scheme?.lowercased() {
+            case "data":
+                guard url.absoluteString.utf8.count <= Self.maxDataURILength,
+                      let raw = try? Data(contentsOf: url),
+                      raw.count <= Self.maxFaviconBytes else { continue }
+                rawData = raw
+            case "http", "https":
+                guard url.absoluteString.utf8.count <= Self.maxHTTPURLLength else { continue }
                 var request = URLRequest(url: url)
                 request.httpMethod = "GET"
                 rawData = await Self.streamBoundedBody(request: request, using: urlSession, maxBytes: Self.maxFaviconBytes)
+            default:
+                continue
             }
             guard let rawData, !Task.isCancelled else { continue }
             if let png = await Task.detached(priority: .utility, operation: {
@@ -650,16 +595,10 @@ final class BrowserSession {
 private nonisolated final class BrowserFaviconSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate, Sendable {
     let certificateExceptions: [String: String]
     let trustedLoopbackPort: Int?
-    let allowRedirect: @Sendable (URL) async -> Bool
 
-    init(
-        certificateExceptions: [String: String],
-        trustedLoopbackPort: Int?,
-        allowRedirect: @escaping @Sendable (URL) async -> Bool
-    ) {
+    init(certificateExceptions: [String: String], trustedLoopbackPort: Int?) {
         self.certificateExceptions = certificateExceptions
         self.trustedLoopbackPort = trustedLoopbackPort
-        self.allowRedirect = allowRedirect
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
@@ -691,10 +630,7 @@ private nonisolated final class BrowserFaviconSessionDelegate: NSObject, URLSess
             completionHandler(nil)
             return
         }
-        let allowRedirect = self.allowRedirect
-        Task {
-            completionHandler(await allowRedirect(url) ? request : nil)
-        }
+        completionHandler(request)
     }
 }
 

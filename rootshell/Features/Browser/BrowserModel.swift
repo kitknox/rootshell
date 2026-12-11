@@ -270,7 +270,7 @@ nonisolated struct BrowserProfileConfig: Codable, Hashable, Sendable {
         try c.encode(certificateExceptions, forKey: .certificateExceptions)
     }
 
-    var homepageURL: URL? { BrowserAddressInput.url(from: homepage, allowsSearch: false) }
+    var homepageURL: URL? { BrowserAddressInput.url(from: homepage) }
 }
 
 /// One browser pane's connection: the live counterpart of a saved profile.

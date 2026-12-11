@@ -12,9 +12,9 @@ import Foundation
 
 nonisolated enum BrowserAddressInput {
     /// A typed address; a missing scheme means http for bare hosts and
-    /// local names, https otherwise. With `allowsSearch`, anything that is
-    /// not an address becomes a search.
-    static func url(from text: String, allowsSearch: Bool, searchTemplate: String = defaultSearchTemplate) -> URL? {
+    /// local names, https otherwise. Pass a search template for interactive
+    /// input and omit it for saved addresses.
+    static func url(from text: String, searchTemplate: String? = nil) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
@@ -27,7 +27,7 @@ nonisolated enum BrowserAddressInput {
             let scheme = prefersPlainHTTP(trimmed) ? "http" : "https"
             if let url = URL(string: "\(scheme)://\(trimmed)"), url.host()?.isEmpty == false { return url }
         }
-        guard allowsSearch,
+        guard let searchTemplate,
               let query = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
         return URL(string: searchTemplate.replacingOccurrences(of: "%s", with: query))
     }
@@ -35,7 +35,7 @@ nonisolated enum BrowserAddressInput {
     static let defaultSearchTemplate = "https://duckduckgo.com/?q=%s"
 
     /// No spaces, and a dot, a port, an IP literal or a known local name.
-    static func looksLikeAddress(_ text: String) -> Bool {
+    private static func looksLikeAddress(_ text: String) -> Bool {
         guard !text.contains(where: \.isWhitespace) else { return false }
         let host = hostPart(of: text)
         guard !host.isEmpty else { return false }

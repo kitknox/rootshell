@@ -52,15 +52,26 @@ nonisolated final class BrowserHelpersTests: XCTestCase {
     // MARK: - Address input
 
     func testTypedAddresses() {
-        XCTAssertEqual(BrowserAddressInput.url(from: "localhost:3000", allowsSearch: false)?.absoluteString, "http://localhost:3000")
-        XCTAssertEqual(BrowserAddressInput.url(from: "192.168.1.10", allowsSearch: false)?.absoluteString, "http://192.168.1.10")
-        XCTAssertEqual(BrowserAddressInput.url(from: "nas.local/admin", allowsSearch: false)?.absoluteString, "http://nas.local/admin")
-        XCTAssertEqual(BrowserAddressInput.url(from: "example.com", allowsSearch: false)?.absoluteString, "https://example.com")
-        XCTAssertEqual(BrowserAddressInput.url(from: "https://grafana.ts.net/d/1", allowsSearch: false)?.absoluteString, "https://grafana.ts.net/d/1")
-        XCTAssertNil(BrowserAddressInput.url(from: "two words", allowsSearch: false))
-        XCTAssertEqual(BrowserAddressInput.url(from: "two words", allowsSearch: true, searchTemplate: "https://s.test/?q=%s")?.absoluteString,
+        XCTAssertEqual(BrowserAddressInput.url(from: "localhost:3000")?.absoluteString, "http://localhost:3000")
+        XCTAssertEqual(BrowserAddressInput.url(from: "192.168.1.10")?.absoluteString, "http://192.168.1.10")
+        XCTAssertEqual(BrowserAddressInput.url(from: "nas.local/admin")?.absoluteString, "http://nas.local/admin")
+        XCTAssertEqual(BrowserAddressInput.url(from: "example.com")?.absoluteString, "https://example.com")
+        XCTAssertEqual(BrowserAddressInput.url(from: "https://grafana.ts.net/d/1")?.absoluteString, "https://grafana.ts.net/d/1")
+        XCTAssertNil(BrowserAddressInput.url(from: "two words"))
+        XCTAssertNil(BrowserAddressInput.url(from: "ftp://example.com"))
+    }
+
+    func testSearchKeepsPublicAndLocalAddressesIntact() {
+        let template = "https://s.test/?q=%s"
+        XCTAssertEqual(BrowserAddressInput.url(from: "two words", searchTemplate: template)?.absoluteString,
                        "https://s.test/?q=two%20words")
-        XCTAssertNil(BrowserAddressInput.url(from: "ftp://example.com", allowsSearch: false))
+        XCTAssertEqual(BrowserAddressInput.url(from: "example.com", searchTemplate: template)?.absoluteString,
+                       "https://example.com")
+        XCTAssertEqual(BrowserAddressInput.url(from: "https://8.8.8.8", searchTemplate: template)?.absoluteString,
+                       "https://8.8.8.8")
+        XCTAssertEqual(BrowserAddressInput.url(from: "localhost:3000", searchTemplate: template)?.absoluteString,
+                       "http://localhost:3000")
+        XCTAssertNil(BrowserAddressInput.url(from: "ftp://example.com", searchTemplate: template))
     }
 
     func testLoopbackLiteralOnly() {
@@ -69,26 +80,12 @@ nonisolated final class BrowserHelpersTests: XCTestCase {
         XCTAssertFalse(BrowserAddressInput.isIPv4Loopback("10.0.0.1"))
     }
 
-    // MARK: - Destination policy
-
-    func testPrivateDestinationsByName() {
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "192.168.1.1"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "100.101.102.103"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "[fd7a:115c:a1e0::1]"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "::1"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "localhost"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "nas"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "printer.local"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "box.tail1234.ts.net"), true)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "8.8.8.8"), false)
-        XCTAssertEqual(BrowserDestinationPolicy.staticVerdict(forHost: "2606:4700::1111"), false)
-        XCTAssertNil(BrowserDestinationPolicy.staticVerdict(forHost: "example.com"))
-    }
+    // MARK: - IP address classification
 
     func testIPClassRanges() {
         XCTAssertEqual(IPAddressClass.parse("::ffff:10.0.0.1"), .v4(10, 0, 0, 1))
-        XCTAssertTrue(IPAddressClass.isPrivate(.v4(172, 20, 0, 1)))
-        XCTAssertFalse(IPAddressClass.isPrivate(.v4(172, 32, 0, 1)))
+        XCTAssertTrue(IPAddressClass.isLocal(.v4(172, 20, 0, 1), allowLAN: true))
+        XCTAssertFalse(IPAddressClass.isLocal(.v4(172, 32, 0, 1), allowLAN: true))
         XCTAssertTrue(IPAddressClass.isTailscale(.v4(100, 64, 0, 1)))
         XCTAssertFalse(IPAddressClass.isTailscale(.v4(100, 128, 0, 1)))
     }

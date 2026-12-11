@@ -827,7 +827,7 @@ extension MainView {
     /// The whole tab must be local. Reopening a mixed tab could reconnect to
     /// a remote host, and a projected pane belongs to its server.
     func canReopenLocalTab(_ tab: TerminalTab) -> Bool {
-        guard tab.webPreview == nil, !tab.isTmuxGateway, !tab.isTmuxWindow,
+        guard !tab.isTmuxGateway, !tab.isTmuxWindow,
               !tab.isHerdrGateway, !tab.isHerdrWindow,
               !tab.isHerdrCoreGateway, !tab.isHerdrCoreWindow,
               !tab.isRexGateway, !tab.isRexWindow, !tab.splitTree.isEmpty else { return false }

@@ -2,8 +2,7 @@
 //  IPAddressClass.swift
 //  rootshell
 //
-//  A parsed IP literal and the ranges rootshell routes by. Shared by in-app
-//  Tailscale routing and the browser's private-network policy.
+//  IP literal parsing for browser blocklists and in-app Tailscale routing.
 //
 
 import Foundation
@@ -73,12 +72,5 @@ nonisolated enum IPAddressClass {
             guard allowLAN else { return false }
             return (bytes[0] & 0xfe) == 0xfc && !isTailscaleV6(bytes)
         }
-    }
-
-    /// Not on the public internet: local, LAN, ULA, CGNAT (tailnets) or Tailscale's v6.
-    static func isPrivate(_ ip: Parsed) -> Bool {
-        if isLocal(ip, allowLAN: true) || isTailscale(ip) { return true }
-        if case .v6(let bytes) = ip { return (bytes[0] & 0xfe) == 0xfc }
-        return false
     }
 }

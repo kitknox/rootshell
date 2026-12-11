@@ -27,19 +27,12 @@ struct BrowserSettingsView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                if BrowserDestinationPolicy.current.allowsSearch {
-                    Picker(String(localized: "Search Engine", comment: "Browser setting"), selection: $searchTemplate) {
-                        Text("DuckDuckGo").tag("https://duckduckgo.com/?q=%s")
-                        Text("Google").tag("https://www.google.com/search?q=%s")
-                        Text("Bing").tag("https://www.bing.com/search?q=%s")
-                        Text("Kagi").tag("https://kagi.com/search?q=%s")
-                        Text("Startpage").tag("https://www.startpage.com/do/search?q=%s")
-                    }
-                }
-            } footer: {
-                if BrowserDestinationPolicy.current == .privateNetworks {
-                    Text(String(localized: "This browser opens pages on your own networks: tailnets, LANs, localhost and hosts you reach through SSH.",
-                                comment: "Browser settings footer"))
+                Picker(String(localized: "Search Engine", comment: "Browser setting"), selection: $searchTemplate) {
+                    Text("DuckDuckGo").tag("https://duckduckgo.com/?q=%s")
+                    Text("Google").tag("https://www.google.com/search?q=%s")
+                    Text("Bing").tag("https://www.bing.com/search?q=%s")
+                    Text("Kagi").tag("https://kagi.com/search?q=%s")
+                    Text("Startpage").tag("https://www.startpage.com/do/search?q=%s")
                 }
             }
             Section {

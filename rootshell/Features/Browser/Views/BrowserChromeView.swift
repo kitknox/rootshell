@@ -163,9 +163,7 @@ private struct BrowserChromeContent: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
             }
-            TextField(BrowserDestinationPolicy.current.allowsSearch
-                      ? String(localized: "Search or enter address", comment: "Browser address field placeholder")
-                      : String(localized: "Enter address", comment: "Browser address field placeholder"),
+            TextField(String(localized: "Search or enter address", comment: "Browser address field placeholder"),
                       text: $model.addressText, selection: $addressSelection)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
