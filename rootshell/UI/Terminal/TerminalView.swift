@@ -6435,7 +6435,8 @@ extension Ghostty.TerminalView {
                 case .local:
                     resolved = "Terminal"
                 default:
-                    let displayName = connectionConfig.displayName
+                    // Host name, as the tab shows it: no "roam " prefix.
+                    let displayName = connectionConfig.hostDisplayName
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     resolved = displayName.isEmpty ? "Terminal" : displayName
                 }
