@@ -2,14 +2,15 @@
 //  TerminalView+TypingPrediction.swift
 //  rootshell
 //
-//  Typing prediction for SSH and tssh sessions, the multiplexer panes they
-//  carry (herdr control mode, herdr-core, tmux control mode) and Rex panes on
-//  a remote server: the terminal
-//  draws typed text before the server echoes it and checks it as output
-//  arrives. SSH sessions report server receipt of typed input
-//  (SSHPredictionAckProbe). Everything else is timed from the echo: tssh runs
-//  over UDP with no ordered receipt, and a pane's keys share its gateway's
-//  stream with pastes and other commands, so no receipt can be tied to one key.
+//  Typing prediction for local shells, SSH and tssh sessions, multiplexer
+//  panes (herdr control mode, herdr-core, tmux control mode) and Rex panes:
+//  the terminal draws typed text before the echo arrives and checks it as
+//  output arrives. Local echoes faster than the cutoff never show, so a local
+//  shell only predicts once something it runs (ssh) adds latency. SSH sessions
+//  report server receipt of typed input (SSHPredictionAckProbe). Everything
+//  else is timed from the echo: tssh runs over UDP with no ordered receipt,
+//  and a pane's keys share its gateway's stream with pastes and other
+//  commands, so no receipt can be tied to one key.
 //
 
 import Foundation
@@ -122,12 +123,15 @@ extension Ghostty.TerminalView {
         guard SettingsStore.shared.value(Settings.Connections.typingPrediction),
               !isLiveMultiplexerGateway else { return GHOSTTY_PREDICTION_OFF }
         if isRexPane {
-            return typesToRemoteRexServer ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+            return typesToLiveRexBlock ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
         }
         if isMultiplexerPane || isHerdrCorePane {
-            return typesThroughRemoteGateway ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+            return typesThroughLiveGateway ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
         }
-        guard let remote = typingPredictionRemoteSession, remote.isRunning else { return GHOSTTY_PREDICTION_OFF }
+        guard let remote = typingPredictionRemoteSession else {
+            return typesToLocalShell ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+        }
+        guard remote.isRunning else { return GHOSTTY_PREDICTION_OFF }
         if let ssh = remote as? CitadelSSHSession {
             // Nothing before the connection is up: that's where passwords go.
             guard ssh.canReportPredictionReceipt else { return GHOSTTY_PREDICTION_OFF }
@@ -136,9 +140,9 @@ extension Ghostty.TerminalView {
         return GHOSTTY_PREDICTION_DEADLINE
     }
 
-    /// This pane's keys reach its program, and its gateway is a live SSH or
-    /// tssh connection: a local gateway has no latency to hide.
-    private var typesThroughRemoteGateway: Bool {
+    /// This pane's keys reach its program through a live gateway. A local
+    /// gateway counts: it may be running ssh, and the cutoff hides a fast echo.
+    private var typesThroughLiveGateway: Bool {
         let gateway: Ghostty.TerminalView?
         if let binding = tmuxPaneBinding {
             // The uuid check rejects a reused surface address
@@ -156,17 +160,37 @@ extension Ghostty.TerminalView {
             guard let pane = session as? HerdrCorePaneSession, pane.isRunning, pane.streamChannel != nil else { return false }
             gateway = HerdrCoreController.controller(for: self)?.gateway
         }
-        return gateway?.typingPredictionRemoteSession?.isRunning == true
+        return gateway?.session?.isRunning == true
     }
 
-    /// This pane shows a Rex block whose stream is live, and the server is
-    /// across a network. Timed like the other panes: a key's answer comes on
-    /// the control connection and its echo on the block's own, so the two
-    /// are not ordered against each other and no receipt can be used.
-    private var typesToRemoteRexServer: Bool {
+    /// A shell on this device, with nothing of the app's own in front of it.
+    /// What it runs (ssh, nested hops) is invisible here; the echo timing and
+    /// the engine's hidden-until-echoed epochs decide what shows.
+    private var typesToLocalShell: Bool {
+        switch session {
+        #if targetEnvironment(macCatalyst)
+        case let local as CatalystLocalShellSession:
+            return local.isRunning
+        #else
+        case let local as LocalShellSession:
+            // Mosh draws its own predictions, and the app's password prompts
+            // and native tools are not the shell.
+            guard local.isRunning, case .localShell = local.sessionMode else { return false }
+            return true
+        #endif
+        default:
+            return false
+        }
+    }
+
+    /// This pane shows a Rex block whose stream is live. A server on this Mac
+    /// counts too: its echo still makes several hops. Timed like the other
+    /// panes: a key's answer comes on the control connection and its echo on
+    /// the block's own, so the two are not ordered and no receipt can be used.
+    private var typesToLiveRexBlock: Bool {
         guard let pane = session as? RexPaneSession, pane.isRunning, pane.isStreamLive,
-              let controller = RexController.controller(for: self), controller.isActive else { return false }
-        return controller.transport?.isRemote == true
+              let controller = RexController.controller(for: self) else { return false }
+        return controller.isActive
     }
 
     /// The SSH or tssh session typed input reaches, direct or shell-launched.
