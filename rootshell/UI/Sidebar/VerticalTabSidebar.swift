@@ -95,7 +95,7 @@ private struct TabGroupHeaderIcon: View {
         switch groupID.kind {
         case .remoteDomain, .remoteHost:
             return domainCandidate(groupID.value)
-        case .local, .remoteNetwork, .tmux, .herdr, .herdrCore, .rex, .other:
+        case .local, .browser, .remoteNetwork, .tmux, .herdr, .herdrCore, .rex, .other:
             return nil
         }
     }
@@ -1780,6 +1780,7 @@ struct VerticalTabSidebar: View {
     private func groupIcon(for groupID: TabGroupID) -> String {
         switch groupID.kind {
         case .local: return "terminal"
+        case .browser: return "globe"
         case .remoteHost, .remoteDomain, .remoteNetwork: return "network"
         case .tmux: return "rectangle.stack"
         case .herdr: return MultiplexerType.herdr.iconName
@@ -3476,6 +3477,7 @@ private struct SidebarTabRowItem: View, Equatable {
         let isSelected = !isHiddenKind && tab.isSelectedInWindow
         let solePane = tab.splitTree.count == 1 ? tab.splitTree.first : nil
         let agentRow: AgentRowState? = attentionBadgesEnabled ? solePane?.presentation.agentRow : nil
+        let focusedPresentation = (tab.focusedPane ?? tab.splitTree.first)?.presentation
         SidebarTabRow(
             title: tab.title,
             roamProtocol: tab.activeRoamProtocol,
@@ -3483,8 +3485,8 @@ private struct SidebarTabRowItem: View, Equatable {
             tmuxBadgePalette: .currentTheme,
             agentRow: agentRow,
             // Same pane the top tab's logo follows.
-            programMark: programIconsEnabled
-                ? (tab.focusedPane ?? tab.splitTree.first)?.presentation.foregroundProgram?.mark : nil,
+            programMark: focusedPresentation?.paneMark
+                ?? (programIconsEnabled ? focusedPresentation?.foregroundProgram?.mark : nil),
             attentionBadge: attentionBadgesEnabled ? tab.attentionBadge : nil,
             // The agent's own pane's project, not the focused pane's. (id=agent-project)
             contextLine: agentRow?.project,
@@ -3541,7 +3543,8 @@ private struct SidebarPaneRowItem: View, Equatable {
             SidebarTabRow(
                 title: title,
                 agentRow: agentRow,
-                programMark: programIconsEnabled ? presentation.foregroundProgram?.mark : nil,
+                programMark: presentation.paneMark
+                    ?? (programIconsEnabled ? presentation.foregroundProgram?.mark : nil),
                 attentionBadge: attentionBadgesEnabled ? presentation.attentionStatus : nil,
                 contextLine: agentRow?.project,
                 isSelected: isSelected,

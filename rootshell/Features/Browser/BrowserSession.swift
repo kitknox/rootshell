@@ -12,6 +12,7 @@
 
 import CryptoKit
 import Foundation
+import ImageIO
 import Network
 import UIKit
 import WebKit
@@ -200,6 +201,7 @@ final class BrowserSession {
         var proxy = ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: nwPort))
         proxy.applyCredential(username: credentials.username, password: credentials.password)
         proxy.allowFailover = false
+        currentProxyConfiguration = proxy
         dataStore.proxyConfigurations = [proxy]
     }
 
@@ -414,7 +416,7 @@ final class BrowserSession {
         return result
     }
 
-    static func fingerprint(of trust: SecTrust) -> String? {
+    nonisolated static func fingerprint(of trust: SecTrust) -> String? {
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return nil }
         let data = SecCertificateCopyData(leaf) as Data
         return SHA256Digest.hex(of: data)
@@ -439,6 +441,7 @@ final class BrowserSession {
 
     /// Clears this jar on every route, not just the one this tab rides.
     func clearWebsiteData() async {
+        clearFaviconCache()
         guard let base = key.dataStoreIdentifier else {
             await dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
             return
@@ -446,8 +449,194 @@ final class BrowserSession {
         await BrowserSessions.clearData(forJar: base)
     }
 
+    // MARK: - Favicons (origin-scoped, routed strictly through this session's proxy)
+
+    private var currentProxyConfiguration: ProxyConfiguration?
+    private var faviconCache: [String: Data] = [:]
+    private var faviconInFlight: [String: Task<Data?, Never>] = [:]
+    private var faviconCacheGeneration: UInt64 = 0
+    private static let maxCachedFavicons = 128
+    private static let maxFaviconBytes = 512 * 1024
+    /// Base64-encoded 512 KiB is ~699 KiB plus header overhead.
+    static let maxDataURILength = 700 * 1024
+    static let maxHTTPURLLength = 8 * 1024
+
+    func clearFaviconCache() {
+        faviconCacheGeneration &+= 1
+        for task in faviconInFlight.values { task.cancel() }
+        faviconInFlight.removeAll()
+        faviconCache.removeAll()
+    }
+
+    /// Canonical `scheme://host[:port]` origin key for HTTP(S) pages.
+    nonisolated static func originKey(for url: URL?) -> String? {
+        guard let url,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let rawHost = url.host(), !rawHost.isEmpty else { return nil }
+        let host = rawHost.lowercased()
+        let formattedHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        let defaultPort = scheme == "https" ? 443 : 80
+        if let port = url.port, port != defaultPort {
+            return "\(scheme)://\(formattedHost):\(port)"
+        }
+        return "\(scheme)://\(formattedHost)"
+    }
+
+    func cachedFavicon(forOrigin originKey: String) -> Data? {
+        faviconCache[originKey]
+    }
+
+    /// Fetches the first usable favicon candidate strictly over this session's
+    /// SOCKS5 proxy (respecting route, destination policy, and TLS exceptions).
+    /// Returns nil without contacting the network if the proxy is not listening.
+    func fetchFavicon(candidates: [URL], originKey: String, trustedLoopbackPort: Int?) async -> Data? {
+        if let cached = faviconCache[originKey] { return cached }
+        if let existing = faviconInFlight[originKey] { return await existing.value }
+        guard !isShutDown, server?.isListening == true, let proxy = currentProxyConfiguration else {
+            return nil
+        }
+
+        let generation = faviconCacheGeneration
+        let exceptions = certificateExceptions
+        // Register the shared in-flight task before the first suspension so
+        // concurrent tabs for the same origin coalesce into a single fetch,
+        // and publish to `faviconCache` before the task completes so every
+        // waiter immediately sees the cached entry.
+        let task = Task<Data?, Never> { [weak self] in
+            guard let self else { return nil }
+            let result = await self.downloadFavicon(
+                candidates: candidates,
+                proxy: proxy,
+                exceptions: exceptions,
+                trustedLoopbackPort: trustedLoopbackPort
+            )
+            if !self.isShutDown, generation == self.faviconCacheGeneration {
+                if let result {
+                    if self.faviconCache.count >= Self.maxCachedFavicons, let oldest = self.faviconCache.keys.first {
+                        self.faviconCache.removeValue(forKey: oldest)
+                    }
+                    self.faviconCache[originKey] = result
+                }
+                self.faviconInFlight[originKey] = nil
+            }
+            return result
+        }
+
+        faviconInFlight[originKey] = task
+        return await task.value
+    }
+
+    private func downloadFavicon(
+        candidates: [URL],
+        proxy: ProxyConfiguration,
+        exceptions: [String: String],
+        trustedLoopbackPort: Int?
+    ) async -> Data? {
+        var allowedCandidates: [URL] = []
+        for url in candidates {
+            if Task.isCancelled { return nil }
+            let scheme = url.scheme?.lowercased()
+            if scheme == "data" {
+                if url.absoluteString.utf8.count <= Self.maxDataURILength {
+                    allowedCandidates.append(url)
+                }
+            } else if (scheme == "http" || scheme == "https"),
+                      url.absoluteString.utf8.count <= Self.maxHTTPURLLength,
+                      await allowsNavigation(to: url) {
+                allowedCandidates.append(url)
+            }
+        }
+        guard !allowedCandidates.isEmpty, !Task.isCancelled else { return nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.proxyConfigurations = [proxy]
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 12
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpCookieAcceptPolicy = .never
+        config.httpShouldSetCookies = false
+
+        let delegate = BrowserFaviconSessionDelegate(
+            certificateExceptions: exceptions,
+            trustedLoopbackPort: trustedLoopbackPort,
+            allowRedirect: { [weak self] url in
+                guard let self else { return false }
+                return await self.allowsNavigation(to: url)
+            }
+        )
+        let urlSession = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { urlSession.finishTasksAndInvalidate() }
+
+        for url in allowedCandidates {
+            if Task.isCancelled { return nil }
+            let rawData: Data?
+            if url.scheme?.lowercased() == "data" {
+                if url.absoluteString.utf8.count <= Self.maxDataURILength,
+                   let raw = try? Data(contentsOf: url),
+                   raw.count <= Self.maxFaviconBytes {
+                    rawData = raw
+                } else {
+                    rawData = nil
+                }
+            } else {
+                var request = URLRequest(url: url)
+                request.httpMethod = "GET"
+                rawData = await Self.streamBoundedBody(request: request, using: urlSession, maxBytes: Self.maxFaviconBytes)
+            }
+            guard let rawData, !Task.isCancelled else { continue }
+            if let png = await Task.detached(priority: .utility, operation: {
+                Self.normalizedFaviconPNG(from: rawData)
+            }).value {
+                return png
+            }
+        }
+        return nil
+    }
+
+    @concurrent
+    private nonisolated static func streamBoundedBody(
+        request: URLRequest,
+        using urlSession: URLSession,
+        maxBytes: Int
+    ) async -> Data? {
+        do {
+            let (bytes, response) = try await urlSession.bytes(for: request)
+            defer { bytes.task.cancel() }
+            guard let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode) else { return nil }
+            if http.expectedContentLength > Int64(maxBytes) { return nil }
+            var data = Data()
+            if http.expectedContentLength > 0 {
+                data.reserveCapacity(Int(http.expectedContentLength))
+            }
+            for try await byte in bytes {
+                if Task.isCancelled { return nil }
+                if data.count >= maxBytes { return nil }
+                data.append(byte)
+            }
+            return data.isEmpty ? nil : data
+        } catch {
+            return nil
+        }
+    }
+
+    private nonisolated static func normalizedFaviconPNG(from data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceShouldCacheImmediately: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 48,
+              ] as CFDictionary),
+              thumbnail.width > 0, thumbnail.height > 0 else { return nil }
+        return UIImage(cgImage: thumbnail).pngData()
+    }
+
     fileprivate func shutDown() async {
         isShutDown = true
+        currentProxyConfiguration = nil
+        clearFaviconCache()
         // A start in flight sees the flag and stops its own listener; wait
         // for it so the upstream it may have installed is closed below.
         _ = await starting?.value
@@ -455,6 +644,57 @@ final class BrowserSession {
         await old?.close()
         await server?.stop()
         server = nil
+    }
+}
+
+private nonisolated final class BrowserFaviconSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate, Sendable {
+    let certificateExceptions: [String: String]
+    let trustedLoopbackPort: Int?
+    let allowRedirect: @Sendable (URL) async -> Bool
+
+    init(
+        certificateExceptions: [String: String],
+        trustedLoopbackPort: Int?,
+        allowRedirect: @escaping @Sendable (URL) async -> Bool
+    ) {
+        self.certificateExceptions = certificateExceptions
+        self.trustedLoopbackPort = trustedLoopbackPort
+        self.allowRedirect = allowRedirect
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
+        -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = space.serverTrust else {
+            return (.performDefaultHandling, nil)
+        }
+        let host = space.host
+        let port = space.port
+        if let trustedLoopbackPort, port == trustedLoopbackPort, BrowserAddressInput.isIPv4Loopback(host) {
+            return (.useCredential, URLCredential(trust: trust))
+        }
+        if let fingerprint = BrowserSession.fingerprint(of: trust),
+           certificateExceptions["\(host):\(port)"] == fingerprint {
+            return (.useCredential, URLCredential(trust: trust))
+        }
+        return (.performDefaultHandling, nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard let url = request.url,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            completionHandler(nil)
+            return
+        }
+        let allowRedirect = self.allowRedirect
+        Task {
+            completionHandler(await allowRedirect(url) ? request : nil)
+        }
     }
 }
 
@@ -564,6 +804,9 @@ enum BrowserSessions {
 
     /// Clears a jar's base store and every store derived from it for a route.
     static func clearData(forJar base: UUID) async {
+        for session in sessions.values where session.key.dataStoreIdentifier == base {
+            session.clearFaviconCache()
+        }
         let owners = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
         let derived = owners.filter { $0.value == base.uuidString }.compactMap { UUID(uuidString: $0.key) }
         for id in [base] + derived {

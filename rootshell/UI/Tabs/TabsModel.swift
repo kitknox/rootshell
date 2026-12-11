@@ -23,6 +23,7 @@ import Darwin
 nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, Sendable {
         case local
+        case browser
         case remoteHost
         case remoteDomain
         case remoteNetwork
@@ -41,6 +42,7 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
     var rawValue: String {
         switch kind {
         case .local: return "local"
+        case .browser: return "browser"
         case .remoteHost: return "host:\(value)"
         case .remoteDomain: return "domain:\(value)"
         case .remoteNetwork: return "network:\(value)"
@@ -71,6 +73,8 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
 
     static let local = TabGroupID(kind: .local, value: "local")
 
+    static let browser = TabGroupID(kind: .browser, value: "browser")
+
     static func remoteHost(_ host: String) -> TabGroupID {
         TabGroupID(kind: .remoteHost, value: normalizeHost(host))
     }
@@ -99,6 +103,8 @@ nonisolated struct TabGroupID: Hashable, Codable, Sendable, Identifiable {
         switch kind {
         case .local:
             return String(localized: "Local Shell", comment: "Tab group title for local terminals")
+        case .browser:
+            return String(localized: "Browser", comment: "Tab group title for browser tabs")
         case .remoteHost, .remoteDomain, .remoteNetwork:
             return value
         case .tmux:
@@ -1129,7 +1135,15 @@ final class TabsModel {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.selectedGroupRefreshScheduled = false
-            self.refreshSelectedGroupID()
+            let resolved = self.refreshSelectedGroupID()
+            if let tab = self.selectedTab {
+                self.rememberSelectionScope(of: tab)
+            }
+            if self.isGroupedModeEnabled, !self.isProjectGroupingActive,
+               let resolved,
+               self.activeGroupID != resolved {
+                self.activeGroupID = resolved
+            }
         }
     }
 
@@ -2381,6 +2395,8 @@ final class TabsModel {
                 }
             } else if Self.isLocal(tab) {
                 ids[tab.id] = .local
+            } else if Self.isBrowser(tab) {
+                ids[tab.id] = .browser
             } else {
                 ids[tab.id] = .other(Self.fallbackGroupTitle(for: tab))
             }
@@ -2399,6 +2415,13 @@ final class TabsModel {
         guard let pane = groupingPane(for: tab),
               let config = groupingConnectionConfig(for: pane) else { return false }
         if case .local = config { return true }
+        return false
+    }
+
+    private static func isBrowser(_ tab: TabModel) -> Bool {
+        guard let pane = groupingPane(for: tab),
+              let config = groupingConnectionConfig(for: pane) else { return false }
+        if case .browser = config { return true }
         return false
     }
 
@@ -2434,8 +2457,14 @@ final class TabsModel {
     }
 
     private static func groupingPane(for tab: TabModel) -> SplitPaneView? {
-        // The pane, so a focused non-terminal isn't grouped by a background terminal.
-        tab.focusedPane ?? tab.splitTree.first
+        // Prefer the focused tiled pane so a focused non-terminal split isn't
+        // grouped by a background terminal, while ignoring floating overlays
+        // (which live outside `splitTree.root` and shouldn't re-group the host tab).
+        if let focused = tab.focusedPane,
+           tab.splitTree.root?.contains(focused) == true {
+            return focused
+        }
+        return tab.splitTree.root?.leftmostLeaf() ?? tab.splitTree.first ?? tab.focusedPane
     }
 
     private static func groupingConnectionConfig(for pane: SplitPaneView) -> ConnectionConfig? {
@@ -2467,8 +2496,6 @@ final class TabsModel {
             return TabGroupID.normalizeHost(vnc.host)
         case .kvm(let kvm):
             return TabGroupID.normalizeHost(kvm.host)
-        case .browser(let browser):
-            return browser.url?.host().map(TabGroupID.normalizeHost)
         default:
             return nil
         }

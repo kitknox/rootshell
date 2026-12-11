@@ -69,10 +69,12 @@ nonisolated struct ForegroundProgram: Equatable, Sendable {
 }
 
 /// A logo for a tab, sidebar row or card: a brand imageset in its own
-/// colours, an official monochrome mark drawn in the text colour, or, for
-/// programs without a logo, an SF Symbol in the text colour.
+/// colours, an official monochrome mark drawn in the text colour, encoded
+/// raster image data (e.g. a browser page's favicon), or, for programs
+/// without a logo, an SF Symbol in the text colour.
 nonisolated enum BrandMark: Hashable, Sendable {
     case asset(String)
     case template(String)
     case symbol(String)
+    case image(Data)
 }

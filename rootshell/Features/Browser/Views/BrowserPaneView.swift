@@ -129,6 +129,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var isOccluded = false
     private var overlayOwnsKeyboard = false
     private var stateSaveTask: Task<Void, Never>?
+    private var faviconTask: Task<Void, Never>?
     private var pendingTrust: (trust: SecTrust, host: String, port: Int)?
     private var backgroundObserver: NSObjectProtocol?
     /// Downloads in flight and where each is saved.
@@ -192,7 +193,13 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     var displayTitlePublisher: AnyPublisher<String, Never> { titleSubject.eraseToAnyPublisher() }
 
-    var brandMark: BrandMark { .symbol(session.key.isEphemeral ? "eye.slash" : "globe") }
+    var brandMark: BrandMark {
+        if let originKey = BrowserSession.originKey(for: model.url ?? config.url),
+           let data = session.cachedFavicon(forOrigin: originKey) {
+            return .image(data)
+        }
+        return .symbol(session.key.isEphemeral ? "eye.slash" : "globe")
+    }
 
     private func refreshTitle() {
         let override = userOverrideTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -207,6 +214,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             resolved = String(localized: "New Page", comment: "Browser pane title before a page loads")
         }
         if presentation.title != resolved { presentation.title = resolved }
+        let mark = brandMark
+        if presentation.paneMark != mark { presentation.paneMark = mark }
         if titleSubject.value != resolved { titleSubject.send(resolved) }
     }
 
@@ -284,6 +293,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         guard !isClosed else { return }
         isClosed = true
         stateSaveTask?.cancel()
+        faviconTask?.cancel()
         BrowserStateStore.remove(for: uuid)
         observations.removeAll()
         if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
@@ -411,6 +421,10 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     private func urlDidChange(_ url: URL?) {
         guard let url else { return }
+        if BrowserSession.originKey(for: model.url) != BrowserSession.originKey(for: url) {
+            faviconTask?.cancel()
+            faviconTask = nil
+        }
         model.url = url
         if !model.isEditingAddress { model.addressText = Self.displayAddress(url) }
         refreshTitle()
@@ -556,6 +570,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     /// there with its back and forward history.
     func changeRoute(_ route: BrowserRoute) {
         guard route != session.route, !isClosed else { return }
+        faviconTask?.cancel()
+        faviconTask = nil
         let state = webView?.interactionState
         let url = webView?.url ?? model.url
         if let old = webView {
@@ -575,6 +591,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         BrowserSessions.retain(session)
         BrowserSessions.release(previous)
         model.route = route
+        refreshTitle()
         chromeHost?.rootView = BrowserChromeView(pane: self, model: model, session: session)
         overlayHost?.rootView = BrowserOverlayView(pane: self, model: model, session: session)
         if isLogicallyFocused { session.presenter = self }
@@ -811,7 +828,90 @@ extension BrowserPaneView: WKNavigationDelegate {
         }
         scheduleStateSave()
         updateSwipeNavigation()
+        fetchFaviconIfNeeded(for: webView)
     }
+
+    private func fetchFaviconIfNeeded(for webView: WKWebView) {
+        guard let pageURL = webView.url,
+              let originKey = BrowserSession.originKey(for: pageURL) else { return }
+        if session.cachedFavicon(forOrigin: originKey) != nil {
+            refreshTitle()
+            return
+        }
+        faviconTask?.cancel()
+        let currentSession = session
+        let trustedPort = config.trustedLoopbackPort
+        faviconTask = Task { @MainActor [weak self, weak webView] in
+            var candidates: [URL] = []
+            if let webView,
+               let raw = try? await webView.evaluateJavaScript(Self.faviconDiscoveryScript) as? [String] {
+                for href in raw {
+                    let isData = href.prefix(5).lowercased() == "data:"
+                    let limit = isData ? BrowserSession.maxDataURILength : BrowserSession.maxHTTPURLLength
+                    guard href.utf8.count <= limit, let url = URL(string: href) else { continue }
+                    candidates.append(url)
+                }
+            }
+            if let fallback = URL(string: "\(originKey)/favicon.ico"),
+               !candidates.contains(fallback) {
+                candidates.append(fallback)
+            }
+            guard !Task.isCancelled else { return }
+            let data = await currentSession.fetchFavicon(
+                candidates: candidates,
+                originKey: originKey,
+                trustedLoopbackPort: trustedPort
+            )
+            guard !Task.isCancelled, let self, !self.isClosed,
+                  self.session === currentSession,
+                  data != nil,
+                  BrowserSession.originKey(for: self.model.url ?? self.webView?.url) == originKey else { return }
+            self.refreshTitle()
+        }
+    }
+
+    private static let faviconDiscoveryScript = """
+    (() => {
+      const links = Array.from(document.querySelectorAll('link[rel]')).filter(el => {
+        const rel = (el.getAttribute('rel') || '').toLowerCase().split(/\\s+/);
+        return rel.includes('icon') || rel.includes('apple-touch-icon');
+      });
+      const scored = links.map(el => {
+        const href = el.getAttribute('href');
+        if (!href) return null;
+        if (href.length > \(BrowserSession.maxDataURILength)) return null;
+        let url;
+        try { url = new URL(href, document.baseURI).href; } catch { return null; }
+        const lower = url.slice(0, 6).toLowerCase();
+        if (lower.startsWith('data:')) {
+          if (url.length > \(BrowserSession.maxDataURILength)) return null;
+        } else if (lower.startsWith('http:') || lower.startsWith('https:')) {
+          if (url.length > \(BrowserSession.maxHTTPURLLength)) return null;
+        } else {
+          return null;
+        }
+        const rel = (el.getAttribute('rel') || '').toLowerCase();
+        const type = (el.getAttribute('type') || '').toLowerCase();
+        const sizes = (el.getAttribute('sizes') || '').toLowerCase();
+        let score = rel.includes('apple-touch-icon') ? 20 : 10;
+        if (type.includes('png')) score += 15;
+        else if (type.includes('svg')) score -= 20;
+        const m = sizes.match(/(\\d+)x\\d+/);
+        if (m) {
+          const px = parseInt(m[1], 10);
+          if (px >= 32 && px <= 192) score += 20;
+          else if (px > 192) score += 10;
+        }
+        return { url, score };
+      }).filter(Boolean).sort((a, b) => b.score - a.score);
+      const out = [];
+      for (const item of scored) {
+        if (!out.includes(item.url)) out.push(item.url);
+        if (out.length >= 4) break;
+      }
+      return out;
+    })()
+    """
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         show(error)

@@ -9,6 +9,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct AgentBrandMark: View {
     /// Manifest agent id from `AgentRowState.agentID`; nil on plain
@@ -120,6 +121,15 @@ struct AgentBrandMark: View {
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
+        case .image(let data):
+            if let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
+                    .frame(width: size, height: size)
+                    .accessibilityHidden(true)
+            }
         case nil:
             EmptyView()
         }
@@ -151,11 +161,13 @@ extension TabModel {
 }
 
 extension AgentBrandMark {
-    /// An agent's mark under the agent-badge setting, else the pane's shell
-    /// or program mark under its own toggle.
+    /// An agent's mark under the agent-badge setting, else a non-terminal
+    /// pane's own mark (e.g. browser favicon), else the pane's shell or
+    /// program mark under its own toggle.
     static func logoMark(agentID: String?, presentation: PanePresentationState?,
                          agentMarks: Bool, programIcons: Bool) -> BrandMark? {
         if agentMarks, let asset = assetName(for: agentID) { return .asset(asset) }
+        if let paneMark = presentation?.paneMark { return paneMark }
         guard programIcons else { return nil }
         return presentation?.foregroundProgram?.mark
     }

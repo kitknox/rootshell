@@ -39,6 +39,10 @@ final class PanePresentationState {
     /// Resolved user-facing pane title. Never intentionally empty.
     var title: String
 
+    /// Non-terminal pane mark shown in tabs and sidebar rows (e.g. a browser
+    /// page's favicon or fallback globe/private icon).
+    var paneMark: BrandMark?
+
     /// Detector-owned state. OSC progress is layered over this rather than
     /// replacing it, so clearing progress restores the exact prior card.
     var detectedAttentionStatus: AgentAttentionStatus?

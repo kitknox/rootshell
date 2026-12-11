@@ -132,11 +132,6 @@ private struct BrowserChromeContent: View {
                                 enabled: model.canGoForward) { pane.goForward() }
                 .contextMenu { BrowserHistoryMenu(pane: pane, back: false) }
         }
-        if model.isLoading {
-            BrowserChromeButton(symbol: "xmark", label: String(localized: "Stop", comment: "Browser button")) { pane.stopLoading() }
-        } else if !compact {
-            BrowserChromeButton(symbol: "arrow.clockwise", label: String(localized: "Reload", comment: "Browser button")) { pane.reload() }
-        }
     }
 
     private func routeChip(compact: Bool) -> some View {
@@ -201,6 +196,20 @@ private struct BrowserChromeContent: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Clear", comment: "Browser button"))
+            } else if !addressFocused, !model.controlsInRail, model.isLoading || model.url != nil {
+                Button {
+                    model.isLoading ? pane.stopLoading() : pane.reload()
+                } label: {
+                    Image(systemName: model.isLoading ? "xmark" : "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.isLoading
+                    ? String(localized: "Stop", comment: "Browser button")
+                    : String(localized: "Reload", comment: "Browser button"))
             }
         }
         .padding(.horizontal, 10)
