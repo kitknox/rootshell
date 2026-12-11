@@ -6,14 +6,15 @@
 //  by frame from its renderers. The terminals already render at this
 //  display's size and density (see ExternalDisplayPresentation), so the
 //  mirror maps their pixels one to one. A remote screen taken full screen is
-//  followed live from its own layers (PaneLayerMirror); a page tab is
-//  pictured a few times a second.
+//  followed live from its own layers (PaneLayerMirror). Browser pages and
+//  their chrome are captured together on each accessory display frame.
 //
 
 #if !targetEnvironment(macCatalyst) && !os(visionOS)
 import SwiftUI
 import UIKit
 
+@available(iOS 27.0, *)
 struct ExternalDisplayScreen: UIViewRepresentable {
     let presentation: ExternalDisplayPresentation
     let tabsModel: TabsModel
@@ -25,6 +26,7 @@ struct ExternalDisplayScreen: UIViewRepresentable {
     func updateUIView(_ uiView: ExternalDisplayScreenView, context: Context) {}
 }
 
+@available(iOS 27.0, *)
 final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
     private let presentation: ExternalDisplayPresentation
     private weak var tabsModel: TabsModel?
@@ -36,7 +38,6 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
     /// A picture of a view the mirror cannot follow, and whose it is.
     private var snapshot: UIView?
     private var snapshotSourceID: UUID?
-    private var lastSnapshotAt: CFTimeInterval = 0
     /// A remote screen taken full screen, followed live, and whose it is.
     private var liveMirror: PaneLayerMirror?
     private var liveSourceID: UUID?
@@ -59,13 +60,14 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         super.didMoveToWindow()
         displayLink?.invalidate()
         displayLink = nil
-        guard window != nil else {
+        guard let scene = window?.windowScene else {
             releaseContents()
             presentation.update(measuredScreen: nil)
             return
         }
         // The link retains its target; invalidating on removal breaks the cycle.
-        let link = CADisplayLink(target: self, selector: #selector(tick))
+        guard let link = scene.displayLink(target: self, selector: #selector(tick)) else { return }
+        requestMaximumFrameRate(for: link, on: scene.screen)
         link.add(to: .main, forMode: .common)
         displayLink = link
         trackPresenting()
@@ -124,11 +126,19 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
 
     // MARK: - Frames
 
-    @objc private func tick() {
+    private func requestMaximumFrameRate(for link: CADisplayLink, on screen: UIScreen) {
+        let fps = Float(screen.maximumFramesPerSecond)
+        guard fps > 0, link.preferredFrameRateRange.preferred != fps else { return }
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
         guard !Ghostty.isSecureDrawProhibitedAtomic else {
             suspendPreviewRendering()
             return
         }
+        // The scene's link follows a display change, including one with the same bounds.
+        if let screen = window?.windowScene?.screen { requestMaximumFrameRate(for: link, on: screen) }
         // The displayed tab, as on the device: a cold tab stays hidden until its
         // first frame (nil meanwhile), and rapid switching skips the tabs between.
         let tab = tabsModel.flatMap { model in model.displayedTabID.flatMap(model.tab(withID:)) }
@@ -155,7 +165,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         mirror.fillsPaneBackgrounds = EffectManager.shared.isTextAboveEffectActive
         let fill = tab?.focusedTerminal?.paneBackgroundColor?.withAlphaComponent(1) ?? .black
         if backgroundColor != fill { backgroundColor = fill }
-        mirror.sync()
+        mirror.sync(refreshSnapshots: true)
     }
 
     /// A remote screen taken full screen leaves the split layout.
@@ -203,7 +213,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         liveSourceID = nil
     }
 
-    /// Fitted whole and centered, at about four pictures a second.
+    /// Fitted whole and centered, once per display tick.
     private func syncSnapshot(of view: UIView?, id: UUID, fill: UIColor) {
         if snapshotSourceID != id {
             clearSnapshot()
@@ -211,10 +221,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         }
         if backgroundColor != fill { backgroundColor = fill }
         guard let view, view.window != nil, view.bounds.width > 0, view.bounds.height > 0 else { return }
-        let now = CACurrentMediaTime()
-        if snapshot == nil || now - lastSnapshotAt > 0.25,
-           let picture = view.snapshotView(afterScreenUpdates: false) {
-            lastSnapshotAt = now
+        if let picture = view.snapshotView(afterScreenUpdates: false) {
             picture.isUserInteractionEnabled = false
             picture.contentMode = .scaleToFill
             snapshot?.removeFromSuperview()
@@ -232,7 +239,6 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         snapshot?.removeFromSuperview()
         snapshot = nil
         snapshotSourceID = nil
-        lastSnapshotAt = 0
     }
 }
 #endif
