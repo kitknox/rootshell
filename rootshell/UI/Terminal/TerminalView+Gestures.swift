@@ -3141,7 +3141,7 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
         menuItems.append(tabBarMenu)
 
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        if #available(iOS 27.1, *) {
+        if #available(iOS 27.1, *), DuoHingeEvents.hasHinge {
             let mode = SettingsStore.shared.get(Settings.Tabs.duoFrontDisplayMode)
             let modeLocked = SettingFileLock.isReadOnly(Settings.Tabs.duoFrontDisplayMode.name)
             var layoutActions: [UIMenuElement] = DuoFrontDisplayMode.allCases.map { choice in
