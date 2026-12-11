@@ -314,7 +314,7 @@ extension MainView {
                     }
                 case .agentApproval:
                     if let request = alerts.agentApprovalQueue.first {
-                        Text("Session: \(request.sessionName)\n\nAllow signing with key '\(request.keyName)'?\n\nFingerprint: \(request.fingerprint)")
+                        Text(agentApprovalMessage(request))
                     }
                 case .fileOpenFailed:
                     if let message = alerts.fileOpenErrorMessage {
@@ -353,6 +353,21 @@ extension MainView {
             text += "\n\n" + String(localized: "This host’s herdr allows one client per tab, so the other client is disconnected from it. Upgrade herdr on the host to view a tab from several devices at once.", comment: "herdr take-control alert message, single-owner server")
         }
         return text
+    }
+
+    private func agentApprovalMessage(_ request: SSHAgentApprovalRequest) -> String {
+        var lines = [String(localized: "Session: \(request.sessionName)", comment: "SSH agent approval message session line"), ""]
+        if request.purpose.isRemoteClaim {
+            lines.append(String(localized: "The remote says this signature is to:", comment: "SSH agent approval: heading for what the remote claims the signature is for (unverified)"))
+        }
+        lines += request.purpose.approvalLines { hostKeyBlob in
+            KnownHostsManager.shared.allHosts.first { Data(base64Encoded: $0.publicKeyData) == hostKeyBlob }?.displayName
+        }
+        lines.append("")
+        lines.append(String(localized: "Allow signing with key '\(request.keyName)'?", comment: "SSH agent approval message question"))
+        lines.append("")
+        lines.append(String(localized: "Fingerprint: \(request.fingerprint)", comment: "SSH agent approval message key fingerprint line"))
+        return lines.joined(separator: "\n")
     }
 
     #if targetEnvironment(macCatalyst) && STANDALONE

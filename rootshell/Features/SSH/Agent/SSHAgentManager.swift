@@ -205,7 +205,8 @@ final class SSHAgentManager: ObservableObject {
         }
 
         if needsApproval {
-            let approved = await requestApproval(for: keyMeta)
+            let purpose = SSHAgentSignPurpose.decode(Data(buffer: data), signingKeyBlob: Data(buffer: publicKeyBlob))
+            let approved = await requestApproval(for: keyMeta, purpose: purpose)
             guard approved else {
                 Self.logger.info("Sign request denied for key: \(keyMeta.name)")
                 return nil
@@ -263,13 +264,14 @@ final class SSHAgentManager: ObservableObject {
 
     // MARK: - Approval UI
 
-    private func requestApproval(for key: SSHKey) async -> Bool {
+    private func requestApproval(for key: SSHKey, purpose: SSHAgentSignPurpose) async -> Bool {
         return await withCheckedContinuation { continuation in
             let request = SSHAgentApprovalRequest(
                 keyName: key.name,
                 fingerprint: key.formattedFingerprint,
                 remoteHost: remoteHost,
                 sessionName: sessionName,
+                purpose: purpose,
                 completion: { approved in
                     continuation.resume(returning: approved)
                 }

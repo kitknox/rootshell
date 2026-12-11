@@ -82,6 +82,9 @@ struct SSHAgentApprovalRequest: Identifiable, Sendable {
     /// Human-readable session name (e.g., "user@host via jumphost")
     let sessionName: String
 
+    /// What the remote says the signature is for.
+    let purpose: SSHAgentSignPurpose
+
     /// Completion handler to call with the result
     let completion: @Sendable (Bool) -> Void
 
