@@ -120,8 +120,9 @@ final class HostCAManager: ObservableObject {
         }
 
         let keyType = SSHHostKeyFormatter.keyType(for: key)
-        // A CA key must be a plain public key, never a certificate.
-        guard !keyType.contains("-cert-v01") else {
+        // A CA key must be a plain public key, never a certificate. Asked of
+        // the parsed key: composite certificate names carry no "-cert-v01".
+        guard NIOSSHCertifiedPublicKey(key) == nil else {
             throw HostCAImportError.certificateNotAllowed
         }
 
