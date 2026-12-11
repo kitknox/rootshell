@@ -525,6 +525,13 @@ extension MainView {
             }
         }
 
+        #if targetEnvironment(macCatalyst)
+        observerBag.observeOnMainActorSync(.reopenClosedTab) { [self] notification in
+            guard ClosedLocalTabs.shared.canReopen, self.shouldHandleNotification(notification) else { return }
+            self.reopenClosedTab()
+        }
+        #endif
+
         observerBag.observeOnMainActor(.duplicateTabWithSSH) { [self] notification in
             // Handle both UIKeyCommand (with terminal) and SwiftUI Commands (nil object)
             guard self.shouldHandleNotification(notification) else { return }

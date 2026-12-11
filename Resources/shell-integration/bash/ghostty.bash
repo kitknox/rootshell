@@ -18,6 +18,11 @@
 # We need to be in interactive mode to proceed.
 if [[ "$-" != *i* ]]; then builtin return; fi
 
+if [[ -n ${ROOTSHELL_HISTORY_DIR-} ]]; then
+  __rootshell_history=$ROOTSHELL_HISTORY_DIR/bash
+  builtin unset ROOTSHELL_HISTORY_DIR
+fi
+
 # When automatic shell integration is active, we were started in POSIX
 # mode and need to manually recreate the bash startup sequence.
 if [ -n "$GHOSTTY_BASH_INJECT" ]; then
@@ -133,8 +138,45 @@ fi
 _ghostty_executing=""
 _ghostty_last_reported_cwd=""
 
+# The first prompt follows Bash's automatic read of HISTFILE. From then
+# on checkpoint Bash's filtered list, including commands still running when
+# the PTY is closed. Leave the user's HISTFILE available for normal appends.
+function __rootshell_history_prompt() {
+  [[ -n ${__rootshell_history-} ]] || return 0
+  if [[ -z ${__rootshell_history_ready-} ]]; then
+    __rootshell_history_ready=1
+    if __rootshell_history_enabled && [[ -f $__rootshell_history && -r $__rootshell_history ]]; then
+      builtin shopt -s histappend
+      builtin history -c
+      if (( BASH_VERSINFO[0] < 4 )) && builtin declare -F __rootshell_read_apple_history >/dev/null &&
+         /usr/bin/awk 'NR % 2 && !/^#[0-9]+$/ { found = 1; exit } END { exit !found }' "$__rootshell_history"; then
+        __rootshell_read_apple_history < "$__rootshell_history"
+      else
+        HISTTIMEFORMAT="%s " builtin history -r "$__rootshell_history" 2>/dev/null || :
+      fi
+    fi
+  else
+    # A command may itself edit or clear history.
+    __rootshell_save_history
+  fi
+}
+
+function __rootshell_history_enabled() {
+  [[ -o history && -n ${HISTFILE-} && $HISTFILE != /dev/null &&
+     ${HISTSIZE-} != 0 && ${HISTFILESIZE-} != 0 ]]
+}
+
+function __rootshell_save_history() {
+  if [[ -n ${__rootshell_history_ready-} ]] && __rootshell_history_enabled; then
+    # Timestamp lines delimit multiline entries, even with no display format.
+    builtin local HISTTIMEFORMAT="%s "
+    builtin history -w "$__rootshell_history" 2>/dev/null || :
+  fi
+}
+
 function __ghostty_precmd() {
   local ret="$?"
+  __rootshell_history_prompt
   if test "$_ghostty_executing" != "0"; then
     _GHOSTTY_SAVE_PS1="$PS1"
     _GHOSTTY_SAVE_PS2="$PS2"
@@ -203,6 +245,7 @@ function __ghostty_precmd() {
 
 function __ghostty_preexec() {
   builtin local cmd="$1"
+  __rootshell_save_history
 
   PS1="$_GHOSTTY_SAVE_PS1"
   PS2="$_GHOSTTY_SAVE_PS2"

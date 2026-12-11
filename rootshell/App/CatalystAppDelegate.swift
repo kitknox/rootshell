@@ -1055,12 +1055,20 @@ class CatalystAppDelegate: AppDelegate {
         // being recorded or a remote screen takes the shortcuts, so the
         // physical chord reaches that responder.
         let closeTitle = String(localized: "Close Tab")
-        let closeCommand = MenuShortcutState.shared.isRecordingCapture
+        let suppressShortcuts = MenuShortcutState.shared.isRecordingCapture
             || MenuShortcutState.shared.forwardsShortcutsToRemoteScreen
+        let closeCommand = suppressShortcuts
             ? UICommand(title: closeTitle, action: closeSelector)
             : keybindMenuCommand(title: closeTitle, action: closeSelector, keybind: .close_tab)
+        let reopenTitle = String(localized: "Reopen Closed Tab")
+        let reopenSelector = #selector(UIApplication.menuReopenClosedTab(_:))
+        let attributes: UIMenuElement.Attributes = ClosedLocalTabs.shared.canReopen ? [] : .disabled
+        let reopenCommand = suppressShortcuts
+            ? UICommand(title: reopenTitle, action: reopenSelector, attributes: attributes)
+            : keybindMenuCommand(title: reopenTitle, action: reopenSelector, keybind: .reopen_closed_tab,
+                                 attributes: attributes)
         builder.replaceChildren(ofMenu: .close) { _ in
-            [closeCommand]
+            [closeCommand, reopenCommand]
         }
 
         // Rootshell is not document-based. The default Catalyst Document menu
@@ -1310,14 +1318,16 @@ class CatalystAppDelegate: AppDelegate {
 
     /// A menu item carrying the action's current single-chord binding, unless
     /// that chord also starts a sequence that must reach KeySequenceTracker.
-    private func keybindMenuCommand(title: String, action: Selector, keybind: KeybindAction) -> UICommand {
+    private func keybindMenuCommand(title: String, action: Selector, keybind: KeybindAction,
+                                    attributes: UIMenuElement.Attributes = []) -> UICommand {
         if let sequence = KeybindManager.shared.sequence(for: keybind),
            !sequence.isSequence, let trigger = sequence.first,
            !KeybindManager.shared.isSequencePrefix(trigger),
            !MenuShortcutState.shared.reservesForEditorSave(input: trigger.uiKeyInput, modifiers: trigger.uiModifierFlags) {
-            return UIKeyCommand(title: title, action: action, input: trigger.uiKeyInput, modifierFlags: trigger.uiModifierFlags)
+            return UIKeyCommand(title: title, action: action, input: trigger.uiKeyInput,
+                                modifierFlags: trigger.uiModifierFlags, attributes: attributes)
         }
-        return UICommand(title: title, action: action)
+        return UICommand(title: title, action: action, attributes: attributes)
     }
 
     private func buildEditMenu(_ builder: UIMenuBuilder) {
@@ -1395,11 +1405,10 @@ class CatalystAppDelegate: AppDelegate {
             modifierFlags: [.command, .shift]
         )
 
-        let toggleThemePicker = UIKeyCommand(
+        let toggleThemePicker = keybindMenuCommand(
             title: String(localized: "Toggle Theme Picker"),
             action: #selector(UIApplication.ghostty_toggleThemePicker(_:)),
-            input: "t",
-            modifierFlags: [.command, .shift]
+            keybind: .toggle_theme_picker
         )
 
         let toggleTransparency = UIKeyCommand(

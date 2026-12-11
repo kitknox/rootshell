@@ -344,7 +344,7 @@ final class DraggableHUDHostView: UIView, UIGestureRecognizerDelegate {
     // For dismiss keys that DON'T collide with an app menu shortcut (e.g. Escape):
     // the host sits in the focused HUD's responder chain, so these fire even while
     // the HUD's text field is focused. Keys that DO collide with a SwiftUI menu item
-    // (Cmd-Shift-T) can't be won here — a menu item beats a responder UIKeyCommand
+    // can't be won here — a menu item beats a responder UIKeyCommand
     // even with wantsPriorityOverSystemBehavior — so those go through the menu action
     // (see canPerformAction / menuToggleThemePicker) instead.
     override var keyCommands: [UIKeyCommand]? {

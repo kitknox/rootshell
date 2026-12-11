@@ -602,6 +602,17 @@ extension MainView {
             return
         }
 
+        #if targetEnvironment(macCatalyst)
+        if isLastSplitInTab, !leaveMuxSession, canReopenLocalTab(terminals[tabIndex]) {
+            // Let closeTab capture the live surface and clean it up exactly
+            // once. The final regular window bypasses closeTab altogether.
+            if !isLastTab || isVisorWindow {
+                closeTab(at: tabIndex)
+                return
+            }
+            rememberClosedLocalTab(terminals[tabIndex])
+        }
+        #endif
         if isLastSplitInTab { terminals[tabIndex].playCloseEffect() }
 
         // Resign first responder before cleanup (cleanup sets surface to nil,

@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// Floating theme picker overlay that can be opened via keyboard shortcut (Cmd+Shift+T)
+/// Floating theme picker overlay that can be opened via keyboard shortcut
 /// or presented as a sheet when the available HUD area cannot fit a selectable row.
 struct ThemePickerOverlay: View {
     enum Style { case hud, sheet }
@@ -191,9 +191,9 @@ struct ThemePickerOverlay: View {
         }
         .frame(width: panelWidth)
         .floatingHUDPanelBackground()
-        // Cmd-Shift-T / Escape dismissal is handled by host-level UIKeyCommands in
+        // Theme shortcut / Escape dismissal is handled by host-level UIKeyCommands in
         // DraggableHUDContainer — a SwiftUI .onKeyPress here is preempted on macOS by
-        // the app's registered Cmd-Shift-T menu shortcut.
+        // the app's registered theme menu shortcut.
     }
 
     private var sheetContent: some View {

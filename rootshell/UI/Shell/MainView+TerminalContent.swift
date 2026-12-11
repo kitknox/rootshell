@@ -77,7 +77,7 @@ extension MainView {
         if showThemePickerOverlay {
             // Hosted so glass + keyboard dismissal work on macOS (a plain SwiftUI
             // overlay let .onKeyPress steal the X-button click and got preempted by
-            // the app's Cmd-Shift-T menu shortcut). Draggable by its chrome; the pan
+            // the theme picker menu shortcut). Draggable by its chrome; the pan
             // yields to the theme list's scroll view. Dismissal via host UIKeyCommands.
             // Measure the HUD's actual global frame against the docked keyboard so
             // bottom tabs (which already lift this container above the keyboard)

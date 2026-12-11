@@ -1111,6 +1111,9 @@ extension MainView {
             return
         }
 
+        #if targetEnvironment(macCatalyst)
+        rememberClosedLocalTab(closingTab)
+        #endif
         closingTab.playCloseEffect()
         let tabId = terminals[index].id
         #if !CHINA_BUILD

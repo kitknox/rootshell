@@ -628,6 +628,15 @@ struct SettingsTerminalSection: View {
                     }
                 }
                 .themedRow()
+
+                #if targetEnvironment(macCatalyst)
+                SettingToggle(Settings.SessionRestore.localShellHistory, title: "Restore Local Shell History", icon: "terminal")
+                    .themedRow()
+                Text("New zsh, Bash, and fish shells keep a local history file for each pane. Reopening a tab or restoring a session brings back its commands for Up Arrow and history search. Turn this off and restart to remove saved pane histories.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .themedRow()
+                #endif
             } header: {
                 SettingGroupHeader("Session", group: .sessionRestore)
             }

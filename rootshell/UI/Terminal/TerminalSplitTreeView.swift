@@ -2643,6 +2643,7 @@ extension Notification.Name {
     static let toggleHTTPCapture = Notification.Name("com.rootshell.toggleHTTPCapture")
     static let toggleAgentInbox = Notification.Name("com.rootshell.toggleAgentInbox")
     static let toggleGitDiff = Notification.Name("com.rootshell.toggleGitDiff")
+    static let reopenClosedTab = Notification.Name("com.rootshell.reopenClosedTab")
     static let toggleThemePicker = Notification.Name("com.rootshell.toggleThemePicker")
     static let toggleClipboardManager = Notification.Name("com.rootshell.toggleClipboardManager")
     static let toggleBackgroundEffect = Notification.Name("com.rootshell.toggleBackgroundEffect")

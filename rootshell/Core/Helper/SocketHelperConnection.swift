@@ -38,6 +38,13 @@ class SocketHelperConnection {
         paneToken: String? = nil,
         recoveryAttachment: LocalMultiplexerAttachment? = nil
     ) async throws -> CreateShellResponse {
+        var environment = Self.extraShellEnvironment ?? [:]
+        #if targetEnvironment(macCatalyst)
+        if enableShellIntegration, SettingsStore.shared.value(Settings.SessionRestore.localShellHistory),
+           let paneToken, let id = UUID(uuidString: paneToken) {
+            environment["ROOTSHELL_HISTORY_DIR"] = LocalShellHistory.prepare(id, shell: shell)
+        }
+        #endif
         let request = CreateShellRequest(
             rows: rows,
             cols: cols,
@@ -51,7 +58,7 @@ class SocketHelperConnection {
             termType: TerminalTypeSettings.local,
             paneToken: paneToken,
             recoveryAttachment: recoveryAttachment,
-            extraEnvironment: Self.extraShellEnvironment,
+            extraEnvironment: environment.isEmpty ? nil : environment,
             // TerminalSessionController skips the startup command when the reply reports a fallback.
             fallsBackToHomeDirectory: true
         )

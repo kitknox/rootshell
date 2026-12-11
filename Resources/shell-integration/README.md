@@ -28,12 +28,10 @@ if [ -n "${GHOSTTY_RESOURCES_DIR}" ]; then
 fi
 ```
 
-> [!NOTE]
->
-> The version of Bash distributed with macOS (`/bin/bash`) does not support
-> automatic shell integration. You'll need to manually source the shell
-> integration script (as shown above). You can also install a standard
-> version of Bash from Homebrew or elsewhere and set it as your shell.
+Apple’s `/bin/bash` 3.2 skips `ENV` during login. The rootshell helper
+sets a one-shot `PROMPT_COMMAND` that sources `bash/rootshell-apple.bash`
+after login startup. A profile that replaces `PROMPT_COMMAND` can prevent
+this hook from running.
 
 ### Elvish
 
@@ -109,3 +107,37 @@ fi
 ```
 
 Shell integration requires Zsh 5.1+.
+
+
+## Local history on macOS
+
+**File → Reopen Closed Tab** (⌘⇧T) restores regular local shell tabs,
+newest first. The theme picker now defaults to ⌃⌘T on all platforms. Both commands
+can be remapped. The list lasts until quit and holds up to 20 tabs.
+Older entries drop out when their combined scrollback exceeds 64 MiB,
+keeping at least the most recent tab.
+
+Reopening and launch restoration both start fresh shells. Each pane
+keeps its UUID, current directory, and shell history. Commands are
+available in the line editor without being run again. Background jobs,
+unsent input, and shell variables do not survive. The shell preset is
+remembered for zsh, Bash and fish. Custom command lines use the current
+Local Shell setting.
+
+**Settings → Session → Restore Local Shell History** is independent of
+scrollback. The helper passes a pane-specific directory to the shell
+integration. zsh and Bash save the shell’s filtered history and load it
+at the first prompt. On Apple Bash, a restored multiline history uses
+a pane-local exit file to avoid appending imported commands to shared
+history. fish uses a named history seeded from the original history file.
+New fish entries stay in that pane. Startup files that disable history or
+skip shell integration can prevent recovery.
+
+These are native plaintext files in a user-only directory under
+Application Support, excluded from backup. They are separate from the
+encrypted scrollback and the window state JSON. On launch rootshell
+removes histories absent from saved windows. To remove all pane histories,
+turn the setting off and restart rootshell.
+
+Run `python3 scripts/tests/test_local_shell_history.py` on macOS to test
+the bundled hooks in interactive PTYs with temporary home directories.

@@ -441,6 +441,9 @@ extension Ghostty.TerminalView {
                       let self else { return }
                 self.flushPostScrollbackRestoreRender()
                 self.scrollbackRestoreReplayPipe = nil
+                #if targetEnvironment(macCatalyst)
+                self.reopenedScrollback = nil
+                #endif
             }
         }
     }

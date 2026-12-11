@@ -178,7 +178,7 @@ extension UIApplication {
     /// window directly instead. The Standalone visor counts only while it's
     /// shown: a tab added to the hidden visor would be invisible.
     @MainActor
-    private func ghostty_openWindowIfNoneVisible() -> Bool {
+    private func ghostty_openWindowIfNoneVisible(reopening: Bool = false) -> Bool {
         #if targetEnvironment(macCatalyst)
         let hasWindow = connectedScenes.contains { scene in
             guard scene is UIWindowScene else { return false }
@@ -192,8 +192,9 @@ extension UIApplication {
             return scene.activationState != .background && scene.activationState != .unattached
         }
         guard !hasWindow else { return false }
-        Ghostty.logger.info("No open window: opening a new one for a new-tab/new-window command")
+        let request = reopening ? ClosedLocalTabs.shared.requestWindow() : nil
         requestSceneSessionActivation(nil, userActivity: nil, options: nil) { error in
+            if let request { ClosedLocalTabs.shared.cancelWindowRequest(request) }
             Ghostty.logger.error("Failed to create new window: \(error.localizedDescription)")
         }
         return true
@@ -201,6 +202,14 @@ extension UIApplication {
         return false
         #endif
     }
+
+    #if targetEnvironment(macCatalyst)
+    @objc func menuReopenClosedTab(_ sender: Any?) {
+        guard ClosedLocalTabs.shared.canReopen else { return }
+        if ghostty_openWindowIfNoneVisible(reopening: true) { return }
+        ghostty_postNotification(.reopenClosedTab)
+    }
+    #endif
 
     @objc func menuCreateLocalShell(_ sender: Any?) {
         if ghostty_openWindowIfNoneVisible() { return }

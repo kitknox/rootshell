@@ -203,6 +203,9 @@ extension MainView {
         }
 #endif
         
+        #if targetEnvironment(macCatalyst)
+        let shouldReopen = !isVisorWindow && ClosedLocalTabs.shared.consumeWindowRequest()
+        #endif
         // Check for pending restoration
         if terminals.isEmpty,
            TabTransferCoordinator.shared.claimPendingTransfer(
@@ -238,9 +241,9 @@ extension MainView {
             // Covers both restore (savedFrame from state) and a new Cmd-N window
             // (nil → nudge-only if another window is open).
             stashPendingGeometryRestore(savedFrame: pendingState.flatMap { Self.savedFrame(from: $0) })
-            let newWindowRequest = pendingState == nil
-                ? AppIntentCoordinator.shared.claimNewWindowRequest() : nil
-            if let newWindowRequest {
+            if pendingState == nil, shouldReopen, reopenClosedTab() {
+                // Reopening after the last window closed supplies the first tab.
+            } else if pendingState == nil, let newWindowRequest = AppIntentCoordinator.shared.claimNewWindowRequest() {
                 // AppleScript `create window`: the staged request is this
                 // window's content, so skip the default local shell.
                 dispatchClaimedIntentRequests([newWindowRequest])

@@ -614,6 +614,13 @@ final class ScrollbackPersistenceManager {
         // be discarded, and the two together can overflow the writer.
         if let trailer, TerminalRestorationSnapshot.isReplay(trailer) { return }
 
+        #if targetEnvironment(macCatalyst)
+        if let data = terminal.reopenedScrollback {
+            terminal.outputPipeline.writeDirect(data)
+            return
+        }
+        #endif
+
         let uuid = terminal.uuid
         let encryptedURL = scrollbackFileURL(for: uuid)
         let legacyURL = legacyScrollbackFileURL(for: uuid)
@@ -656,6 +663,17 @@ final class ScrollbackPersistenceManager {
 
         Self.logger.debug("No scrollback file for \(uuid.uuidString.prefix(8))")
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// A debounced disk save can predate the last command. Take the same
+    /// bounded primary dump while the closing pane still owns its surface.
+    static func captureForReopening(_ terminal: Ghostty.TerminalView) -> Data? {
+        guard let surface = terminal.surface, let contents = terminal.persistableTerminalContents else {
+            return terminal.reopenedScrollback
+        }
+        return captureContents(surface: surface, contents)?.scrollback
+    }
+    #endif
 
     // MARK: - Alternate Screen Query
 

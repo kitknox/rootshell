@@ -475,7 +475,13 @@ final class TerminalSessionController {
         let recovery = host.terminalLocalMultiplexerRecovery
         let shellOverride = host.terminalPendingLocalShellCommand
         host.terminalPendingLocalShellCommand = nil
-        let shell = shellOverride ?? LocalShellSettings.command
+        let shell: String?
+        if shellOverride == nil, recovery == nil, host.terminalRestorationState == .connectingFromRestore,
+           SettingsStore.shared.value(Settings.SessionRestore.localShellHistory) {
+            shell = LocalShellHistory.restoredShell(host.terminalUUID, fallback: LocalShellSettings.command)
+        } else {
+            shell = shellOverride ?? LocalShellSettings.command
+        }
         Ghostty.logger.info("Creating Catalyst shell session: \(surfaceSize.cols)x\(surfaceSize.rows), cwd=\(workingDirectory ?? "nil"), shell=\(shell ?? "login")")
 
         CatalystLocalShellSession.create(

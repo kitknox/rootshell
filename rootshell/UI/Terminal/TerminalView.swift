@@ -1694,6 +1694,11 @@ extension Ghostty {
         /// even when layout fires before `.running`.
         var scrollbackWrittenAwaitingTrailer: Bool = false
 
+        #if targetEnvironment(macCatalyst)
+        // Keep until Ghostty has parsed the replay, in case of another close.
+        var reopenedScrollback: Data?
+        #endif
+
         /// Never replace a known-good save with the empty/spinner surface
         /// while its restoration bytes are still being replayed. Holds the
         /// pipe (see `TerminalBufferedPipeWriter.PipePosition`) whose replay

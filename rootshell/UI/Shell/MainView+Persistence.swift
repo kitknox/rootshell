@@ -447,7 +447,10 @@ extension MainView {
             return nil
         }
 
-        var splitTree = SplitTree<SplitPaneView>(root: liveRoot, zoomed: nil)
+        let zoomed = savedTab.splitTree.zoomedPath.flatMap { path in
+            liveRoot.node(at: .init(path: path.map { $0 == .left ? .left : .right }))
+        }
+        var splitTree = SplitTree<SplitPaneView>(root: liveRoot, zoomed: zoomed)
         for saved in savedTab.splitTree.floating ?? [] {
             guard saved.frame.count == 4, let node = buildNode(from: saved.node, paneViews: &allPanes) else { continue }
             let f = saved.frame.map { CGFloat($0) }
@@ -801,3 +804,57 @@ extension MainView {
     #endif
 
 }
+
+#if targetEnvironment(macCatalyst)
+extension MainView {
+    /// The whole tab must be local. Reopening a mixed tab could reconnect to
+    /// a remote host, and a projected pane belongs to its server.
+    func canReopenLocalTab(_ tab: TerminalTab) -> Bool {
+        guard tab.webPreview == nil, !tab.isTmuxGateway, !tab.isTmuxWindow,
+              !tab.isHerdrGateway, !tab.isHerdrWindow,
+              !tab.isHerdrCoreGateway, !tab.isHerdrCoreWindow,
+              !tab.isRexGateway, !tab.isRexWindow, !tab.splitTree.isEmpty else { return false }
+        return tab.splitTree.allSatisfy { pane in
+            guard let terminal = pane.asTerminal, case .local = terminal.connectionConfig else { return false }
+            return !terminal.isMultiplexerPane && !terminal.isHerdrCorePane && !terminal.isRexPane
+                && terminal.localMultiplexerAttachmentForPersistence == nil
+        }
+    }
+
+    func rememberClosedLocalTab(_ tab: TerminalTab) {
+        guard canReopenLocalTab(tab) else { return }
+        let saved = SerializableTab(id: tab.id, title: tab.title, splitTree: tab.splitTree.serialize(),
+                                    focusedTerminalId: tab.focusedPane?.uuid, windowId: windowId)
+        guard saved.terminalCount == tab.splitTree.count else { return }
+        var scrollback: [UUID: Data] = [:]
+        for terminal in tab.splitTree.terminalLeaves {
+            scrollback[terminal.uuid] = ScrollbackPersistenceManager.captureForReopening(terminal)
+        }
+        ClosedLocalTabs.shared.push(.init(tab: saved, scrollback: scrollback,
+                                          theme: themeOverrideManager.getTabTheme(tabId: tab.id),
+                                          group: tabsModel.tabGroupOverrides[tab.id]))
+    }
+
+    @discardableResult
+    func reopenClosedTab() -> Bool {
+        guard let entry = ClosedLocalTabs.shared.last, let tab = restoreTab(entry.tab) else { return false }
+        ClosedLocalTabs.shared.didReopen()
+        for terminal in tab.splitTree.terminalLeaves {
+            terminal.reopenedScrollback = entry.scrollback[terminal.uuid]
+        }
+        if let theme = entry.theme {
+            themeOverrideManager.setTabTheme(tabId: tab.id, themeName: theme)
+        }
+        showConnectionSidebar = false
+        tab.focusedPane?.isLogicallyFocused = true
+        let index = min(selectedTabIndex + 1, terminals.count)
+        terminals.insert(tab, at: index)
+        tabsModel.tabGroupOverrides[tab.id] = entry.group
+        tabsModel.pendingScrollToTabID = tab.id
+        selectedTabIndex = index
+        if let pane = tab.focusedPane { setFocusedPane(pane, inTab: index) }
+        WindowStateManager.shared.markPopulatedStateMaterialized()
+        return true
+    }
+}
+#endif

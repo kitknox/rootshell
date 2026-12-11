@@ -92,6 +92,8 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
     case new_window = "new_window"
     /// Close current tab/split
     case close_tab = "close_tab"
+    /// Reopen the last closed local shell tab on macOS
+    case reopen_closed_tab = "reopen_closed_tab"
     /// Duplicate the focused session in a new tab
     case duplicate_ssh_tab = "duplicate_ssh_tab"
     /// Switch to previous tab
@@ -327,7 +329,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .scroll_page_up, .scroll_page_down, .scroll_to_top, .scroll_to_bottom:
             return .navigation
 
-        case .new_local_shell, .new_tab, .new_window, .close_tab, .duplicate_ssh_tab,
+        case .new_local_shell, .new_tab, .new_window, .close_tab, .reopen_closed_tab, .duplicate_ssh_tab,
              .previous_tab, .next_tab, .show_tmux_sessions, .discover_sessions,
              .detach_session, .detach_other_clients, .toggle_tab_switcher,
              .toggle_tab_expose, .previous_group, .next_group, .select_tab_1, .select_tab_2, .select_tab_3, .select_tab_4, .select_tab_5,
@@ -385,6 +387,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .new_local_shell: return String(localized: "New Tab", comment: "Keybind action")
         case .new_tab: return String(localized: "Open Connections", comment: "Keybind action")
         case .new_window: return String(localized: "New Window", comment: "Keybind action")
+        case .reopen_closed_tab: return String(localized: "Reopen Closed Tab", comment: "Keybind action")
         case .close_tab: return String(localized: "Close Tab", comment: "Keybind action")
         case .duplicate_ssh_tab: return String(localized: "Duplicate Focused Tab", comment: "Keybind action")
         case .previous_tab: return String(localized: "Previous Tab", comment: "Keybind action")
@@ -500,6 +503,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .new_tab: return .newTab
         case .new_window: return .newWindow
         case .close_tab: return .closeSplit
+        case .reopen_closed_tab: return .reopenClosedTab
         case .duplicate_ssh_tab: return .duplicateTabWithSSH
         case .previous_tab: return .previousTab
         case .next_tab: return .nextTab
@@ -617,7 +621,7 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
     /// Whether this action needs wantsPriorityOverSystemBehavior
     var needsSystemPriority: Bool {
         switch self {
-        case .toggle_visor, .close_tab, .new_tab, .new_window, .new_local_shell, .start_search, .toggle_compose,
+        case .toggle_visor, .close_tab, .reopen_closed_tab, .new_tab, .new_window, .new_local_shell, .start_search, .toggle_compose,
              .send_text, .send_esc, .send_csi, .open_profile,
              // ⌘⌥[ / ⌘⌥]: Option composes a different character, so the menu
              // key-equivalent path can't claim the press before the terminal
@@ -633,6 +637,9 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
     static var customizableActions: [KeybindAction] {
         allCases.filter { action in
             switch action {
+            #if !targetEnvironment(macCatalyst)
+            case .reopen_closed_tab: return false
+            #endif
             case .toggle_visor: return supportsVisorOverlay
             case .unbind, .send_text, .send_esc, .send_csi, .open_profile:
                 // Profile shortcuts are assigned per-profile in the profile editor.
@@ -658,8 +665,8 @@ enum KeybindAction: String, CaseIterable, Codable, Identifiable, Hashable {
         case .new_local_shell, .new_tab, .new_window, .duplicate_ssh_tab:
             return true
 
-        // close_tab is handled by system Close menu item
-        case .close_tab:
+        // CatalystAppDelegate installs both in the system Close group.
+        case .close_tab, .reopen_closed_tab:
             return true
 
         // Menu bar actions WITH keyboard shortcuts in SwiftUI Commands (AppCommands.swift)

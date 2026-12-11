@@ -43,6 +43,84 @@ ghostty_restore_xdg_data_dir
 # If we aren't interactive or we've already run, don't run.
 status --is-interactive || ghostty_exit
 
+# fish owns the history format and applies fish_should_add_to_history.
+# Select a pane-specific named session after config.fish has run, leaving
+# private sessions and explicit history opt-outs alone.
+if set -q ROOTSHELL_HISTORY_DIR
+    set -l dir "$ROOTSHELL_HISTORY_DIR"
+    set -e ROOTSHELL_HISTORY_DIR
+    function __rootshell_history_init --on-event fish_prompt -V dir
+        functions -e __rootshell_history_init
+        set -q fish_private_mode; and return
+        set -l original fish
+        if set -q fish_history
+            test -n "$fish_history"; or return
+            set original "$fish_history"
+        end
+        set -l id (string replace -a - '' (path basename "$dir"))
+        string match -qr '^[a-fA-F0-9]{32}$' -- "$id"; or return
+        set -l name rootshell_$id
+        set -l filename $name"_history"
+        set -l link "$__fish_user_data_dir/$filename"
+        set -l seed "$__fish_user_data_dir/"$original"_history"
+        command mkdir -p "$__fish_user_data_dir"; or return
+        # Some fish versions rewrite their named file by replacing the
+        # symlink. Only reclaim a regular file recorded by this pane.
+        set -l recorded ''
+        if test -L "$dir/fish-link"
+            set recorded (command readlink "$dir/fish-link"); or return
+            string match -q "/*/fish/$filename" -- "$recorded"; or return
+        end
+        if test "$recorded" != "$link"
+            test -e "$link"; and return
+            test -L "$link"; and return
+        end
+        if test -n "$recorded"
+            if test -L "$recorded"
+                test (command readlink "$recorded") = "$dir/fish"; or return
+                # XDG_DATA_HOME may have changed between launches.
+                if test "$recorded" != "$link"
+                    command unlink "$recorded"; or return
+                end
+            else if test -f "$recorded"
+                command mv -f "$recorded" "$dir/fish"; or return
+            else if not test -e "$recorded"
+                # A clear can remove the link itself.
+                printf '' > "$dir/fish"; or return
+            else
+                return
+            end
+        end
+        if test -f "$dir/fish"
+            # fish dates commands entered in its startup second one second
+            # ahead to isolate concurrent sessions. An immediate reopen owns
+            # this file exclusively, so make those records visible now.
+            set -l now (/bin/date +%s)
+            set -l ahead (math $now + 1)
+            if /usr/bin/tail -n 32 "$dir/fish" | string match -q "  when: $ahead"
+                LC_ALL=C /usr/bin/sed -i '' "s/^  when: $ahead\$/  when: $now/" "$dir/fish"
+            end
+        else
+            # A missing target after history clear must stay empty.
+            if test -z "$recorded"; and test -r "$seed"
+                command cp "$seed" "$dir/fish"; or return
+            else
+                command touch "$dir/fish"; or return
+            end
+        end
+        # Keep the records inside the app's private history directory. The
+        # reverse link lets the app clean up even with custom XDG_DATA_HOME.
+        if test "$recorded" != "$link"
+            command ln -sfn "$link" "$dir/fish-link"; or return
+        end
+        if not test -L "$link"
+            command ln -s "$dir/fish" "$link"; or return
+        end
+        test "$link" -ef "$dir/fish"; or return
+        set -g fish_history "$name"
+    end
+end
+
 # We do the full setup on the first prompt render. We do this so that other
 # shell integrations that setup the prompt and modify things are able to run
 # first. We want to run _last_.

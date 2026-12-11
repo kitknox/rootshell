@@ -87,7 +87,41 @@ _entrypoint() {
     # Defer initialization so that other zsh init files can be configure
     # the integration.
     builtin typeset -ag precmd_functions
+    # Consume the helper's one-shot path before a nested shell can inherit it.
+    if [[ -n ${ROOTSHELL_HISTORY_DIR-} ]]; then
+        builtin typeset -g _rootshell_history=$ROOTSHELL_HISTORY_DIR/zsh
+        builtin unset ROOTSHELL_HISTORY_DIR
+        precmd_functions+=(_rootshell_history_init)
+    fi
     precmd_functions+=(_ghostty_deferred_init)
+}
+
+# Run after login files and zsh's initial history read. Use a fresh list on
+# restore so another pane's newer commands cannot displace this pane's Up key.
+# .zshenv autoloads this file with -U, so these functions are parsed without
+# aliases. Keep the user's options here: append_history must survive return.
+_rootshell_history_init() {
+    precmd_functions=(${precmd_functions:#_rootshell_history_init})
+    [[ -n ${HISTFILE-} && $HISTFILE != /dev/null && ${SAVEHIST:-0} -gt 0 && ${HISTSIZE:-0} -gt 0 ]] || builtin return 0
+    if [[ -f $_rootshell_history && -r $_rootshell_history ]]; then
+        builtin local original=$HISTFILE
+        builtin fc -p "$_rootshell_history" "$HISTSIZE" "$SAVEHIST" || builtin return 0
+        HISTFILE=$original
+        # Never replace the shared history with the restored, older list.
+        builtin setopt append_history
+    fi
+    builtin typeset -ga preexec_functions
+    preexec_functions+=(_rootshell_save_history)
+}
+
+_rootshell_save_history() {
+    builtin setopt localoptions noaliases
+    # fc writes native records (including extended timestamps and multiline
+    # commands) using the user's history options. Never use the raw input.
+    if [[ -n ${HISTFILE-} && $HISTFILE != /dev/null && ${SAVEHIST:-0} -gt 0 && ${HISTSIZE:-0} -gt 0 ]]; then
+        builtin fc -W "$_rootshell_history" 2>/dev/null || :
+    fi
+    builtin return 0
 }
 
 _ghostty_deferred_init() {

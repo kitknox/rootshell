@@ -153,7 +153,7 @@ final class KeybindManager: ObservableObject {
             Keybind(key: .o, modifiers: [.command, .shift], action: .toggle_transparency),
             Keybind(key: .h, modifiers: [.command, .shift], action: .toggle_titlebar),
             Keybind(key: .r, modifiers: [.command, .control], action: .toggle_auto_redact),
-            Keybind(key: .t, modifiers: [.command, .shift], action: .toggle_theme_picker),
+            Keybind(key: .t, modifiers: [.command, .control], action: .toggle_theme_picker),
             Keybind(key: .l, modifiers: [.command, .shift], action: .toggle_background_effect),
             Keybind(key: .k, modifiers: [.command, .shift], action: .toggle_compose),
             Keybind(key: .f, modifiers: [.command, .shift], action: .toggle_full_screen),
@@ -214,6 +214,9 @@ final class KeybindManager: ObservableObject {
             Keybind(key: .y, modifiers: .control, action: .ctrl_y),
             Keybind(key: .z, modifiers: .control, action: .ctrl_z),
         ]
+        #if targetEnvironment(macCatalyst)
+        defaultBindings.append(Keybind(key: .t, modifiers: [.command, .shift], action: .reopen_closed_tab))
+        #endif
         #if os(iOS) && !targetEnvironment(macCatalyst)
         if UIDevice.current.userInterfaceIdiom == .pad {
             defaultBindings.append(Keybind(key: .escape, modifiers: .shift, action: .toggle_visor))

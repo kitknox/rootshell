@@ -344,10 +344,17 @@ static NSString * const RootShellFallbackShell = @"/bin/zsh -f";
     }
 
     if ([name isEqualToString:@"bash"]) {
-        // The script needs bash 4+; the system /bin/bash is 3.2.
-        if ([executable isEqualToString:@"/bin/bash"]) return shell;
         NSString *script = [dir stringByAppendingPathComponent:@"bash/ghostty.bash"];
         if (![[NSFileManager defaultManager] isReadableFileAtPath:script]) return shell;
+        if ([executable isEqualToString:@"/bin/bash"]) {
+            // Apple's Bash 3.2 ignores ENV in --posix login shells. Bootstrap
+            // once after normal login startup, without replacing the profile.
+            NSString *bootstrap = [dir stringByAppendingPathComponent:@"bash/rootshell-apple.bash"];
+            if ([[NSFileManager defaultManager] isReadableFileAtPath:bootstrap]) {
+                env[@"PROMPT_COMMAND"] = @"builtin source \"$GHOSTTY_SHELL_INTEGRATION_DIR/bash/rootshell-apple.bash\"";
+            }
+            return shell;
+        }
         NSString *existingEnv = env[@"ENV"];
         if (existingEnv) env[@"GHOSTTY_BASH_ENV"] = existingEnv;
         env[@"ENV"] = script;

@@ -159,6 +159,9 @@ nonisolated extension Settings {
             "scrollbackPersistenceEnabled", default: true, group: .sessionRestore,
             configKey: "scrollback-persistence-enabled",
             title: String(localized: "Persist Scrollback History", comment: "Setting title"))
+        static let localShellHistory = SettingKey(
+            "localShellHistoryEnabled", default: true, group: .sessionRestore, policy: .deviceOnly,
+            title: String(localized: "Restore Local Shell History", comment: "Setting title"))
         static let restorationInProgress = SettingKey(
             "restoration.inProgress", default: false, group: .sessionRestore, policy: .deviceOnly,
             title: String(localized: "Restoration in Progress", comment: "Setting title"))
@@ -170,7 +173,8 @@ nonisolated extension Settings {
             title: String(localized: "Restoration Last Failure", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            sessionPersistence.erased, scrollbackPersistence.erased, restorationInProgress.erased,
+            sessionPersistence.erased, scrollbackPersistence.erased, localShellHistory.erased,
+            restorationInProgress.erased,
             restorationConsecutiveFailures.erased, restorationLastFailureTimestamp.erased,
         ]
     }

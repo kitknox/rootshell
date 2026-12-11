@@ -369,6 +369,15 @@ final class WindowStateManager {
         guard !hasAttemptedLoad else { return }
         hasAttemptedLoad = true
         _ = loadSavedState()
+        #if targetEnvironment(macCatalyst)
+        // The undo stack lasts one process. Preserve even long-idle panes
+        // from saved windows, including ones that have yet to be created.
+        let keepHistory = Self.isSessionPersistenceEnabled && SettingsStore.shared.value(Settings.SessionRestore.localShellHistory)
+        if !keepHistory || hasAttemptedLoad {
+            let ids = keepHistory ? pendingRestoration?.allTerminalIds ?? [] : []
+            LocalShellHistory.removeOrphans(keeping: ids)
+        }
+        #endif
     }
 
     /// Load saved state from disk (call once at app launch)
