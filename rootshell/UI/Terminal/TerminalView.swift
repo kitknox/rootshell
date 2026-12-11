@@ -3253,7 +3253,7 @@ extension Ghostty {
             let safeBottom = window.safeAreaInsets.bottom
             guard safeBottom > 0 else { return 0 }
             // The band drawn below the pane belongs to the underlap, not the strip.
-            let frameInWindow = self.convert(self.bounds, to: window)
+            let frameInWindow = restingFrame(in: window)
                 .divided(atDistance: bottomUnderlap, from: .maxYEdge).remainder
             let stripTop = window.bounds.maxY - safeBottom
             let overlap = min(max(0, frameInWindow.maxY - stripTop), safeBottom)
@@ -3262,12 +3262,27 @@ extension Ghostty {
             return Double(overlap * scale)
         }
 
+        /// Where this surface sits in `window` once laid out. Inside its scroll
+        /// wrapper the view moves with the scroll offset ahead of the next layout
+        /// pass; insets read from that position change the grid mid-scroll.
+        private func restingFrame(in window: UIWindow) -> CGRect {
+            #if !targetEnvironment(macCatalyst)
+            if let wrapper = enclosingTerminalScrollView, isDescendant(of: wrapper) {
+                // The scroll view, and the surface with it, hangs the underlap below the wrapper.
+                var resting = wrapper.bounds
+                resting.size.height += bottomUnderlap
+                return wrapper.convert(resting, to: window)
+            }
+            #endif
+            return convert(bounds, to: window)
+        }
+
         /// The portion of this surface's drawable above `topSafeEdge`, in
         /// framebuffer pixels. The grid starts below it while the scrollback
         /// above the viewport fills it.
         func currentTopInsetPixels() -> Double {
             guard topSafeEdge > 0, let window else { return 0 }
-            let frameInWindow = convert(bounds, to: window)
+            let frameInWindow = restingFrame(in: window)
             let overlap = min(max(0, topSafeEdge - frameInWindow.minY), bounds.height)
             let scale = contentScaleFactor
             guard scale > 0 else { return 0 }
