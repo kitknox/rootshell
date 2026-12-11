@@ -182,7 +182,7 @@ final class YubiKeySigner {
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
             Self.logger.info("NFC mode: collecting PIN before starting NFC session")
-            cachedPINForSession = try await connectionManager.requestPIN(for: "YubiKey")
+            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
         }
 
         // Fresh PIV session on the referenced YubiKey; any other key is refused
@@ -359,7 +359,7 @@ final class YubiKeySigner {
         let needsPINPrompt = expectedPINUse.requiresPIN && cachedPINForSession == nil && !pinVerifiedForSession
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
-            cachedPINForSession = try await connectionManager.requestPIN(for: "YubiKey")
+            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
         }
 
         let opened = try await openSlot(serial: serialNumber, slot: slot, expected: expectedPINUse)
@@ -497,7 +497,7 @@ final class YubiKeySigner {
         let needsPINPrompt = expectedPINUse.requiresPIN && cachedPINForSession == nil && !pinVerifiedForSession
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
-            cachedPINForSession = try await connectionManager.requestPIN(for: "YubiKey")
+            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
         }
 
         let opened = try await openSlot(serial: serialNumber, slot: slot, expected: expectedPINUse)
@@ -629,7 +629,7 @@ final class YubiKeySigner {
         let needsPINPrompt = expectedPINUse.requiresPIN && cachedPINForSession == nil && !pinVerifiedForSession
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
-            cachedPINForSession = try await connectionManager.requestPIN(for: "YubiKey")
+            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
         }
 
         let opened = try await openSlot(serial: serialNumber, slot: slot, expected: expectedPINUse)
@@ -1093,7 +1093,7 @@ final class YubiKeySigner {
                 Self.logger.info("NFC: slot \(slot.rawValue) needs a PIN the saved policy didn't; asking before the next tap")
                 await endInheritedNFCSession()
                 connectionManager.updateState(.disconnected)
-                cachedPINForSession = try await connectionManager.requestPIN(for: "YubiKey")
+                cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
                 continue
             }
             return OpenedSlot(

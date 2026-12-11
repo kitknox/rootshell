@@ -42,12 +42,12 @@ struct YubiKeyPINChangeView: View {
                     // Header
                     VStack(spacing: 12) {
                         Image(systemName: "lock.rotation")
-                            .font(.system(size: 56))
-                            .foregroundStyle(.orange)
+                            .font(.system(size: 42, weight: .medium))
+                            .foregroundStyle(.tint)
+                            .accessibilityHidden(true)
 
                         Text("Change YubiKey PIN")
-                            .font(.title2)
-                            .fontWeight(.semibold)
+                            .font(.headline)
 
                         Text("Enter your current PIN and choose a new one")
                             .font(.subheadline)
@@ -68,10 +68,8 @@ struct YubiKeyPINChangeView: View {
                                 .textContentType(.password)
                                 .keyboardType(.numberPad)
                                 .focused($focusedField, equals: .oldPIN)
-                                .font(.title3)
-                                .padding()
-                                .background(Color(uiColor: .secondarySystemBackground))
-                                .cornerRadius(12)
+                                .securityKeyPINStyle(focused: focusedField == .oldPIN)
+                                .submitLabel(.next)
                                 .onSubmit {
                                     focusedField = .newPIN
                                 }
@@ -87,10 +85,8 @@ struct YubiKeyPINChangeView: View {
                                 .textContentType(.newPassword)
                                 .keyboardType(.numberPad)
                                 .focused($focusedField, equals: .newPIN)
-                                .font(.title3)
-                                .padding()
-                                .background(Color(uiColor: .secondarySystemBackground))
-                                .cornerRadius(12)
+                                .securityKeyPINStyle(focused: focusedField == .newPIN)
+                                .submitLabel(.next)
                                 .onChange(of: newPIN) { _, _ in
                                     showMismatchError = false
                                     showLengthError = false
@@ -110,10 +106,8 @@ struct YubiKeyPINChangeView: View {
                                 .textContentType(.newPassword)
                                 .keyboardType(.numberPad)
                                 .focused($focusedField, equals: .confirmPIN)
-                                .font(.title3)
-                                .padding()
-                                .background(Color(uiColor: .secondarySystemBackground))
-                                .cornerRadius(12)
+                                .securityKeyPINStyle(focused: focusedField == .confirmPIN)
+                                .submitLabel(.go)
                                 .onChange(of: confirmPIN) { _, _ in
                                     showMismatchError = false
                                 }
@@ -181,26 +175,18 @@ struct YubiKeyPINChangeView: View {
                             validateAndSubmit()
                         } label: {
                             Text("Change PIN")
-                                .font(.headline)
                                 .frame(maxWidth: .infinity)
-                                .padding()
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(!isValid)
 
-                        Button {
-                            onCancel()
-                        } label: {
-                            Text("Cancel")
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.secondary)
+                        Button("Cancel", role: .cancel, action: onCancel)
+                            .keyboardShortcut(.cancelAction)
                     }
                     .padding(.horizontal)
                     .padding(.bottom, 20)
                 }
+                .frame(maxWidth: 360)
                 .frame(maxWidth: .infinity)
             }
             #if !os(visionOS)
@@ -221,7 +207,6 @@ struct YubiKeyPINChangeView: View {
                 focusedField = .oldPIN
             }
         }
-        .frame(minWidth: 340)
         .presentationDetents([.large])
         .interactiveDismissDisabled()
     }

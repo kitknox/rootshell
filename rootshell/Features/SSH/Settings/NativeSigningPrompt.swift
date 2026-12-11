@@ -84,76 +84,16 @@ private struct NativeSigningView: View {
             if let phase = prompt.phase {
                 SecurityKeyProgressOverlay(phase: phase, cancel: prompt.cancel)
             } else {
-                SecurityKeyPINCard(fingerprint: fingerprint, submit: submit, cancel: prompt.cancel)
+                SecurityKeyCard {
+                    SecurityKeyPINEntry(
+                        purpose: .fido2(fingerprint: fingerprint, useBiometrics: { submit("") }),
+                        onSubmit: submit,
+                        onCancel: prompt.cancel
+                    )
+                }
             }
         }
         .onDisappear { prompt.cancel() }
-    }
-}
-
-private struct SecurityKeyPINCard: View {
-    let fingerprint: String
-    let submit: (String) -> Void
-    let cancel: () -> Void
-    @State private var pin = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        SecurityKeyCard {
-            Image(systemName: "key.viewfinder")
-                .font(.system(size: 42, weight: .medium))
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            Text("Sign with Security Key").font(.headline)
-            Text("SHA256:\(fingerprint)")
-                .font(.caption.monospaced()).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            SecureField("FIDO2 PIN", text: $pin)
-                .textFieldStyle(.plain)
-                .focusEffectDisabled()
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .focused($focused)
-                .submitLabel(.go)
-                .onSubmit(signWithPIN)
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .frame(minHeight: 40)
-                .background(.quaternary, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(focused ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary.opacity(0.35)),
-                                      lineWidth: focused ? 2 : 1)
-                        .allowsHitTesting(false)
-                }
-            Button(action: signWithPIN) {
-                Text("Sign with PIN").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(pin.isEmpty)
-
-            Button("Use Key Biometrics") {
-                focused = false
-                pin = ""
-                submit("")
-            }
-            Button("Cancel", role: .cancel, action: cancel)
-                .keyboardShortcut(.cancelAction)
-        }
-        .task { focused = true }
-        .onDisappear { pin = "" }
-        .accessibilityAction(.escape, cancel)
-    }
-
-    private func signWithPIN() {
-        guard !pin.isEmpty else { return }
-        let submitted = pin
-        pin = ""
-        focused = false
-        submit(submitted)
     }
 }
 
