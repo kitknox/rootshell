@@ -241,12 +241,12 @@ struct SSHKeyGenerateView: View {
                 }
 
                 // RSA-specific generation-time warning
-                if selection.softwareType?.sshKeyType == .rsa {
+                if let generationTimeNote = selection.softwareType?.generationTimeNote {
                     Section {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "clock.fill")
                                 .foregroundColor(.orange)
-                            Text("Generating an RSA key on-device can take several seconds (especially at 4096 bits). Keep this screen open until it finishes.")
+                            Text(generationTimeNote)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -371,8 +371,8 @@ struct SSHKeyGenerateView: View {
         generationTask = Task {
             defer { isGenerating = false }
 
-            // Generate off the main actor — RSA at 3072/4096 bits takes
-            // multiple seconds and would freeze the spinner / Cancel
+            // Generate off the main actor: RSA takes seconds (up to a
+            // minute at 8192 bits) and would freeze the spinner / Cancel
             // button on @MainActor. BoringSSL's keygen is not
             // cancellable, so a mid-generation Cancel waits for RSA to
             // finish, then drops the result via the isCancelled check

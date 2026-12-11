@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  Generates SSH key pairs in-app (Ed25519, the ML-DSA-44+Ed25519 and
-//  ML-DSA-87+P-384 composites, ECDSA P-256/P-384/P-521, RSA 2048/3072/4096).
+//  ML-DSA-87+P-384 composites, ECDSA P-256/P-384/P-521, RSA 2048 to 8192).
 //  Keys are emitted as
 //  unencrypted OpenSSH PEM so they flow through the existing
 //  SSHKeyParser → SSHKeyManager import path with no algorithm-specific
@@ -67,6 +67,9 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
     case ecdsaP521
     case rsa3072
     case rsa4096
+    case rsa6144
+    case rsa7680
+    case rsa8192
     case ed25519
     case ecdsaP256
     case rsa2048
@@ -113,6 +116,9 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
         case .rsa2048:   return String(localized: "RSA 2048 (legacy)", comment: "SSH key generation: type RSA 2048-bit with legacy tag")
         case .rsa3072:   return String(localized: "RSA 3072", comment: "SSH key generation: type RSA 3072-bit")
         case .rsa4096:   return String(localized: "RSA 4096", comment: "SSH key generation: type RSA 4096-bit")
+        case .rsa6144:   return String(localized: "RSA 6144", comment: "SSH key generation: type RSA 6144-bit")
+        case .rsa7680:   return String(localized: "RSA 7680", comment: "SSH key generation: type RSA 7680-bit")
+        case .rsa8192:   return String(localized: "RSA 8192", comment: "SSH key generation: type RSA 8192-bit")
         }
     }
 
@@ -132,6 +138,9 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
         case .rsa2048:   return String(localized: "RSA 2048", comment: "SSH key generation: short label for RSA 2048")
         case .rsa3072:   return String(localized: "RSA 3072", comment: "SSH key generation: short label for RSA 3072")
         case .rsa4096:   return String(localized: "RSA 4096", comment: "SSH key generation: short label for RSA 4096")
+        case .rsa6144:   return String(localized: "RSA 6144", comment: "SSH key generation: short label for RSA 6144")
+        case .rsa7680:   return String(localized: "RSA 7680", comment: "SSH key generation: short label for RSA 7680")
+        case .rsa8192:   return String(localized: "RSA 8192", comment: "SSH key generation: short label for RSA 8192")
         }
     }
 
@@ -146,7 +155,7 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
         case .ecdsaP256: return .ecdsaP256
         case .ecdsaP384: return .ecdsaP384
         case .ecdsaP521: return .ecdsaP521
-        case .rsa2048, .rsa3072, .rsa4096: return .rsa
+        case .rsa2048, .rsa3072, .rsa4096, .rsa6144, .rsa7680, .rsa8192: return .rsa
         }
     }
 
@@ -170,6 +179,20 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
             return String(localized: "Classic RSA key at the smallest size servers still accept. Use it only for old servers that cannot take a larger key; RSA 3072 or larger is preferred for new keys.", comment: "SSH key generation: RSA 2048 footer")
         case .rsa3072, .rsa4096:
             return String(localized: "Classic RSA key. Slowest to generate (especially at 4096 bits) but works with the broadest range of servers, including very old ones.", comment: "SSH key generation: RSA footer")
+        case .rsa6144, .rsa7680, .rsa8192:
+            return String(localized: "Classic RSA key above the usual 4096 bits. OpenSSH servers accept it, but some other servers and services stop at 4096 bits, and it is much slower to generate. Not post-quantum.", comment: "SSH key generation: footer for RSA sizes above 4096 bits")
+        }
+    }
+
+    /// Note shown under the Generate button for types that are slow to generate.
+    var generationTimeNote: String? {
+        switch self {
+        case .rsa2048, .rsa3072, .rsa4096:
+            return String(localized: "Generating an RSA key on-device can take several seconds (especially at 4096 bits). Keep this screen open until it finishes.", comment: "SSH key generation: RSA generation time note")
+        case .rsa6144, .rsa7680, .rsa8192:
+            return String(localized: "Generating an RSA key this large on-device can take up to a minute. Keep this screen open until it finishes.", comment: "SSH key generation: generation time note for RSA sizes above 4096 bits")
+        default:
+            return nil
         }
     }
 
@@ -179,6 +202,9 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
         case .rsa2048: return 2048
         case .rsa3072: return 3072
         case .rsa4096: return 4096
+        case .rsa6144: return 6144
+        case .rsa7680: return 7680
+        case .rsa8192: return 8192
         default: return nil
         }
     }
@@ -187,7 +213,7 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
 /// Generates SSH key pairs in-app.
 ///
 /// `nonisolated` so callers can hand off generation to a background task
-/// (RSA-3072/4096 takes multiple seconds — running on the MainActor would
+/// (RSA takes seconds, up to a minute at 8192 bits: running on the MainActor would
 /// freeze the UI even when invoked from `Task.detached`, because the
 /// project-wide default isolation would otherwise hop the static call
 /// back to MainActor).
@@ -218,7 +244,7 @@ nonisolated enum SSHKeyGenerator {
             return generateECDSAP384(comment: comment)
         case .ecdsaP521:
             return generateECDSAP521(comment: comment)
-        case .rsa2048, .rsa3072, .rsa4096:
+        case .rsa2048, .rsa3072, .rsa4096, .rsa6144, .rsa7680, .rsa8192:
             return try generateRSA(bits: type.rsaBits!, comment: comment)
         }
     }
