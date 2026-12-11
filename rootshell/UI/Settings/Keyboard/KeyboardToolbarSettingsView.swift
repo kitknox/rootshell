@@ -137,10 +137,12 @@ struct KeyboardToolbarSettingsView: View {
             relatedSection
         }
         .themedList()
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
         .safeAreaInset(edge: .top, spacing: 0) {
             if pinsPreview { pinnedPreview }
         }
+        // Measure outside the inset so pinning the preview can't shrink the
+        // measured height and immediately unpin it.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
         // No text input on this screen, so keyboard avoidance is pure downside:
         // when the sheet is presented from the keyboard toolbar the keyboard is
         // still animating away, and on iPad the List latches its bottom inset
