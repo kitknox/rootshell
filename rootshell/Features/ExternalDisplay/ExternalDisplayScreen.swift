@@ -47,6 +47,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         super.init(frame: .zero)
         backgroundColor = .black
         isUserInteractionEnabled = false
+        mirror.showsPaneChrome = true
         addSubview(mirror)
         PreviewRenderingLifecycle.register(self)
     }

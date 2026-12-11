@@ -2192,6 +2192,108 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             openingEdgeY: position == .bottom ? bounds.maxY : bounds.minY,
             openingPosition: position)
     }
+
+    // MARK: - Mirror Chrome
+
+    struct MirroredDockedChrome {
+        let containerFrame: CGRect
+        let borderWidth: CGFloat
+        let borderColor: CGColor?
+        let cornerRadius: CGFloat
+        let showsCardRim: Bool
+    }
+
+    struct MirroredFloatingGroup {
+        let id: String
+        let contentFrame: CGRect
+        let fillColor: CGColor
+        let borderWidth: CGFloat
+        let borderColor: CGColor?
+        let cornerRadius: CGFloat
+        let fillsWindow: Bool
+    }
+
+    struct MirroredDivider {
+        let frame: CGRect
+        let color: CGColor
+    }
+
+    /// Visual chrome and stationary container frame for a docked pane.
+    func mirroredDockedChrome(for pane: SplitPaneView) -> MirroredDockedChrome {
+        let identifier = ObjectIdentifier(pane)
+        guard let container = attachedContainers[identifier], !pane.isDetachedForFullScreen else {
+            return MirroredDockedChrome(
+                containerFrame: pane.convert(pane.bounds, to: self),
+                borderWidth: 0, borderColor: nil, cornerRadius: 0, showsCardRim: false)
+        }
+        let width = container.layer.borderWidth
+        let color = width > 0 ? container.layer.borderColor : nil
+        let radius: CGFloat = roundsPanes ? PaneCardStyle.cornerRadius : 0
+        return MirroredDockedChrome(
+            containerFrame: container.convert(container.bounds, to: self),
+            borderWidth: width,
+            borderColor: color,
+            cornerRadius: radius,
+            showsCardRim: roundsPanes && width == 0)
+    }
+
+    /// Stationary container frame for a floating pane inside its card, in host coordinates.
+    func mirroredFloatingPaneFrame(for pane: SplitPaneView) -> CGRect {
+        let container = floatingContainers[ObjectIdentifier(pane)] ?? pane
+        return container.convert(container.bounds, to: self)
+    }
+
+    /// Visual chrome for a floating group card, drawn once around the group's content area.
+    func mirroredFloatingGroup(id: String) -> MirroredFloatingGroup? {
+        guard let card = floatingLayerViews[id] else { return nil }
+        let contentFrame = card.contentView.convert(card.contentView.bounds, to: self)
+        let fillColor = (card.surface ?? card.look.stripColor).resolvedColor(with: traitCollection).cgColor
+        if card.fillsWindow {
+            return MirroredFloatingGroup(
+                id: id, contentFrame: contentFrame, fillColor: fillColor,
+                borderWidth: 0, borderColor: nil, cornerRadius: 0, fillsWindow: true)
+        }
+        let radius: CGFloat = card.rounded ? PaneCardStyle.cornerRadius : 0
+        if let focusBorder = card.focusBorder {
+            let color = focusBorder.color.resolvedColor(with: traitCollection).cgColor
+            return MirroredFloatingGroup(
+                id: id, contentFrame: contentFrame, fillColor: fillColor,
+                borderWidth: focusBorder.width, borderColor: color,
+                cornerRadius: radius, fillsWindow: false)
+        }
+        let rimColor = card.look.keyline.resolvedColor(with: traitCollection).cgColor
+        return MirroredFloatingGroup(
+            id: id, contentFrame: contentFrame, fillColor: fillColor,
+            borderWidth: 0, borderColor: rimColor, cornerRadius: radius, fillsWindow: false)
+    }
+
+    /// Active split dividers in host coordinates when dividers are visible.
+    func mirroredDividers() -> [MirroredDivider] {
+        guard !roundsPanes else { return [] }
+        let resolved = dividerColor.resolvedColor(with: traitCollection)
+        guard resolved.cgColor.alpha > 0 else { return [] }
+        let cgColor = resolved.cgColor
+        var result: [MirroredDivider] = []
+        for divider in dividerViews where !divider.isHidden {
+            let rect = divider.visibleLineRect(in: self)
+            if !rect.isEmpty {
+                result.append(MirroredDivider(frame: rect, color: cgColor))
+            }
+        }
+        return result
+    }
+
+    /// Hairline rim color for rounded pane cards, resolved against this host's traits.
+    var mirroredCardRimColor: UIColor {
+        UIColor(cardRimPalette.keyline(increasedContrast: cardRimIncreasedContrast))
+            .resolvedColor(with: traitCollection)
+    }
+
+    /// Backdrop color visible in the gaps around rounded pane cards.
+    var mirroredCardBackdropColor: UIColor? {
+        guard roundsPanes else { return nil }
+        return (cardBackdropColor ?? floatingTheme.stripColor).resolvedColor(with: traitCollection)
+    }
 }
 
 /// Even-odd fill of the hosting bounds minus the pane cards.
@@ -2414,6 +2516,10 @@ private final class SplitDividerHandleView: UIView {
         visibleLine.transform = direction == .horizontal
             ? CGAffineTransform(translationX: offset, y: 0)
             : CGAffineTransform(translationX: 0, y: offset)
+    }
+
+    func visibleLineRect(in view: UIView) -> CGRect {
+        visibleLine.convert(visibleLine.bounds, to: view)
     }
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
