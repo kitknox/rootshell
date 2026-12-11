@@ -2,10 +2,8 @@
 //  HolidayLightsPainter.swift
 //  rootshell
 //
-//  Draws the light string. `drawStatic` is everything that never changes
-//  (shadows, wire, sockets, unlit glass) and is rasterized once; `drawLit`
-//  (HolidayLightsPainter+Light.swift) is the light itself and runs every
-//  frame. All geometry is solved here, once, and released with the painter.
+//  The strand and the outer surface of the glass are static layers.
+//  HolidayLightsPainter+Light draws the changing light between them.
 //
 
 import SwiftUI
@@ -18,8 +16,8 @@ nonisolated struct HolidayLightsPainter {
     let shapes: Shapes
     let frames: [Frame]
     private let wirePath: Path
-    /// The strand lying on top at each half twist, and the sliver of it that catches the light.
-    private let wireTurns: Path
+    private let wireBack: Path
+    private let wireFront: Path
     private let wireGlints: Path
 
     /// One bulb's placement and everything that follows from it.
@@ -34,10 +32,8 @@ nonisolated struct HolidayLightsPainter {
         /// Socket and glass outlines in design space.
         let socket: Path
         let glass: Path
-        /// The room reflected in the glass: a window streak, a glint, and bounce on the far edge.
-        let streak: Path
-        let glint: Path
-        let bounce: Path
+        /// Exposed cable on both sides of this socket, facing the lamp.
+        let wireRim: Path
         /// How unevenly its clear glass throws light around itself.
         let rays: Gradient
         /// What its light cannot reach behind each neighbor.
@@ -74,8 +70,9 @@ nonisolated struct HolidayLightsPainter {
     /// A neighbor's light landing on this bulb, in bulb space.
     struct Kiss {
         let from: Int
-        let glass: CGPoint
-        let socket: CGPoint
+        let spill: GraphicsContext.Shading
+        let glint: Path
+        let socket: GraphicsContext.Shading
     }
 
     /// The outlines every bulb shares, in bulb space.
@@ -99,8 +96,8 @@ nonisolated struct HolidayLightsPainter {
     static let socketRadius = 4.5
     static let socketBack = -2.8
     static let socketMouth = 6.4
-    static let collarHeight = 1.4
-    static let glassBase = socketMouth + 0.9
+    static let collarHeight = 2.0
+    static let glassBase = socketMouth + 1.8
     static let glassMiddle = glassBase + glassLength * 0.42
     static let filamentY = glassBase + glassLength * 0.38
 
@@ -116,7 +113,8 @@ nonisolated struct HolidayLightsPainter {
         self.onLight = onLight
         let shapes = Self.makeShapes()
         self.shapes = shapes
-        (wirePath, wireTurns, wireGlints) = Self.twist(string.wire)
+        (wirePath, wireBack, wireFront, wireGlints) = Self.twist(string.wire)
+        let exposedWire = wireFront
 
         let count = string.bulbs.count
         let transforms = string.bulbs.map { bulb in
@@ -129,8 +127,8 @@ nonisolated struct HolidayLightsPainter {
             let transform = transforms[index]
             let turn = bulb.angle - .pi / 2
             let across = Self.roomLight.dx * cos(turn) + Self.roomLight.dy * sin(turn)
-            let along = Self.roomLight.dx * cos(bulb.angle) + Self.roomLight.dy * sin(bulb.angle)
             let center = place(index, Self.glassMiddle)
+            let wireRim = Self.wireReflection(exposedWire, anchor: bulb.anchor, light: center)
 
             let cuts = [-2, -1, 1, 2].map { step in
                 let other = (index + step + count) % count
@@ -143,23 +141,27 @@ nonisolated struct HolidayLightsPainter {
                 let toward = place(other, Self.glassMiddle).applying(inverse)
                 let dx = toward.x, dy = toward.y - Self.glassMiddle
                 let distance = max(1, hypot(dx, dy))
+                // Follow the curvature on the side facing this neighbor.
+                // Keep the image of its filament just inside the absorbing rim.
+                let along = 0.42 + 0.23 * dy / distance
+                let side = dx < 0 ? -0.72 : 0.72
+                let glass = CGPoint(x: side * Self.profile(along) * Self.glassRadius,
+                                    y: Self.glassBase + along * Self.glassLength)
+                let socket = CGPoint(x: dx / distance * Self.socketRadius, y: Self.socketMouth - 2.5)
+                let tint = string.bulbs[other].hue.lit
+                let fade = Gradient(colors: [tint.color(), tint.color(0)])
                 return Kiss(from: other,
-                            glass: CGPoint(x: dx / distance * Self.glassRadius * 0.9, y: Self.glassMiddle + dy / distance * Self.glassLength * 0.36),
-                            socket: CGPoint(x: dx / distance * Self.socketRadius, y: Self.socketMouth - 2.5))
+                            spill: .radialGradient(fade, center: glass, startRadius: 0, endRadius: 7),
+                            glint: Self.reflection(position: side, width: 0.23, start: along - 0.16, end: along + 0.16),
+                            socket: .radialGradient(fade, center: socket, startRadius: 0, endRadius: 6))
             }
             let spokes = 17
             let dips = (0..<spokes).map { 0.36 * HolidayLightString.noise(index, 40 + $0) }
             let rays = Gradient(stops: (0...spokes).map { spoke in
                 Gradient.Stop(color: .black.opacity(dips[spoke % spokes]), location: Double(spoke) / Double(spokes))
             })
-            let side = max(-0.7, min(0.7, across * 0.8))
-            let glint = CGPoint(x: side * Self.profile(0.8) * Self.glassRadius * 0.62, y: Self.glassBase + Self.glassLength * 0.8)
-
             return Frame(transform: transform, center: center, filament: place(index, Self.filamentY), lightAcross: across,
-                         socket: shapes.socket.applying(transform), glass: shapes.glass.applying(transform),
-                         streak: Self.streak(across: across, along: along, reach: 0.4),
-                         glint: Path(ellipseIn: CGRect(x: glint.x - 0.55, y: glint.y - 0.8, width: 1.1, height: 1.6)),
-                         bounce: Self.streak(across: -across * 1.25, along: 0, reach: 0.5),
+                         socket: shapes.socket.applying(transform), glass: shapes.glass.applying(transform), wireRim: wireRim,
                          rays: rays, cuts: cuts, kisses: kisses)
         }
     }
@@ -189,7 +191,7 @@ nonisolated struct HolidayLightsPainter {
             layer.addFilter(.blur(radius: pass.blur))
             layer.drawLayer { shadow in
                 let dark = Color.black.opacity(min(1, pass.alpha * depth))
-                shadow.stroke(wirePath, with: .color(dark), lineWidth: 2.6)
+                shadow.stroke(wirePath, with: .color(dark), lineWidth: 3.2)
                 for (bulb, frame) in zip(string.bulbs, frames) {
                     shadow.fill(frame.socket, with: .color(dark))
                     // Colored glass lets some light through, tinted.
@@ -201,18 +203,28 @@ nonisolated struct HolidayLightsPainter {
     }
 
     private func drawWire(_ context: GraphicsContext) {
-        let round = StrokeStyle(lineWidth: 2.7, lineCap: .round, lineJoin: .round)
-        context.stroke(wirePath, with: .color(Self.wireGreen.mix(.black, 0.6).color()), style: round)
-        // Each turn gets a dark edge so the twist reads, then its insulation and a glint.
-        context.stroke(wireTurns, with: .color(Self.wireGreen.mix(.black, 0.72).color()),
-                       style: StrokeStyle(lineWidth: 1.85, lineCap: .round))
-        context.stroke(wireTurns, with: .color(Self.wireGreen.color()), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-        context.stroke(wireGlints, with: .color(Self.wireGreen.mix(.white, 0.45).color(0.55)),
-                       style: StrokeStyle(lineWidth: 0.45, lineCap: .round))
+        // Round insulation with a dark seam at the crossing and a narrow
+        // reflection on the side facing the room light.
+        func strand(_ path: Path, color: PreviewRGB) {
+            context.stroke(path, with: .color(color.mix(.black, 0.83).color()),
+                           style: StrokeStyle(lineWidth: 2.05, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(color.color()),
+                           style: StrokeStyle(lineWidth: 1.46, lineCap: .round, lineJoin: .round))
+            var sheen = context
+            sheen.translateBy(x: Self.roomLight.dx * 0.4, y: Self.roomLight.dy * 0.4)
+            sheen.stroke(path, with: .color(color.mix(.white, 0.27).color(0.72)), lineWidth: 0.55)
+        }
+        strand(wireBack, color: Self.wireGreen.mix(.black, 0.44))
+        strand(wireFront, color: Self.wireGreen)
+        context.stroke(wireGlints, with: .color(.white.opacity(0.44)), style: StrokeStyle(lineWidth: 0.35, lineCap: .round))
     }
 
     private func drawSocket(_ context: GraphicsContext, _ frame: Frame) {
         let radius = Self.socketRadius
+        // Contact shadow where the socket grips the two wires.
+        let contact = CGRect(x: -radius - 2, y: -3.5, width: 2 * radius + 4, height: 7)
+        context.fill(Path(ellipseIn: contact), with: .radialGradient(Gradient(colors: [.black.opacity(0.84), .clear]),
+                                                                   center: .zero, startRadius: radius - 1, endRadius: radius + 2))
         let left = CGPoint(x: -radius, y: 0), right = CGPoint(x: radius, y: 0)
         context.fill(shapes.socket, with: .linearGradient(Self.cylinder(Self.socketGreen, across: frame.lightAcross, gloss: 0.5),
                                                           startPoint: left, endPoint: right))
@@ -220,14 +232,18 @@ nonisolated struct HolidayLightsPainter {
         let shade = Gradient(colors: [.black.opacity(0.3), .black.opacity(0.04)])
         context.fill(shapes.socket, with: .linearGradient(shade, startPoint: CGPoint(x: 0, y: Self.socketBack),
                                                           endPoint: CGPoint(x: 0, y: Self.socketMouth)))
-        // Molded grip ridges.
+        // The rolled edges of each grip ridge catch a thin line of light.
         for ridge in 0..<3 {
-            let y = 0.6 + Double(ridge) * 1.5
-            let inset = radius - 0.5
-            context.stroke(Path { $0.move(to: CGPoint(x: -inset, y: y)); $0.addLine(to: CGPoint(x: inset, y: y)) },
-                           with: .color(.black.opacity(0.38)), lineWidth: 0.45)
-            context.stroke(Path { $0.move(to: CGPoint(x: -inset, y: y + 0.45)); $0.addLine(to: CGPoint(x: inset, y: y + 0.45)) },
-                           with: .color(.white.opacity(0.09)), lineWidth: 0.35)
+            let y = 0.1 + Double(ridge) * 1.5
+            let inset = radius - 0.4
+            let groove = Path {
+                $0.move(to: CGPoint(x: -inset, y: y))
+                $0.addQuadCurve(to: CGPoint(x: inset, y: y), control: CGPoint(x: 0, y: y + 1.25))
+            }
+            context.stroke(groove, with: .color(.black.opacity(0.68)), lineWidth: 0.7)
+            var edge = context
+            edge.translateBy(x: 0, y: 0.53)
+            edge.stroke(groove, with: .color(.white.opacity(0.24)), lineWidth: 0.35)
         }
         context.stroke(shapes.socket, with: .color(.black.opacity(0.5)), lineWidth: 0.4)
 
@@ -240,48 +256,63 @@ nonisolated struct HolidayLightsPainter {
         let collarRadius = Self.neckRadius + 0.45
         context.fill(shapes.collar, with: .linearGradient(Self.cylinder(Self.brass, across: frame.lightAcross, gloss: 1.4),
                                                           startPoint: CGPoint(x: -collarRadius, y: 0), endPoint: CGPoint(x: collarRadius, y: 0)))
+        let seam = Path { path in
+            path.move(to: CGPoint(x: -collarRadius, y: Self.socketMouth + 0.55))
+            path.addLine(to: CGPoint(x: collarRadius, y: Self.socketMouth + 1.32))
+        }
+        context.stroke(seam, with: .color(.black.opacity(0.75)), lineWidth: 0.52)
+        context.stroke(shapes.collar, with: .color(.black.opacity(0.65)), lineWidth: 0.35)
     }
 
     /// Unlit glass: dark tinted, see-through at the middle, catching the room's light along one side.
     private func drawGlass(_ context: GraphicsContext, _ bulb: HolidayBulb, _ frame: Frame) {
-        let radius = Self.glassRadius, length = Self.glassLength, base = Self.glassBase
+        let radius = Self.glassRadius
         let tint = bulb.hue.glass
         var inside = context
         inside.clip(to: shapes.glass)
         inside.fill(shapes.glass, with: .linearGradient(Self.cylinder(tint, across: frame.lightAcross, gloss: 0, opacity: 0.9),
                                                         startPoint: CGPoint(x: -radius, y: 0), endPoint: CGPoint(x: radius, y: 0)))
-        // Thicker glass at the rim reads darker.
-        var rim = inside
-        rim.addFilter(.blur(radius: 0.9))
-        rim.stroke(shapes.glass, with: .color(tint.mix(.black, 0.7).color(0.6)), lineWidth: 2.4)
-        // Light coming through the middle.
-        var through = inside
-        through.addFilter(.blur(radius: 1.6))
-        through.fill(Path(ellipseIn: CGRect(x: -radius * 0.5, y: base + length * 0.2, width: radius, height: length * 0.5)),
-                     with: .color(tint.mix(.white, 0.3).color(0.3)))
-        inside.stroke(shapes.leads, with: .color(.white.opacity(0.13)), lineWidth: 0.35)
-        inside.stroke(shapes.coil, with: .color(.white.opacity(0.24)), style: StrokeStyle(lineWidth: 0.4, lineJoin: .round))
-        var bounce = inside
-        bounce.addFilter(.blur(radius: 0.5))
-        bounce.stroke(frame.bounce, with: .color(tint.mix(.white, 0.55).color(0.22)), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
-        drawHighlights(inside, frame, strength: 1)
-
-        context.stroke(shapes.glass, with: .color(tint.mix(.black, 0.55).color(0.55)), lineWidth: 0.45)
-        if !onLight {
-            // A faint edge so dark glass still reads on a dark sheet.
-            context.stroke(shapes.glass, with: .color(tint.mix(.white, 0.5).color(0.16)), lineWidth: 0.35)
-        }
+        let through = Gradient(colors: [tint.mix(.white, 0.42).color(0.42), tint.color(0)])
+        inside.fill(shapes.glass, with: .radialGradient(through, center: CGPoint(x: 0, y: Self.glassMiddle),
+                                                       startRadius: 0, endRadius: radius))
     }
 
-    /// The room reflected in the glass. `context` is already clipped to it.
-    func drawHighlights(_ context: GraphicsContext, _ frame: Frame, strength: Double) {
-        var soft = context
-        soft.addFilter(.blur(radius: 1.1))
-        soft.stroke(frame.streak, with: .color(.white.opacity(0.22 * strength)), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
-        var sharp = context
-        sharp.addFilter(.blur(radius: 0.3))
-        sharp.stroke(frame.streak, with: .color(.white.opacity(0.85 * strength)), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
-        sharp.fill(frame.glint, with: .color(.white.opacity(0.55 * strength)))
+    /// The outside of the glass sees the same room even when the lamp is
+    /// hot. Composite this surface once above the variable filament light.
+    func drawReflections(_ context: inout GraphicsContext, size: CGSize) {
+        let unit = size.width / HolidayLightString.side
+        context.scaleBy(x: unit, y: unit)
+        for (bulb, frame) in zip(string.bulbs, frames) {
+            var glass = context
+            glass.concatenate(frame.transform)
+            glass.clip(to: shapes.glass)
+            let tint = bulb.hue.lit
+            // A longer optical path through the curved wall absorbs more
+            // light at the rim. Inside it the opposite wall reflects a fine arc.
+            var rim = glass
+            rim.addFilter(.blur(radius: 0.95))
+            rim.stroke(shapes.glass, with: .color(tint.mix(.black, 0.79).color(0.66)), lineWidth: 2.8)
+            glass.stroke(shapes.glass, with: .color(tint.mix(.white, 0.55).color(0.44)), lineWidth: 0.54)
+            let neck = CGPoint(x: 0, y: Self.glassBase)
+            let shade = Gradient(colors: [.black.opacity(0.54), .clear])
+            glass.fill(shapes.glass, with: .linearGradient(shade, startPoint: neck,
+                                                          endPoint: CGPoint(x: 0, y: neck.y + 3.4)))
+
+            let side = frame.lightAcross < 0 ? -1.0 : 1.0
+            let along = Self.roomLight.dx * cos(bulb.angle) + Self.roomLight.dy * sin(bulb.angle)
+            let offset = 0.12 * along
+            let x = side * 0.39 + frame.lightAcross * 0.26
+            // The window and its bright edge pinch in toward the tip.
+            func reflection(_ position: Double, _ width: Double, _ start: Double, _ end: Double, _ color: Color) {
+                let path = Self.reflection(position: position, width: width, start: start, end: end)
+                glass.fill(path, with: .color(color))
+            }
+            reflection(x, 0.40, 0.18 + offset, 0.74 + offset, .white.opacity(0.16))
+            reflection(x, 0.18, 0.22 + offset, 0.46 + offset, .white.opacity(0.90))
+            reflection(x, 0.12, 0.49 + offset, 0.69 + offset, .white.opacity(0.68))
+            reflection(-side * 0.77, 0.12, 0.19, 0.81, tint.mix(.white, 0.70).color(0.40))
+            reflection(-side * 0.44, 0.22, 0.76, 0.93, .white.opacity(0.53))
+        }
     }
 
     // MARK: - Shapes
@@ -294,7 +325,7 @@ nonisolated struct HolidayLightsPainter {
             return neck + (1 - neck) * pow(sin(.pi / 2 * along / widest), 0.85)
         }
         let taper = (along - widest) / (1 - widest)
-        return pow(max(0, 1 - pow(taper, 1.55)), 0.72)
+        return pow(max(0, 1 - pow(taper, 1.65)), 0.62)
     }
 
     private static func makeShapes() -> Shapes {
@@ -334,26 +365,29 @@ nonisolated struct HolidayLightsPainter {
             leads.addLine(to: CGPoint(x: side * 2.0, y: filamentY))
         }
         var coil = Path()
-        let teeth = 8
+        let teeth = 12
         for tooth in 0...teeth {
-            let point = CGPoint(x: -2.0 + 4.0 * Double(tooth) / Double(teeth), y: filamentY + (tooth % 2 == 0 ? -0.4 : 0.4))
+            let t = Double(tooth) / Double(teeth)
+            let point = CGPoint(x: -2 + 4 * t, y: filamentY + sin(.pi * t) * 1.3 + (tooth % 2 == 0 ? -0.24 : 0.24))
             if tooth == 0 { coil.move(to: point) } else { coil.addLine(to: point) }
         }
         return Shapes(glass: glass, socket: socket, lip: Path(roundedRect: lipRect, cornerRadius: 0.7), collar: Path(collarRect),
                       socketMask: mask, leads: leads, coil: coil)
     }
 
-    /// A reflection running down the glass on the side `across` points to, hugging the outline.
-    private static func streak(across: Double, along: Double, reach: Double) -> Path {
-        let side = max(-0.72, min(0.72, across * 0.8))
-        let middle = 0.4 + 0.14 * along
+    /// Project a reflected strip onto the changing width of the bulb.
+    private static func reflection(position: Double, width: Double, start: Double, end: Double) -> Path {
         var path = Path()
-        let steps = 10
-        for step in 0...steps {
-            let at = middle + (Double(step) / Double(steps) - 0.5) * reach
-            let point = CGPoint(x: side * profile(at) * glassRadius * 0.78, y: glassBase + at * glassLength)
+        let steps = 12
+        for step in 0...steps * 2 {
+            let t = Double(min(step, steps * 2 - step)) / Double(steps)
+            let at = start + t * (end - start)
+            let half = width * 0.5 * pow(sin(.pi * t), 0.4)
+            let x = (position + (step < steps ? half : -half)) * profile(at) * glassRadius
+            let point = CGPoint(x: x, y: glassBase + at * glassLength)
             if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
+        path.closeSubpath()
         return path
     }
 
@@ -374,11 +408,39 @@ nonisolated struct HolidayLightsPainter {
         return Gradient(stops: stops)
     }
 
-    /// The wire as a twisted pair: its centerline, then the strand lying on top at
-    /// each half twist (a run of parallel diagonals, like rope) and a glint on each.
-    private static func twist(_ points: [CGPoint]) -> (Path, Path, Path) {
+    /// Follow the side of the cable that catches the lamp's light. Skip
+    /// the part hidden by the socket and stop short of the next socket.
+    private static func wireReflection(_ front: Path, anchor: CGPoint, light: CGPoint) -> Path {
+        var path = Path()
+        var drawing = false
+        front.forEach { element in
+            let point: CGPoint
+            switch element {
+            case .move(let start):
+                drawing = false
+                point = start
+            case .line(let next):
+                point = next
+            default: return
+            }
+            let distance = hypot(point.x - anchor.x, point.y - anchor.y)
+            guard (4.5...19).contains(distance) else {
+                drawing = false
+                return
+            }
+            let dx = light.x - point.x, dy = light.y - point.y
+            let scale = 0.48 / max(1, hypot(dx, dy))
+            let edge = CGPoint(x: point.x + dx * scale, y: point.y + dy * scale)
+            if drawing { path.addLine(to: edge) } else { path.move(to: edge) }
+            drawing = true
+        }
+        return path
+    }
+
+    /// Project both sides of a twisted pair along the wire's arc length.
+    private static func twist(_ points: [CGPoint]) -> (Path, Path, Path, Path) {
         let count = points.count
-        guard count > 2 else { return (Path(), Path(), Path()) }
+        guard count > 2 else { return (Path(), Path(), Path(), Path()) }
         var lengths = [0.0]
         var center = Path()
         for index in 0..<count {
@@ -390,7 +452,7 @@ nonisolated struct HolidayLightsPainter {
 
         // A whole number of half twists, so the loop closes cleanly.
         let total = lengths[count]
-        let turns = max(2, Int((total / 2.5).rounded()))
+        let turns = max(2, Int((total / 5.2).rounded()))
         let pitch = total / Double(turns)
         var segment = 0
         /// Centerline point and unit normal at `distance` along the loop; distances only ever grow.
@@ -403,20 +465,22 @@ nonisolated struct HolidayLightsPainter {
             let dx = (b.x - a.x) / span, dy = (b.y - a.y) / span
             return (CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), CGVector(dx: -dy, dy: dx))
         }
-        var top = Path(), glints = Path()
+        var back = Path(), top = Path(), glints = Path()
         let steps = 6
         for turn in 0..<turns {
             for step in 0...steps {
                 // The upper strand swings from one side of the pair to the other.
                 let phase = Double(step) / Double(steps)
                 let (point, normal) = sample((Double(turn) + phase) * pitch)
-                let swing = -0.85 * cos(.pi * phase)
+                let swing = -0.92 * cos(.pi * phase)
+                let under = CGPoint(x: point.x - normal.dx * swing, y: point.y - normal.dy * swing)
+                if step == 0 { back.move(to: under) } else { back.addLine(to: under) }
                 let at = CGPoint(x: point.x + normal.dx * swing, y: point.y + normal.dy * swing)
                 if step == 0 { top.move(to: at) } else { top.addLine(to: at) }
                 if step == 2 { glints.move(to: CGPoint(x: at.x - 0.2, y: at.y - 0.3)) }
                 if step == 3 || step == 4 { glints.addLine(to: CGPoint(x: at.x - 0.2, y: at.y - 0.3)) }
             }
         }
-        return (center, top, glints)
+        return (center, back, top, glints)
     }
 }

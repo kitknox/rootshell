@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct AnimatedAboutIcon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.sheetThemeColors) private var sheetThemeColors
     @ObservedObject private var iconManager = AppIconManager.shared
     @Setting(Settings.Theme.imNoFun) private var imNoFun
@@ -23,8 +24,9 @@ struct AnimatedAboutIcon: View {
         sheetThemeColors?.accentColor ?? Color(red: 0.35, green: 0.75, blue: 0.30)
     }
 
-    private var breathingAnimation: Animation {
-        .easeInOut(duration: 2.5).repeatForever(autoreverses: true)
+    private var breathingAnimation: Animation? {
+        guard !reduceMotion, !showsLights else { return nil }
+        return .easeInOut(duration: 2.5).repeatForever(autoreverses: true)
     }
 
     var body: some View {
@@ -37,7 +39,7 @@ struct AnimatedAboutIcon: View {
                 .frame(width: 144, height: 144)
                 .blur(radius: 24)
                 .animation(breathingAnimation) { glow in
-                    glow.opacity(breathing ? 0.45 : 0.25)
+                    glow.opacity(showsLights ? 0.12 : (breathing ? 0.45 : 0.25))
                 }
 
             Image(iconManager.selectedVariant.previewAssetName)
@@ -45,7 +47,7 @@ struct AnimatedAboutIcon: View {
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(width: 144, height: 144)
-                // On the icon, so the string breathes with it and stays on the bezel.
+                // Keep the strand registered to the bezel while the bulbs animate.
                 .overlay {
                     if showsLights {
                         HolidayLightsView()
@@ -56,16 +58,17 @@ struct AnimatedAboutIcon: View {
                     }
                 }
                 .animation(breathingAnimation) { icon in
-                    icon.scaleEffect(breathing ? 1.012 : 1.0)
+                    icon.scaleEffect(breathing && !showsLights ? 1.012 : 1.0)
                 }
         }
         .frame(width: 144, height: 144)
         .onAppear {
-            breathing = true
+            breathing = !reduceMotion
             lightsInSeason = HolidayLightsSeason.isActive()
             fireworksInSeason = NewYearSeason.isActive()
             lunarOccasion = LunarNewYearSeason.occasion()
         }
+        .onChange(of: reduceMotion) { _, reduced in breathing = !reduced }
         .onTapGesture(perform: onTap)
         .onLongPressGesture(minimumDuration: 3, perform: onLongPress)
         .padding(.vertical, showsLights ? HolidayLightsView.overhang : 0)

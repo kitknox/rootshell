@@ -9,16 +9,16 @@
 import SwiftUI
 
 nonisolated enum HolidayBulbHue: Int, CaseIterable, Sendable {
-    case red, green, gold, blue, orange
+    case red, green, gold, blue, pearl
 
     /// Glass at full brightness.
     var lit: PreviewRGB {
         switch self {
-        case .red: PreviewRGB(1.0, 0.15, 0.11)
-        case .green: PreviewRGB(0.14, 0.90, 0.34)
-        case .gold: PreviewRGB(1.0, 0.78, 0.20)
-        case .blue: PreviewRGB(0.18, 0.47, 1.0)
-        case .orange: PreviewRGB(1.0, 0.47, 0.08)
+        case .red: PreviewRGB(1, 0.08, 0.15)
+        case .green: PreviewRGB(0.04, 0.88, 0.46)
+        case .gold: PreviewRGB(1, 0.55, 0.045)
+        case .blue: PreviewRGB(0.12, 0.50, 1)
+        case .pearl: PreviewRGB(1, 0.84, 0.54)
         }
     }
 
@@ -48,25 +48,38 @@ nonisolated struct HolidayLightString: Equatable, Sendable {
     let wire: [CGPoint]
 
     static func make(count: Int = 20) -> HolidayLightString {
-        // The wire rides the logo's bezel.
+        // Space the glass evenly, then project back onto the bezel. Spacing
+        // the sockets evenly instead leaves large gaps around the corners.
         let half = iconSide / 2 - 3.5
         let radius = 30.0
+        let offset = 12.0
         let edge = 2 * (half - radius)
-        let arc = Double.pi / 2 * radius
+        let arc = Double.pi / 2 * (radius + offset)
         let total = 4 * (edge + arc)
         let spacing = total / Double(count)
-        let hues = HolidayBulbHue.allCases
+        func socket(at distance: Double) -> (CGPoint, CGVector) {
+            let (point, normal) = perimeter(distance, half: half + offset, radius: radius + offset)
+            return (CGPoint(x: point.x - normal.dx * offset, y: point.y - normal.dy * offset), normal)
+        }
+
+        // A different jewel at each corner, with warm whites between colors.
+        let hues: [HolidayBulbHue] = [
+            .red, .pearl, .green, .gold, .red,
+            .blue, .pearl, .red, .gold, .blue,
+            .green, .pearl, .blue, .red, .green,
+            .gold, .blue, .pearl, .green, .gold
+        ]
 
         var distances: [Double] = []
         var bulbs: [HolidayBulb] = []
         for index in 0..<count {
             // Start on the top-right corner so every corner carries a bulb.
-            let distance = edge + arc / 2 + Double(index) * spacing + (noise(index, 1) - 0.5) * 0.12 * spacing
-            let (point, normal) = perimeter(distance, half: half, radius: radius)
+            let distance = edge + arc / 2 + Double(index) * spacing + (noise(index, 1) - 0.5) * 0.08 * spacing
+            let (point, normal) = socket(at: distance)
             // Lean drifts along the string, so neighbors rarely tip into each other.
-            var angle = atan2(normal.dy, normal.dx) + 0.22 * sin(Double(index) * 0.9 + 1) + (noise(index, 2) - 0.5) * 0.14
+            var angle = atan2(normal.dy, normal.dx) + 0.12 * sin(Double(index) * 0.9 + 1) + (noise(index, 2) - 0.5) * 0.12
             // Gravity pulls sideways bulbs down.
-            angle += 0.34 * cos(angle)
+            angle += 0.16 * cos(angle)
             bulbs.append(HolidayBulb(anchor: point, angle: angle, hue: hues[index % hues.count],
                                      scale: 0.95 + noise(index, 3) * 0.1, seed: noise(index, 4)))
             distances.append(distance)
@@ -75,7 +88,7 @@ nonisolated struct HolidayLightString: Equatable, Sendable {
         var knots: [CGPoint] = []
         for index in 0..<count {
             let next = distances[(index + 1) % count] + (index + 1 == count ? total : 0)
-            let (middle, normal) = perimeter((distances[index] + next) / 2, half: half, radius: radius)
+            let (middle, normal) = socket(at: (distances[index] + next) / 2)
             // Slack between sockets bows out a little and hangs down.
             let slack = (noise(index, 5) - 0.4) * 2.2
             let sag = 0.6 + noise(index, 6) * 2.6
