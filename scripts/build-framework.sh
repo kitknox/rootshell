@@ -220,6 +220,14 @@ if [[ -d "$GHOSTTY_SOURCE/zig-out/share/terminfo" ]]; then
         rm -rf "$destination_entry"
         cp -RL "$source_entry" "$destination_entry"
     done < <(find "$GHOSTTY_SOURCE/zig-out/share/terminfo" -mindepth 1 -maxdepth 1 -type d -print)
+
+    # tic writes the "ghostty" alias as a symlink to xterm-ghostty, and the
+    # kit's install step leaves symlinks out. Recreate it as a plain copy.
+    TERMINFO_DIR="$PROJECT_DIR/Resources/terminfo"
+    if [[ -f "$TERMINFO_DIR/78/xterm-ghostty" && ! -e "$TERMINFO_DIR/67/ghostty" ]]; then
+        mkdir -p "$TERMINFO_DIR/67"
+        cp "$TERMINFO_DIR/78/xterm-ghostty" "$TERMINFO_DIR/67/ghostty"
+    fi
 fi
 
 APPSTORE_ID="$(cat "$ARTIFACTS_DIR/AppStore/current" 2>/dev/null || true)"
