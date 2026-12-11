@@ -82,6 +82,11 @@ final class LocalForwardListener: @unchecked Sendable {
             .bind(host: bindHost, port: bindPort)
             .get()
 
+        if Task.isCancelled {
+            try? await channel.close()
+            throw CancellationError()
+        }
+
         serverChannel = channel
 
         guard let localAddress = channel.localAddress, let port = localAddress.port else {
@@ -196,7 +201,9 @@ final class PortForwardManager {
     func stopAllForwards() async {
         Self.logger.info("Stopping all port forwards")
 
-        // Cancel local forward tasks (this will trigger their cleanup)
+        // Cancel local forward tasks and await their exit so any in-flight bind
+        // finishes closing its channel before stopAllForwards() returns.
+        let localTasks = Array(localForwardTasks.values)
         for (port, task) in localForwardTasks {
             Self.logger.debug("Cancelling local forward on port \(port)")
             task.cancel()
@@ -211,6 +218,10 @@ final class PortForwardManager {
             await listener.stop()
         }
 
+        for task in localTasks {
+            await task.value
+        }
+
         // Cancel remote forward tasks
         for (port, task) in remoteForwardTasks {
             Self.logger.debug("Cancelling remote forward on port \(port)")
@@ -219,6 +230,7 @@ final class PortForwardManager {
         remoteForwardTasks.removeAll()
 
         // Stop SOCKS5 proxies
+        let socksTasks = Array(socksProxyTasks.values)
         for (port, task) in socksProxyTasks {
             Self.logger.debug("Cancelling SOCKS5 proxy on port \(port)")
             task.cancel()
@@ -230,6 +242,10 @@ final class PortForwardManager {
         for (port, proxy) in proxies {
             Self.logger.debug("Stopping SOCKS5 proxy on port \(port)")
             await proxy.stop()
+        }
+
+        for task in socksTasks {
+            await task.value
         }
 
         // Release all SOCKS port claims
@@ -373,10 +389,11 @@ final class PortForwardManager {
         let task = Task { [weak self] in
             guard let self = self else { return }
 
-            do {
-                // Create local TCP listener
-                let listener = LocalForwardListener()
+            // Create local TCP listener in task scope so cleanup always closes
+            // it even if stopAllForwards() removed it while bind was in flight.
+            let listener = LocalForwardListener()
 
+            do {
                 await MainActor.run {
                     self.localForwardListeners[forward.bindPort] = listener
                 }
@@ -452,10 +469,11 @@ final class PortForwardManager {
                 }
             }
 
-            // Cleanup listener on exit
-            if let listener = await MainActor.run(body: { self.localForwardListeners.removeValue(forKey: forward.bindPort) }) {
-                await listener.stop()
-            }
+            // Cleanup listener on exit — always stop the local `listener` instance even
+            // if stopAllForwards() already removed it from `localForwardListeners` while
+            // the bind was in flight.
+            _ = await MainActor.run { self.localForwardListeners.removeValue(forKey: forward.bindPort) }
+            await listener.stop()
         }
 
         localForwardTasks[forward.bindPort] = task
@@ -594,9 +612,11 @@ final class PortForwardManager {
         let task = Task { [weak self] in
             guard let self = self else { return }
 
-            do {
-                let server = SOCKS5ProxyServer(sshClient: client)
+            // Create server in task scope so cleanup always stops it even if
+            // stopAllForwards() removed it from `socksProxies` while bind was in flight.
+            let server = SOCKS5ProxyServer(sshClient: client)
 
+            do {
                 await MainActor.run {
                     self.socksProxies[forward.bindPort] = server
                 }
@@ -631,10 +651,10 @@ final class PortForwardManager {
                 }
             }
 
-            // Cleanup
-            if let server = await MainActor.run(body: { self.socksProxies.removeValue(forKey: forward.bindPort) }) {
-                await server.stop()
-            }
+            // Cleanup — always stop the local `server` instance even if
+            // stopAllForwards() already removed it from `socksProxies` while bind was in flight.
+            _ = await MainActor.run { self.socksProxies.removeValue(forKey: forward.bindPort) }
+            await server.stop()
             await MainActor.run {
                 SOCKSPortRegistry.shared.release(port: forward.bindPort, forwardID: forward.id)
             }

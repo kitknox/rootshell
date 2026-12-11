@@ -63,6 +63,16 @@ struct TunnelDetailView: View {
                     .themedRow()
                 }
 
+                if case .reconnecting = tunnel.state, let lastError = tunnel.lastErrorMessage {
+                    LabeledContent("Last Error") {
+                        Text(lastError)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                            .lineLimit(3)
+                    }
+                    .themedRow()
+                }
+
                 if let startedAt = tunnel.statistics.startedAt {
                     LabeledContent("Uptime") {
                         Text(startedAt, style: .timer)
@@ -233,6 +243,19 @@ struct TunnelDetailView: View {
                     }
                     .themedRow()
                 } else if case .reconnecting = tunnel.state {
+                    Button {
+                        Task {
+                            if let profile {
+                                try? await tunnelManager.restartTunnel(for: profile, onHostKeyValidation: hostKeyPrompt.validate)
+                            } else {
+                                await tunnel.reconnect()
+                            }
+                        }
+                    } label: {
+                        Label("Retry Now", systemImage: "arrow.clockwise")
+                    }
+                    .themedRow()
+
                     Button(role: .destructive) {
                         tunnelManager.setEnabled(false, for: profileID)
                         Task {

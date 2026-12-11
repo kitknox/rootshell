@@ -40,6 +40,18 @@ final class ConnectionHealthMonitor {
     private var pingTask: Task<Void, Never>?
     private var pingHistory: [PingResult] = []
     private var isRunning = false
+    /// Currently active keepalive probe (within its 10s deadline). Overlapping
+    /// callers (e.g. a periodic ping and a foreground/path-change `probeNow()`)
+    /// await the same task and record its sample once instead of colliding.
+    private var activeProbeTask: Task<PingResult, Never>?
+    /// Monotonic ID for keepalive requests so completion and timeout races
+    /// never leave a stale "stalled" flag behind after the request finished.
+    private var nextKeepaliveRequestID: UInt64 = 0
+    /// ID of the single Citadel keepalive request currently outstanding (if any).
+    /// Set before calling `client.sendKeepalive()`, cleared only when that exact
+    /// request finishes. On `TimeoutError` it is left intact until the parked
+    /// request resolves, preventing unanswered keepalives from piling up.
+    private var outstandingKeepaliveID: UInt64?
 
     /// Result of a single ping attempt
     private struct PingResult {
@@ -112,6 +124,18 @@ final class ConnectionHealthMonitor {
         onHealthUpdate?(.initial)
     }
 
+    /// Immediately send a single keepalive probe (e.g. after a network path change or
+    /// app foreground/wake) instead of waiting for the next periodic ping interval.
+    /// If a periodic ping is already in flight, awaits that same probe rather than
+    /// racing it or returning a false failure. Returns `true` if the peer responded.
+    @discardableResult
+    func probeNow() async -> Bool {
+        guard isRunning, let client = client, client.isConnected else { return false }
+
+        let result = await runCoalescedPing()
+        return result.isSuccess
+    }
+
     // MARK: - Private Methods
 
     private func runPingLoop() async {
@@ -130,11 +154,31 @@ final class ConnectionHealthMonitor {
 
     private func sendPingAndUpdateHealth() async {
         guard let client = client, client.isConnected else { return }
+        _ = await runCoalescedPing()
+    }
 
-        let result = await sendKeepalive()
-        recordResult(result)
-        let health = calculateHealth()
-        onHealthUpdate?(health)
+    /// Runs a single keepalive probe (or joins one already in progress) and
+    /// records/publishes the result exactly once.
+    private func runCoalescedPing() async -> PingResult {
+        if let existing = activeProbeTask {
+            return await existing.value
+        }
+
+        let task = Task<PingResult, Never> { @MainActor [weak self] in
+            guard let self else {
+                return PingResult(timestamp: Date(), rttMilliseconds: nil)
+            }
+            let result = await self.sendKeepalive()
+            self.activeProbeTask = nil
+            if self.isRunning {
+                self.recordResult(result)
+                let health = self.calculateHealth()
+                self.onHealthUpdate?(health)
+            }
+            return result
+        }
+        activeProbeTask = task
+        return await task.value
     }
 
     private func sendKeepalive() async -> PingResult {
@@ -142,33 +186,56 @@ final class ConnectionHealthMonitor {
             return PingResult(timestamp: Date(), rttMilliseconds: nil)
         }
 
+        // At most one outstanding Citadel keepalive per client. If an earlier
+        // keepalive already timed out and is still parked on a blackholed socket,
+        // report a timeout sample without piling another unanswered request onto it.
+        if outstandingKeepaliveID != nil {
+            return PingResult(timestamp: Date(), rttMilliseconds: nil)
+        }
+
+        nextKeepaliveRequestID &+= 1
+        let requestID = nextKeepaliveRequestID
+        outstandingKeepaliveID = requestID
         let startTime = DispatchTime.now()
 
         do {
-            // Race the keepalive against a timeout
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    _ = try await client.sendKeepalive()
+            // Hard wall-clock timeout: Citadel's sendKeepalive() awaits an NIO
+            // future that does not honor Swift Task cancellation, so a task-group
+            // race would still park forever on a blackholed socket. withTimeout
+            // completes the deadline independently of the SSH reply.
+            try await withTimeout(seconds: Self.pingTimeout) { [weak self] in
+                defer {
+                    Task { @MainActor [weak self] in
+                        if self?.outstandingKeepaliveID == requestID {
+                            self?.outstandingKeepaliveID = nil
+                        }
+                    }
                 }
-
-                group.addTask {
-                    try await Task.sleep(nanoseconds: UInt64(Self.pingTimeout * 1_000_000_000))
-                    throw KeepaliveError.timeout
-                }
-
-                // Wait for first to complete
-                try await group.next()
-                group.cancelAll()
+                _ = try await client.sendKeepalive()
             }
 
+            if outstandingKeepaliveID == requestID {
+                outstandingKeepaliveID = nil
+            }
             let rttMs = Self.calculateRTT(from: startTime)
             return PingResult(timestamp: Date(), rttMilliseconds: rttMs)
 
         } catch is CancellationError {
+            if outstandingKeepaliveID == requestID {
+                outstandingKeepaliveID = nil
+            }
+            return PingResult(timestamp: Date(), rttMilliseconds: nil)
+        } catch is TimeoutError {
+            // Leave `outstandingKeepaliveID` as-is: if the reply already finished at
+            // the boundary, its defer already cleared it; if it's still parked, it
+            // remains set until the reply completes.
             return PingResult(timestamp: Date(), rttMilliseconds: nil)
         } catch KeepaliveError.timeout {
             return PingResult(timestamp: Date(), rttMilliseconds: nil)
         } catch {
+            if outstandingKeepaliveID == requestID {
+                outstandingKeepaliveID = nil
+            }
             // Check if this is a "request refused" error - this still proves connection is alive!
             // SSH servers are allowed to refuse unknown global requests, but the refusal
             // is itself a valid response that confirms the connection is working.

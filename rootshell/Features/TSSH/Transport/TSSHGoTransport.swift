@@ -263,6 +263,31 @@ final class TrzszGoTransport: NSObject {
         }
     }
 
+    /// Refresh activity timestamp from Go and return whether the transport is
+    /// currently timed out (`nil` if no fresh sample could be obtained, e.g.
+    /// while backgrounded when `allowWhileBackgrounded` is false, or when another
+    /// poll is already in flight).
+    func refreshActivityAndCheckTimeout(allowWhileBackgrounded: Bool = false) async -> Bool? {
+        guard allowWhileBackgrounded || !Ghostty.isAppBackgroundedAtomic else { return nil }
+        guard let tRef = transportRef else { return nil }
+
+        let shouldStart = healthPollInFlight.withLock { inFlight -> Bool in
+            guard !inFlight else { return false }
+            inFlight = true
+            return true
+        }
+        guard shouldStart else { return nil }
+
+        let lastActive = await TSSHCallGate.shared.lastActiveTimeMs(tRef)
+        activityCache.withLock { current in
+            if lastActive > current { current = lastActive }
+        }
+        healthPollInFlight.withLock { $0 = false }
+
+        guard allowWhileBackgrounded || !Ghostty.isAppBackgroundedAtomic else { return nil }
+        return isTimeout
+    }
+
     @discardableResult
     func requestActivityRefresh() -> Bool {
         guard !Ghostty.isAppBackgroundedAtomic else { return false }

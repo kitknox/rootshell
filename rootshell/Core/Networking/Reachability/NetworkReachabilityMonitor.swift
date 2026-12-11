@@ -81,11 +81,27 @@ final class NetworkReachabilityMonitor: ObservableObject {
 
     // MARK: - Private Properties
 
+    private struct PathFingerprint: Equatable {
+        let interfaceNames: Set<String>
+        let gatewayDescriptions: Set<String>
+        let supportsIPv4: Bool
+        let supportsIPv6: Bool
+        let supportsDNS: Bool
+
+        init(path: NWPath) {
+            self.interfaceNames = Set(path.availableInterfaces.map { $0.name })
+            self.gatewayDescriptions = Set(path.gateways.map { $0.debugDescription })
+            self.supportsIPv4 = path.supportsIPv4
+            self.supportsIPv6 = path.supportsIPv6
+            self.supportsDNS = path.supportsDNS
+        }
+    }
+
     private var pathMonitor: NWPathMonitor?
     private let monitorQueue = DispatchQueue(label: "com.rootshell.network-monitor", qos: .utility)
     private var isMonitoring = false
     private var previouslyConnected: Bool = true
-    private var previousInterfaceNames: Set<String> = []
+    private var previousPathFingerprint: PathFingerprint?
     private let latestPathLock = NSLock()
     private nonisolated(unsafe) var _latestPath: NWPath?
 
@@ -535,16 +551,15 @@ final class NetworkReachabilityMonitor: ObservableObject {
         }
 
         // Catch path changes that don't change connection type while staying connected
-        // (e.g., VPN connect/disconnect, route changes). Only fire when the
-        // interface set genuinely changed; previously this also fired on
-        // every same-type same-interface path event, which during instability
-        // arrives many times per second and drives the same invalidation
-        // storm the @Published guards above defuse.
-        let currentInterfaceNames = Set(path.availableInterfaces.map { $0.name })
-        let interfacesChanged = currentInterfaceNames != previousInterfaceNames
-        previousInterfaceNames = currentInterfaceNames
+        // (e.g., VPN connect/disconnect, gateway/route changes, DNS or IPv4/IPv6 family
+        // shifts on persistent utun interfaces). Comparing a structural fingerprint
+        // catches enterprise/pseudo-VPN route changes while still suppressing identical
+        // path-update bursts during network instability.
+        let currentFingerprint = PathFingerprint(path: path)
+        let pathFingerprintChanged = previousPathFingerprint != nil && currentFingerprint != previousPathFingerprint
+        previousPathFingerprint = currentFingerprint
 
-        if interfacesChanged && nowConnected {
+        if pathFingerprintChanged && nowConnected {
             networkPathUpdated.send()
         }
 

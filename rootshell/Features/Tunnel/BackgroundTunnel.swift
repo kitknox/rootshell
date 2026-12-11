@@ -88,6 +88,9 @@ final class BackgroundTunnel {
     /// next attempt (drives the "Next Attempt" countdown in the detail view)
     private(set) var nextRetryAt: Date?
 
+    /// Most recent transient or permanent error message (shown while retrying or failed)
+    private(set) var lastErrorMessage: String?
+
     /// Statistics for this tunnel
     private(set) var statistics: TunnelStatistics
 
@@ -117,6 +120,18 @@ final class BackgroundTunnel {
     /// Health monitor for detecting connection death
     private var healthMonitor: ConnectionHealthMonitor?
 
+    /// Coalesced on-demand health probe task triggered by network/wake events
+    private var probeTask: Task<Void, Never>?
+
+    /// Tracks in-flight local port-forward listener setup or teardown so a fast
+    /// replacement or `stop()` always waits for ports to be released before returning.
+    private var pendingPortForwardTeardownTask: Task<Void, Never>?
+    private var pendingPortForwardTeardownID: UInt64 = 0
+
+    /// Remote TSSH forward IDs whose server-side listeners may still be bound
+    /// across a reconnect and need recovery confirmation on the next manager.
+    private(set) var recoveringRemoteForwards: Set<UUID> = []
+
     /// Count of consecutive SSH errors for connection death detection
     private var consecutiveSSHErrors: Int = 0
 
@@ -126,8 +141,22 @@ final class BackgroundTunnel {
     /// Whether stop was user-initiated
     private var userInitiatedStop: Bool = false
 
+    /// Monotonically increasing token incremented on every connect/reconnect attempt
+    /// and stop. Prevents a cancelled/superseded attempt from installing resources,
+    /// firing stale disconnect callbacks, or tearing down its replacement's resources.
+    private var connectionGeneration: UInt64 = 0
+
     /// Connection timeout
     private static let connectionTimeout: TimeInterval = 120
+
+    private func beginNewGeneration() -> UInt64 {
+        connectionGeneration &+= 1
+        return connectionGeneration
+    }
+
+    private func isCurrentGeneration(_ generation: UInt64) -> Bool {
+        connectionGeneration == generation && !userInitiatedStop && !Task.isCancelled
+    }
 
     // MARK: - Callbacks
 
@@ -145,7 +174,7 @@ final class BackgroundTunnel {
 
     // MARK: - Initialization
 
-    init(profileID: UUID, sshConfig: SSHConfig, profileName: String, connectionProtocol: ConnectionProtocol = .ssh, trzszTransportMode: ProfileTransportMode = .default, trzszMTU: Int? = nil, trzszConnectTimeoutSec: Int? = nil, trzszPortMin: Int? = nil, trzszPortMax: Int? = nil) {
+    init(profileID: UUID, sshConfig: SSHConfig, profileName: String, connectionProtocol: ConnectionProtocol = .ssh, trzszTransportMode: ProfileTransportMode = .default, trzszMTU: Int? = nil, trzszConnectTimeoutSec: Int? = nil, trzszPortMin: Int? = nil, trzszPortMax: Int? = nil, initialRecoveringRemoteForwards: Set<UUID> = []) {
         self.profileID = profileID
         self.sshConfig = sshConfig
         self.profileName = profileName
@@ -155,6 +184,7 @@ final class BackgroundTunnel {
         self.trzszConnectTimeoutSec = trzszConnectTimeoutSec
         self.trzszPortMin = trzszPortMin
         self.trzszPortMax = trzszPortMax
+        self.recoveringRemoteForwards = initialRecoveringRemoteForwards
         self.statistics = TunnelStatistics(tunnelID: profileID)
     }
 
@@ -171,8 +201,11 @@ final class BackgroundTunnel {
         Self.logger.info("Starting background tunnel for \(self.profileName)")
 
         userInitiatedStop = false
+        lastErrorMessage = nil
         statistics.reset()
         statistics.markStarted()
+
+        let generation = beginNewGeneration()
 
         transition(to: .connecting)
         emitEvent(.info(tunnelID: profileID, message: "Connecting to \(sshConfig.host)"))
@@ -185,72 +218,180 @@ final class BackgroundTunnel {
 
             switch connectionProtocol {
             case .trzsz:
-                try await connectTSSH()
-                await startTSSHPortForwards()
-                startTSSHHealthMonitoring()
+                try await connectTSSH(generation: generation)
+                try await startTSSHPortForwards(generation: generation)
+                startTSSHHealthMonitoring(generation: generation)
             case .ssh, .mosh:
                 let resolvedConfig = try await sshConfig.resolvedConfig()
-                try await connect(using: resolvedConfig)
-                await startPortForwards()
-                startHealthMonitoring()
+                guard isCurrentGeneration(generation) else { throw CancellationError() }
+                try await connect(using: resolvedConfig, generation: generation)
+                try await startPortForwards(generation: generation)
+                startHealthMonitoring(generation: generation)
             case .vnc, .kvm, .local:
                 // VNC profiles are never VPN-capable (isVPNCapable excludes them)
-                throw TunnelError.connectionFailed("This profile type cannot run tunnels")
+                throw TunnelError.unsupportedProfile("This profile type cannot run tunnels")
             }
+            guard isCurrentGeneration(generation) else { throw CancellationError() }
+            lastErrorMessage = nil
             transition(to: .connected)
             reconnectionManager?.handleConnected()
             emitEvent(.connected(tunnelID: profileID, message: "Connected to \(sshConfig.host)"))
         } catch {
+            if userInitiatedStop || error is CancellationError || generation != connectionGeneration {
+                if generation == connectionGeneration {
+                    await cleanup()
+                    if !userInitiatedStop {
+                        transition(to: .disconnected)
+                    }
+                }
+                throw error
+            }
+
+            await cleanup()
+
             let errorMessage: String
             if error is HostKeyRejectedError || error is InvalidHostKey {
                 errorMessage = "Host key for \(sshConfig.host) is not trusted (unknown or changed). Start the tunnel from Settings to review it."
             } else {
                 errorMessage = error.localizedDescription
             }
+            lastErrorMessage = errorMessage
             Self.logger.error("Failed to connect: \(errorMessage)")
-            transition(to: .failed(errorMessage))
             emitEvent(.error(tunnelID: profileID, message: errorMessage))
+
+            let isUnsupported: Bool
+            if case TunnelError.unsupportedProfile = error {
+                isUnsupported = true
+            } else {
+                isUnsupported = false
+            }
+
+            if isUnsupported || ReconnectionManager.isPermanentFailure(error, treatAuthErrorsAsPermanent: false) {
+                transition(to: .failed(errorMessage))
+            } else if let reconnectionManager {
+                // Desired-state reconciliation: an enabled tunnel whose initial connect
+                // fails due to a transient error (VPN not up yet, DNS, timeout, ZTNA
+                // re-auth) enters persistent retry instead of wedging in `.failed`.
+                reconnectionManager.handleDisconnect(reason: .error(errorMessage))
+            } else {
+                transition(to: .failed(errorMessage))
+            }
             throw error
         }
     }
 
     /// Stop the tunnel
-    func stop() async {
+    /// - Parameter preservingRemoteForwardRecovery: when true (used by manual restart),
+    ///   keeps `recoveringRemoteForwards` intact so the replacement tunnel can confirm
+    ///   remote listeners on the same server.
+    func stop(preservingRemoteForwardRecovery: Bool = false) async {
         Self.logger.info("Stopping background tunnel for \(self.profileName)")
         userInitiatedStop = true
+        _ = beginNewGeneration()
 
         // Stop the reconnection loop first — with persistent retry it never
         // exhausts on its own and would keep resurrecting the connection.
         reconnectionManager?.cancelReconnection()
+        nextRetryAt = nil
+        lastErrorMessage = nil
 
         await cleanup()
+        if !preservingRemoteForwardRecovery {
+            recoveringRemoteForwards.removeAll()
+        }
         transition(to: .disconnected)
         emitEvent(.disconnected(tunnelID: profileID, reason: "Stopped by user"))
     }
 
-    /// Reconnect the tunnel
+    /// Reconnect the tunnel immediately, staying in the persistent retry loop
+    /// if the immediate attempt fails transiently.
     func reconnect() async {
         Self.logger.info("Reconnecting tunnel for \(self.profileName)")
+        userInitiatedStop = false
+
+        let generation = beginNewGeneration()
+
+        if reconnectionManager == nil {
+            initializeReconnectionManager()
+        }
 
         await cleanup()
-        transition(to: .reconnecting(attempt: 1))
-        emitEvent(.reconnecting(tunnelID: profileID, attempt: 1))
 
-        do {
-            try await start()
-            emitEvent(.reconnected(tunnelID: profileID))
-        } catch {
-            Self.logger.error("Reconnection failed: \(error.localizedDescription)")
+        // stop() or another reconnect may have raced cleanup above; never
+        // resurrect the retry loop if this reconnect was superseded or stopped.
+        guard isCurrentGeneration(generation) else { return }
+
+        reconnectionManager?.manualReconnect(immediate: true)
+    }
+
+    /// React to a network path change, connectivity restoration, or app foreground/wake.
+    /// - Connected tunnels are probed immediately so blackholed VPN sockets recycle in
+    ///   seconds rather than waiting for the 3-minute periodic health window.
+    /// - Reconnecting tunnels fast-track their next attempt (aborting stale in-flight
+    ///   connects when `abortInFlight` is true).
+    func handleEnvironmentChange(reason: String, abortInFlight: Bool) {
+        guard !userInitiatedStop else { return }
+
+        switch state {
+        case .connected:
+            triggerImmediateHealthProbe(reason: reason)
+        case .reconnecting:
+            Self.logger.info("Fast-tracking retry for \(self.profileName) (\(reason), abortInFlight=\(abortInFlight))")
+            reconnectionManager?.triggerImmediateRetry(abortInFlight: abortInFlight)
+        case .connecting, .disconnected, .failed:
+            break
+        }
+    }
+
+    private func triggerImmediateHealthProbe(reason: String) {
+        guard probeTask == nil else { return }
+
+        switch connectionProtocol {
+        case .trzsz:
+            guard let transport = goTransport else { return }
+            probeTask = Task { @MainActor [weak self] in
+                defer { self?.probeTask = nil }
+                guard let self, !Task.isCancelled, self.state.isConnected, self.goTransport === transport else { return }
+                // Refresh heartbeat data from Go and evaluate immediately on completion.
+                // Skip disconnecting if no fresh sample could be obtained (nil).
+                guard let timedOut = await transport.refreshActivityAndCheckTimeout() else { return }
+                guard !Task.isCancelled, !self.userInitiatedStop, self.state.isConnected, self.goTransport === transport else { return }
+                if timedOut {
+                    Self.logger.warning("TSSH tunnel timed out after refresh on \(reason); reconnecting")
+                    self.handleTSSHDisconnect()
+                }
+            }
+        case .ssh, .mosh:
+            guard let monitor = healthMonitor else { return }
+            probeTask = Task { @MainActor [weak self] in
+                defer { self?.probeTask = nil }
+                guard let self, !Task.isCancelled, self.state.isConnected else { return }
+                Self.logger.debug("Probing tunnel \(self.profileName) health after \(reason)")
+                let alive = await monitor.probeNow()
+                guard !Task.isCancelled, !self.userInitiatedStop, self.state.isConnected else { return }
+                if !alive {
+                    Self.logger.warning("Immediate health probe failed for \(self.profileName) after \(reason); reconnecting")
+                    self.handleSSHDisconnect(isJumpHost: false)
+                }
+            }
+        case .vnc, .kvm, .local:
+            break
         }
     }
 
     // MARK: - Private Connection Methods
 
-    private func connect(using config: SSHConfig) async throws {
+    private func connect(using config: SSHConfig, generation: UInt64) async throws {
         let result = try await SSHConnectionHelper.connect(
             config: config,
             onHostKeyValidation: onHostKeyValidation
         )
+
+        guard isCurrentGeneration(generation) else {
+            try? await result.client.close()
+            try? await result.jumpClient?.close()
+            throw CancellationError()
+        }
 
         self.client = result.client
         self.jumpClient = result.jumpClient
@@ -258,6 +399,7 @@ final class BackgroundTunnel {
         // Register for disconnect callback
         result.client.onDisconnect { [weak self] in
             Task { @MainActor [weak self] in
+                guard self?.connectionGeneration == generation else { return }
                 self?.handleSSHDisconnect(isJumpHost: false)
             }
         }
@@ -266,6 +408,7 @@ final class BackgroundTunnel {
         if let jumpClient = self.jumpClient {
             jumpClient.onDisconnect { [weak self] in
                 Task { @MainActor [weak self] in
+                    guard self?.connectionGeneration == generation else { return }
                     self?.handleSSHDisconnect(isJumpHost: true)
                 }
             }
@@ -274,7 +417,15 @@ final class BackgroundTunnel {
         Self.logger.info("SSH connection established")
     }
 
-    private func startPortForwards() async {
+    private func waitForPendingPortForwardTeardown() async {
+        if let teardownTask = pendingPortForwardTeardownTask {
+            await teardownTask.value
+        }
+    }
+
+    private func startPortForwards(generation: UInt64) async throws {
+        await waitForPendingPortForwardTeardown()
+        guard isCurrentGeneration(generation) else { throw CancellationError() }
         guard let client = client else { return }
 
         let config = sshConfig.portForwardConfig
@@ -289,6 +440,7 @@ final class BackgroundTunnel {
             guard let self = self else { return }
             Self.logger.error("Port forward \(forward.displayString) failed: \(error.localizedDescription)")
             Task { @MainActor in
+                guard self.connectionGeneration == generation else { return }
                 self.emitEvent(.forwardFailed(
                     tunnelID: self.profileID,
                     forwardID: forward.id,
@@ -300,6 +452,7 @@ final class BackgroundTunnel {
         manager.onForwardStatusChange = { [weak self] forward, status in
             guard let self = self else { return }
             Task { @MainActor in
+                guard self.connectionGeneration == generation else { return }
                 switch status {
                 case .active:
                     self.emitEvent(.forwardStarted(
@@ -354,20 +507,38 @@ final class BackgroundTunnel {
         // Wire up connection death detection
         manager.onConnectionDead = { [weak self] in
             Task { @MainActor [weak self] in
+                guard self?.connectionGeneration == generation else { return }
                 Self.logger.warning("Port forward manager detected connection death")
                 self?.handleSSHDisconnect(isJumpHost: false)
             }
         }
 
-        self.portForwardManager = manager
+        let setupTask = Task { @MainActor [weak self] in
+            await manager.startAllForwards()
+            guard let self, self.isCurrentGeneration(generation) else {
+                await manager.stopAllForwards()
+                return
+            }
+            self.portForwardManager = manager
+        }
+        pendingPortForwardTeardownID &+= 1
+        let setupID = pendingPortForwardTeardownID
+        pendingPortForwardTeardownTask = setupTask
+        await setupTask.value
+        if pendingPortForwardTeardownID == setupID {
+            pendingPortForwardTeardownTask = nil
+        }
 
-        await manager.startAllForwards()
+        guard isCurrentGeneration(generation) else {
+            throw CancellationError()
+        }
+
         Self.logger.info("Port forwards started")
     }
 
     // MARK: - TSSH Connection Methods
 
-    private func connectTSSH() async throws {
+    private func connectTSSH(generation: UInt64) async throws {
         let transport = try await TrzszHeadlessConnector.connect(
             sshConfig: sshConfig,
             transportMode: trzszTransportMode.resolved,
@@ -379,24 +550,34 @@ final class BackgroundTunnel {
             onHostKeyValidation: onHostKeyValidation
         )
 
+        guard isCurrentGeneration(generation) else {
+            transport.disconnect()
+            throw CancellationError()
+        }
+
         self.goTransport = transport
         Self.logger.info("TSSH: Go transport connected for tunnel")
     }
 
-    private func startTSSHPortForwards() async {
+    private func startTSSHPortForwards(generation: UInt64) async throws {
+        await waitForPendingPortForwardTeardown()
+        guard isCurrentGeneration(generation) else { throw CancellationError() }
         let config = sshConfig.portForwardConfig
         guard config.hasActiveForwards else {
             Self.logger.info("TSSH: No port forwards configured")
             return
         }
 
-        guard let manager = goTransport?.makePortForwardManager(config: config) else {
+        guard let manager = goTransport?.makePortForwardManager(
+            config: config,
+            recoveringRemoteForwards: recoveringRemoteForwards
+        ) else {
             Self.logger.error("TSSH: No underlying transport for port forwards")
             return
         }
 
         manager.onForwardError = { [weak self] forward, error in
-            guard let self else { return }
+            guard let self, self.connectionGeneration == generation else { return }
             Self.logger.error("Port forward \(forward.displayString) failed: \(error.localizedDescription)")
             self.emitEvent(.forwardFailed(
                 tunnelID: self.profileID,
@@ -406,9 +587,10 @@ final class BackgroundTunnel {
         }
 
         manager.onForwardStatusChange = { [weak self] forward, status in
-            guard let self else { return }
+            guard let self, self.connectionGeneration == generation else { return }
             switch status {
             case .active:
+                self.recoveringRemoteForwards.remove(forward.id)
                 self.emitEvent(.forwardStarted(
                     tunnelID: self.profileID,
                     forwardID: forward.id,
@@ -452,25 +634,50 @@ final class BackgroundTunnel {
         }
 
         manager.onConnectionDead = { [weak self] in
+            guard self?.connectionGeneration == generation else { return }
             Self.logger.warning("TSSH port forward manager detected connection death")
             self?.handleTSSHDisconnect()
         }
 
-        self.trzszPortForwardManager = manager
-        await manager.startAllForwards()
+        let setupTask = Task { @MainActor [weak self] in
+            await manager.startAllForwards()
+            guard let self, self.isCurrentGeneration(generation) else {
+                let remoteIDs = await manager.stopAllForwardsAndWait()
+                self?.recoveringRemoteForwards.formUnion(remoteIDs)
+                return
+            }
+            self.trzszPortForwardManager = manager
+        }
+        pendingPortForwardTeardownID &+= 1
+        let setupID = pendingPortForwardTeardownID
+        pendingPortForwardTeardownTask = setupTask
+        await setupTask.value
+        if pendingPortForwardTeardownID == setupID {
+            pendingPortForwardTeardownTask = nil
+        }
+
+        guard isCurrentGeneration(generation) else {
+            throw CancellationError()
+        }
+
         Self.logger.info("TSSH port forwards started")
     }
 
-    private func startTSSHHealthMonitoring() {
+    private func startTSSHHealthMonitoring(generation: UInt64) {
         tsshHealthTask?.cancel()
         var consecutiveTimeouts = 0
 
         tsshHealthTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
-                guard let self, !Task.isCancelled else { break }
+                guard let self, !Task.isCancelled, self.connectionGeneration == generation else { break }
 
-                if self.goTransport?.isTimeout == true {
+                guard let timedOut = await self.goTransport?.refreshActivityAndCheckTimeout(allowWhileBackgrounded: true) else {
+                    continue
+                }
+                guard !Task.isCancelled, self.connectionGeneration == generation else { break }
+
+                if timedOut {
                     consecutiveTimeouts += 1
                     if consecutiveTimeouts >= 3 {
                         Self.logger.warning("TSSH health: 3 consecutive timeouts (15s), connection dead")
@@ -493,11 +700,28 @@ final class BackgroundTunnel {
         tsshHealthTask?.cancel()
         tsshHealthTask = nil
 
-        trzszPortForwardManager?.stopAllForwards()
+        let oldTsshPFManager = trzszPortForwardManager
         trzszPortForwardManager = nil
 
-        goTransport?.disconnect()
+        let oldTransport = goTransport
         goTransport = nil
+
+        if let oldTsshPFManager {
+            let previousTeardown = pendingPortForwardTeardownTask
+            pendingPortForwardTeardownID &+= 1
+            let teardownID = pendingPortForwardTeardownID
+            let teardown = Task { @MainActor [weak self] in
+                await previousTeardown?.value
+                let remoteIDs = await oldTsshPFManager.stopAllForwardsAndWait()
+                self?.recoveringRemoteForwards.formUnion(remoteIDs)
+                if self?.pendingPortForwardTeardownID == teardownID {
+                    self?.pendingPortForwardTeardownTask = nil
+                }
+            }
+            pendingPortForwardTeardownTask = teardown
+        }
+
+        oldTransport?.disconnect()
 
         emitEvent(.error(tunnelID: profileID, message: "TSSH connection lost"))
 
@@ -509,40 +733,64 @@ final class BackgroundTunnel {
     }
 
     private func cleanup() async {
-        // Stop health monitoring first
-        healthMonitor?.stop()
+        // Synchronously detach every resource reference before the first await so a
+        // concurrent newer generation can never have its newly installed resources
+        // torn down by an older cleanup resuming after suspension.
+        let probe = probeTask
+        probeTask = nil
+        probe?.cancel()
+
+        let monitor = healthMonitor
         healthMonitor = nil
+        monitor?.stop()
 
-        // Stop TSSH health monitoring
-        tsshHealthTask?.cancel()
+        let tsshHealth = tsshHealthTask
         tsshHealthTask = nil
+        tsshHealth?.cancel()
 
-        // Reset SSH error counter
         consecutiveSSHErrors = 0
 
-        // Stop port forwards (Citadel path)
-        if let manager = portForwardManager {
-            await manager.stopAllForwards()
-            portForwardManager = nil
-        }
+        let pfManager = portForwardManager
+        portForwardManager = nil
 
-        // Stop port forwards (TSSH path)
-        trzszPortForwardManager?.stopAllForwards()
+        let tsshPFManager = trzszPortForwardManager
         trzszPortForwardManager = nil
 
-        // Disconnect Go transport (TSSH path)
-        goTransport?.disconnect()
+        let transport = goTransport
         goTransport = nil
 
-        // Close SSH clients (Citadel path)
-        if let jumpClient = jumpClient {
-            try? await jumpClient.close()
-            self.jumpClient = nil
+        let oldJumpClient = jumpClient
+        jumpClient = nil
+
+        let oldClient = client
+        client = nil
+
+        // Wait for any in-flight listener teardown from a prior disconnect so
+        // stop() never returns while old local ports are still bound.
+        await waitForPendingPortForwardTeardown()
+
+        // Tear down only the detached resources (bounded so a blackholed socket
+        // never parks cleanup indefinitely).
+        if let pfManager {
+            await pfManager.stopAllForwards()
         }
 
-        if let client = client {
-            try? await client.close()
-            self.client = nil
+        if let tsshPFManager {
+            let remoteIDs = await tsshPFManager.stopAllForwardsAndWait()
+            recoveringRemoteForwards.formUnion(remoteIDs)
+        }
+        transport?.disconnect()
+
+        if let oldJumpClient {
+            _ = try? await withTimeout(seconds: 2.0) {
+                try? await oldJumpClient.close()
+            }
+        }
+
+        if let oldClient {
+            _ = try? await withTimeout(seconds: 2.0) {
+                try? await oldClient.close()
+            }
         }
 
         Self.logger.info("Tunnel cleanup completed")
@@ -582,14 +830,15 @@ final class BackgroundTunnel {
     // MARK: - Health Monitoring
 
     /// Start health monitoring for the SSH connection
-    private func startHealthMonitoring() {
-        guard let client = client else { return }
+    private func startHealthMonitoring(generation: UInt64) {
+        guard isCurrentGeneration(generation), let client = client else { return }
 
         // Use 60 second ping interval for background tunnels (less aggressive than interactive sessions)
         let monitor = ConnectionHealthMonitor(client: client, pingInterval: 60.0)
 
         monitor.onHealthUpdate = { [weak self] health in
             Task { @MainActor [weak self] in
+                guard self?.connectionGeneration == generation else { return }
                 self?.evaluateHealth(health)
             }
         }
@@ -629,20 +878,54 @@ final class BackgroundTunnel {
         let source = isJumpHost ? "jump host" : "target"
         Self.logger.warning("SSH connection lost (\(source))")
 
-        // Stop health monitor first
-        healthMonitor?.stop()
-        healthMonitor = nil
+        // Synchronously detach all resources so teardown operates only on the dead
+        // connection and never races a subsequent reconnect attempt.
+        let probe = probeTask
+        probeTask = nil
+        probe?.cancel()
 
-        // Stop all port forwards (stops TCP listeners so they don't accept connections that can't forward)
-        Task {
-            await portForwardManager?.stopAllForwards()
-            portForwardManager = nil
+        let monitor = healthMonitor
+        healthMonitor = nil
+        monitor?.stop()
+
+        let oldPFManager = portForwardManager
+        portForwardManager = nil
+
+        let oldClient = client
+        client = nil
+
+        let oldJumpClient = jumpClient
+        jumpClient = nil
+
+        // Tear down detached port forwards in a tracked task so any fast
+        // replacement waits for bound local ports to be released before rebinding.
+        if let oldPFManager {
+            let previousTeardown = pendingPortForwardTeardownTask
+            pendingPortForwardTeardownID &+= 1
+            let teardownID = pendingPortForwardTeardownID
+            let teardown = Task { @MainActor [weak self] in
+                await previousTeardown?.value
+                await oldPFManager.stopAllForwards()
+                if self?.pendingPortForwardTeardownID == teardownID {
+                    self?.pendingPortForwardTeardownTask = nil
+                }
+            }
+            pendingPortForwardTeardownTask = teardown
         }
 
-        // Clear client references
-        client = nil
-        if isJumpHost {
-            jumpClient = nil
+        // Explicitly close the dead SSH channels in a separate bounded task so
+        // listener teardown isn't delayed by the 2-second SSH close timeout.
+        Task {
+            if let oldClient {
+                _ = try? await withTimeout(seconds: 2.0) {
+                    try? await oldClient.close()
+                }
+            }
+            if let oldJumpClient {
+                _ = try? await withTimeout(seconds: 2.0) {
+                    try? await oldJumpClient.close()
+                }
+            }
         }
 
         // Emit error event
@@ -661,12 +944,19 @@ final class BackgroundTunnel {
     /// Initialize the reconnection manager with callbacks
     private func initializeReconnectionManager() {
         var config = ReconnectionManager.Config.fromUserDefaults()
-        // Background tunnels never give up: after the standard burst, keep
-        // retrying on the long-tier schedule, and fast-track a pending retry
-        // when the network path changes (e.g. a VPN comes up). A tunnel the
-        // user enabled should outlive transient outages.
+        // Background tunnels always auto-reconnect and never give up on transient
+        // outages — independent of the interactive terminal auto-reconnect toggle.
+        // Enterprise ZTNA/SSO proxies can also return transient access/auth errors
+        // while a session is expired, so keep retrying those on backoff too.
+        // BackgroundTunnelManager is the single owner for network/foreground triggers
+        // (via handleEnvironmentChange), so disable duplicate subscriptions here.
+        config.enabled = true
         config.persistentRetry = true
-        config.reconnectOnNetworkPathChange = true
+        config.reconnectOnNetworkRestored = false
+        config.reconnectOnNetworkPathChange = false
+        config.treatAuthErrorsAsPermanent = false
+        config.longRetryDelays = [30, 60, 120, 180, 300]
+        config.retryJitterFraction = 0.2
         let manager = ReconnectionManager(config: config)
         let tunnelProfileID = self.profileID
 
@@ -675,41 +965,55 @@ final class BackgroundTunnel {
                 throw TunnelError.connectionFailed("Tunnel deallocated")
             }
 
-            // Clean up existing state
+            let generation = self.beginNewGeneration()
+
+            // Clean up existing state from any previous generation
             await self.cleanup()
 
-            // stop() may have raced the cleanup above
-            guard !self.userInitiatedStop else { throw CancellationError() }
+            // stop() or a newer path-change retry may have raced cleanup above
+            guard self.isCurrentGeneration(generation) else { throw CancellationError() }
 
             // Attempt reconnection based on protocol
             switch self.connectionProtocol {
             case .trzsz:
-                try await self.connectTSSH()
-                await self.startTSSHPortForwards()
-                self.startTSSHHealthMonitoring()
+                try await self.connectTSSH(generation: generation)
+                try await self.startTSSHPortForwards(generation: generation)
+                self.startTSSHHealthMonitoring(generation: generation)
             case .ssh, .mosh:
                 let resolvedConfig = try await self.sshConfig.resolvedConfig()
-                try await self.connect(using: resolvedConfig)
-                await self.startPortForwards()
-                self.startHealthMonitoring()
+                guard self.isCurrentGeneration(generation) else { throw CancellationError() }
+                try await self.connect(using: resolvedConfig, generation: generation)
+                try await self.startPortForwards(generation: generation)
+                self.startHealthMonitoring(generation: generation)
             case .vnc, .kvm, .local:
                 // VNC profiles are never VPN-capable (isVPNCapable excludes them)
-                throw TunnelError.connectionFailed("This profile type cannot run tunnels")
+                throw TunnelError.unsupportedProfile("This profile type cannot run tunnels")
             }
 
-            // stop() may have run while the connect was awaiting (cooperative
-            // cancellation can't abort it). Its cleanup() has already come and
-            // gone, so tear down the resources this attempt just created.
-            if self.userInitiatedStop || Task.isCancelled {
-                await self.cleanup()
+            // stop() or a newer attempt may have run while awaiting. Only clean up
+            // shared resources if we are STILL the active generation (otherwise the
+            // newer generation owns `self` and our per-step guards tore down our own
+            // local resources).
+            if !self.isCurrentGeneration(generation) {
+                if self.connectionGeneration == generation {
+                    await self.cleanup()
+                }
                 throw CancellationError()
             }
         }
 
         manager.onReconnected = { [weak self] in
             guard let self = self else { return }
+            self.lastErrorMessage = nil
             self.emitEvent(.reconnected(tunnelID: tunnelProfileID))
             self.transition(to: .connected)
+        }
+
+        manager.onAttemptFailed = { [weak self] error in
+            guard let self = self else { return }
+            let message = error.localizedDescription
+            self.lastErrorMessage = message
+            self.emitEvent(.error(tunnelID: tunnelProfileID, message: message))
         }
 
         manager.onStateChange = { [weak self] state in
@@ -728,6 +1032,7 @@ final class BackgroundTunnel {
             case .manualReconnectRequired:
                 self.transition(to: .failed("Max reconnection attempts reached"))
             case .failed(let reason):
+                self.lastErrorMessage = reason
                 self.transition(to: .failed(reason))
             default:
                 break
@@ -747,11 +1052,14 @@ final class BackgroundTunnel {
 
     enum TunnelError: LocalizedError {
         case connectionFailed(String)
+        case unsupportedProfile(String)
 
         var errorDescription: String? {
             switch self {
             case .connectionFailed(let reason):
                 return "Connection failed: \(reason)"
+            case .unsupportedProfile(let reason):
+                return reason
             }
         }
     }

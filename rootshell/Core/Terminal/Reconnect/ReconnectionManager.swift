@@ -8,6 +8,7 @@
 
 import Foundation
 import Combine
+@preconcurrency import Citadel
 import os
 
 /// Manages automatic reconnection attempts for a terminal session
@@ -48,12 +49,22 @@ public final class ReconnectionManager: ObservableObject {
 
         /// Delays for attempts beyond maxAttempts when persistentRetry is on;
         /// the last entry repeats forever.
-        var longRetryDelays: [TimeInterval] = [30, 60, 120, 300, 600]
+        var longRetryDelays: [TimeInterval] = [30, 60, 120, 180, 300]
 
         /// Also fast-track a pending retry when the network path changes
         /// (interface set changed, e.g. a VPN came up) — not just on
         /// offline -> online transitions.
         var reconnectOnNetworkPathChange: Bool = false
+
+        /// Whether string-matched auth/access errors ("authentication", "permission denied",
+        /// "access denied") permanently stop reconnection. Interactive sessions keep this
+        /// enabled; background tunnels disable it because enterprise ZTNA/SSO proxies
+        /// transiently return access/auth errors while a session is expired or re-authenticating.
+        var treatAuthErrorsAsPermanent: Bool = true
+
+        /// Symmetric jitter fraction applied to retry delays (e.g. 0.2 = +/-20%) to prevent
+        /// multiple tunnels from retrying in lockstep after a network or VPN flap.
+        var retryJitterFraction: Double = 0.0
 
         /// Nonisolated init allows creation from any context
         nonisolated init(
@@ -64,8 +75,10 @@ public final class ReconnectionManager: ObservableObject {
             backoffMultiplier: Double = 2.0,
             reconnectOnNetworkRestored: Bool = true,
             persistentRetry: Bool = false,
-            longRetryDelays: [TimeInterval] = [30, 60, 120, 300, 600],
-            reconnectOnNetworkPathChange: Bool = false
+            longRetryDelays: [TimeInterval] = [30, 60, 120, 180, 300],
+            reconnectOnNetworkPathChange: Bool = false,
+            treatAuthErrorsAsPermanent: Bool = true,
+            retryJitterFraction: Double = 0.0
         ) {
             self.enabled = enabled
             self.initialDelay = initialDelay
@@ -76,6 +89,8 @@ public final class ReconnectionManager: ObservableObject {
             self.persistentRetry = persistentRetry
             self.longRetryDelays = longRetryDelays
             self.reconnectOnNetworkPathChange = reconnectOnNetworkPathChange
+            self.treatAuthErrorsAsPermanent = treatAuthErrorsAsPermanent
+            self.retryJitterFraction = retryJitterFraction
         }
 
         /// Default configuration matching user requirements
@@ -199,6 +214,9 @@ public final class ReconnectionManager: ObservableObject {
     /// Called when reconnection succeeds
     var onReconnected: (() -> Void)?
 
+    /// Called when a single reconnection attempt fails (before backoff or giving up)
+    var onAttemptFailed: ((Error) -> Void)?
+
     // MARK: - Private Properties
 
     private var reconnectTask: Task<Void, Never>?
@@ -206,6 +224,7 @@ public final class ReconnectionManager: ObservableObject {
     private var networkCancellable: AnyCancellable?
     private var networkPathCancellable: AnyCancellable?
     private var isPaused: Bool = false
+    private var didReuseAttemptSlot: Bool = false
 
     // MARK: - Initialization
 
@@ -264,15 +283,59 @@ public final class ReconnectionManager: ObservableObject {
         cancelTasks()
         transition(to: .idle)
         currentAttempt = 0
+        didReuseAttemptSlot = false
     }
 
     /// Manually trigger a reconnection attempt
-    func manualReconnect() {
+    func manualReconnect(immediate: Bool = false) {
         Self.logger.info("Manual reconnection requested")
         cancelTasks()
         currentAttempt = 0
+        didReuseAttemptSlot = false
         isPaused = false
-        startReconnectionLoop()
+        startReconnectionLoop(immediateFirstAttempt: immediate)
+    }
+
+    /// Fast-track a retry immediately (e.g. after a network path change, system wake,
+    /// or foreground transition). When `abortInFlight` is true, an in-flight connect
+    /// attempt that may be stuck on a stale route is cancelled and restarted immediately.
+    func triggerImmediateRetry(abortInFlight: Bool = false) {
+        guard !isPaused else { return }
+
+        switch state {
+        case .waitingToReconnect:
+            Self.logger.info("Fast-tracking waiting reconnection attempt")
+            cancelTasks()
+            // Preserve the pending attempt's slot so a finite-retry session (e.g.
+            // maxAttempts == 1) still dials instead of exhausting the limit.
+            // Guard against double-rewinding if triggered twice before the new loop starts.
+            if !didReuseAttemptSlot {
+                currentAttempt = max(0, currentAttempt - 1)
+                didReuseAttemptSlot = true
+            }
+            startReconnectionLoop(immediateFirstAttempt: true)
+        case .reconnecting where abortInFlight:
+            Self.logger.info("Aborting in-flight reconnection attempt to retry on fresh path")
+            cancelTasks()
+            // Reuse the interrupted attempt's slot so a finite-retry session (e.g.
+            // maxAttempts == 1) still gets to dial on the restored network.
+            if !didReuseAttemptSlot {
+                currentAttempt = max(0, currentAttempt - 1)
+                didReuseAttemptSlot = true
+            }
+            startReconnectionLoop(immediateFirstAttempt: true)
+        case .disconnected:
+            guard config.enabled else { return }
+            Self.logger.info("Starting immediate reconnection from disconnected state")
+            cancelTasks()
+            startReconnectionLoop(immediateFirstAttempt: true)
+        case .manualReconnectRequired where config.persistentRetry:
+            Self.logger.info("Restarting persistent reconnection loop")
+            cancelTasks()
+            startReconnectionLoop(immediateFirstAttempt: true)
+        default:
+            break
+        }
     }
 
     /// Reset the manager to idle state
@@ -337,6 +400,7 @@ public final class ReconnectionManager: ObservableObject {
 
             var skipDelay = immediateFirstAttempt
             while !Task.isCancelled && (self.config.persistentRetry || self.currentAttempt < self.config.maxAttempts) {
+                self.didReuseAttemptSlot = false
                 self.currentAttempt += 1
                 let attempt = self.currentAttempt
 
@@ -387,7 +451,15 @@ public final class ReconnectionManager: ObservableObject {
                     return
 
                 } catch {
+                    // If this attempt was cancelled (e.g. stop() or fast-track on path change),
+                    // the canceller owns the next state transition.
+                    guard !Task.isCancelled else {
+                        Self.logger.info("Reconnection attempt \(attempt) cancelled")
+                        return
+                    }
+
                     Self.logger.warning("Reconnection attempt \(attempt) failed: \(error.localizedDescription)")
+                    self.onAttemptFailed?(error)
 
                     // Check if this is a permanent failure
                     if self.isPermanentFailure(error) {
@@ -433,40 +505,62 @@ public final class ReconnectionManager: ObservableObject {
         countdownTask?.cancel()
     }
 
-    private func calculateDelay(forAttempt attempt: Int) -> TimeInterval {
+    func calculateDelay(forAttempt attempt: Int) -> TimeInterval {
+        let baseDelay: TimeInterval
         // Beyond maxAttempts (persistent retry): walk longRetryDelays, then
         // repeat its last entry forever.
         if attempt > config.maxAttempts, !config.longRetryDelays.isEmpty {
             let index = min(attempt - config.maxAttempts - 1, config.longRetryDelays.count - 1)
-            return config.longRetryDelays[index]
+            baseDelay = config.longRetryDelays[index]
+        } else {
+            // Exponential backoff: initialDelay * multiplier^(attempt-1)
+            // Attempt 1: 1s, Attempt 2: 2s, Attempt 3: 4s, Attempt 4: 8s, Attempt 5: 16s
+            let multiplier = pow(config.backoffMultiplier, Double(attempt - 1))
+            baseDelay = min(config.initialDelay * multiplier, config.maxDelay)
         }
 
-        // Exponential backoff: initialDelay * multiplier^(attempt-1)
-        // Attempt 1: 1s, Attempt 2: 2s, Attempt 3: 4s, Attempt 4: 8s, Attempt 5: 16s
-        let baseDelay = config.initialDelay
-        let multiplier = pow(config.backoffMultiplier, Double(attempt - 1))
-        let calculatedDelay = baseDelay * multiplier
-        return min(calculatedDelay, config.maxDelay)
+        if config.retryJitterFraction > 0, baseDelay > 0 {
+            let clampedFraction = min(max(config.retryJitterFraction, 0), 0.5)
+            let span = baseDelay * clampedFraction
+            return max(0.5, baseDelay + Double.random(in: -span...span))
+        }
+
+        return baseDelay
     }
 
-    private func isPermanentFailure(_ error: Error) -> Bool {
+    func isPermanentFailure(_ error: Error) -> Bool {
+        Self.isPermanentFailure(error, treatAuthErrorsAsPermanent: config.treatAuthErrorsAsPermanent)
+    }
+
+    static func isPermanentFailure(_ error: Error, treatAuthErrorsAsPermanent: Bool = true) -> Bool {
+        // Untrusted / changed host key always requires explicit user review
+        if error is HostKeyRejectedError || error is InvalidHostKey { return true }
+
         // Legacy-encrypted key with no local passphrase — needs manual unlock
         if case SSHKeyManager.LoadError.legacyKeyNeedsUnlock = error { return true }
 
-        // Check for authentication-related errors that shouldn't be retried
-        let errorDescription = error.localizedDescription.lowercased()
+        // Explicit local credential prompt cancellation (Face ID / Touch ID / Keychain) —
+        // stop retrying so we don't immediately re-prompt the user in a loop.
+        if case SSHPasswordManager.PasswordError.authenticationCancelled = error { return true }
+        if case SSHKeyManager.LoadError.authenticationCancelled = error { return true }
+        if case KeychainManager.KeychainError.authenticationCancelled = error { return true }
 
-        // Auth failures
-        if errorDescription.contains("authentication") ||
-           errorDescription.contains("permission denied") ||
-           errorDescription.contains("access denied") {
-            return true
-        }
+        let errorDescription = error.localizedDescription.lowercased()
 
         // Host key rejection
         if errorDescription.contains("host key") ||
            errorDescription.contains("hostkey") {
             return true
+        }
+
+        // Auth/access failures — only permanent when configured (enterprise ZTNA/SSO
+        // layers transiently produce these while a session is expired or re-authing)
+        if treatAuthErrorsAsPermanent {
+            if errorDescription.contains("authentication") ||
+               errorDescription.contains("permission denied") ||
+               errorDescription.contains("access denied") {
+                return true
+            }
         }
 
         return false
@@ -493,33 +587,33 @@ public final class ReconnectionManager: ObservableObject {
         }
     }
 
-    /// A path change while connected (interface set changed — e.g. a VPN
-    /// came up) can make a previously unreachable host reachable. Fast-track
-    /// a pending retry the same way connectivity restoration does.
+    /// A path change while connected (interface set or gateway/route changed — e.g.
+    /// a VPN came up) can make a previously unreachable host reachable. Fast-track a
+    /// pending retry and abort any stale in-flight connect attempt stuck on the old route.
     private func handleNetworkPathChanged() {
         guard config.reconnectOnNetworkPathChange else { return }
 
-        if case .waitingToReconnect = state {
-            Self.logger.info("Network path changed - attempting immediate reconnection")
-            cancelTasks()
-            startReconnectionLoop(immediateFirstAttempt: true)
-        }
+        triggerImmediateRetry(abortInFlight: true)
     }
 
     private func handleNetworkRestored() {
         guard config.reconnectOnNetworkRestored else { return }
 
-        // If we're waiting to reconnect, attempt immediately
+        // If we're waiting or stuck mid-connect on an offline path, attempt immediately
         if case .waitingToReconnect = state {
             Self.logger.info("Network restored - attempting immediate reconnection")
-            cancelTasks()
-            // Skip the pending delay but keep attempt count
-            startReconnectionLoop(immediateFirstAttempt: true)
+            triggerImmediateRetry(abortInFlight: false)
+        } else if case .reconnecting = state {
+            Self.logger.info("Network restored during in-flight reconnect - restarting attempt")
+            triggerImmediateRetry(abortInFlight: true)
         }
         // If we gave up, offer another chance
         else if case .manualReconnectRequired = state {
-            Self.logger.info("Network restored - resetting for manual reconnect")
-            // Just log - user still needs to manually trigger
+            if config.persistentRetry {
+                triggerImmediateRetry(abortInFlight: false)
+            } else {
+                Self.logger.info("Network restored - resetting for manual reconnect")
+            }
         }
     }
 

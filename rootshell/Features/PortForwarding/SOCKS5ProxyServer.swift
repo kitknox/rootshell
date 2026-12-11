@@ -111,6 +111,11 @@ nonisolated final class SOCKS5ProxyServer: @unchecked Sendable {
             .bind(host: effectiveHost, port: port)
             .get()
 
+        if Task.isCancelled {
+            try? await channel.close()
+            throw CancellationError()
+        }
+
         self.serverChannel = channel
 
         guard let localAddress = channel.localAddress, let actualPort = localAddress.port else {
