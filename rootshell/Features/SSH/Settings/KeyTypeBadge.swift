@@ -39,17 +39,18 @@ extension SSHKey.KeyType {
         case .yubiKeyFIDO2: .cyan
         case .appleFIDO2: .teal
         case .applePasskey: .blue
-        case .secureEnclaveP256, .secureEnclaveP384: .indigo
+        case .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384: .indigo
         case .externalAgent: .mint
-        case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: .pink
+        case .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87: .pink
         }
     }
 
     /// The badge type for a server's host key algorithm, nil for ones keys can't be.
     nonisolated init?(hostKeyType: String) {
         let type = hostKeyType.lowercased()
-        // ML-DSA first: the hybrid's name also contains "ed25519".
+        // ML-DSA first: the composites' names also contain "ed25519" and "p384".
         if type.contains("mldsa44-ed25519") { self = .mldsa44Ed25519 }
+        else if type.contains("mldsa87-p384") { self = .mldsa87P384 }
         else if type.contains("mldsa44") { self = .mldsa44 }
         else if type.contains("mldsa65") { self = .mldsa65 }
         else if type.contains("mldsa87") { self = .mldsa87 }

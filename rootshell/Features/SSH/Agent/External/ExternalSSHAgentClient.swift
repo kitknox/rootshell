@@ -30,7 +30,8 @@ nonisolated struct ExternalAgentIdentity: Sendable, Hashable, Identifiable {
     }
 
     var isCertificate: Bool {
-        algorithm.hasSuffix("-cert-v01@openssh.com") || algorithm == "ssh-mldsa44-ed25519-cert"
+        algorithm.hasSuffix("-cert-v01@openssh.com")
+            || algorithm == "ssh-mldsa44-ed25519-cert" || algorithm == "ssh-mldsa87-p384-cert"
     }
     var isSecurityKey: Bool { algorithm.hasPrefix("sk-") }
 }

@@ -224,6 +224,7 @@ struct SSHKeyImportView: View {
 
                         Text("• RSA (widely compatible)")
                         Text("• ML-DSA-44 + Ed25519 (post-quantum, recommended)")
+                        Text("• ML-DSA-87 + ECDSA P-384 (post-quantum)")
                         Text("• Ed25519")
                         Text("• ECDSA P-256, P-384, P-521")
 

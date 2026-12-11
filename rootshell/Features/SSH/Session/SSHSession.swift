@@ -371,9 +371,9 @@ final class SSHSession: SSHTerminalSession {
 
             // Log SSH algorithm info for debugging
             if #available(iOS 26, macOS 26, macCatalyst 26, visionOS 26, *) {
-                Self.logger.info("SSH client algorithms - KEX: mlkem768x25519-sha256 (PQ), sntrup761x25519-sha512 (PQ), diffie-hellman-group14-sha256/sha1, curve25519-sha256, ecdh-sha2-nistp* | Cipher: aes256-gcm, aes128-gcm, aes256-ctr, aes128-ctr | MAC: hmac-sha2-*-etm@openssh.com, hmac-sha2-* | HostKey: mldsa65/87 (PQ), mldsa44-ed25519 (PQ hybrid), ssh-rsa, ed25519, ecdsa")
+                Self.logger.info("SSH client algorithms - KEX: mlkem768x25519-sha256 (PQ), sntrup761x25519-sha512 (PQ), diffie-hellman-group14-sha256/sha1, curve25519-sha256, ecdh-sha2-nistp* | Cipher: aes256-gcm, aes128-gcm, aes256-ctr, aes128-ctr | MAC: hmac-sha2-*-etm@openssh.com, hmac-sha2-* | HostKey: mldsa65/87 (PQ), mldsa44-ed25519, mldsa87-p384 (PQ hybrid), ssh-rsa, ed25519, ecdsa")
             } else {
-                Self.logger.info("SSH client algorithms - KEX: sntrup761x25519-sha512 (PQ), diffie-hellman-group14-sha256/sha1, curve25519-sha256, ecdh-sha2-nistp* | Cipher: aes256-gcm, aes128-gcm, aes256-ctr, aes128-ctr | MAC: hmac-sha2-*-etm@openssh.com, hmac-sha2-* | HostKey: mldsa44-ed25519 (PQ hybrid), ssh-rsa, ed25519, ecdsa")
+                Self.logger.info("SSH client algorithms - KEX: sntrup761x25519-sha512 (PQ), diffie-hellman-group14-sha256/sha1, curve25519-sha256, ecdh-sha2-nistp* | Cipher: aes256-gcm, aes128-gcm, aes256-ctr, aes128-ctr | MAC: hmac-sha2-*-etm@openssh.com, hmac-sha2-* | HostKey: mldsa44-ed25519, mldsa87-p384 (PQ hybrid), ssh-rsa, ed25519, ecdsa")
             }
 
             // Create client bootstrap - build config inside closure to avoid capture issues

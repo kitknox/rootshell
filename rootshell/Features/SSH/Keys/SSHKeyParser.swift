@@ -574,6 +574,8 @@ nonisolated final class SSHKeyParser {
             return try parseOpenSSHEd25519Buffer(buffer: &buffer, wasEncrypted: wasEncrypted)
         } else if keyType == MLDSA44Ed25519SSH.algorithmName || keyType == LegacyMLDSA44Ed25519SSH.algorithmName {
             return try parseOpenSSHMLDSA44Ed25519Buffer(buffer: &buffer, keyType: keyType, wasEncrypted: wasEncrypted)
+        } else if keyType == MLDSA87P384SSH.algorithmName {
+            return try parseOpenSSHMLDSA87P384Buffer(buffer: &buffer, wasEncrypted: wasEncrypted)
         } else if keyType == "ssh-mldsa44" || keyType == "ssh-mldsa65" || keyType == "ssh-mldsa87" {
             return try parseOpenSSHPureMLDSABuffer(buffer: &buffer, keyType: keyType, wasEncrypted: wasEncrypted)
         } else if keyType.hasPrefix("ecdsa-sha2-") {
@@ -944,6 +946,41 @@ nonisolated final class SSHKeyParser {
             nioSSHKey: nioKey,
             rsaKey: nil,
             keyType: .mldsa44Ed25519,
+            fingerprint: generateFingerprint(publicKeyData: publicKeyData),
+            isEncrypted: wasEncrypted,
+            rsaCRTParams: nil
+        )
+    }
+
+    /// OpenSSH ML-DSA-87 + ECDSA P-384 composite: the private section carries
+    /// `string pk` then `string sk`, where sk is the 32-byte ML-DSA seed
+    /// followed by the P-384 scalar as an mpint.
+    private static func parseOpenSSHMLDSA87P384Buffer(buffer: inout ByteBuffer, wasEncrypted: Bool) throws -> ParsedKey {
+        guard let publicKeyBuffer = buffer.readSSHBuffer(),
+              let publicKeyData = publicKeyBuffer.getData(at: 0, length: publicKeyBuffer.readableBytes) else {
+            throw ParserError.parseError("Missing ML-DSA-87+P-384 public key")
+        }
+        guard let privateKeyBuffer = buffer.readSSHBuffer(),
+              let secretData = privateKeyBuffer.getData(at: 0, length: privateKeyBuffer.readableBytes) else {
+            throw ParserError.parseError("Missing ML-DSA-87+P-384 private key")
+        }
+
+        let privateKey: MLDSA87P384SSH.PrivateKey
+        do {
+            privateKey = try MLDSA87P384SSH.PrivateKey(secretRepresentation: secretData)
+        } catch {
+            throw ParserError.parseError("Invalid ML-DSA-87+P-384 private key")
+        }
+        // The stored public key must match the one the private halves derive:
+        // a mismatch means a corrupted or tampered key file.
+        guard privateKey.compositePublicKey.rawRepresentation == publicKeyData else {
+            throw ParserError.parseError("ML-DSA-87+P-384 public key does not match its private key")
+        }
+
+        return ParsedKey(
+            nioSSHKey: NIOSSHPrivateKey(custom: privateKey),
+            rsaKey: nil,
+            keyType: .mldsa87P384,
             fingerprint: generateFingerprint(publicKeyData: publicKeyData),
             isEncrypted: wasEncrypted,
             rsaCRTParams: nil

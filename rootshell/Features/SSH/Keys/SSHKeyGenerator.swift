@@ -2,8 +2,9 @@
 //  SSHKeyGenerator.swift
 //  rootshell
 //
-//  Generates SSH key pairs in-app (Ed25519, ML-DSA-44+Ed25519 hybrid,
-//  ECDSA P-256/P-384/P-521, RSA 2048/3072/4096). Keys are emitted as
+//  Generates SSH key pairs in-app (Ed25519, the ML-DSA-44+Ed25519 and
+//  ML-DSA-87+P-384 composites, ECDSA P-256/P-384/P-521, RSA 2048/3072/4096).
+//  Keys are emitted as
 //  unencrypted OpenSSH PEM so they flow through the existing
 //  SSHKeyParser → SSHKeyManager import path with no algorithm-specific
 //  branching downstream.
@@ -62,6 +63,7 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
     // Declaration order is the picker order: the default first, legacy last.
     case ecdsaP384
     case mldsa44Ed25519
+    case mldsa87P384
     case ecdsaP521
     case rsa3072
     case rsa4096
@@ -101,6 +103,7 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .ed25519:   return String(localized: "Ed25519 (legacy)", comment: "SSH key generation: type Ed25519 with legacy tag")
         case .mldsa44Ed25519: return String(localized: "ML-DSA-44 + Ed25519 (post-quantum, recommended)", comment: "SSH key generation: type hybrid ML-DSA-44 + Ed25519 with recommended tag")
+        case .mldsa87P384: return String(localized: "ML-DSA-87 + ECDSA P-384 (post-quantum)", comment: "SSH key generation: type composite ML-DSA-87 + ECDSA P-384")
         case .mldsa44:   return String(localized: "ML-DSA-44 (post-quantum)", comment: "SSH key generation: type pure ML-DSA-44")
         case .mldsa65:   return String(localized: "ML-DSA-65 (post-quantum)", comment: "SSH key generation: type pure ML-DSA-65")
         case .mldsa87:   return String(localized: "ML-DSA-87 (post-quantum)", comment: "SSH key generation: type pure ML-DSA-87")
@@ -119,6 +122,7 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .ed25519:   return String(localized: "Ed25519", comment: "SSH key generation: short label for Ed25519")
         case .mldsa44Ed25519: return String(localized: "ML-DSA-44 + Ed25519", comment: "SSH key generation: short label for hybrid ML-DSA-44 + Ed25519")
+        case .mldsa87P384: return String(localized: "ML-DSA-87 + ECDSA P-384", comment: "SSH key generation: short label for composite ML-DSA-87 + ECDSA P-384")
         case .mldsa44:   return String(localized: "ML-DSA-44", comment: "SSH key generation: short label for pure ML-DSA-44")
         case .mldsa65:   return String(localized: "ML-DSA-65", comment: "SSH key generation: short label for pure ML-DSA-65")
         case .mldsa87:   return String(localized: "ML-DSA-87", comment: "SSH key generation: short label for pure ML-DSA-87")
@@ -135,6 +139,7 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .ed25519:   return .ed25519
         case .mldsa44Ed25519: return .mldsa44Ed25519
+        case .mldsa87P384: return .mldsa87P384
         case .mldsa44:   return .mldsa44
         case .mldsa65:   return .mldsa65
         case .mldsa87:   return .mldsa87
@@ -151,6 +156,8 @@ nonisolated enum GenerateKeyType: String, CaseIterable, Hashable, Sendable {
             return String(localized: "Legacy elliptic-curve key, supported by OpenSSH 6.5+ (2014) and every current SSH server. Ed25519 is not a CNSA-approved curve, and OpenSSH now generates ECDSA P-384 by default. Use it only for servers that need it.", comment: "SSH key generation: Ed25519 footer")
         case .mldsa44Ed25519:
             return String(localized: "Hybrid post-quantum key combining ML-DSA-44 with Ed25519, secure as long as either algorithm holds. Requires OpenSSH 10.6 or later on the server; some servers also need it added to PubkeyAcceptedAlgorithms. Use ECDSA P-384 for older servers.", comment: "SSH key generation: hybrid ML-DSA-44 + Ed25519 footer")
+        case .mldsa87P384:
+            return String(localized: "Composite post-quantum key combining ML-DSA-87 with ECDSA P-384, secure as long as either algorithm holds. Both halves are approved under the CNSA suite. Requires an OpenSSH release newer than 10.6 on the server. Use ML-DSA-44 + Ed25519 or ECDSA P-384 for older servers.", comment: "SSH key generation: composite ML-DSA-87 + ECDSA P-384 footer")
         case .mldsa44, .mldsa65, .mldsa87:
             return String(localized: "Pure post-quantum ML-DSA key (FIPS 204). Experimental: standard OpenSSH servers do not accept these — only servers with ML-DSA support (e.g. OQS builds). For OpenSSH interop, use ML-DSA-44 + Ed25519 instead.", comment: "SSH key generation: pure ML-DSA footer")
         case .ecdsaP256:
@@ -201,6 +208,8 @@ nonisolated enum SSHKeyGenerator {
             return generateEd25519(comment: comment)
         case .mldsa44Ed25519:
             return try generateMLDSA44Ed25519(comment: comment)
+        case .mldsa87P384:
+            return try generateMLDSA87P384(comment: comment)
         case .mldsa44, .mldsa65, .mldsa87:
             return try generatePureMLDSA(type: type, comment: comment)
         case .ecdsaP256:
@@ -275,6 +284,57 @@ nonisolated enum SSHKeyGenerator {
 
         // SSHKeyParser fingerprints this type over the 1344-byte composite
         // public key — match it so pre- and post-import fingerprints agree.
+        let fingerprint = sha256Hex(of: compositePK)
+
+        return GeneratedSSHKey(
+            privateKeyPEM: privateKeyPEM,
+            publicKeyOpenSSH: publicKeyOpenSSH,
+            fingerprint: fingerprint,
+            nioSSHPrivateKey: NIOSSHPrivateKey(custom: privateKey)
+        )
+    }
+
+    // MARK: - ML-DSA-87 + ECDSA P-384 composite generation
+
+    /// Generate an ssh-mldsa87-p384 composite key (OpenSSH releases after
+    /// 10.6). The public key is mldsaPK(2592) || string(Q) in a single SSH
+    /// string; private material is the ML-DSA seed and the P-384 scalar.
+    static func generateMLDSA87P384(comment: String = "") throws -> GeneratedSSHKey {
+        let privateKey: MLDSA87P384SSH.PrivateKey
+        do {
+            privateKey = try MLDSA87P384SSH.PrivateKey()
+        } catch {
+            throw SSHKeyGenerationError.mldsaGenerationFailed(keyTypeName: GenerateKeyType.mldsa87P384.shortDisplayName)
+        }
+        let keyTypeString = MLDSA87P384SSH.algorithmName
+        let compositePK = privateKey.compositePublicKey.rawRepresentation
+
+        var publicKeyBlob = ByteBuffer()
+        publicKeyBlob.writeSSHString(keyTypeString)
+        publicKeyBlob.writeSSHBuffer(ByteBuffer(data: compositePK))
+
+        let publicKeyOpenSSH = formatOpenSSHPublicKeyLine(
+            keyTypeString: keyTypeString,
+            blob: publicKeyBlob,
+            comment: comment
+        )
+
+        var privateSection = ByteBuffer()
+        let checkBytes = UInt32.random(in: 0...UInt32.max)
+        privateSection.writeInteger(checkBytes)
+        privateSection.writeInteger(checkBytes)
+        privateSection.writeSSHString(keyTypeString)
+        privateSection.writeSSHBuffer(ByteBuffer(data: compositePK))
+        // sk = mldsaSeed(32) || mpint(P-384 scalar), per OpenSSH
+        privateSection.writeSSHBuffer(ByteBuffer(data: privateKey.secretRepresentation))
+        privateSection.writeSSHString(comment)
+
+        let privateKeyPEM = wrapOpenSSHPrivateKey(
+            publicKeyBlob: publicKeyBlob,
+            privateSection: privateSection
+        )
+
+        // SSHKeyParser fingerprints this type over the composite public key.
         let fingerprint = sha256Hex(of: compositePK)
 
         return GeneratedSSHKey(

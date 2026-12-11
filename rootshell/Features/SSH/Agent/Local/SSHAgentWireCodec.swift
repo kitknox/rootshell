@@ -292,10 +292,12 @@ nonisolated enum SSHAgentWireCodec {
                 publicKeyBlob: blob,
                 material: .ecdsa(curve: curve, publicKey: publicKey, scalar: scalar)
             )
-        case "ssh-mldsa44-ed25519", "ssh-mldsa44-ed25519@openssh.com", "ssh-mldsa44", "ssh-mldsa65", "ssh-mldsa87":
+        case "ssh-mldsa44-ed25519", "ssh-mldsa44-ed25519@openssh.com", "ssh-mldsa87-p384",
+             "ssh-mldsa44", "ssh-mldsa65", "ssh-mldsa87":
             // Private serialization: string pk || string sk (seed form —
             // 64 bytes for the hybrid, 32 for pure; matches OpenSSH 10.4's
-            // hybrid and this app's pure-key convention).
+            // hybrid and this app's pure-key convention). For ML-DSA-87 +
+            // P-384, sk is the seed followed by the P-384 scalar as an mpint.
             guard let publicKey = reader.readStringData(),
                   let seeds = reader.readStringData(),
                   let comment = reader.readString() else { return nil }

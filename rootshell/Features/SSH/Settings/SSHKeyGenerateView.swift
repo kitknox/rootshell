@@ -15,14 +15,14 @@ import os.log
 /// algorithms) or a hardware-protected Secure Enclave key.
 private enum KeyProtectionSelection: Hashable {
     case software(GenerateKeyType)
-    case secureEnclave(SecureEnclaveCurve)
+    case secureEnclave(SecureEnclaveKeyKind)
 
     var isSecureEnclave: Bool {
-        secureEnclaveCurve != nil
+        secureEnclaveKind != nil
     }
 
-    var secureEnclaveCurve: SecureEnclaveCurve? {
-        if case .secureEnclave(let curve) = self { return curve }
+    var secureEnclaveKind: SecureEnclaveKeyKind? {
+        if case .secureEnclave(let kind) = self { return kind }
         return nil
     }
 
@@ -108,7 +108,9 @@ struct SSHKeyGenerateView: View {
                                 Text("Hardware-protected")
                                     .font(.subheadline.bold())
                                 Group {
-                                    if selection.secureEnclaveCurve == .p384 {
+                                    if selection.secureEnclaveKind == .mldsa87P384 {
+                                        Text("Both halves of the key, ML-DSA-87 and P-384, are generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. The key is post-quantum and stays secure as long as either half holds.")
+                                    } else if selection.secureEnclaveKind == .p384 {
                                         Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-384 is a classical algorithm rather than post-quantum.")
                                     } else {
                                         Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-256 is a legacy curve: use P-384 unless a server needs P-256.")
@@ -305,6 +307,7 @@ struct SSHKeyGenerateView: View {
         case .software(let type): return type.shortDisplayName
         case .secureEnclave(.p256): return String(localized: "Secure Enclave P-256", comment: "SSH key generation: Secure Enclave option short label")
         case .secureEnclave(.p384): return String(localized: "Secure Enclave P-384", comment: "SSH key generation: Secure Enclave P-384 option short label")
+        case .secureEnclave(.mldsa87P384): return String(localized: "Secure Enclave ML-DSA-87 + P-384", comment: "SSH key generation: Secure Enclave ML-DSA-87 + P-384 option short label")
         }
     }
 
@@ -315,6 +318,8 @@ struct SSHKeyGenerateView: View {
             return String(localized: "Legacy P-256 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum: use P-384 unless a server needs P-256.", comment: "SSH key generation: Secure Enclave footer")
         case .secureEnclave(.p384):
             return String(localized: "P-384 key generated inside the Secure Enclave. The private key never leaves this device and cannot be exported, backed up, or synced. Not post-quantum.", comment: "SSH key generation: Secure Enclave P-384 footer")
+        case .secureEnclave(.mldsa87P384):
+            return String(localized: "Post-quantum ML-DSA-87 + ECDSA P-384 key generated inside the Secure Enclave. Neither half ever leaves this device, and the key cannot be exported, backed up, or synced. Requires an OpenSSH release newer than 10.6 on the server. Use Secure Enclave P-384 for older servers.", comment: "SSH key generation: Secure Enclave ML-DSA-87 + P-384 footer")
         }
     }
 
@@ -324,8 +329,8 @@ struct SSHKeyGenerateView: View {
         let trimmedName = keyName.trimmingCharacters(in: .whitespaces)
 
         switch selection {
-        case .secureEnclave(let curve):
-            generateSecureEnclaveKey(name: trimmedName, curve: curve, authRequirement: authRequirement)
+        case .secureEnclave(let kind):
+            generateSecureEnclaveKey(name: trimmedName, kind: kind, authRequirement: authRequirement)
         case .software(let keyType):
             generateSoftwareKey(
                 name: trimmedName,
@@ -336,7 +341,7 @@ struct SSHKeyGenerateView: View {
         }
     }
 
-    private func generateSecureEnclaveKey(name: String, curve: SecureEnclaveCurve, authRequirement: KeyAuthRequirement) {
+    private func generateSecureEnclaveKey(name: String, kind: SecureEnclaveKeyKind, authRequirement: KeyAuthRequirement) {
         isGenerating = true
         generationTask = Task {
             defer { isGenerating = false }
@@ -344,7 +349,7 @@ struct SSHKeyGenerateView: View {
                 // Enclave key generation does not prompt (the biometric gate
                 // is evaluated only when the key is later used to sign), so
                 // this returns immediately on the MainActor.
-                let key = try sshKeyManager.createSecureEnclaveKey(name: name, curve: curve, authRequirement: authRequirement)
+                let key = try sshKeyManager.createSecureEnclaveKey(name: name, kind: kind, authRequirement: authRequirement)
                 Self.logger.info("Generated Secure Enclave key: \(key.name)")
                 generatedSecureEnclaveKey = key
             } catch {
@@ -436,6 +441,9 @@ private struct SSHKeyTypeSelectionList: View {
             if secureEnclaveAvailable {
                 Section {
                     secureEnclaveRow(.p384)
+                    if SecureEnclaveKeyKind.mldsa87P384.isAvailable {
+                        secureEnclaveRow(.mldsa87P384)
+                    }
                     secureEnclaveRow(.p256)
                 } header: {
                     Text("Hardware-Protected")
@@ -467,9 +475,9 @@ private struct SSHKeyTypeSelectionList: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func secureEnclaveRow(_ curve: SecureEnclaveCurve) -> some View {
+    private func secureEnclaveRow(_ kind: SecureEnclaveKeyKind) -> some View {
         Button {
-            selection = .secureEnclave(curve)
+            selection = .secureEnclave(kind)
             dismiss()
         } label: {
             HStack(alignment: .top, spacing: 12) {
@@ -478,7 +486,7 @@ private struct SSHKeyTypeSelectionList: View {
                     .font(.title3)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    switch curve {
+                    switch kind {
                     case .p256:
                         HStack(spacing: 6) {
                             Text("Secure Enclave P-256 (legacy)")
@@ -497,10 +505,19 @@ private struct SSHKeyTypeSelectionList: View {
                         Text("Private key never leaves this device. P-384, not post-quantum.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    case .mldsa87P384:
+                        HStack(spacing: 6) {
+                            Text("Secure Enclave ML-DSA-87 + P-384")
+                                .foregroundStyle(.primary)
+                            HardwarePill()
+                        }
+                        Text("Private key never leaves this device. Post-quantum; needs an OpenSSH release newer than 10.6.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                if selection.secureEnclaveCurve == curve {
+                if selection.secureEnclaveKind == kind {
                     Image(systemName: "checkmark")
                         .foregroundStyle(.tint)
                 }
@@ -604,7 +621,9 @@ private struct GeneratedSecureEnclaveKeyResultView: View {
                     .padding(.vertical, 4)
                     .themedRow()
                 } footer: {
-                    if key.keyType == .secureEnclaveP384 {
+                    if key.keyType == .secureEnclaveMLDSA87P384 {
+                        Text("Type ssh-mldsa87-p384, a post-quantum key accepted by OpenSSH releases newer than 10.6.")
+                    } else if key.keyType == .secureEnclaveP384 {
                         Text("Type ecdsa-sha2-nistp384, a standard key your SSH server already understands.")
                     } else {
                         Text("Type ecdsa-sha2-nistp256 — a standard key your SSH server already understands.")

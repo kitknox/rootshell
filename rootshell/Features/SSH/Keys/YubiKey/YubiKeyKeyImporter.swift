@@ -102,7 +102,13 @@ final class YubiKeyKeyImporter {
                 reason: "ML-DSA-44 + Ed25519 keys cannot be stored in a single PIV slot.",
                 warnings: []
             )
-        case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384:
+        case .mldsa87P384:
+            return ImportValidation(
+                canImport: false,
+                reason: "ML-DSA-87 + ECDSA P-384 keys cannot be stored in a single PIV slot.",
+                warnings: []
+            )
+        case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
             return ImportValidation(
                 canImport: false,
                 reason: "Hardware keys cannot be re-imported.",

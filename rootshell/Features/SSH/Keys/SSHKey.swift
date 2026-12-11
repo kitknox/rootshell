@@ -93,21 +93,37 @@ nonisolated enum KeyAuthRequirement: String, Codable, CaseIterable, Sendable {
 /// the Keychain under the private-key service, like any other key id.
 nonisolated struct SecureEnclaveKeyInfo: Codable, Hashable, Sendable {
     /// Uncompressed EC public point (0x04 || x || y: 65 bytes for P-256, 97 for P-384).
+    /// For the ML-DSA-87 + P-384 composite this is its P-384 half.
     let publicKeyX963: Data
     /// When the enclave key was generated.
     let createdDate: Date
 }
 
-/// Curves a Secure Enclave key can be generated on.
-nonisolated enum SecureEnclaveCurve: Hashable, Sendable {
+/// Kinds of key the Secure Enclave can generate.
+nonisolated enum SecureEnclaveKeyKind: Hashable, Sendable {
     case p256
     /// Generation throws on a device whose enclave rejects this curve.
     case p384
+    /// Post-quantum composite: an ML-DSA-87 key and a P-384 key, both in the
+    /// enclave. Generation throws where the enclave lacks either.
+    case mldsa87P384
 
     var keyType: SSHKey.KeyType {
         switch self {
         case .p256: return .secureEnclaveP256
         case .p384: return .secureEnclaveP384
+        case .mldsa87P384: return .secureEnclaveMLDSA87P384
+        }
+    }
+
+    /// Whether this OS can generate the kind at all. Enclave ML-DSA needs iOS 26.
+    var isAvailable: Bool {
+        switch self {
+        case .p256, .p384:
+            return true
+        case .mldsa87P384:
+            if #available(iOS 26, macOS 26, macCatalyst 26, visionOS 26, *) { return true }
+            return false
         }
     }
 }
@@ -440,6 +456,7 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         // Secure Enclave (hardware-protected; private key never leaves the device)
         case secureEnclaveP256 = "Secure Enclave P-256"
         case secureEnclaveP384 = "Secure Enclave P-384"
+        case secureEnclaveMLDSA87P384 = "Secure Enclave ML-DSA-87 + P-384"
 
         // External OpenSSH agent (1Password, Secretive, ssh-agent) on macOS.
         // The umbrella type for any algorithm; the real algorithm string
@@ -448,8 +465,10 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
 
         // Post-quantum key types. Raw values are persisted in key
         // metadata — never change them. mldsa44Ed25519 is the OpenSSH 10.6+
-        // composite; the pure ML-DSA types interop with OQS-style servers.
+        // composite and mldsa87P384 the one that followed it; the pure
+        // ML-DSA types interop with OQS-style servers.
         case mldsa44Ed25519 = "ML-DSA-44 + Ed25519"
+        case mldsa87P384 = "ML-DSA-87 + ECDSA P-384"
         case mldsa44 = "ML-DSA-44"
         case mldsa65 = "ML-DSA-65"
         case mldsa87 = "ML-DSA-87"
@@ -473,8 +492,10 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .applePasskey: return "PASSKEY"
             case .secureEnclaveP256: return "SE P256"
             case .secureEnclaveP384: return "SE P384"
+            case .secureEnclaveMLDSA87P384: return "SE MLDSA87"
             case .externalAgent: return "AGENT"
             case .mldsa44Ed25519: return "MLDSA44"
+            case .mldsa87P384: return "MLDSA87"
             case .mldsa44: return "MLDSA44"
             case .mldsa65: return "MLDSA65"
             case .mldsa87: return "MLDSA87"
@@ -493,9 +514,9 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .yubiKeyFIDO2: return "cyan"
             case .appleFIDO2: return "teal"
             case .applePasskey: return "blue"
-            case .secureEnclaveP256, .secureEnclaveP384: return "indigo"
+            case .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384: return "indigo"
             case .externalAgent: return "mint"
-            case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: return "pink"
+            case .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87: return "pink"
             }
         }
 
@@ -513,8 +534,10 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
             case .applePasskey: return "sk-ecdsa-sha2-nistp256@openssh.com"
             case .secureEnclaveP256: return "ecdsa-sha2-nistp256"  // Standard ECDSA P-256; key lives in the Secure Enclave
             case .secureEnclaveP384: return "ecdsa-sha2-nistp384"
+            case .secureEnclaveMLDSA87P384: return MLDSA87P384SSH.algorithmName
             case .externalAgent: return "ssh-ed25519"  // Placeholder; agent keys resolve via effectiveSSHKeyTypeString
             case .mldsa44Ed25519: return MLDSA44Ed25519SSH.algorithmName
+            case .mldsa87P384: return MLDSA87P384SSH.algorithmName
             case .mldsa44: return "ssh-mldsa44"
             case .mldsa65: return "ssh-mldsa65"
             case .mldsa87: return "ssh-mldsa87"
@@ -524,7 +547,8 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         /// Whether this is a hardware security key type
         var isHardwareKey: Bool {
             switch self {
-            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384:
+            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey,
+                 .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384:
                 return true
             case .externalAgent:
                 // Not hardware, but shares the property that matters most
@@ -553,9 +577,10 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         var hasSoftwareAccess: Bool {
             switch self {
             case .rsa, .ed25519, .ecdsaP256, .ecdsaP384, .ecdsaP521,
-                 .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
+                 .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87:
                 return true
-            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent:
+            case .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey,
+                 .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384, .externalAgent:
                 return false
             }
         }

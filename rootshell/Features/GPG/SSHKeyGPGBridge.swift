@@ -389,8 +389,8 @@ nonisolated enum SSHKeyGPGBridge {
                 payload = nil
             }
         case .ed25519,
-             .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
-             .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
+             .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384, .externalAgent,
+             .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87:
             payload = nil
         }
         guard let (algorithm, publicMaterial) = payload else { return nil }
@@ -435,8 +435,8 @@ nonisolated enum SSHKeyGPGBridge {
             } else {
                 payload = nil
             }
-        case .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
-             .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
+        case .ecdsaP384, .ecdsaP521, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384, .externalAgent,
+             .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87:
             payload = nil
         }
         guard let (algorithm, publicMaterial) = payload else { return nil }
@@ -489,8 +489,8 @@ nonisolated enum SSHKeyGPGBridge {
                 guard raw.count == 64 else { throw GPGSignError.malformedSignature }
                 return .ecdsa(r: Data(raw.prefix(32)), s: Data(raw.suffix(32)))
             case .ecdsaP384, .ecdsaP521,
-                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
-                 .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
+                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384, .externalAgent,
+                 .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87:
                 throw GPGSignError.unsupportedAlgorithm("SSH key type \(keyType.rawValue)")
             }
 
@@ -622,8 +622,8 @@ nonisolated enum SSHKeyGPGBridge {
                     replyMode: replyMode
                 )
             case .ecdsaP384, .ecdsaP521,
-                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .externalAgent,
-                 .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
+                 .rsa, .yubiKeyPIV, .yubiKeyFIDO2, .appleFIDO2, .applePasskey, .secureEnclaveP256, .secureEnclaveP384, .secureEnclaveMLDSA87P384, .externalAgent,
+                 .mldsa44Ed25519, .mldsa87P384, .mldsa44, .mldsa65, .mldsa87:
                 throw GPGDecryptError.unsupportedAlgorithm("SSH key type \(keyType.rawValue)")
             }
 

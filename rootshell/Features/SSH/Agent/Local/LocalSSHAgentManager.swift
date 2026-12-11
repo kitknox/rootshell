@@ -678,6 +678,13 @@ final class LocalSSHAgentManager {
                 }
                 keyVariant = .nioSSH(NIOSSHPrivateKey(custom: key))
                 sshKeyType = .mldsa44Ed25519
+            case MLDSA87P384SSH.algorithmName:
+                let key = try MLDSA87P384SSH.PrivateKey(secretRepresentation: seeds)
+                guard key.compositePublicKey.rawRepresentation == publicKey else {
+                    throw LocalAgentError.unsupportedIdentity
+                }
+                keyVariant = .nioSSH(NIOSSHPrivateKey(custom: key))
+                sshKeyType = .mldsa87P384
             case "ssh-mldsa44":
                 let key = try MLDSA44SSH.PrivateKey(seedRepresentation: seeds)
                 guard key.mldsaPublicKey.rawRepresentation == publicKey else {

@@ -436,8 +436,9 @@ class SSHAgentSigner {
 
         switch keyVariant {
         case .nioSSH(let nioKey), .secureEnclave(let nioKey):
-            // Preserve the actual wire type, including legacy hybrid keys.
-            if keyType == .mldsa44Ed25519 {
+            // Composite keys write their own blob: this preserves the wire
+            // type of legacy hybrid keys and the nested ML-DSA-87 + P-384 layout.
+            if keyType == .mldsa44Ed25519 || keyType == .mldsa87P384 || keyType == .secureEnclaveMLDSA87P384 {
                 let exported = String(openSSHPublicKey: nioKey.publicKey)
                 if let encoded = exported.split(separator: " ").dropFirst().first,
                    let bytes = Data(base64Encoded: String(encoded)) {
@@ -459,7 +460,7 @@ class SSHAgentSigner {
                 if let publicData = extractEd25519PublicKey(publicKey) {
                     writeSSHBuffer(&buffer, ByteBuffer(data: publicData))
                 }
-            case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87:
+            case .mldsa44Ed25519, .mldsa87P384, .secureEnclaveMLDSA87P384, .mldsa44, .mldsa65, .mldsa87:
                 // ML-DSA blobs are one SSH string of raw key bytes. The
                 // extractor is format-agnostic (skips the name, returns the
                 // next SSH string), which is exactly this layout.
@@ -534,8 +535,10 @@ class SSHAgentSigner {
         case .applePasskey: return "sk-ecdsa-sha2-nistp256@openssh.com"
         case .secureEnclaveP256: return "ecdsa-sha2-nistp256"  // Standard ECDSA P-256 from the Secure Enclave
         case .secureEnclaveP384: return "ecdsa-sha2-nistp384"
+        case .secureEnclaveMLDSA87P384: return MLDSA87P384SSH.algorithmName
         case .externalAgent: return "ssh-ed25519"  // Placeholder; agent keys always use their cached blob
         case .mldsa44Ed25519: return MLDSA44Ed25519SSH.algorithmName
+        case .mldsa87P384: return MLDSA87P384SSH.algorithmName
         case .mldsa44: return "ssh-mldsa44"
         case .mldsa65: return "ssh-mldsa65"
         case .mldsa87: return "ssh-mldsa87"
@@ -568,6 +571,8 @@ class SSHAgentSigner {
             return "ssh-agent"  // Logging only; the agent's blob carries the real algorithm
         case .mldsa44Ed25519:
             return MLDSA44Ed25519SSH.algorithmName
+        case .mldsa87P384, .secureEnclaveMLDSA87P384:
+            return MLDSA87P384SSH.algorithmName
         case .mldsa44:
             return "ssh-mldsa44"
         case .mldsa65:

@@ -183,7 +183,8 @@ final class GPGAgentManager: ObservableObject {
                 case .externalAgent: return .rsa
                 // Composite PQ keys have no OpenPGP mapping (keygrip is
                 // nil), so this label is unreachable — same no-op.
-                case .mldsa44Ed25519, .mldsa44, .mldsa65, .mldsa87: return .rsa
+                case .mldsa44Ed25519, .mldsa87P384, .secureEnclaveMLDSA87P384,
+                     .mldsa44, .mldsa65, .mldsa87: return .rsa
                 }
             }
         }
