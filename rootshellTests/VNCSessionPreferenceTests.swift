@@ -17,6 +17,30 @@ final class VNCSessionPreferenceTests: XCTestCase {
     private typealias Preference = VNCConnectionConfig.SessionPreference
     private typealias WindowConfig = SerializableConnectionConfig.VNCConfigSafe
 
+    @MainActor
+    func testStreamResolutionRoundTripsIndependentlyOfQualityAndWindowState() throws {
+        for resolution in [VNCConnectionConfig.StreamResolution.half, .automatic, .original] {
+            let config = VNCConnectionConfig(
+                host: "mac", quality: .standard, streamResolution: resolution)
+            let data = try JSONEncoder().encode(config)
+            XCTAssertEqual(try JSONDecoder().decode(VNCConnectionConfig.self, from: data), config)
+            let state = try JSONEncoder().encode(WindowConfig(from: config))
+            let restored = try JSONDecoder().decode(WindowConfig.self, from: state)
+            XCTAssertEqual(restored.toVNCConfig(), config)
+        }
+    }
+
+    func testLegacyAndUnknownStreamResolutionsUseOriginal() throws {
+        for value: Any? in [nil, "future", 50] {
+            var profile: [String: Any] = ["host": "mac", "quality": "standard"]
+            profile["streamResolution"] = value
+            let data = try JSONSerialization.data(withJSONObject: profile)
+            let config = try JSONDecoder().decode(VNCConnectionConfig.self, from: data)
+            XCTAssertEqual(config.streamResolution, .original)
+            XCTAssertEqual(config.quality, .standard)
+        }
+    }
+
     func testOnlySeparateSessionsRequireAnAccount() {
         for username: String? in [nil, "", "  \n\t"] {
             XCTAssertNotNil(Preference.separateSession.validationError(username: username, security: .automatic))

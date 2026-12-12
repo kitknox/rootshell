@@ -52,6 +52,14 @@ extension VNCConnectionConfig {
         }
         configuration.highPerformanceBandwidth =
             usesLowBandwidthHighPerformance ? .constrained : .full
+        if quality != .adaptive, configuration.displaySizingMode == .remoteDisplay,
+           remoteSystem != .linux {
+            configuration.streamResolution = switch streamResolution {
+            case .original: .original
+            case .half: .half
+            case .automatic: .automatic
+            }
+        }
         configuration.enableRemoteAudio = enableRemoteAudio
         #if os(iOS) && !targetEnvironment(macCatalyst)
         configuration.acquireAudioSession = { try AppAudioSession.acquirePlayback() }

@@ -59,6 +59,11 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         }
     }
 
+    /// Standard mode's server-side resolution, independent of encoding quality.
+    nonisolated enum StreamResolution: String, Codable, Sendable {
+        case original, half, automatic
+    }
+
     /// High Performance bitrate range. Raw values are persisted.
     nonisolated enum HighPerformanceBandwidth: String, Codable, CaseIterable, Hashable, Sendable {
         /// Low Bandwidth on cellular and mesh VPN paths, Full otherwise.
@@ -217,6 +222,8 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
     /// Bitrate range High Performance asks the Mac for.
     var highPerformanceBandwidth: HighPerformanceBandwidth
 
+    var streamResolution: StreamResolution
+
     /// Preferred RFB security type.
     var security: SecurityPreference
 
@@ -267,6 +274,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         username: String? = nil,
         quality: QualityMode = .adaptive,
         highPerformanceBandwidth: HighPerformanceBandwidth = .automatic,
+        streamResolution: StreamResolution = .original,
         security: SecurityPreference = .automatic,
         sessionPreference: SessionPreference = .shareConsole,
         displaySizingModeRaw: String? = nil,
@@ -286,6 +294,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         self.username = username
         self.quality = quality
         self.highPerformanceBandwidth = highPerformanceBandwidth
+        self.streamResolution = streamResolution
         self.security = security
         self.sessionPreference = sessionPreference
         self.displaySizingModeRaw = displaySizingModeRaw
@@ -305,6 +314,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case host, port, username, quality, highPerformanceBandwidth, security, sessionPreference
+        case streamResolution
         case displaySizingModeRaw, displayModeRaw
         case enableRemoteAudio, syncVideoToAudio, promptForLoginPasswordAtLoginWindow
         case jump, keyboardToolbar, remoteSystem
@@ -329,6 +339,9 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         highPerformanceBandwidth = Self.lossyString(in: container, forKey: .highPerformanceBandwidth)
             .flatMap(HighPerformanceBandwidth.init(rawValue:))
             ?? .automatic
+
+        streamResolution = Self.lossyString(in: container, forKey: .streamResolution)
+            .flatMap(StreamResolution.init(rawValue:)) ?? .original
 
         let securityRaw = Self.lossyString(in: container, forKey: .security)
         security = securityRaw.flatMap(SecurityPreference.init(rawValue:))
@@ -438,6 +451,9 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         try container.encodeIfPresent(username, forKey: .username)
         try container.encode(quality, forKey: .quality)
         try container.encode(highPerformanceBandwidth, forKey: .highPerformanceBandwidth)
+        if streamResolution != .original {
+            try container.encode(streamResolution, forKey: .streamResolution)
+        }
         try container.encode(security, forKey: .security)
         if sessionPreference != .shareConsole {
             try container.encode(sessionPreference, forKey: .sessionPreference)

@@ -11,6 +11,7 @@ extension SerializableConnectionConfig {
         let quality: VNCConnectionConfig.QualityMode
         /// Optional for window state written before the setting existed.
         let highPerformanceBandwidth: VNCConnectionConfig.HighPerformanceBandwidth?
+        let streamResolution: VNCConnectionConfig.StreamResolution?
         let security: VNCConnectionConfig.SecurityPreference
         let sessionPreference: VNCConnectionConfig.SessionPreference?
         let displaySizingModeRaw: String?
@@ -46,6 +47,7 @@ extension SerializableConnectionConfig {
             self.username = config.username
             self.quality = config.quality
             self.highPerformanceBandwidth = config.highPerformanceBandwidth
+            self.streamResolution = config.streamResolution
             self.security = config.security
             self.sessionPreference = config.sessionPreference
             self.displaySizingModeRaw = config.displaySizingModeRaw
@@ -93,6 +95,7 @@ extension SerializableConnectionConfig {
                 username: username,
                 quality: quality,
                 highPerformanceBandwidth: highPerformanceBandwidth ?? .automatic,
+                streamResolution: streamResolution ?? .original,
                 security: security,
                 sessionPreference: sessionPreference ?? .shareConsole,
                 displaySizingModeRaw: displaySizingModeRaw,

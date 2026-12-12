@@ -43,6 +43,7 @@ struct VNCFormState: Hashable {
     var sessionPreference: VNCConnectionConfig.SessionPreference = .shareConsole
     var quality: VNCConnectionConfig.QualityMode = .adaptive
     var highPerformanceBandwidth: VNCConnectionConfig.HighPerformanceBandwidth = .automatic
+    var streamResolution: VNCConnectionConfig.StreamResolution = .original
     var keyboardToolbar: VNCConnectionConfig.KeyboardToolbarPreference = .followAppSetting
     var remoteSystem: VNCConnectionConfig.RemoteSystemPreference = .automatic
     var automaticallyEnterFullScreen: Bool = false
@@ -88,6 +89,7 @@ struct VNCFormState: Hashable {
         sessionPreference = config.sessionPreference
         quality = config.quality
         highPerformanceBandwidth = config.highPerformanceBandwidth
+        streamResolution = config.streamResolution
         keyboardToolbar = config.keyboardToolbar
         remoteSystem = config.remoteSystem
         automaticallyEnterFullScreen = config.automaticallyEnterFullScreen
@@ -260,6 +262,7 @@ struct VNCFormState: Hashable {
             username: trimmedUsername.isEmpty ? nil : trimmedUsername,
             quality: quality,
             highPerformanceBandwidth: highPerformanceBandwidth,
+            streamResolution: streamResolution,
             security: security,
             sessionPreference: sessionPreference,
             displaySizingModeRaw: displaySizingModeRaw,
@@ -648,6 +651,19 @@ struct VNCConnectionFormSections: View {
                 Text(displaySizing.wrappedValue.explanation)
                     .font(.caption)
                     .foregroundColor(.secondary)
+
+                if displaySizing.wrappedValue == .remoteDisplay,
+                   connectionMode.wrappedValue == .standard,
+                   form.remoteSystem != .linux {
+                    Picker("Stream Resolution", selection: $form.streamResolution) {
+                        Text("100%").tag(VNCConnectionConfig.StreamResolution.original)
+                        Text("50%").tag(VNCConnectionConfig.StreamResolution.half)
+                        Text("Auto").tag(VNCConnectionConfig.StreamResolution.automatic)
+                    }
+                    Text("At 50%, supported Macs send half the width and height without changing the desktop layout. Auto adjusts the resolution as network speed changes.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
             .themedRow()
         }
