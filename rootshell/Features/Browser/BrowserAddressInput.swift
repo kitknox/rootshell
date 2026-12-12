@@ -143,16 +143,23 @@ nonisolated enum BrowserBarLayout {
 nonisolated struct BrowserBarScroll {
     private var anchor: CGFloat = 0
     private var lastWheelEvent: TimeInterval?
+    private var ignoringCurrentGesture = false
 
     mutating func reset(at y: CGFloat) {
         anchor = y
         lastWheelEvent = nil
+        ignoringCurrentGesture = false
+    }
+
+    mutating func ignoreCurrentGesture() {
+        // Keep the wheel timestamp so momentum ticks belong to the same gesture.
+        ignoringCurrentGesture = true
     }
 
     // Wheel ticks don't always produce drag callbacks. Accumulate small
     // deltas within a gesture, without counting a later scripted scroll.
     mutating func noteWheel(at y: CGFloat, time: TimeInterval) {
-        if !hasRecentWheelInput(at: time) { anchor = y }
+        if !hasRecentWheelInput(at: time) { reset(at: y) }
         lastWheelEvent = time
     }
 
@@ -162,6 +169,7 @@ nonisolated struct BrowserBarScroll {
     }
 
     mutating func collapsed(afterScrollingTo y: CGFloat, top: CGFloat, wasCollapsed: Bool) -> Bool {
+        guard !ignoringCurrentGesture else { return wasCollapsed }
         if wasCollapsed {
             anchor = max(anchor, y)
             guard anchor - y >= 14 else { return true }

@@ -288,7 +288,7 @@ private struct BrowserChromeContent: View {
         .background { addressSurface }
         .overlay {
             if slim {
-                Button { pane.expandChrome() } label: {
+                Button { pane.revealChromeFromTap() } label: {
                     Color.clear.contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

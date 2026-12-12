@@ -1431,7 +1431,15 @@ extension BrowserPaneView {
 // MARK: - Scrolling browser controls
 
 extension BrowserPaneView: UIScrollViewDelegate {
-    func expandChrome() {
+    func revealChromeFromTap() {
+        barScroll.ignoreCurrentGesture()
+        if let scroll = webView?.scrollView, scroll.isDecelerating || scroll.isScrollAnimating {
+            scroll.stopScrollingAndZooming()
+        }
+        setChromeCollapsed(false)
+    }
+
+    private func expandChrome() {
         barScroll.reset(at: webView?.scrollView.contentOffset.y ?? 0)
         setChromeCollapsed(false)
     }

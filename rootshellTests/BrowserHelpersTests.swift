@@ -94,7 +94,31 @@ nonisolated final class BrowserHelpersTests: XCTestCase {
         XCTAssertTrue(scroll.collapsed(afterScrollingTo: 38, top: -32, wasCollapsed: true))
     }
 
-    func testExplicitExpansionDiscardsWheelMomentumAndOldAnchor() {
+    func testTapKeepsBarOpenUntilTheNextDrag() {
+        var scroll = BrowserBarScroll()
+        scroll.reset(at: 0)
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 50, top: 0, wasCollapsed: false))
+        scroll.ignoreCurrentGesture()
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 150, top: 0, wasCollapsed: false))
+        scroll.reset(at: 150)
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 185, top: 0, wasCollapsed: false))
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 186, top: 0, wasCollapsed: false))
+    }
+
+    func testTapIgnoresContinuedWheelMomentumUntilANewGesture() {
+        var scroll = BrowserBarScroll()
+        scroll.noteWheel(at: 50, time: 1)
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 120, top: -60, wasCollapsed: false))
+        scroll.ignoreCurrentGesture()
+        scroll.noteWheel(at: 120, time: 1.3)
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 180, top: -60, wasCollapsed: false))
+        scroll.noteWheel(at: 180, time: 1.6)
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 240, top: -60, wasCollapsed: false))
+        scroll.noteWheel(at: 240, time: 2.2)
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 276, top: -60, wasCollapsed: false))
+    }
+
+    func testNavigationDiscardsWheelMomentumAndOldAnchor() {
         var scroll = BrowserBarScroll()
         scroll.noteWheel(at: 50, time: 1)
         XCTAssertTrue(scroll.collapsed(afterScrollingTo: 120, top: -60, wasCollapsed: false))
