@@ -487,7 +487,10 @@ extension HerdrController {
     func prune(tabIds: Set<String>, paneIds: Set<String>, terminalIds: Set<String>) {
         tabOrder.prune(to: tabIds)
         let staleTabs = tabs.filter { !tabIds.contains($0.key) }
-        for tab in staleTabs.values { tab.playCloseEffect() }
+        for tab in staleTabs.values {
+            tab.playCloseEffect()
+            tab.closeMultiplexerBrowsers()
+        }
         let removedIDs = Set(staleTabs.values.map(\.id))
         let selectedID = tabsModel.selectedTabID
         let followsPaneMove = paneMoveSelectionRevision == tabsModel.selectionRevision
@@ -606,7 +609,7 @@ extension HerdrController {
               let layout = controlLayouts[binding.tabId],
               let node = HerdrLayoutTree.build(layout),
               let root = buildSplitNode(node) else { return }
-        let tree = SplitTree<SplitPaneView>(root: root, zoomed: tab.splitTree.zoomed)
+        let tree = tab.multiplexerLayout(root: root, zoomed: tab.splitTree.zoomed)
         // This is only a metric refresh. Preserve local focus and zoom, and
         // never restore an old pane set while a topology change is arriving.
         guard tree.structuralIdentity == tab.splitTree.structuralIdentity,
@@ -645,7 +648,7 @@ extension HerdrController {
         // Both raw control layouts and fallback frames can contain only the
         // zoomed pane. Keep the full tree for the picker and hidden surfaces.
         let root = layout.zoomed
-            ? (tab.splitTree.root ?? builtRoot) : builtRoot
+            ? (tab.splitTree.root?.serverSubtree ?? builtRoot) : builtRoot
         // Each pane keeps exactly the grid herdr gave it, whatever slot the
         // ratio math hands it (id=herdr-chromeless).
         // Degraded mode sizes each pane from its own grid (`terminal.resize`),
@@ -672,7 +675,7 @@ extension HerdrController {
            let view = paneViews[terminalId] {
             zoomed = .leaf(view: view)
         }
-        let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed)
+        let tree = tab.multiplexerLayout(root: root, zoomed: zoomed)
         let structureChanged = tab.splitTree.structuralIdentity != tree.structuralIdentity
         // Every snapshot re-applies every tab's layout; an unchanged tree
         // must not invalidate SwiftUI or resize panes herdr did not reflow.
@@ -685,7 +688,7 @@ extension HerdrController {
         }
         let layoutFocus = paneInfos[layout.focused_pane_id].flatMap { paneViews[$0.terminal_id] }
         let survivingFocus = tab.focusedTerminal.flatMap { root.node(view: $0) != nil ? $0 : nil }
-        if let view = layoutFocus ?? survivingFocus ?? tree.first?.asTerminal {
+        if tab.focusedBrowser == nil, let view = layoutFocus ?? survivingFocus ?? tree.shownTerminalLeaves.first {
             // A matching focused-pane reference does not imply UIKit focus:
             // selection can precede this tree, or a rebuild can reparent it.
             if tab.focusedPane !== view || (tabsModel.selectedTabID == tab.id &&
@@ -753,7 +756,7 @@ extension HerdrController {
                       Set(self.paneInfos.values.filter { $0.tab_id == tabID }.map(\.pane_id)) == paneIDs,
                       let root = self.buildSplitNode(layout.root),
                       Set(root.leaves().map { ObjectIdentifier($0) }).count == paneIDs.count else { return }
-                tab.splitTree = SplitTree(root: root, zoomed: tab.splitTree.zoomed)
+                tab.splitTree = tab.multiplexerLayout(root: root, zoomed: tab.splitTree.zoomed)
                 self.tabsModel.syncDisplayedTab()
             } catch is CancellationError { } catch {
                 Self.logger.debug("herdr zoomed layout export failed: \(error.localizedDescription)")
@@ -864,7 +867,7 @@ extension HerdrController {
             tabsModel.selectedTabID = tab.id
             tabsModel.pendingScrollToTabID = tab.id
             showPanesIfSelected(in: tab)
-            if let view = tab.focusedTerminal ?? tab.splitTree.first?.asTerminal {
+            if tab.focusedBrowser == nil, let view = tab.focusedTerminal ?? tab.splitTree.shownTerminalLeaves.first {
                 focusPane(view, in: tab)
             }
         } else if let serverFocusedPaneID {
@@ -959,7 +962,7 @@ extension HerdrController {
             paneInfos[pane.pane_id] = updated
         }
         // Someone else drives a tab they own; their pane focus stays theirs.
-        guard tabGeometryStates[info.tab_id]?.isOwnedElsewhere != true else {
+        guard tab.focusedBrowser == nil, tabGeometryStates[info.tab_id]?.isOwnedElsewhere != true else {
             refreshTitle(of: tab)
             return
         }

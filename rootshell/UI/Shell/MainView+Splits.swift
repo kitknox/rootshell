@@ -220,7 +220,7 @@ extension MainView {
             openBrowserPage(config: browser.splitConfig(), placement: .floating, inTabAt: tabIndex)
             return
         }
-        guard LocalFloatingPanes.manages(tab),
+        guard LocalFloatingPanes.holds(tab),
               let source = LocalFloatingPanes.sourceTerminal(in: tab),
               let view = makeSplitTerminal(from: source, startDirectory: nil, tabID: tab.id) else { return }
         LocalFloatingPanes.shared.addLayer(holding: view, to: tab)
@@ -312,9 +312,9 @@ extension MainView {
                    tree.contains(where: { $0 === fullScreenPane }) {
                     paneFullScreen.exitForSiblingFocus()
                 }
-                // A local zoom hides the target; tmux and herdr move zoom on select themselves.
-                if let zoomed = tree.zoomed, !zoomed.contains(paneView),
-                   paneView.asTerminal.map({ !$0.isTmuxPane && !$0.isHerdrPane }) ?? true {
+                // Multiplexer selection updates zoom through the server layout.
+                if !terminals[tabIndex].isMultiplexerWindow,
+                   let zoomed = tree.zoomed, !zoomed.contains(paneView) {
                     terminals[tabIndex].splitTree = tree.toggleZoom(for: zoomed)
                 }
                 setFocusedPane(paneView, inTab: tabIndex)
@@ -351,7 +351,8 @@ extension MainView {
 
     func toggleSplitZoom() {
         guard terminals.indices.contains(selectedTabIndex) else { return }
-        guard let focusedPane = terminals[selectedTabIndex].focusedPane else { return }
+        let tab = terminals[selectedTabIndex]
+        guard tab.canTogglePaneZoom, let focusedPane = tab.focusedPane else { return }
 
         // tmux control mode: zoom is server state. Send resize-pane -Z and let
         // the %layout-change reconcile project the zoom into SplitTree.zoomed
@@ -372,9 +373,8 @@ extension MainView {
             return
         }
 
-        guard let currentNode = terminals[selectedTabIndex].splitTree.root?.node(view: focusedPane) else { return }
-
-        terminals[selectedTabIndex].splitTree = terminals[selectedTabIndex].splitTree.toggleZoom(for: currentNode)
+        guard !tab.isMultiplexerWindow, let currentNode = tab.splitTree.root?.node(view: focusedPane) else { return }
+        tab.splitTree = tab.splitTree.toggleZoom(for: currentNode)
     }
 
     /// Toolbar zoom toggle. tmux and herdr get one server toggle per tap rather
@@ -382,6 +382,7 @@ extension MainView {
     func togglePaneZoom() {
         guard terminals.indices.contains(selectedTabIndex) else { return }
         let tab = terminals[selectedTabIndex]
+        guard tab.canTogglePaneZoom else { return }
         let tree = tab.splitTree
         var zoomedView: SplitPaneView?
         if case .leaf(let view) = tree.zoomed { zoomedView = view }
@@ -399,6 +400,7 @@ extension MainView {
                 return
             }
         }
+        guard !tab.isMultiplexerWindow else { return }
         if let zoomed = tree.zoomed {
             tab.splitTree = tree.toggleZoom(for: zoomed)
         } else if tree.count > 1, let focused = tab.focusedPane,
@@ -415,8 +417,9 @@ extension MainView {
         guard !tab.paneMove.isPending, tabsModel.fullScreenPaneID == nil else { return }
         let tree = tab.splitTree
         // Zoom is the layout's: local floating panes stay out of the cycle.
-        let panes = tree.terminalLeaves.contains(where: { $0.isTmuxPane || $0.isHerdrPane || $0.isRexPane })
-            ? Array(tree) : (tree.root?.leaves() ?? [])
+        let terminalPanes = tree.terminalLeaves
+        let serverZoom = tab.isMultiplexerWindow || terminalPanes.contains { $0.isTmuxPane || $0.isHerdrPane || $0.isRexPane }
+        let panes: [SplitPaneView] = serverZoom ? terminalPanes : (tree.root?.leaves() ?? [])
         guard panes.count > 1 else {
             if forward { nextTab() } else { previousTab() }
             return
@@ -428,9 +431,10 @@ extension MainView {
             .map { panes[$0] }
 
         // Server-owned zoom; the layout reconcile projects it back into the tree.
-        if panes.contains(where: { $0.asTerminal.map { $0.isTmuxPane || $0.isHerdrPane || $0.isRexPane } ?? false }) {
+        if serverZoom {
+            guard tab.canTogglePaneZoom else { return }
             if let target {
-                SplitTreeHostingView.paneZoomRequest(for: tree.terminalLeaves)?(target.uuid)
+                SplitTreeHostingView.paneZoomRequest(for: terminalPanes)?(target.uuid)
             } else if let zoomedTerminal = zoomedPane?.asTerminal {
                 if zoomedTerminal.isTmuxPane {
                     zoomedTerminal.requestTmuxToggleZoom()
@@ -443,7 +447,7 @@ extension MainView {
             return
         }
 
-        terminals[selectedTabIndex].splitTree = SplitTree(
+        tab.splitTree = SplitTree(
             root: tree.root, zoomed: target.flatMap { tree.root?.node(view: $0) },
             floating: tree.floating, minimized: tree.minimized)
         if let target {
@@ -488,6 +492,14 @@ extension MainView {
             pendingTabClose = nil
         }
 
+        // A herdr-core window belongs to its single terminal. Its browser
+        // companions close with it, even if the terminal exits on its own.
+        if paneToClose.asTerminal?.isHerdrCorePane == true, terminals[tabIndex].isHerdrCoreWindow,
+           terminals[tabIndex].splitTree.paneCount > 1 {
+            closeTab(at: tabIndex)
+            return
+        }
+
         // tmux control mode: route a tmux PANE close to the tmux server. tmux
         // tears the pane down and emits a topology change; the reconcile's prune
         // removes the pane view (and the tab/window when it was the last pane).
@@ -500,7 +512,8 @@ extension MainView {
             // per-pane kill-pane below. (id=tmux-tab-close-action)
             if let tab = terminals.first(where: { $0.splitTree.contains(where: { $0 === terminalToClose }) }),
                tab.isTmuxWindow,
-               tab.splitTree.terminalLeaves.filter({ $0.isTmuxPane }).count + tab.splitTree.minimized.count == 1,
+               tab.splitTree.terminalLeaves.filter({ $0.isTmuxPane }).count
+                   + tab.splitTree.minimized.filter({ $0.layer == nil }).count == 1,
                handleTmuxWindowTabClose(tab) {
                 return
             }
@@ -531,7 +544,8 @@ extension MainView {
             if MultiplexerTabCloseAction.current != .closeWindow,
                let tab = terminals.first(where: { $0.splitTree.contains(where: { $0 === terminalToClose }) }),
                tab.isRexWindow,
-               tab.splitTree.terminalLeaves.filter({ $0.isRexPane }).count + tab.splitTree.minimized.count == 1,
+               tab.splitTree.terminalLeaves.filter({ $0.isRexPane }).count
+                   + tab.splitTree.minimized.filter({ $0.layer == nil }).count == 1,
                handleRexWindowTabClose(tab) {
                 return
             }
@@ -591,7 +605,7 @@ extension MainView {
         }
 
         // Check if we're about to close the last split in the last tab
-        let isLastSplitInTab = terminals[tabIndex].splitTree.count == 1
+        let isLastSplitInTab = terminals[tabIndex].splitTree.paneCount == 1
         let isLastTab = terminals.count == 1
 
         // Capture window scene BEFORE cleanup (cleanup may nil out references)
@@ -706,7 +720,14 @@ extension MainView {
         // The layout, or the floating group the pane is in.
         let container = tree.root.flatMap { $0.path(to: node) != nil ? $0 : nil }
             ?? (tree.floating + tree.hiddenLayers).first { $0.node.path(to: node) != nil }?.node
-        return (LocalFloatingPanes.settled(tree.remove(node)), container?.findNeighbor(of: node)?.leftmostLeaf())
+        let rest = tree.remove(node)
+        let tab = terminals[tabIndex]
+        let remaining = tab.isMultiplexerWindow ? rest : LocalFloatingPanes.settled(rest)
+        let neighbor = container?.findNeighbor(of: node)?.leftmostLeaf()
+        if pane is BrowserPaneView, !(neighbor is BrowserPaneView), let previous = tab.browserReturnTarget(in: remaining) {
+            return (remaining, previous)
+        }
+        return (remaining, neighbor)
     }
 
     /// Puts the tree `removal(of:inTab:)` left in place and moves focus off

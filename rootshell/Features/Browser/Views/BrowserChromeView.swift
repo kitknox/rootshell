@@ -441,8 +441,7 @@ struct BrowserPageMenuItems: View {
         Section {
             Button { postNewPage(.tab) } label: { Label(String(localized: "New Browser Tab", comment: "Browser menu"), systemImage: "plus.square.on.square") }
             Button { postNewPage(.privateTab) } label: { Label(String(localized: "New Private Tab", comment: "Browser menu"), systemImage: "eye.slash") }
-            // A tab a multiplexer lays out takes no local panes; those would open as tabs.
-            if let url = model.url, LocalFloatingPanes.tab(of: pane).map(LocalFloatingPanes.holds) == true {
+            if let url = model.url, LocalFloatingPanes.tab(of: pane) != nil {
                 Button { pane.open(url, placement: .split(.right)) } label: { Label(String(localized: "Open in Split", comment: "Browser menu"), systemImage: "rectangle.split.2x1") }
                 Button { pane.open(url, placement: .floating) } label: { Label(String(localized: "Open in Floating Pane", comment: "Browser menu"), systemImage: "macwindow.badge.plus") }
             }
@@ -525,10 +524,10 @@ struct BrowserPageMenuItems: View {
                 Task { await session.clearWebsiteData(); pane.reload() }
             } label: { Label(String(localized: "Clear Website Data", comment: "Browser menu"), systemImage: "trash") }
         }
-        if pane.canPerformFloatingAction(#selector(SplitPaneView.menuFloatPane(_:))) == true {
+        if let (controller, tab) = pane.paneFloatingContext, let action = controller.floatAction(for: pane, in: tab) {
             Section {
                 Button { pane.menuFloatPane(nil) } label: {
-                    Label(pane.paneFloatingContext?.controller.floatingLayer(ofPane: pane) == nil
+                    Label(action == .float
                           ? String(localized: "Float Pane", comment: "Floating panes: float a pane over the layout")
                           : String(localized: "Dock Pane", comment: "Floating panes: put a floating pane back into the layout"),
                           systemImage: "rectangle.on.rectangle")

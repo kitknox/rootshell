@@ -15,17 +15,28 @@ extension Notification.Name {
     static let openBrowserFromConnections = Notification.Name("com.rootshell.openBrowserFromConnections")
 }
 
-private struct BrowserPanePlacementKey: EnvironmentKey {
-    static let defaultValue = true
+/// A window with no tiled panes can still hold a floating browser.
+enum BrowserPaneOptions {
+    case tabOnly, floating, all
+
+    init(in tab: TabModel) {
+        if tab.splitTree.isEmpty {
+            self = .tabOnly
+        } else {
+            self = tab.splitTree.root == nil && tab.focusedBrowser == nil ? .floating : .all
+        }
+    }
+
+    func resolve(_ placement: BrowserPlacement) -> BrowserPlacement {
+        switch placement {
+        case .split where self != .all, .floating where self == .tabOnly: return .tab
+        default: return placement
+        }
+    }
 }
 
 extension EnvironmentValues {
-    /// Whether the current tab takes split and floating pages; a tab a
-    /// multiplexer lays out doesn't.
-    var browserPanePlacementAvailable: Bool {
-        get { self[BrowserPanePlacementKey.self] }
-        set { self[BrowserPanePlacementKey.self] = newValue }
-    }
+    @Entry var browserPaneOptions: BrowserPaneOptions = .all
 }
 
 struct BrowserConnectView: View {
@@ -65,24 +76,21 @@ struct BrowserConnectView: View {
     @State private var showsSave = false
     @FocusState private var addressFocused: Bool
     @Environment(\.sheetThemeColors) private var sheetColors
-    @Environment(\.browserPanePlacementAvailable) private var panePlacementAvailable
+    @Environment(\.browserPaneOptions) private var paneOptions
 
     var body: some View {
         Form {
             // At the top, as the other connection types place it, and clear of the keyboard.
             Section {
                 Picker(String(localized: "Open In", comment: "Browser connect setting"), selection: $openIn) {
-                    ForEach(panePlacementAvailable ? OpenIn.allCases : [.tab]) { Text($0.title).tag($0) }
+                    ForEach(OpenIn.allCases.filter { paneOptions.resolve($0.placement) == $0.placement }) {
+                        Text($0.title).tag($0)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-            } footer: {
-                if !panePlacementAvailable {
-                    Text(String(localized: "This tab's panes come from its multiplexer, so the page opens in a new tab.",
-                                comment: "Browser connect footer"))
-                }
             }
             Section {
                 Group {
@@ -179,7 +187,7 @@ struct BrowserConnectView: View {
         addressFocused = false
         let config = BrowserSessionConfig(sessionKey: isPrivate ? .ephemeral(UUID()) : .standard,
                                           route: route, url: url)
-        onOpen(config, panePlacementAvailable ? openIn.placement : .tab)
+        onOpen(config, paneOptions.resolve(openIn.placement))
     }
 
     private func saveProfile() {

@@ -405,10 +405,17 @@ final class TabModel: Identifiable {
         }
     }
 
+    /// The terminal a local browser took focus from. It may move or
+    /// disappear while the user is on the page.
+    @ObservationIgnored weak var browserReturnTerminal: Ghostty.TerminalView?
+
     /// Setting this rewires title/health observation.
     var focusedPane: SplitPaneView? {
         didSet {
             guard oldValue !== focusedPane else { return }
+            if isMultiplexerWindow, focusedPane is BrowserPaneView, let terminal = oldValue?.asTerminal {
+                browserReturnTerminal = terminal
+            }
             paneFocusRevision &+= 1
             groupingRevision &+= 1
             startObserving()
@@ -419,7 +426,13 @@ final class TabModel: Identifiable {
     /// Nil when a non-terminal pane holds focus.
     var focusedTerminal: Ghostty.TerminalView? {
         get { focusedPane as? Ghostty.TerminalView }
-        set { focusedPane = newValue }
+        set {
+            if let browser = focusedBrowser {
+                browser.isLogicallyFocused = false
+                browser.focusDidChange(false)
+            }
+            focusedPane = newValue
+        }
     }
 
     /// Resolve the focused pane first, including tmux's transport-independent
@@ -641,7 +654,7 @@ final class TabModel: Identifiable {
         }
         guard let focusedTerminal = pane.asTerminal else {
             // Only connection panes publish a title; others keep the current one.
-            if let remotePane = pane as? any ConnectionPane {
+            if !isMultiplexerWindow, let remotePane = pane as? any ConnectionPane {
                 let titlePublisher = preserveExistingTitle
                     ? remotePane.displayTitlePublisher.dropFirst().eraseToAnyPublisher()
                     : remotePane.displayTitlePublisher

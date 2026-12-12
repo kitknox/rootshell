@@ -26,13 +26,9 @@ extension MainView {
         return terminals[selectedTabIndex].focusedPane as? BrowserPaneView
     }
 
-    /// Opens a page. Splits and floating cards only go into tabs the app
-    /// lays out itself; a multiplexer's next layout would drop them.
-    /// Whether a page can go into the current tab as a split or floating
-    /// pane: a tab a multiplexer lays out would drop it.
-    var browserPanePlacementAvailable: Bool {
-        guard terminals.indices.contains(selectedTabIndex) else { return false }
-        return LocalFloatingPanes.holds(terminals[selectedTabIndex])
+    var browserPaneOptions: BrowserPaneOptions {
+        guard terminals.indices.contains(selectedTabIndex) else { return .tabOnly }
+        return BrowserPaneOptions(in: terminals[selectedTabIndex])
     }
 
     func openBrowserPage(config: BrowserSessionConfig, placement: BrowserPlacement, inTabAt tabIndex: Int? = nil,
@@ -43,18 +39,10 @@ extension MainView {
         pane.isLogicallyFocused = true
         let index = tabIndex ?? selectedTabIndex
         let tab = terminals.indices.contains(index) ? terminals[index] : nil
-        let local = tab.map(LocalFloatingPanes.holds) ?? false
+        let options = tab.map { BrowserPaneOptions(in: $0) } ?? .tabOnly
         let profileID = config.profileID
 
-        var effective = placement
-        switch placement {
-        case .split, .floating:
-            if !local || tab == nil || (tab?.focusedPane ?? tab?.splitTree.first) == nil { effective = .tab }
-        default:
-            break
-        }
-
-        switch effective {
+        switch options.resolve(placement) {
         case .split(let direction):
             guard let tab, let target = tab.focusedPane ?? tab.splitTree.first else { return }
             insertPaneAsSplit(pane, at: target, inTab: index, direction: direction, logLabel: "Browser",

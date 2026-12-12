@@ -45,7 +45,7 @@ extension SplitTreeHostingView {
             host.bringSubviewToFront(card)
             card.fillsWindow = layer.fillsWindow
             card.frame = layer.fillsWindow
-                ? bounds
+                ? serverBounds
                 : floatingFrameOverrides[layer.id] ?? cardFrame(for: layer)
             configureFloatingCard(card, for: layer)
             card.layoutIfNeeded()
@@ -105,7 +105,12 @@ extension SplitTreeHostingView {
             header.titleRevision &+= 1
         }
         if header.fallbackTitle != layer.title { header.fallbackTitle = layer.title }
-        let canMinimize = floatingContext?.controller.supportsMinimizingFloatingPanes ?? false
+        let context = floatingContext
+        let canDock = context.flatMap { controller, tab in
+            named.flatMap { controller.floatAction(for: $0, in: tab) }
+        } == .dock
+        if header.canDock != canDock { header.canDock = canDock }
+        let canMinimize = context?.controller.supportsMinimizingFloatingPanes ?? false
         if header.canMinimize != canMinimize { header.canMinimize = canMinimize }
     }
 
@@ -165,7 +170,12 @@ extension SplitTreeHostingView {
         return (controller, tab)
     }
 
+    private func floatingBounds(for id: String) -> CGRect {
+        LocalFloatingPanes.isLocalLayer(id) ? bounds : serverBounds
+    }
+
     private func cardFrame(for layer: SplitTree<SplitPaneView>.Floating) -> CGRect {
+        let bounds = floatingBounds(for: layer.id)
         guard let (controller, tab) = floatingContext else { return Self.floatingFrame(layer.frame, in: bounds) }
         return controller.cardFrame(for: layer, in: tab, bounds: bounds)
     }
@@ -244,13 +254,13 @@ extension SplitTreeHostingView {
         card.onDrag = { [weak self, weak card] translation, phase in
             guard let self, let card else { return }
             self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: self.bounds)
+                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: self.floatingBounds(for: id))
             }
         }
         card.onResize = { [weak self, weak card] edges, translation, phase in
             guard let self, let card else { return }
             self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.resized(start, edges: edges, by: translation, in: self.bounds)
+                Self.resized(start, edges: edges, by: translation, in: self.floatingBounds(for: id))
             }
         }
         let header = card.header
@@ -295,7 +305,7 @@ extension SplitTreeHostingView {
             card.dragStart = nil
             card.isLifted = false
             guard let start, let moved = floatingFrameOverrides[id], bounds.width > 0, bounds.height > 0 else { return }
-            let bounds = bounds
+            let bounds = floatingBounds(for: id)
             floatingAction(id: id) { controller, tab in
                 controller.requestMoveLayer(id, in: tab, from: start, to: moved, bounds: bounds) { [weak self] moved in
                     guard !moved else { return }

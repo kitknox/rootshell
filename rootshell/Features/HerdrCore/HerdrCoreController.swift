@@ -180,7 +180,10 @@ final class HerdrCoreController {
         for session in sessions.values { session.streamChannel = nil }
         sessions.removeAll()
         if let tabsModel {
-            for tab in tabs.values { tab.playCloseEffect() }
+            for tab in tabs.values {
+                tab.playCloseEffect()
+                tab.closeMultiplexerBrowsers()
+            }
             let removed = Set(tabs.values.map(\.id))
             if let selected = tabsModel.selectedTabID, removed.contains(selected) {
                 tabsModel.selectedTabID = gatewayTabID

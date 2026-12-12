@@ -147,7 +147,7 @@ extension RexController {
         if root != nil, let block = window.tiledZoomedBlockId, let view = paneViews[block] {
             zoomed = .leaf(view: view)
         }
-        let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
+        let tree = tab.multiplexerLayout(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
         let structureChanged = tab.splitTree.structuralIdentity != tree.structuralIdentity
             || tab.splitTree.floating.map(\.id) != tree.floating.map(\.id)
         if tab.splitTree.root != tree.root || tab.splitTree.zoomed != tree.zoomed || tab.splitTree.floating != tree.floating
@@ -159,12 +159,14 @@ extension RexController {
         }
         // The tab keeps its own focused pane while that pane is still in it;
         // the server's choice fills in when there is none.
+        let requested = takeRequestedFocus(in: window, tree: tree)
+        if requested == nil, tab.focusedBrowser != nil { return }
         let surviving = tab.focusedTerminal.flatMap { tree.contains($0) ? $0 : nil }
         let serverFocus = window.focusedBlockId.flatMap { paneViews[$0] }.flatMap { tree.contains($0) ? $0 : nil }
         // A pane zoomed over the whole window is the only one showing.
         let fullScreen = tree.floating.first(where: \.fillsWindow)?.node.leftmostLeaf().asTerminal
-        if let view = takeRequestedFocus(in: window, tree: tree) ?? fullScreen ?? surviving ?? serverFocus
-            ?? tree.first?.asTerminal,
+        if let view = requested ?? fullScreen ?? surviving ?? serverFocus
+            ?? tree.shownTerminalLeaves.first,
            tab.focusedPane !== view || (structureChanged && tabsModel.selectedTabID == tab.id) {
             focusPane(view, in: tab)
         }
@@ -271,7 +273,10 @@ extension RexController {
         // The close effect draws a tab's last frame, so it starts while the
         // closing tab's panes still have their renderers.
         let staleTabs = tabs.filter { $0.value.rexSessionId == sessionID && !windows.contains($0.key) }
-        for tab in staleTabs.values { tab.playCloseEffect() }
+        for tab in staleTabs.values {
+            tab.playCloseEffect()
+            tab.closeMultiplexerBrowsers()
+        }
 
         let staleBlocks = paneViews.filter { blockID, view in
             view.rexPaneBinding?.sessionID == sessionID && !blocks.contains(blockID)

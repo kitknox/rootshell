@@ -394,7 +394,7 @@ extension HerdrController {
     func canChoosePaneToZoom(tabID: String) -> Bool {
         guard isActive, !didEnd, !management.isBusy,
               let tab = tabs[tabID], tabsModel.selectedTabID == tab.id,
-              !tab.paneMove.isPending, tab.splitTree.count > 1,
+              !tab.paneMove.isPending, tab.focusedTerminal != nil, tab.splitTree.terminalLeaves.count > 1,
               !tabIsControlledElsewhere(tab) else { return false }
         return true
     }

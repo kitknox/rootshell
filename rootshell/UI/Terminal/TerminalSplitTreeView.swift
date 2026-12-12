@@ -217,13 +217,13 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
 
     var canChoosePaneToZoom: Bool {
         guard isActiveTab, let panes = tree?.terminalLeaves, panes.count > 1,
-              panes.count == tree?.count else { return false }
+              focusedPane?.asTerminal != nil else { return false }
         return Self.paneZoomRequest(for: panes) != nil
     }
 
     var canChoosePaneToSwap: Bool {
         guard isActiveTab, let panes = tree?.terminalLeaves, panes.count > 1,
-              panes.count == tree?.count else { return false }
+              focusedPane?.asTerminal != nil else { return false }
         return paneSwapRequest(for: panes) != nil
     }
 
@@ -448,9 +448,9 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     }
 
     private func layoutPaneZoomPicker() {
-        guard let picker = paneZoomPicker, let root = tree?.root else { return }
+        guard let picker = paneZoomPicker, let root = nestedServerRoot ?? tree?.root else { return }
         picker.frame = bounds
-        let layoutBounds = tmuxDeadMargin() ?? herdrSnapRect() ?? bounds
+        let layoutBounds = tmuxDeadMargin() ?? herdrSnapRect() ?? serverBounds
         let frames = paneZoomPickerPanes.compactMap {
             // The zoomed herdr pane's live grid fills the whole tab. Applying
             // it to the preview would cover the hidden panes' number targets.
@@ -550,6 +550,14 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     static var dividerVisibleThickness: CGFloat { PaneCardStyle.isEnabled ? PaneCardStyle.gap : 2 }
     private let dividerTouchThickness: CGFloat = 24
     private(set) var tree: SplitTree<SplitPaneView>?
+    /// When a client browser splits the viewport, only the remaining area
+    /// participates in server sizing, grid snapping and dead margins.
+    private var nestedServerRoot: SplitTree<SplitPaneView>.Node?
+    private var serverFrame: CGRect?
+    var serverBounds: CGRect { serverFrame ?? bounds }
+    private var layoutRoot: SplitTree<SplitPaneView>.Node? {
+        tree?.zoomed ?? nestedServerRoot ?? tree?.root
+    }
     private(set) var focusedPane: SplitPaneView?
     /// Floating panes: one chrome view per group, their panes' containers,
     /// and where a group the user is dragging sits until the server agrees.
@@ -756,7 +764,16 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
         let focusChanged = self.focusedPane !== focusedPane
         if treeChanged || focusChanged { dismissPaneZoomPicker(restoreFocus: false) }
-        if treeChanged { hasCompletedHerdrLayout = false }
+        if treeChanged {
+            hasCompletedHerdrLayout = false
+            let panes = tree.root?.leaves() ?? []
+            let mixed = panes.contains { $0 is BrowserPaneView } && panes.contains {
+                guard let terminal = $0.asTerminal else { return false }
+                return terminal.isMultiplexerPane || terminal.isHerdrCorePane || terminal.isRexPane
+            }
+            nestedServerRoot = mixed ? tree.root?.serverSubtree : nil
+            serverFrame = nil
+        }
         self.tree = tree
         self.focusedPane = focusedPane
         guard treeChanged || focusChanged else { return }
@@ -859,6 +876,26 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
+    /// Lay out the browser branches outside the server subtree, leaving
+    /// the latter one rectangular viewport even while it is zoomed.
+    private func layoutBrowserSplits(in tree: SplitTree<SplitPaneView>, used: inout Set<ObjectIdentifier>) -> CGRect? {
+        guard let server = nestedServerRoot, let root = tree.root,
+              let path = root.path(to: server), !(tree.zoomed?.leftmostLeaf() is BrowserPaneView) else { return nil }
+        var viewport = bounds
+        var node = root
+        for side in path.path {
+            guard case .split(let split) = node else { return nil }
+            let (left, right, divider) = frames(for: viewport, ratio: CGFloat(split.ratio), direction: split.direction)
+            let browserBounds = side == .left ? right : left
+            layout(node: side == .left ? split.right : split.left, in: browserBounds, layoutBounds: browserBounds,
+                   isRoot: false, projection: nil, usedTerminals: &used)
+            addDivider(for: node, direction: split.direction, visibleFrame: divider, parentBounds: viewport, displayRatio: nil)
+            node = side == .left ? split.left : split.right
+            viewport = side == .left ? left : right
+        }
+        return viewport
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         hasCompletedHerdrLayout = false
@@ -872,7 +909,9 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             return
         }
 
-        guard let rootNode = tree.zoomed ?? tree.root else {
+        var usedTerminals = Set<ObjectIdentifier>()
+        serverFrame = layoutBrowserSplits(in: tree, used: &usedTerminals)
+        guard let rootNode = layoutRoot else {
             cleanupTerminalViews(keeping: [])
             hideUnusedDividers(from: dividerReuseIndex)
             updateDeadMarginOverlay(contentRect: nil)
@@ -898,10 +937,9 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // Keep herdr's divider positions on the negotiated grid. Outer pane
         // drawables extend through the remainder to our full bounds below.
         let projection = herdrViewingLayout(for: rootNode)
-        let layoutRect = projection.map { CGRect(origin: bounds.origin, size: $0.size) }
-            ?? (renderingSplit ? (contentRect ?? herdrSnapRect()) : nil) ?? bounds
+        let layoutRect = projection.map { CGRect(origin: serverBounds.origin, size: $0.size) }
+            ?? (renderingSplit ? (contentRect ?? herdrSnapRect()) : nil) ?? serverBounds
 
-        var usedTerminals = Set<ObjectIdentifier>()
         layout(node: rootNode, in: layoutRect, layoutBounds: layoutRect,
                isRoot: rootNode == tree.root, projection: projection, usedTerminals: &usedTerminals)
         cleanupTerminalViews(keeping: usedTerminals)
@@ -981,7 +1019,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         guard !KeyboardTracker.shared.isPreservingKeyboardForOverlay(in: window) else { return }
         guard isActiveTab, let tree else { return }
         // A sole tiled pane sizes its window itself, panes floating over it or not.
-        guard tree.root?.leaves().count != 1,
+        guard (nestedServerRoot ?? tree.root)?.leaves().count != 1,
               let pane = tree.terminalLeaves.first(where: { $0.isTmuxPane }),
               let binding = pane.tmuxPaneBinding,
               let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
@@ -1024,11 +1062,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
               let cells = tmuxWindowCells() else { return nil }
         var geometry = HerdrTabGeometryState.Size(cols: Int(cells.cols), rows: Int(cells.rows),
                      cellWidth: Int(size.cell_width_px), cellHeight: Int(size.cell_height_px))
-        if pane.supportsHerdrPaneGeometry, let root = tree.zoomed ?? tree.root {
+        if pane.supportsHerdrPaneGeometry, let root = layoutRoot {
             for terminal in tree.terminalLeaves where hasLaidOutHerdrPane(terminal) {
                 guard let binding = terminal.herdrPaneBinding,
                       let metrics = terminal.surfaceSize,
-                      let slot = slotFrame(for: terminal, node: root, in: bounds, layoutBounds: bounds, usePaneGrid: false)
+                      let slot = slotFrame(for: terminal, node: root, in: serverBounds, layoutBounds: serverBounds, usePaneGrid: false)
                 else { continue }
                 let scale = terminal.contentScaleFactor > 0 ? terminal.contentScaleFactor : terminal.traitCollection.displayScale
                 geometry.panes[binding.paneId] = HerdrGeometry.paneGrid(
@@ -1078,9 +1116,10 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     }
 
     private func tmuxWindowCells() -> (cols: UInt16, rows: UInt16)? {
+        let bounds = serverBounds
         guard let tree,
               // A window whose every pane floats is budgeted as one bare pane.
-              let rootNode = tree.zoomed ?? tree.root ?? tree.floating.first?.node,
+              let rootNode = layoutRoot ?? tree.floating.first?.node,
               let pane = multiplexerMetricPane(in: tree),
               let size = pane.surfaceSize,
               size.cell_width_px > 0, size.cell_height_px > 0,
@@ -1157,11 +1196,12 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// Whole-cell bounds for herdr's split ratios and dividers. This is not
     /// the drawable boundary: outer panes retain the viewport's remainder.
     private func herdrSnapRect() -> CGRect? {
-        if let root = tree?.zoomed ?? tree?.root, let projection = herdrViewingLayout(for: root) {
+        let bounds = serverBounds
+        if let root = layoutRoot, let projection = herdrViewingLayout(for: root) {
             return CGRect(origin: bounds.origin, size: projection.size)
         }
         guard let tree,
-              let rootNode = tree.zoomed ?? tree.root,
+              let rootNode = layoutRoot,
               let pane = multiplexerMetricPane(in: tree), pane.isHerdrPane,
               let size = pane.surfaceSize,
               size.cell_width_px > 0, size.cell_height_px > 0
@@ -1197,7 +1237,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// Frost the margin outside a tab another herdr client sized at least a
     /// cell smaller than this container, as the tmux dead margin does.
     private func herdrForeignMargin() -> CGRect? {
-        if let root = tree?.zoomed ?? tree?.root, let projection = herdrViewingLayout(for: root) {
+        let bounds = serverBounds
+        if let root = layoutRoot, let projection = herdrViewingLayout(for: root) {
             return CGRect(origin: bounds.origin, size: projection.size).intersection(bounds)
         }
         guard let tree, let pane = multiplexerMetricPane(in: tree), pane.isHerdrPane,
@@ -1269,11 +1310,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// there is a dead margin to frost. nil when content fills the container.
     /// Used both to constrain a multi-pane layout and to mask the glass overlay.
     private func tmuxDeadMargin() -> CGRect? {
+        let bounds = serverBounds
         guard let (pane, windowId, controller) = tmuxPaneAndController(),
               controller.isWindowForeignConstrained(windowId: windowId),
               let reported = controller.reportedWindowCells(windowId: windowId),
-              let tree,
-              let rootNode = tree.zoomed ?? tree.root,
+              let rootNode = layoutRoot,
               let size = pane.surfaceSize,
               size.cell_width_px > 0, size.cell_height_px > 0,
               bounds.width > 1, bounds.height > 1
@@ -1318,6 +1359,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// fades in on first appearance, and fades out + removes when the constraint
     /// lifts (tmux reclaimed our full size, `contentRect == nil`).
     private func updateDeadMarginOverlay(contentRect: CGRect?) {
+        let bounds = serverBounds
         guard let contentRect else {
             if let overlay = deadMarginOverlay {
                 deadMarginOverlay = nil
@@ -1386,6 +1428,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         parentBounds: CGRect? = nil
     ) {
         guard case .split(let split) = node else { return }
+        // A local browser divider has no corresponding server boundary.
+        guard !(split.left.rightmostLeaf() is BrowserPaneView || split.right.leftmostLeaf() is BrowserPaneView) else { return }
         // A Rex window: the native tree mirrors the server's, so this split's
         // ratio is the server split's ratio.
         if let before = split.left.rightmostLeaf().asTerminal, before.isRexPane {
@@ -1490,7 +1534,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                    isRoot: false, projection: children.1, usedTerminals: &usedTerminals)
             var dividerBounds = bounds
             if split.left.leftmostLeaf().asTerminal?.isHerdrPane == true {
-                let expanded = HerdrGeometry.extendingTrailingEdges(bounds, layout: layoutBounds, viewport: self.bounds)
+                let expanded = HerdrGeometry.extendingTrailingEdges(bounds, layout: layoutBounds, viewport: serverBounds)
                 // Extend the divider's length with its adjacent drawables, but
                 // keep its resize axis tied to the negotiated split geometry.
                 switch split.direction {
@@ -1538,6 +1582,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// well would queue a separate resize at the old framebuffer dimensions
     /// and could transiently shrink the parser even when the final grid agrees.
     private func herdrPaneFrame(_ slot: CGRect, layoutBounds: CGRect, for pane: SplitPaneView) -> CGRect {
+        let bounds = serverBounds
         if let terminal = pane.asTerminal, terminal.isRexPane { return rexPaneFrame(slot, for: terminal) }
         guard let terminal = pane.asTerminal, terminal.isHerdrPane else { return slot }
         let frame = HerdrGeometry.extendingTrailingEdges(slot, layout: layoutBounds, viewport: bounds)
@@ -1578,7 +1623,10 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// mid-flight. nil when the pane isn't in the rendered tree (e.g.
     /// another pane is zoomed).
     func slotFrame(for pane: SplitPaneView) -> CGRect? {
-        guard let tree, let rootNode = tree.zoomed ?? tree.root else { return nil }
+        guard let tree, let rootNode = layoutRoot else { return nil }
+        if pane is BrowserPaneView, serverFrame != nil, let root = tree.root {
+            return slotFrame(for: pane, node: root, in: bounds, layoutBounds: bounds)
+        }
         let contentRect = tmuxDeadMargin()
         let renderingSplit: Bool = {
             if case .split = rootNode { return tree.zoomed == nil }
@@ -1586,8 +1634,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }()
         // Match the drawable expansion used by layout(node:in:...).
         let projection = herdrViewingLayout(for: rootNode)
-        let layoutRect = projection.map { CGRect(origin: bounds.origin, size: $0.size) }
-            ?? (renderingSplit ? (contentRect ?? herdrSnapRect()) : nil) ?? bounds
+        let layoutRect = projection.map { CGRect(origin: serverBounds.origin, size: $0.size) }
+            ?? (renderingSplit ? (contentRect ?? herdrSnapRect()) : nil) ?? serverBounds
         return slotFrame(for: pane, node: rootNode, in: layoutRect, layoutBounds: layoutRect, projection: projection)
     }
 

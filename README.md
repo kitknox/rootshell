@@ -74,6 +74,7 @@ brew install --cask rootshell
 - **Custom Themes** - Create your own themes with a full color picker, duplicate built-in themes, or import Ghostty theme files. Theme-aware UI tints the entire app
 - **Day/Night Themes** - Automatic theme switching based on sunrise/sunset at your location
 - **Tabs & Splits** - Resizable split windows within tabs with session persistence
+- **Browser Panes** - Float a page over a tmux, Rex, herdr, or herdr-core window or split it beside the terminal layout. The browser stays on this device and closes with the window. Other clients may see the terminal resize, but they see no browser or placeholder pane
 - **Tab Bar Position** - Put any horizontal tab style at the top or below the terminal, above the keyboard or toolbar when it is visible
 - **Rounded Panes** - Optional style that draws panes, splits, and docked sidebars as separate rounded cards with lit edges and gaps between them; integrated tabs join the card and show progress
 - **Program Icons** - Tabs and the sidebar show the logo of the program in the focused pane: shells (bash, zsh, fish, Nushell, Elvish, xonsh), editors (Vim, Neovim, Helix, Emacs), monitors (htop, btop), and tools such as Git, Python, Ruby, Node.js, Cargo, Deno, Homebrew, and tmux, with category icons for everything else. Automatic in macOS local shells, Rex, and tmux and herdr control mode; elsewhere, source the [bash/zsh](scripts/shell-integration-demo.sh) or [fish](scripts/shell-integration-demo.fish) shell integration demo

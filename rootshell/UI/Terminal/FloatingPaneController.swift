@@ -20,6 +20,10 @@ struct FloatingLayerSummary: Identifiable {
     let isMinimized: Bool
 }
 
+enum FloatingPaneAction {
+    case float, dock
+}
+
 protocol FloatingPaneController: AnyObject {
     var isActive: Bool { get }
     /// Whether floating panes can be minimized and shown again.
@@ -70,6 +74,16 @@ extension FloatingPaneController {
 }
 
 extension FloatingPaneController {
+    /// A local card needs a tiled anchor. A server pane can have its own
+    /// docking rules, including tmux's ability to restore the last pane.
+    func floatAction(for pane: SplitPaneView, in tab: TabModel) -> FloatingPaneAction? {
+        if let id = floatingLayer(ofPane: pane) {
+            if LocalFloatingPanes.isLocalLayer(id), tab.splitTree.root == nil { return nil }
+            return .dock
+        }
+        return canFloat(pane: pane) ? .float : nil
+    }
+
     /// A server opens a shell of its own.
     func canOpenFloatingPane(in tab: TabModel) -> Bool { true }
 
@@ -140,14 +154,17 @@ extension FloatingPaneController {
 enum FloatingPanes {
     /// `tab`'s live controller, when its window can hold floating panes.
     static func controller(forTab tab: TabModel) -> (any FloatingPaneController)? {
+        let local = LocalFloatingPanes.manages(tab)
         if tab.isRexWindow, let controller = RexController.controller(forTab: tab), controller.isActive {
+            if local { return LocalFloatingPanes(server: controller) }
             return controller
         }
         if tab.isTmuxWindow, let controller = TmuxController.controller(forWindowTab: tab), controller.isActive,
            controller.supportsFloatingPanes(in: tab) {
+            if local { return LocalFloatingPanes(server: controller) }
             return controller
         }
-        return LocalFloatingPanes.manages(tab) ? LocalFloatingPanes.shared : nil
+        return local ? LocalFloatingPanes.shared : nil
     }
 
     static var untitled: String {
@@ -178,29 +195,12 @@ enum FloatingPanes {
     }
 }
 
-extension Ghostty.TerminalView {
-    /// This pane's controller and tab, when its window can hold floating panes.
-    var floatingPaneContext: (controller: any FloatingPaneController, tab: TabModel)? {
-        if rexPaneBinding != nil, let controller = RexController.controller(for: self), controller.isActive,
-           let tab = controller.tab(of: self) {
-            return (controller, tab)
-        }
-        if let binding = tmuxPaneBinding,
-           let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface), controller.isActive,
-           let tab = controller.windowTab(windowId: binding.windowId), controller.supportsFloatingPanes(in: tab) {
-            return (controller, tab)
-        }
-        guard rexPaneBinding == nil, tmuxPaneBinding == nil, let tab = LocalFloatingPanes.tab(of: self) else { return nil }
-        return (LocalFloatingPanes.shared, tab)
-    }
-}
-
 extension SplitPaneView {
-    /// This pane's floating controller and tab: a terminal's multiplexer, or
-    /// the app's own for a tab no multiplexer owns.
+    /// Resolve through the tab so every pane sees both local and server cards.
     var paneFloatingContext: (controller: any FloatingPaneController, tab: TabModel)? {
-        if let terminal = asTerminal { return terminal.floatingPaneContext }
-        guard let tab = LocalFloatingPanes.tab(of: self) else { return nil }
-        return (LocalFloatingPanes.shared, tab)
+        guard let tabID = containingTabID,
+              let tab = TmuxWindowRegistry.allTabsModels().lazy.compactMap({ $0.tab(withID: tabID) }).first,
+              let controller = FloatingPanes.controller(forTab: tab) else { return nil }
+        return (controller, tab)
     }
 }

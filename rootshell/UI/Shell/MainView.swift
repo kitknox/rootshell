@@ -740,17 +740,24 @@ struct MainView: View {
             applySheetModifiers(sceneContent, sheetTheme: sheetTheme), sheetTheme: sheetTheme)
         let overlayContent = applyOverlayChangeHandlers(sheetContent)
         let alertContent = applyAlertModifiers(overlayContent)
+        let floating = selectedTabFloatingPanes
+        let canChoose = canChooseSelectedPaneToZoom
         return applyLifecycleHandlers(alertContent)
             .iPadVisor(ghosttyApp: ghosttyApp, windowID: windowId, modalPresented: isAnySheetPresented)
             .modifier(ExternalDisplayAccessoryModifier(
                 presentation: externalDisplay, tabsModel: tabsModel, windowId: windowId))
-            .focusedSceneValue(\.canChoosePaneToZoom, canChooseSelectedPaneToZoom)
+            .focusedSceneValue(\.canToggleSplitZoom, tabsModel.selectedTab?.canTogglePaneZoom)
+            .focusedSceneValue(\.canChoosePaneToZoom, canChoose)
             .focusedSceneValue(\.canChoosePaneToSwap,
-                               canChooseSelectedPaneToZoom
+                               canChoose
                                 && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
-            .focusedSceneValue(\.holdsFloatingPanes, selectedTabFloatingPanes != nil)
-            .focusedSceneValue(\.minimizesFloatingPanes, selectedTabFloatingPanes?.supportsMinimizingFloatingPanes == true)
-            .focusedSceneValue(\.opensFloatingPanes, selectedTabFloatingPanes.map {
+            .focusedSceneValue(\.holdsFloatingPanes, floating != nil)
+            .focusedSceneValue(\.canFloatOrDockPane, floating.flatMap { controller in
+                let tab = terminals[selectedTabIndex]
+                return tab.focusedPane.flatMap { controller.floatAction(for: $0, in: tab) }
+            } != nil)
+            .focusedSceneValue(\.minimizesFloatingPanes, floating?.supportsMinimizingFloatingPanes == true)
+            .focusedSceneValue(\.opensFloatingPanes, floating.map {
                 $0.canOpenFloatingPane(in: terminals[selectedTabIndex])
             } == true)
     }
@@ -763,7 +770,8 @@ struct MainView: View {
     private var canChooseSelectedPaneToZoom: Bool {
         guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return false }
         let tab = terminals[selectedTabIndex]
-        guard !tab.paneMove.isPending, tab.splitTree.count > 1 else { return false }
+        guard !tab.paneMove.isPending, tab.focusedTerminal != nil,
+              tab.splitTree.terminalLeaves.count > 1 else { return false }
         if tab.isTmuxWindow {
             return TmuxController.controller(forWindowTab: tab)?.isActive == true
         }

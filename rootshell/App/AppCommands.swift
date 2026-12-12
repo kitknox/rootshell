@@ -36,6 +36,9 @@ private struct OpensFloatingPanesKey: FocusedValueKey {
 }
 
 extension FocusedValues {
+    @Entry var canToggleSplitZoom: Bool?
+    @Entry var canFloatOrDockPane: Bool?
+
     var canChoosePaneToSwap: Bool? {
         get { self[CanChoosePaneToSwapKey.self] }
         set { self[CanChoosePaneToSwapKey.self] = newValue }
@@ -674,6 +677,8 @@ struct AppViewCommands: Commands {
 
 struct TerminalCommands: Commands {
     @ObservedObject var shortcutState: MenuShortcutState
+    @FocusedValue(\.canToggleSplitZoom) private var canToggleSplitZoom
+    @FocusedValue(\.canFloatOrDockPane) private var canFloatOrDockPane
     @FocusedValue(\.canChoosePaneToZoom) private var canChoosePaneToZoom
     @FocusedValue(\.canChoosePaneToSwap) private var canChoosePaneToSwap
     @FocusedValue(\.holdsFloatingPanes) private var holdsFloatingPanes
@@ -746,6 +751,7 @@ struct TerminalCommands: Commands {
                 )
             }
             .modifier(DynamicShortcut(action: .toggle_split_zoom, shortcuts: shortcutState.shortcuts))
+            .disabled(canToggleSplitZoom == false)
 
             Button("Equalize Splits") {
                 UIApplication.shared.sendMenuAction(
@@ -781,6 +787,7 @@ struct TerminalCommands: Commands {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuFloatPane(_:)))
                 }
                 .modifier(DynamicShortcut(action: .toggle_floating_pane, shortcuts: shortcutState.shortcuts))
+                .disabled(canFloatOrDockPane != true)
                 Button("Minimize or Show Floating Pane") {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuToggleFloatingPaneMinimized(_:)))
                 }

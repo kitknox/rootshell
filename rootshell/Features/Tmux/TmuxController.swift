@@ -1191,11 +1191,10 @@ final class TmuxController {
         }
         // Every full reconcile re-sends every window; an unchanged tree must
         // not invalidate SwiftUI or resize panes tmux did not reflow.
-        let treeChanged = tab.splitTree.root != root || tab.splitTree.zoomed != zoomedNode
-            || tab.splitTree.floating != floating || tab.splitTree.minimized != minimized
-        if treeChanged {
-            tab.splitTree = SplitTree(root: root, zoomed: zoomedNode, floating: floating, minimized: minimized)
-        }
+        let tree = tab.multiplexerLayout(root: root, zoomed: zoomedNode, floating: floating, minimized: minimized)
+        let treeChanged = tab.splitTree.root != tree.root || tab.splitTree.zoomed != tree.zoomed
+            || tab.splitTree.floating != tree.floating || tab.splitTree.minimized != tree.minimized
+        if treeChanged { tab.splitTree = tree }
         fulfillPendingSplitFocus(windowId: windowId, layout: layout, tab: tab)
         let layoutChanged = lastAppliedLayout[windowId] != layout
         lastAppliedLayout[windowId] = layout
@@ -1601,6 +1600,8 @@ final class TmuxController {
             guard let pending = pendingSplitFocus[windowId] else { return false }
             return !pending.existingPaneIds.contains(paneId)
         }()
+        // A remote focus echo must not take the keyboard from a local page.
+        if !isLocalSplitFocus, tab.focusedBrowser != nil { return }
         // Before the flag-consuming checks below. ROOTSHELL-TMUX (id=tmux-focus-echo-gate)
         if !isLocalSplitFocus, localFocusGate.suppresses(windowId: windowId, paneId: paneId) {
             TmuxDebugLogger.shared.event("FOCUS", "ignored stale local echo win=\(windowId) pane=\(paneId)")
@@ -1699,7 +1700,10 @@ final class TmuxController {
             })
 
         let windowsToRemove = windowTabs.filter { !windowIds.contains($0.key) }
-        for tab in windowsToRemove.values { tab.playCloseEffect() }
+        for tab in windowsToRemove.values {
+            tab.playCloseEffect()
+            tab.closeMultiplexerBrowsers()
+        }
 
         // cleanup() unregisters the surface; a bare removal would leave it dangling.
         let panesToRemove = paneViews.filter { !paneIds.contains($0.key) }
@@ -1867,7 +1871,7 @@ final class TmuxController {
               let tab = model.tab(withID: tabID) else { return }
         model.selectedTabID = tabID
         model.pendingScrollToTabID = tabID
-        for terminal in tab.splitTree { terminal.setOcclusion(true) }
+        for pane in tab.splitTree.shownLeaves { pane.setOcclusion(true) }
         if let target = tab.focusedPane ?? tab.splitTree.first {
             tab.focusedPane = target
             target.isLogicallyFocused = true
@@ -2306,10 +2310,13 @@ final class TmuxController {
         let selectedID = hostModel.selectedTabID
         let groupedNeighborID = selectedID.flatMap { hostModel.groupedCloseNeighbor(for: $0) }
         clearPendingSplitFocus(windowId: windowId)
-        for view in tab.splitTree.terminalLeaves {
-            view.isLogicallyFocused = false
-            view.shouldBecomeFirstResponderWhenReady = false
-            view.setOcclusion(false)
+        // Keep the panes alive for rollback, but suspend browser playback
+        // and release any focused web view or address field immediately.
+        for pane in tab.splitTree {
+            if pane.isLogicallyFocused, pane is BrowserPaneView { pane.focusDidChange(false) }
+            pane.isLogicallyFocused = false
+            pane.asTerminal?.shouldBecomeFirstResponderWhenReady = false
+            pane.setOcclusion(false)
         }
         hostModel.tabs.removeAll { $0.id == tab.id }
         // Keep windowTabs/paneViews and their host mapping until prune, including
