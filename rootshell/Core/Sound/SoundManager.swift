@@ -67,7 +67,7 @@ class SoundManager: ObservableObject {
         self.bellVolume = store.get(Settings.Sounds.bellVolume)
         self.notificationPreset = store.get(Settings.Sounds.notificationPreset)
 
-        configurAudioSession()
+        configureAudioSession()
         prepareBellPlayer()
 
         SettingsRefreshHub.shared.register(keys: Self.ownedKeys) { [weak self] keys in
@@ -89,12 +89,11 @@ class SoundManager: ObservableObject {
 
     // MARK: - Audio Session
 
-    private func configurAudioSession() {
+    private func configureAudioSession() {
         AppAudioSession.ensureConfigured()
         #if !targetEnvironment(macCatalyst)
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.ambient, options: .mixWithOthers)
+            try AppAudioSession.configureForBell()
         } catch {
             Self.logger.error("Failed to configure audio session: \(error.localizedDescription)")
         }
@@ -119,6 +118,11 @@ class SoundManager: ObservableObject {
     /// Plays the selected bell sound. Rewinds to handle rapid successive bells.
     func playBellSound() {
         guard let player = bellPlayer else { return }
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        // Only ambient respects the Ring/Silent switch. Don't route a bell
+        // through a live microphone or a remote screen's playback session.
+        guard AVAudioSession.sharedInstance().category == .ambient else { return }
+        #endif
         player.currentTime = 0
         player.volume = bellVolume
         player.play()

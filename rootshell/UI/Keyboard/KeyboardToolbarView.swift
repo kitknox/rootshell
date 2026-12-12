@@ -623,6 +623,7 @@ class KeyboardToolbarView: UIView {
 
     /// Callback when the brightness-boost button is tapped
     var onBrightnessBoostRequested: (() -> Void)?
+    var onPictureInPictureRequested: (() -> Void)?
 
     /// Callback when a locked modifier is held, asking for two bare presses of it
     var onModifierDoublePressRequested: ((KeyModifiers) -> Void)?
@@ -914,7 +915,7 @@ class KeyboardToolbarView: UIView {
         guard !omitted.isEmpty else { return capacity }
         let layout = manager.layout(for: context)
         let mainRow = (layout.pinnedLeading ?? []) + layout.mainRow + (layout.pinnedTrailing ?? [])
-        return capacity + manager.validSlots(mainRow, in: layout).filter(omitted.contains).count
+        return capacity + manager.validSlots(mainRow, in: layout, for: context).filter(omitted.contains).count
     }
 
     /// The main row's width for keys, once its padding, the host's buttons
@@ -1279,7 +1280,7 @@ class KeyboardToolbarView: UIView {
         effectiveDrawerRows = layout.drawers
         let configured = manager.layout(for: context)
         let configuredMain = (configured.pinnedLeading ?? []) + configured.mainRow + (configured.pinnedTrailing ?? [])
-        overflowedSlots = Set(manager.validSlots(configuredMain, in: configured))
+        overflowedSlots = Set(manager.validSlots(configuredMain, in: configured, for: context))
             .subtracting(layout.main).subtracting(omittedSlots)
         // A layout rebuild can change a row's contents. Ordinary drawer count
         // changes reuse these views and their horizontal scroll positions.
@@ -1591,7 +1592,7 @@ class KeyboardToolbarView: UIView {
             let button = KeyboardSymbolButton(key: keyID.keyValue, display: .icon("mic"), sizes: sizes)
             button.delegate = self
             return button
-        case .choosePaneToZoom, .togglePaneZoom, .gitDiff:
+        case .pictureInPicture, .choosePaneToZoom, .togglePaneZoom, .gitDiff:
             let button = KeyboardSymbolButton(key: keyID.keyValue, display: .icon(keyID.iconName ?? ""), sizes: sizes)
             button.accessibilityLabel = keyID.displayName
             button.delegate = self
@@ -2547,6 +2548,10 @@ extension KeyboardToolbarView: KeyboardButtonDelegate {
         }
         if key == "__brightnessBoost__" {
             onBrightnessBoostRequested?()
+            return
+        }
+        if key == KeyID.pictureInPicture.keyValue {
+            onPictureInPictureRequested?()
             return
         }
         if key == KeyID.typePassword.keyValue || key == KeyID.typePasswordReturnKeyValue {

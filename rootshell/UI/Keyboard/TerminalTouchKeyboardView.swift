@@ -967,8 +967,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     /// pane in the window, so this follows whichever pane holds it.
     var toolbarContext = ToolbarContext.terminal {
         didSet {
-            let manager = KeyboardToolbarManager.shared
-            guard manager.layout(for: oldValue) != manager.layout(for: toolbarContext) else { return }
+            // A shared layout can contain actions specific to one context.
+            guard oldValue != toolbarContext else { return }
             cancelInteraction(preservingModifiers: true)
             loadToolbarConfiguration()
             rebuildKeys()
@@ -1581,7 +1581,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                                  glyphColor: glyphColor)
             case .builtIn(let id):
                 guard !toolbarLayout.hiddenKeys.contains(id) else { return nil }
-                guard id.isAvailable else { return nil }
+                guard id.isAvailable(in: toolbarContext) else { return nil }
                 let action: Model.Action
                 let title: String
                 switch id {

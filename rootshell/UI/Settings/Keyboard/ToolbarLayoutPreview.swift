@@ -899,7 +899,7 @@ extension ToolbarLayoutPreviewHostView: UIGestureRecognizerDelegate {
         let layout = manager.layout(for: context)
         let omitted = toolbar?.usesHostChrome == true ? KeyboardToolbarView.hostHiddenSlots : []
         func drawn(_ row: [KeySlot]) -> [KeySlot] {
-            manager.validSlots(row, in: layout).filter { !omitted.contains($0) }
+            manager.validSlots(row, in: layout, for: context).filter { !omitted.contains($0) }
         }
         var rows = ToolbarDropResolver.Rows(leading: layout.pinnedLeading.map(drawn), main: drawn(layout.mainRow),
                                             trailing: layout.pinnedTrailing.map(drawn),

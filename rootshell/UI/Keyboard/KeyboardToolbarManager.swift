@@ -772,7 +772,7 @@ class KeyboardToolbarManager {
                          sizes: KeyboardSizes, omitting omitted: Set<KeySlot> = [],
                          pinned proposed: [KeySlot]? = nil) -> Int {
         let layout = self.layout(for: context)
-        let pinned = proposed ?? validSlots((layout.pinnedLeading ?? []) + (layout.pinnedTrailing ?? []), in: layout)
+        let pinned = proposed ?? validSlots((layout.pinnedLeading ?? []) + (layout.pinnedTrailing ?? []), in: layout, for: context)
             .filter { !omitted.contains($0) }
         return KeyboardToolbarOverflow.capacity(
             usual: mainRowCapacity(availableWidth: availableWidth, sizes: sizes),
@@ -790,7 +790,7 @@ class KeyboardToolbarManager {
                          sizes: KeyboardSizes, omitting omitted: Set<KeySlot> = []) -> EffectiveToolbarLayout {
         let layout = self.layout(for: context)
         func slots(_ row: [KeySlot]) -> [KeySlot] {
-            validSlots(row, in: layout).filter { !omitted.contains($0) }
+            validSlots(row, in: layout, for: context).filter { !omitted.contains($0) }
         }
         let leading = slots(layout.pinnedLeading ?? [])
         let trailing = slots(layout.pinnedTrailing ?? [])
@@ -824,12 +824,12 @@ class KeyboardToolbarManager {
     }
 
     /// Filter out slots that reference deleted custom keys or hidden or unavailable built-in keys
-    func validSlots(_ slots: [KeySlot], in layout: ToolbarLayoutConfig) -> [KeySlot] {
+    func validSlots(_ slots: [KeySlot], in layout: ToolbarLayoutConfig, for context: ToolbarContext) -> [KeySlot] {
         let customIDs = Set(customKeys.map(\.id))
         return slots.filter { slot in
             switch slot {
             case .builtIn(let keyID):
-                return keyID.isAvailable && !layout.hiddenKeys.contains(keyID)
+                return keyID.isAvailable(in: context) && !layout.hiddenKeys.contains(keyID)
             case .custom(let uuid):
                 return customIDs.contains(uuid)
             }

@@ -33,7 +33,7 @@ struct ToolbarAddKeySheet: View {
     }
 
     private var groups: [Group] {
-        let builtIn = KeyID.allCases.filter(\.isAvailable)
+        let builtIn = KeyID.allCases.filter { $0.isAvailable(in: context) }
         func keys(_ categories: KeyID.KeyCategory...) -> [KeySlot] {
             builtIn.filter { categories.contains($0.category) }.map(KeySlot.builtIn)
         }

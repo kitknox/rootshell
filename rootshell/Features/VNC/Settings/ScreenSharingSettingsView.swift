@@ -19,6 +19,7 @@ struct ScreenSharingSettingsView: View {
     @Setting(Settings.ScreenSharing.controlOptionAsCommandDefault) private var controlOptionAsCommandDefault
     @Setting(Settings.ScreenSharing.routeReservedShortcutsToVNCDefault) private var routeReservedShortcutsToVNCDefault
     @Setting(Settings.ScreenSharing.floatingToolbarDefault) private var floatingToolbarDefault
+    @Setting(Settings.ScreenSharing.automaticPictureInPicture) private var automaticPictureInPicture
     #if targetEnvironment(macCatalyst)
     /// On Mac this setting has no other use: only remote screens have a toolbar.
     @Setting(Settings.KeyboardToolbar.showWithHardwareKeyboard) private var showKeyboardToolbar
@@ -125,6 +126,23 @@ struct ScreenSharingSettingsView: View {
                 #endif
             }
             #endif
+
+            if VNCPictureInPicture.isSupported {
+                Section {
+                    Toggle(isOn: $automaticPictureInPicture) {
+                        HStack(spacing: 12) {
+                            SettingsIcon(systemName: "pip.enter")
+                            Text("Automatically Enter Picture in Picture")
+                        }
+                        .settingRow(Settings.ScreenSharing.automaticPictureInPicture)
+                    }
+                    .themedRow()
+                } header: {
+                    SettingGroupHeader("Picture in Picture", group: .screenSharing)
+                } footer: {
+                    Text("Keep the focused remote screen visible in a view-only window when you switch apps. You can also add Picture in Picture to the Screen Sharing toolbar in Toolbar Keys.")
+                }
+            }
 
             Section {
                 Picker(selection: $clipboardSyncDefault) {

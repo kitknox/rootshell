@@ -521,6 +521,9 @@ extension VNCConnectionConfig {
         configuration.highPerformanceBandwidth =
             usesLowBandwidthHighPerformance ? .constrained : .full
         configuration.enableRemoteAudio = enableRemoteAudio
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        configuration.acquireAudioSession = { try AppAudioSession.acquirePlayback() }
+        #endif
         configuration.syncVideoToRemoteAudio = syncVideoToAudio
         configuration.promptForLoginPasswordAtLoginWindow =
             promptForLoginPasswordAtLoginWindow

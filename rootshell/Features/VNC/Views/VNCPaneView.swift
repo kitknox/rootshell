@@ -295,6 +295,31 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     private var windowIsActive = true
     private var isClosed = false
     private var closeRequested = false
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    @Published var pictureInPictureFailed = false
+
+    // Split navigation focuses the new pane before calling focusDidChange(false)
+    // on the old one. Follow the actual selection, including tab restoration.
+    override var isLogicallyFocused: Bool {
+        didSet {
+            if oldValue != isLogicallyFocused { updatePictureInPicture() }
+        }
+    }
+
+    func togglePictureInPicture() {
+        guard !isClosed else { return }
+        VNCPictureInPicture.shared.toggle(for: self)
+    }
+
+    fileprivate func updatePictureInPicture() {
+        guard !isClosed, VNCPictureInPicture.isSupported else { return }
+        // Window focus falls as the scene resigns active. Preserve AVKit's
+        // prepared source until it has handled that transition.
+        if let scene = window?.windowScene, scene.activationState != .foregroundActive { return }
+        VNCPictureInPicture.shared.update(self, eligible:
+            window != nil && windowIsActive && isLogicallyFocused && !overlayOwnsKeyboard && snapshots.isLive)
+    }
+    #endif
     /// Remains false while an auto-enter request is waiting for this pane to
     /// become the selected tab's focused leaf (notably during state restore).
     private var hasHandledAutomaticFullScreen = false
@@ -429,6 +454,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         reportMenuShortcutForwarding()
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        updatePictureInPicture()
+        #endif
         guard window != nil, !isClosed else { return }
         if isLogicallyFocused, !overlayOwnsKeyboard {
             captureKeyboard()
@@ -880,6 +908,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         }
         logConnectionStateChangeIfNeeded(state)
         snapshots.sessionConnectionChanged(isConnected: state.isConnected)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if !state.isConnected { VNCPictureInPicture.shared.invalidate(self) }
+        #endif
 
         if state.isConnected, !serverName.isEmpty {
             let resolved = userOverrideTitle ?? serverName
@@ -1038,6 +1069,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func setOverlayOwnsKeyboard(_ owns: Bool) {
         guard overlayOwnsKeyboard != owns else { return }
         overlayOwnsKeyboard = owns
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        updatePictureInPicture()
+        #endif
         if owns {
             if keyboardCapture.isCaptured {
                 // Snapshot the toolbar reserve and the software-keyboard
@@ -1236,6 +1270,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func setWindowActive(_ active: Bool) {
         windowIsActive = active
         clipboardSynchronizer.setHostWindowActive(active)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        updatePictureInPicture()
+        #endif
     }
 
     override func retargetWindow(to windowId: String) {
@@ -1279,6 +1316,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        VNCPictureInPicture.shared.invalidate(self)
+        #endif
         connectionTask?.cancel()
         connectionTask = nil
         debugHeartbeatTask?.cancel()
@@ -1613,6 +1653,14 @@ struct VNCPaneRootView: View {
                         display: {
                             VNCQuickModeMenu(pane: pane)
                             VNCHDRMenuToggle(pane: pane)
+                            #if os(iOS) && !targetEnvironment(macCatalyst)
+                            if VNCPictureInPicture.isSupported {
+                                Button(action: pane.togglePictureInPicture) {
+                                    Label("Picture in Picture", systemImage: "pip.enter")
+                                }
+                                .disabled(!pane.snapshots.isLive)
+                            }
+                            #endif
                         },
                         keyboard: {
                             #if !os(visionOS)
@@ -1650,6 +1698,14 @@ struct VNCPaneRootView: View {
                 VNCSessionOverlay(pane: pane)
             }
         }
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        .onChange(of: pane.snapshots.isLive, initial: true) { pane.updatePictureInPicture() }
+        .alert("Picture in Picture Unavailable", isPresented: $pane.pictureInPictureFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Wait for the remote screen to appear, then try again.")
+        }
+        #endif
         // Match the terminal's full-screen layout: let the remote desktop
         // occupy the container safe areas, including the home-indicator
         // strip. PaneFullScreenController ends the pane above a docked

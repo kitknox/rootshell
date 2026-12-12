@@ -1038,6 +1038,9 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["guide", "tsshd", "mptcp", "hole punch", "server setup"]),
 
             // MARK: Screen Sharing
+            row("screen-sharing-pip", String(localized: "Automatically Enter Picture in Picture"), in: .screenSharing, icon: "pip.enter",
+                keywords: ["pip", "vnc", "floating window", "background", "remote screen"],
+                available: VNCPictureInPicture.isSupported),
             row("screen-sharing-ctrl-opt", String(localized: "Control+Option as Command"), in: .screenSharing, icon: "keyboard",
                 keywords: ["hardware keyboard", "command key", "vnc", "mac"]),
             row("screen-sharing-reserved", String(localized: "Route Reserved Shortcuts to Remote Computer"), in: .screenSharing, icon: "keyboard.badge.ellipsis",

@@ -433,6 +433,9 @@ nonisolated extension Settings {
             "screenSharingFloatingToolbarDefault", default: true, group: .screenSharing,
             configKey: "screen-sharing-floating-toolbar-default",
             title: String(localized: "Floating Keyboard Toolbar", comment: "Setting title"))
+        static let automaticPictureInPicture = SettingKey(
+            "screenSharingAutomaticPictureInPicture", default: false, group: .screenSharing, policy: .deviceOnly,
+            title: String(localized: "Automatically Enter Picture in Picture", comment: "Setting title"))
         static let rememberLastScreen = SettingKey(
             "screenSharingRememberLastScreen", default: true, group: .screenSharing,
             configKey: "screen-sharing-remember-last-screen",
@@ -450,7 +453,7 @@ nonisolated extension Settings {
             touchHoldDelay.erased, showsHeldButton.erased,
             swipeUpAction.erased, swipeDownAction.erased, swipeLeftAction.erased, swipeRightAction.erased,
             fourFingerNavigation.erased, floatingToolbarDefault.erased, rememberLastScreen.erased,
-            snapshotPendingDeletions,
+            automaticPictureInPicture.erased, snapshotPendingDeletions,
         ]
     }
 

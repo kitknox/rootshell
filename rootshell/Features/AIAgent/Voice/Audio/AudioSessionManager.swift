@@ -4,8 +4,7 @@
 //  rootshell
 //
 //  Manages AVAudioSession category switching for voice agent mode and
-//  dictation. Switches from .playback to .playAndRecord while the microphone
-//  is in use, and restores the previous category on exit.
+//  dictation. AppAudioSession restores any playback still in use on exit.
 //
 
 @preconcurrency import AVFoundation
@@ -23,33 +22,16 @@ final class AudioSessionManager {
     @ObservationIgnored
     private nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "AudioSessionManager")
 
-    #if os(iOS) || os(visionOS)
-    private var previousCategory: AVAudioSession.Category?
-    private var previousMode: AVAudioSession.Mode?
-    private var previousOptions: AVAudioSession.CategoryOptions?
-    #endif
-    private var isActivated = false
+    private var releaseMicrophone: (@Sendable () -> Void)?
 
     /// Activate audio session for voice agent (mic + speaker).
     func activateForVoice() throws {
         #if os(iOS) || os(visionOS)
-        AppAudioSession.ensureConfigured()
-        let session = AVAudioSession.sharedInstance()
-
-        // Save current state for restoration
-        previousCategory = session.category
-        previousMode = session.mode
-        previousOptions = session.categoryOptions
-
-        try session.setCategory(
-            .playAndRecord,
+        releaseMicrophone = try AppAudioSession.acquireMicrophone(
             mode: .voiceChat,
             options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
         )
-        try session.setMode(.voiceChat)
-        try session.setActive(true, options: [])
-        isActivated = true
-
+        let session = AVAudioSession.sharedInstance()
         let category = session.category.rawValue
         let mode = session.mode.rawValue
         let routeOutputs = session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ",")
@@ -64,45 +46,18 @@ final class AudioSessionManager {
     /// Activate audio session for dictation: record only, other audio ducked.
     func activateForDictation() throws {
         #if os(iOS) || os(visionOS)
-        AppAudioSession.ensureConfigured()
-        let session = AVAudioSession.sharedInstance()
-        previousCategory = session.category
-        previousMode = session.mode
-        previousOptions = session.categoryOptions
-        // Marked first so deactivate() restores the category even if activation throws.
-        isActivated = true
-        try session.setCategory(.playAndRecord, mode: .default,
-                                options: [.defaultToSpeaker, .duckOthers, .allowBluetoothHFP])
-        try session.setActive(true, options: [])
+        releaseMicrophone = try AppAudioSession.acquireMicrophone(
+            mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetoothHFP])
         #endif
     }
 
-    /// Deactivate and restore previous audio session state.
     func deactivate() {
-        guard isActivated else { return }
+        releaseMicrophone?()
+        releaseMicrophone = nil
+    }
 
-        #if os(iOS) || os(visionOS)
-        let session = AVAudioSession.sharedInstance()
-        do {
-            if let category = previousCategory {
-                try session.setCategory(
-                    category,
-                    mode: previousMode ?? .default,
-                    options: previousOptions ?? []
-                )
-            }
-            try session.setActive(false, options: [.notifyOthersOnDeactivation])
-            Self.logger.info("Audio session deactivated, restored previous state")
-        } catch {
-            Self.logger.error("Failed to deactivate audio session: \(error.localizedDescription)")
-        }
-
-        previousCategory = nil
-        previousMode = nil
-        previousOptions = nil
-        #endif
-
-        isActivated = false
+    deinit {
+        releaseMicrophone?()
     }
 }
 #endif
