@@ -518,6 +518,7 @@ struct MainView: View {
                         }
                         .frame(height: TabMetrics.tabBarHeight)
                         .padding(workspace.headerInsets)
+                        .zIndex(externalDisplay.isPresenting ? 1 : 0)
                         .background {
                             if workspace.headerSharesTopBand
                                 && topTabStyle.usesStripLayout {

@@ -1161,8 +1161,10 @@ extension MainView {
         // Clip at the expanded terminal viewport (which already includes the
         // bottom safe-area escape) so they cannot smear beneath the sidebar.
         // Tabletop's underlap continues below it, past the fold.
-        .clipShape(BottomExtendedRect(bottom: stageWidth == nil ? tabletopUnderlap : 0))
-        .modifier(ExternalDisplayStageModifier(presentation: externalDisplay, bottomInset: stageBottomInset))
+        .modifier(ExternalDisplayStageModifier(
+            presentation: externalDisplay, bottomInset: stageBottomInset,
+            bottomSafeArea: max(containerBottomSafeAreaExpansion, containerSafeAreaBottom),
+            showsControls: layer == .content, tabletopUnderlap: tabletopUnderlap))
     }
 
     /// A pane may be a leaf of exactly one tab's split tree. Two tabs sharing a
@@ -1818,7 +1820,7 @@ enum TabSidebarLayout {
 }
 
 /// A clip rectangle that reaches past its view's bottom edge.
-private struct BottomExtendedRect: Shape {
+struct BottomExtendedRect: Shape {
     let bottom: CGFloat
 
     func path(in rect: CGRect) -> Path {

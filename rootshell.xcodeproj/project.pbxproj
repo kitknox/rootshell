@@ -336,6 +336,7 @@
 		634E1E48B09AF882843F1E3D /* SessionActivityWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47LA00022F360000AABB0002 /* SessionActivityWidgetExtension.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		662CF0D376DF52830CF03170 /* HelixKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47HLX0012FD00000AABB0001 /* HelixKit */; };
 		6732145A59984DB4A3E5F3DD /* joe in CopyFiles */ = {isa = PBXBuildFile; fileRef = 992A6D1173F54B70A4EDBA3E /* joe */; platformFilters = (ios, xros, ); };
+		6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */; };
 		6F56BECFE9E124072519705C /* joe in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47JOE0012FA00000AABB0001 /* joe */; settings = {ATTRIBUTES = (Weak, ); }; };
 		7F940B9B20177E5C2E69B243 /* AppIconRadicalMonoDark.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A100052F9D0BCD009B5D30 /* AppIconRadicalMonoDark.icon */; };
 		827CBEA17215FD6C0884854B /* libarchive_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47LAR0012FF20000AABB0001 /* libarchive_ios */; };
@@ -842,6 +843,7 @@
 		5245580000000000000000D3 /* rootshell/Features/Rex/Protocol/RexTar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexTar.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D4 /* rootshell/Features/Rex/RexCopyCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexCopyCommand.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D5 /* rootshell/Features/Rex/RexScreenPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexScreenPaths.swift; sourceTree = SOURCE_ROOT; };
+		6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift; sourceTree = SOURCE_ROOT; };
 		992A6D1173F54B70A4EDBA3E /* joe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = joe; path = Resources/joe; sourceTree = "<group>"; };
 		DD1249A5776E91521A4BEA8A /* rootshell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = rootshell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/TSSH/Transport/TSSHResizeController.swift; sourceTree = SOURCE_ROOT; };
@@ -1532,6 +1534,7 @@
 				4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */,
 				4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */,
 				4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */,
+				6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */,
 				4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */,
 				47AF04960000000000000B01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift */,
 				F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */,
@@ -2642,6 +2645,7 @@
 				4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */,
 				4B5A0C1E000000000000A03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift in Sources */,
 				4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */,
+				6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */,
 				4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */,
 				47AF04960000000000000A01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift in Sources */,
 				47AF04960000000000000A02 /* rootshell/Core/Terminal/BackgroundExecutionPolicy.swift in Sources */,

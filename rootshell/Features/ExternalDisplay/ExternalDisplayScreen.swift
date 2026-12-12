@@ -60,14 +60,15 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         super.didMoveToWindow()
         displayLink?.invalidate()
         displayLink = nil
-        guard let scene = window?.windowScene else {
+        guard window != nil else {
             releaseContents()
             presentation.update(measuredScreen: nil)
             return
         }
-        // The link retains its target; invalidating on removal breaks the cycle.
-        guard let link = scene.displayLink(target: self, selector: #selector(tick)) else { return }
-        requestMaximumFrameRate(for: link, on: scene.screen)
+        // Drive the mirror from the device like the source renderers. An accessory
+        // scene can stop delivering ticks, and both late terminal frames and
+        // completed WebKit snapshots need another tick to reach the display.
+        let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         displayLink = link
         trackPresenting()
@@ -92,7 +93,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         withObservationTracking {
             _ = presentation.isPresenting
         } onChange: { [weak self] in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.tracksPresenting = false
                 guard self.window != nil else { return }
@@ -120,6 +121,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
 
     private func releaseContents() {
         mirror.releaseContents()
+        presentation.overview?.clear()
         clearSnapshot()
         releaseLive()
     }
@@ -129,7 +131,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
     private func requestMaximumFrameRate(for link: CADisplayLink, on screen: UIScreen) {
         let fps = Float(screen.maximumFramesPerSecond)
         guard fps > 0, link.preferredFrameRateRange.preferred != fps else { return }
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(30, fps), maximum: fps, preferred: fps)
     }
 
     @objc private func tick(_ link: CADisplayLink) {
@@ -137,13 +139,14 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
             suspendPreviewRendering()
             return
         }
-        // The scene's link follows a display change, including one with the same bounds.
+        // Use the accessory's refresh rate as a preference, even after a screen change.
         if let screen = window?.windowScene?.screen { requestMaximumFrameRate(for: link, on: screen) }
         // The displayed tab, as on the device: a cold tab stays hidden until its
         // first frame (nil meanwhile), and rapid switching skips the tabs between.
         let tab = tabsModel.flatMap { model in model.displayedTabID.flatMap(model.tab(withID:)) }
         if let tab, let source = snapshotSource(in: tab) {
             if mirror.tab != nil { mirror.releaseContents() }
+            presentation.overview?.sync(tab: nil, detached: source.view)
             if let view = source.view, PaneLayerMirror.canMirror(view) {
                 syncLive(of: view, id: source.id, fill: source.fill)
                 // No shareable picture yet (connecting, a CGImage fallback).
@@ -166,6 +169,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         let fill = tab?.focusedTerminal?.paneBackgroundColor?.withAlphaComponent(1) ?? .black
         if backgroundColor != fill { backgroundColor = fill }
         mirror.sync(refreshSnapshots: true)
+        presentation.overview?.sync(tab: tab)
     }
 
     /// A remote screen taken full screen leaves the split layout.

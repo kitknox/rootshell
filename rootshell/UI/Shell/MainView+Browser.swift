@@ -178,7 +178,9 @@ extension MainView {
     /// Only a full-tab page may claim the column under the front rail.
     /// Never move an adjacent terminal or a floating card behind the buttons.
     var canWidenBrowser: Bool {
-        guard duoLayout.hasHinge, duoLayout.isFrontDisplay, browserActionsInRail,
+        // Presenter mode must keep the whole preview beside the device rail.
+        // Its safe insets have no place in the external page's layout.
+        guard !externalDisplay.isPresenting, duoLayout.hasHinge, duoLayout.isFrontDisplay, browserActionsInRail,
               let browser = focusedBrowserPane else { return false }
         let tree = terminals[selectedTabIndex].splitTree
         return tree.paneCount == 1 && tree.first === browser

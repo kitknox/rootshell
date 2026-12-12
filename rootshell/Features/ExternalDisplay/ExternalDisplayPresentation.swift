@@ -48,6 +48,20 @@ final class ExternalDisplayPresentation {
     /// Where the bar's font size buttons act, as the keyboard shortcuts do.
     var focusedTerminal: Ghostty.TerminalView? { tabsModel?.selectedTab?.focusedTerminal }
 
+    var tabPreview: ExternalPreviewState? {
+        guard isPresenting, tabsModel?.fullScreenPaneID == nil else { return nil }
+        return tabsModel?.selectedTab?.externalPreview
+    }
+
+    @ObservationIgnored weak var overview: ExternalOverviewView?
+
+    /// Never crop a terminal or another pane out of the device's split layout.
+    var presentedBrowser: BrowserPaneView? {
+        guard isPresenting, let tab = tabsModel?.selectedTab,
+              tab.splitTree.paneCount == 1 else { return nil }
+        return tab.focusedPane as? BrowserPaneView
+    }
+
     func attach(windowId: String, tabsModel: TabsModel) {
         if let old = self.windowId, old != windowId {
             Self.contentScales[old] = nil
@@ -113,7 +127,7 @@ final class ExternalDisplayPresentation {
                 terminal.refreshContentScale()
             }
             for pane in tab.splitTree {
-                (pane as? VNCPaneView)?.refreshMatchClientDensity()
+                (pane as? RemoteScreenPane)?.refreshDisplayLayout()
             }
         }
         #if !targetEnvironment(macCatalyst) && !os(visionOS)

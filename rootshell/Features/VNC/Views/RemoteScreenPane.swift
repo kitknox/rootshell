@@ -49,6 +49,7 @@ protocol RemoteScreenPane: ConnectionPane {
     func routeReservedKeyboardShortcutToVNC(_ shortcut: VNCReservedKeyboardShortcut) -> Bool
 
     var fullScreenController: PaneFullScreenController? { get set }
+    func refreshDisplayLayout()
     func fullScreenDidEnter()
     func fullScreenDidSuspendForTabChange()
     func rehostHostingController(under parent: UIViewController)
@@ -72,11 +73,20 @@ enum RemoteScreenPreDisconnectPhase: Equatable {
 extension RemoteScreenPane {
     var keyboardToolbarContext: ToolbarContext { .screenSharing }
 
+    /// A transformed pane travels under the phone's safe edges as the
+    /// overview pans. The stage already reserves those edges and the keyboard.
+    var remoteSafeAreaRegions: SafeAreaRegions {
+        ExternalDisplayPresentation.contentScale(forWindow: windowId) == nil ? .all : []
+    }
+
     /// The full-screen takeover covers a Duo's side rail, whose column the
     /// window still reports as safe area; the HUD may dock at that edge.
     var hudSafeAreaEdges: Edge.Set {
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
-        isDetachedForFullScreen && DuoHingeEvents.hasHinge ? .vertical : .all
+        // The UIKit HUD independently reads safeAreaInsets. Its docked
+        // height feeds both the fitted framebuffer and Match Client.
+        guard !remoteSafeAreaRegions.isEmpty else { return [] }
+        return isDetachedForFullScreen && DuoHingeEvents.hasHinge ? .vertical : .all
         #else
         .all
         #endif

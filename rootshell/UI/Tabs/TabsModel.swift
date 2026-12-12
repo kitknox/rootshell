@@ -250,6 +250,8 @@ nonisolated struct TabOrderProjection: Equatable, Sendable {
 final class TabModel: Identifiable {
     let id = UUID()
     let paneMove = PaneMoveState()
+    /// Local pan and magnification belong to this layout, even across tab switches.
+    let externalPreview = ExternalPreviewState()
     /// Text Above Effect pane backgrounds, pushed by this tab's split host.
     let paneUnderlay = PaneUnderlayModel()
     /// Stops a delayed move reply from overriding a newer focus choice.

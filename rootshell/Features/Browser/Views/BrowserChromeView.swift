@@ -19,9 +19,14 @@ struct BrowserChromeView: View {
     let model: BrowserPageModel
     let session: BrowserSession
 
+    var isPresenter = false
+
     var body: some View {
-        BrowserChromeContent(pane: pane, model: model, session: session)
-            .browserThemed(pane)
+        // Only one editor and one set of sheet presenters own the pane at a time.
+        if model.usesPresenterControls == isPresenter {
+            BrowserChromeContent(pane: pane, model: model, session: session)
+                .browserThemed(pane)
+        }
     }
 }
 
@@ -59,14 +64,14 @@ private struct BrowserChromeContent: View {
                     addressField(layout: layout)
                     if editing {
                         cancelButton
+                    } else if rail && model.usesPresenterControls {
+                        shieldButton.browserGlass(surface: colors.bar)
                     } else if !rail {
                         if layout.showsForwardAndShield {
                             shieldButton.browserGlass(surface: colors.bar)
                                 .browserSideControl(hidden: slim)
                         }
-                        Menu {
-                            BrowserPageMenuItems(pane: pane, model: model, session: session, layout: layout)
-                        } label: {
+                        BrowserPageMenu(pane: pane, layout: layout) {
                             Image(systemName: atBottom ? "ellipsis" : "ellipsis.circle")
                                 .font(.system(size: 18, weight: .medium))
                                 .frame(width: buttonSize, height: buttonSize)
@@ -231,8 +236,8 @@ private struct BrowserChromeContent: View {
     private func addressField(layout: BrowserBarLayout) -> some View {
         let editing = model.isEditingAddress
         let slim = model.chromeCollapsed
-        let showsRoute = layout.showsRouteAndReload && !model.controlsInRail && !editing
-        let showsReload = showsRoute && (model.isLoading || model.url != nil)
+        let showsRoute = layout.showsRouteAndReload && (!model.controlsInRail || model.usesPresenterControls) && !editing
+        let showsReload = showsRoute && !model.controlsInRail && (model.isLoading || model.url != nil)
         return HStack(spacing: 0) {
             if showsRoute { routeChip(showLabel: layout.showsRouteLabel) }
             HStack(spacing: 5) {
@@ -462,6 +467,59 @@ enum BrowserShieldIcon {
     }
 }
 
+/// Rapid-click menus on the iPhone can abort inside UIKit while attaching
+/// the menu's keyboard layout guide. Use a regular sheet for both ways of
+/// opening the page actions, including the Duo toolbar.
+private struct BrowserPageMenu<Label: View>: View {
+    let pane: BrowserPaneView
+    let layout: BrowserBarLayout
+    var offersWideView = false
+    @ViewBuilder let label: () -> Label
+    @State private var presented = false
+    @State private var pending: (() -> Void)?
+    @Environment(\.sheetThemeColors) private var sheetColors
+
+    var body: some View {
+        if #available(iOS 27.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+            Button { presented = true } label: { label() }
+                .sheet(isPresented: $presented, onDismiss: runSelection) {
+                    NavigationStack {
+                        List {
+                            BrowserPageMenuItems(pane: pane, model: pane.model, session: pane.session,
+                                                 layout: layout, offersWideView: offersWideView) { action in
+                                pending = action
+                                presented = false
+                            }
+                            .themedRow()
+                        }
+                        .themedList()
+                        .labelStyle(.titleAndIcon)
+                        .navigationTitle(String(localized: "Page Menu", comment: "Browser button"))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button(String(localized: "Done", comment: "Button")) { presented = false }
+                            }
+                        }
+                    }
+                    .themedSubSheet(sheetColors)
+                }
+        } else {
+            Menu {
+                BrowserPageMenuItems(pane: pane, model: pane.model, session: pane.session,
+                                     layout: layout, offersWideView: offersWideView)
+            } label: { label() }
+        }
+    }
+
+    // A selection may open another sheet, replace the tab or close this pane.
+    private func runSelection() {
+        let action = pending
+        pending = nil
+        action?()
+    }
+}
+
 /// The page menu's items, shared by the bar's menu and the Duo rail's.
 struct BrowserPageMenuItems: View {
     let pane: BrowserPaneView
@@ -469,12 +527,13 @@ struct BrowserPageMenuItems: View {
     let session: BrowserSession
     let layout: BrowserBarLayout
     var offersWideView = false
+    var select: ((@escaping () -> Void) -> Void)?
     @State private var history = BrowserHistory.shared
 
     var body: some View {
         if UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs {
             Section {
-                Button {
+                actionButton {
                     if let text = UIPasteboard.general.url?.absoluteString ?? UIPasteboard.general.string {
                         pane.submitAddress(text)
                     }
@@ -482,52 +541,52 @@ struct BrowserPageMenuItems: View {
             }
         }
         Section {
-            Button { postNewPage(.tab) } label: { Label(String(localized: "New Browser Tab", comment: "Browser menu"), systemImage: "plus.square.on.square") }
-            Button { postNewPage(.privateTab) } label: { Label(String(localized: "New Private Tab", comment: "Browser menu"), systemImage: "eye.slash") }
+            actionButton { postNewPage(.tab) } label: { Label(String(localized: "New Browser Tab", comment: "Browser menu"), systemImage: "plus.square.on.square") }
+            actionButton { postNewPage(.privateTab) } label: { Label(String(localized: "New Private Tab", comment: "Browser menu"), systemImage: "eye.slash") }
             if let url = model.url, LocalFloatingPanes.tab(of: pane) != nil {
-                Button { pane.open(url, placement: .split(.right)) } label: { Label(String(localized: "Open in Split", comment: "Browser menu"), systemImage: "rectangle.split.2x1") }
-                Button { pane.open(url, placement: .floating) } label: { Label(String(localized: "Open in Floating Pane", comment: "Browser menu"), systemImage: "macwindow.badge.plus") }
+                actionButton { pane.open(url, placement: .split(.right)) } label: { Label(String(localized: "Open in Split", comment: "Browser menu"), systemImage: "rectangle.split.2x1") }
+                actionButton { pane.open(url, placement: .floating) } label: { Label(String(localized: "Open in Floating Pane", comment: "Browser menu"), systemImage: "macwindow.badge.plus") }
             }
         }
         if !layout.showsForwardAndShield || offersWideView {
             Section {
                 if offersWideView {
-                    BrowserWideViewButton(pane: pane)
+                    BrowserWideViewButton(pane: pane, select: select)
                 }
                 if !layout.showsForwardAndShield {
-                    Button { pane.goForward() } label: { Label(String(localized: "Forward", comment: "Browser button"), systemImage: "chevron.forward") }
+                    actionButton { pane.goForward() } label: { Label(String(localized: "Forward", comment: "Browser button"), systemImage: "chevron.forward") }
                         .disabled(!model.canGoForward)
                     if model.isLoading {
-                        Button { pane.stopLoading() } label: { Label(String(localized: "Stop", comment: "Browser button"), systemImage: "xmark") }
+                        actionButton { pane.stopLoading() } label: { Label(String(localized: "Stop", comment: "Browser button"), systemImage: "xmark") }
                     } else {
-                        Button { pane.reload() } label: { Label(String(localized: "Reload", comment: "Browser button"), systemImage: "arrow.clockwise") }
+                        actionButton { pane.reload() } label: { Label(String(localized: "Reload", comment: "Browser button"), systemImage: "arrow.clockwise") }
                     }
                 }
                 if !layout.showsRouteAndReload {
-                    Button { model.showsRoute = true } label: {
+                    actionButton { model.showsRoute = true } label: {
                         Label(String(localized: "Route: \(session.routeLabel)", comment: "Browser route chip accessibility label"),
                               systemImage: session.route.iconName)
                     }
                 }
-                Button { model.showsShield = true } label: {
+                actionButton { model.showsShield = true } label: {
                     Label(String(localized: "Content Blocking", comment: "Browser button"),
                           systemImage: BrowserShieldIcon.name(for: session))
                 }
             }
         }
         Section {
-            Button { pane.presentFind() } label: { Label(String(localized: "Find on Page", comment: "Browser menu"), systemImage: "magnifyingglass") }
-            Menu {
-                Button { pane.stepZoom(1) } label: { Label(String(localized: "Zoom In", comment: "Browser menu"), systemImage: "plus.magnifyingglass") }
-                Button { pane.stepZoom(-1) } label: { Label(String(localized: "Zoom Out", comment: "Browser menu"), systemImage: "minus.magnifyingglass") }
-                Button { pane.setZoom(1) } label: { Text(String(localized: "Actual Size", comment: "Browser menu")) }
+            actionButton { pane.presentFind() } label: { Label(String(localized: "Find on Page", comment: "Browser menu"), systemImage: "magnifyingglass") }
+            submenu {
+                actionButton { pane.stepZoom(1) } label: { Label(String(localized: "Zoom In", comment: "Browser menu"), systemImage: "plus.magnifyingglass") }
+                actionButton { pane.stepZoom(-1) } label: { Label(String(localized: "Zoom Out", comment: "Browser menu"), systemImage: "minus.magnifyingglass") }
+                actionButton { pane.setZoom(1) } label: { Text(String(localized: "Actual Size", comment: "Browser menu")) }
             } label: {
                 Label(String(localized: "Zoom (\(Int((model.pageZoom * 100).rounded()))%)", comment: "Browser menu"), systemImage: "textformat.size")
             }
             Toggle(isOn: Binding(get: { session.requestsDesktopSite }, set: { session.requestsDesktopSite = $0; pane.applySessionSettings() })) {
                 Label(String(localized: "Request Desktop Site", comment: "Browser menu"), systemImage: "desktopcomputer")
             }
-            Menu {
+            submenu {
                 Picker(selection: Binding(get: { session.userAgent.storageValue }, set: { value in
                     session.userAgent = BrowserUserAgent(storageValue: value)
                     pane.applySessionSettings()
@@ -540,10 +599,10 @@ struct BrowserPageMenuItems: View {
                     }
                 } label: { EmptyView() }
                 .pickerStyle(.inline)
-                Button(String(localized: "Custom…", comment: "Browser menu")) {
+                actionButton {
                     if case .custom(let value) = session.userAgent { model.customAgentText = value }
                     model.showsCustomAgent = true
-                }
+                } label: { Text(String(localized: "Custom…", comment: "Browser menu")) }
             } label: {
                 Label(String(localized: "User Agent: \(session.userAgent.displayName)", comment: "Browser menu"), systemImage: "person.text.rectangle")
             }
@@ -553,33 +612,33 @@ struct BrowserPageMenuItems: View {
         }
         if let url = model.url {
             Section {
-                Button {
+                actionButton {
                     history.toggleBookmark(url: url, title: model.title)
                 } label: {
                     Label(history.isBookmarked(url) ? String(localized: "Remove Bookmark", comment: "Browser menu") : String(localized: "Add Bookmark", comment: "Browser menu"),
                           systemImage: history.isBookmarked(url) ? "bookmark.slash" : "bookmark")
                 }
-                Button { pane.share(url) } label: { Label(String(localized: "Share…", comment: "Browser menu"), systemImage: "square.and.arrow.up") }
-                Button { UIPasteboard.general.url = url } label: { Label(String(localized: "Copy Link", comment: "Browser menu"), systemImage: "link") }
-                Button { UIApplication.shared.open(url) } label: { Label(String(localized: "Open in Default Browser", comment: "Browser menu"), systemImage: "safari") }
+                actionButton { pane.share(url) } label: { Label(String(localized: "Share…", comment: "Browser menu"), systemImage: "square.and.arrow.up") }
+                actionButton { UIPasteboard.general.url = url } label: { Label(String(localized: "Copy Link", comment: "Browser menu"), systemImage: "link") }
+                actionButton { UIApplication.shared.open(url) } label: { Label(String(localized: "Open in Default Browser", comment: "Browser menu"), systemImage: "safari") }
             }
         }
         Section {
-            Button { model.sheet = .library } label: { Label(String(localized: "Bookmarks & History", comment: "Browser menu"), systemImage: "book") }
+            actionButton { model.sheet = .library } label: { Label(String(localized: "Bookmarks & History", comment: "Browser menu"), systemImage: "book") }
             if !model.downloads.isEmpty {
-                Button { model.sheet = .downloads } label: { Label(String(localized: "Downloads", comment: "Browser menu"), systemImage: "arrow.down.circle") }
+                actionButton { model.sheet = .downloads } label: { Label(String(localized: "Downloads", comment: "Browser menu"), systemImage: "arrow.down.circle") }
             }
-            Button { model.sheet = .log } label: { Label(String(localized: "Connection Log", comment: "Browser menu"), systemImage: "list.bullet.rectangle") }
+            actionButton { model.sheet = .log } label: { Label(String(localized: "Connection Log", comment: "Browser menu"), systemImage: "list.bullet.rectangle") }
             if session.profileID != nil {
-                Button { session.saveToProfile() } label: { Label(String(localized: "Save Settings to Profile", comment: "Browser menu"), systemImage: "square.and.arrow.down") }
+                actionButton { session.saveToProfile() } label: { Label(String(localized: "Save Settings to Profile", comment: "Browser menu"), systemImage: "square.and.arrow.down") }
             }
-            Button(role: .destructive) {
+            actionButton(role: .destructive) {
                 Task { await session.clearWebsiteData(); pane.reload() }
             } label: { Label(String(localized: "Clear Website Data", comment: "Browser menu"), systemImage: "trash") }
         }
         if let (controller, tab) = pane.paneFloatingContext, let action = controller.floatAction(for: pane, in: tab) {
             Section {
-                Button { pane.menuFloatPane(nil) } label: {
+                actionButton { pane.menuFloatPane(nil) } label: {
                     Label(action == .float
                           ? String(localized: "Float Pane", comment: "Floating panes: float a pane over the layout")
                           : String(localized: "Dock Pane", comment: "Floating panes: put a floating pane back into the layout"),
@@ -588,9 +647,26 @@ struct BrowserPageMenuItems: View {
             }
         }
         Section {
-            Button { pane.closePage() } label: {
+            actionButton { pane.closePage() } label: {
                 Label(String(localized: "Close Page", comment: "Browser menu: close this browser pane"), systemImage: "xmark")
             }
+        }
+    }
+
+    private func actionButton<Content: View>(role: ButtonRole? = nil, action: @escaping () -> Void,
+                                             @ViewBuilder label: () -> Content) -> some View {
+        Button(role: role) {
+            if let select { select(action) } else { action() }
+        } label: { label() }
+    }
+
+    @ViewBuilder
+    private func submenu<Content: View, Label: View>(@ViewBuilder content: @escaping () -> Content,
+                                                     @ViewBuilder label: () -> Label) -> some View {
+        if select != nil {
+            DisclosureGroup(content: content, label: label)
+        } else {
+            Menu(content: content, label: label)
         }
     }
 
@@ -602,9 +678,13 @@ struct BrowserPageMenuItems: View {
 
 private struct BrowserWideViewButton: View {
     let pane: BrowserPaneView
+    var select: ((@escaping () -> Void) -> Void)?
 
     var body: some View {
-        Button { pane.wideViewEnabled.toggle() } label: {
+        Button {
+            let toggle = { pane.wideViewEnabled.toggle() }
+            if let select { select(toggle) } else { toggle() }
+        } label: {
             Label(pane.wideViewEnabled
                   ? String(localized: "Use Standard Width", comment: "Duo browser rail button")
                   : String(localized: "Use Wide View", comment: "Duo browser rail button"),
@@ -649,31 +729,34 @@ struct BrowserRailItems: ToolbarContent {
             .labelStyle(.iconOnly)
         }
         .visibilityPriority(.high)
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { model.showsRoute = true } label: {
-                Label(String(localized: "Route: \(BrowserSession.label(for: model.route))", comment: "Browser route chip accessibility label"), systemImage: model.route.iconName)
-            }
-            .labelStyle(.iconOnly)
-            .tint(BrowserRouteTint.color(for: session, colors: colors))
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            if offersWideView {
-                BrowserWideViewButton(pane: pane).labelStyle(.iconOnly)
-            } else {
-                Button { model.showsShield = true } label: {
-                    Label(String(localized: "Content Blocking", comment: "Browser button"), systemImage: BrowserShieldIcon.name(for: session))
+        // The unscaled address bar carries route and shield while presenting.
+        // Leave room for the page button instead of a system overflow menu.
+        if !model.usesPresenterControls {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { model.showsRoute = true } label: {
+                    Label(String(localized: "Route: \(BrowserSession.label(for: model.route))", comment: "Browser route chip accessibility label"), systemImage: model.route.iconName)
                 }
                 .labelStyle(.iconOnly)
+                .tint(BrowserRouteTint.color(for: session, colors: colors))
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                if offersWideView {
+                    BrowserWideViewButton(pane: pane).labelStyle(.iconOnly)
+                } else {
+                    Button { model.showsShield = true } label: {
+                        Label(String(localized: "Content Blocking", comment: "Browser button"), systemImage: BrowserShieldIcon.name(for: session))
+                    }
+                    .labelStyle(.iconOnly)
+                }
+            }
+            .visibilityPriority(offersWideView ? .high : .automatic)
         }
-        .visibilityPriority(offersWideView ? .high : .automatic)
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                BrowserPageMenuItems(pane: pane, model: model, session: session, layout: .regular, offersWideView: offersWideView)
-            } label: {
+            BrowserPageMenu(pane: pane, layout: .regular, offersWideView: offersWideView) {
                 Label(String(localized: "Page Menu", comment: "Browser button"), systemImage: "ellipsis.circle")
             }
             .labelStyle(.iconOnly)
         }
+        .visibilityPriority(model.usesPresenterControls ? .high : .automatic)
     }
 }

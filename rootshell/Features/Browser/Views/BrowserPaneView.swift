@@ -38,7 +38,7 @@ final class BrowserPageModel {
     var isEditingAddress: Bool { address.isEditing }
     /// Keep the underlying page (including certificate and error prompts)
     /// up to date while suggestions cover it.
-    var visibleOverlay: Overlay? { isEditingAddress ? .suggestions : overlay }
+    var visibleOverlay: Overlay? { isEditingAddress && !usesPresenterControls ? .suggestions : overlay }
     var overlay: Overlay?
     var pageZoom: Double = 1
     var downloads: [BrowserDownloadItem] = []
@@ -55,6 +55,8 @@ final class BrowserPageModel {
     var customAgentText = ""
     /// A Duo side rail carries the bar's buttons.
     var controlsInRail = false
+    var usesPresenterControls = false
+    let externalPreview = ExternalPreviewState()
     /// Only iPhone places the address within thumb reach at the bottom.
     var chromeAtBottom = false
     var chromeCollapsed = false
@@ -132,8 +134,10 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var chromeHost: UIHostingController<BrowserChromeView>?
     private var overlayHost: UIHostingController<BrowserOverlayView>?
     // The external display mirrors the controls separately from the web page.
-    var chromeView: UIView? { chromeHost?.viewIfLoaded }
+    var chromeView: UIView? { model.usesPresenterControls ? nil : chromeHost?.viewIfLoaded }
     var overlayView: UIView? { overlayHost?.viewIfLoaded }
+    weak var previewOverview: CALayer?
+    weak var dragPreview: CALayer?
 
     private let titleSubject = CurrentValueSubject<String, Never>("")
     private var observations: [NSKeyValueObservation] = []
@@ -254,8 +258,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         // remaining home-indicator clearance only once, outside the controls.
         // Resizing the hosting view during collapse would jump its origin
         // before SwiftUI could animate the capsule.
-        let height = Self.barHeight
-        let bottomInset = atBottom ? safeAreaInsets.bottom : 0
+        let height = model.usesPresenterControls ? 0 : Self.barHeight
+        let bottomInset = atBottom && !model.usesPresenterControls ? safeAreaInsets.bottom : 0
         let chrome = CGRect(x: 0, y: atBottom ? max(0, bounds.height - height - bottomInset) : 0,
                             width: bounds.width, height: height + bottomInset)
         let content = atBottom
@@ -377,12 +381,28 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     // MARK: - Hosts
 
+    /// The presenter owns the address field outside the scaled stage. Preserve
+    /// the current draft and refocus once the replacement editor is mounted.
+    func setPresenterControls(_ enabled: Bool) {
+        guard model.usesPresenterControls != enabled else { return }
+        let previous = addressField
+        addressField = nil
+        if model.isEditingAddress { model.address.requestFocus() }
+        previous?.resignFirstResponder()
+        model.usesPresenterControls = enabled
+        chromeHost?.view.isHidden = enabled
+        expandChrome()
+        updateOverlayVisibility()
+        setNeedsLayout()
+    }
+
     private func installHostsIfNeeded() {
         guard chromeHost == nil, let parent = presentingController() else { return }
         let chrome = UIHostingController(rootView: BrowserChromeView(pane: self, model: model, session: session))
         chrome.view.backgroundColor = .clear
         chrome.sizingOptions = []
         chrome.safeAreaRegions = []
+        chrome.view.isHidden = model.usesPresenterControls
         parent.addChild(chrome)
         addSubview(chrome.view)
         chrome.didMove(toParent: parent)
@@ -769,6 +789,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             MenuShortcutState.shared.setPaneShortcutPolicy(.standard, for: self)
             if !skipResign {
                 webView?.resignFirstResponder()
+                addressField?.resignFirstResponder()
                 endEditing(true)
             }
             return false
@@ -780,6 +801,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         guard window != nil else { return false }
         // The address field is part of this pane; leave it the keyboard, and
         // hand it back if the app or window took it mid-edit.
+        if addressField?.isFirstResponder == true { return true }
         if let chrome = chromeHost?.view, Self.containsFirstResponder(chrome) { return true }
         if model.address.needsFocus { return applyAddressFocusIfNeeded() }
         if model.isEditingAddress { return false }
@@ -797,6 +819,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         overlayOwnsKeyboard = owns
         if owns {
             webView?.resignFirstResponder()
+            addressField?.resignFirstResponder()
             endEditing(true)
         } else {
             DispatchQueue.main.async { [weak self] in self?.reclaimKeyboard(attempt: 0) }
@@ -1234,8 +1257,11 @@ extension BrowserPaneView: WKUIDelegate {
     func share(_ url: URL) {
         guard let presenter = presentingController() else { return }
         let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        controller.popoverPresentationController?.sourceView = chromeHost?.view ?? self
-        controller.popoverPresentationController?.sourceRect = CGRect(x: bounds.width - 40, y: 0, width: 40, height: Self.barHeight)
+        let anchor = model.usesPresenterControls ? addressField : chromeView
+        let source = anchor ?? self
+        controller.popoverPresentationController?.sourceView = source
+        controller.popoverPresentationController?.sourceRect = CGRect(
+            x: max(0, source.bounds.maxX - 40), y: 0, width: 40, height: min(source.bounds.height, Self.barHeight))
         presenter.present(controller, animated: true)
     }
 }
@@ -1357,7 +1383,7 @@ extension BrowserPaneView: UIScrollViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard scrollView === webView?.scrollView else { return }
+        guard scrollView === webView?.scrollView, !model.usesPresenterControls else { return }
         let y = scrollView.contentOffset.y
         let top = -scrollView.adjustedContentInset.top
         if y <= top {

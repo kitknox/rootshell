@@ -28,6 +28,9 @@ final class PaneFullScreenController {
     /// its normal layout once the detach flag clears.
     private weak var formerHost: SplitTreeHostingView?
     private weak var tabsModel: TabsModel?
+    private weak var presentation: ExternalDisplayPresentation?
+    private var preview = ExternalPreviewState()
+    private var controlsHost: UIHostingController<ExternalPreviewControls>?
     private var onDidExit: ((any RemoteScreenPane) -> Void)?
     private var failureOverlayHost: UIHostingController<RemoteScreenThemedSurface<VNCConnectionFailureCard>>?
     private var observationActive = false
@@ -43,13 +46,16 @@ final class PaneFullScreenController {
     /// Check the pane out of split layout and take over the window.
     /// `onDidExit` runs after every exit that leaves the pane alive in a tab
     /// (focus restoration); teardown paths (pane closed, retargeted) skip it.
-    func enter(_ pane: any RemoteScreenPane, tabsModel: TabsModel, onDidExit: ((any RemoteScreenPane) -> Void)?) {
+    func enter(_ pane: any RemoteScreenPane, tabsModel: TabsModel, presentation: ExternalDisplayPresentation,
+               onDidExit: ((any RemoteScreenPane) -> Void)?) {
         guard container == nil else { return }
         guard !pane.isDetachedForFullScreen, let window = pane.window else { return }
 
         Self.logger.info("Entering full screen for pane \(pane.uuid)")
         self.pane = pane
         self.tabsModel = tabsModel
+        self.presentation = presentation
+        preview = ExternalPreviewState()
         self.onDidExit = onDidExit
         formerHost = pane.superview as? SplitTreeHostingView
 
@@ -88,8 +94,10 @@ final class PaneFullScreenController {
         pane.applyPaneCorners(rounded: false)
         pane.clipsToBounds = false
         pane.autoresizingMask = []
-        container.insertSubview(pane, at: 0)
-        pane.frame = container.convert(startFrame, from: window)
+        container.viewport.addSubview(pane)
+        if !presentation.isPresenting {
+            pane.frame = container.convert(startFrame, from: window)
+        }
 
         // The child hosting controller's parent VC was discovered from the
         // responder chain at attach time and is no longer an ancestor once
@@ -101,14 +109,19 @@ final class PaneFullScreenController {
         }
 
         let target = paneFrame(for: pane, in: container)
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
-            pane.frame = target
-            pane.layoutIfNeeded()
-        } completion: { [weak self] _ in
-            // Re-snap in case a rotation or keyboard change landed
-            // mid-animation; a no-op once an exit has taken the pane back.
-            self?.isEnterAnimating = false
-            self?.layoutPane(animated: false)
+        if presentation.isPresenting {
+            isEnterAnimating = false
+            layoutPane(animated: false)
+        } else {
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+                pane.frame = target
+                pane.layoutIfNeeded()
+            } completion: { [weak self] _ in
+                // Re-snap in case a rotation or keyboard change landed
+                // mid-animation; a no-op once an exit has taken the pane back.
+                self?.isEnterAnimating = false
+                self?.layoutPane(animated: false)
+            }
         }
 
         formerHost?.setNeedsLayout()
@@ -149,9 +162,20 @@ final class PaneFullScreenController {
     }
 
     private func layoutPane(animated: Bool) {
-        guard let container, let pane, pane.superview === container,
+        guard let container, let pane, pane.superview === container.viewport,
               !isEnterAnimating, !isExitAnimating else { return }
         let target = paneFrame(for: pane, in: container)
+        if let presentation, let stage = presentation.stageSize {
+            layoutPreview(pane: pane, in: container, frame: target, presentation: presentation, stage: stage)
+            return
+        }
+        // Disconnecting while still in full screen animates from the last
+        // visible rectangle. A handback to a split must keep the stage bounds.
+        if controlsHost != nil {
+            let displayed = pane.convert(pane.bounds, to: container)
+            removePreview(in: container)
+            pane.frame = displayed
+        }
         guard pane.frame != target else { return }
         guard animated else {
             pane.frame = target
@@ -163,12 +187,63 @@ final class PaneFullScreenController {
         }
     }
 
+    /// A full-screen remote leaves the tab host. Keep its logical size fixed
+    /// at the external stage and apply phone zoom only inside the local clip.
+    private func layoutPreview(pane: any RemoteScreenPane, in container: PaneFullScreenContainerView,
+                               frame: CGRect, presentation: ExternalDisplayPresentation, stage: CGSize) {
+        let safe = frame.intersection(container.bounds.inset(by: container.safeAreaInsets))
+        guard !safe.isEmpty else { return }
+        let regions = ExternalPreviewRegions(space: safe.size, stage: stage, browser: false, addressHeight: 0)
+        let layout = ExternalPreviewLayout(stage: stage, available: regions.viewport, zoom: preview.zoom ?? 1,
+                                          center: preview.center ?? CGPoint(x: 0.5, y: 0.5))
+        container.viewport.frame = CGRect(origin: safe.origin, size: regions.viewport)
+        pane.bounds.size = stage
+        pane.center = CGPoint(x: layout.origin.x + stage.width * layout.scale / 2,
+                              y: layout.origin.y + stage.height * layout.scale / 2)
+        pane.transform = CGAffineTransform(scaleX: layout.scale, y: layout.scale)
+
+        let controls = ExternalPreviewControls(presentation: presentation, state: preview, layout: layout, stage: stage)
+        let rect = regions.controls.offsetBy(dx: safe.minX, dy: safe.minY)
+        if let host = controlsHost {
+            if host.rootView.layout != layout || host.rootView.stage != stage {
+                host.rootView = controls
+            }
+            if host.view.frame != rect { host.view.frame = rect }
+        } else {
+            let host = UIHostingController(rootView: controls)
+            host.safeAreaRegions = []
+            host.view.backgroundColor = .black
+            host.overrideUserInterfaceStyle = .dark
+            host.view.frame = rect
+            container.insertSubview(host.view, aboveSubview: container.viewport)
+            if let root = container.window?.rootViewController {
+                root.addChild(host)
+                host.didMove(toParent: root)
+            }
+            controlsHost = host
+        }
+        controlsHost?.view.isHidden = rect.isEmpty
+    }
+
+    private func removePreview(in container: PaneFullScreenContainerView) {
+        guard let host = controlsHost else { return }
+        host.willMove(toParent: nil)
+        host.removeFromParent()
+        host.view.removeFromSuperview()
+        controlsHost = nil
+        pane?.transform = .identity
+        container.viewport.frame = container.bounds
+    }
+
     /// Keyboard frame and toolbar changes both land on EffectManager.
     private func observeKeyboardLayout(generation: Int) {
         guard container != nil, generation == keyboardObservationGeneration else { return }
         withObservationTracking {
             _ = EffectManager.shared.keyboardFrame
             _ = EffectManager.shared.keyboardStateVersion
+            _ = presentation?.stageSize
+            _ = preview.zoom
+            _ = preview.center
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -195,6 +270,13 @@ final class PaneFullScreenController {
         observationActive = false
         removeFailureOverlay()
         container.beginExitTransition()
+        // Both the split slot converted into window space and the phone
+        // preview are scaled. Neither is a valid size for Match Client.
+        if presentation?.isPresenting == true {
+            finishExit()
+            return
+        }
+        removePreview(in: container)
 
         let target: CGRect? = {
             guard animated,
@@ -269,6 +351,7 @@ final class PaneFullScreenController {
 
     private func finishExit() {
         guard let container else { return }
+        container.onLayout = nil
         isEnterAnimating = false
         isExitAnimating = false
         observationActive = false
@@ -279,6 +362,8 @@ final class PaneFullScreenController {
         ImmersiveChromeManager.shared.endTransientImmersion()
         #endif
 
+        removePreview(in: container)
+        presentation = nil
         let pane = self.pane
         self.container = nil
         self.pane = nil
@@ -295,7 +380,7 @@ final class PaneFullScreenController {
             // Layout didn't re-adopt it (host gone, pane left the tree, or
             // another pane is zoomed): don't leave it inside the dying
             // container; the next layout that includes it picks it up.
-            if pane.superview === container {
+            if pane.superview === container.viewport {
                 pane.removeFromSuperview()
             }
             pane.rehostHostingControllerToCurrentAncestor()
@@ -415,9 +500,15 @@ final class PaneFullScreenController {
 /// deliberately not used, it belongs to the remote).
 final class PaneFullScreenContainerView: UIView {
 
+    let viewport = UIView()
     var onExitRequested: (() -> Void)?
     /// Window resize and rotation: the controller re-fits the pane.
     var onLayout: (() -> Void)?
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -427,6 +518,10 @@ final class PaneFullScreenContainerView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
+        viewport.frame = bounds
+        viewport.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        viewport.clipsToBounds = true
+        addSubview(viewport)
     }
 
     required init?(coder: NSCoder) {

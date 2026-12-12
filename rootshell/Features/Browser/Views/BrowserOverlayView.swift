@@ -31,6 +31,11 @@ private struct BrowserOverlayContent: View {
         ZStack {
             colors.page.ignoresSafeArea()
             switch model.visibleOverlay {
+            case .start where model.usesPresenterControls:
+                // Bookmarks, recent pages, host suggestions and drafts stay on the device.
+                Label(String(localized: "New Page", comment: "Browser page title"), systemImage: "globe")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
             case .start, .suggestions:
                 List {
                     BrowserSuggestions(draft: model.address.draft, currentURL: model.url,
