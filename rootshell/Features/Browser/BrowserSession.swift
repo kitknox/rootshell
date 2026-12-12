@@ -630,6 +630,8 @@ private nonisolated final class BrowserFaviconSessionDelegate: NSObject, URLSess
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
         -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
+        // Background favicon fetches must never identify the user to a site.
+        if space.authenticationMethod == NSURLAuthenticationMethodClientCertificate { return (.useCredential, nil) }
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = space.serverTrust else {
             return (.performDefaultHandling, nil)

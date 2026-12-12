@@ -150,6 +150,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var faviconSubscription: AnyCancellable?
     private var faviconTask: Task<Void, Never>?
     private var pendingTrust: (trust: SecTrust, host: String, port: Int)?
+    private var certificatePrompt: BrowserCertificatePrompt?
     private var backgroundObserver: NSObjectProtocol?
     /// Downloads in flight and where each is saved.
     private var downloadFiles: [ObjectIdentifier: URL] = [:]
@@ -247,6 +248,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil { certificatePrompt?.cancel() }
         if isLogicallyFocused, !isClosed {
             MenuShortcutState.shared.setPaneShortcutPolicy(window == nil ? .standard : .releaseTerminalOnly, for: self)
         }
@@ -337,6 +339,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             if window != nil { ensureWebView() }
             webView?.setAllMediaPlaybackSuspended(false)
         } else {
+            certificatePrompt?.cancel()
             webView?.setAllMediaPlaybackSuspended(true)
         }
     }
@@ -367,6 +370,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
+        certificatePrompt?.cancel()
         MenuShortcutState.shared.setPaneShortcutPolicy(.standard, for: self)
         pendingLoad?.cancel()
         stateSaveTask?.cancel()
@@ -676,6 +680,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     func stopLoading() {
+        certificatePrompt?.cancel()
         pendingLoad?.cancel()
         pendingGET = nil
         webView?.stopLoading()
@@ -744,6 +749,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             return
         }
         pendingLoad?.cancel()
+        certificatePrompt?.cancel()
         // A queued route change can arrive before the first GET commits.
         let nextPage = destination ?? (webView?.url == nil ? pendingGET : nil)
         pendingGET = nil
@@ -1057,6 +1063,7 @@ extension BrowserPaneView: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        certificatePrompt?.cancel()
         expandChrome()
         setOverlay(nil)
     }
@@ -1175,6 +1182,23 @@ extension BrowserPaneView: WKNavigationDelegate {
         -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
         switch space.authenticationMethod {
+        case NSURLAuthenticationMethodClientCertificate:
+            guard let request = BrowserCertificateRequest(space, failures: challenge.previousFailureCount),
+                  certificatePrompt == nil, self.webView === webView, !isClosed, !isOccluded,
+                  window != nil, let presenter = presentingController(),
+                  presenter.presentedViewController == nil, !presenter.isBeingDismissed else {
+                // Only an explicit "Continue Without Certificate" may
+                // establish an anonymous connection for a browser challenge.
+                return (.cancelAuthenticationChallenge, nil)
+            }
+            let prompt = BrowserCertificatePrompt(request, route: session.routeLabel)
+            certificatePrompt = prompt
+            defer { certificatePrompt = nil }
+            let response = await prompt.present(from: presenter, in: self)
+            guard self.webView === webView, !isClosed, !isOccluded, window != nil, !Task.isCancelled else {
+                return (.cancelAuthenticationChallenge, nil)
+            }
+            return response
         case NSURLAuthenticationMethodServerTrust:
             guard let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
             if SecTrustEvaluateWithError(trust, nil) { return (.performDefaultHandling, nil) }

@@ -34,6 +34,9 @@
 
 // CoreWLAN plugin protocol for Mac Catalyst WiFi info
 #import "Core/Networking/CoreWLANPluginProtocol.h"
+#if TARGET_OS_MACCATALYST
+#import "Features/Browser/Network/BrowserIdentityProvider.h"
+#endif
 
 // DNS resolver for AS number lookups.
 // res_query is a macro in resolv.h and doesn't bridge to Swift properly,

@@ -305,6 +305,8 @@
 		4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */; };
 		4B5A0C1E000000000000A03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */; };
 		4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */; };
+		ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */; };
+		ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */; };
 		4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */; };
 		4B5A0C1E000000000000A06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift */; };
 		4E8C080100000000000000A1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */; };
@@ -826,6 +828,8 @@
 		4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/HostRuleMatcher.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Blocking/HostBlocklist.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/BrowserAddressInput.swift; sourceTree = SOURCE_ROOT; };
+		ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Network/BrowserClientIdentity.swift; sourceTree = SOURCE_ROOT; };
+		ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Network/BrowserProxyProbe.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreWire.swift; sourceTree = SOURCE_ROOT; };
@@ -1548,6 +1552,8 @@
 				4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */,
 				4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */,
 				4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */,
+				ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */,
+				ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */,
 				6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */,
 				4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */,
 				4B5A0C1E000000000000B06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift */,
@@ -2664,6 +2670,8 @@
 				4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */,
 				4B5A0C1E000000000000A03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift in Sources */,
 				4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */,
+				ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */,
+				ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */,
 				6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */,
 				4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */,
 				4B5A0C1E000000000000A06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift in Sources */,

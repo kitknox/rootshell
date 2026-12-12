@@ -1,3 +1,4 @@
+#if !CHINA_BUILD
 import XCTest
 
 final class LiveWeatherLogicTests: XCTestCase {
@@ -818,3 +819,4 @@ final class LiveWeatherLogicTests: XCTestCase {
         XCTAssertLessThan(altitude(sunset.addingTimeInterval(600)), 3)
     }
 }
+#endif

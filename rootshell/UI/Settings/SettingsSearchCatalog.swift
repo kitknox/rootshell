@@ -329,6 +329,7 @@ extension SettingsSearchDestination {
         case .browser:
             Meta(section: .connections, title: String(localized: "Browser", comment: "Settings page title"), systemImage: "safari",
                  keywords: ["web", "browser", "route", "proxy", "cellular", "wifi", "ad block", "content blocking", "user agent", "tailscale",
+                            "client certificates", "mtls", "pkcs12", "p12", "pfx", "keychain",
                             "search engine", "suggestions", "autocomplete", "google", "duckduckgo", "duck duck go", "chatgpt", "claude",
                             "appearance", "light", "dark", "system", "theme"])
         case .uploads:

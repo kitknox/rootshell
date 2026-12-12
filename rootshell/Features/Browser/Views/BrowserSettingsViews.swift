@@ -76,6 +76,8 @@ struct BrowserSettingsView: View {
                 Text(String(localized: "Pages opened without a profile use these. A profile can set its own.", comment: "Browser settings footer"))
             }
             Section {
+                NavigationLink(String(localized: "Client Certificates", comment: "Browser setting")) { BrowserClientCertificateView() }
+                    .themedRow()
                 NavigationLink(String(localized: "Content Blocking", comment: "Browser setting")) { BrowserBlockingSettingsView() }
                     .themedRow()
                 Toggle(String(localized: "Block WebRTC on Routed Pages", comment: "Browser setting"), isOn: $blocksWebRTC)
