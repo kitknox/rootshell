@@ -113,15 +113,20 @@ final class BrowserHistory {
     }
 
     /// Bookmarks first, then history by visits and recency.
-    func suggestions(for text: String, limit: Int = 8) -> [(url: URL, title: String, isBookmark: Bool)] {
+    func suggestions(for text: String, limit: Int = 8, includeHistory: Bool = true) -> [(url: URL, title: String, isBookmark: Bool)] {
         loadIfNeeded()
         let query = text.trimmingCharacters(in: .whitespaces).lowercased()
+        let encoded = query.replacingOccurrences(of: " ", with: "%20")
+        let formEncoded = query.replacingOccurrences(of: " ", with: "+")
         func matches(_ url: URL, _ title: String) -> Bool {
-            query.isEmpty || url.absoluteString.lowercased().contains(query) || title.lowercased().contains(query)
+            if query.isEmpty || title.lowercased().contains(query) { return true }
+            let address = url.absoluteString.lowercased()
+            return address.contains(encoded) || (query != encoded && address.contains(formEncoded))
         }
         var results: [(url: URL, title: String, isBookmark: Bool)] = bookmarks
             .filter { matches($0.url, $0.title) }
             .map { ($0.url, $0.title, true) }
+        guard includeHistory else { return Array(results.prefix(limit)) }
         let marked = Set(results.map(\.url))
         let ranked = entries
             .filter { !marked.contains($0.url) && matches($0.url, $0.title) }

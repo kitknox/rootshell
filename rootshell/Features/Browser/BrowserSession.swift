@@ -448,6 +448,27 @@ final class BrowserSession {
         await BrowserSessions.clearData(forJar: base)
     }
 
+    /// Typing must never start a connection outside the page's route or use
+    /// its cookies. If the route isn't ready, the bar still has local matches.
+    func searchSuggestions(for search: BrowserSearch) async -> BrowserSearch.Suggestions {
+        guard !key.isEphemeral, !isShutDown, server?.isListening == true,
+              let proxy = currentProxyConfiguration, let url = search.suggestionURL,
+              SettingsStore.shared.value(Settings.Browser.searchSuggestions),
+              !Task.isCancelled else { return .init() }
+        let config = URLSessionConfiguration.ephemeral
+        config.proxyConfigurations = [proxy]
+        config.httpCookieStorage = nil
+        config.httpCookieAcceptPolicy = .never
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 3
+        let client = URLSession(configuration: config, delegate: BrowserSuggestionDelegate(), delegateQueue: nil)
+        defer { client.invalidateAndCancel() }
+        guard let data = await Self.streamBoundedBody(request: URLRequest(url: url), using: client,
+                                                     maxBytes: 32 * 1024) else { return .init() }
+        return search.suggestions(from: data)
+    }
+
     // MARK: - Favicons (origin-scoped, routed strictly through this session's proxy)
 
     private var currentProxyConfiguration: ProxyConfiguration?
@@ -462,21 +483,6 @@ final class BrowserSession {
         for task in faviconInFlight.values { task.cancel() }
         faviconInFlight.removeAll()
         favicons.resetMemory()
-    }
-
-    /// Canonical `scheme://host[:port]` origin key for HTTP(S) pages.
-    nonisolated static func originKey(for url: URL?) -> String? {
-        guard let url,
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let rawHost = url.host(), !rawHost.isEmpty else { return nil }
-        let host = rawHost.lowercased()
-        let formattedHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        let defaultPort = scheme == "https" ? 443 : 80
-        if let port = url.port, port != defaultPort {
-            return "\(scheme)://\(formattedHost):\(port)"
-        }
-        return "\(scheme)://\(formattedHost)"
     }
 
     /// A single download per origin serves every subscribed pane. Only the
@@ -600,6 +606,15 @@ final class BrowserSession {
         await old?.close()
         await server?.stop()
         server = nil
+    }
+}
+
+private nonisolated final class BrowserSuggestionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 

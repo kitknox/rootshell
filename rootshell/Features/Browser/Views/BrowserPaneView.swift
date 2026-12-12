@@ -34,6 +34,7 @@ final class BrowserPageModel {
     var canGoForward = false
     var isSecure = false
     var address = BrowserAddressBar()
+    var suggestions = BrowserSuggestionSelection()
     var addressText: String { address.text(for: url) }
     var isEditingAddress: Bool { address.isEditing }
     /// Keep the underlying page (including certificate and error prompts)
@@ -114,6 +115,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var appliedRailPercent: UIEdgeInsets = .zero
     private var hasUsedWideView = false
     private weak var addressField: UITextField?
+    private var inlineCompletion = BrowserInlineCompletion()
     private var hasNavigated = false
     /// WebKit can restore the previous page's URL after a provisional failure.
     private var pendingGET: URL?
@@ -216,7 +218,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private func observeFavicon() {
         faviconSubscription = nil
         let fallback = BrandMark.symbol(session.key.isEphemeral ? "eye.slash" : "globe")
-        guard let origin = BrowserSession.originKey(for: model.url ?? config.url) else {
+        guard let origin = BrowserAddressInput.originKey(for: model.url ?? config.url) else {
             presentation.paneMark = fallback
             return
         }
@@ -518,9 +520,9 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     private func urlDidChange(_ url: URL?) {
         guard let url else { return }
-        let previousOrigin = BrowserSession.originKey(for: model.url)
+        let previousOrigin = BrowserAddressInput.originKey(for: model.url)
         model.url = url
-        if previousOrigin != BrowserSession.originKey(for: url) {
+        if previousOrigin != BrowserAddressInput.originKey(for: url) {
             faviconTask?.cancel()
             faviconTask = nil
             observeFavicon()
@@ -613,6 +615,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     func requestAddressFocus() {
         if addressField?.isFirstResponder == true {
+            model.suggestions.clearSelection()
             addressField?.selectAll(nil)
             return
         }
@@ -635,6 +638,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     private func finishAddressEditing() {
         guard model.isEditingAddress || model.address.needsFocus else { return }
+        inlineCompletion = BrowserInlineCompletion()
+        model.suggestions = BrowserSuggestionSelection()
         model.address.endEditing()
         addressField?.resignFirstResponder()
         updateOverlayVisibility()
@@ -1057,7 +1062,7 @@ extension BrowserPaneView: WKNavigationDelegate {
 
     private func fetchFaviconIfNeeded(for webView: WKWebView) {
         guard let pageURL = webView.url,
-              let originKey = BrowserSession.originKey(for: pageURL) else { return }
+              let originKey = BrowserAddressInput.originKey(for: pageURL) else { return }
         faviconTask?.cancel()
         let currentSession = session
         let trustedPort = config.trustedLoopbackPort
@@ -1477,6 +1482,7 @@ extension BrowserPaneView: UIScrollViewDelegate {
 extension BrowserPaneView: UITextFieldDelegate {
     func textFieldDidBeginEditing(_ textField: UITextField) {
         guard textField === addressField else { return }
+        inlineCompletion = BrowserInlineCompletion()
         let resuming = model.isEditingAddress
         model.address.beginEditing(model.url)
         if textField.text != model.addressText { textField.text = model.addressText }
@@ -1489,17 +1495,42 @@ extension BrowserPaneView: UITextFieldDelegate {
 
     @objc private func addressChanged(_ textField: UITextField) {
         guard textField === addressField else { return }
-        model.address.update(textField.text ?? "")
+        let text = textField.text ?? ""
+        inlineCompletion.edited(from: model.address.draft ?? "", to: text)
+        model.suggestions.clearSelection()
+        model.address.update(text)
+    }
+
+    /// Keep filtering by the typed prefix while UIKit selects the suffix.
+    /// Return accepts the full text and typing replaces the selection.
+    func completeAddress(prefix: String, completion: String, site: URL? = nil) {
+        guard model.suggestions.selected == nil, let field = addressField,
+              field.isFirstResponder, field.text == prefix, field.markedTextRange == nil,
+              let selection = field.selectedTextRange, selection.isEmpty,
+              field.compare(selection.end, to: field.endOfDocument) == .orderedSame,
+              inlineCompletion.offer(completion, for: prefix, site: site) else { return }
+        field.text = completion
+        if let start = field.position(from: field.beginningOfDocument, offset: prefix.utf16.count) {
+            field.selectedTextRange = field.textRange(from: start, to: field.endOfDocument)
+        }
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         // Validate before resigning. Invalid input keeps its keyboard and draft.
-        submitAddress(textField.text ?? "")
+        if let selected = model.suggestions.selected {
+            navigateFromAddressBar(to: selected.url)
+        } else if let site = inlineCompletion.destination(for: textField.text) {
+            navigateFromAddressBar(to: site)
+        } else {
+            submitAddress(textField.text ?? "")
+        }
         return false
     }
 
     func textFieldDidEndEditing(_ textField: UITextField) {
         guard textField === addressField, model.isEditingAddress else { return }
+        inlineCompletion = BrowserInlineCompletion()
+        model.suggestions = BrowserSuggestionSelection()
         model.address.endEditing(interrupted: !holdsActiveWindow)
         updateOverlayVisibility()
     }

@@ -357,17 +357,33 @@ private extension View {
     }
 }
 
-#if os(iOS) && !targetEnvironment(macCatalyst)
 // The address bar may be hosted outside the pane, e.g. on the device
 // while the page is on an external display. Its delegate is the owning pane.
 private final class BrowserAddressField: UITextField {
     override var keyCommands: [UIKeyCommand]? {
-        guard let pane = delegate as? BrowserPaneView, pane.model.usesPresenterControls,
-              let close = BrowserPaneView.closeKeyCommand(selector: #selector(closeSplit(_:)))
-        else { return super.keyCommands }
-        return (super.keyCommands ?? []) + [close]
+        var commands = super.keyCommands ?? []
+        if markedTextRange == nil {
+            for input in [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow] {
+                let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(moveSelection(_:)))
+                command.wantsPriorityOverSystemBehavior = true
+                commands.append(command)
+            }
+        }
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if let pane = delegate as? BrowserPaneView, pane.model.usesPresenterControls,
+           let close = BrowserPaneView.closeKeyCommand(selector: #selector(closeSplit(_:))) {
+            commands.append(close)
+        }
+        #endif
+        return commands
     }
 
+    @objc private func moveSelection(_ command: UIKeyCommand) {
+        guard markedTextRange == nil, let pane = delegate as? BrowserPaneView else { return }
+        pane.model.suggestions.move(down: command.input == UIKeyCommand.inputDownArrow)
+    }
+
+    #if os(iOS) && !targetEnvironment(macCatalyst)
     @objc private func closeSplit(_ sender: Any?) {
         (delegate as? BrowserPaneView)?.closeSplit(sender)
     }
@@ -383,8 +399,8 @@ private final class BrowserAddressField: UITextField {
             command.repeatBehavior = .nonRepeatable
         }
     }
+    #endif
 }
-#endif
 
 /// Keep one native responder for the lifetime of the bar. UIKit owns the
 /// selection, marked text and clear button throughout an edit.
@@ -394,11 +410,7 @@ private struct BrowserAddressEditor: UIViewRepresentable {
     @Environment(\.browserChromeColors) private var colors
 
     func makeUIView(context: Context) -> UITextField {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
         let field = BrowserAddressField()
-        #else
-        let field = UITextField()
-        #endif
         field.accessibilityLabel = String(localized: "Address", comment: "Browser address field placeholder")
         field.font = .systemFont(ofSize: 17)
         field.keyboardType = .webSearch

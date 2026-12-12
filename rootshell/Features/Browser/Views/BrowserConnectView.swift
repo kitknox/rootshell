@@ -106,7 +106,7 @@ struct BrowserConnectView: View {
                 }
                 .themedRow()
                 if addressFocused, !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    BrowserSuggestions(draft: address, inline: true, onSelect: openPage)
+                    BrowserSuggestions(draft: address, isPrivate: isPrivate, onSelect: openPage)
                 }
             } header: {
                 Text(String(localized: "Page", comment: "Browser connect section"))

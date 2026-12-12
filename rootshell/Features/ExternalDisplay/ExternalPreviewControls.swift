@@ -26,14 +26,7 @@ struct BrowserPresenterControls: View {
     var body: some View {
         VStack(spacing: 0) {
             if model.isEditingAddress || model.overlay == .start {
-                List {
-                    BrowserSuggestions(draft: model.address.draft, currentURL: model.url,
-                                       onSelect: pane.navigateFromAddressBar)
-                }
-                .themedList()
-                #if !os(visionOS)
-                .scrollDismissesKeyboard(.never)
-                #endif
+                BrowserSuggestions(pane: pane)
             } else {
                 // Panning a live WKWebView under a clip can expose partially
                 // repainted tiles in its snapshots. Move the phone's copy

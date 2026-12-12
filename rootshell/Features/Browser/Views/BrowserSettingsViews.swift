@@ -13,6 +13,7 @@ import SwiftUI
 struct BrowserSettingsView: View {
     @Setting(Settings.Browser.homepage) private var homepage
     @Setting(Settings.Browser.searchTemplate) private var searchTemplate
+    @Setting(Settings.Browser.searchSuggestions) private var searchSuggestions
     @Setting(Settings.Browser.blocksWebRTC) private var blocksWebRTC
     @Setting(Settings.Browser.userAgent) private var userAgent
     @Setting(Settings.Browser.terminalLinksOpenInBrowser) private var terminalLinks
@@ -28,14 +29,21 @@ struct BrowserSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .themedRow()
+            }
+            Section {
                 Picker(String(localized: "Search Engine", comment: "Browser setting"), selection: $searchTemplate) {
-                    Text("DuckDuckGo").tag("https://duckduckgo.com/?q=%s")
-                    Text("Google").tag("https://www.google.com/search?q=%s")
-                    Text("Bing").tag("https://www.bing.com/search?q=%s")
-                    Text("Kagi").tag("https://kagi.com/search?q=%s")
-                    Text("Startpage").tag("https://www.startpage.com/do/search?q=%s")
+                    ForEach(BrowserSearchProvider.allCases, id: \.self) { provider in
+                        Text(verbatim: provider.name).tag(provider.rawValue)
+                    }
+                    if BrowserSearchProvider(rawValue: searchTemplate) == nil {
+                        Text(String(localized: "Custom", comment: "Browser search provider")).tag(searchTemplate)
+                    }
                 }
                 .themedRow()
+                Toggle(String(localized: "Online Search Suggestions", comment: "Browser setting"), isOn: $searchSuggestions)
+                    .themedRow()
+            } footer: {
+                Text(String(localized: "Start a search with @google, @duckduckgo, @chatgpt or @claude to use that provider once. Online suggestions send partial text to the selected search engine as you type. They work with Google, DuckDuckGo, Bing, Kagi and Startpage outside private tabs.", comment: "Browser search settings footer"))
             }
             Section {
                 NavigationLink {
