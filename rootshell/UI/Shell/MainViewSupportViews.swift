@@ -311,11 +311,9 @@ struct TitlebarTabsModifier: ViewModifier {
             content
         }
 #elseif !os(visionOS)
-        if fullScreenEnabled {
-            content.ignoresSafeArea(.container, edges: .top)
-        } else {
-            content
-        }
+        // Keep the backdrop and terminal hosts mounted across Full Screen
+        // toggles. Recreating them can leave the gradient above the terminal.
+        content.ignoresSafeArea(.container, edges: fullScreenEnabled ? .top : [])
 #else
         content
 #endif
