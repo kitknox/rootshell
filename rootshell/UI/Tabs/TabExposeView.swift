@@ -117,6 +117,18 @@ final class TabExposeView: UIView, TabExposeControllerObserver, PreviewRendering
     private let pageControl = UIPageControl()
 
     private var heroRect: CGRect = .zero
+    var railInsets: UIEdgeInsets = .zero {
+        didSet {
+            if oldValue != railInsets { setNeedsLayout() }
+        }
+    }
+
+    // The mirror and backdrop still cover the entire terminal. Only the
+    // preview grid and its controls need to stay beside the Duo rail.
+    private var gridRect: CGRect {
+        heroRect.inset(by: railInsets)
+    }
+
     /// Highlight the tray was last scrolled to; see `tabExposeDidChangeCells`.
     private var lastScrolledHighlightID: UUID?
     private var displayLink: CADisplayLink?
@@ -545,8 +557,9 @@ final class TabExposeView: UIView, TabExposeControllerObserver, PreviewRendering
         let pageFooterHeight: CGFloat = controller.scopePageCount > 1
             ? (vision ? 44 : (isCompact ? 32 : 36))
             : 0
+        let grid = gridRect
         let traySize = CGSize(
-            width: heroRect.width,
+            width: max(1, grid.width),
             height: max(heroRect.height - pageFooterHeight, 1)
         )
         let radius: CGFloat = vision ? 16 : (isCompact ? 8 : 10)
@@ -558,14 +571,14 @@ final class TabExposeView: UIView, TabExposeControllerObserver, PreviewRendering
             var b = tray.bounds
             b.size = traySize
             tray.bounds = b
-            tray.center = CGPoint(x: heroRect.midX, y: heroRect.minY + traySize.height / 2)
+            tray.center = CGPoint(x: grid.midX, y: heroRect.minY + traySize.height / 2)
         }
         pageControl.bounds = CGRect(origin: .zero, size: CGSize(
-            width: heroRect.width,
+            width: traySize.width,
             height: pageFooterHeight
         ))
         pageControl.center = CGPoint(
-            x: heroRect.midX,
+            x: grid.midX,
             y: heroRect.maxY - pageFooterHeight / 2
         )
         controller.columns = primary.layoutResult.columns
@@ -583,7 +596,7 @@ final class TabExposeView: UIView, TabExposeControllerObserver, PreviewRendering
         hero.frame = heroRect
         if let hud = zoomHUDHost?.view {
             hud.bounds = CGRect(origin: .zero, size: hud.intrinsicContentSize)
-            hud.center = CGPoint(x: heroRect.midX, y: heroRect.midY)
+            hud.center = CGPoint(x: grid.midX, y: grid.midY)
         }
         lastAppliedProgress = -1
         applyProgress()
@@ -1220,7 +1233,7 @@ extension TabExposeView: UIGestureRecognizerDelegate {
         host.rootView = TabExposeZoomHUD(text: "\(percent)%", onReset: { [weak self] in self?.resetZoom() })
         host.view.invalidateIntrinsicContentSize()
         host.view.bounds = CGRect(origin: .zero, size: host.view.intrinsicContentSize)
-        host.view.center = CGPoint(x: heroRect.midX, y: heroRect.midY)
+        host.view.center = CGPoint(x: gridRect.midX, y: gridRect.midY)
     }
 
     private func scheduleZoomHUDHide() {
@@ -1542,6 +1555,7 @@ struct TabExposeHost: UIViewRepresentable {
     func makeUIView(context: Context) -> TabExposeView {
         let view = TabExposeView(controller: controller)
         view.configuration = configuration
+        view.railInsets = context.environment.duoRailInsets
         view.appearance = appearance
         view.integratedTabJoin = integratedTabJoin
         return view
@@ -1549,6 +1563,7 @@ struct TabExposeHost: UIViewRepresentable {
 
     func updateUIView(_ uiView: TabExposeView, context: Context) {
         uiView.configuration = configuration
+        uiView.railInsets = context.environment.duoRailInsets
         uiView.appearance = appearance
         uiView.integratedTabJoin = integratedTabJoin
     }

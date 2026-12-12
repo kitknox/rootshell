@@ -1210,6 +1210,7 @@ extension MainView {
     func terminalContentZStack(
         geometry: GeometryProxy,
         width: CGFloat,
+        railInsets: EdgeInsets,
         effectLeadingExtension: CGFloat
     ) -> some View {
         let terminalOpacity: Double = fullPanelHidesTerminal ? 0 : 1
@@ -1236,6 +1237,7 @@ extension MainView {
             }
             terminalOverlays()
                 .modifier(DuoControlClearance())
+                .padding(railInsets)
                 // A see-through exposé backdrop would show them.
                 .opacity(tabExpose.isActive ? 0 : 1)
             if tabTransferDropOverlayVisible {
@@ -1388,6 +1390,7 @@ extension MainView {
         geometry: GeometryProxy,
         theme: ResolvedTabBarTheme,
         sheetTheme: ResolvedSheetTheme,
+        railInsets: EdgeInsets,
         duoFrontSafeTop: CGFloat = 0
     ) -> some View {
         // Docked (pinned) tab sidebar: a left column that shrinks the terminal.
@@ -1447,6 +1450,7 @@ extension MainView {
             terminalContentZStack(
                 geometry: geometry,
                 width: terminalWidth,
+                railInsets: railInsets,
                 effectLeadingExtension: backgroundEffectIncludesPinnedSidebar
                     && backgroundSidebarEffectID == BackgroundEffectSelection.followTerminalID
                     ? dockedWidth
@@ -1461,11 +1465,12 @@ extension MainView {
                         },
                         // Leave room for the pill's own 12 pt side padding so a
                         // long chip row scrolls instead of leaving the column.
-                        maxWidth: max(120, terminalWidth - 24)
+                        maxWidth: max(120, terminalWidth - railInsets.leading - railInsets.trailing - 24)
                     )
                     // Expanded/busy state belongs to one pane.
                     .id(portsTerminal.uuid)
                     .padding(.bottom, portPillKeyboardLift)
+                    .padding(railInsets)
                     .opacity(tabExpose.isActive ? 0 : 1)
                 }
             }
@@ -1496,6 +1501,7 @@ extension MainView {
                 // On Duo's front display in Side Rail mode the terminal canvas
                 // extends to the vertical screen edges, stripping safe area
                 // insets; keep floating HUDs clear of the rounded display corners.
+                .padding(railInsets)
                 .padding(.top, duoFrontSafeTop)
                 .padding(.bottom, duoLayout.extendsTerminalToVerticalEdges ? windowSafeAreaInsets.bottom : 0)
                 // Exposé covers the terminal, and with it these HUDs.

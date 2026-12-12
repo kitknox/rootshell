@@ -8,7 +8,8 @@ struct DuoLayoutContext: Equatable {
     var frontMode: DuoFrontDisplayMode = .sideRail
     var behindCameraShowsTabs = true
     var tabletopDisabled = false
-    var browserUnderRail = false
+    enum WideView { case terminal, browser }
+    var wideView: WideView?
 
     var usesFullWidth: Bool { isFrontDisplay && frontMode != .sideRail }
     var requiresImmersiveChrome: Bool {
@@ -18,6 +19,13 @@ struct DuoLayoutContext: Equatable {
     /// The inner display has room for top tabs beside its side rail; the rail
     /// keeps the new-tab and settings actions.
     var showsTabsBesideSideRail: Bool { hasHinge && !isFrontDisplay && usesSideRail }
+    /// Both displays can widen a terminal. Browser sites opt in only on the front.
+    func supportsWideView(_ content: WideView) -> Bool {
+        hasHinge && usesSideRail && (isFrontDisplay || content == .terminal)
+    }
+
+    var extendsUnderRail: Bool { wideView.map(supportsWideView) ?? false }
+
     // The front terminal occupies the column beside the system rail. Its
     // rectangular grid can reach both vertical edges in this mode.
     var extendsTerminalToVerticalEdges: Bool { isFrontDisplay && usesSideRail }
@@ -28,9 +36,9 @@ struct DuoLayoutContext: Equatable {
     }
 
     func workspaceIgnoredEdges(headerHeight: CGFloat) -> Edge.Set {
-        if extendsTerminalToVerticalEdges {
-            return browserUnderRail && hasHinge ? .all : .vertical
-        }
+        // The inner display keeps its normal vertical safe area and tab strip.
+        if extendsUnderRail { return isFrontDisplay ? .all : .horizontal }
+        if extendsTerminalToVerticalEdges { return .vertical }
         // Both full-width choices own their top inset. Behind Camera must
         // underlap even with visible tabs and a visible system status bar.
         if usesFullWidth { return [.horizontal, .top] }
@@ -59,6 +67,9 @@ private struct TerminalKeyboardUnderlapKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    /// Physical clearance for UIKit overlays on the expanded workspace.
+    @Entry var duoRailInsets: UIEdgeInsets = .zero
+
     var duoLayout: DuoLayoutContext {
         get { self[DuoLayoutContextKey.self] }
         set { self[DuoLayoutContextKey.self] = newValue }
@@ -84,8 +95,10 @@ extension EnvironmentValues {
 struct DuoWorkspaceLayout: Equatable {
     var headerInsets: EdgeInsets = .init()
     var terminalInsets: EdgeInsets = .init()
+    /// Only the grid gains columns. Keep terminal controls beside the rail.
+    var terminalControlInsets: EdgeInsets = .init()
     /// Physical edges of the system rail, independent of language direction.
-    var browserRailInsets: UIEdgeInsets = .zero
+    var railInsets: UIEdgeInsets = .zero
     var cameraClearance: CGFloat = 0
     /// The header sits beside the camera/status regions rather than below them.
     var headerSharesTopBand = false
@@ -113,8 +126,9 @@ struct DuoWorkspaceLayout: Equatable {
         )
         var result = Self()
         result.headerInsets = sideInsets
-        if context.hasHinge, context.extendsTerminalToVerticalEdges, context.browserUnderRail {
-            result.browserRailInsets = UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
+        if context.extendsUnderRail {
+            result.railInsets = UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
+            if context.wideView == .terminal { result.terminalControlInsets = sideInsets }
         }
         let underlapsCamera = context.usesFullWidth && context.frontMode == .behindCamera
         // A top limit lets the header rise above the safe area, never below it.
@@ -224,5 +238,81 @@ struct DuoWorkspaceLayout: Equatable {
             }
         }
         return result
+    }
+}
+
+/// Keep the compact group clear of the system items even if UIKit shifts it up.
+/// Only the front display can reclaim the clock and Live Activity area.
+struct DuoRailFit: Equatable {
+    var hidesSystemItems = false
+    var separateButtons = false
+
+    static func clearsSystemItems(_ buttons: CGRect, occlusions: [CGRect]) -> Bool {
+        !occlusions.contains { !buttons.intersection($0).isEmpty }
+    }
+
+    func nextIfOverflowing(front: Bool, terminalButtons: Bool) -> Self? {
+        if front && !hidesSystemItems {
+            return Self(hidesSystemItems: true)
+        }
+        // A stack can't become individual menu actions. Fall back to native
+        // items in their original order if the compact group still won't fit.
+        if terminalButtons && !separateButtons {
+            return Self(hidesSystemItems: hidesSystemItems, separateButtons: true)
+        }
+        return nil
+    }
+}
+
+/// Each rail has one additive fade, even when a replacement tab button
+/// mounts before its predecessor leaves. UIKit owns the underlying opacity
+/// throughout sheet presentations, rail transitions and app snapshots.
+@MainActor
+final class DuoRailFade {
+    private static let owners = NSMapTable<UIView, NSHashTable<DuoRailFade>>.weakToStrongObjects()
+    private static let key = "rootshell.duoRailFade"
+    private weak var rail: UIView?
+
+    func update(_ next: UIView?, animated: Bool) {
+        if rail === next {
+            // UIKit can discard animations while rebuilding the toolbar.
+            if let next, next.layer.animation(forKey: Self.key) == nil {
+                Self.apply(to: next, dim: true, animated: false)
+            }
+            return
+        }
+        if let rail, let owners = Self.owners.object(forKey: rail) {
+            owners.remove(self)
+            if owners.allObjects.isEmpty {
+                Self.owners.removeObject(forKey: rail)
+                Self.apply(to: rail, dim: false, animated: animated)
+            }
+        }
+        rail = next
+        guard let next else { return }
+        let owners = Self.owners.object(forKey: next) ?? .weakObjects()
+        owners.add(self)
+        Self.owners.setObject(owners, forKey: next)
+        if owners.allObjects.count == 1 {
+            Self.apply(to: next, dim: true, animated: animated)
+        }
+    }
+
+    private static func apply(to rail: UIView, dim: Bool, animated: Bool) {
+        let layer = rail.layer
+        if !dim && !animated {
+            layer.removeAnimation(forKey: key)
+            return
+        }
+        let offset = 0.24 - 1.0
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.isAdditive = true
+        fade.fromValue = animated && dim ? 0.0 : offset
+        fade.toValue = dim ? offset : 0.0
+        fade.duration = animated ? 0.32 : 0
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = !dim
+        layer.add(fade, forKey: key)
     }
 }

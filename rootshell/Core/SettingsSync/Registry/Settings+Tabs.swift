@@ -97,6 +97,9 @@ nonisolated extension Settings {
         static let duoFrontDisplayMode = SettingKey(
             "duoFrontDisplayMode", default: DuoFrontDisplayMode.sideRail, group: .tabs, policy: .deviceOnly,
             title: String(localized: "Duo Front Display", comment: "Setting title"))
+        static let duoTerminalWideView = SettingKey(
+            "duoTerminalWideView", default: false, group: .tabs, policy: .deviceOnly,
+            title: String(localized: "Duo Terminal Wide View", comment: "Setting title"))
         static let duoBehindCameraShowsTabs = SettingKey(
             "duoBehindCameraShowsTabs", default: true, group: .tabs, policy: .deviceOnly,
             title: String(localized: "Show Top Tabs Behind Camera", comment: "Setting title"))
@@ -156,7 +159,7 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             newTabAction.erased, barHidden.erased, barPosition.erased, barAnimationsDisabled.erased, topTabStyle.erased, compactPillSpacing.erased,
-            duoFrontDisplayMode.erased, duoBehindCameraShowsTabs.erased,
+            duoFrontDisplayMode.erased, duoTerminalWideView.erased, duoBehindCameraShowsTabs.erased,
             showScopeMenu.erased, scopeMenuSize.erased, showShortcutIndicators.erased, exposeShowsCaptions.erased, programIcons.erased, exposeZoom.erased,
             hoverPreviews.erased, hoverPreviewActivation.erased, hoverPreviewZoom.erased,
             openInFolderRecents.erased, openInFolderPlacement.erased,

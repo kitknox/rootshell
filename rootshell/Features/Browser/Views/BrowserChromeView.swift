@@ -726,14 +726,9 @@ private struct BrowserWideViewButton: View {
     var select: ((@escaping () -> Void) -> Void)?
 
     var body: some View {
-        Button {
+        DuoWideViewButton(isWide: pane.wideViewEnabled) {
             let toggle = { pane.wideViewEnabled.toggle() }
             if let select { select(toggle) } else { toggle() }
-        } label: {
-            Label(pane.wideViewEnabled
-                  ? String(localized: "Use Standard Width", comment: "Duo browser rail button")
-                  : String(localized: "Use Wide View", comment: "Duo browser rail button"),
-                  systemImage: pane.wideViewEnabled ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right")
         }
         .disabled(pane.model.url?.host() == nil)
     }

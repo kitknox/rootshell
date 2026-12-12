@@ -5,8 +5,46 @@ extension MainView {
     var effectiveDuoLayout: DuoLayoutContext {
         var context = duoLayout
         context.tabletopDisabled = duoTabletopDisabled
-        context.browserUnderRail = canWidenBrowser && focusedBrowserPane?.wideViewEnabled == true
+        let candidate = wideViewCandidate
+        if let browser = candidate as? BrowserPaneView {
+            context.wideView = browser.wideViewEnabled ? .browser : nil
+        } else if candidate is Ghostty.TerminalView, duoTerminalWideView {
+            context.wideView = .terminal
+        }
         return context
+    }
+
+    /// Panel controls take precedence over the focused pane's rail items.
+    private var paneActionsInRail: Bool {
+        #if !targetEnvironment(macCatalyst) && !os(visionOS)
+        guard showsDuoSideRail, !fileManagerActionsInRail, !gitDiffActionsInRail,
+              !agentInboxActionsInRail else { return false }
+        #if !CHINA_BUILD
+        guard !httpCaptureActionsInRail else { return false }
+        #endif
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// The whole workspace resizes. Terminal splits can share the extra
+    /// columns, but never put a floating card or another pane type under the rail.
+    private var wideViewCandidate: SplitPaneView? {
+        guard duoLayout.hasHinge, paneActionsInRail,
+              !externalDisplay.isPresenting, !tabSidebarIsDocked,
+              aiAgentSidebarCurrentWidth() == 0,
+              let tab = tabsModel.selectedTab, let pane = tab.focusedPane else { return nil }
+        let tree = tab.splitTree
+        // Minimized groups still have a taskbar that needs the safe column.
+        guard tree.floating.isEmpty, tree.minimized.isEmpty,
+              let root = tree.root, root.contains(pane) else { return nil }
+        if pane is BrowserPaneView {
+            return duoLayout.supportsWideView(.browser) && !tree.isSplit ? pane : nil
+        }
+        guard pane is Ghostty.TerminalView,
+              root.leaves().allSatisfy({ $0 is Ghostty.TerminalView }) else { return nil }
+        return pane
     }
 
     /// A horizontal tab strip is on screen, above or below the terminal.
@@ -73,30 +111,25 @@ extension MainView {
     func applyDuoChrome<Content: View>(_ content: Content) -> some View {
         #if !targetEnvironment(macCatalyst) && !os(visionOS)
         if #available(iOS 27.1, *) {
+            let showsTerminalWidth = wideViewCandidate is Ghostty.TerminalView
             content
-                .modifier(DuoRailOverflowFullScreen(
-                    watches: duoLayout.hasHinge && duoLayout.isFrontDisplay && showsDuoSideRail,
-                    railFits: duoTabButtonsInRail > 0 || tabsModel.selectedTab == nil
+                .modifier(DuoRailOverflow(
+                    fit: $duoRailFit,
+                    front: duoLayout.isFrontDisplay,
+                    terminalButtons: showsTerminalWidth,
+                    watches: duoLayout.hasHinge && showsDuoSideRail
+                        && tabsModel.selectedTab != nil && !isAnySheetPresented,
+                    tabVisible: duoTabButtonsInRail > 0
                 ))
                 .toolbarVisibility(showsDuoSideRail ? .visible : .hidden, for: .navigationBar)
                 .toolbar {
                     if showsDuoSideRail {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Open Connections", systemImage: "plus", action: addNewTab)
-                                .labelStyle(.iconOnly)
-                        }
-                        .visibilityPriority(.high)
-                        // Identical branches: flipping the generation replaces the item.
+                        // Replace the tab item if UIKit drops it after a fold.
                         if duoTabItemGeneration.isMultiple(of: 2) {
-                            duoTabToolbarItem
+                            duoMainRailItems(showsTerminalWidth: showsTerminalWidth)
                         } else {
-                            duoTabToolbarItem
+                            duoMainRailItems(showsTerminalWidth: showsTerminalWidth)
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Settings", systemImage: "gearshape") { requestSettingsPresentation() }
-                                .labelStyle(.iconOnly)
-                        }
-                        .visibilityPriority(.high)
                     }
                     if duoTabletopAvailable && showsDuoSideRail {
                         ToolbarOverflowMenu {
@@ -124,8 +157,8 @@ extension MainView {
                         )
                     }
                     // A focused web page's controls, so its own bar keeps only the address.
-                    if browserActionsInRail, let browser = focusedBrowserPane {
-                        BrowserRailItems(pane: browser, offersWideView: canWidenBrowser)
+                    if paneActionsInRail, let browser = focusedBrowserPane {
+                        BrowserRailItems(pane: browser, offersWideView: wideViewCandidate === browser)
                     }
                     #if !CHINA_BUILD
                     if httpCaptureActionsInRail, let model = httpCaptureModel {
@@ -155,41 +188,104 @@ extension MainView {
     }
 
     #if !targetEnvironment(macCatalyst) && !os(visionOS)
-    private var readingPane: BrowserPaneView? {
-        guard effectiveDuoLayout.browserUnderRail, let pane = focusedBrowserPane,
-              pane.model.chromeCollapsed else { return nil }
-        return pane
+    private var duoConnectionsButton: some View {
+        Button("Open Connections", systemImage: "plus", action: addNewTab)
+            .labelStyle(.iconOnly)
+    }
+
+    private var duoSettingsButton: some View {
+        Button("Settings", systemImage: "gearshape") { requestSettingsPresentation() }
+            .labelStyle(.iconOnly)
+    }
+
+    private var readingPane: SplitPaneView? {
+        // Sheets can restore the system rail without changing the scene phase.
+        // Release it while covered and reapply the fade on return, keeping
+        // the live terminal at the same width throughout.
+        guard !tabExpose.isActive, !isAnySheetPresented else { return nil }
+        switch effectiveDuoLayout.wideView {
+        case .terminal:
+            // Live output and the cursor can use the extra columns even at rest.
+            return tabsModel.selectedTab?.focusedTerminal
+        case .browser:
+            guard let pane = focusedBrowserPane, pane.model.chromeCollapsed else { return nil }
+            return pane
+        case nil:
+            return nil
+        }
+    }
+
+    private var duoTerminalWidthButton: some View {
+        DuoWideViewButton(isWide: duoTerminalWideView) {
+            duoTerminalWideView.toggle()
+        }
+        .labelStyle(.iconOnly)
+        .disabled(SettingFileLock.isReadOnly(Settings.Tabs.duoTerminalWideView.name))
     }
 
     @available(iOS 27.1, *)
     @ToolbarContentBuilder
-    private var duoTabToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            if let tab = tabsModel.selectedTab {
-                DuoTabButton(
-                    terminal: tab.focusedTerminal,
-                    number: (tabsModel.navigationTabs.firstIndex(where: { $0.id == tab.id }) ?? 0) + 1,
-                    onClose: {
-                        if let position = tabsModel.index(of: tab.id) { requestUserCloseTab(at: position) }
-                    },
-                    onManage: { showingTabSwitcher = true },
-                    onOpenInbox: { openAgentInbox() },
-                    readingPane: readingPane,
-                    onMountChange: noteDuoTabButtonMounted,
-                    onRailPresenceChange: { inRail in
-                        duoTabButtonsInRail = max(0, duoTabButtonsInRail + (inRail ? 1 : -1))
-                    }
-                )
-            } else {
-                Button("Tabs", systemImage: "square.on.square") {
-                    showingTabSwitcher = true
+    private func duoMainRailItems(showsTerminalWidth: Bool) -> some ToolbarContent {
+        if showsTerminalWidth && !duoRailFit.separateButtons {
+            // Remove the gaps between items. Report the full height to UIKit
+            // so each button keeps its own nonoverlapping 44-point target.
+            ToolbarItem(placement: .topBarTrailing) {
+                VStack(spacing: 0) {
+                    duoConnectionsButton
+                    duoTabButton
+                    duoTerminalWidthButton
+                    duoSettingsButton
                 }
-                .labelStyle(.iconOnly)
-                .disabled(true)
+                .buttonStyle(DuoRailButtonStyle())
+                .fixedSize()
+                .background(duoRailProbe(checkClearance: true))
             }
+            .axisBehavior(.verticalPreferred)
+            .visibilityPriority(.high)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { duoConnectionsButton }
+                .visibilityPriority(.high)
+            ToolbarItem(placement: .topBarTrailing) {
+                duoTabButton.background(duoRailProbe(checkClearance: false))
+            }
+            .axisBehavior(.verticalPreferred)
+            .visibilityPriority(.high)
+            if showsTerminalWidth {
+                ToolbarItem(placement: .topBarTrailing) { duoTerminalWidthButton }
+                    .axisBehavior(.verticalPreferred)
+                    .visibilityPriority(.high)
+            }
+            ToolbarItem(placement: .topBarTrailing) { duoSettingsButton }
+                .visibilityPriority(.high)
         }
-        .axisBehavior(.verticalPreferred)
-        .visibilityPriority(.high)
+    }
+
+    private func duoRailProbe(checkClearance: Bool) -> some View {
+        DuoRailProbe(readingPane: readingPane, checkClearance: checkClearance) { visible in
+            duoTabButtonsInRail = max(0, duoTabButtonsInRail + (visible ? 1 : -1))
+        }
+    }
+
+    @ViewBuilder
+    private var duoTabButton: some View {
+        if let tab = tabsModel.selectedTab {
+            DuoTabButton(
+                terminal: tab.focusedTerminal,
+                number: (tabsModel.navigationTabs.firstIndex(where: { $0.id == tab.id }) ?? 0) + 1,
+                onClose: {
+                    if let position = tabsModel.index(of: tab.id) { requestUserCloseTab(at: position) }
+                },
+                onManage: { showingTabSwitcher = true },
+                onOpenInbox: { openAgentInbox() },
+                onMountChange: noteDuoTabButtonMounted
+            )
+        } else {
+            Button("Tabs", systemImage: "square.on.square") {
+                showingTabSwitcher = true
+            }
+            .labelStyle(.iconOnly)
+            .disabled(true)
+        }
     }
     #endif
 
@@ -208,43 +304,46 @@ extension MainView {
 }
 
 #if !targetEnvironment(macCatalyst) && !os(visionOS)
-/// The front rail shares its column with the clock and Live Activities and
-/// ends above the keyboard. When the tab button is pushed into "…", hide the
-/// status bar until the input view goes away: the regained room brings the
-/// button back, so its presence can't end the hold.
-private struct DuoRailOverflowFullScreen: ViewModifier {
+/// The tab probe leaves the window when UIKit moves its item into "…".
+/// Reclaiming space brings it back, so its return alone must not undo the fit.
+private struct DuoRailOverflow: ViewModifier {
+    @Binding var fit: DuoRailFit
+    let front: Bool
+    let terminalButtons: Bool
     let watches: Bool
-    let railFits: Bool
-    /// In the background the rail is laid out for snapshots and shows the
-    /// app's own Live Activity; only its foreground layout counts.
+    let tabVisible: Bool
     @Environment(\.scenePhase) private var scenePhase
-    @State private var holds = false
-
-    private var overflowed: Bool { !railFits && scenePhase == .active }
 
     func body(content: Content) -> some View {
+        let watching = watches && scenePhase == .active && (front || terminalButtons)
+        let keyboardHeight = watching ? KeyboardTracker.shared.currentVisibleKeyboardHeight : 0
+        let next = watching && !tabVisible
+            ? fit.nextIfOverflowing(front: front, terminalButtons: terminalButtons) : nil
         content
-            .task(id: watches && overflowed && !holds) {
-                guard watches, overflowed, !holds else { return }
-                // UIKit moves the button in and out while the rail settles,
-                // including the relayout on becoming active.
+            .task(id: next) {
+                guard let next else { return }
+                // Wait for the rail to settle after activation or a change of layout.
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
-                setHold(true)
+                apply(next)
             }
-            .onChange(of: watches) { _, watches in
-                if !watches { setHold(false) }
+            .onChange(of: watching) { _, active in
+                if !active { apply(DuoRailFit()) }
             }
-            .onChange(of: KeyboardTracker.shared.isAnyInputViewPresented) { _, presented in
-                if !presented { setHold(false) }
+            .onChange(of: front) { _, _ in apply(DuoRailFit()) }
+            .onChange(of: terminalButtons) { _, _ in apply(DuoRailFit()) }
+            .onChange(of: keyboardHeight) { oldHeight, newHeight in
+                if newHeight < oldHeight { apply(DuoRailFit()) }
             }
-            .onDisappear { setHold(false) }
+            .onDisappear { apply(DuoRailFit()) }
     }
 
-    private func setHold(_ value: Bool) {
-        guard value != holds else { return }
-        holds = value
-        if value {
+    private func apply(_ next: DuoRailFit) {
+        guard next != fit else { return }
+        let wasHidden = fit.hidesSystemItems
+        fit = next
+        guard next.hidesSystemItems != wasHidden else { return }
+        if next.hidesSystemItems {
             ImmersiveChromeManager.shared.beginTransientImmersion()
         } else {
             ImmersiveChromeManager.shared.endTransientImmersion()
@@ -253,15 +352,38 @@ private struct DuoRailOverflowFullScreen: ViewModifier {
 }
 #endif
 
+private struct DuoRailButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+struct DuoWideViewButton: View {
+    let isWide: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Label(isWide
+                  ? String(localized: "Use Standard Width", comment: "Duo rail button")
+                  : String(localized: "Use Wide View", comment: "Duo rail button"),
+                  systemImage: isWide ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right")
+        }
+    }
+}
+
 private struct DuoTabButton: View {
     let terminal: Ghostty.TerminalView?
     let number: Int
     let onClose: () -> Void
     let onManage: () -> Void
     let onOpenInbox: () -> Void
-    let readingPane: BrowserPaneView?
     let onMountChange: (Bool) -> Void
-    let onRailPresenceChange: (Bool) -> Void
 
     var body: some View {
         Button(action: onManage) {
@@ -277,7 +399,6 @@ private struct DuoTabButton: View {
                     }
                 }
         }
-        .background(DuoRailProbe(readingPane: readingPane, onChange: onRailPresenceChange))
         .onAppear { onMountChange(true) }
         .onDisappear { onMountChange(false) }
         .accessibilityLabel("Tab \(number)")
@@ -294,53 +415,63 @@ private struct DuoTabButton: View {
 }
 
 /// An item UIKit moves into the rail's "…" menu stays mounted in SwiftUI, but
-/// its UIKit host leaves the window. Reports each change of that.
+/// its UIKit host leaves the window. UIKit can also slide a compact group
+/// into the system platter while leaving all four buttons in the window.
 private struct DuoRailProbe: UIViewRepresentable {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let readingPane: UIView?
+    let checkClearance: Bool
     let onChange: (Bool) -> Void
 
-    func makeUIView(context: Context) -> ProbeView { ProbeView() }
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        if checkClearance {
+            view.checkClearance = true
+            // The toolbar can move without resizing this view.
+            NotificationCenter.default.addObserver(view, selector: #selector(ProbeView.keyboardMoved(_:)),
+                name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+        }
+        return view
+    }
     func updateUIView(_ view: ProbeView, context: Context) {
         view.onChange = onChange
-        view.updateRail(over: reduceTransparency ? nil : readingPane, animated: !reduceMotion)
+        view.setNeedsLayout()
+        // UIKit restores the rail for app-switcher snapshots. Reacquire it
+        // when active even if the same terminal is still underneath.
+        let canFade = scenePhase == .active && !reduceTransparency && !voiceOverEnabled
+        view.updateRail(over: canFade ? readingPane : nil, animated: canFade && !reduceMotion)
     }
     static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        NotificationCenter.default.removeObserver(view, name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
         view.updateRail(over: nil, animated: false)
         view.report(false)
+        view.onChange = nil
     }
 
     final class ProbeView: UIView {
         var onChange: ((Bool) -> Void)?
-        private var inWindow = false
-        private weak var fadedRail: UIView?
+        var checkClearance = false
+        private var visible = false
+        private let fade = DuoRailFade()
         private weak var readingPane: UIView?
-        private var originalAlpha: CGFloat = 1
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            report(window != nil)
+            recheck()
             updateRail(over: readingPane, animated: false)
         }
 
         func updateRail(over pane: UIView?, animated: Bool) {
             readingPane = pane
-            let rail = pane.flatMap(railContainer)
-            guard rail !== fadedRail else { return }
-            let previous = fadedRail
-            let restore = originalAlpha
-            fadedRail = rail
-            originalAlpha = rail?.alpha ?? 1
-            UIView.animate(withDuration: animated ? 0.32 : 0, delay: 0,
-                           options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]) {
-                previous?.alpha = restore
-                rail?.alpha = 0.24
-            }
+            fade.update(pane.flatMap(railContainer), animated: animated)
         }
 
         // The rail's glass and buttons are separate layers. Fade the rail
-        // branch where it joins the page, leaving the page and window alone.
+        // branch where it joins the pane, leaving the pane and window alone.
         private func railContainer(over pane: UIView) -> UIView? {
             guard let window, pane.window === window else { return nil }
             var view: UIView = self
@@ -353,12 +484,29 @@ private struct DuoRailProbe: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            recheck()
             if readingPane != nil { updateRail(over: readingPane, animated: false) }
         }
 
+        @objc func keyboardMoved(_ notification: Notification) {
+            setNeedsLayout()
+        }
+
+        private func recheck() {
+            guard let window else { return report(false) }
+            #if !targetEnvironment(macCatalyst) && !os(visionOS)
+            if #available(iOS 27.1, *), checkClearance {
+                let buttons = convert(bounds, to: window)
+                let regions = window.reservedRegions(kind: .occlusion).map(\.frame)
+                return report(DuoRailFit.clearsSystemItems(buttons, occlusions: regions))
+            }
+            #endif
+            report(true)
+        }
+
         func report(_ value: Bool) {
-            guard value != inWindow else { return }
-            inWindow = value
+            guard value != visible else { return }
+            visible = value
             let onChange = onChange
             // UIKit moves bar items during layout; never mutate SwiftUI state there.
             Task { @MainActor in onChange?(value) }

@@ -46,13 +46,15 @@ struct MainView: View {
     
     @Environment(\.duoLayout) var duoLayout
     @Environment(\.horizontalSizeClass) var workspaceSizeClass
+    @Setting(Settings.Tabs.duoTerminalWideView) var duoTerminalWideView
     @State var duoTabletopDisabled = false
     @State var duoTabletopAvailable = false
     /// Flips to replace the Duo rail's tab item; see `noteDuoTabButtonMounted`.
     @State var duoTabItemGeneration = 0
     @State var duoTabButtonMounts = 0
-    /// Rail tab buttons whose UIKit host is on screen. See `DuoRailProbe`.
+    /// Tab buttons visible and clear of the system items. See `DuoRailProbe`.
     @State var duoTabButtonsInRail = 0
+    @State var duoRailFit = DuoRailFit()
     @EnvironmentObject var ghosttyApp: Ghostty.App
     @Environment(\.openWindow) var openWindow
     @Environment(\.dismissWindow) var dismissWindow
@@ -545,6 +547,7 @@ struct MainView: View {
                                 geometry: terminalGeometry,
                                 theme: resolvedTheme,
                                 sheetTheme: sheetTheme,
+                                railInsets: workspace.terminalControlInsets,
                                 duoFrontSafeTop: duoLayout.extendsTerminalToVerticalEdges
                                     ? max(windowSafeAreaInsets.top, workspace.safeAreaTop)
                                     : 0
@@ -570,7 +573,7 @@ struct MainView: View {
                     }
                     .overlay(alignment: .top) {
                         if ghosttyApp.readiness == .ready {
-                            muxDetachBannerOverlay
+                            muxDetachBannerOverlay.padding(workspace.terminalControlInsets)
                         }
                     }
                     .padding(workspace.terminalInsets)
@@ -584,9 +587,10 @@ struct MainView: View {
                 }
                 .background(DuoInputRegionReporter(region: workspace.inputRegion, fold: workspace.fold))
                 .environment(\.terminalTopSafeEdge, terminalExtendsUnderTopSafeArea ? workspace.safeAreaTop : 0)
+                .environment(\.duoRailInsets, workspace.railInsets)
                 .onChange(of: BrowserRailLayout(
-                    pane: workspace.browserRailInsets == .zero ? nil : focusedBrowserPane,
-                    insets: workspace.browserRailInsets
+                    pane: workspace.railInsets == .zero ? nil : focusedBrowserPane,
+                    insets: workspace.railInsets
                 ), initial: true) { old, new in
                     new.apply(replacing: old)
                 }

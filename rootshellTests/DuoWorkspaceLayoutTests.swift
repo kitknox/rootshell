@@ -66,16 +66,88 @@ final class DuoWorkspaceLayoutTests: XCTestCase {
         XCTAssertFalse(DuoLayoutContext().requiresImmersiveChrome)
     }
 
+    func testCompactRailClearsSystemItemsAndExtraKeyboardRows() {
+        // The extra keyboard row shifts the four-button stack up on Duo.
+        let status = CGRect(x: 382, y: 0, width: 84, height: 170)
+        let buttons = CGRect(x: 396, y: 175, width: 44, height: 176)
+        XCTAssertTrue(DuoRailFit.clearsSystemItems(buttons, occlusions: [status]))
+        XCTAssertTrue(DuoRailFit.clearsSystemItems(buttons.offsetBy(dx: 0, dy: -5), occlusions: [status]))
+        let raised = buttons.offsetBy(dx: 0, dy: -20)
+        XCTAssertFalse(DuoRailFit.clearsSystemItems(raised, occlusions: [status]))
+        XCTAssertTrue(DuoRailFit.clearsSystemItems(raised, occlusions: [status.offsetBy(dx: -382, dy: 0)]))
+        XCTAssertTrue(DuoRailFit.clearsSystemItems(raised, occlusions: []))
+    }
+
+    func testFrontRailReclaimsSystemSpaceBeforeSeparatingButtons() throws {
+        let initial = DuoRailFit()
+        let expanded = try XCTUnwrap(initial.nextIfOverflowing(front: true, terminalButtons: true))
+        XCTAssertTrue(expanded.hidesSystemItems)
+        XCTAssertFalse(expanded.separateButtons)
+        let fallback = try XCTUnwrap(expanded.nextIfOverflowing(front: true, terminalButtons: true))
+        XCTAssertTrue(fallback.hidesSystemItems)
+        XCTAssertTrue(fallback.separateButtons)
+        XCTAssertNil(fallback.nextIfOverflowing(front: true, terminalButtons: true))
+        XCTAssertEqual(initial.nextIfOverflowing(front: true, terminalButtons: false), expanded)
+        XCTAssertNil(expanded.nextIfOverflowing(front: true, terminalButtons: false))
+    }
+
+    func testInnerRailOverflowKeepsSystemItemsVisible() throws {
+        let fallback = try XCTUnwrap(DuoRailFit().nextIfOverflowing(front: false, terminalButtons: true))
+        XCTAssertFalse(fallback.hidesSystemItems)
+        XCTAssertTrue(fallback.separateButtons)
+        XCTAssertNil(fallback.nextIfOverflowing(front: false, terminalButtons: true))
+        XCTAssertNil(DuoRailFit().nextIfOverflowing(front: false, terminalButtons: false))
+    }
+
+    @MainActor
+    func testOverlappingRailProbesReleaseOnlyTheLastFade() throws {
+        let rail = UIView()
+        let first = DuoRailFade()
+        let replacement = DuoRailFade()
+        first.update(rail, animated: true)
+        replacement.update(rail, animated: true)
+        first.update(nil, animated: false)
+
+        let keys = try XCTUnwrap(rail.layer.animationKeys())
+        XCTAssertEqual(keys.count, 1)
+        let fade = try XCTUnwrap(rail.layer.animation(forKey: keys[0]) as? CABasicAnimation)
+        XCTAssertTrue(fade.isAdditive)
+        XCTAssertEqual(fade.keyPath, "opacity")
+        XCTAssertEqual(rail.alpha, 1)
+
+        replacement.update(nil, animated: false)
+        XCTAssertTrue(rail.layer.animationKeys()?.isEmpty ?? true)
+        XCTAssertEqual(rail.alpha, 1)
+    }
+
+    @MainActor
+    func testRailFadeLeavesUIKitVisibilityAndOtherAnimationsAlone() {
+        let rail = UIView()
+        let probe = DuoRailFade()
+        rail.alpha = 0
+        probe.update(rail, animated: false)
+        XCTAssertEqual(rail.alpha, 0)
+        rail.alpha = 1
+        rail.layer.removeAllAnimations()
+        probe.update(rail, animated: false)
+        XCTAssertEqual(rail.layer.animationKeys()?.count, 1)
+        rail.layer.add(CABasicAnimation(keyPath: "position"), forKey: "move")
+        probe.update(nil, animated: false)
+        XCTAssertEqual(rail.layer.animationKeys(), ["move"])
+        XCTAssertEqual(rail.alpha, 1)
+    }
+
     func testBrowserCanExtendUnderOnlyTheOuterRail() {
         var context = front(.sideRail)
-        context.browserUnderRail = true
+        context.wideView = .browser
         XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .all)
         for rtl in [false, true] {
             let workspace = DuoWorkspaceLayout.resolve(
                 bounds: bounds, safeFrame: safeFrame, occlusions: [camera], divisions: [],
                 context: context, headerHeight: 0, rightToLeft: rtl)
-            XCTAssertEqual(workspace.browserRailInsets.left, 16)
-            XCTAssertEqual(workspace.browserRailInsets.right, 94)
+            XCTAssertEqual(workspace.railInsets.left, 16)
+            XCTAssertEqual(workspace.railInsets.right, 94)
+            XCTAssertEqual(workspace.terminalControlInsets, EdgeInsets())
             XCTAssertEqual(workspace.terminalInsets, EdgeInsets())
         }
         context.isFrontDisplay = false
@@ -83,7 +155,81 @@ final class DuoWorkspaceLayoutTests: XCTestCase {
         let unfolded = DuoWorkspaceLayout.resolve(
             bounds: bounds, safeFrame: safeFrame, occlusions: [], divisions: [],
             context: context, headerHeight: 0)
-        XCTAssertEqual(unfolded.browserRailInsets, .zero)
+        XCTAssertEqual(unfolded.railInsets, .zero)
+    }
+
+    func testTerminalWideViewExpandsGridButKeepsControlsBesideRail() {
+        var context = front(.sideRail)
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .vertical)
+        context.wideView = .terminal
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .all)
+        for rtl in [false, true] {
+            let workspace = DuoWorkspaceLayout.resolve(
+                bounds: bounds, safeFrame: safeFrame, occlusions: [camera], divisions: [],
+                context: context, headerHeight: 0, rightToLeft: rtl)
+            XCTAssertEqual(workspace.terminalInsets, EdgeInsets())
+            XCTAssertEqual(workspace.terminalControlInsets.leading, rtl ? 94 : 16)
+            XCTAssertEqual(workspace.terminalControlInsets.trailing, rtl ? 16 : 94)
+            XCTAssertEqual(bounds.inset(by: workspace.railInsets), CGRect(x: 56, y: 70, width: 490, height: 900))
+        }
+
+        context.wideView = nil
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .vertical)
+        let standard = DuoWorkspaceLayout.resolve(
+            bounds: bounds, safeFrame: safeFrame, occlusions: [], divisions: [],
+            context: context, headerHeight: 0)
+        XCTAssertEqual(standard.terminalControlInsets, EdgeInsets())
+        XCTAssertEqual(standard.railInsets, .zero)
+    }
+
+    func testTerminalWideViewFollowsTheRailAcrossDisplays() {
+        var context = front(.sideRail)
+        context.wideView = .terminal
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .all)
+        context.isFrontDisplay = false
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 44), .horizontal)
+        context.verticalEdge = nil
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), [])
+        let unfolded = DuoWorkspaceLayout.resolve(
+            bounds: bounds, safeFrame: safeFrame, occlusions: [], divisions: [],
+            context: context, headerHeight: 0)
+        XCTAssertEqual(unfolded.terminalControlInsets, EdgeInsets())
+        XCTAssertEqual(unfolded.railInsets, .zero)
+        context.isFrontDisplay = true
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), [])
+        context.verticalEdge = .leading
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .all)
+        context.hasHinge = false
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .vertical)
+    }
+
+    func testInnerTerminalWideViewKeepsTabsControlsAndTabletopInputClear() {
+        let division = CGRect(x: 40, y: 500, width: 600, height: 20)
+        for edge in [HorizontalEdge.leading, .trailing] {
+            var context = DuoLayoutContext(hasHinge: true, verticalEdge: edge, frontMode: .behindCamera)
+            XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 44), [])
+            context.wideView = .terminal
+            let left: CGFloat = edge == .leading ? 94 : 16
+            let right: CGFloat = edge == .leading ? 16 : 94
+            let safe = CGRect(x: bounds.minX + left, y: bounds.minY,
+                              width: bounds.width - left - right, height: bounds.height)
+            for height: CGFloat in [0, 44] {
+                XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: height), .horizontal)
+                for rtl in [false, true] {
+                    let layout = DuoWorkspaceLayout.resolve(
+                        bounds: bounds, safeFrame: safe, occlusions: [], divisions: [division],
+                        context: context, headerHeight: height, rightToLeft: rtl)
+                    XCTAssertEqual(layout.terminalInsets, EdgeInsets())
+                    XCTAssertEqual(bounds.inset(by: layout.railInsets), safe)
+                    XCTAssertEqual(layout.headerInsets.leading, rtl ? right : left)
+                    XCTAssertEqual(layout.headerInsets.trailing, rtl ? left : right)
+                    XCTAssertEqual(layout.terminalControlInsets, layout.headerInsets)
+                    XCTAssertEqual(layout.lowerReservation, bounds.maxY - division.minY)
+                    XCTAssertEqual(layout.inputRegion, CGRect(x: safe.minX, y: division.maxY,
+                        width: safe.width, height: safe.maxY - division.maxY))
+                }
+            }
+        }
     }
 
     func testOnlyFrontSideRailExtendsTerminalToVerticalEdges() {
