@@ -466,6 +466,8 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         /// Optional keeps window-state decoding compatible with builds that
         /// predate login detection. Missing values default on in live configs.
         let promptForLoginPasswordAtLoginWindow: Bool?
+        /// Missing values in older snapshots never turn on automatic submission.
+        let automaticallyLogInAtMacLoginWindow: Bool?
         let jump: JumpSafe
         let keyboardToolbar: VNCConnectionConfig.KeyboardToolbarPreference
         /// Optional keeps window-state decoding compatible with builds that
@@ -498,6 +500,8 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             self.syncVideoToAudio = config.syncVideoToAudio
             self.promptForLoginPasswordAtLoginWindow =
                 config.promptForLoginPasswordAtLoginWindow
+            self.automaticallyLogInAtMacLoginWindow =
+                config.automaticallyLogInAtMacLoginWindow
             self.keyboardToolbar = config.keyboardToolbar
             self.automaticallyEnterFullScreen = config.automaticallyEnterFullScreen
             self.automaticallyEnableCurtainMode = config.automaticallyEnableCurtainMode
@@ -544,6 +548,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
                 syncVideoToAudio: syncVideoToAudio ?? false,
                 promptForLoginPasswordAtLoginWindow:
                     promptForLoginPasswordAtLoginWindow ?? true,
+                automaticallyLogInAtMacLoginWindow: automaticallyLogInAtMacLoginWindow ?? false,
                 jump: liveJump,
                 keyboardToolbar: keyboardToolbar,
                 remoteSystem: remoteSystem ?? .automatic,
