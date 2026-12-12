@@ -11,13 +11,33 @@
 
 import Foundation
 
-/// An action as `client.keymap` lists it, in either direction.
-nonisolated struct RexActionInfo: Codable, Equatable, Sendable {
+/// Server actions can have arbitrary argument schemas. Only read the
+/// fields needed to show them in the menu.
+nonisolated struct RexActionInfo: Decodable, Equatable, Sendable {
     var name: String
     var kind: String?
     var title: String?
+}
+
+nonisolated struct RexClientActionInfo: Encodable, Sendable {
+    var name: String
+    let kind = "client"
+    var title: String
     var description: String?
-    var category: String?
+    var category: String
+    var args: Schema?
+
+    struct Schema: Encodable, Sendable {
+        let type = "object"
+        var properties: [String: Property]
+        var required: [String] = []
+
+        struct Property: Encodable, Sendable {
+            let type = "string"
+            let description: String
+            var `enum`: [String]?
+        }
+    }
 }
 
 /// The actions this client performs itself, by the names bindings and
@@ -37,8 +57,8 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     case minimizeFloating = "pane.minimize_floating"
     case minimizeAllFloating = "pane.minimize_all_floating"
 
-    var info: RexActionInfo {
-        RexActionInfo(name: rawValue, kind: "client", title: title, description: summary, category: category)
+    var info: RexClientActionInfo {
+        RexClientActionInfo(name: rawValue, title: title, description: summary, category: category)
     }
 
     private var title: String {
@@ -77,8 +97,99 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     }
 }
 
+/// A browser is local to one Rex window. Its pane UUID is never a Rex block ID.
+nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
+    case open = "client.browser.open"
+    case list = "client.browser.list"
+    case navigate = "client.browser.navigate"
+    case back = "client.browser.back"
+    case forward = "client.browser.forward"
+    case reload = "client.browser.reload"
+    case stop = "client.browser.stop"
+    case focus = "client.browser.focus"
+    case close = "client.browser.close"
+
+    enum Placement: String, CaseIterable, Sendable {
+        case right, left, down, up, floating
+    }
+
+    var info: RexClientActionInfo {
+        let title = switch self {
+        case .open: "Open Browser Pane"
+        case .list: "List Browser Panes"
+        case .navigate: "Navigate Browser Pane"
+        case .back: "Go Back"
+        case .forward: "Go Forward"
+        case .reload: "Reload Page"
+        case .stop: "Stop Loading"
+        case .focus: "Focus Browser Pane"
+        case .close: "Close Browser Pane"
+        }
+        return RexClientActionInfo(name: rawValue, title: title, category: "Browser", args: self == .list ? nil : schema)
+    }
+
+    private var schema: RexClientActionInfo.Schema {
+        var args = RexClientActionInfo.Schema(properties: [:])
+        if self == .open || self == .navigate {
+            args.properties["url"] = .init(description: "An HTTP or HTTPS URL.")
+            args.required = ["url"]
+        }
+        if self == .open {
+            args.properties["placement"] = .init(description: "Where to open the private pane. Defaults to right.",
+                                                 enum: Placement.allCases.map(\.rawValue))
+        } else if self != .list {
+            args.properties["pane"] = .init(description: "Browser UUID from client.browser.list. Defaults to the focused or only browser in this window.")
+        }
+        return args
+    }
+
+    struct Arguments: Sendable {
+        var url: URL?
+        var placement: Placement = .right
+        var pane: UUID?
+
+        func target(in panes: [UUID], focused: UUID?) throws -> UUID {
+            if let id = pane ?? focused, panes.contains(id) { return id }
+            if pane == nil, panes.count == 1 { return panes[0] }
+            throw RexActionFailure.refused("No matching browser in this Rex window. Specify pane from client.browser.list.")
+        }
+    }
+
+    /// Queued Lua actions can arrive without server-side schema checks.
+    func arguments(_ data: Data?) throws -> Arguments {
+        let properties = schema.properties
+        guard let values = try? JSONDecoder().decode([String: String].self, from: data ?? Data("{}".utf8)),
+              values.keys.allSatisfy({ properties[$0] != nil }) else {
+            throw RexActionFailure.refused("Invalid arguments for \(rawValue)")
+        }
+        var args = Arguments()
+        if properties["url"] != nil {
+            guard let text = values["url"], let url = URL(string: text),
+                  let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  url.host()?.isEmpty == false, url.user == nil, url.password == nil,
+                  url.port.map({ (1...65535).contains($0) }) ?? true else {
+                throw RexActionFailure.refused("\(rawValue) needs an HTTP or HTTPS url without credentials")
+            }
+            args.url = url
+        }
+        if let value = values["placement"] {
+            guard let placement = Placement(rawValue: value) else {
+                throw RexActionFailure.refused("placement must be right, left, down, up or floating")
+            }
+            args.placement = placement
+        }
+        if let value = values["pane"] {
+            guard let id = UUID(uuidString: value) else {
+                throw RexActionFailure.refused("pane must be a UUID from client.browser.list")
+            }
+            args.pane = id
+        }
+        return args
+    }
+}
+
 nonisolated struct RexKeymapRequest: Encodable, Sendable {
-    let actions: [RexActionInfo]
+    let actions = RexClientAction.allCases.map(\.info) + RexBrowserAction.allCases.map(\.info)
     /// Only the configuration file's actions come back: block actions are
     /// reached through the panes themselves.
     var serverActions = "configured"
@@ -107,14 +218,16 @@ nonisolated struct RexRunActionResult: Sendable {
     /// Read by hand: the arguments are any JSON object, kept as written.
     let raw: Data
 
-    func queued(sessionID: String?) -> [RexPerformRequest] {
+    func queued(sessionID: String?, blockID: String? = nil) -> [RexPerformRequest] {
         guard let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
               let items = object["client_actions"] as? [[String: Any]] else { return [] }
         return items.enumerated().compactMap { index, item in
             guard let action = item["action"] as? String else { return nil }
-            let args = item["args"].flatMap { $0 is NSNull ? nil : try? JSONSerialization.data(withJSONObject: $0) }
+            let args = item["args"].flatMap { $0 is NSNull ? nil : try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+            // A menu action may finish after the user has switched windows.
+            let browser = RexBrowserAction(rawValue: action) != nil
             return RexPerformRequest(callID: "queued-\(index)", action: action, args: args, origin: "script",
-                                     sessionID: sessionID, blockID: nil, requesterName: nil)
+                                     sessionID: sessionID, blockID: browser ? blockID : nil, requesterName: nil)
         }
     }
 }

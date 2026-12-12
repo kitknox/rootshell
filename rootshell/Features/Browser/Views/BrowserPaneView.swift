@@ -640,7 +640,13 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     func reload(bypassingCache: Bool = false) {
-        guard let webView else { return }
+        guard !isClosed else { return }
+        guard let webView else {
+            // Rex can target an unvisited pane. Its first load also
+            // restores saved history, just as when it becomes visible.
+            ensureWebView()
+            return
+        }
         if case .error = model.overlay, let pendingGET {
             load(pendingGET)
             return
@@ -858,10 +864,21 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         ].compactMap { $0 }
         let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscape))
         commands.append(escape)
-        if !MenuShortcutState.menuRailOwnsShortcuts {
+        if MenuShortcutState.menuRailOwnsShortcuts {
+            // On iPad the system Close Window shortcut otherwise wins while
+            // WebKit or the address field owns the keyboard.
+            if let close = manager.keyCommand(for: .close_tab, selector: #selector(closeSplit(_:)), wantsPriority: true) {
+                commands.append(close)
+            }
+        } else {
             commands += PaneKeybindDispatcher.appKeyCommands(selector: #selector(handlePaneKeybind(_:)))
         }
         return commands
+    }
+
+    // Catalyst's Close menu sends this selector up the responder chain too.
+    @objc func closeSplit(_ sender: Any?) {
+        closePage()
     }
 
     @objc private func handleFocusAddress() { requestAddressFocus() }

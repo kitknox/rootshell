@@ -210,7 +210,9 @@ extension MainView {
             self.navigateSplit(direction: focusDirection)
         }
 
-        observerBag.observeOnMainActor(.closeSplit) { [self] notification in
+        // A Rex browser close must finish before the next queued action runs.
+        // Keyboard closes still defer below to get off the key-event stack.
+        observerBag.observeOnMainActorSync(.closeSplit) { [self] notification in
             Ghostty.logger.info("closeSplit notification received by window \(self.windowId)")
             // Handle both UIKeyCommand (with terminal) and SwiftUI Commands (nil object)
             guard self.shouldHandleNotification(notification) else {
