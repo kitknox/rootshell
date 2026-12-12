@@ -24,8 +24,9 @@ struct BrowserChromeView: View {
     var body: some View {
         // Only one editor and one set of sheet presenters own the pane at a time.
         if model.usesPresenterControls == isPresenter {
-            BrowserChromeContent(pane: pane, model: model, session: session)
-                .browserThemed(pane)
+            let chrome = BrowserChromeContent(pane: pane, model: model, session: session)
+            // The presenter themes the address and preview controls together.
+            if isPresenter { chrome } else { chrome.browserThemed(pane) }
         }
     }
 }
@@ -95,7 +96,10 @@ private struct BrowserChromeContent: View {
             .animation(scrollAnimation, value: slim)
         }
         .background {
-            if model.visibleOverlay != nil {
+            if model.usesPresenterControls {
+                // The controls sit below the page, so there is no page content to fade.
+                Color.clear
+            } else if model.visibleOverlay != nil {
                 colors.page
             } else if reduceTransparency {
                 colors.page

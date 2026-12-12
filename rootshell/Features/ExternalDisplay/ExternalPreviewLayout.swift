@@ -3,16 +3,28 @@ import CoreGraphics
 /// The keyboard, toolbar and safe edges have already been removed. Use the
 /// spare width beside a short landscape preview before taking more rows.
 nonisolated struct ExternalPreviewRegions {
+    static let previewControlsWidth: CGFloat = 252
+    static let controlsHeight: CGFloat = 46
+
     let viewport: CGSize
     let controls: CGRect
     let addressBarHeight: CGFloat
+    let inlineBrowserControls: Bool
 
-    init(space: CGSize, stage: CGSize, browser: Bool, addressHeight: CGFloat) {
+    init(space: CGSize, stage: CGSize, browser: Bool, addressHeight: CGFloat, browserInRail: Bool = false) {
         let w = max(1, space.width)
         let h = max(1, space.height)
         addressBarHeight = browser ? min(max(0, addressHeight), h - 1) : 0
         let naturalWidth = h * stage.width / max(1, stage.height)
-        if !browser, h >= 48, h < 320, w >= 520, w - naturalWidth >= 180 {
+        // Preserve the regular browser bar, or the compact bar when navigation is in the rail.
+        let minimumBarWidth: CGFloat = browserInRail ? 360 : 560
+        let inlineWidth = Self.previewControlsWidth + 8
+        inlineBrowserControls = browser && addressBarHeight >= 48 && h - addressBarHeight >= 44
+            && w >= inlineWidth + minimumBarWidth
+        if inlineBrowserControls {
+            viewport = CGSize(width: w, height: h - addressBarHeight)
+            controls = CGRect(x: 0, y: viewport.height, width: inlineWidth, height: addressBarHeight)
+        } else if !browser, h >= 48, h < 320, w >= 520, w - naturalWidth >= 180 {
             // Stack the buttons below the overview, or put everything in
             // one row for the narrow strip above a landscape keyboard.
             let side = h >= 146 ? 184.0 : min(344, w * 0.6)
@@ -22,7 +34,7 @@ nonisolated struct ExternalPreviewRegions {
             // Keep the editor mounted as the keyboard rises. Hide the zoom
             // row if it would leave less than one touch target for the page.
             let remaining = h - addressBarHeight
-            let bar = remaining >= 48 + 44 ? min(92, max(48, remaining * 0.2)) : 0
+            let bar = remaining >= 48 + 44 ? min(60, max(48, remaining * 0.2)) : 0
             viewport = CGSize(width: w, height: remaining - bar)
             controls = CGRect(x: 0, y: viewport.height, width: w, height: bar)
         }

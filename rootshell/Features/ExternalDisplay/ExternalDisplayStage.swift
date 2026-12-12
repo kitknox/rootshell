@@ -57,6 +57,8 @@ struct ExternalDisplayStageModifier: ViewModifier {
     let showsControls: Bool
     let tabletopUnderlap: CGFloat
     @Environment(\.terminalTopSafeEdge) private var topSafeEdge
+    @Environment(\.floatingPaneTheme) private var windowTheme
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         GeometryReader { proxy in
@@ -68,7 +70,8 @@ struct ExternalDisplayStageModifier: ViewModifier {
             let height = max(1, container.height - top - bottom)
             let regions = ExternalPreviewRegions(
                 space: CGSize(width: container.width, height: height), stage: stage ?? container,
-                browser: browser != nil, addressHeight: BrowserPaneView.barHeight)
+                browser: browser != nil, addressHeight: BrowserPaneView.barHeight,
+                browserInRail: browser?.model.controlsInRail == true)
             let available = regions.viewport
             let state = browser?.model.externalPreview ?? presentation.tabPreview
             let terminal = stage == nil ? nil : presentation.focusedTerminal
@@ -97,17 +100,21 @@ struct ExternalDisplayStageModifier: ViewModifier {
                     .contentShape(.interaction, clip)
                     .offset(y: top)
                 if let preview, let stage, let state, showsControls {
+                    // The device controls sit on the window surface, regardless of page or remote appearance.
+                    let scheme = windowTheme.theme.terminalSurfaceScheme ?? colorScheme
                     if let browser {
                         BrowserPresenterControls(presentation: presentation, pane: browser, layout: preview,
                                                  stage: stage, regions: regions)
+                            .environment(\.colorScheme, scheme)
+                            .browserThemed(browser)
                             .id(browser.uuid)
                             .frame(width: available.width, height: height)
                             .offset(y: top)
                     } else if regions.controls.height > 0 {
                         ExternalPreviewControls(presentation: presentation, state: state, layout: preview,
                                                 stage: stage, terminal: terminal)
+                            .environment(\.colorScheme, scheme)
                             .frame(width: regions.controls.width, height: regions.controls.height)
-                            .background(.regularMaterial, in: .rect(cornerRadius: 10))
                             .offset(x: regions.controls.minX, y: top + regions.controls.minY)
                     }
                 }

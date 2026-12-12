@@ -212,7 +212,8 @@ final class PaneFullScreenController {
         } else {
             let host = UIHostingController(rootView: controls)
             host.safeAreaRegions = []
-            host.view.backgroundColor = .black
+            // The shared controls float over the full-screen container's black background.
+            host.view.backgroundColor = .clear
             host.overrideUserInterfaceStyle = .dark
             host.view.frame = rect
             container.insertSubview(host.view, aboveSubview: container.viewport)
