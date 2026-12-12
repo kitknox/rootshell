@@ -310,6 +310,9 @@ final class ConnectionProfileManager {
         if previous.connectionProtocol == .kvm, profile.connectionProtocol != .kvm {
             deleteKVMHostPassword(profileID: profile.id)
         }
+        if previous.connectionProtocol == .browser, profile.connectionProtocol != .browser {
+            BrowserSessions.removeData(forProfile: profile.id)
+        }
         pruneRemoteScreenSnapshots()
         updateProfilesFromStore()
 
@@ -322,6 +325,7 @@ final class ConnectionProfileManager {
         KeybindManager.shared.clearProfileShortcut(profileID: id)
         // Deleting here reaches every device through iCloud Keychain.
         deleteKVMHostPassword(profileID: id)
+        BrowserSessions.removeData(forProfile: id)
         pruneRemoteScreenSnapshots()
         updateProfilesFromStore()
 
@@ -740,6 +744,7 @@ final class ConnectionProfileManager {
                 do {
                     try persistProfile(deleted, updateTimestamp: false, notifySync: false)
                     KeybindManager.shared.clearProfileShortcut(profileID: profile.id)
+                    if profile.connectionProtocol == .browser { BrowserSessions.removeData(forProfile: profile.id) }
                     deletedCount += 1
                 } catch {
                     let idString = profile.id.uuidString

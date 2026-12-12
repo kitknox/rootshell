@@ -59,6 +59,9 @@ enum ConnectionConfig: Equatable {
     /// by a KVM pane; each split gets an independent session.
     case kvm(KVMConnectionConfig)
 
+    /// A web page in a browser pane, routed by its session.
+    case browser(BrowserSessionConfig)
+
     /// The underlying SSHConfig for connection types built on one. Used to
     /// derive a stable per-connection identity (user@host:port), e.g. for the
     /// tmux gateway's last-session-name persistence (TmuxGatewaySessionStore).
@@ -76,7 +79,7 @@ enum ConnectionConfig: Equatable {
             return config.sshConfig
         case .shellLaunchedMosh(let moshConfig, _):
             return moshConfig.sshConfig
-        case .local, .kubernetes, .console, .ec2Console, .trzszTransfer, .vnc, .kvm:
+        case .local, .kubernetes, .console, .ec2Console, .trzszTransfer, .vnc, .kvm, .browser:
             return nil
         }
     }
@@ -110,6 +113,8 @@ enum ConnectionConfig: Equatable {
             return "Screen Sharing — \(config.displayName)"
         case .kvm(let config):
             return "KVM — \(config.displayName)"
+        case .browser(let config):
+            return config.displayName
         }
     }
 
@@ -154,6 +159,8 @@ enum ConnectionConfig: Equatable {
             return "vnc"
         case .kvm:
             return "kvm"
+        case .browser:
+            return "browser"
         }
     }
 
@@ -355,6 +362,10 @@ enum ConnectionConfig: Equatable {
             return .vnc(config)
         case .kvm(let config):
             return .kvm(config)
+        case .browser(var config):
+            // A split opens the same page in the same session.
+            config.title = nil
+            return .browser(config)
         }
     }
 }
@@ -395,7 +406,7 @@ extension ConnectionConfig {
         case .shellLaunchedTrzsz(var config, let shellCwd):
             config.sshConfig.initialDirectory = directory
             return .shellLaunchedTrzsz(trzszConfig: config, shellWorkingDirectory: shellCwd)
-        case .kubernetes, .console, .ec2Console, .trzszTransfer, .vnc, .kvm:
+        case .kubernetes, .console, .ec2Console, .trzszTransfer, .vnc, .kvm, .browser:
             return nil
         }
     }
@@ -404,7 +415,7 @@ extension ConnectionConfig {
         switch self {
         case .local:
             return .full
-        case .kubernetes, .console, .ec2Console, .trzszTransfer, .vnc, .kvm:
+        case .kubernetes, .console, .ec2Console, .trzszTransfer, .vnc, .kvm, .browser:
             return .unsupported
         default:
             guard let ssh = underlyingSSHConfig else { return .unsupported }

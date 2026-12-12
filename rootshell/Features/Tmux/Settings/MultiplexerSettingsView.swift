@@ -147,7 +147,7 @@ struct MultiplexerSettingsView: View {
             } header: {
                 SettingGroupHeader("Rex", group: .multiplexer)
             } footer: {
-                Text("Lets programs on a Rex server act on this app: rex open opens links and files here, and rex do splits, closes and moves panes and tabs. Off, rootshell turns every such request down. Minimized floating panes wait in the corner you pick; tap one to bring it back, or drag them to another corner.")
+                Text("Lets programs on a Rex server open links and files, manage tabs and splits, and control browser panes in its windows. Only enable this for servers you trust. Minimized floating panes wait in the corner you pick; tap one to bring it back, or drag them to another corner.")
             }
 
             Section {

@@ -110,7 +110,7 @@ struct ProfileEditorSheet: View {
     private var usesSSH: Bool {
         switch connectionProtocol {
         case .ssh, .mosh, .trzsz: true
-        case .local, .vnc, .kvm: false
+        case .local, .vnc, .kvm, .browser: false
         }
     }
 
@@ -127,6 +127,7 @@ struct ProfileEditorSheet: View {
     @State private var vncForm = VNCFormState()
     @State private var hasExistingVNCPassword: Bool = false
     @State private var kvmForm = KVMFormState()
+    @State private var browserConfig = BrowserProfileConfig()
     @State private var hasExistingKVMPassword: Bool = false
     @State private var hasExistingKVMHostPassword: Bool = false
     /// The Screen Sharing or KVM route the saved-password status above was
@@ -433,6 +434,7 @@ struct ProfileEditorSheet: View {
         switch connectionProtocol {
         case .vnc: vncForm.hostname
         case .kvm: kvmForm.hostname
+        case .browser: browserConfig.homepageURL?.host() ?? ""
         default: host
         }
     }
@@ -631,6 +633,8 @@ struct ProfileEditorSheet: View {
                 showsHostPassword: true,
                 hasSavedHostPassword: hasExistingKVMHostPassword
             )
+        case .browser:
+            BrowserProfileFormSections(config: $browserConfig)
         case .ssh, .mosh, .trzsz:
             connectionSection
             if connectionProtocol == .trzsz {
@@ -1938,6 +1942,10 @@ struct ProfileEditorSheet: View {
                 }
                 return
             }
+            if profile.connectionProtocol == .browser {
+                browserConfig = profile.browserConfig ?? BrowserProfileConfig()
+                return
+            }
             if profile.connectionProtocol == .kvm {
                 if let kvmConfig = profile.kvmConfig {
                     kvmForm = KVMFormState(config: kvmConfig)
@@ -2151,6 +2159,10 @@ struct ProfileEditorSheet: View {
             saveKVMProfile()
             return
         }
+        if connectionProtocol == .browser {
+            saveBrowserProfile()
+            return
+        }
 
         guard let portNum = resolvedPort else {
             errorMessage = portValidationMessage
@@ -2328,6 +2340,7 @@ struct ProfileEditorSheet: View {
                 // Switching a Screen Sharing profile to an SSH-family
                 // protocol drops the stale VNC config from the envelope.
                 updated.vncConfig = nil
+                updated.browserConfig = nil
                 updated.localConfig = nil
                 updated.themeName = profileThemeName.isEmpty ? nil : profileThemeName
                 try profileManager.updateProfile(updated)
@@ -2406,6 +2419,51 @@ struct ProfileEditorSheet: View {
         }
     }
 
+    /// Save a browser profile: settings in the envelope, a placeholder
+    /// sshConfig. Converting away clears the other protocols' configs.
+    private func saveBrowserProfile() {
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        let config = browserConfig
+        do {
+            if let existing = existingProfile {
+                var updated = existing
+                updated.name = trimmedName
+                updated.notes = notes.isEmpty ? nil : notes
+                updated.iconName = iconName
+                updated.colorTag = colorTag
+                updated.folderPath = folderPath
+                updated.tags = tags
+                updated.connectionProtocol = .browser
+                updated.browserConfig = config
+                updated.vncConfig = nil
+                updated.kvmConfig = nil
+                updated.localConfig = nil
+                updated.themeName = profileThemeName.isEmpty ? nil : profileThemeName
+                updated.sshConfig = ConnectionProfile.browserPlaceholderSSHConfig(for: config)
+                try profileManager.updateProfile(updated)
+                persistDraftShortcut(for: updated.id)
+            } else {
+                let created = try profileManager.createProfile(
+                    name: trimmedName,
+                    sshConfig: ConnectionProfile.browserPlaceholderSSHConfig(for: config),
+                    connectionProtocol: .browser,
+                    notes: notes.isEmpty ? nil : notes,
+                    iconName: iconName,
+                    colorTag: colorTag,
+                    folderPath: folderPath,
+                    tags: tags,
+                    extensionPayload: ProfileExtensionPayload(
+                        browserConfig: config,
+                        themeName: profileThemeName.isEmpty ? nil : profileThemeName)
+                )
+                persistDraftShortcut(for: created.id)
+            }
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Save a Screen Sharing profile: config into the extension envelope,
     /// placeholder sshConfig, password to the VNC Keychain only.
     private func saveVNCProfile() {
@@ -2450,6 +2508,7 @@ struct ProfileEditorSheet: View {
                 updated.connectionProtocol = .vnc
                 updated.vncConfig = config
                 updated.kvmConfig = nil
+                updated.browserConfig = nil
                 updated.localConfig = nil
                 updated.themeName = profileThemeName.isEmpty ? nil : profileThemeName
                 updated.sshConfig = ConnectionProfile.vncPlaceholderSSHConfig(for: config)
@@ -2535,6 +2594,7 @@ struct ProfileEditorSheet: View {
                 updated.connectionProtocol = .kvm
                 updated.kvmConfig = config
                 updated.vncConfig = nil
+                updated.browserConfig = nil
                 updated.localConfig = nil
                 updated.themeName = profileThemeName.isEmpty ? nil : profileThemeName
                 updated.sshConfig = ConnectionProfile.kvmPlaceholderSSHConfig(for: config)

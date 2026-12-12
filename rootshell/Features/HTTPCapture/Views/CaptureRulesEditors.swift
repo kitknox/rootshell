@@ -109,47 +109,6 @@ struct HostRulesEditor: View {
     }
 }
 
-/// Swift mirror of vpntunnel/hostmatch.go, used only for the editor's tester.
-struct HostRuleMatcher {
-    let rules: [String]
-
-    func match(host: String, port: Int = 443) -> (decrypt: Bool, rule: String?) {
-        let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        for raw in rules {
-            var s = raw.lowercased().trimmingCharacters(in: .whitespaces)
-            guard !s.isEmpty, !s.hasPrefix("#") else { continue }
-            let exclude = s.hasPrefix("-")
-            if exclude { s.removeFirst() }
-            var rulePort = -1
-            if s.filter({ $0 == ":" }).count == 1, let i = s.lastIndex(of: ":"), let p = Int(s[s.index(after: i)...]) {
-                rulePort = p
-                s = String(s[..<i])
-            }
-            let portOK = rulePort == -1 ? port == 443 : (rulePort == 0 || rulePort == port)
-            if portOK && Self.glob(s, host) { return (!exclude, raw) }
-        }
-        return (false, nil)
-    }
-
-    static func glob(_ pattern: String, _ s: String) -> Bool {
-        let p = Array(pattern), t = Array(s)
-        var pi = 0, ti = 0, star = -1, mark = 0
-        while ti < t.count {
-            if pi < p.count, p[pi] == "?" || p[pi] == t[ti] {
-                pi += 1; ti += 1
-            } else if pi < p.count, p[pi] == "*" {
-                star = pi; mark = ti; pi += 1
-            } else if star >= 0 {
-                pi = star + 1; mark += 1; ti = mark
-            } else {
-                return false
-            }
-        }
-        while pi < p.count, p[pi] == "*" { pi += 1 }
-        return pi == p.count
-    }
-}
-
 // MARK: - Rewrite rules
 
 struct RewriteRulesList: View {

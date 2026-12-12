@@ -299,11 +299,12 @@ extension MainView {
 
         // Insert the new split and set focus
         do {
-            terminals[tabIndex].splitTree = try terminals[tabIndex].splitTree.insert(
-                view: pane,
-                at: targetPane,
-                direction: direction
-            )
+            let tab = terminals[tabIndex]
+            if tab.isMultiplexerWindow, let browser = pane as? BrowserPaneView {
+                tab.splitTree = try tab.splitTree.insertingMultiplexerBrowser(browser, beside: targetPane, direction: direction)
+            } else {
+                tab.splitTree = try tab.splitTree.insert(view: pane, at: targetPane, direction: direction)
+            }
 
             applyProfileTheme(profileID: profileThemeSourceID, tabID: terminals[tabIndex].id)
 

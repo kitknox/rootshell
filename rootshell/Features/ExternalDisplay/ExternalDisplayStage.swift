@@ -26,6 +26,10 @@ struct ExternalDisplayAccessoryModifier: ViewModifier {
                 .onChange(of: windowId, initial: true) { _, id in
                     presentation.attach(windowId: id, tabsModel: tabsModel)
                 }
+                .onChange(of: presentation.presentedBrowser, initial: true) { old, new in
+                    old?.setPresenterControls(false)
+                    new?.setPresenterControls(true)
+                }
                 .sceneAccessory {
                     ExternalNonInteractiveAccessory(isEnabled: $enabled) {
                         ExternalDisplayScreen(presentation: presentation, tabsModel: tabsModel)
@@ -44,78 +48,84 @@ struct ExternalDisplayAccessoryModifier: ViewModifier {
 }
 
 /// Lays the terminal tabs out at the external display's size while the window
-/// presents there, scaled to fit between the window's top safe edge and
-/// `bottomInset`. Top-aligned, so the keyboard coming and going only rescales
-/// it. Applied in both modes so the tabs' view identity never changes.
+/// presents there. Keyboard, toolbar and zoom affect the local viewport.
+/// Applied in both modes so the tabs' view identity never changes.
 struct ExternalDisplayStageModifier: ViewModifier {
     let presentation: ExternalDisplayPresentation
     let bottomInset: CGFloat
+    let bottomSafeArea: CGFloat
+    let showsControls: Bool
+    let tabletopUnderlap: CGFloat
     @Environment(\.terminalTopSafeEdge) private var topSafeEdge
 
     func body(content: Content) -> some View {
         GeometryReader { proxy in
             let container = proxy.size
             let stage = presentation.stageSize
-            let barHeight: CGFloat = stage == nil ? 0 : ExternalDisplayStageBar.height
+            let browser = presentation.presentedBrowser
             let top: CGFloat = stage == nil ? 0 : topSafeEdge
-            let available = CGSize(
-                width: container.width,
-                height: max(1, container.height - top - bottomInset - barHeight))
-            let scale = stage.map { min(available.width / $0.width, available.height / $0.height) } ?? 1
-            let fitted = stage.map { CGSize(width: $0.width * scale, height: $0.height * scale) } ?? container
-            let origin = CGPoint(
-                x: stage == nil ? 0 : (container.width - fitted.width) / 2,
-                y: top)
+            let bottom = stage == nil ? 0 : max(bottomSafeArea, bottomInset)
+            let height = max(1, container.height - top - bottom)
+            let regions = ExternalPreviewRegions(
+                space: CGSize(width: container.width, height: height), stage: stage ?? container,
+                browser: browser != nil, addressHeight: BrowserPaneView.barHeight)
+            let available = regions.viewport
+            let state = browser?.model.externalPreview ?? presentation.tabPreview
+            let terminal = stage == nil ? nil : presentation.focusedTerminal
+            // Fit the desktop initially. Enlarge a terminal from the prompt side.
+            let zoom = browser == nil ? (state?.zoom ?? 1) : state?.zoom
+            let anchor = terminal == nil ? CGPoint(x: 0.5, y: 0.5) : CGPoint(x: 0, y: 1)
+            let preview = stage.map {
+                ExternalPreviewLayout(stage: $0, available: available,
+                                      zoom: browser?.model.overlay == nil ? zoom : 1,
+                                      center: state?.center ?? anchor)
+            }
+            let clip = BottomExtendedRect(bottom: stage == nil ? tabletopUnderlap : 0)
             ZStack(alignment: .topLeading) {
                 content
                     // The stage sits below the window's safe areas; its rows start at the top.
                     .transformEnvironment(\.terminalTopSafeEdge) { if stage != nil { $0 = 0 } }
                     .frame(width: stage?.width, height: stage?.height)
-                    .scaleEffect(scale, anchor: .topLeading)
-                    .offset(x: origin.x, y: origin.y)
-                if stage != nil {
-                    // The display's edges, where the theme background would hide them.
-                    Rectangle()
-                        .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
-                        .frame(width: fitted.width, height: fitted.height)
-                        .offset(x: origin.x, y: origin.y)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                    ExternalDisplayStageBar(presentation: presentation)
-                        .frame(width: fitted.width, height: barHeight)
-                        .offset(x: origin.x, y: origin.y + fitted.height)
+                    .scaleEffect(preview?.scale ?? 1, anchor: .topLeading)
+                    .offset(x: preview?.origin.x ?? 0, y: preview?.origin.y ?? 0)
+                    .frame(width: stage == nil ? nil : available.width,
+                           height: stage == nil ? nil : available.height, alignment: .topLeading)
+                    // Clip swiping tabs and phone zoom to the local viewport.
+                    .clipShape(clip)
+                    // A visual clip alone leaves the transformed web view able
+                    // to intercept taps on the tab strip and presenter controls.
+                    .contentShape(.interaction, clip)
+                    .offset(y: top)
+                if let preview, let stage, let state, showsControls {
+                    if let browser {
+                        BrowserPresenterControls(presentation: presentation, pane: browser, layout: preview,
+                                                 stage: stage, regions: regions)
+                            .id(browser.uuid)
+                            .frame(width: available.width, height: height)
+                            .offset(y: top)
+                    } else if regions.controls.height > 0 {
+                        ExternalPreviewControls(presentation: presentation, state: state, layout: preview,
+                                                stage: stage, terminal: terminal)
+                            .frame(width: regions.controls.width, height: regions.controls.height)
+                            .background(.regularMaterial, in: .rect(cornerRadius: 10))
+                            .offset(x: regions.controls.minX, y: top + regions.controls.minY)
+                    }
                 }
             }
         }
     }
 }
 
-/// Under the scaled stage: what is happening, and font size for terminal panes.
-struct ExternalDisplayStageBar: View {
-    static let height: CGFloat = 40
-
-    let presentation: ExternalDisplayPresentation
+struct ExternalFontControls: View {
+    let terminal: Ghostty.TerminalView
 
     var body: some View {
-        HStack(spacing: 4) {
-            Label("External Display", systemImage: "tv")
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 10)
-            Spacer(minLength: 4)
-            // A page tab or a focused remote screen has no font to change.
-            if let terminal = presentation.focusedTerminal {
-                fontButton(.decreaseFontSize, terminal: terminal, systemImage: "textformat.size.smaller",
-                           label: String(localized: "Decrease Font Size", comment: "External display bar button"))
-                fontButton(.increaseFontSize, terminal: terminal, systemImage: "textformat.size.larger",
-                           label: String(localized: "Increase Font Size", comment: "External display bar button"))
-                    .padding(.trailing, 6)
-            }
+        HStack(spacing: 0) {
+            fontButton(.decreaseFontSize, terminal: terminal, systemImage: "textformat.size.smaller",
+                       label: String(localized: "Decrease Font Size", comment: "External display bar button"))
+            fontButton(.increaseFontSize, terminal: terminal, systemImage: "textformat.size.larger",
+                       label: String(localized: "Increase Font Size", comment: "External display bar button"))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial, in: .rect(cornerRadius: 10))
-        .padding(.top, 4)
-        .lineLimit(1)
     }
 
     /// The same font size change as ⌘+ / ⌘− and pinch, on the focused pane.
@@ -126,7 +136,7 @@ struct ExternalDisplayStageBar: View {
             NotificationCenter.default.post(name: name, object: terminal)
         } label: {
             Image(systemName: systemImage)
-                .frame(width: 44, height: 32)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

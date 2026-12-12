@@ -57,7 +57,7 @@ extension RexController {
     /// A link to the server's localhost, rewritten to a forward that
     /// reaches it from here. The forward keeps the port when it can, so
     /// a sign-in page's redirect still matches.
-    private func reachableURL(_ url: URL) async throws -> URL {
+    func reachableURL(_ url: URL) async throws -> URL {
         guard let host = url.host, Self.isLoopback(host), transport?.isRemote == true else { return url }
         guard let gateway = gatewayTerminal else {
             throw RexActionFailure.unsupported(

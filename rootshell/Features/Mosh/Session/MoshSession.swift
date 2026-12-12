@@ -2184,4 +2184,8 @@ extension MoshSession: SSHAuthBannerCardProviding {}
 
 // MARK: - AdHocForwardingProviding
 
-extension MoshSession: AdHocForwardingProviding {}
+extension MoshSession: AdHocForwardingProviding {
+    func tunnelDial() -> SOCKS5ProxyServer.Dial? {
+        controlClient.map { SOCKS5ProxyServer.directTCPIPDial(client: $0) }
+    }
+}

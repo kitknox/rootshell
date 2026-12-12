@@ -65,8 +65,6 @@ extension MainView {
         var persisted: [(tab: TabModel, serialized: SerializableTab)] = []
         persisted.reserveCapacity(terminals.count)
         for tab in terminals {
-            // Remote-port web previews have no session to restore.
-            if tab.webPreview != nil { continue }
             // herdr control-mode tabs are rebuilt from the server on the next
             // attach; their panes are not sessions of their own.
             if tab.isHerdrWindow || tab.isHerdrCoreWindow
@@ -97,10 +95,13 @@ extension MainView {
                     isHiddenTmuxWindow: tab.isHiddenTmuxWindow ? true : nil
                 )))
             } else {
+                let splitTree = tab.splitTree.serialize()
+                // Only private pages: nothing of the tab may reach disk.
+                if splitTree.isEmpty { continue }
                 persisted.append((tab, SerializableTab(
                     id: tab.id,
-                    title: tab.title,
-                    splitTree: tab.splitTree.serialize(),
+                    title: Self.persistedTitle(of: tab),
+                    splitTree: splitTree,
                     focusedTerminalId: tab.focusedPane?.uuid,
                     windowId: windowId,
                     // A hidden GATEWAY tab persists its flag so the hide
@@ -435,20 +436,15 @@ extension MainView {
             return tab
         }
 
-        guard let rootNode = savedTab.splitTree.root else {
-            Ghostty.logger.warning("Skipping empty tab during restoration")
-            return nil
-        }
-
         // Build the split tree with pending-connection panes
         var allPanes: [SplitPaneView] = []
-        guard let liveRoot = buildNode(from: rootNode, paneViews: &allPanes) else {
-            Ghostty.logger.warning("Failed to build split tree for tab \(savedTab.id)")
-            return nil
+        var liveRoot: SplitTree<SplitPaneView>.Node?
+        if let rootNode = savedTab.splitTree.root {
+            liveRoot = buildNode(from: rootNode, paneViews: &allPanes)
         }
 
         let zoomed = savedTab.splitTree.zoomedPath.flatMap { path in
-            liveRoot.node(at: .init(path: path.map { $0 == .left ? .left : .right }))
+            liveRoot?.node(at: .init(path: path.map { $0 == .left ? .left : .right }))
         }
         var splitTree = SplitTree<SplitPaneView>(root: liveRoot, zoomed: zoomed)
         for saved in savedTab.splitTree.floating ?? [] {
@@ -458,10 +454,19 @@ extension MainView {
                 id: saved.id, frame: CGRect(x: f[0], y: f[1], width: f[2], height: f[3]), node: node,
                 title: saved.title ?? "")
             if saved.isMinimized {
-                splitTree.minimized.append(.init(id: saved.id, title: saved.title ?? FloatingPanes.untitled, layer: layer))
+                splitTree.minimized.append(.init(id: saved.id, title: saved.title ?? FloatingPanes.untitled,
+                                                 mark: node.leaves().first.flatMap(FloatingPanes.mark(of:)), layer: layer))
             } else {
                 splitTree.floating.append(layer)
             }
+        }
+
+        // A layout whose tiled panes weren't saved (private pages) takes a
+        // floating group as its layout rather than losing the tab.
+        splitTree = LocalFloatingPanes.settled(splitTree)
+        guard splitTree.root != nil else {
+            Ghostty.logger.warning("Skipping empty tab during restoration")
+            return nil
         }
 
         // A pane restored minimized waits out of sight; focus one on screen.
@@ -509,7 +514,18 @@ extension MainView {
         switch node {
         case .leaf(let leafData):
             // Convert connection config
+            // A pane kind a newer build saved: drop it and keep the rest.
+            if leafData.connectionConfig.type == .unrecognized, leafData.connectionConfig.browserConfig == nil { return nil }
             var connectionConfig = leafData.connectionConfig.toConnectionConfig()
+
+            // Browser pane: no surface; the page loads when the pane is first shown.
+            if case .browser(let browserConfig) = connectionConfig {
+                ResumeDebugLogger.shared.log("buildNode leaf: uuid=\(leafData.terminalId.uuidString.prefix(8)), config=browser")
+                let pane = makeBrowserPane(config: browserConfig, uuid: leafData.terminalId, logicallyFocused: false)
+                pane.userOverrideTitle = leafData.userOverrideTitle
+                paneViews.append(pane)
+                return .leaf(view: pane)
+            }
 
             // Screen Sharing pane: no Ghostty surface. The shared factory
             // wires host-key prompts; `didMoveToWindow` → `connectIfNeeded()`
@@ -563,6 +579,7 @@ extension MainView {
             case .trzszTransfer: "trzszTransfer"
             case .vnc: "vnc"
             case .kvm: "kvm"
+            case .browser: "browser"
             }
             ResumeDebugLogger.shared.log("buildNode leaf: uuid=\(leafData.terminalId.uuidString.prefix(8)), config=\(configType)")
 
@@ -613,10 +630,10 @@ extension MainView {
             return .leaf(view: terminalView)
 
         case .split(let splitData):
-            guard let leftNode = buildNode(from: splitData.left, paneViews: &paneViews),
-                  let rightNode = buildNode(from: splitData.right, paneViews: &paneViews) else {
-                return nil
-            }
+            let left = buildNode(from: splitData.left, paneViews: &paneViews)
+            let right = buildNode(from: splitData.right, paneViews: &paneViews)
+            // A side that can't be rebuilt collapses the split to the other.
+            guard let leftNode = left, let rightNode = right else { return left ?? right }
 
             let direction: SplitTree<SplitPaneView>.Direction =
                 splitData.direction == .horizontal ? .horizontal : .vertical
@@ -810,7 +827,7 @@ extension MainView {
     /// The whole tab must be local. Reopening a mixed tab could reconnect to
     /// a remote host, and a projected pane belongs to its server.
     func canReopenLocalTab(_ tab: TerminalTab) -> Bool {
-        guard tab.webPreview == nil, !tab.isTmuxGateway, !tab.isTmuxWindow,
+        guard !tab.isTmuxGateway, !tab.isTmuxWindow,
               !tab.isHerdrGateway, !tab.isHerdrWindow,
               !tab.isHerdrCoreGateway, !tab.isHerdrCoreWindow,
               !tab.isRexGateway, !tab.isRexWindow, !tab.splitTree.isEmpty else { return false }
@@ -858,3 +875,21 @@ extension MainView {
     }
 }
 #endif
+
+extension MainView {
+    /// The tab's title, unless it comes from a page that isn't saved: then a
+    /// saved pane's, so a private page's title never reaches disk.
+    static func persistedTitle(of tab: TabModel) -> String {
+        guard let focused = tab.focusedPane as? any ConnectionPane, focused.persistableConnectionConfig == nil else {
+            return tab.title
+        }
+        for pane in tab.splitTree {
+            if let connection = pane as? any ConnectionPane {
+                if connection.persistableConnectionConfig != nil { return connection.paneDisplayName }
+            } else if let terminal = pane.asTerminal {
+                return terminal.userOverrideTitle ?? FloatingPanes.title(of: terminal) ?? terminal.connectionConfig.displayName
+            }
+        }
+        return ""
+    }
+}

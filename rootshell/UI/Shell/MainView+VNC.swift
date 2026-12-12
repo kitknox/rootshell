@@ -135,7 +135,7 @@ extension MainView {
                   tabsModel.tabs[index].focusedPane === pane else { return }
         }
 
-        paneFullScreen.enter(pane, tabsModel: tabsModel) { [self] exitedPane in
+        paneFullScreen.enter(pane, tabsModel: tabsModel, presentation: externalDisplay) { [self] exitedPane in
             // Restore focus through the standard path when the pane is
             // still hosted by the selected tab (teardown exits clear this
             // closure and never reach here). A tab-switch exit runs after

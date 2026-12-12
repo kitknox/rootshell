@@ -997,6 +997,11 @@ struct SettingsConnectionsSection: View {
             .themedRow()
             .settingGroupContextMenu(.screenSharing)
 
+            NavigationLink(value: SettingsSearchDestination.browser) {
+                hubRow("safari", Text("Browser"), pin: .connections)
+            }
+            .themedRow()
+
             NavigationLink(value: SettingsSearchDestination.uploads) {
                 hubRow("arrow.up.doc", Text("Uploads"), pin: .transfer, value: uploadSettingsSummary)
             }

@@ -186,7 +186,7 @@ final class TerminalSessionController {
         case .ssh, .kubernetes, .console, .ec2Console, .mosh, .trzsz:
             assertionFailure("Direct session was not started by TerminalSessionController")
             return true
-        case .vnc, .kvm:
+        case .vnc, .kvm, .browser:
             // Remote-screen panes are not terminal sessions; VNCPaneView owns its own
             // VNCSession. A terminal surface should never carry this config.
             return false
@@ -1003,7 +1003,7 @@ final class TerminalSessionController {
             host.terminalWireAgentForwardingApprovals(on: trzszSession)
             return trzszSession
 
-        case .local, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz, .trzszTransfer, .vnc, .kvm:
+        case .local, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz, .trzszTransfer, .vnc, .kvm, .browser:
             throw ReconnectionError.unsupportedSessionType
         }
     }

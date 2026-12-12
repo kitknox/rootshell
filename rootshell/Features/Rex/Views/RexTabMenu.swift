@@ -49,7 +49,7 @@ struct RexTabMenuItems: View {
                 } label: {
                     Label("Reopen Closed", systemImage: "arrow.uturn.backward")
                 }
-                FloatingPanesMenu(tab: tab, controller: controller)
+                FloatingPanesMenu(tab: tab, controller: FloatingPanes.controller(forTab: tab) ?? controller)
                 RexActionsMenu(tab: tab, controller: controller)
             }
             .disabled(!controller.isActive)

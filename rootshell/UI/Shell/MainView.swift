@@ -51,7 +51,7 @@ struct MainView: View {
     /// Flips to replace the Duo rail's tab item; see `noteDuoTabButtonMounted`.
     @State var duoTabItemGeneration = 0
     @State var duoTabButtonMounts = 0
-    /// Rail tab buttons whose UIKit host is on screen; see `DuoRailPresenceProbe`.
+    /// Rail tab buttons whose UIKit host is on screen. See `DuoRailProbe`.
     @State var duoTabButtonsInRail = 0
     @EnvironmentObject var ghosttyApp: Ghostty.App
     @Environment(\.openWindow) var openWindow
@@ -518,6 +518,7 @@ struct MainView: View {
                         }
                         .frame(height: TabMetrics.tabBarHeight)
                         .padding(workspace.headerInsets)
+                        .zIndex(externalDisplay.isPresenting ? 1 : 0)
                         .background {
                             if workspace.headerSharesTopBand
                                 && topTabStyle.usesStripLayout {
@@ -583,6 +584,12 @@ struct MainView: View {
                 }
                 .background(DuoInputRegionReporter(region: workspace.inputRegion, fold: workspace.fold))
                 .environment(\.terminalTopSafeEdge, terminalExtendsUnderTopSafeArea ? workspace.safeAreaTop : 0)
+                .onChange(of: BrowserRailLayout(
+                    pane: workspace.browserRailInsets == .zero ? nil : focusedBrowserPane,
+                    insets: workspace.browserRailInsets
+                ), initial: true) { old, new in
+                    new.apply(replacing: old)
+                }
                 .onChange(of: workspace.tabletopAvailable, initial: true) { _, available in
                     duoTabletopAvailable = available
                     if !available { duoTabletopDisabled = false }
@@ -734,17 +741,24 @@ struct MainView: View {
             applySheetModifiers(sceneContent, sheetTheme: sheetTheme), sheetTheme: sheetTheme)
         let overlayContent = applyOverlayChangeHandlers(sheetContent)
         let alertContent = applyAlertModifiers(overlayContent)
+        let floating = selectedTabFloatingPanes
+        let canChoose = canChooseSelectedPaneToZoom
         return applyLifecycleHandlers(alertContent)
             .iPadVisor(ghosttyApp: ghosttyApp, windowID: windowId, modalPresented: isAnySheetPresented)
             .modifier(ExternalDisplayAccessoryModifier(
                 presentation: externalDisplay, tabsModel: tabsModel, windowId: windowId))
-            .focusedSceneValue(\.canChoosePaneToZoom, canChooseSelectedPaneToZoom)
+            .focusedSceneValue(\.canToggleSplitZoom, tabsModel.selectedTab?.canTogglePaneZoom)
+            .focusedSceneValue(\.canChoosePaneToZoom, canChoose)
             .focusedSceneValue(\.canChoosePaneToSwap,
-                               canChooseSelectedPaneToZoom
+                               canChoose
                                 && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
-            .focusedSceneValue(\.holdsFloatingPanes, selectedTabFloatingPanes != nil)
-            .focusedSceneValue(\.minimizesFloatingPanes, selectedTabFloatingPanes?.supportsMinimizingFloatingPanes == true)
-            .focusedSceneValue(\.opensFloatingPanes, selectedTabFloatingPanes.map {
+            .focusedSceneValue(\.holdsFloatingPanes, floating != nil)
+            .focusedSceneValue(\.canFloatOrDockPane, floating.flatMap { controller in
+                let tab = terminals[selectedTabIndex]
+                return tab.focusedPane.flatMap { controller.floatAction(for: $0, in: tab) }
+            } != nil)
+            .focusedSceneValue(\.minimizesFloatingPanes, floating?.supportsMinimizingFloatingPanes == true)
+            .focusedSceneValue(\.opensFloatingPanes, floating.map {
                 $0.canOpenFloatingPane(in: terminals[selectedTabIndex])
             } == true)
     }
@@ -757,7 +771,8 @@ struct MainView: View {
     private var canChooseSelectedPaneToZoom: Bool {
         guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return false }
         let tab = terminals[selectedTabIndex]
-        guard !tab.paneMove.isPending, tab.splitTree.count > 1 else { return false }
+        guard !tab.paneMove.isPending, tab.focusedTerminal != nil,
+              tab.splitTree.terminalLeaves.count > 1 else { return false }
         if tab.isTmuxWindow {
             return TmuxController.controller(forWindowTab: tab)?.isActive == true
         }

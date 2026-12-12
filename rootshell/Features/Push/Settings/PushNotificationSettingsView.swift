@@ -304,7 +304,7 @@ struct PushPairingView: View {
             return info.host
         case .trzsz(let info, _, _):
             return info.host
-        case .local, .kubernetes, .console, .vnc, .kvm, .tmux, .herdr, .rex:
+        case .local, .kubernetes, .console, .vnc, .kvm, .browser, .tmux, .herdr, .rex:
             return nil
         }
     }

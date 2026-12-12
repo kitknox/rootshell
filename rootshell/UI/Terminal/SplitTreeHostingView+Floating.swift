@@ -45,7 +45,7 @@ extension SplitTreeHostingView {
             host.bringSubviewToFront(card)
             card.fillsWindow = layer.fillsWindow
             card.frame = layer.fillsWindow
-                ? bounds
+                ? serverBounds
                 : floatingFrameOverrides[layer.id] ?? cardFrame(for: layer)
             configureFloatingCard(card, for: layer)
             card.layoutIfNeeded()
@@ -88,9 +88,9 @@ extension SplitTreeHostingView {
     }
 
     private func configureFloatingCard(_ card: FloatingPaneLayerView, for layer: SplitTree<SplitPaneView>.Floating) {
-        let terminals = layer.node.leaves().compactMap(\.asTerminal)
-        let focused = (focusedPane?.asTerminal).flatMap { terminals.contains($0) ? $0 : nil }
-        let named = focused ?? terminals.first
+        let panes = layer.node.leaves()
+        let focused = focusedPane.flatMap { pane in panes.contains { $0 === pane } ? pane : nil }
+        let named = focused ?? panes.first
         card.holdsFocus = focusedPane.map { layer.node.contains($0) } ?? false
         let borderStyle = SettingsStore.shared.value(Settings.Window.splitFocusBorderStyle)
         card.focusBorder = card.holdsFocus && borderStyle != .none
@@ -98,14 +98,19 @@ extension SplitTreeHostingView {
             : nil
         card.rounded = roundsPanes
         card.look = floatingTheme
-        card.surface = named?.paneBackgroundColor
+        card.surface = named.map { $0.asTerminal?.paneBackgroundColor ?? .systemBackground }
         let header = card.header
         if header.pane !== named {
             header.pane = named
             header.titleRevision &+= 1
         }
         if header.fallbackTitle != layer.title { header.fallbackTitle = layer.title }
-        let canMinimize = floatingContext?.controller.supportsMinimizingFloatingPanes ?? false
+        let context = floatingContext
+        let canDock = context.flatMap { controller, tab in
+            named.flatMap { controller.floatAction(for: $0, in: tab) }
+        } == .dock
+        if header.canDock != canDock { header.canDock = canDock }
+        let canMinimize = context?.controller.supportsMinimizingFloatingPanes ?? false
         if header.canMinimize != canMinimize { header.canMinimize = canMinimize }
     }
 
@@ -151,21 +156,29 @@ extension SplitTreeHostingView {
         if bar.superview !== host { host.addSubview(bar) }
         host.bringSubviewToFront(bar)
         // Clear of the screen's rounded corners and home indicator.
-        bar.place(minimized.map { .init(id: $0.id, title: $0.title, mark: $0.mark) },
-                  in: host.bounds.inset(by: host.safeAreaInsets))
+        bar.place(minimized.map { item in
+            // A restored browser's favicon can arrive after the group was minimized.
+            let mark = item.layer?.node.leftmostLeaf().presentation.paneMark ?? item.mark
+            return .init(id: item.id, title: item.title, mark: mark)
+        }, in: host.bounds.inset(by: host.safeAreaInsets))
     }
 
     /// The tab's floating pane controller, found through any of its panes, or
     /// through the tab when every pane is minimized.
     private var floatingContext: (controller: any FloatingPaneController, tab: TabModel)? {
-        if let context = tree?.terminalLeaves.lazy.compactMap(\.floatingPaneContext).first { return context }
+        if let context = tree?.lazy.compactMap(\.paneFloatingContext).first { return context }
         guard let surfaceTabID,
               let tab = TmuxWindowRegistry.allTabsModels().lazy.compactMap({ $0.tab(withID: surfaceTabID) }).first,
               let controller = FloatingPanes.controller(forTab: tab) else { return nil }
         return (controller, tab)
     }
 
+    private func floatingBounds(for id: String) -> CGRect {
+        LocalFloatingPanes.isLocalLayer(id) ? bounds : serverBounds
+    }
+
     private func cardFrame(for layer: SplitTree<SplitPaneView>.Floating) -> CGRect {
+        let bounds = floatingBounds(for: layer.id)
         guard let (controller, tab) = floatingContext else { return Self.floatingFrame(layer.frame, in: bounds) }
         return controller.cardFrame(for: layer, in: tab, bounds: bounds)
     }
@@ -244,17 +257,17 @@ extension SplitTreeHostingView {
         card.onDrag = { [weak self, weak card] translation, phase in
             guard let self, let card else { return }
             self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: self.bounds)
+                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: self.floatingBounds(for: id))
             }
         }
         card.onResize = { [weak self, weak card] edges, translation, phase in
             guard let self, let card else { return }
             self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.resized(start, edges: edges, by: translation, in: self.bounds)
+                Self.resized(start, edges: edges, by: translation, in: self.floatingBounds(for: id))
             }
         }
         let header = card.header
-        header.paneTitle = { $0.floatingPaneContext?.controller.displayTitle(of: $0) }
+        header.paneTitle = { $0.paneFloatingContext?.controller.displayTitle(ofPane: $0) }
         header.onMinimize = { [weak self] in
             self?.floatingAction(id: id) { $0.requestLayerState(id, in: $1, minimized: true) }
         }
@@ -295,7 +308,7 @@ extension SplitTreeHostingView {
             card.dragStart = nil
             card.isLifted = false
             guard let start, let moved = floatingFrameOverrides[id], bounds.width > 0, bounds.height > 0 else { return }
-            let bounds = bounds
+            let bounds = floatingBounds(for: id)
             floatingAction(id: id) { controller, tab in
                 controller.requestMoveLayer(id, in: tab, from: start, to: moved, bounds: bounds) { [weak self] moved in
                     guard !moved else { return }

@@ -401,6 +401,72 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertTrue(RexRunActionResult(raw: Data(#"{"client_actions":[]}"#.utf8)).queued(sessionID: nil).isEmpty)
     }
 
+    func testBrowserActionSchemasKeepServerActionsIndependent() throws {
+        let keymap = try Rex.encoder.encode(RexKeymapRequest())
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: keymap) as? [String: Any])
+        let actions = try XCTUnwrap(request["actions"] as? [[String: Any]])
+        let names = actions.compactMap { $0["name"] as? String }
+        XCTAssertEqual(Set(names).count, actions.count)
+        XCTAssertTrue(names.contains("client.url.open"))
+        for action in RexBrowserAction.allCases { XCTAssertTrue(names.contains(action.rawValue)) }
+        let open = try XCTUnwrap(actions.first { $0["name"] as? String == "client.browser.open" })
+        let args = try XCTUnwrap(open["args"] as? [String: Any])
+        XCTAssertEqual(args["required"] as? [String], ["url"])
+        let properties = try XCTUnwrap(args["properties"] as? [String: [String: Any]])
+        XCTAssertEqual(properties["placement"]?["enum"] as? [String], ["right", "left", "down", "up", "floating"])
+        let server = Data(#"{"actions":[{"name":"preview","kind":"lua","args":{"properties":{"n":{"type":"integer"}}}}]}"#.utf8)
+        XCTAssertEqual(try Rex.decoder.decode(RexKeymapResult.self, from: server).actions?.first?.name, "preview")
+    }
+
+    func testBrowserArgumentsRejectUnsafeURLsAndInvalidTargets() throws {
+        let open = RexBrowserAction.open
+        let url = "http://localhost:3000/?a=1&b=2"
+        let args = try open.arguments(JSONEncoder().encode(["url": url]))
+        XCTAssertEqual(args.url?.absoluteString, url)
+        XCTAssertEqual(args.placement, .right)
+        XCTAssertThrowsError(try open.arguments(nil))
+        XCTAssertThrowsError(try RexBrowserAction.navigate.arguments(nil))
+        for invalid in ["file:///tmp/test", "rootshell://rex/local", "javascript:alert(1)", "data:,text",
+                        "https:///path", "http://localhost:0", "http://localhost:65536",
+                        "https://user@localhost:8443", "https://user:secret@localhost:8443"] {
+            XCTAssertThrowsError(try open.arguments(JSONEncoder().encode(["url": invalid])), invalid)
+        }
+        XCTAssertThrowsError(try open.arguments(Data(#"{"url":"https://rootshell.com","placement":"tab"}"#.utf8)))
+        XCTAssertThrowsError(try RexBrowserAction.list.arguments(JSONEncoder().encode(["pane": UUID().uuidString])))
+        for invalid in [#"{"pane":42}"#, #"{"pane":null}"#, #"{"pane":"abc"}"#, #"{"paen":"x"}"#] {
+            XCTAssertThrowsError(try RexBrowserAction.close.arguments(Data(invalid.utf8)))
+        }
+    }
+
+    func testBrowserTargetNeverFallsBackFromAnExplicitPane() throws {
+        let a = UUID(), b = UUID()
+        let implicit = try RexBrowserAction.reload.arguments(nil)
+        XCTAssertEqual(try implicit.target(in: [a, b], focused: b), b)
+        XCTAssertEqual(try implicit.target(in: [a], focused: nil), a)
+        XCTAssertThrowsError(try implicit.target(in: [], focused: nil))
+        XCTAssertThrowsError(try implicit.target(in: [a, b], focused: nil))
+        let explicit = try RexBrowserAction.close.arguments(JSONEncoder().encode(["pane": a.uuidString]))
+        XCTAssertEqual(try explicit.target(in: [a, b], focused: b), a)
+        XCTAssertThrowsError(try explicit.target(in: [b], focused: b))
+    }
+
+    func testLuaBrowserQueueRejectsScalarArgumentsInsteadOfClosingFocusedPane() throws {
+        for scalar in [#""foo""#, "1"] {
+            let raw = Data(#"{"client_actions":[{"action":"client.browser.close","args":\#(scalar)}]}"#.utf8)
+            let item = try XCTUnwrap(RexRunActionResult(raw: raw).queued(sessionID: nil).first)
+            XCTAssertThrowsError(try RexBrowserAction.close.arguments(item.args))
+        }
+    }
+
+    func testLuaBrowserQueueKeepsOriginatingBlock() throws {
+        let raw = Data(#"{"client_actions":[{"action":"client.browser.open","args":{"placement":"floating","url":"https://rootshell.com"}},{"action":"client.browser.reload"},{"action":"pane.split"}]}"#.utf8)
+        let queued = RexRunActionResult(raw: raw).queued(sessionID: "session:s", blockID: "block:b")
+        XCTAssertEqual(queued.map(\.blockID), ["block:b", "block:b", nil])
+        let action = try XCTUnwrap(RexBrowserAction(rawValue: queued[0].action))
+        XCTAssertEqual(try action.arguments(queued[0].args).placement, .floating)
+        XCTAssertEqual(queued[1].action, "client.browser.reload")
+    }
+
     func testFloatingLayersDecodeInStackOrder() throws {
         let window = #"{"window_id":"window:w","layers":[{"layer_id":"layer:t","kind":"tiled","bounds":[0,0,1,1],"layout":{"block_id":"block:a"},"blocks":[{"block_id":"block:a"}]},{"layer_id":"layer:f","kind":"floating","bounds":[0.1,0.2,0.5,0.4],"state":"minimized","layout":{"block_id":"block:b"},"blocks":[{"block_id":"block:b"}]},{"layer_id":"layer:g","kind":"floating","bounds":[0.3,0.3,0.6,0.6],"layout":{"block_id":"block:c"},"blocks":[{"block_id":"block:c"}]}]}"#
         let decoded = try Rex.decoder.decode(RexWindow.self, from: Data(window.utf8))

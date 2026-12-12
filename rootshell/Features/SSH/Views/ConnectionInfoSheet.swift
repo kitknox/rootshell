@@ -48,6 +48,12 @@ struct ConnectionInfoSheet: View {
                         vncContent(vncInfo)
                     case .kvm(let kvmInfo):
                         KVMConnectionInfoSections(info: kvmInfo)
+                    case .browser(let browserInfo):
+                        Section("Browser") {
+                            LabeledContent("Page", value: browserInfo.url?.absoluteString ?? "-")
+                            LabeledContent("Route", value: browserInfo.routeDescription)
+                            LabeledContent("Session", value: browserInfo.sessionDescription)
+                        }
                     case .tmux, .herdr, .rex:
                         EmptyView() // transportInfo unwraps all multiplexer layers.
                     }

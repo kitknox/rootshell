@@ -33,6 +33,8 @@ enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
     case vnc
     /// KVM over IP (GL.iNet Comet and other kvmd devices)
     case kvm
+    /// Web pages, routed by the profile
+    case browser
 
     var displayName: String {
         switch self {
@@ -42,6 +44,7 @@ enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
         case .trzsz: return String(localized: "Roam - tssh", comment: "Connection protocol: trzsz")
         case .vnc: return String(localized: "Screen Sharing", comment: "Connection protocol: VNC")
         case .kvm: return String(localized: "KVM over IP", comment: "Connection protocol: KVM")
+        case .browser: return String(localized: "Browser", comment: "Connection protocol: web browser")
         }
     }
 
@@ -53,6 +56,7 @@ enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
         case .trzsz: return String(localized: "QUIC-based mobile shell - modern roaming protocol", comment: "Connection protocol description: trzsz")
         case .vnc: return String(localized: "Remote desktop via VNC / Apple Screen Sharing", comment: "Connection protocol description: VNC")
         case .kvm: return String(localized: "Keyboard, video and mouse through a GL.iNet Comet KVM", comment: "Connection protocol description: KVM")
+        case .browser: return String(localized: "Web pages through a route you choose", comment: "Connection protocol description: browser")
         }
     }
 
@@ -64,6 +68,7 @@ enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
         case .trzsz: return "antenna.radiowaves.left.and.right"
         case .vnc: return "display"
         case .kvm: return "pc"
+        case .browser: return "safari"
         }
     }
 }
@@ -507,6 +512,23 @@ struct ConnectionProfile: Codable, Identifiable, Hashable, SyncableRecord {
         }
     }
 
+    /// The browser settings in the extension envelope.
+    var browserConfig: BrowserProfileConfig? {
+        get { extensionPayload?.browserConfig }
+        set {
+            var payload = extensionPayload ?? ProfileExtensionPayload()
+            payload.browserConfig = newValue
+            extensionPayload = payload.isEmpty ? nil : payload
+        }
+    }
+
+    /// Placeholder SSHConfig for browser profiles: the home page host, never connectable.
+    static func browserPlaceholderSSHConfig(for config: BrowserProfileConfig?) -> SSHConfig {
+        var ssh = SSHConfig(host: config?.homepageURL?.host() ?? "", port: config?.homepageURL?.port ?? 443, username: "", password: "")
+        ssh.authMethod = .none
+        return ssh
+    }
+
     /// Placeholder SSHConfig for KVM profiles, like `vncPlaceholderSSHConfig`.
     static func kvmPlaceholderSSHConfig(for config: KVMConnectionConfig?) -> SSHConfig {
         var ssh = SSHConfig(
@@ -553,6 +575,9 @@ struct ConnectionProfile: Codable, Identifiable, Hashable, SyncableRecord {
         if connectionProtocol == .kvm, let kvmConfig {
             return kvmConfig.displayName
         }
+        if connectionProtocol == .browser {
+            return browserConfig?.homepageURL?.host() ?? String(localized: "Browser", comment: "Connection protocol: web browser")
+        }
         let hostPart: String
         if sshConfig.port == 22 {
             hostPart = "\(sshConfig.username)@\(sshConfig.host)"
@@ -577,6 +602,8 @@ struct ConnectionProfile: Codable, Identifiable, Hashable, SyncableRecord {
             return "vnc \(displayString)"
         case .kvm:
             return "kvm \(displayString)"
+        case .browser:
+            return displayString
         }
     }
 

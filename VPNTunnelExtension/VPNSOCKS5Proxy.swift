@@ -452,8 +452,8 @@ func makeVPNSOCKS5Handler(sshClient: SSHClient, connectionLimiter: VPNConnection
                     _ = try await context.eventLoop.submit {
                         let ready = context.eventLoop.makePromise(of: Void.self)
                         context.pipeline.addHandler(socksGlue).flatMap {
-                            handler.transitionToForwarding()
                             handler.sendReply(context: context, status: 0x00)
+                            handler.transitionToForwarding(context: context)
                             return context.pipeline.removeHandler(handler)
                         }.whenComplete { result in
                             switch result {

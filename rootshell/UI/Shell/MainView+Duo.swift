@@ -5,6 +5,7 @@ extension MainView {
     var effectiveDuoLayout: DuoLayoutContext {
         var context = duoLayout
         context.tabletopDisabled = duoTabletopDisabled
+        context.browserUnderRail = canWidenBrowser && focusedBrowserPane?.wideViewEnabled == true
         return context
     }
 
@@ -122,6 +123,10 @@ extension MainView {
                             onClose: { closeGitDiff() }
                         )
                     }
+                    // A focused web page's controls, so its own bar keeps only the address.
+                    if browserActionsInRail, let browser = focusedBrowserPane {
+                        BrowserRailItems(pane: browser, offersWideView: canWidenBrowser)
+                    }
                     #if !CHINA_BUILD
                     if httpCaptureActionsInRail, let model = httpCaptureModel {
                         HTTPCaptureRailItems(
@@ -150,6 +155,12 @@ extension MainView {
     }
 
     #if !targetEnvironment(macCatalyst) && !os(visionOS)
+    private var readingPane: BrowserPaneView? {
+        guard effectiveDuoLayout.browserUnderRail, let pane = focusedBrowserPane,
+              pane.model.chromeCollapsed else { return nil }
+        return pane
+    }
+
     @available(iOS 27.1, *)
     @ToolbarContentBuilder
     private var duoTabToolbarItem: some ToolbarContent {
@@ -163,6 +174,7 @@ extension MainView {
                     },
                     onManage: { showingTabSwitcher = true },
                     onOpenInbox: { openAgentInbox() },
+                    readingPane: readingPane,
                     onMountChange: noteDuoTabButtonMounted,
                     onRailPresenceChange: { inRail in
                         duoTabButtonsInRail = max(0, duoTabButtonsInRail + (inRail ? 1 : -1))
@@ -247,6 +259,7 @@ private struct DuoTabButton: View {
     let onClose: () -> Void
     let onManage: () -> Void
     let onOpenInbox: () -> Void
+    let readingPane: BrowserPaneView?
     let onMountChange: (Bool) -> Void
     let onRailPresenceChange: (Bool) -> Void
 
@@ -264,7 +277,7 @@ private struct DuoTabButton: View {
                     }
                 }
         }
-        .background(DuoRailPresenceProbe(onChange: onRailPresenceChange))
+        .background(DuoRailProbe(readingPane: readingPane, onChange: onRailPresenceChange))
         .onAppear { onMountChange(true) }
         .onDisappear { onMountChange(false) }
         .accessibilityLabel("Tab \(number)")
@@ -282,20 +295,65 @@ private struct DuoTabButton: View {
 
 /// An item UIKit moves into the rail's "…" menu stays mounted in SwiftUI, but
 /// its UIKit host leaves the window. Reports each change of that.
-private struct DuoRailPresenceProbe: UIViewRepresentable {
+private struct DuoRailProbe: UIViewRepresentable {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let readingPane: UIView?
     let onChange: (Bool) -> Void
 
     func makeUIView(context: Context) -> ProbeView { ProbeView() }
-    func updateUIView(_ view: ProbeView, context: Context) { view.onChange = onChange }
-    static func dismantleUIView(_ view: ProbeView, coordinator: ()) { view.report(false) }
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.onChange = onChange
+        view.updateRail(over: reduceTransparency ? nil : readingPane, animated: !reduceMotion)
+    }
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.updateRail(over: nil, animated: false)
+        view.report(false)
+    }
 
     final class ProbeView: UIView {
         var onChange: ((Bool) -> Void)?
         private var inWindow = false
+        private weak var fadedRail: UIView?
+        private weak var readingPane: UIView?
+        private var originalAlpha: CGFloat = 1
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             report(window != nil)
+            updateRail(over: readingPane, animated: false)
+        }
+
+        func updateRail(over pane: UIView?, animated: Bool) {
+            readingPane = pane
+            let rail = pane.flatMap(railContainer)
+            guard rail !== fadedRail else { return }
+            let previous = fadedRail
+            let restore = originalAlpha
+            fadedRail = rail
+            originalAlpha = rail?.alpha ?? 1
+            UIView.animate(withDuration: animated ? 0.32 : 0, delay: 0,
+                           options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]) {
+                previous?.alpha = restore
+                rail?.alpha = 0.24
+            }
+        }
+
+        // The rail's glass and buttons are separate layers. Fade the rail
+        // branch where it joins the page, leaving the page and window alone.
+        private func railContainer(over pane: UIView) -> UIView? {
+            guard let window, pane.window === window else { return nil }
+            var view: UIView = self
+            while let parent = view.superview, parent !== window {
+                if pane.isDescendant(of: parent) { return view }
+                view = parent
+            }
+            return nil
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if readingPane != nil { updateRail(over: readingPane, animated: false) }
         }
 
         func report(_ value: Bool) {

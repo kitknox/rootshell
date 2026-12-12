@@ -1161,8 +1161,10 @@ extension MainView {
         // Clip at the expanded terminal viewport (which already includes the
         // bottom safe-area escape) so they cannot smear beneath the sidebar.
         // Tabletop's underlap continues below it, past the fold.
-        .clipShape(BottomExtendedRect(bottom: stageWidth == nil ? tabletopUnderlap : 0))
-        .modifier(ExternalDisplayStageModifier(presentation: externalDisplay, bottomInset: stageBottomInset))
+        .modifier(ExternalDisplayStageModifier(
+            presentation: externalDisplay, bottomInset: stageBottomInset,
+            bottomSafeArea: max(containerBottomSafeAreaExpansion, containerSafeAreaBottom),
+            showsControls: layer == .content, tabletopUnderlap: tabletopUnderlap))
     }
 
     /// A pane may be a leaf of exactly one tab's split tree. Two tabs sharing a
@@ -1455,7 +1457,7 @@ extension MainView {
                     ListeningPortsPill(
                         terminal: portsTerminal,
                         onOpen: { preview in
-                            openPortPreviewTab(preview)
+                            openPortPreview(preview)
                         },
                         // Leave room for the pill's own 12 pt side padding so a
                         // long chip row scrolls instead of leaving the column.
@@ -1818,7 +1820,7 @@ enum TabSidebarLayout {
 }
 
 /// A clip rectangle that reaches past its view's bottom edge.
-private struct BottomExtendedRect: Shape {
+struct BottomExtendedRect: Shape {
     let bottom: CGFloat
 
     func path(in rect: CGRect) -> Path {
@@ -1990,22 +1992,6 @@ private struct TerminalTabSlotView: View, Equatable {
             // An animated close would fade a translucent tab over the
             // reveal backdrop. Hidden tabs are at opacity 0 anyway.
             .transition(.identity)
-        } else if let preview = tab.webPreview, layer == .content {
-            // A remote-port page lives in an ordinary app tab: keep
-            // the app foreground so its loopback forward stays alive.
-            let metrics = visualMetrics(isDisplayed: isDisplayed)
-            PortPreviewTabView(
-                preview: preview,
-                roundedPanes: roundedPanes,
-                integratedTabJoin: integratedTabsJoinCards && showsHorizontalTabs
-                    ? integratedTabJoin : nil
-            )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(metrics.opacity)
-                .offset(x: metrics.offsetX)
-                .zIndex(metrics.zIndex)
-                .allowsHitTesting(isSelected && appTabSwipeState == nil)
-                .transition(.identity)
         }
     }
 }
@@ -2125,23 +2111,6 @@ private struct TmuxReconnectSwipeFallbackView: UIViewRepresentable {
             leftSwipe.delegate = coordinator
             rightSwipe.delegate = coordinator
         }
-    }
-}
-
-// MARK: - Remote Port Pages
-
-extension MainView {
-    /// Opens a forwarded remote port in its own app tab. The tab has no
-    /// terminal: `terminalTabsStack` renders a WKWebView for `webPreview`.
-    func openPortPreviewTab(_ preview: PortPreview) {
-        let title = ":\(preview.remotePort)"
-        let tab = TabModel(paneView: nil, title: title, windowId: windowId)
-        tab.webPreview = preview
-        tab.title = title
-        tabsModel.insertTab(tab, at: selectedTabIndex + 1)
-        // A web tab has no terminal to render a first frame, so make it the
-        // displayed tab immediately instead of waiting for the reveal gate.
-        tabsModel.displayedTabID = tab.id
     }
 }
 

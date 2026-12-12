@@ -154,6 +154,12 @@ final class KeybindCommandGenerator: ObservableObject {
         case .send_text, .send_esc, .send_csi:
             return true
 
+        // New pages from anywhere; the page chords belong to a focused browser pane.
+        case .new_browser, .new_private_browser, .new_floating_browser:
+            return true
+        case .browser_focus_address, .browser_reload, .browser_back, .browser_forward:
+            return false
+
         // Control characters don't need UIKeyCommands
         case .ctrl_a, .ctrl_b, .ctrl_c, .ctrl_d, .ctrl_e, .ctrl_f, .ctrl_g,
              .ctrl_h, .ctrl_i, .ctrl_j, .ctrl_k, .ctrl_l, .ctrl_m, .ctrl_n,

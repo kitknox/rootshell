@@ -121,34 +121,7 @@ struct VPNRoutingRuleMatcher {
     let rules: [VPNRoutingRule]
 
     func match(_ input: String) -> VPNRoutingRule? {
-        let host = input.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        let ip = Self.ipv4(host)
-        for rule in rules {
-            let pattern = rule.pattern.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            if let (network, length) = Self.cidr(pattern) {
-                if let ip, length == 0 || (ip ^ network) >> (32 - length) == 0 { return rule }
-            } else if ip == nil {
-                if pattern.contains("*") || pattern.contains("?") {
-                    if HostRuleMatcher.glob(pattern, host) { return rule }
-                } else if host == pattern || host.hasSuffix("." + pattern) {
-                    return rule
-                }
-            }
-        }
-        return nil
-    }
-
-    private static func ipv4(_ s: String) -> UInt32? {
-        let parts = s.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
-        guard parts.count == 4, s.split(separator: ".").count == 4 else { return nil }
-        return parts.reduce(0) { $0 << 8 | UInt32($1) }
-    }
-
-    private static func cidr(_ s: String) -> (UInt32, Int)? {
-        let parts = s.split(separator: "/")
-        guard parts.count <= 2, let first = parts.first, let ip = ipv4(String(first)) else { return nil }
-        let length = parts.count == 2 ? Int(parts[1]) ?? -1 : 32
-        return (0...32).contains(length) ? (ip, length) : nil
+        rules.first { HostRuleMatcher.matches(pattern: $0.pattern, host: input) }
     }
 }
 

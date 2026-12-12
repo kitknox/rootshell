@@ -66,6 +66,26 @@ final class DuoWorkspaceLayoutTests: XCTestCase {
         XCTAssertFalse(DuoLayoutContext().requiresImmersiveChrome)
     }
 
+    func testBrowserCanExtendUnderOnlyTheOuterRail() {
+        var context = front(.sideRail)
+        context.browserUnderRail = true
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .all)
+        for rtl in [false, true] {
+            let workspace = DuoWorkspaceLayout.resolve(
+                bounds: bounds, safeFrame: safeFrame, occlusions: [camera], divisions: [],
+                context: context, headerHeight: 0, rightToLeft: rtl)
+            XCTAssertEqual(workspace.browserRailInsets.left, 16)
+            XCTAssertEqual(workspace.browserRailInsets.right, 94)
+            XCTAssertEqual(workspace.terminalInsets, EdgeInsets())
+        }
+        context.isFrontDisplay = false
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), [])
+        let unfolded = DuoWorkspaceLayout.resolve(
+            bounds: bounds, safeFrame: safeFrame, occlusions: [], divisions: [],
+            context: context, headerHeight: 0)
+        XCTAssertEqual(unfolded.browserRailInsets, .zero)
+    }
+
     func testOnlyFrontSideRailExtendsTerminalToVerticalEdges() {
         XCTAssertTrue(front(.sideRail).extendsTerminalToVerticalEdges)
         XCTAssertFalse(front(.belowCamera).extendsTerminalToVerticalEdges)

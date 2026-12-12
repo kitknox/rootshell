@@ -3241,6 +3241,11 @@ extension Ghostty {
                         return
                     }
                     guard let url = URL(string: urlString) else { return }
+                    // Links from an SSH or tssh pane may ride that same connection.
+                    if let surfaceId, let view = appInstance.surfaceDelegates[surfaceId]?.delegate as? TerminalView,
+                       BrowserLinkRouting.openInBrowser(url, from: view) {
+                        return
+                    }
                     await UIApplication.shared.open(url)
                 }
 

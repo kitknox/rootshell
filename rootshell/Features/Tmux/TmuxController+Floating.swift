@@ -115,7 +115,7 @@ extension TmuxController: FloatingPaneController {
                 !paneIds.contains($0.paneId) && !isMinimized($0.paneId, in: layout) && (!zoomed || $0.aboveZoom)
             }
             let zoomTarget = tab.splitTree.floating.first(where: \.fillsWindow)?.node ?? tab.splitTree.zoomed
-            let layoutPane = (zoomTarget ?? tab.splitTree.root)?.leaves().first?.asTerminal
+            let layoutPane = (zoomTarget ?? tab.splitTree.root)?.leaves().lazy.compactMap(\.asTerminal).first
             if let next = shown?.paneId ?? layoutPane?.tmuxPaneBinding?.paneId {
                 commands.append("select-pane -t %\(next)")
             }

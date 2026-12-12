@@ -165,7 +165,7 @@ extension ConnectionProfile {
         switch connectionProtocol {
         case .vnc: return vncConfig?.currentRoute.snapshotEndpoint
         case .kvm: return kvmConfig?.currentRoute.snapshotEndpoint
-        case .local, .ssh, .mosh, .trzsz: return nil
+        case .local, .ssh, .mosh, .trzsz, .browser: return nil
         }
     }
 }

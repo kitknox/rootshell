@@ -134,6 +134,15 @@ final class KeybindManager: ObservableObject {
 
             // Floating panes (Rex, tmux 3.8)
             Keybind(key: .n, modifiers: [.command, .option], action: .new_floating_pane),
+
+            // Browser. The page chords only act while a browser pane has focus.
+            Keybind(key: .b, modifiers: [.command, .option], action: .new_browser),
+            Keybind(key: .b, modifiers: [.command, .option, .shift], action: .new_private_browser),
+            Keybind(key: .b, modifiers: [.command, .option, .control], action: .new_floating_browser),
+            Keybind(key: .l, modifiers: .command, action: .browser_focus_address),
+            Keybind(key: .r, modifiers: .command, action: .browser_reload),
+            Keybind(key: .leftBracket, modifiers: .command, action: .browser_back),
+            Keybind(key: .rightBracket, modifiers: .command, action: .browser_forward),
             Keybind(key: .enter, modifiers: [.command, .option], action: .toggle_floating_pane),
             Keybind(key: .m, modifiers: [.command, .option], action: .toggle_floating_pane_minimized),
             Keybind(key: .enter, modifiers: [.command, .option, .shift], action: .toggle_all_floating_panes_minimized),

@@ -26,7 +26,7 @@ extension RexController {
     func refreshServerActions(on channel: RexControlChannel) {
         let generation = self.generation
         Task { [weak self] in
-            let request = RexKeymapRequest(actions: RexClientAction.allCases.map(\.info))
+            let request = RexKeymapRequest()
             guard let reply = try? await channel.request("client.keymap", request, as: RexKeymapResult.self),
                   let self, self.generation == generation else { return }
             self.serverActions = (reply.value.actions ?? []).filter { $0.kind == "lua" }
@@ -60,8 +60,8 @@ extension RexController {
             }
             let reply: Data
             do {
-                try await self.carryOut(request)
-                reply = RexAnswer.result(callID: request.callID, json: nil)
+                let result = try await self.carryOut(request)
+                reply = RexAnswer.result(callID: request.callID, json: result)
             } catch let failure as RexActionFailure {
                 reply = RexAnswer.error(callID: request.callID, code: failure.code, message: failure.message)
             } catch {
@@ -82,10 +82,23 @@ extension RexController {
 
     /// Runs one of this client's actions. Also used for the actions a
     /// server action queues for this client.
-    func carryOut(_ request: RexPerformRequest) async throws {
+    private func carryOut(_ request: RexPerformRequest) async throws -> Data? {
+        if let browser = RexBrowserAction(rawValue: request.action) {
+            let (tab, _) = target(sessionID: request.sessionID, blockID: request.blockID)
+            guard let tab, request.sessionID == nil || tab.rexSessionId == request.sessionID,
+                  request.sessionID != nil || request.blockID != nil || tabsModel?.selectedTabID == tab.id else {
+                throw RexActionFailure.refused("Select a Rex window or specify its session or block")
+            }
+            return try await performBrowserAction(browser, request: request, in: tab)
+        }
         guard let action = RexClientAction(rawValue: request.action) else {
             throw RexActionFailure.unsupported("rootshell has no action named \(request.action)")
         }
+        try await carryOut(action, request: request)
+        return nil
+    }
+
+    private func carryOut(_ action: RexClientAction, request: RexPerformRequest) async throws {
         if action == .openURL {
             guard let url = request.argument("url", as: String.self), !url.isEmpty else {
                 throw RexActionFailure.refused("client.url.open needs a url")
@@ -285,10 +298,12 @@ extension RexController {
                 guard let self else { return }
                 for id in grants.keys { self.relayGrants.removeValue(forKey: id) }
                 guard self.generation == generation else { return }
-                for item in RexRunActionResult(raw: reply.value).queued(sessionID: request.sessionId) {
+                for item in RexRunActionResult(raw: reply.value)
+                    .queued(sessionID: request.sessionId, blockID: request.blockId) {
+                    guard self.generation == generation else { return }
                     // An action this client does not know is skipped.
-                    guard RexClientAction(rawValue: item.action) != nil else { continue }
-                    try await self.carryOut(item)
+                    guard RexClientAction(rawValue: item.action) != nil || RexBrowserAction(rawValue: item.action) != nil else { continue }
+                    _ = try await self.carryOut(item)
                 }
             } catch {
                 for id in grants.keys { self?.relayGrants.removeValue(forKey: id) }

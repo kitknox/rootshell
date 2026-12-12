@@ -219,6 +219,7 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
         }
         #endif
         attachHostingControllerIfNeeded()
+        refreshDisplayLayout()
         connectIfNeeded()
     }
 
@@ -240,6 +241,7 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
     private func attachHostingControllerIfNeeded() {
         guard hostingController == nil, let parent = nearestViewController() else { return }
         let controller = UIHostingController(rootView: KVMPaneRootView(pane: self))
+        controller.safeAreaRegions = remoteSafeAreaRegions
         controller.view.backgroundColor = .clear
         parent.addChild(controller)
         addSubview(controller.view)
@@ -705,6 +707,7 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
     override func retargetWindow(to windowId: String) {
         fullScreenController?.exitForWindowRetarget()
         self.windowId = windowId
+        refreshDisplayLayout()
     }
 
     override func prepareForAttachment(to parentViewController: UIViewController?) -> Bool {
@@ -761,6 +764,13 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
 // MARK: - RemoteScreenPane
 
 extension KVMPaneView: RemoteScreenPane {
+    func refreshDisplayLayout() {
+        let regions = remoteSafeAreaRegions
+        guard let hostingController, hostingController.safeAreaRegions != regions else { return }
+        hostingController.safeAreaRegions = regions
+        objectWillChange.send()
+    }
+
     var paneDisplayName: String { config.displayName }
     var videoRenderers: [VideoBandLayerRenderer] { [session.renderer] }
     /// Teardown keeps the renderer's last frame for the dated placeholder.

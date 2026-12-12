@@ -257,6 +257,8 @@ extension ConnectionProfile {
             return vncConfig.flatMap { Self.firstHop(host: $0.host, jump: $0.effectiveJump) }
         case .kvm:
             return kvmConfig.flatMap { Self.firstHop(host: $0.host, jump: $0.jump) }
+        case .browser:
+            return browserConfig?.homepageURL?.host()
         }
     }
 

@@ -508,6 +508,10 @@ extension SplitTree.Node {
             throw SplitTree.SplitError.viewNotFound
         }
 
+        return try replaceNode(at: path, with: SplitTree.Node.leaf(view: at).splitting(with: view, direction: direction))
+    }
+
+    func splitting(with view: ViewType, direction: SplitTree.NewDirection) -> Self {
         let splitDirection: SplitTree.Direction
         let newViewOnLeft: Bool
 
@@ -527,15 +531,12 @@ extension SplitTree.Node {
         }
 
         let newNode: SplitTree.Node = .leaf(view: view)
-        let existingNode: SplitTree.Node = .leaf(view: at)
-        let newSplit: SplitTree.Node = .split(.init(
+        return .split(.init(
             direction: splitDirection,
             ratio: 0.5,
-            left: newViewOnLeft ? newNode : existingNode,
-            right: newViewOnLeft ? existingNode : newNode
+            left: newViewOnLeft ? newNode : self,
+            right: newViewOnLeft ? self : newNode
         ))
-
-        return try replaceNode(at: path, with: newSplit)
     }
 
     /// Replace a node at the given path.

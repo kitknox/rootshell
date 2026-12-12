@@ -158,7 +158,14 @@ extension SplitTree where ViewType == SplitPaneView {
     @MainActor
     func serialize() -> SerializableSplitTree {
         guard let root = self.root, let serializedRoot = serializeNode(root) else {
-            return SerializableSplitTree()
+            // Nothing tiled to save (private pages): a saved floating group
+            // becomes the layout, as `LocalFloatingPanes.settled` would.
+            let rest = SplitTree(root: nil, zoomed: nil, floating: floating, minimized: minimized)
+            let promoted = LocalFloatingPanes.settled(rest)
+            guard promoted.root != nil, promoted.floating.count + promoted.minimized.count < floating.count + minimized.count else {
+                return SerializableSplitTree()
+            }
+            return promoted.serialize()
         }
 
         // Serialize zoomed path if present
@@ -174,13 +181,26 @@ extension SplitTree where ViewType == SplitPaneView {
         let layers = (shown + hidden).compactMap { layer, isMinimized, title -> SerializableSplitTree.FloatingLayer? in
             guard LocalFloatingPanes.isLocalLayer(layer.id), let node = serializeNode(layer.node) else { return nil }
             let frame = layer.frame
+            let saved = savedTitle(of: layer, title: title)
             return SerializableSplitTree.FloatingLayer(
                 id: layer.id, frame: [frame.minX, frame.minY, frame.width, frame.height].map(Double.init),
-                node: node, isMinimized: isMinimized, title: title.isEmpty ? nil : title)
+                node: node, isMinimized: isMinimized, title: saved.isEmpty ? nil : saved)
         }
 
         return SerializableSplitTree(root: serializedRoot, zoomedPath: zoomedPath,
                                      floating: layers.isEmpty ? nil : layers)
+    }
+
+    /// A group's title as saved: its own, unless the group holds a page that
+    /// isn't saved, which may have named it; then a kept pane's title.
+    @MainActor
+    private func savedTitle(of layer: Floating, title: String) -> String {
+        func isKept(_ pane: ViewType) -> Bool {
+            (pane as? any ConnectionPane).map { $0.persistableConnectionConfig != nil } ?? true
+        }
+        let leaves = layer.node.leaves()
+        guard !leaves.allSatisfy(isKept) else { return title }
+        return leaves.lazy.filter(isKept).compactMap(FloatingPanes.title(of:)).first ?? ""
     }
 
     /// Serialize a single node. Returns nil for leaves that cannot be
@@ -190,29 +210,17 @@ extension SplitTree where ViewType == SplitPaneView {
     private func serializeNode(_ node: Node) -> SerializableSplitTree.SerializableNode? {
         switch node {
         case .leaf(let pane):
-            // Screen Sharing pane: the connection config carries everything
-            // needed to reconnect (password is a runtime Keychain lookup);
-            // terminal-only fields stay nil.
-            if let kvmPane = pane as? KVMPaneView {
+            // Screen Sharing, KVM and browser panes: the connection config
+            // carries everything needed to reconnect (passwords are runtime
+            // Keychain lookups); terminal-only fields stay nil.
+            if let connectionPane = pane as? any ConnectionPane {
+                guard let config = connectionPane.persistableConnectionConfig else { return nil }
                 return .leaf(SerializableSplitTree.SerializableNode.LeafData(
-                    terminalId: kvmPane.uuid,
-                    connectionConfig: SerializableConnectionConfig(from: .kvm(kvmPane.config)),
-                    userOverrideTitle: kvmPane.userOverrideTitle,
+                    terminalId: connectionPane.uuid,
+                    connectionConfig: SerializableConnectionConfig(from: config),
+                    userOverrideTitle: connectionPane.userOverrideTitle,
                     lastKnownWorkingDirectory: nil,
-                    sourceProfileID: kvmPane.sourceProfileID,
-                    fontSizeOverride: nil,
-                    trzszLastConnectedAt: nil,
-                    wasTmuxGateway: nil,
-                    tmuxResumeCancelRequested: nil
-                ))
-            }
-            if let vncPane = pane as? VNCPaneView {
-                return .leaf(SerializableSplitTree.SerializableNode.LeafData(
-                    terminalId: vncPane.uuid,
-                    connectionConfig: SerializableConnectionConfig(from: .vnc(vncPane.config)),
-                    userOverrideTitle: vncPane.userOverrideTitle,
-                    lastKnownWorkingDirectory: nil,
-                    sourceProfileID: vncPane.sourceProfileID,
+                    sourceProfileID: connectionPane.sourceProfileID,
                     fontSizeOverride: nil,
                     trzszLastConnectedAt: nil,
                     wasTmuxGateway: nil,

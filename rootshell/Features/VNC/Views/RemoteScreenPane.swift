@@ -13,16 +13,7 @@ import UIKit
 import rootshellVNC
 
 @MainActor
-protocol RemoteScreenPane: SplitPaneView {
-    var windowId: String { get }
-    var sourceProfileID: UUID? { get }
-    var userOverrideTitle: String? { get set }
-    /// Fallback title and overlay subtitle.
-    var paneDisplayName: String { get }
-    var connectionConfig: ConnectionConfig { get }
-    var connectionInfo: ConnectionInfo? { get }
-    /// Emits the current title, then every change.
-    var displayTitlePublisher: AnyPublisher<String, Never> { get }
+protocol RemoteScreenPane: ConnectionPane {
 
     /// The full-screen takeover's failure card text, or nil when the pane
     /// shows its own recovery prompt. Observable through `withObservationTracking`.
@@ -58,6 +49,7 @@ protocol RemoteScreenPane: SplitPaneView {
     func routeReservedKeyboardShortcutToVNC(_ shortcut: VNCReservedKeyboardShortcut) -> Bool
 
     var fullScreenController: PaneFullScreenController? { get set }
+    func refreshDisplayLayout()
     func fullScreenDidEnter()
     func fullScreenDidSuspendForTabChange()
     func rehostHostingController(under parent: UIViewController)
@@ -81,11 +73,20 @@ enum RemoteScreenPreDisconnectPhase: Equatable {
 extension RemoteScreenPane {
     var keyboardToolbarContext: ToolbarContext { .screenSharing }
 
+    /// A transformed pane travels under the phone's safe edges as the
+    /// overview pans. The stage already reserves those edges and the keyboard.
+    var remoteSafeAreaRegions: SafeAreaRegions {
+        ExternalDisplayPresentation.contentScale(forWindow: windowId) == nil ? .all : []
+    }
+
     /// The full-screen takeover covers a Duo's side rail, whose column the
     /// window still reports as safe area; the HUD may dock at that edge.
     var hudSafeAreaEdges: Edge.Set {
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
-        isDetachedForFullScreen && DuoHingeEvents.hasHinge ? .vertical : .all
+        // The UIKit HUD independently reads safeAreaInsets. Its docked
+        // height feeds both the fitted framebuffer and Match Client.
+        guard !remoteSafeAreaRegions.isEmpty else { return [] }
+        return isDetachedForFullScreen && DuoHingeEvents.hasHinge ? .vertical : .all
         #else
         .all
         #endif

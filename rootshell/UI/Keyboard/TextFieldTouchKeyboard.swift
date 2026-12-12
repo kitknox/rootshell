@@ -66,8 +66,21 @@ final class TextFieldTouchKeyboard: NSObject {
         shared.excluded.add(responder)
     }
 
+    /// Keeps Apple's keyboard on the next field to begin editing, for system
+    /// fields the app can't reach, such as WebKit's find bar, which sits on
+    /// Apple's keyboard as its accessory.
+    static func excludeNextField() {
+        shared.excludeNextUntil = Date().addingTimeInterval(1)
+    }
+
+    private var excludeNextUntil: Date?
+
     @objc private func didBeginEditing(_ note: Notification) {
         guard let field = note.object as? UIView, field is UITextInput else { return }
+        if let until = excludeNextUntil {
+            excludeNextUntil = nil
+            if Date() < until { excluded.add(field) }
+        }
         if appleKeyboardField !== field { appleKeyboardField = nil }
         activeField = field
         update(field)

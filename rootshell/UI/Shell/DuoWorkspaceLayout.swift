@@ -8,6 +8,7 @@ struct DuoLayoutContext: Equatable {
     var frontMode: DuoFrontDisplayMode = .sideRail
     var behindCameraShowsTabs = true
     var tabletopDisabled = false
+    var browserUnderRail = false
 
     var usesFullWidth: Bool { isFrontDisplay && frontMode != .sideRail }
     var requiresImmersiveChrome: Bool {
@@ -27,7 +28,9 @@ struct DuoLayoutContext: Equatable {
     }
 
     func workspaceIgnoredEdges(headerHeight: CGFloat) -> Edge.Set {
-        if extendsTerminalToVerticalEdges { return .vertical }
+        if extendsTerminalToVerticalEdges {
+            return browserUnderRail && hasHinge ? .all : .vertical
+        }
         // Both full-width choices own their top inset. Behind Camera must
         // underlap even with visible tabs and a visible system status bar.
         if usesFullWidth { return [.horizontal, .top] }
@@ -81,6 +84,8 @@ extension EnvironmentValues {
 struct DuoWorkspaceLayout: Equatable {
     var headerInsets: EdgeInsets = .init()
     var terminalInsets: EdgeInsets = .init()
+    /// Physical edges of the system rail, independent of language direction.
+    var browserRailInsets: UIEdgeInsets = .zero
     var cameraClearance: CGFloat = 0
     /// The header sits beside the camera/status regions rather than below them.
     var headerSharesTopBand = false
@@ -108,6 +113,9 @@ struct DuoWorkspaceLayout: Equatable {
         )
         var result = Self()
         result.headerInsets = sideInsets
+        if context.hasHinge, context.extendsTerminalToVerticalEdges, context.browserUnderRail {
+            result.browserRailInsets = UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
+        }
         let underlapsCamera = context.usesFullWidth && context.frontMode == .behindCamera
         // A top limit lets the header rise above the safe area, never below it.
         let headerTop = headerTopLimit.map { min(top, max(0, $0 - bounds.minY)) } ?? top

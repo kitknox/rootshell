@@ -2941,4 +2941,8 @@ extension CitadelSSHSession: SSHAuthBannerCardProviding {}
 
 // MARK: - AdHocForwardingProviding
 
-extension CitadelSSHSession: AdHocForwardingProviding {}
+extension CitadelSSHSession: AdHocForwardingProviding {
+    func tunnelDial() -> SOCKS5ProxyServer.Dial? {
+        client.map { SOCKS5ProxyServer.directTCPIPDial(client: $0) }
+    }
+}

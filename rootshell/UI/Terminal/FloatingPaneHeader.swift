@@ -55,8 +55,9 @@ final class FloatingPaneHeaderModel {
     var titleRevision = 0
     /// The server can hide a floating pane: show Minimize.
     var canMinimize = true
-    @ObservationIgnored weak var pane: Ghostty.TerminalView?
-    @ObservationIgnored var paneTitle: (Ghostty.TerminalView) -> String? = { _ in nil }
+    var canDock = true
+    @ObservationIgnored weak var pane: SplitPaneView?
+    @ObservationIgnored var paneTitle: (SplitPaneView) -> String? = { _ in nil }
     @ObservationIgnored var onRaise: () -> Void = {}
     @ObservationIgnored var onClose: () -> Void = {}
     @ObservationIgnored var onMinimize: () -> Void = {}
@@ -73,7 +74,7 @@ final class FloatingPaneHeaderModel {
 
     static let height = TabMetrics.tabBarHeight
     static let controlWidth: CGFloat = 36
-    var controlCount: CGFloat { canMinimize ? 2 : 1 }
+    var controlCount: CGFloat { (canDock ? 1 : 0) + (canMinimize ? 1 : 0) }
 
     /// An Integrated tab rises from the card with nothing beside it, as the
     /// selected tab rises from its pane; the other styles head a strip.
@@ -177,9 +178,11 @@ struct FloatingPaneHeaderView: View {
 
     private var controls: some View {
         HStack(spacing: 0) {
-            control("rectangle.split.2x1", label: String(localized: "Dock Pane",
-                                              comment: "Floating panes: put a floating pane back into the layout"),
-                    action: model.onDock)
+            if model.canDock {
+                control("rectangle.split.2x1", label: String(localized: "Dock Pane",
+                                                  comment: "Floating panes: put a floating pane back into the layout"),
+                        action: model.onDock)
+            }
             if model.canMinimize {
                 control("minus", label: String(localized: "Minimize", comment: "Floating panes: minimize a floating pane"),
                         action: model.onMinimize)

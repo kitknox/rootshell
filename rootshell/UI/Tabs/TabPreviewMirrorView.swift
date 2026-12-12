@@ -24,7 +24,7 @@ final class TabPreviewMirrorView: UIView {
     /// Mirror pane chrome from the source split host: active focus borders,
     /// split dividers, rounded pane corners, card hairline rims, and card gap
     /// backdrop. Enabled on external displays; left off for compact tab thumbnails.
-    var showsPaneChrome = false
+    var isExternalDisplay = false
 
     private final class PaneMirror {
         /// Stationary clip/chrome container (matches TerminalScrollView / pane bounds).
@@ -37,9 +37,10 @@ final class TabPreviewMirrorView: UIView {
         let layer = CALayer()
         /// Remote screens, followed live from their own layers.
         var live: PaneLayerMirror?
-        /// Other panes without a renderer, pictured about twice a second.
-        var vncSnapshot: UIView?
-        var lastVNCSnapshotAt: CFTimeInterval = 0
+        var browser: BrowserPaneMirror?
+        /// Stable container for snapshots of browser panes and remote fallbacks.
+        var snapshotContainer: UIView?
+        var lastSnapshotAt: CFTimeInterval = 0
         var lastSnapshotBorderWidth: CGFloat = 0
         var lastSnapshotBorderColor: CGColor?
         var placeholder: CALayer?
@@ -120,7 +121,7 @@ final class TabPreviewMirrorView: UIView {
 
     /// Refresh geometry and contents. Cheap when nothing changed: called every
     /// display-link tick while the exposé is visible.
-    func sync() {
+    func sync(refreshSnapshots: Bool = false) {
         guard !Ghostty.isSecureDrawProhibitedAtomic else { return }
         // A zoomed pane leaves the others outside the host, so find it from
         // any hosted pane and picture only the panes inside it. With every
@@ -151,7 +152,7 @@ final class TabPreviewMirrorView: UIView {
         var dockedCardFrames: [CGRect] = []
         var rimmedCardFrames: [CGRect] = []
 
-        if showsPaneChrome, let splitHost {
+        if isExternalDisplay, let splitHost {
             for floating in tab.splitTree.floating {
                 guard let info = splitHost.mirroredFloatingGroup(id: floating.id) else { continue }
                 let group = floatingGroups[floating.id] ?? makeFloatingGroup(id: floating.id)
@@ -194,7 +195,7 @@ final class TabPreviewMirrorView: UIView {
             let key = ObjectIdentifier(pane)
             seen.insert(key)
             let floatingLayer = tab.splitTree.floatingLayer(containing: pane)
-            let groupID = (showsPaneChrome && floatingLayer != nil && floatingGroupOrigin[floatingLayer!.id] != nil)
+            let groupID = (isExternalDisplay && floatingLayer != nil && floatingGroupOrigin[floatingLayer!.id] != nil)
                 ? floatingLayer!.id
                 : nil
             if let groupID {
@@ -231,6 +232,12 @@ final class TabPreviewMirrorView: UIView {
                     ? terminal.paneBackgroundColor?.withAlphaComponent(TransparencyManager.shared.effectiveBackgroundOpacity)
                     : terminal.backgroundColor
                 mirror.layer.backgroundColor = paneFill?.cgColor ?? backgroundColor?.cgColor
+            } else if isExternalDisplay, let browser = pane as? BrowserPaneView {
+                sourceRect = pane.convert(pane.bounds, to: host)
+                let preview = mirror.browser ?? BrowserPaneMirror(layer: mirror.layer)
+                mirror.browser = preview
+                mirror.layer.backgroundColor = browser.backgroundColor?.resolvedColor(with: browser.traitCollection).cgColor
+                preview.sync(pane: browser, scaleX: scaleX, scaleY: scaleY, displayScale: traitCollection.displayScale)
             } else if PaneLayerMirror.canMirror(pane) {
                 sourceRect = pane.convert(pane.bounds, to: host)
                 if mirror.live == nil {
@@ -241,14 +248,14 @@ final class TabPreviewMirrorView: UIView {
                 }
             } else {
                 sourceRect = pane.convert(pane.bounds, to: host)
-                refreshVNCSnapshot(for: pane, mirror: mirror)
+                refreshSnapshot(for: pane, mirror: mirror, force: refreshSnapshots)
             }
 
             let containerRect: CGRect
             let borderWidth: CGFloat
             let borderColor: CGColor?
             let cornerRadius: CGFloat
-            if showsPaneChrome, let splitHost {
+            if isExternalDisplay, let splitHost {
                 if groupID != nil {
                     // Chrome (clip, corners, focus border) is drawn once on the floating group.
                     containerRect = splitHost.mirroredFloatingPaneFrame(for: pane)
@@ -342,14 +349,14 @@ final class TabPreviewMirrorView: UIView {
                 // No shareable picture yet (connecting, a CGImage fallback):
                 // picture the pane as before, over the live layers.
                 if live.showsPicture {
-                    mirror.vncSnapshot?.removeFromSuperview()
-                    mirror.vncSnapshot = nil
-                    mirror.lastVNCSnapshotAt = 0
+                    mirror.snapshotContainer?.removeFromSuperview()
+                    mirror.snapshotContainer = nil
+                    mirror.lastSnapshotAt = 0
                 } else {
-                    refreshVNCSnapshot(for: pane, mirror: mirror)
+                    refreshSnapshot(for: pane, mirror: mirror, force: refreshSnapshots)
                 }
             }
-            if let snapshot = mirror.vncSnapshot {
+            if let snapshot = mirror.snapshotContainer {
                 let snapshotParent: UIView = groupID.flatMap { floatingGroups[$0]?.clipView } ?? self
                 if snapshot.superview !== snapshotParent {
                     snapshotParent.addSubview(snapshot)
@@ -364,7 +371,7 @@ final class TabPreviewMirrorView: UIView {
                             borderColor: snapshotCapturedBorder ? nil : borderColor,
                             clipWhenRounded: true)
             }
-            if mirror.layer.contents == nil, mirror.vncSnapshot == nil, mirror.live == nil {
+            if mirror.layer.contents == nil, mirror.snapshotContainer == nil, mirror.live == nil, mirror.browser == nil {
                 ensurePlaceholder(mirror)
             }
             mirror.placeholder?.position = CGPoint(x: mirror.containerLayer.bounds.midX,
@@ -391,7 +398,7 @@ final class TabPreviewMirrorView: UIView {
         }
         restack(StackSignature(docked: dockedOrder, floatingGroups: groupStacks,
                                ungroupedFloating: ungroupedFloatingOrder))
-        syncMinimizedTaskbar(of: host, scaleX: scaleX, scaleY: scaleY)
+        syncMinimizedTaskbar(of: host, scaleX: scaleX, scaleY: scaleY, force: refreshSnapshots)
     }
 
     private func applyChrome(
@@ -411,7 +418,7 @@ final class TabPreviewMirrorView: UIView {
     }
 
     private func syncCardBackdrop(of host: SplitTreeHostingView?, frames: [CGRect], scale: CGFloat) {
-        guard showsPaneChrome, let gapColor = host?.mirroredCardBackdropColor else {
+        guard isExternalDisplay, let gapColor = host?.mirroredCardBackdropColor else {
             cardBackdropLayer?.isHidden = true
             lastCardBackdropState = nil
             return
@@ -441,7 +448,7 @@ final class TabPreviewMirrorView: UIView {
     }
 
     private func syncDividers(of host: SplitTreeHostingView?, scaleX: CGFloat, scaleY: CGFloat) {
-        let dividers = showsPaneChrome ? (host?.mirroredDividers() ?? []) : []
+        let dividers = isExternalDisplay ? (host?.mirroredDividers() ?? []) : []
         var created = false
         while dividerLayers.count < dividers.count {
             let divider = CALayer()
@@ -469,7 +476,7 @@ final class TabPreviewMirrorView: UIView {
     }
 
     private func syncCardRims(of host: SplitTreeHostingView?, frames: [CGRect], scale: CGFloat) {
-        guard showsPaneChrome, let host, !frames.isEmpty else {
+        guard isExternalDisplay, let host, !frames.isEmpty else {
             cardRimView?.isHidden = true
             lastCardRimState = nil
             return
@@ -495,16 +502,15 @@ final class TabPreviewMirrorView: UIView {
                    opening: nil, openingEdgeY: 0, cornerRadius: radius)
     }
 
-    /// Pictures the tab's minimized capsules over its panes, about twice a
-    /// second as VNC panes are: they are views, not renderer frames.
-    private func syncMinimizedTaskbar(of host: UIView, scaleX: CGFloat, scaleY: CGFloat) {
+    /// Pictures the minimized capsules above their panes.
+    private func syncMinimizedTaskbar(of host: UIView, scaleX: CGFloat, scaleY: CGFloat, force: Bool) {
         guard let bar = (host as? SplitTreeHostingView)?.floatingTaskbar, bar.window != nil else {
             taskbarSnapshot?.removeFromSuperview()
             taskbarSnapshot = nil
             return
         }
         let now = CACurrentMediaTime()
-        if taskbarSnapshot == nil || now - lastTaskbarSnapshotAt > 0.5,
+        if force || taskbarSnapshot == nil || now - lastTaskbarSnapshotAt > 0.5,
            let snapshot = bar.snapshotView(afterScreenUpdates: false) {
             lastTaskbarSnapshotAt = now
             snapshot.isUserInteractionEnabled = false
@@ -533,7 +539,7 @@ final class TabPreviewMirrorView: UIView {
         for key in signature.docked {
             guard let mirror = mirrors[key] else { continue }
             layer.addSublayer(mirror.containerLayer)
-            if let snapshot = mirror.vncSnapshot { bringSubviewToFront(snapshot) }
+            if let snapshot = mirror.snapshotContainer { bringSubviewToFront(snapshot) }
         }
         if let cardRimView { bringSubviewToFront(cardRimView) }
         for divider in dividerLayers { layer.addSublayer(divider) }
@@ -543,7 +549,7 @@ final class TabPreviewMirrorView: UIView {
             for key in groupStack.panes {
                 guard let mirror = mirrors[key] else { continue }
                 group.clipView.layer.addSublayer(mirror.containerLayer)
-                if let snapshot = mirror.vncSnapshot {
+                if let snapshot = mirror.snapshotContainer {
                     if snapshot.superview !== group.clipView { group.clipView.addSubview(snapshot) }
                     group.clipView.bringSubviewToFront(snapshot)
                 }
@@ -553,7 +559,7 @@ final class TabPreviewMirrorView: UIView {
         for key in signature.ungroupedFloating {
             guard let mirror = mirrors[key] else { continue }
             layer.addSublayer(mirror.containerLayer)
-            if let snapshot = mirror.vncSnapshot {
+            if let snapshot = mirror.snapshotContainer {
                 if snapshot.superview !== self { addSubview(snapshot) }
                 bringSubviewToFront(snapshot)
             }
@@ -600,24 +606,33 @@ final class TabPreviewMirrorView: UIView {
         mirror.placeholder = symbol
     }
 
-    /// A pane with nothing to follow live is pictured at ~2 Hz, or immediately
-    /// when a border painted on the pane itself changes (focus transfer).
-    private func refreshVNCSnapshot(for pane: SplitPaneView, mirror: PaneMirror) {
+    /// Remote fallbacks and thumbnails use a picture of the whole pane.
+    /// Thumbnails refresh at ~2 Hz or when the focus border changes.
+    private func refreshSnapshot(for pane: SplitPaneView, mirror: PaneMirror, force: Bool) {
         let now = CACurrentMediaTime()
         let borderChanged = pane.layer.borderWidth != mirror.lastSnapshotBorderWidth
             || pane.layer.borderColor != mirror.lastSnapshotBorderColor
-        guard borderChanged || now - mirror.lastVNCSnapshotAt > 0.5 else { return }
-        mirror.lastVNCSnapshotAt = now
+        guard force || borderChanged || now - mirror.lastSnapshotAt > 0.5 else { return }
+        mirror.lastSnapshotAt = now
         mirror.lastSnapshotBorderWidth = pane.layer.borderWidth
         mirror.lastSnapshotBorderColor = pane.layer.borderColor
         guard let snapshot = pane.snapshotView(afterScreenUpdates: false) else { return }
         snapshot.isUserInteractionEnabled = false
         snapshot.contentMode = .scaleToFill
-        mirror.vncSnapshot?.removeFromSuperview()
-        mirror.vncSnapshot = snapshot
-        addSubview(snapshot)
-        // On top of every pane now; restack to put it back in its pane's place.
-        lastStackSignature = nil
+        // Replace just the picture. The container retains its position among
+        // terminal layers, split borders and floating panes on every refresh.
+        let container: UIView
+        if let existing = mirror.snapshotContainer {
+            container = existing
+            container.subviews.first?.removeFromSuperview()
+        } else {
+            container = UIView(frame: pane.bounds)
+            container.isUserInteractionEnabled = false
+            mirror.snapshotContainer = container
+        }
+        snapshot.frame = container.bounds
+        snapshot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(snapshot)
         mirror.placeholder?.removeFromSuperlayer()
         mirror.placeholder = nil
     }
@@ -643,8 +658,8 @@ final class TabPreviewMirrorView: UIView {
         mirror.overscrollFillLayer = nil
         mirror.layer.removeFromSuperlayer()
         mirror.containerLayer.removeFromSuperlayer()
-        mirror.vncSnapshot?.removeFromSuperview()
-        mirror.vncSnapshot = nil
+        mirror.snapshotContainer?.removeFromSuperview()
+        mirror.snapshotContainer = nil
         mirror.placeholder?.contents = nil
         mirror.placeholder?.removeFromSuperlayer()
         mirror.placeholder = nil
