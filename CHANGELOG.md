@@ -3,6 +3,49 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-192 - December 11, 2026
+
+### Terminal Performance and Battery Life
+
+- **Terminal rendering** incorporates more than 1,000 upstream commits into rootshell’s libghostty fork. rootshell skips unchanged rows and frames. In a simulator test with a coding agent’s spinner, it redrew 94% fewer pixels and woke up 57% less often.
+- **Batched terminal updates** cut CPU time by 38%, GPU time by 15%, and estimated app power use by 37% in three paired simulator tests with build logs at about 60 fps.
+- **Rex panes** restore directly from server snapshots, using less CPU time and memory on attach. The pane’s screen appears first, and scrollback and images fill in afterward.
+
+### Built-in Web Browser
+
+- **Browser tabs, splits, and floating panes** let you browse alongside your terminal. Cmd+Option+B opens a browser tab. Add Shift to open a private tab that skips history and session restore. Browser panes in tmux, Rex, herdr, and herdr-core windows run on your device.
+- **Per-tab routing** works through Tailscale, an SSH or tssh profile, or an open terminal. Pin a page to Wi-Fi, cellular, or Ethernet to prevent network fallback. Pinning can bypass a system VPN.
+- **Open Terminal Links in rootshell Browser** in Settings > Connections > Browser lets you preview localhost pages through your SSH or tssh connection.
+- **Browser profiles** save a site and its route. Each profile keeps its own cookies. Ad and tracker blocking is on by default. Tap the shield to see blocked hosts or allow a site.
+- **Cmd+W on iPad** closes the focused browser pane, even while you edit its address.
+- **Rex Remote Control** lets Rex commands and Lua scripts control browser panes in their Rex windows, including pages you opened yourself. Enable it in Settings > Connections > Multiplexers.
+
+### SSH Keys and Agent Forwarding
+
+- **Native OpenSSH Security Key (CTAP2)** can create or import resident FIDO2 SSH keys via iPhone NFC or Mac Standalone USB. You can reuse keys created with tools like `ssh-keygen`.
+- **FIDO2 Security Key (Apple WebAuthn)** uses a separate credential created in rootshell, even on the same hardware. You can require a PIN or biometrics and sync the credential reference via iCloud.
+- **SSH key generation** adds hybrid ML-DSA-87 + ECDSA P-384 keys in software and in the Secure Enclave on supported devices. RSA adds 6144-, 7680-, and 8192-bit options.
+- **Forwarded SSH agent prompts** distinguish SSH logins, message signatures, and sudo requests. You can review the user, host, command, and directory when the server supplies them.
+
+### Local Tabs on Mac
+
+- **Cmd+Shift+T** reopens a closed local shell tab with its splits, directories, and scrollback. Each restored pane starts a fresh shell. Cmd+Control+T now opens the theme picker on all platforms.
+- **Per-pane shell history** is restored for zsh, Bash, and fish. To delete the saved plaintext history files, turn off Restore Local Shell History in Settings > Terminal > Session and restart rootshell.
+
+### External Displays and AirPlay
+
+- **Device previews** on iPhone and iPad zoom up to 4× while you present on an external display or via AirPlay. Drag in the overview to pan the preview. The external screen keeps the full layout.
+
+### Terminal and Interface Fixes
+
+- **External keyboards** stop repeating a key after you release it.
+- **On iPad**, closing the last tab opens Connections, or closes the current window if another rootshell window is open. The background gradient stays behind the terminal when you toggle Full Screen.
+- **Use Wide View** extends full-tab pages behind the side rail on Duo’s front display.
+- **Typing Prediction** works in local shells and local tmux, herdr, and Rex panes when a command such as `ssh` is slow to echo your typing.
+- **Background tunnels** retry while a VPN starts and check for stalled connections after wake or network changes. SSH tries IPv4 sooner when IPv6 stalls.
+- **Tab swipes and shortcuts** follow the visible tab order. Long tags wrap in the profile editor.
+- **Fast scrolling** no longer jumps to the top, and opening Toolbar Keys in Settings no longer freezes the app.
+
 ## 1.0.19-191 - December 10, 2026
 
 ### External Displays and AirPlay
