@@ -36,13 +36,18 @@ struct BrowserChromeColors {
     var bar: Color
     var field: Color
     var page: Color
-    var row: Color
+    var accent: Color
+    var text: Color
+    var failure: Color
 
     init(theme: ResolvedSheetTheme) {
         bar = theme.themeColors?.background ?? Color(uiColor: .secondarySystemBackground)
         field = theme.themeColors?.rowBackground ?? Color(uiColor: .tertiarySystemFill)
         page = theme.themeColors?.background ?? Color(uiColor: .systemGroupedBackground)
-        row = theme.themeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
+        let terminal = theme.themeColors?.terminal
+        text = terminal.flatMap { Color(hex: $0.foreground) } ?? .primary
+        accent = theme.accentColor ?? .accentColor
+        failure = terminal?.palette.dropFirst().first.flatMap { Color(hex: $0) } ?? .red
     }
 
     static let system = BrowserChromeColors(theme: .none)

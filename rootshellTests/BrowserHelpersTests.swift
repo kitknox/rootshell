@@ -51,6 +51,59 @@ nonisolated final class BrowserHelpersTests: XCTestCase {
 
     // MARK: - Address input
 
+    func testCompactAddressOmitsThePortAndPathButKeepsSubdomains() {
+        let url = URL(string: "https://www.docs.example.org:8443/search?q=value")
+        XCTAssertEqual(BrowserAddressBar.compactHost(url), "docs.example.org")
+        XCTAssertEqual(BrowserAddressBar().text(for: url), "www.docs.example.org:8443")
+        XCTAssertEqual(BrowserAddressBar.compactHost(URL(string: "http://localhost:3000/")), "localhost")
+    }
+
+    func testAddressDraftSurvivesPageUpdatesAndClearing() {
+        let original = URL(string: "https://example.com/first?q=1")!
+        let redirected = URL(string: "https://other.test:8443/next")!
+        var address = BrowserAddressBar()
+        XCTAssertEqual(address.text(for: original), "example.com")
+        address.requestFocus()
+        XCTAssertTrue(address.needsFocus)
+        address.beginEditing(original)
+        XCTAssertFalse(address.needsFocus)
+        XCTAssertEqual(address.text(for: original), original.absoluteString)
+
+        address.update("my draft")
+        XCTAssertEqual(address.text(for: redirected), "my draft")
+        address.update("")
+        XCTAssertTrue(address.isEditing)
+        XCTAssertEqual(address.text(for: redirected), "")
+        address.endEditing()
+        XCTAssertEqual(address.text(for: redirected), "other.test:8443")
+    }
+
+    func testOnlyAnInterruptedEditRequestsRestoration() {
+        var address = BrowserAddressBar()
+        address.beginEditing(nil)
+        address.update("in progress")
+        address.endEditing(interrupted: true)
+        XCTAssertTrue(address.needsFocus)
+        address.beginEditing(URL(string: "https://example.com"))
+        XCTAssertEqual(address.draft, "in progress")
+        XCTAssertFalse(address.needsFocus)
+
+        address.endEditing()
+        address.update("late callback")
+        address.endEditing(interrupted: true)
+        XCTAssertFalse(address.needsFocus)
+        XCTAssertFalse(address.isEditing)
+        XCTAssertEqual(address.text(for: nil), "")
+    }
+
+    func testCancelledFocusCannotReopenTheAddressBar() {
+        var address = BrowserAddressBar()
+        address.requestFocus()
+        address.endEditing()
+        XCTAssertFalse(address.needsFocus)
+        XCTAssertFalse(address.isEditing)
+    }
+
     func testTypedAddresses() {
         XCTAssertEqual(BrowserAddressInput.url(from: "localhost:3000")?.absoluteString, "http://localhost:3000")
         XCTAssertEqual(BrowserAddressInput.url(from: "192.168.1.10")?.absoluteString, "http://192.168.1.10")

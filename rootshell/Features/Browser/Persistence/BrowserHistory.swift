@@ -37,7 +37,16 @@ final class BrowserHistory {
     private static let retention: TimeInterval = 90 * 24 * 3600
     private static let maxEntries = 5000
 
-    private init() {}
+    /// Only opt-ins are saved, on this device. Private sessions use their
+    /// own in-memory set and never read or write this list.
+    private static let wideSitesKey = "browserDuoWideSites"
+    var wideSites: Set<String> {
+        didSet { UserDefaults.standard.set(Array(wideSites), forKey: Self.wideSitesKey) }
+    }
+
+    private init() {
+        wideSites = Set(UserDefaults.standard.stringArray(forKey: Self.wideSitesKey) ?? [])
+    }
 
     private static var directory: URL? {
         guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }

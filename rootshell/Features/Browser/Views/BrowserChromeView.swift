@@ -30,74 +30,93 @@ private struct BrowserChromeContent: View {
     @Bindable var model: BrowserPageModel
     let session: BrowserSession
     @Environment(\.browserChromeColors) private var colors
-    @FocusState private var addressFocused: Bool
-    @State private var addressSelection: TextSelection?
+    @Environment(\.sheetThemeColors) private var sheetColors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var scrollAnimation: Animation? { reduceMotion ? nil : .smooth(duration: 0.32) }
+    private func labelFade(appearing: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.13).delay(appearing ? 0.13 : 0)
+    }
+    private var touchBar: Bool { model.chromeAtBottom }
+    private var buttonSize: CGFloat { touchBar ? 44 : 30 }
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < 460
+            let compact = proxy.size.width < (touchBar ? 560 : 460)
             let rail = model.controlsInRail
+            let editing = model.isEditingAddress
+            let slim = model.chromeCollapsed
             VStack(spacing: 0) {
-                if model.chromeAtBottom { progressBar }
-                HStack(spacing: compact ? 4 : 6) {
-                    if !rail { navigationButtons(compact: compact) }
-                    if !rail { routeChip(compact: compact) }
+                if touchBar { progressBar.opacity(slim ? 0 : 1) }
+                HStack(spacing: touchBar ? 8 : (compact ? 4 : 6)) {
+                    if !rail && !editing {
+                        HStack(spacing: 0) { navigationButtons(compact: compact) }
+                            .browserGlass(touchBar, surface: colors.bar)
+                            .browserSideControl(hidden: slim)
+                        if !touchBar { routeChip(compact: compact) }
+                    }
                     addressField
-                    if !compact && !rail { shieldButton }
-                    if !rail {
+                    if editing {
+                        BrowserChromeButton(symbol: "xmark", label: String(localized: "Cancel", comment: "Button"),
+                                            size: buttonSize) { pane.cancelAddressEditing() }
+                            .browserGlass(touchBar, surface: colors.bar)
+                    } else if !rail {
+                        if !compact {
+                            shieldButton.browserGlass(touchBar, surface: colors.bar)
+                                .browserSideControl(hidden: slim)
+                        }
                         Menu {
                             BrowserPageMenuItems(pane: pane, model: model, session: session, compact: compact)
                         } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 15))
-                                .frame(minWidth: 30, minHeight: 30)
+                            Image(systemName: touchBar ? "ellipsis" : "ellipsis.circle")
+                                .font(.system(size: touchBar ? 18 : 15, weight: .medium))
+                                .frame(width: buttonSize, height: buttonSize)
                                 .contentShape(Rectangle())
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
+                        .browserGlass(touchBar, surface: colors.bar)
+                        .browserSideControl(hidden: slim)
                         .accessibilityLabel(String(localized: "Page Menu", comment: "Browser button"))
                     }
                 }
-                .padding(.horizontal, 8)
-                .frame(height: BrowserPaneView.chromeHeight - 2)
-                if !model.chromeAtBottom { progressBar }
+                .padding(.horizontal, touchBar ? 12 : 8)
+                .frame(height: (touchBar ? BrowserPaneView.bottomBarHeight : BrowserPaneView.topBarHeight) - 2)
+                if !touchBar { progressBar }
             }
-            .background(colors.bar.ignoresSafeArea())
+            // Keep one glass surface and animate its bounds, including when
+            // a gesture reverses before the previous transition has finished.
+            .offset(y: slim ? (BrowserPaneView.bottomBarHeight - BrowserPaneView.slimBarHeight) / 2 : 0)
+            .animation(scrollAnimation, value: slim)
         }
-        .onChange(of: model.focusAddressRequest) { _, _ in
-            model.addressFocusIntent = true
-            if addressFocused { selectAllAddress() } else { addressFocused = true }
-        }
-        .onChange(of: addressFocused) { _, focused in
-            if focused {
-                model.addressFocusIntent = true
-                // Back from another app or window: the edit goes on as it was.
-                guard !model.isEditingAddress else { return }
-                model.isEditingAddress = true
-                // Editing shows the whole address, selected, as browsers do.
-                if let url = model.url { model.addressText = url.absoluteString }
-                selectAllAddress()
-                pane.setOverlay(.suggestions)
+        .background {
+            if !touchBar {
+                colors.bar
+            } else if model.visibleOverlay != nil {
+                colors.page
             } else {
-                // Return ends editing before onSubmit runs; restore after it.
-                DispatchQueue.main.async {
-                    guard !addressFocused, model.isEditingAddress else { return }
-                    // The app or window going away isn't the user leaving the field.
-                    guard pane.holdsActiveWindow else { return }
-                    endAddressEditing()
+                Group {
+                    if reduceTransparency {
+                        colors.page
+                    } else {
+                        LinearGradient(colors: [.clear, colors.page.opacity(0.48)], startPoint: .top, endPoint: .bottom)
+                    }
                 }
+                .opacity(model.chromeCollapsed ? 0 : 1)
+                .animation(scrollAnimation, value: model.chromeCollapsed)
             }
         }
         .popover(isPresented: $model.showsRoute) {
             BrowserRouteSheet(pane: pane, model: model, onShowLog: { model.showsRoute = false; model.sheet = .log })
                 .frame(idealWidth: 380, idealHeight: 560)
-                .browserThemed(pane)
+                .themedSubSheet(sheetColors)
                 .presentationCompactAdaptation(.sheet)
         }
         .popover(isPresented: $model.showsShield) {
             BrowserShieldView(pane: pane, session: session)
                 .frame(idealWidth: 360, idealHeight: 480)
-                .browserThemed(pane)
+                .themedSubSheet(sheetColors)
                 .presentationCompactAdaptation(.sheet)
         }
         .sheet(item: $model.sheet) { sheet in
@@ -108,7 +127,7 @@ private struct BrowserChromeContent: View {
                 case .downloads: BrowserDownloadsView(model: model)
                 }
             }
-            .browserThemed(pane)
+            .themedSubSheet(sheetColors)
         }
         .alert(String(localized: "Custom User Agent", comment: "Browser alert title"), isPresented: $model.showsCustomAgent) {
             TextField("Mozilla/5.0 …", text: $model.customAgentText)
@@ -125,11 +144,11 @@ private struct BrowserChromeContent: View {
     @ViewBuilder
     private func navigationButtons(compact: Bool) -> some View {
         BrowserChromeButton(symbol: "chevron.backward", label: String(localized: "Back", comment: "Browser button"),
-                            enabled: model.canGoBack) { pane.goBack() }
+                            size: buttonSize, enabled: model.canGoBack) { pane.goBack() }
             .contextMenu { BrowserHistoryMenu(pane: pane, back: true) }
         if !compact {
             BrowserChromeButton(symbol: "chevron.forward", label: String(localized: "Forward", comment: "Browser button"),
-                                enabled: model.canGoForward) { pane.goForward() }
+                                size: buttonSize, enabled: model.canGoForward) { pane.goForward() }
                 .contextMenu { BrowserHistoryMenu(pane: pane, back: false) }
         }
     }
@@ -147,61 +166,78 @@ private struct BrowserChromeContent: View {
                         .lineLimit(1)
                 }
             }
-            .foregroundStyle(BrowserRouteTint.color(for: session))
+            .foregroundStyle(BrowserRouteTint.color(for: session, colors: colors))
             .padding(.horizontal, 7)
             .frame(height: 26)
-            .background(BrowserRouteTint.color(for: session).opacity(0.16), in: Capsule())
+            .background(BrowserRouteTint.color(for: session, colors: colors).opacity(0.16), in: Capsule())
+            .frame(minWidth: buttonSize, minHeight: buttonSize)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(String(localized: "Route: \(session.routeLabel)", comment: "Browser route chip accessibility label"))
     }
 
+    private var addressSurface: some View {
+        let slim = model.chromeCollapsed
+        return Text(BrowserAddressBar.compactHost(model.url))
+            .font(.caption.weight(.medium))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .foregroundStyle(colors.text)
+            .padding(.horizontal, 11)
+            .frame(maxWidth: 164)
+            .fixedSize(horizontal: true, vertical: false)
+            .opacity(slim ? 1 : 0)
+            .animation(labelFade(appearing: slim), value: slim)
+            .frame(maxWidth: slim ? nil : .infinity)
+            .frame(height: slim ? 24 : 46)
+            .browserGlass(true, surface: colors.bar)
+            .accessibilityHidden(true)
+    }
+
+    private var securitySymbol: String {
+        model.isSecure ? "lock.fill" : (model.url?.scheme == "http" ? "lock.open" : "globe")
+    }
+
     private var addressField: some View {
-        HStack(spacing: 6) {
-            if !addressFocused {
-                Image(systemName: model.isSecure ? "lock.fill" : (model.url?.scheme == "http" ? "lock.open" : "globe"))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+        let editing = model.isEditingAddress
+        let slim = model.chromeCollapsed
+        let showsRoute = touchBar && !model.controlsInRail && !editing
+        let showsReload = !editing && !model.controlsInRail && (model.isLoading || model.url != nil)
+        return HStack(spacing: 0) {
+            if showsRoute { routeChip(compact: true) }
+            HStack(spacing: 5) {
+                if !editing && (!showsRoute || model.url != nil) {
+                    Image(systemName: securitySymbol)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(colors.text.opacity(0.8))
+                }
+                BrowserAddressEditor(pane: pane, model: model)
+                    .frame(maxWidth: .infinity)
             }
-            TextField(String(localized: "Search or enter address", comment: "Browser address field placeholder"),
-                      text: $model.addressText, selection: $addressSelection)
-                .textFieldStyle(.plain)
-                .font(.system(size: 14))
-                .multilineTextAlignment(addressFocused ? .leading : .center)
-                .keyboardType(.webSearch)
-                .textContentType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .focused($addressFocused)
-                .onSubmit { pane.submitAddress(model.addressText) }
-                .onKeyPress(.escape) {
-                    // Escape gives the page back its address and the keyboard.
-                    addressFocused = false
-                    endAddressEditing()
-                    pane.focusWebView()
-                    return .handled
+            .padding(.leading, showsRoute ? 0 : 12)
+            .padding(.trailing, showsReload ? 0 : 10)
+            .frame(height: touchBar ? 46 : 32)
+            .contentShape(Rectangle())
+            .overlay {
+                // One initial tap selects the full URL. Subsequent taps go
+                // straight to UIKit for caret placement and text selection.
+                if !editing {
+                    Button { pane.requestAddressFocus() } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
                 }
-                .accessibilityLabel(String(localized: "Address", comment: "Browser address field placeholder"))
-                // While not editing the bar is one tap target, so a tap can't
-                // drop a caret that undoes the select-all.
-                .allowsHitTesting(addressFocused)
-            if addressFocused, !model.addressText.isEmpty {
-                Button {
-                    model.addressText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Clear", comment: "Browser button"))
-            } else if !addressFocused, !model.controlsInRail, model.isLoading || model.url != nil {
+            }
+            if showsReload {
                 Button {
                     model.isLoading ? pane.stopLoading() : pane.reload()
                 } label: {
                     Image(systemName: model.isLoading ? "xmark" : "arrow.clockwise")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 26)
+                        .font(.system(size: touchBar ? 16 : 12, weight: .medium))
+                        .foregroundStyle(colors.text.opacity(0.9))
+                        .frame(width: buttonSize, height: buttonSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -210,32 +246,26 @@ private struct BrowserChromeContent: View {
                     : String(localized: "Reload", comment: "Browser button"))
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background(colors.field, in: RoundedRectangle(cornerRadius: 9))
-        .contentShape(RoundedRectangle(cornerRadius: 9))
-        .onTapGesture {
-            guard !addressFocused else { return }
-            // Before SwiftUI moves focus, so a pane-focus pass can't hand
-            // the keyboard to the page in between.
-            model.addressFocusIntent = true
-            addressFocused = true
+        .opacity(slim ? 0 : 1)
+        .animation(labelFade(appearing: !slim), value: slim)
+        .accessibilityHidden(slim)
+        .allowsHitTesting(!slim)
+        .background {
+            if touchBar {
+                addressSurface
+            } else {
+                RoundedRectangle(cornerRadius: 9).fill(colors.field)
+            }
         }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func endAddressEditing() {
-        model.isEditingAddress = false
-        model.addressFocusIntent = false
-        if case .suggestions = model.overlay { pane.setOverlay(model.url == nil ? .start : nil) }
-        if let url = model.url { model.addressText = BrowserPaneView.displayAddress(url) }
-    }
-
-    /// The whole address, so typing replaces it.
-    private func selectAllAddress() {
-        DispatchQueue.main.async {
-            let text = model.addressText
-            addressSelection = TextSelection(range: text.startIndex..<text.endIndex)
+        .overlay {
+            if slim {
+                Button { pane.expandChrome() } label: {
+                    Color.clear.contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.addressText)
+                .accessibilityHint(String(localized: "Show browser controls", comment: "Collapsed browser address bar"))
+            }
         }
     }
 
@@ -250,8 +280,8 @@ private struct BrowserChromeContent: View {
                 }
             }
             .font(.system(size: 14))
-            .foregroundStyle(session.blocksContent && !session.blockingPaused ? Color.accentColor : .secondary)
-            .frame(minWidth: 30, minHeight: 30)
+            .foregroundStyle(session.blocksContent && !session.blockingPaused ? colors.accent : .secondary)
+            .frame(minWidth: buttonSize, minHeight: buttonSize)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(String(localized: "Content Blocking", comment: "Browser button"))
@@ -260,7 +290,7 @@ private struct BrowserChromeContent: View {
     private var progressBar: some View {
         GeometryReader { proxy in
             Rectangle()
-                .fill(Color.accentColor)
+                .fill(colors.accent)
                 .frame(width: proxy.size.width * model.progress)
                 .opacity(model.isLoading ? 1 : 0)
                 .animation(.easeOut(duration: 0.2), value: model.progress)
@@ -269,18 +299,87 @@ private struct BrowserChromeContent: View {
     }
 }
 
+private extension View {
+    func browserSideControl(hidden: Bool) -> some View {
+        scaleEffect(hidden ? 0.72 : 1)
+            .opacity(hidden ? 0 : 1)
+            .accessibilityHidden(hidden)
+            .allowsHitTesting(!hidden)
+    }
+
+    // Only the background changes when a split resizes. Switching the
+    // editor's parent view would remove the active responder.
+    func browserGlass(_ enabled: Bool, surface: Color) -> some View {
+        background {
+            if enabled {
+                #if !os(visionOS)
+                if #available(iOS 26.0, *) {
+                    // The page can have the opposite appearance to the tab.
+                    // Keep the theme's foreground legible over either extreme.
+                    Capsule().fill(surface.opacity(0.58))
+                        .glassEffect(.regular, in: Capsule())
+                } else {
+                    Capsule().fill(.regularMaterial).overlay { Capsule().fill(surface.opacity(0.4)) }
+                }
+                #endif
+            }
+        }
+    }
+}
+
+/// Keep one native responder for the lifetime of the bar. UIKit owns the
+/// selection, marked text and clear button throughout an edit.
+private struct BrowserAddressEditor: UIViewRepresentable {
+    let pane: BrowserPaneView
+    let model: BrowserPageModel
+    @Environment(\.browserChromeColors) private var colors
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.placeholder = String(localized: "Search or enter address", comment: "Browser address field placeholder")
+        field.accessibilityLabel = String(localized: "Address", comment: "Browser address field placeholder")
+        field.keyboardType = .webSearch
+        field.textContentType = .URL
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.smartDashesType = .no
+        field.smartQuotesType = .no
+        field.returnKeyType = .go
+        field.clearButtonMode = .whileEditing
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        pane.attachAddressField(field)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        let size: CGFloat = model.chromeAtBottom ? 17 : 14
+        if field.font?.pointSize != size { field.font = .systemFont(ofSize: size) }
+        let tint = UIColor(colors.accent)
+        let text = UIColor(colors.text)
+        if field.tintColor != tint { field.tintColor = tint }
+        if field.textColor != text { field.textColor = text }
+        // Observe the model even while focused so cancellation and same-URL
+        // submissions refresh the host without needing another WebKit event.
+        guard !model.isEditingAddress, !field.isFirstResponder else { return }
+        field.textAlignment = .center
+        if field.text != model.addressText { field.text = model.addressText }
+    }
+}
+
 /// An icon button sized for touch in the bar.
 struct BrowserChromeButton: View {
     let symbol: String
     let label: String
+    let size: CGFloat
     var enabled = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .frame(minWidth: 30, minHeight: 30)
+                .font(.system(size: size >= 44 ? 18 : 15, weight: .medium))
+                .frame(width: size, height: size)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -304,11 +403,11 @@ struct BrowserHistoryMenu: View {
 }
 
 enum BrowserRouteTint {
-    static func color(for session: BrowserSession) -> Color {
+    static func color(for session: BrowserSession, colors: BrowserChromeColors) -> Color {
         switch session.status {
-        case .unavailable: return .red
+        case .unavailable: return colors.failure
         case .connecting: return .orange
-        default: return session.route.isAutomatic ? .secondary : .accentColor
+        default: return session.route.isAutomatic ? .secondary : colors.accent
         }
     }
 }
@@ -326,6 +425,7 @@ struct BrowserPageMenuItems: View {
     @Bindable var model: BrowserPageModel
     let session: BrowserSession
     var compact: Bool
+    var offersWideView = false
     @State private var history = BrowserHistory.shared
 
     var body: some View {
@@ -347,11 +447,16 @@ struct BrowserPageMenuItems: View {
                 Button { pane.open(url, placement: .floating) } label: { Label(String(localized: "Open in Floating Pane", comment: "Browser menu"), systemImage: "macwindow.badge.plus") }
             }
         }
-        if compact {
+        if compact || offersWideView {
             Section {
-                Button { pane.goForward() } label: { Label(String(localized: "Forward", comment: "Browser button"), systemImage: "chevron.forward") }
-                    .disabled(!model.canGoForward)
-                Button { pane.reload() } label: { Label(String(localized: "Reload", comment: "Browser button"), systemImage: "arrow.clockwise") }
+                if offersWideView {
+                    BrowserWideViewButton(pane: pane)
+                }
+                if compact {
+                    Button { pane.goForward() } label: { Label(String(localized: "Forward", comment: "Browser button"), systemImage: "chevron.forward") }
+                        .disabled(!model.canGoForward)
+                    Button { pane.reload() } label: { Label(String(localized: "Reload", comment: "Browser button"), systemImage: "arrow.clockwise") }
+                }
                 Button { model.showsShield = true } label: {
                     Label(String(localized: "Content Blocking (\(session.blockedCount))", comment: "Browser menu"),
                           systemImage: BrowserShieldIcon.name(for: session))
@@ -443,10 +548,26 @@ struct BrowserPageMenuItems: View {
     }
 }
 
+private struct BrowserWideViewButton: View {
+    let pane: BrowserPaneView
+
+    var body: some View {
+        Button { pane.wideViewEnabled.toggle() } label: {
+            Label(pane.wideViewEnabled
+                  ? String(localized: "Use Standard Width", comment: "Duo browser rail button")
+                  : String(localized: "Use Wide View", comment: "Duo browser rail button"),
+                  systemImage: pane.wideViewEnabled ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right")
+        }
+        .disabled(pane.model.url?.host() == nil)
+    }
+}
+
 /// The Duo side rail's browser controls, in place of the bar's buttons.
 @available(iOS 27.1, *)
 struct BrowserRailItems: ToolbarContent {
     let pane: BrowserPaneView
+    let offersWideView: Bool
+    @Environment(\.browserChromeColors) private var colors
 
     var body: some ToolbarContent {
         let model = pane.model
@@ -481,17 +602,22 @@ struct BrowserRailItems: ToolbarContent {
                 Label(String(localized: "Route: \(BrowserSession.label(for: model.route))", comment: "Browser route chip accessibility label"), systemImage: model.route.iconName)
             }
             .labelStyle(.iconOnly)
-            .tint(BrowserRouteTint.color(for: session))
+            .tint(BrowserRouteTint.color(for: session, colors: colors))
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button { model.showsShield = true } label: {
-                Label(String(localized: "Content Blocking", comment: "Browser button"), systemImage: BrowserShieldIcon.name(for: session))
+            if offersWideView {
+                BrowserWideViewButton(pane: pane).labelStyle(.iconOnly)
+            } else {
+                Button { model.showsShield = true } label: {
+                    Label(String(localized: "Content Blocking", comment: "Browser button"), systemImage: BrowserShieldIcon.name(for: session))
+                }
+                .labelStyle(.iconOnly)
             }
-            .labelStyle(.iconOnly)
         }
+        .visibilityPriority(offersWideView ? .high : .automatic)
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                BrowserPageMenuItems(pane: pane, model: model, session: session, compact: false)
+                BrowserPageMenuItems(pane: pane, model: model, session: session, compact: false, offersWideView: offersWideView)
             } label: {
                 Label(String(localized: "Page Menu", comment: "Browser button"), systemImage: "ellipsis.circle")
             }

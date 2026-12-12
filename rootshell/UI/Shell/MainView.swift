@@ -51,7 +51,7 @@ struct MainView: View {
     /// Flips to replace the Duo rail's tab item; see `noteDuoTabButtonMounted`.
     @State var duoTabItemGeneration = 0
     @State var duoTabButtonMounts = 0
-    /// Rail tab buttons whose UIKit host is on screen; see `DuoRailPresenceProbe`.
+    /// Rail tab buttons whose UIKit host is on screen. See `DuoRailProbe`.
     @State var duoTabButtonsInRail = 0
     @EnvironmentObject var ghosttyApp: Ghostty.App
     @Environment(\.openWindow) var openWindow
@@ -583,6 +583,12 @@ struct MainView: View {
                 }
                 .background(DuoInputRegionReporter(region: workspace.inputRegion, fold: workspace.fold))
                 .environment(\.terminalTopSafeEdge, terminalExtendsUnderTopSafeArea ? workspace.safeAreaTop : 0)
+                .onChange(of: BrowserRailLayout(
+                    pane: workspace.browserRailInsets == .zero ? nil : focusedBrowserPane,
+                    insets: workspace.browserRailInsets
+                ), initial: true) { old, new in
+                    new.apply(replacing: old)
+                }
                 .onChange(of: workspace.tabletopAvailable, initial: true) { _, available in
                     duoTabletopAvailable = available
                     if !available { duoTabletopDisabled = false }

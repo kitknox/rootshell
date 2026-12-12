@@ -30,9 +30,15 @@ private struct BrowserOverlayContent: View {
     var body: some View {
         ZStack {
             colors.page.ignoresSafeArea()
-            switch model.overlay {
+            switch model.visibleOverlay {
             case .start, .suggestions:
-                BrowserSuggestionsView(pane: pane, model: model)
+                List {
+                    BrowserSuggestions(draft: model.address.draft, currentURL: model.url,
+                                       onSelect: pane.navigateFromAddressBar)
+                }
+                .listStyle(.insetGrouped)
+                .themedList()
+                .scrollDismissesKeyboard(.never)
             case .error(let title, let message):
                 messageCard(symbol: "exclamationmark.triangle", title: title, message: message) {
                     Button(String(localized: "Try Again", comment: "Browser button")) { pane.reload() }
@@ -90,10 +96,14 @@ private struct BrowserOverlayContent: View {
     }
 }
 
-/// The start page and, while typing, matching addresses.
-struct BrowserSuggestionsView: View {
-    let pane: BrowserPaneView
-    @Bindable var model: BrowserPageModel
+/// Shared by the start page, the location bar and the Web connection form.
+/// A nil draft shows the start page, an empty one is an active edit.
+struct BrowserSuggestions: View {
+    let draft: String?
+    var currentURL: URL?
+    var inline = false
+    let onSelect: (URL) -> Void
+
     @State private var history = BrowserHistory.shared
 
     private struct Item: Identifiable {
@@ -106,28 +116,28 @@ struct BrowserSuggestionsView: View {
 
     var body: some View {
         let items = suggestions
-        List {
-            if model.isEditingAddress, let typed = typedURL {
-                Section {
-                    row(Item(id: "typed", title: typed.absoluteString,
-                             subtitle: BrowserAddressInput.url(from: model.addressText) == nil
-                                ? String(localized: "Search", comment: "Browser suggestion kind") : String(localized: "Open", comment: "Browser suggestion kind"),
-                             symbol: "arrow.up.right", url: typed))
-                }
+        let hosts = hostSuggestions
+        if inline {
+            if let typed { row(typed) }
+            ForEach(items) { row($0) }
+            ForEach(hosts) { row($0) }
+        } else {
+            if let typed {
+                Section { row(typed) }
             }
             if !items.isEmpty {
-                Section(model.isEditingAddress ? String(localized: "Suggestions", comment: "Browser suggestions header")
-                                               : String(localized: "Bookmarks and Recent Pages", comment: "Browser start page header")) {
+                let title = draft != nil ? String(localized: "Suggestions", comment: "Browser suggestions header")
+                                        : String(localized: "Bookmarks and Recent Pages", comment: "Browser start page header")
+                Section(title) {
                     ForEach(items) { row($0) }
                 }
             }
-            let hosts = hostSuggestions
             if !hosts.isEmpty {
                 Section(String(localized: "Your Hosts", comment: "Browser start page header")) {
                     ForEach(hosts) { row($0) }
                 }
             }
-            if items.isEmpty && hosts.isEmpty && (model.addressText.isEmpty || !model.isEditingAddress) {
+            if items.isEmpty, hosts.isEmpty, (draft ?? "").isEmpty {
                 Section {
                     Text(String(localized: "Type an address, such as a tailnet name, a LAN address or localhost:3000.", comment: "Browser start page hint"))
                         .foregroundStyle(.secondary)
@@ -135,17 +145,22 @@ struct BrowserSuggestionsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .themedList()
-        .scrollDismissesKeyboard(.immediately)
+    }
+
+    private var typed: Item? {
+        guard let draft, let url = BrowserAddressInput.url(
+            from: draft, searchTemplate: SettingsStore.shared.value(Settings.Browser.searchTemplate)
+        ) else { return nil }
+        let search = BrowserAddressInput.url(from: draft) == nil
+        return Item(id: "typed", title: search ? draft : url.absoluteString,
+                    subtitle: search ? String(localized: "Search", comment: "Browser suggestion kind")
+                                     : String(localized: "Open", comment: "Browser suggestion kind"),
+                    symbol: search ? "magnifyingglass" : "arrow.up.right", url: url)
     }
 
     private func row(_ item: Item) -> some View {
         Button {
-            model.isEditingAddress = false
-            model.addressFocusIntent = false
-            pane.load(item.url)
-            pane.focusWebView()
+            onSelect(item.url)
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: item.symbol)
@@ -156,23 +171,21 @@ struct BrowserSuggestionsView: View {
                     Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .themedRow()
     }
 
-    private var typedURL: URL? {
-        BrowserAddressInput.url(from: model.addressText,
-                                searchTemplate: SettingsStore.shared.value(Settings.Browser.searchTemplate))
-    }
-
     private var query: String {
-        model.isEditingAddress && model.addressText != model.url?.absoluteString ? model.addressText : ""
+        guard let draft, draft != currentURL?.absoluteString else { return "" }
+        return draft
     }
 
     private var suggestions: [Item] {
-        history.suggestions(for: query, limit: model.isEditingAddress ? 8 : 12).map { entry in
-            Item(id: entry.url.absoluteString, title: entry.title.isEmpty ? entry.url.absoluteString : entry.title,
+        history.suggestions(for: query, limit: draft != nil ? 8 : 12).map { entry in
+            Item(id: entry.url.absoluteString, title: entry.title.isEmpty ? (entry.url.host() ?? entry.url.absoluteString) : entry.title,
                  subtitle: entry.url.absoluteString, symbol: entry.isBookmark ? "bookmark" : "clock", url: entry.url)
         }
     }
@@ -190,7 +203,7 @@ struct BrowserSuggestionsView: View {
         let q = query.lowercased()
         return names.sorted()
             .filter { q.isEmpty || $0.lowercased().contains(q) }
-            .prefix(model.isEditingAddress ? 5 : 12)
+            .prefix(draft != nil ? 5 : 12)
             .compactMap { host in
                 guard let url = BrowserAddressInput.url(from: host) else { return nil }
                 return Item(id: "host-\(host)", title: host, subtitle: url.absoluteString, symbol: "server.rack", url: url)

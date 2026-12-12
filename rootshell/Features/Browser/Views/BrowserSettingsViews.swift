@@ -27,6 +27,7 @@ struct BrowserSettingsView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .themedRow()
                 Picker(String(localized: "Search Engine", comment: "Browser setting"), selection: $searchTemplate) {
                     Text("DuckDuckGo").tag("https://duckduckgo.com/?q=%s")
                     Text("Google").tag("https://www.google.com/search?q=%s")
@@ -34,16 +35,19 @@ struct BrowserSettingsView: View {
                     Text("Kagi").tag("https://kagi.com/search?q=%s")
                     Text("Startpage").tag("https://www.startpage.com/do/search?q=%s")
                 }
+                .themedRow()
             }
             Section {
                 NavigationLink {
                     Form {
                         BrowserRoutePicker(route: defaultRoute, allowsLiveSessions: false)
                     }
+                    .themedList()
                     .navigationTitle(String(localized: "Default Route", comment: "Browser setting"))
                 } label: {
                     LabeledContent(String(localized: "Default Route", comment: "Browser setting"), value: BrowserSession.label(for: defaultRoute.wrappedValue))
                 }
+                .themedRow()
                 BrowserUserAgentPicker(agent: Binding(
                     get: { BrowserUserAgent(storageValue: userAgent) },
                     set: { userAgent = $0.storageValue }))
@@ -52,20 +56,25 @@ struct BrowserSettingsView: View {
             }
             Section {
                 NavigationLink(String(localized: "Content Blocking", comment: "Browser setting")) { BrowserBlockingSettingsView() }
+                    .themedRow()
                 Toggle(String(localized: "Block WebRTC on Routed Pages", comment: "Browser setting"), isOn: $blocksWebRTC)
+                    .themedRow()
             } footer: {
                 Text(String(localized: "WebRTC can send traffic outside the chosen route and reveal your real network.", comment: "Browser settings footer"))
             }
             Section {
                 Toggle(String(localized: "Open Terminal Links in rootshell Browser", comment: "Browser setting"), isOn: $terminalLinks)
+                    .themedRow()
             } footer: {
                 Text(String(localized: "Links in SSH and tssh terminals open in a browser pane that rides the same connection.", comment: "Browser settings footer"))
             }
             Section {
                 Button(String(localized: "Clear History", comment: "Browser button"), role: .destructive) { showsClearConfirm = true }
+                    .themedRow()
                 Button(String(localized: "Clear Website Data", comment: "Browser button"), role: .destructive) {
                     Task { await BrowserSessions.clearData(forJar: BrowserSessionKey.standardStoreIdentifier) }
                 }
+                .themedRow()
             }
         }
         .themedList()
@@ -98,11 +107,13 @@ struct BrowserUserAgentPicker: View {
             ForEach(BrowserUserAgent.presets) { Text($0.displayName).tag($0.storageValue) }
             Text(String(localized: "Custom", comment: "Browser user agent preset")).tag("custom")
         }
+        .themedRow()
         if case .custom(let value) = agent {
             TextField("Mozilla/5.0 …", text: Binding(get: { value }, set: { agent = .custom($0); customText = $0 }), axis: .vertical)
                 .font(.caption.monospaced())
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .themedRow()
         }
     }
 }
@@ -119,6 +130,7 @@ struct BrowserBlockingSettingsView: View {
             Section {
                 Toggle(String(localized: "Block Ads and Trackers", comment: "Browser setting"), isOn: Binding(
                     get: { blocksContent }, set: { catalog.setBlockingEnabled($0) }))
+                    .themedRow()
             } footer: {
                 Text(String(localized: "Blocked hosts are refused before any connection is made, on every route. \(catalog.totalDomains) domains listed.",
                             comment: "Browser blocking footer"))
@@ -133,10 +145,12 @@ struct BrowserBlockingSettingsView: View {
                             Text(status(state)).font(.caption2).foregroundStyle(state.error == nil ? Color.secondary : Color.red)
                         }
                     }
+                    .themedRow()
                 }
                 Button(String(localized: "Update Lists Now", comment: "Browser button")) {
                     Task { await catalog.updateNow() }
                 }
+                .themedRow()
             } header: {
                 Text(String(localized: "Blocklists", comment: "Browser blocking section"))
             } footer: {
@@ -149,6 +163,8 @@ struct BrowserBlockingSettingsView: View {
                     .frame(minHeight: 80)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .scrollContentBackground(.hidden)
+                    .themedRow()
             } header: {
                 Text(String(localized: "Always Block", comment: "Browser blocking section"))
             } footer: {
@@ -161,6 +177,8 @@ struct BrowserBlockingSettingsView: View {
                     .frame(minHeight: 80)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .scrollContentBackground(.hidden)
+                    .themedRow()
             } header: {
                 Text(String(localized: "Never Block", comment: "Browser blocking section"))
             }
@@ -188,13 +206,17 @@ struct BrowserProfileFormSections: View {
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .themedRow()
             NavigationLink {
                 Form { BrowserRoutePicker(route: $config.route, allowsLiveSessions: false) }
+                    .themedList()
                     .navigationTitle(String(localized: "Route", comment: "Browser route popover title"))
             } label: {
                 LabeledContent(String(localized: "Route", comment: "Browser route popover title"), value: BrowserSession.label(for: config.route))
             }
+            .themedRow()
             Toggle(String(localized: "Private", comment: "Browser setting"), isOn: $config.isPrivate)
+                .themedRow()
         } header: {
             Text(String(localized: "Browser", comment: "Connection protocol: web browser"))
         } footer: {
@@ -204,15 +226,20 @@ struct BrowserProfileFormSections: View {
         }
         Section {
             Toggle(String(localized: "Block Ads and Trackers", comment: "Browser setting"), isOn: $config.blocksContent)
+                .themedRow()
             Toggle(String(localized: "Block WebRTC on Routed Pages", comment: "Browser setting"), isOn: $config.blocksWebRTC)
+                .themedRow()
             Toggle(String(localized: "Request Desktop Site", comment: "Browser menu"), isOn: $config.requestsDesktopSite)
+                .themedRow()
             Toggle(String(localized: "JavaScript", comment: "Browser menu"), isOn: $config.javaScriptEnabled)
+                .themedRow()
             BrowserUserAgentPicker(agent: $config.userAgent)
         }
         if !config.certificateExceptions.isEmpty {
             Section(String(localized: "Trusted Certificates", comment: "Setting title")) {
                 ForEach(config.certificateExceptions.keys.sorted(), id: \.self) { key in
                     Text(key).font(.callout.monospaced())
+                        .themedRow()
                 }
                 .onDelete { offsets in
                     let keys = config.certificateExceptions.keys.sorted()

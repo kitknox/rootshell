@@ -73,3 +73,43 @@ nonisolated enum BrowserAddressInput {
         return address.s_addr == INADDR_LOOPBACK.bigEndian
     }
 }
+
+/// A draft belongs to the editor, even when empty. Navigation can change the
+/// page underneath it, but only ending the edit reveals the new address.
+nonisolated struct BrowserAddressBar {
+    private(set) var draft: String?
+    private(set) var needsFocus = false
+
+    var isEditing: Bool { draft != nil }
+
+    func text(for url: URL?) -> String {
+        if let draft { return draft }
+        guard let url, let host = url.host(), !host.isEmpty else { return url?.absoluteString ?? "" }
+        return url.port.map { "\(host):\($0)" } ?? host
+    }
+
+    /// The reading view needs only the host. Keep subdomains intact.
+    static func compactHost(_ url: URL?) -> String {
+        guard let host = url?.host() else { return "" }
+        return host.lowercased().hasPrefix("www.") && host.count > 4 ? String(host.dropFirst(4)) : host
+    }
+
+    mutating func requestFocus() {
+        needsFocus = true
+    }
+
+    mutating func beginEditing(_ url: URL?) {
+        needsFocus = false
+        if draft == nil { draft = url?.absoluteString ?? "" }
+    }
+
+    mutating func update(_ text: String) {
+        guard isEditing else { return }
+        draft = text
+    }
+
+    mutating func endEditing(interrupted: Bool = false) {
+        needsFocus = interrupted && isEditing
+        if !needsFocus { draft = nil }
+    }
+}

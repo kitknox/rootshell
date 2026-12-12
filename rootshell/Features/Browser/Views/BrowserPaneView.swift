@@ -33,14 +33,12 @@ final class BrowserPageModel {
     var canGoBack = false
     var canGoForward = false
     var isSecure = false
-    var addressText = ""
-    var isEditingAddress = false
-    /// The address bar should hold the keyboard: set from the tap or ⌘L,
-    /// before SwiftUI focuses the field, and kept while the app or window
-    /// is away, so the page never takes the keyboard back mid-edit.
-    var addressFocusIntent = false
-    /// Bumped to put the caret in the address field.
-    var focusAddressRequest = 0
+    var address = BrowserAddressBar()
+    var addressText: String { address.text(for: url) }
+    var isEditingAddress: Bool { address.isEditing }
+    /// Keep the underlying page (including certificate and error prompts)
+    /// up to date while suggestions cover it.
+    var visibleOverlay: Overlay? { isEditingAddress ? .suggestions : overlay }
     var overlay: Overlay?
     var pageZoom: Double = 1
     var downloads: [BrowserDownloadItem] = []
@@ -57,8 +55,9 @@ final class BrowserPageModel {
     var customAgentText = ""
     /// A Duo side rail carries the bar's buttons.
     var controlsInRail = false
-    /// The bar sits at the bottom, in thumb reach (iPhone with a bottom tab bar).
+    /// Compact touch panes keep the address within thumb reach.
     var chromeAtBottom = false
+    var chromeCollapsed = false
     /// This tab's route, mirrored for views that follow it.
     var route: BrowserRoute = .automatic
 }
@@ -106,7 +105,15 @@ struct BrowserPlacementRequest {
 }
 
 final class BrowserPaneView: SplitPaneView, ConnectionPane {
-    static let chromeHeight: CGFloat = 44
+    static let topBarHeight: CGFloat = 44
+    static let bottomBarHeight: CGFloat = 60
+    static let slimBarHeight: CGFloat = 32
+    private var scrollAnchor: CGFloat = 0
+    private var railInsets: UIEdgeInsets = .zero
+    private var appliedRailPercent: UIEdgeInsets = .zero
+    private var hasUsedWideView = false
+    private weak var addressField: UITextField?
+    private var hasNavigated = false
 
     private(set) var config: BrowserSessionConfig
     /// This tab's jar and route; a route change moves the tab to another session.
@@ -147,7 +154,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         clipsToBounds = true
         model.pageZoom = config.pageZoom ?? 1
         model.route = config.route
-        if let url = config.url { model.url = url; model.addressText = Self.displayAddress(url) }
+        model.url = config.url
         model.title = config.title ?? ""
         refreshTitle()
         backgroundObserver = NotificationCenter.default.addObserver(
@@ -232,33 +239,57 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let atBottom = Self.prefersBottomChrome
-        if model.chromeAtBottom != atBottom { model.chromeAtBottom = atBottom }
-        let height = Self.chromeHeight
-        // A bar on top ignores the window's top inset, as the terminal does
-        // (on the Duo the camera sits beside the rail); one at the bottom
-        // stays clear of the home indicator.
+        let atBottom = prefersBottomChrome
+        if model.chromeAtBottom != atBottom {
+            model.chromeAtBottom = atBottom
+            model.chromeCollapsed = false
+        }
+        // The split host already sizes panes above the keyboard. Apply the
+        // remaining home-indicator clearance only once, outside the controls.
+        // Resizing the hosting view during collapse would jump its origin
+        // before SwiftUI could animate the capsule.
+        let height = atBottom ? Self.bottomBarHeight : Self.topBarHeight
         let bottomInset = atBottom ? safeAreaInsets.bottom : 0
-        let chrome = atBottom
-            ? CGRect(x: 0, y: max(0, bounds.height - height - bottomInset), width: bounds.width, height: height + bottomInset)
-            : CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        let chrome = CGRect(x: 0, y: atBottom ? max(0, bounds.height - height - bottomInset) : 0,
+                            width: bounds.width, height: height + bottomInset)
         let content = atBottom
             ? CGRect(x: 0, y: 0, width: bounds.width, height: chrome.minY)
             : CGRect(x: 0, y: chrome.maxY, width: bounds.width, height: max(0, bounds.height - chrome.maxY))
-        if let chromeHost {
-            let regions: SafeAreaRegions = atBottom ? .container : []
-            if chromeHost.safeAreaRegions != regions { chromeHost.safeAreaRegions = regions }
+        chromeHost?.view.frame = chrome.inset(by: railInsets)
+        overlayHost?.view.frame = content.inset(by: railInsets)
+        guard let webView else { return }
+        // Keep the page frame fixed while the controls shrink. Let content
+        // pass behind the glass, with room to scroll the last row clear.
+        webView.frame = atBottom ? bounds : content
+        updateWidePageStyle()
+        let covered = model.chromeCollapsed ? Self.slimBarHeight + bottomInset : chrome.height
+        let insets = UIEdgeInsets(top: 0, left: 0, bottom: atBottom ? covered : 0, right: 0)
+        let scroll = webView.scrollView
+        if scroll.contentInset.bottom != insets.bottom {
+            scroll.contentInset.bottom = insets.bottom
+            scroll.verticalScrollIndicatorInsets.bottom = insets.bottom
         }
-        chromeHost?.view.frame = chrome
-        webView?.frame = content
-        overlayHost?.view.frame = content
+        if #available(iOS 26.0, visionOS 26.0, *), webView.obscuredContentInsets != insets {
+            webView.obscuredContentInsets = insets
+        }
     }
 
-    /// On iPhone the bar follows the tab bar: at the bottom it is in thumb
-    /// reach, as phone browsers place it.
-    static var prefersBottomChrome: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone
-            && SettingsStore.shared.value(Settings.Tabs.barPosition) == .bottom
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // The strip vacated by the shrinking controls belongs to the page.
+        if model.chromeCollapsed, let webView, let chrome = chromeHost?.view,
+           chrome.frame.contains(point), point.y < chrome.frame.minY + Self.bottomBarHeight - Self.slimBarHeight {
+            return webView.hitTest(convert(point, to: webView), with: event)
+        }
+        return super.hitTest(point, with: event)
+    }
+
+    private var prefersBottomChrome: Bool {
+        #if os(visionOS) || targetEnvironment(macCatalyst)
+        return false
+        #else
+        return traitCollection.userInterfaceIdiom == .phone
+            || (traitCollection.userInterfaceIdiom == .pad && bounds.width < 600)
+        #endif
     }
 
     override func setOcclusion(_ visible: Bool) {
@@ -268,6 +299,12 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             webView?.setAllMediaPlaybackSuspended(false)
         } else {
             webView?.setAllMediaPlaybackSuspended(true)
+        }
+    }
+
+    override func setWindowActive(_ active: Bool) {
+        if active && model.address.needsFocus {
+            DispatchQueue.main.async { [weak self] in self?.applyAddressFocusIfNeeded() }
         }
     }
 
@@ -320,6 +357,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         let chrome = UIHostingController(rootView: BrowserChromeView(pane: self, model: model, session: session))
         chrome.view.backgroundColor = .clear
         chrome.sizingOptions = []
+        chrome.safeAreaRegions = []
         parent.addChild(chrome)
         addSubview(chrome.view)
         chrome.didMove(toParent: parent)
@@ -328,6 +366,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         let overlay = UIHostingController(rootView: BrowserOverlayView(pane: self, model: model, session: session))
         overlay.view.backgroundColor = .clear
         overlay.sizingOptions = []
+        overlay.safeAreaRegions = [.container]
         parent.addChild(overlay)
         addSubview(overlay.view)
         overlay.didMove(toParent: parent)
@@ -337,8 +376,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     func updateOverlayVisibility() {
-        overlayHost?.view.isHidden = model.overlay == nil
-        if let overlayHost, model.overlay != nil { bringSubviewToFront(overlayHost.view) }
+        if model.visibleOverlay != nil { expandChrome() }
+        overlayHost?.view.isHidden = model.visibleOverlay == nil
     }
 
     func setOverlay(_ overlay: BrowserPageModel.Overlay?) {
@@ -373,6 +412,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         webView.pageZoom = CGFloat(model.pageZoom)
         webView.backgroundColor = .systemBackground
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.delegate = self
         // Scrolling the page puts the keyboard away, as Safari does.
         webView.scrollView.keyboardDismissMode = .interactive
         let tap = UITapGestureRecognizer(target: self, action: #selector(pageTapped))
@@ -425,7 +465,6 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             faviconTask = nil
         }
         model.url = url
-        if !model.isEditingAddress { model.addressText = Self.displayAddress(url) }
         refreshTitle()
     }
 
@@ -436,6 +475,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             }
             return
         }
+        // A slow route startup must not supersede a submitted address.
+        guard !hasNavigated else { return }
         if config.isPersistable, let state = BrowserStateStore.load(for: uuid) {
             webView.interactionState = state
             if webView.url != nil { return }
@@ -444,11 +485,12 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             load(url)
         } else {
             setOverlay(.start)
-            requestAddressFocus()
+            if isLogicallyFocused, !isOccluded, !model.isEditingAddress { requestAddressFocus() }
         }
     }
 
     func load(_ url: URL) {
+        hasNavigated = true
         setOverlay(nil)
         session.noteLoadStarted()
         Task {
@@ -461,11 +503,14 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     func submitAddress(_ text: String) {
         let template = SettingsStore.shared.value(Settings.Browser.searchTemplate)
         guard let url = BrowserAddressInput.url(from: text, searchTemplate: template) else {
-            requestAddressFocus()
+            if !model.isEditingAddress { requestAddressFocus() }
             return
         }
-        model.isEditingAddress = false
-        model.addressFocusIntent = false
+        navigateFromAddressBar(to: url)
+    }
+
+    func navigateFromAddressBar(to url: URL) {
+        finishAddressEditing()
         load(url)
         focusWebView()
     }
@@ -474,13 +519,6 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     /// app or window going to the background with it.
     var holdsActiveWindow: Bool {
         window?.isKeyWindow == true && UIApplication.shared.applicationState == .active
-    }
-
-    /// What the address field shows when not editing: the host, and a port
-    /// when there is one, as browsers show the site rather than the URL.
-    static func displayAddress(_ url: URL?) -> String {
-        guard let url, let host = url.host(), !host.isEmpty else { return url?.absoluteString ?? "" }
-        return url.port.map { "\(host):\($0)" } ?? host
     }
 
     /// Pages see the tab theme's light or dark for prefers-color-scheme.
@@ -493,8 +531,48 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style }
     }
 
+    func attachAddressField(_ field: UITextField) {
+        addressField = field
+        field.delegate = self
+        field.addTarget(self, action: #selector(addressChanged), for: .editingChanged)
+        // A new page can request focus before SwiftUI mounts its field.
+        DispatchQueue.main.async { [weak self] in
+            self?.applyAddressFocusIfNeeded()
+        }
+    }
+
     func requestAddressFocus() {
-        model.focusAddressRequest &+= 1
+        if addressField?.isFirstResponder == true {
+            addressField?.selectAll(nil)
+            return
+        }
+        expandChrome()
+        model.address.requestFocus()
+        if !isLogicallyFocused {
+            NotificationCenter.default.post(name: .focusSplit, object: self)
+        }
+        applyAddressFocusIfNeeded()
+    }
+
+    @discardableResult
+    private func applyAddressFocusIfNeeded() -> Bool {
+        guard model.address.needsFocus, isLogicallyFocused, !isOccluded, !isClosed,
+              !overlayOwnsKeyboard, holdsActiveWindow, !Ghostty.isSecureDrawProhibitedAtomic,
+              let field = addressField, field.window != nil else { return false }
+        KeyboardTracker.shared.setInputOwnerWindow(window)
+        return field.becomeFirstResponder()
+    }
+
+    private func finishAddressEditing() {
+        guard model.isEditingAddress || model.address.needsFocus else { return }
+        model.address.endEditing()
+        addressField?.resignFirstResponder()
+        updateOverlayVisibility()
+    }
+
+    func cancelAddressEditing() {
+        finishAddressEditing()
+        focusWebView()
     }
 
     func reload(bypassingCache: Bool = false) {
@@ -650,10 +728,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         // The address field is part of this pane; leave it the keyboard, and
         // hand it back if the app or window took it mid-edit.
         if let chrome = chromeHost?.view, Self.containsFirstResponder(chrome) { return true }
-        if model.addressFocusIntent {
-            requestAddressFocus()
-            return true
-        }
+        if model.address.needsFocus { return applyAddressFocusIfNeeded() }
+        if model.isEditingAddress { return false }
         if let webView, webView.becomeFirstResponder() { return true }
         return becomeFirstResponder()
     }
@@ -708,7 +784,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     @objc private func handleForward() { goForward() }
 
     @objc private func handleEscape() {
-        if model.isLoading { stopLoading() }
+        if model.isEditingAddress { cancelAddressEditing() }
+        else if model.isLoading { stopLoading() }
     }
 
     @objc private func handlePaneKeybind(_ command: UIKeyCommand) {
@@ -806,11 +883,14 @@ extension BrowserPaneView: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if case .suggestions = model.overlay { return }
+        expandChrome()
         setOverlay(nil)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // A restored back/forward entry may retain a stylesheet from a
+        // previous visit on the outer screen.
+        if hasUsedWideView { updateWidePageStyle(force: true) }
         scheduleStateSave()
     }
 
@@ -1092,7 +1172,8 @@ extension BrowserPaneView: WKUIDelegate {
         guard let presenter = presentingController() else { return }
         let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         controller.popoverPresentationController?.sourceView = chromeHost?.view ?? self
-        controller.popoverPresentationController?.sourceRect = CGRect(x: bounds.width - 40, y: 0, width: 40, height: Self.chromeHeight)
+        let height = model.chromeAtBottom ? Self.bottomBarHeight : Self.topBarHeight
+        controller.popoverPresentationController?.sourceRect = CGRect(x: bounds.width - 40, y: 0, width: 40, height: height)
         presenter.present(controller, animated: true)
     }
 }
@@ -1133,15 +1214,153 @@ extension BrowserPaneView: WKDownloadDelegate {
 }
 
 
+// MARK: - Duo front display
+
+extension BrowserPaneView {
+    var wideViewEnabled: Bool {
+        get {
+            guard let host = model.url?.host()?.lowercased() else { return false }
+            let sites = session.key.isEphemeral ? session.privateWideSites : BrowserHistory.shared.wideSites
+            return sites.contains(host)
+        }
+        set {
+            guard let host = model.url?.host()?.lowercased() else { return }
+            if session.key.isEphemeral {
+                if newValue { session.privateWideSites.insert(host) } else { session.privateWideSites.remove(host) }
+            } else {
+                if newValue { BrowserHistory.shared.wideSites.insert(host) } else { BrowserHistory.shared.wideSites.remove(host) }
+            }
+        }
+    }
+
+    func setRailInsets(_ insets: UIEdgeInsets) {
+        guard railInsets != insets else { return }
+        // A fold or width change rebuilds the system rail at full opacity.
+        // Reveal the address controls with it until the next downward drag.
+        expandChrome()
+        railInsets = insets
+        if insets != .zero { hasUsedWideView = true }
+        setNeedsLayout()
+    }
+
+    /// Let backgrounds and media fill the display. Keep prose and common
+    /// controls within the readable column, on whichever side the rail lies.
+    /// Use a private content world and remove only our own stylesheet.
+    private func updateWidePageStyle(force: Bool = false) {
+        // During a fold the window can still report the inner display's
+        // width when the outer rail arrives. Track the laid-out page instead.
+        guard hasUsedWideView, let webView, webView.bounds.width > 0 else { return }
+        let width = webView.bounds.width
+        let percent = UIEdgeInsets(top: 0, left: railInsets.left / width * 100,
+                                   bottom: 0, right: railInsets.right / width * 100)
+        guard force || percent != appliedRailPercent else { return }
+        appliedRailPercent = percent
+        webView.callAsyncJavaScript("""
+            globalThis.rootshellRailStyle?.remove();
+            delete globalThis.rootshellRailStyle;
+            if ((!left && !right) || !document.documentElement) return;
+            const style = document.createElement('style');
+            const padding = (left ? 'padding-left:' + left + 'vw !important;' : '') +
+                            (right ? 'padding-right:' + right + 'vw !important;' : '');
+            style.textContent = `
+                :where(p, h1, h2, h3, h4, h5, h6, figcaption, pre, li, nav, form, body > a):not(:where(nav, form, li) *) {
+                    box-sizing: border-box; ${padding}
+                }
+                :where(img, video, canvas) { max-width: 100%; }
+                pre { overflow-x: auto; }
+            `;
+            (document.head || document.documentElement).appendChild(style);
+            globalThis.rootshellRailStyle = style;
+            """, arguments: ["left": percent.left, "right": percent.right], in: nil, in: .defaultClient,
+            completionHandler: nil)
+    }
+}
+
+// MARK: - Scrolling browser controls
+
+extension BrowserPaneView: UIScrollViewDelegate {
+    func expandChrome() {
+        setChromeCollapsed(false)
+    }
+
+    private func setChromeCollapsed(_ collapsed: Bool) {
+        guard model.chromeCollapsed != collapsed else { return }
+        model.chromeCollapsed = collapsed
+        setNeedsLayout()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        scrollAnchor = scrollView.contentOffset.y
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === webView?.scrollView, model.chromeAtBottom else { return }
+        let y = scrollView.contentOffset.y
+        if y <= 0 {
+            expandChrome()
+            return
+        }
+        // Ignore rubber-banding, zoom, page scripts and layout adjustments.
+        // Measure from the last direction change so small movements don't
+        // repeatedly toggle the bar.
+        guard scrollView.isDragging, !scrollView.isZooming, model.visibleOverlay == nil, model.url?.host() != nil,
+              !model.address.needsFocus, !UIAccessibility.isVoiceOverRunning,
+              y < scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom else { return }
+        if model.chromeCollapsed {
+            scrollAnchor = max(scrollAnchor, y)
+            if scrollAnchor - y >= 14 {
+                scrollAnchor = y
+                expandChrome()
+            }
+        } else {
+            scrollAnchor = max(0, min(scrollAnchor, y))
+            if y - scrollAnchor >= 36 {
+                scrollAnchor = y
+                setChromeCollapsed(true)
+            }
+        }
+    }
+}
+
+// MARK: - Address editing
+
+extension BrowserPaneView: UITextFieldDelegate {
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        guard textField === addressField else { return }
+        let resuming = model.isEditingAddress
+        model.address.beginEditing(model.url)
+        if textField.text != model.addressText { textField.text = model.addressText }
+        textField.textAlignment = .natural
+        if !resuming {
+            textField.selectedTextRange = textField.textRange(from: textField.beginningOfDocument, to: textField.endOfDocument)
+        }
+        updateOverlayVisibility()
+    }
+
+    @objc private func addressChanged(_ textField: UITextField) {
+        guard textField === addressField else { return }
+        model.address.update(textField.text ?? "")
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        // Validate before resigning. Invalid input keeps its keyboard and draft.
+        submitAddress(textField.text ?? "")
+        return false
+    }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        guard textField === addressField, model.isEditingAddress else { return }
+        model.address.endEditing(interrupted: !holdsActiveWindow)
+        updateOverlayVisibility()
+    }
+}
+
 // MARK: - Page taps
 
 extension BrowserPaneView: UIGestureRecognizerDelegate {
     /// A tap on the page focuses this pane and ends address editing.
     @objc fileprivate func pageTapped() {
-        model.addressFocusIntent = false
-        if model.isEditingAddress {
-            chromeHost?.view.endEditing(true)
-        }
+        finishAddressEditing()
         if !isLogicallyFocused {
             NotificationCenter.default.post(name: .focusSplit, object: self)
         }

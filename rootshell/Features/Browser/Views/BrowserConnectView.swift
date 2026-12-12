@@ -64,6 +64,7 @@ struct BrowserConnectView: View {
     @State private var profileName = ""
     @State private var showsSave = false
     @FocusState private var addressFocused: Bool
+    @Environment(\.sheetThemeColors) private var sheetColors
     @Environment(\.browserPanePlacementAvailable) private var panePlacementAvailable
 
     var body: some View {
@@ -96,10 +97,15 @@ struct BrowserConnectView: View {
                         .onSubmit(open)
                 }
                 .themedRow()
+                if addressFocused, !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    BrowserSuggestions(draft: address, inline: true, onSelect: openPage)
+                }
             } header: {
                 Text(String(localized: "Page", comment: "Browser connect section"))
             } footer: {
-                Text(String(localized: "Leave empty to start on a blank page.", comment: "Browser connect footer"))
+                if address.isEmpty {
+                    Text(String(localized: "Leave empty to start on a blank page.", comment: "Browser connect footer"))
+                }
             }
             Section {
                 Group {
@@ -133,7 +139,7 @@ struct BrowserConnectView: View {
                             Image(systemName: "star").foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(String(localized: "Save as Profile…", comment: "Browser connect button"))
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(sheetColors?.accentColor ?? .accentColor)
                                 Text(String(localized: "Reuse this page and route on every device.", comment: "Browser connect button detail"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -164,15 +170,15 @@ struct BrowserConnectView: View {
         .onChange(of: openRequest) { _, _ in open() }
     }
 
-    private var config: BrowserSessionConfig {
-        BrowserSessionConfig(
-            sessionKey: isPrivate ? .ephemeral(UUID()) : .standard,
-            route: route,
-            url: BrowserAddressInput.url(from: address,
-                                         searchTemplate: SettingsStore.shared.value(Settings.Browser.searchTemplate)))
+    private func open() {
+        let template = SettingsStore.shared.value(Settings.Browser.searchTemplate)
+        openPage(BrowserAddressInput.url(from: address, searchTemplate: template))
     }
 
-    private func open() {
+    private func openPage(_ url: URL?) {
+        addressFocused = false
+        let config = BrowserSessionConfig(sessionKey: isPrivate ? .ephemeral(UUID()) : .standard,
+                                          route: route, url: url)
         onOpen(config, panePlacementAvailable ? openIn.placement : .tab)
     }
 

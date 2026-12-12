@@ -91,6 +91,7 @@ final class BrowserSession {
     /// "host:port" to SHA-256 of a certificate trusted despite failing checks.
     private(set) var certificateExceptions: [String: String]
     var homepage: URL?
+    var privateWideSites = Set<String>()
 
     @ObservationIgnored let dataStore: WKWebsiteDataStore
     @ObservationIgnored let holder = BrowserRouteHolder()

@@ -78,7 +78,6 @@ extension MainView {
         default:
             insertPaneAsTab(pane, title: pane.presentation.title, profileThemeSourceID: profileID)
         }
-        if config.url == nil, existing == nil { pane.requestAddressFocus() }
     }
 
     /// A new page from a keybind, the File menu or a page's own menu.
@@ -188,6 +187,15 @@ enum BrowserLinkRouting {
 }
 
 extension MainView {
+    /// Only a full-tab page may claim the column under the front rail.
+    /// Never move an adjacent terminal or a floating card behind the buttons.
+    var canWidenBrowser: Bool {
+        guard duoLayout.hasHinge, duoLayout.isFrontDisplay, browserActionsInRail,
+              let browser = focusedBrowserPane else { return false }
+        let tree = terminals[selectedTabIndex].splitTree
+        return tree.paneCount == 1 && tree.first === browser
+    }
+
     /// The Duo rail carries a focused page's controls when no panel claims it.
     var browserActionsInRail: Bool {
         #if !targetEnvironment(macCatalyst) && !os(visionOS)
@@ -199,5 +207,18 @@ extension MainView {
         #else
         return false
         #endif
+    }
+}
+
+/// Hand the measured rail clearance to the page, clearing it when switching
+/// tabs or unfolding. The hosting controller itself ignores safe areas.
+struct BrowserRailLayout: Equatable {
+    let pane: BrowserPaneView?
+    let insets: UIEdgeInsets
+
+    @MainActor
+    func apply(replacing old: Self) {
+        if old.pane !== pane { old.pane?.setRailInsets(.zero) }
+        pane?.setRailInsets(insets)
     }
 }

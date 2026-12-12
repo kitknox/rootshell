@@ -16,6 +16,7 @@ import SwiftUI
 /// profile, or an open terminal.
 struct BrowserRoutePicker: View {
     @Binding var route: BrowserRoute
+    @Environment(\.sheetThemeColors) private var sheetColors
     /// Offer open terminals (not for saved profiles).
     var allowsLiveSessions = true
     @ObservedObject private var reachability = NetworkReachabilityMonitor.shared
@@ -54,6 +55,7 @@ struct BrowserRoutePicker: View {
                         set: { route = .sshProfile(id, firstHop: $0) })) {
                         ForEach([BrowserNetworkPath.automatic] + pathChoices, id: \.self) { Text($0.displayName).tag($0) }
                     }
+                    .themedRow()
                 }
             }
         }
@@ -114,7 +116,7 @@ struct BrowserRoutePicker: View {
                 }
                 Spacer()
                 if isSelected(value) {
-                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                    Image(systemName: "checkmark").foregroundStyle(sheetColors?.accentColor ?? .accentColor)
                 }
             }
             .contentShape(Rectangle())
@@ -166,7 +168,9 @@ struct BrowserRouteSheet: View {
                         Spacer()
                         Text(statusText).font(.caption).foregroundStyle(statusColor)
                     }
+                    .themedRow()
                     Button(String(localized: "Connection Log", comment: "Browser button"), action: onShowLog)
+                        .themedRow()
                 } footer: {
                     Text(String(localized: "This tab's connections go through this route. If it can't, the page fails instead of going another way. Other tabs keep their own route.",
                                 comment: "Browser route popover footer"))
@@ -175,6 +179,7 @@ struct BrowserRouteSheet: View {
                 if session.profileID != nil {
                     Section {
                         Button(String(localized: "Save Route to Profile", comment: "Browser button")) { session.saveToProfile() }
+                            .themedRow()
                     }
                 }
             }
@@ -219,8 +224,10 @@ struct BrowserShieldView: View {
             Form {
                 Section {
                     Toggle(String(localized: "Block Ads and Trackers", comment: "Browser setting"), isOn: $session.blocksContent)
+                        .themedRow()
                     if session.blocksContent {
                         Toggle(String(localized: "Pause for This Session", comment: "Browser setting"), isOn: $session.blockingPaused)
+                            .themedRow()
                     }
                 } footer: {
                     Text("^[\(session.blockedCount) connection](inflect: true) blocked in this session. ^[\(catalog.totalDomains) listed domain](inflect: true).",
@@ -232,6 +239,7 @@ struct BrowserShieldView: View {
                             catalog.addRule(host, allow: true)
                             pane.reload()
                         }
+                        .themedRow()
                     }
                 }
                 let recent = session.events.reversed().compactMap { event -> (String, String)? in
@@ -247,6 +255,7 @@ struct BrowserShieldView: View {
                                 Button(String(localized: "Allow", comment: "Browser button")) { catalog.addRule(entry.0, allow: true) }
                                     .font(.caption)
                             }
+                            .themedRow()
                         }
                     }
                 }
@@ -254,6 +263,7 @@ struct BrowserShieldView: View {
                     NavigationLink(String(localized: "Blocklists and Rules", comment: "Browser button")) {
                         BrowserBlockingSettingsView()
                     }
+                    .themedRow()
                 }
             }
             .themedList()
@@ -266,6 +276,7 @@ struct BrowserShieldView: View {
 /// Every proxied connection, newest first.
 struct BrowserConnectionLogView: View {
     let session: BrowserSession
+    @Environment(\.browserChromeColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @State private var filter = ""
     @State private var catalog = BlocklistCatalog.shared
@@ -290,6 +301,7 @@ struct BrowserConnectionLogView: View {
                         Button(String(localized: "Always Allow \(event.host)", comment: "Browser button")) { catalog.addRule(event.host, allow: true) }
                         Button(String(localized: "Copy Host", comment: "Browser button")) { UIPasteboard.general.string = event.host }
                     }
+                    .themedRow()
                 }
             }
             .themedList()
@@ -331,8 +343,8 @@ struct BrowserConnectionLogView: View {
     private func color(for outcome: BrowserConnectionEvent.Outcome) -> Color {
         switch outcome {
         case .opened, .closed: return .secondary
-        case .blocked: return .accentColor
-        case .refused, .failed: return .red
+        case .blocked: return colors.accent
+        case .refused, .failed: return colors.failure
         }
     }
 
@@ -362,6 +374,7 @@ struct BrowserLibraryView: View {
                 Section(String(localized: "Bookmarks", comment: "Browser library section")) {
                     if history.bookmarks.isEmpty {
                         Text(String(localized: "No bookmarks yet.", comment: "Browser library empty")).foregroundStyle(.secondary)
+                            .themedRow()
                     }
                     ForEach(history.bookmarks) { bookmark in
                         Button { open(bookmark.url) } label: {
@@ -371,6 +384,7 @@ struct BrowserLibraryView: View {
                             }
                         }
                         .swipeActions { Button(role: .destructive) { history.removeBookmark(bookmark) } label: { Label("Delete", systemImage: "trash") } }
+                        .themedRow()
                     }
                 }
                 Section(String(localized: "History", comment: "Browser library section")) {
@@ -381,9 +395,11 @@ struct BrowserLibraryView: View {
                                 Text(entry.url.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
+                        .themedRow()
                     }
                     if !history.entries.isEmpty {
                         Button(String(localized: "Clear History", comment: "Browser button"), role: .destructive) { history.clearHistory() }
+                            .themedRow()
                     }
                 }
             }
@@ -406,6 +422,7 @@ struct BrowserLibraryView: View {
 
 struct BrowserDownloadsView: View {
     let model: BrowserPageModel
+    @Environment(\.browserChromeColors) private var colors
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -418,7 +435,7 @@ struct BrowserDownloadsView: View {
                         switch item.state {
                         case .running: ProgressView().controlSize(.mini)
                         case .finished: Text(String(localized: "Saved to Downloads in Files", comment: "Browser download status")).font(.caption).foregroundStyle(.secondary)
-                        case .failed(let message): Text(message).font(.caption).foregroundStyle(.red)
+                        case .failed(let message): Text(message).font(.caption).foregroundStyle(colors.failure)
                         }
                     }
                     Spacer()
@@ -426,6 +443,7 @@ struct BrowserDownloadsView: View {
                         ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
                     }
                 }
+                .themedRow()
             }
             .themedList()
             .navigationTitle(String(localized: "Downloads", comment: "Browser downloads title"))
