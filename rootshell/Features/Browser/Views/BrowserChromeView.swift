@@ -38,73 +38,71 @@ private struct BrowserChromeContent: View {
     private func labelFade(appearing: Bool) -> Animation? {
         reduceMotion ? nil : .easeOut(duration: 0.13).delay(appearing ? 0.13 : 0)
     }
-    private var touchBar: Bool { model.chromeAtBottom }
-    private var buttonSize: CGFloat { touchBar ? 44 : 30 }
+    private var atBottom: Bool { model.chromeAtBottom }
+    private let buttonSize: CGFloat = 44
+    private let fieldHeight: CGFloat = 46
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < (touchBar ? 560 : 460)
+            let layout = BrowserBarLayout(width: proxy.size.width, atBottom: atBottom)
             let rail = model.controlsInRail
             let editing = model.isEditingAddress
             let slim = model.chromeCollapsed
             VStack(spacing: 0) {
-                if touchBar { progressBar.opacity(slim ? 0 : 1) }
-                HStack(spacing: touchBar ? 8 : (compact ? 4 : 6)) {
+                if atBottom { progressBar.opacity(slim ? 0 : 1) }
+                HStack(spacing: atBottom || layout.showsForwardAndShield ? 8 : 4) {
                     if !rail && !editing {
-                        HStack(spacing: 0) { navigationButtons(compact: compact) }
-                            .browserGlass(touchBar, surface: colors.bar)
+                        HStack(spacing: 0) { navigationButtons(showForward: layout.showsForwardAndShield) }
+                            .browserGlass(surface: colors.bar)
                             .browserSideControl(hidden: slim)
-                        if !touchBar { routeChip(compact: compact) }
                     }
-                    addressField
+                    addressField(layout: layout)
                     if editing {
-                        BrowserChromeButton(symbol: "xmark", label: String(localized: "Cancel", comment: "Button"),
-                                            size: buttonSize) { pane.cancelAddressEditing() }
-                            .browserGlass(touchBar, surface: colors.bar)
+                        cancelButton
                     } else if !rail {
-                        if !compact {
-                            shieldButton.browserGlass(touchBar, surface: colors.bar)
+                        if layout.showsForwardAndShield {
+                            shieldButton.browserGlass(surface: colors.bar)
                                 .browserSideControl(hidden: slim)
                         }
                         Menu {
-                            BrowserPageMenuItems(pane: pane, model: model, session: session, compact: compact)
+                            BrowserPageMenuItems(pane: pane, model: model, session: session, layout: layout)
                         } label: {
-                            Image(systemName: touchBar ? "ellipsis" : "ellipsis.circle")
-                                .font(.system(size: touchBar ? 18 : 15, weight: .medium))
+                            Image(systemName: atBottom ? "ellipsis" : "ellipsis.circle")
+                                .font(.system(size: 18, weight: .medium))
                                 .frame(width: buttonSize, height: buttonSize)
                                 .contentShape(Rectangle())
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
-                        .browserGlass(touchBar, surface: colors.bar)
+                        .browserGlass(surface: colors.bar)
                         .browserSideControl(hidden: slim)
-                        .accessibilityLabel(String(localized: "Page Menu", comment: "Browser button"))
+                        .browserControlLabel(String(localized: "Page Menu", comment: "Browser button"))
                     }
                 }
-                .padding(.horizontal, touchBar ? 12 : 8)
-                .frame(height: (touchBar ? BrowserPaneView.bottomBarHeight : BrowserPaneView.topBarHeight) - 2)
-                if !touchBar { progressBar }
+                .padding(.horizontal, atBottom ? 12 : 8)
+                .frame(height: BrowserPaneView.barHeight - 2)
+                if !atBottom { progressBar.opacity(slim ? 0 : 1) }
             }
             // Keep one glass surface and animate its bounds, including when
             // a gesture reverses before the previous transition has finished.
-            .offset(y: slim ? (BrowserPaneView.bottomBarHeight - BrowserPaneView.slimBarHeight) / 2 : 0)
+            .offset(y: slim ? (atBottom ? 1 : -1) * (BrowserPaneView.barHeight - BrowserPaneView.slimBarHeight) / 2 : 0)
             .animation(scrollAnimation, value: slim)
         }
         .background {
-            if !touchBar {
-                colors.bar
-            } else if model.visibleOverlay != nil {
+            if model.visibleOverlay != nil {
                 colors.page
+            } else if reduceTransparency {
+                colors.page
+                    .frame(height: model.chromeCollapsed && !atBottom ? BrowserPaneView.slimBarHeight : nil)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .opacity(model.chromeCollapsed && atBottom ? 0 : 1)
+                    .animation(scrollAnimation, value: model.chromeCollapsed)
             } else {
-                Group {
-                    if reduceTransparency {
-                        colors.page
-                    } else {
-                        LinearGradient(colors: [.clear, colors.page.opacity(0.48)], startPoint: .top, endPoint: .bottom)
-                    }
-                }
-                .opacity(model.chromeCollapsed ? 0 : 1)
-                .animation(scrollAnimation, value: model.chromeCollapsed)
+                LinearGradient(colors: [colors.page.opacity(0.48), .clear],
+                               startPoint: atBottom ? .bottom : .top,
+                               endPoint: atBottom ? .top : .bottom)
+                    .opacity(model.chromeCollapsed ? 0 : 1)
+                    .animation(scrollAnimation, value: model.chromeCollapsed)
             }
         }
         .popover(isPresented: $model.showsRoute) {
@@ -142,56 +140,87 @@ private struct BrowserChromeContent: View {
     // MARK: - Pieces
 
     @ViewBuilder
-    private func navigationButtons(compact: Bool) -> some View {
+    private var cancelButton: some View {
+        let label = String(localized: "Cancel", comment: "Button")
+        if atBottom {
+            BrowserChromeButton(symbol: "xmark", label: label, size: buttonSize) { pane.cancelAddressEditing() }
+                .browserGlass(surface: colors.bar)
+        } else {
+            // Distinguish cancelling the edit from clearing the field.
+            Button { pane.cancelAddressEditing() } label: {
+                Text(label)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(minWidth: buttonSize, minHeight: buttonSize)
+                    .contentShape(Rectangle())
+            }
+            .browserGlass(surface: colors.bar)
+            .contentShape(.hoverEffect, Capsule())
+            .hoverEffect(.highlight)
+        }
+    }
+
+    @ViewBuilder
+    private func navigationButtons(showForward: Bool) -> some View {
         BrowserChromeButton(symbol: "chevron.backward", label: String(localized: "Back", comment: "Browser button"),
                             size: buttonSize, enabled: model.canGoBack) { pane.goBack() }
             .contextMenu { BrowserHistoryMenu(pane: pane, back: true) }
-        if !compact {
+        if showForward {
             BrowserChromeButton(symbol: "chevron.forward", label: String(localized: "Forward", comment: "Browser button"),
                                 size: buttonSize, enabled: model.canGoForward) { pane.goForward() }
                 .contextMenu { BrowserHistoryMenu(pane: pane, back: false) }
         }
     }
 
-    private func routeChip(compact: Bool) -> some View {
+    private func routeChip(showLabel: Bool) -> some View {
         Button {
             model.showsRoute = true
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: session.route.iconName)
-                    .font(.system(size: 12, weight: .semibold))
-                if !compact {
+                    .font(.system(size: atBottom ? 12 : 15, weight: .semibold))
+                if showLabel {
                     Text(session.routeLabel)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
+                        .frame(maxWidth: 128)
                 }
             }
             .foregroundStyle(BrowserRouteTint.color(for: session, colors: colors))
             .padding(.horizontal, 7)
-            .frame(height: 26)
+            .frame(height: atBottom ? 26 : 32)
+            .fixedSize(horizontal: true, vertical: false)
             .background(BrowserRouteTint.color(for: session, colors: colors).opacity(0.16), in: Capsule())
+            .padding(.horizontal, showLabel ? 7 : 0)
             .frame(minWidth: buttonSize, minHeight: buttonSize)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Route: \(session.routeLabel)", comment: "Browser route chip accessibility label"))
+        .browserControlLabel(String(localized: "Route: \(session.routeLabel)", comment: "Browser route chip accessibility label"))
     }
 
     private var addressSurface: some View {
         let slim = model.chromeCollapsed
-        return Text(BrowserAddressBar.compactHost(model.url))
-            .font(.caption.weight(.medium))
+        let host = atBottom ? BrowserAddressBar.compactHost(model.url) : model.addressText
+        return Text(host)
+            .font((atBottom ? Font.caption : .subheadline).weight(.medium))
             .lineLimit(1)
             .truncationMode(.middle)
             .foregroundStyle(colors.text)
             .padding(.horizontal, 11)
-            .frame(maxWidth: 164)
-            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: atBottom ? 164 : nil)
+            .fixedSize(horizontal: atBottom, vertical: false)
             .opacity(slim ? 1 : 0)
             .animation(labelFade(appearing: slim), value: slim)
             .frame(maxWidth: slim ? nil : .infinity)
-            .frame(height: slim ? 24 : 46)
-            .browserGlass(true, surface: colors.bar)
+            .frame(height: slim ? (atBottom ? 24 : 28) : fieldHeight)
+            .browserGlass(surface: colors.bar)
+            .overlay {
+                if !atBottom && model.isEditingAddress {
+                    Capsule().strokeBorder(colors.accent, lineWidth: 2)
+                }
+            }
             .accessibilityHidden(true)
     }
 
@@ -199,25 +228,26 @@ private struct BrowserChromeContent: View {
         model.isSecure ? "lock.fill" : (model.url?.scheme == "http" ? "lock.open" : "globe")
     }
 
-    private var addressField: some View {
+    private func addressField(layout: BrowserBarLayout) -> some View {
         let editing = model.isEditingAddress
         let slim = model.chromeCollapsed
-        let showsRoute = touchBar && !model.controlsInRail && !editing
-        let showsReload = !editing && !model.controlsInRail && (model.isLoading || model.url != nil)
+        let showsRoute = layout.showsRouteAndReload && !model.controlsInRail && !editing
+        let showsReload = showsRoute && (model.isLoading || model.url != nil)
         return HStack(spacing: 0) {
-            if showsRoute { routeChip(compact: true) }
+            if showsRoute { routeChip(showLabel: layout.showsRouteLabel) }
             HStack(spacing: 5) {
                 if !editing && (!showsRoute || model.url != nil) {
                     Image(systemName: securitySymbol)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: atBottom ? 11 : 13, weight: .medium))
                         .foregroundStyle(colors.text.opacity(0.8))
                 }
                 BrowserAddressEditor(pane: pane, model: model)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: editing ? .infinity : nil)
             }
-            .padding(.leading, showsRoute ? 0 : 12)
+            .frame(maxWidth: .infinity)
+            .padding(.leading, showsRoute ? 0 : (editing && !atBottom ? 18 : 12))
             .padding(.trailing, showsReload ? 0 : 10)
-            .frame(height: touchBar ? 46 : 32)
+            .frame(height: fieldHeight)
             .contentShape(Rectangle())
             .overlay {
                 // One initial tap selects the full URL. Subsequent taps go
@@ -235,13 +265,13 @@ private struct BrowserChromeContent: View {
                     model.isLoading ? pane.stopLoading() : pane.reload()
                 } label: {
                     Image(systemName: model.isLoading ? "xmark" : "arrow.clockwise")
-                        .font(.system(size: touchBar ? 16 : 12, weight: .medium))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(colors.text.opacity(0.9))
                         .frame(width: buttonSize, height: buttonSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(model.isLoading
+                .browserControlLabel(model.isLoading
                     ? String(localized: "Stop", comment: "Browser button")
                     : String(localized: "Reload", comment: "Browser button"))
             }
@@ -250,13 +280,7 @@ private struct BrowserChromeContent: View {
         .animation(labelFade(appearing: !slim), value: slim)
         .accessibilityHidden(slim)
         .allowsHitTesting(!slim)
-        .background {
-            if touchBar {
-                addressSurface
-            } else {
-                RoundedRectangle(cornerRadius: 9).fill(colors.field)
-            }
-        }
+        .background { addressSurface }
         .overlay {
             if slim {
                 Button { pane.expandChrome() } label: {
@@ -273,18 +297,14 @@ private struct BrowserChromeContent: View {
         Button {
             model.showsShield = true
         } label: {
-            HStack(spacing: 2) {
-                Image(systemName: BrowserShieldIcon.name(for: session))
-                if session.blocksContent, session.blockedCount > 0 {
-                    Text("\(session.blockedCount)").font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                }
-            }
-            .font(.system(size: 14))
-            .foregroundStyle(session.blocksContent && !session.blockingPaused ? colors.accent : .secondary)
-            .frame(minWidth: buttonSize, minHeight: buttonSize)
+            Image(systemName: BrowserShieldIcon.name(for: session))
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(session.blocksContent && !session.blockingPaused ? colors.accent : .secondary)
+                .frame(width: buttonSize, height: buttonSize)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Content Blocking", comment: "Browser button"))
+        .browserControlLabel(String(localized: "Content Blocking", comment: "Browser button"))
     }
 
     private var progressBar: some View {
@@ -300,6 +320,13 @@ private struct BrowserChromeContent: View {
 }
 
 private extension View {
+    func browserControlLabel(_ label: String) -> some View {
+        accessibilityLabel(label)
+            .help(label)
+            .contentShape(.hoverEffect, Capsule())
+            .hoverEffect(.highlight)
+    }
+
     func browserSideControl(hidden: Bool) -> some View {
         scaleEffect(hidden ? 0.72 : 1)
             .opacity(hidden ? 0 : 1)
@@ -307,22 +334,20 @@ private extension View {
             .allowsHitTesting(!hidden)
     }
 
-    // Only the background changes when a split resizes. Switching the
-    // editor's parent view would remove the active responder.
-    func browserGlass(_ enabled: Bool, surface: Color) -> some View {
+    func browserGlass(surface: Color) -> some View {
         background {
-            if enabled {
-                #if !os(visionOS)
-                if #available(iOS 26.0, *) {
-                    // The page can have the opposite appearance to the tab.
-                    // Keep the theme's foreground legible over either extreme.
-                    Capsule().fill(surface.opacity(0.58))
-                        .glassEffect(.regular, in: Capsule())
-                } else {
-                    Capsule().fill(.regularMaterial).overlay { Capsule().fill(surface.opacity(0.4)) }
-                }
-                #endif
+            #if os(visionOS)
+            Capsule().fill(.regularMaterial)
+            #else
+            if #available(iOS 26.0, *) {
+                // The page can have the opposite appearance to the tab.
+                // Keep the theme's foreground legible over either extreme.
+                Capsule().fill(surface.opacity(0.58))
+                    .glassEffect(.regular, in: Capsule())
+            } else {
+                Capsule().fill(.regularMaterial).overlay { Capsule().fill(surface.opacity(0.4)) }
             }
+            #endif
         }
     }
 }
@@ -336,8 +361,8 @@ private struct BrowserAddressEditor: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITextField {
         let field = UITextField()
-        field.placeholder = String(localized: "Search or enter address", comment: "Browser address field placeholder")
         field.accessibilityLabel = String(localized: "Address", comment: "Browser address field placeholder")
+        field.font = .systemFont(ofSize: 17)
         field.keyboardType = .webSearch
         field.textContentType = .URL
         field.autocapitalizationType = .none
@@ -353,17 +378,35 @@ private struct BrowserAddressEditor: UIViewRepresentable {
     }
 
     func updateUIView(_ field: UITextField, context: Context) {
-        let size: CGFloat = model.chromeAtBottom ? 17 : 14
-        if field.font?.pointSize != size { field.font = .systemFont(ofSize: size) }
         let tint = UIColor(colors.accent)
         let text = UIColor(colors.text)
         if field.tintColor != tint { field.tintColor = tint }
-        if field.textColor != text { field.textColor = text }
+        if field.textColor != text || field.placeholder == nil {
+            field.textColor = text
+            let placeholder = String(localized: "Search or enter address", comment: "Browser address field placeholder")
+            if model.chromeAtBottom {
+                field.placeholder = placeholder
+            } else {
+                field.attributedPlaceholder = NSAttributedString(string: placeholder,
+                    attributes: [.foregroundColor: text.withAlphaComponent(0.62)])
+            }
+        }
         // Observe the model even while focused so cancellation and same-URL
         // submissions refresh the host without needing another WebKit event.
         guard !model.isEditingAddress, !field.isFirstResponder else { return }
         field.textAlignment = .center
         if field.text != model.addressText { field.text = model.addressText }
+    }
+
+    // Keep the lock next to the host. The surrounding tap target and the
+    // active editor still span the entire space between route and reload.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
+        guard !model.isEditingAddress, let width = proposal.width else { return nil }
+        // UITextField's intrinsic width includes its placeholder, even
+        // when a shorter hostname is showing.
+        guard let font = uiView.font, let text = uiView.text, !text.isEmpty else { return nil }
+        let hostWidth = (text as NSString).size(withAttributes: [.font: font]).width
+        return CGSize(width: min(width, ceil(hostWidth) + 2), height: uiView.intrinsicContentSize.height)
     }
 }
 
@@ -378,14 +421,14 @@ struct BrowserChromeButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size >= 44 ? 18 : 15, weight: .medium))
+                .font(.system(size: 18, weight: .medium))
                 .frame(width: size, height: size)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.4))
         .disabled(!enabled)
-        .accessibilityLabel(label)
+        .browserControlLabel(label)
     }
 }
 
@@ -424,7 +467,7 @@ struct BrowserPageMenuItems: View {
     let pane: BrowserPaneView
     @Bindable var model: BrowserPageModel
     let session: BrowserSession
-    var compact: Bool
+    let layout: BrowserBarLayout
     var offersWideView = false
     @State private var history = BrowserHistory.shared
 
@@ -446,18 +489,28 @@ struct BrowserPageMenuItems: View {
                 Button { pane.open(url, placement: .floating) } label: { Label(String(localized: "Open in Floating Pane", comment: "Browser menu"), systemImage: "macwindow.badge.plus") }
             }
         }
-        if compact || offersWideView {
+        if !layout.showsForwardAndShield || offersWideView {
             Section {
                 if offersWideView {
                     BrowserWideViewButton(pane: pane)
                 }
-                if compact {
+                if !layout.showsForwardAndShield {
                     Button { pane.goForward() } label: { Label(String(localized: "Forward", comment: "Browser button"), systemImage: "chevron.forward") }
                         .disabled(!model.canGoForward)
-                    Button { pane.reload() } label: { Label(String(localized: "Reload", comment: "Browser button"), systemImage: "arrow.clockwise") }
+                    if model.isLoading {
+                        Button { pane.stopLoading() } label: { Label(String(localized: "Stop", comment: "Browser button"), systemImage: "xmark") }
+                    } else {
+                        Button { pane.reload() } label: { Label(String(localized: "Reload", comment: "Browser button"), systemImage: "arrow.clockwise") }
+                    }
+                }
+                if !layout.showsRouteAndReload {
+                    Button { model.showsRoute = true } label: {
+                        Label(String(localized: "Route: \(session.routeLabel)", comment: "Browser route chip accessibility label"),
+                              systemImage: session.route.iconName)
+                    }
                 }
                 Button { model.showsShield = true } label: {
-                    Label(String(localized: "Content Blocking (\(session.blockedCount))", comment: "Browser menu"),
+                    Label(String(localized: "Content Blocking", comment: "Browser button"),
                           systemImage: BrowserShieldIcon.name(for: session))
                 }
             }
@@ -616,7 +669,7 @@ struct BrowserRailItems: ToolbarContent {
         .visibilityPriority(offersWideView ? .high : .automatic)
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                BrowserPageMenuItems(pane: pane, model: model, session: session, compact: false, offersWideView: offersWideView)
+                BrowserPageMenuItems(pane: pane, model: model, session: session, layout: .regular, offersWideView: offersWideView)
             } label: {
                 Label(String(localized: "Page Menu", comment: "Browser button"), systemImage: "ellipsis.circle")
             }

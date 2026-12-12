@@ -153,21 +153,13 @@ extension MainView {
     // (id=tmux-hidden-windows)
 
     func previousTab(fromKeyboard: Bool = false) {
-        let visible = tabsModel.navigationTabs
-        guard !visible.isEmpty else { return }
-        let current = tabsModel.selectedTabID
-            .flatMap { id in visible.firstIndex(where: { $0.id == id }) } ?? 0
-        let target = current > 0 ? current - 1 : visible.count - 1
-        applyTabSwitch(toTabID: visible[target].id, fromKeyboard: fromKeyboard)
+        guard let id = tabsModel.adjacentTabID(forward: false) else { return }
+        applyTabSwitch(toTabID: id, fromKeyboard: fromKeyboard)
     }
 
     func nextTab(fromKeyboard: Bool = false) {
-        let visible = tabsModel.navigationTabs
-        guard !visible.isEmpty else { return }
-        let current = tabsModel.selectedTabID
-            .flatMap { id in visible.firstIndex(where: { $0.id == id }) } ?? 0
-        let target = current < visible.count - 1 ? current + 1 : 0
-        applyTabSwitch(toTabID: visible[target].id, fromKeyboard: fromKeyboard)
+        guard let id = tabsModel.adjacentTabID(forward: true) else { return }
+        applyTabSwitch(toTabID: id, fromKeyboard: fromKeyboard)
     }
 
     func triggerWiggle(forTabId id: UUID) {
@@ -241,7 +233,11 @@ extension MainView {
     }
 
     func handleAppTabSwipeEnded(_ notification: Notification) {
-        guard var state = appTabSwipeState else { return }
+        guard var state = appTabSwipeState, !state.isSettling else { return }
+        guard tabsModel.selectedTabID == state.sourceTabID else {
+            forceClearAppTabSwipe(reason: "selectionChanged")
+            return
+        }
         let translation = notification.userInfo?["translationX"] as? CGFloat ?? state.translationX
         let velocity = notification.userInfo?["velocityX"] as? CGFloat ?? 0
         if let width = notification.userInfo?["width"] as? CGFloat, width > 0 {
@@ -258,7 +254,8 @@ extension MainView {
         case .right: velocity > 900
         }
 
-        let commits = distance >= threshold || velocityCommits
+        let commits = (distance >= threshold || velocityCommits)
+            && tabsModel.navigationIndex(of: state.targetTabID) != nil
         LifecycleDebugLogger.shared.checkpoint("FG.appTabSwipe.end", ms: nil, [
             ("action", commits ? "commit" : "cancel"),
             ("translationX", Int(state.clampedTranslationX)),
@@ -337,17 +334,10 @@ extension MainView {
     /// `preset` is the poster's area-resolved binding; nil uses the shared one.
     private func appTabSwipeTargetID(for direction: SwipeDirection, preset: SwipeGesturePreset?) -> UUID? {
         guard let preset = preset ?? SwipeGestureManager.shared.binding(for: direction).appTabPreset else { return nil }
-        let visible = tabsModel.navigationTabs
-        guard visible.count > 1 else { return nil }
-        let current = tabsModel.selectedTabID
-            .flatMap { id in visible.firstIndex(where: { $0.id == id }) } ?? 0
         switch preset {
-        case .nextTab:
-            return visible[current < visible.count - 1 ? current + 1 : 0].id
-        case .previousTab:
-            return visible[current > 0 ? current - 1 : visible.count - 1].id
-        default:
-            return nil
+        case .nextTab: return tabsModel.adjacentTabID(forward: true)
+        case .previousTab: return tabsModel.adjacentTabID(forward: false)
+        default: return nil
         }
     }
 

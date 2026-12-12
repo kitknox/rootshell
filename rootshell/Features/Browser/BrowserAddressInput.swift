@@ -8,6 +8,7 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import CoreGraphics
 import Foundation
 
 nonisolated enum BrowserAddressInput {
@@ -111,5 +112,64 @@ nonisolated struct BrowserAddressBar {
     mutating func endEditing(interrupted: Bool = false) {
         needsFocus = interrupted && isEditing
         if !needsFocus { draft = nil }
+    }
+}
+
+/// Keep a readable address as a split shrinks. A floating pane can be
+/// just 220 points wide. The phone keeps its existing bottom controls.
+nonisolated enum BrowserBarLayout {
+    case minimal, compact, regular, wide
+
+    init(width: CGFloat, atBottom: Bool) {
+        if atBottom {
+            self = width < 560 ? .compact : .regular
+        } else {
+            switch width {
+            case ..<360: self = .minimal
+            case ..<560: self = .compact
+            case ..<680: self = .regular
+            default: self = .wide
+            }
+        }
+    }
+
+    var showsForwardAndShield: Bool { self == .regular || self == .wide }
+    var showsRouteAndReload: Bool { self != .minimal }
+    var showsRouteLabel: Bool { self == .wide }
+}
+
+/// Measure from the last direction change in page coordinates. Including
+/// the moving top inset in the distance would count collapse as a reversal.
+nonisolated struct BrowserBarScroll {
+    private var anchor: CGFloat = 0
+    private var lastWheelEvent: TimeInterval?
+
+    mutating func reset(at y: CGFloat) {
+        anchor = y
+        lastWheelEvent = nil
+    }
+
+    // Wheel ticks don't always produce drag callbacks. Accumulate small
+    // deltas within a gesture, without counting a later scripted scroll.
+    mutating func noteWheel(at y: CGFloat, time: TimeInterval) {
+        if !hasRecentWheelInput(at: time) { anchor = y }
+        lastWheelEvent = time
+    }
+
+    func hasRecentWheelInput(at time: TimeInterval) -> Bool {
+        guard let lastWheelEvent else { return false }
+        return time - lastWheelEvent < 0.5
+    }
+
+    mutating func collapsed(afterScrollingTo y: CGFloat, top: CGFloat, wasCollapsed: Bool) -> Bool {
+        if wasCollapsed {
+            anchor = max(anchor, y)
+            guard anchor - y >= 14 else { return true }
+        } else {
+            anchor = max(top, min(anchor, y))
+            guard y - anchor >= 36 else { return false }
+        }
+        anchor = y
+        return !wasCollapsed
     }
 }

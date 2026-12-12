@@ -206,8 +206,10 @@ nonisolated struct ProjectGroupID: Hashable, Codable, Sendable, Identifiable {
     var rawValue: String { "\(hostKey)\u{1f}\(path)" + (workspaceKey.map { "\u{1f}\($0)" } ?? "") }
 
     static let other = ProjectGroupID(hostKey: "", path: "")
+    static let browser = ProjectGroupID(hostKey: "", path: "", workspaceKey: "browser")
 
     var isOther: Bool { self == .other }
+    fileprivate var isProject: Bool { self != .other && self != .browser }
 
     init(hostKey: String?, path: String, workspaceKey: String? = nil) {
         self.hostKey = hostKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1167,7 +1169,8 @@ final class TabsModel {
     var sidebarGroupTabOrders: [String: [UUID]] = [:] {
         didSet {
             guard oldValue != sidebarGroupTabOrders else { return }
-            orderRevision &+= 1
+            // Even a cached grouping read must observe a reorder.
+            groupingInputsRevision &+= 1
             invalidateGroupingCache()
         }
     }
@@ -1193,7 +1196,7 @@ final class TabsModel {
 
     /// Sticky while present, so focus changes don't move a split tab between sections.
     @ObservationIgnored private var primaryProjectAssignments: [UUID: ProjectGroupID] = [:]
-    @ObservationIgnored private var orderRevision: UInt64 = 0
+    private var orderRevision: UInt64 = 0
 
     @ObservationIgnored private var groupingCache: GroupingSnapshot?
     @ObservationIgnored private var navigationCache: NavigationSnapshot?
@@ -1537,9 +1540,11 @@ final class TabsModel {
 
     private func navigationSnapshot() -> NavigationSnapshot {
         let grouping = groupingSnapshot()
-        // A dissolved active group falls back to the selected tab's group, not all tabs.
-        let resolvedActiveGroupID = activeGroupID.flatMap { grouping.groupTabIDs[$0] != nil ? $0 : nil }
-        let usesSelectedFallback = isGroupedModeEnabled && resolvedActiveGroupID == nil
+        // A regrouped tab can move before the deferred active-group refresh.
+        // Resolve the bar and gestures from the same selected identity.
+        let resolvedActiveGroupID = isGroupedModeEnabled
+            ? selectedGroupID ?? activeGroupID.flatMap { grouping.groupTabIDs[$0] != nil ? $0 : nil }
+            : nil
         let projectClockRevision: UInt64 = projectScopedInboxEnabled ? ProjectGroupingClock.shared.revision : 0
         let anyProject = projectScopedInboxEnabled && computeHasAnyProject(
             grouping: grouping,
@@ -1549,8 +1554,8 @@ final class TabsModel {
         let revision = NavigationRevision(
             groupingRevision: grouping.revision,
             isGroupedModeEnabled: isGroupedModeEnabled,
-            activeGroupID: activeGroupID,
-            selectedFallbackID: (projectGrouping || usesSelectedFallback) ? selectedTabID : nil,
+            activeGroupID: resolvedActiveGroupID,
+            selectedFallbackID: projectGrouping ? selectedTabID : nil,
             projectScopedInbox: projectGrouping,
             projectClockRevision: projectClockRevision,
             orderRevision: orderRevision
@@ -1580,7 +1585,7 @@ final class TabsModel {
             activeProjectID = activeSection?.id
             activeScopeTitle = activeSection?.title
         } else if isGroupedModeEnabled {
-            let groupID = resolvedActiveGroupID ?? selectedTabID.flatMap { grouping.effectiveIDs[$0] }
+            let groupID = resolvedActiveGroupID
             navigationIDs = groupID.flatMap { grouping.groupTabIDs[$0] }
                 ?? grouping.visibleTabs.map(\.id)
             sections = allProjectSections
@@ -1674,7 +1679,9 @@ final class TabsModel {
            candidates.contains(where: { $0.id == assigned }) {
             return assigned
         }
-        let next = candidates.first?.id ?? .other
+        // A standalone browser has no project directory. Keep its tabs
+        // out of the unassigned terminal section when projects are active.
+        let next = candidates.first?.id ?? (Self.isBrowser(tab) ? .browser : .other)
         primaryProjectAssignments[tab.id] = next
         return next
     }
@@ -1698,6 +1705,10 @@ final class TabsModel {
                 }
             }
             let primary = primaryProjectGroupID(for: tab)
+            if primary == .browser, labels[.browser] == nil {
+                discovered.append(.browser)
+                labels[.browser] = TabGroupID.browser.title
+            }
             if primary.isOther, labels[.other] == nil {
                 discovered.append(.other)
                 labels[.other] = String(localized: "Other")
@@ -1715,14 +1726,14 @@ final class TabsModel {
             orderedIDs.append(.other)
         }
 
-        let duplicateIDsByLabel = Dictionary(grouping: orderedIDs.filter { !$0.isOther }) {
+        let duplicateIDsByLabel = Dictionary(grouping: orderedIDs.filter(\.isProject)) {
             labels[$0] ?? String(localized: "Project")
         }
 
         return orderedIDs.map { id in
             let rawLabel = labels[id] ?? (id.isOther ? String(localized: "Other") : String(localized: "Project"))
             let title: String
-            if !id.isOther, let duplicateIDs = duplicateIDsByLabel[rawLabel],
+            if id.isProject, let duplicateIDs = duplicateIDsByLabel[rawLabel],
                duplicateIDs.count > 1 {
                 let sameHostIDs = duplicateIDs.filter { $0.hostKey == id.hostKey }
                 let pathSuffix = TabOrderRules.shortestUniquePathSuffix(
@@ -1863,6 +1874,17 @@ final class TabsModel {
 
     func navigationIndex(of id: UUID) -> Int? {
         navigationSnapshot().indexByID[id]
+    }
+
+    /// Swipes and keyboard navigation wrap within the displayed order.
+    /// Never guess a position if selection is changing during a regroup.
+    func adjacentTabID(forward: Bool) -> UUID? {
+        let snapshot = navigationSnapshot()
+        guard let selectedTabID, let index = snapshot.indexByID[selectedTabID],
+              snapshot.tabs.count > 1 else { return nil }
+        let count = snapshot.tabs.count
+        let target = (index + (forward ? 1 : count - 1)) % count
+        return snapshot.tabs[target].id
     }
 
     /// Workspace siblings in the current presentation, not the navigation set.
@@ -2123,13 +2145,13 @@ final class TabsModel {
         switch projection.mode {
         case .flat:
             return nil
-        case .userGrouped:
+        case .userGrouped(let groupID):
             let visible = Set(groupingSnapshot().visibleTabs.map(\.id))
             scopes = orderedGroups.compactMap { group in
                 let ids = group.tabIDs.filter(visible.contains)
                 return ids.isEmpty ? nil : ScopeInfo(key: .group(group.id), title: group.title, tabIDs: ids)
             }
-            activeIndex = activeGroupID.flatMap { id in scopes.firstIndex { $0.key == .group(id) } }
+            activeIndex = groupID.flatMap { id in scopes.firstIndex { $0.key == .group(id) } }
         case .projectGrouped:
             scopes = projection.projectSections
                 .filter { !$0.tabIDs.isEmpty }
@@ -2470,14 +2492,16 @@ final class TabsModel {
     }
 
     private static func groupingPane(for tab: TabModel) -> SplitPaneView? {
-        // Prefer the focused tiled pane so a focused non-terminal split isn't
-        // grouped by a background terminal, while ignoring floating overlays
-        // (which live outside `splitTree.root` and shouldn't re-group the host tab).
-        if let focused = tab.focusedPane,
-           tab.splitTree.root?.contains(focused) == true {
-            return focused
+        // Floating overlays never determine the host tab's group. A browser
+        // beside a terminal is a companion, so focusing it must not move
+        // the whole tab (and its swipe neighbors) into the Browser group.
+        guard let root = tab.splitTree.root else { return tab.splitTree.first ?? tab.focusedPane }
+        let pane = tab.focusedPane.flatMap { root.contains($0) ? $0 : nil } ?? root.leftmostLeaf()
+        if pane is BrowserPaneView, tab.splitTree.isSplit,
+           let terminal = root.leaves().first(where: { $0.asTerminal != nil }) {
+            return terminal
         }
-        return tab.splitTree.root?.leftmostLeaf() ?? tab.splitTree.first ?? tab.focusedPane
+        return pane
     }
 
     private static func groupingConnectionConfig(for pane: SplitPaneView) -> ConnectionConfig? {

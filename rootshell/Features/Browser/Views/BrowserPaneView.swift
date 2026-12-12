@@ -55,7 +55,7 @@ final class BrowserPageModel {
     var customAgentText = ""
     /// A Duo side rail carries the bar's buttons.
     var controlsInRail = false
-    /// Compact touch panes keep the address within thumb reach.
+    /// Only iPhone places the address within thumb reach at the bottom.
     var chromeAtBottom = false
     var chromeCollapsed = false
     /// This tab's route, mirrored for views that follow it.
@@ -105,10 +105,9 @@ struct BrowserPlacementRequest {
 }
 
 final class BrowserPaneView: SplitPaneView, ConnectionPane {
-    static let topBarHeight: CGFloat = 44
-    static let bottomBarHeight: CGFloat = 60
+    static let barHeight: CGFloat = 60
     static let slimBarHeight: CGFloat = 32
-    private var scrollAnchor: CGFloat = 0
+    private var barScroll = BrowserBarScroll()
     private var railInsets: UIEdgeInsets = .zero
     private var appliedRailPercent: UIEdgeInsets = .zero
     private var hasUsedWideView = false
@@ -246,13 +245,13 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         let atBottom = prefersBottomChrome
         if model.chromeAtBottom != atBottom {
             model.chromeAtBottom = atBottom
-            model.chromeCollapsed = false
+            expandChrome()
         }
         // The split host already sizes panes above the keyboard. Apply the
         // remaining home-indicator clearance only once, outside the controls.
         // Resizing the hosting view during collapse would jump its origin
         // before SwiftUI could animate the capsule.
-        let height = atBottom ? Self.bottomBarHeight : Self.topBarHeight
+        let height = Self.barHeight
         let bottomInset = atBottom ? safeAreaInsets.bottom : 0
         let chrome = CGRect(x: 0, y: atBottom ? max(0, bounds.height - height - bottomInset) : 0,
                             width: bounds.width, height: height + bottomInset)
@@ -264,14 +263,22 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         guard let webView else { return }
         // Keep the page frame fixed while the controls shrink. Let content
         // pass behind the glass, with room to scroll the last row clear.
-        webView.frame = atBottom ? bounds : content
+        webView.frame = bounds
         updateWidePageStyle()
         let covered = model.chromeCollapsed ? Self.slimBarHeight + bottomInset : chrome.height
-        let insets = UIEdgeInsets(top: 0, left: 0, bottom: atBottom ? covered : 0, right: 0)
+        let insets = UIEdgeInsets(top: atBottom ? 0 : covered, left: 0, bottom: atBottom ? covered : 0, right: 0)
         let scroll = webView.scrollView
-        if scroll.contentInset.bottom != insets.bottom {
+        if scroll.contentInset.top != insets.top || scroll.contentInset.bottom != insets.bottom {
+            // Only pin a page at its start. During a drag, keep the same
+            // content under the finger as the bar uncovers more of the page.
+            let atStart = scroll.contentOffset.y <= -scroll.adjustedContentInset.top
+            scroll.contentInset.top = insets.top
             scroll.contentInset.bottom = insets.bottom
+            scroll.verticalScrollIndicatorInsets.top = insets.top
             scroll.verticalScrollIndicatorInsets.bottom = insets.bottom
+            if !atBottom, atStart, !scroll.isDragging {
+                scroll.contentOffset.y = -scroll.adjustedContentInset.top
+            }
         }
         if #available(iOS 26.0, visionOS 26.0, *), webView.obscuredContentInsets != insets {
             webView.obscuredContentInsets = insets
@@ -279,10 +286,21 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, isUserInteractionEnabled, alpha >= 0.01 else { return nil }
+        // Catalyst and iPad trackpads can scroll WebKit without starting a
+        // touch drag. Observe the event without taking over its delivery.
+        if event?.type == .scroll, !model.chromeAtBottom, model.visibleOverlay == nil,
+           point.y >= (model.chromeCollapsed ? Self.slimBarHeight : Self.barHeight),
+           let webView, webView.frame.contains(point) {
+            barScroll.noteWheel(at: webView.scrollView.contentOffset.y, time: CACurrentMediaTime())
+        }
         // The strip vacated by the shrinking controls belongs to the page.
         if model.chromeCollapsed, let webView, let chrome = chromeHost?.view,
-           chrome.frame.contains(point), point.y < chrome.frame.minY + Self.bottomBarHeight - Self.slimBarHeight {
-            return webView.hitTest(convert(point, to: webView), with: event)
+           chrome.frame.contains(point) {
+            let uncovered = model.chromeAtBottom
+                ? point.y < chrome.frame.minY + Self.barHeight - Self.slimBarHeight
+                : point.y >= chrome.frame.minY + Self.slimBarHeight
+            if uncovered { return webView.hitTest(convert(point, to: webView), with: event) }
         }
         return super.hitTest(point, with: event)
     }
@@ -292,7 +310,6 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         return false
         #else
         return traitCollection.userInterfaceIdiom == .phone
-            || (traitCollection.userInterfaceIdiom == .pad && bounds.width < 600)
         #endif
     }
 
@@ -650,6 +667,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     /// there with its back and forward history.
     func changeRoute(_ route: BrowserRoute) {
         guard route != session.route, !isClosed else { return }
+        expandChrome()
         faviconTask?.cancel()
         faviconTask = nil
         let state = webView?.interactionState
@@ -1176,8 +1194,7 @@ extension BrowserPaneView: WKUIDelegate {
         guard let presenter = presentingController() else { return }
         let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         controller.popoverPresentationController?.sourceView = chromeHost?.view ?? self
-        let height = model.chromeAtBottom ? Self.bottomBarHeight : Self.topBarHeight
-        controller.popoverPresentationController?.sourceRect = CGRect(x: bounds.width - 40, y: 0, width: 40, height: height)
+        controller.popoverPresentationController?.sourceRect = CGRect(x: bounds.width - 40, y: 0, width: 40, height: Self.barHeight)
         presenter.present(controller, animated: true)
     }
 }
@@ -1284,6 +1301,7 @@ extension BrowserPaneView {
 
 extension BrowserPaneView: UIScrollViewDelegate {
     func expandChrome() {
+        barScroll.reset(at: webView?.scrollView.contentOffset.y ?? 0)
         setChromeCollapsed(false)
     }
 
@@ -1294,35 +1312,24 @@ extension BrowserPaneView: UIScrollViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        scrollAnchor = scrollView.contentOffset.y
+        barScroll.reset(at: scrollView.contentOffset.y)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard scrollView === webView?.scrollView, model.chromeAtBottom else { return }
+        guard scrollView === webView?.scrollView else { return }
         let y = scrollView.contentOffset.y
-        if y <= 0 {
-            expandChrome()
+        let top = -scrollView.adjustedContentInset.top
+        if y <= top {
+            setChromeCollapsed(false)
             return
         }
         // Ignore rubber-banding, zoom, page scripts and layout adjustments.
-        // Measure from the last direction change so small movements don't
-        // repeatedly toggle the bar.
-        guard scrollView.isDragging, !scrollView.isZooming, model.visibleOverlay == nil, model.url?.host() != nil,
+        let pointerScroll = !model.chromeAtBottom && barScroll.hasRecentWheelInput(at: CACurrentMediaTime())
+        guard scrollView.isDragging || pointerScroll,
+              !scrollView.isZooming, model.visibleOverlay == nil, model.url?.host() != nil,
               !model.address.needsFocus, !UIAccessibility.isVoiceOverRunning,
               y < scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom else { return }
-        if model.chromeCollapsed {
-            scrollAnchor = max(scrollAnchor, y)
-            if scrollAnchor - y >= 14 {
-                scrollAnchor = y
-                expandChrome()
-            }
-        } else {
-            scrollAnchor = max(0, min(scrollAnchor, y))
-            if y - scrollAnchor >= 36 {
-                scrollAnchor = y
-                setChromeCollapsed(true)
-            }
-        }
+        setChromeCollapsed(barScroll.collapsed(afterScrollingTo: y, top: top, wasCollapsed: model.chromeCollapsed))
     }
 }
 

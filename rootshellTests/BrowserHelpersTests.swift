@@ -49,6 +49,62 @@ nonisolated final class BrowserHelpersTests: XCTestCase {
         XCTAssertFalse(HostRuleMatcher.matches(pattern: "# note", host: "note"))
     }
 
+    // MARK: - Address bar
+
+    func testTopBarProtectsTheAddressAsThePaneNarrows() {
+        let floating = BrowserBarLayout(width: 220, atBottom: false)
+        XCTAssertFalse(floating.showsRouteAndReload)
+        XCTAssertFalse(floating.showsForwardAndShield)
+        let split = BrowserBarLayout(width: 390, atBottom: false)
+        XCTAssertTrue(split.showsRouteAndReload)
+        XCTAssertFalse(split.showsForwardAndShield)
+        let medium = BrowserBarLayout(width: 600, atBottom: false)
+        XCTAssertTrue(medium.showsForwardAndShield)
+        XCTAssertFalse(medium.showsRouteLabel)
+        XCTAssertTrue(BrowserBarLayout(width: 820, atBottom: false).showsRouteLabel)
+    }
+
+    func testPhoneKeepsItsCompactRouteInBothOrientations() {
+        XCTAssertEqual(BrowserBarLayout(width: 320, atBottom: true), .compact)
+        XCTAssertEqual(BrowserBarLayout(width: 844, atBottom: true), .regular)
+    }
+
+    func testMovingTopInsetDoesNotReverseScrollDirection() {
+        var scroll = BrowserBarScroll()
+        scroll.reset(at: -60)
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: -25, top: -60, wasCollapsed: false))
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: -24, top: -60, wasCollapsed: false))
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: -24, top: -32, wasCollapsed: true))
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 80, top: -32, wasCollapsed: true))
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 67, top: -32, wasCollapsed: true))
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 66, top: -32, wasCollapsed: true))
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 66, top: -60, wasCollapsed: false))
+    }
+
+    func testWheelTicksAccumulateOnlyWithinOneGesture() {
+        var scroll = BrowserBarScroll()
+        XCTAssertFalse(scroll.hasRecentWheelInput(at: 1))
+        scroll.noteWheel(at: 50, time: 1)
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 70, top: -60, wasCollapsed: false))
+        scroll.noteWheel(at: 70, time: 1.1)
+        XCTAssertTrue(scroll.hasRecentWheelInput(at: 1.2))
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 90, top: -60, wasCollapsed: false))
+        XCTAssertFalse(scroll.hasRecentWheelInput(at: 2))
+        scroll.noteWheel(at: 40, time: 2)
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 38, top: -32, wasCollapsed: true))
+    }
+
+    func testExplicitExpansionDiscardsWheelMomentumAndOldAnchor() {
+        var scroll = BrowserBarScroll()
+        scroll.noteWheel(at: 50, time: 1)
+        XCTAssertTrue(scroll.collapsed(afterScrollingTo: 120, top: -60, wasCollapsed: false))
+        scroll.reset(at: 120)
+        XCTAssertFalse(scroll.hasRecentWheelInput(at: 1.1))
+        // WebKit restored a different page before the next wheel event.
+        scroll.noteWheel(at: 800, time: 1.2)
+        XCTAssertFalse(scroll.collapsed(afterScrollingTo: 801, top: -60, wasCollapsed: false))
+    }
+
     // MARK: - Address input
 
     func testCompactAddressOmitsThePortAndPathButKeepsSubdomains() {

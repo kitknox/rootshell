@@ -34,7 +34,6 @@ struct BrowserThemeModifier: ViewModifier {
 /// Surface colours for the toolbar and overlays, themed or system.
 struct BrowserChromeColors {
     var bar: Color
-    var field: Color
     var page: Color
     var accent: Color
     var text: Color
@@ -42,7 +41,6 @@ struct BrowserChromeColors {
 
     init(theme: ResolvedSheetTheme) {
         bar = theme.themeColors?.background ?? Color(uiColor: .secondarySystemBackground)
-        field = theme.themeColors?.rowBackground ?? Color(uiColor: .tertiarySystemFill)
         page = theme.themeColors?.background ?? Color(uiColor: .systemGroupedBackground)
         let terminal = theme.themeColors?.terminal
         text = terminal.flatMap { Color(hex: $0.foreground) } ?? .primary
