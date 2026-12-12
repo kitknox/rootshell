@@ -24,7 +24,7 @@ final class TabPreviewMirrorView: UIView {
     /// Mirror pane chrome from the source split host: active focus borders,
     /// split dividers, rounded pane corners, card hairline rims, and card gap
     /// backdrop. Enabled on external displays; left off for compact tab thumbnails.
-    var showsPaneChrome = false
+    var isExternalDisplay = false
 
     private final class PaneMirror {
         /// Stationary clip/chrome container (matches TerminalScrollView / pane bounds).
@@ -37,6 +37,7 @@ final class TabPreviewMirrorView: UIView {
         let layer = CALayer()
         /// Remote screens, followed live from their own layers.
         var live: PaneLayerMirror?
+        var browser: BrowserPaneMirror?
         /// Stable container for snapshots of browser panes and remote fallbacks.
         var snapshotContainer: UIView?
         var lastSnapshotAt: CFTimeInterval = 0
@@ -151,7 +152,7 @@ final class TabPreviewMirrorView: UIView {
         var dockedCardFrames: [CGRect] = []
         var rimmedCardFrames: [CGRect] = []
 
-        if showsPaneChrome, let splitHost {
+        if isExternalDisplay, let splitHost {
             for floating in tab.splitTree.floating {
                 guard let info = splitHost.mirroredFloatingGroup(id: floating.id) else { continue }
                 let group = floatingGroups[floating.id] ?? makeFloatingGroup(id: floating.id)
@@ -194,7 +195,7 @@ final class TabPreviewMirrorView: UIView {
             let key = ObjectIdentifier(pane)
             seen.insert(key)
             let floatingLayer = tab.splitTree.floatingLayer(containing: pane)
-            let groupID = (showsPaneChrome && floatingLayer != nil && floatingGroupOrigin[floatingLayer!.id] != nil)
+            let groupID = (isExternalDisplay && floatingLayer != nil && floatingGroupOrigin[floatingLayer!.id] != nil)
                 ? floatingLayer!.id
                 : nil
             if let groupID {
@@ -231,6 +232,12 @@ final class TabPreviewMirrorView: UIView {
                     ? terminal.paneBackgroundColor?.withAlphaComponent(TransparencyManager.shared.effectiveBackgroundOpacity)
                     : terminal.backgroundColor
                 mirror.layer.backgroundColor = paneFill?.cgColor ?? backgroundColor?.cgColor
+            } else if isExternalDisplay, let browser = pane as? BrowserPaneView {
+                sourceRect = pane.convert(pane.bounds, to: host)
+                let preview = mirror.browser ?? BrowserPaneMirror(layer: mirror.layer)
+                mirror.browser = preview
+                mirror.layer.backgroundColor = browser.backgroundColor?.resolvedColor(with: browser.traitCollection).cgColor
+                preview.sync(pane: browser, scaleX: scaleX, scaleY: scaleY, displayScale: traitCollection.displayScale)
             } else if PaneLayerMirror.canMirror(pane) {
                 sourceRect = pane.convert(pane.bounds, to: host)
                 if mirror.live == nil {
@@ -248,7 +255,7 @@ final class TabPreviewMirrorView: UIView {
             let borderWidth: CGFloat
             let borderColor: CGColor?
             let cornerRadius: CGFloat
-            if showsPaneChrome, let splitHost {
+            if isExternalDisplay, let splitHost {
                 if groupID != nil {
                     // Chrome (clip, corners, focus border) is drawn once on the floating group.
                     containerRect = splitHost.mirroredFloatingPaneFrame(for: pane)
@@ -364,7 +371,7 @@ final class TabPreviewMirrorView: UIView {
                             borderColor: snapshotCapturedBorder ? nil : borderColor,
                             clipWhenRounded: true)
             }
-            if mirror.layer.contents == nil, mirror.snapshotContainer == nil, mirror.live == nil {
+            if mirror.layer.contents == nil, mirror.snapshotContainer == nil, mirror.live == nil, mirror.browser == nil {
                 ensurePlaceholder(mirror)
             }
             mirror.placeholder?.position = CGPoint(x: mirror.containerLayer.bounds.midX,
@@ -411,7 +418,7 @@ final class TabPreviewMirrorView: UIView {
     }
 
     private func syncCardBackdrop(of host: SplitTreeHostingView?, frames: [CGRect], scale: CGFloat) {
-        guard showsPaneChrome, let gapColor = host?.mirroredCardBackdropColor else {
+        guard isExternalDisplay, let gapColor = host?.mirroredCardBackdropColor else {
             cardBackdropLayer?.isHidden = true
             lastCardBackdropState = nil
             return
@@ -441,7 +448,7 @@ final class TabPreviewMirrorView: UIView {
     }
 
     private func syncDividers(of host: SplitTreeHostingView?, scaleX: CGFloat, scaleY: CGFloat) {
-        let dividers = showsPaneChrome ? (host?.mirroredDividers() ?? []) : []
+        let dividers = isExternalDisplay ? (host?.mirroredDividers() ?? []) : []
         var created = false
         while dividerLayers.count < dividers.count {
             let divider = CALayer()
@@ -469,7 +476,7 @@ final class TabPreviewMirrorView: UIView {
     }
 
     private func syncCardRims(of host: SplitTreeHostingView?, frames: [CGRect], scale: CGFloat) {
-        guard showsPaneChrome, let host, !frames.isEmpty else {
+        guard isExternalDisplay, let host, !frames.isEmpty else {
             cardRimView?.isHidden = true
             lastCardRimState = nil
             return
@@ -599,7 +606,7 @@ final class TabPreviewMirrorView: UIView {
         mirror.placeholder = symbol
     }
 
-    /// Presenter frames capture the whole pane, including WebKit and browser chrome.
+    /// Remote fallbacks and thumbnails use a picture of the whole pane.
     /// Thumbnails refresh at ~2 Hz or when the focus border changes.
     private func refreshSnapshot(for pane: SplitPaneView, mirror: PaneMirror, force: Bool) {
         let now = CACurrentMediaTime()

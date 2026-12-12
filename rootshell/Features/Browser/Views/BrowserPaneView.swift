@@ -129,6 +129,10 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var popupConfiguration: WKWebViewConfiguration?
     private var chromeHost: UIHostingController<BrowserChromeView>?
     private var overlayHost: UIHostingController<BrowserOverlayView>?
+    // The external display mirrors the controls separately from the web page.
+    var chromeView: UIView? { chromeHost?.viewIfLoaded }
+    var overlayView: UIView? { overlayHost?.viewIfLoaded }
+
     private let titleSubject = CurrentValueSubject<String, Never>("")
     private var observations: [NSKeyValueObservation] = []
     private var isClosed = false

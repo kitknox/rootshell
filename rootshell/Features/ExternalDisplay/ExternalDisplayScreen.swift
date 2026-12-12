@@ -6,8 +6,8 @@
 //  by frame from its renderers. The terminals already render at this
 //  display's size and density (see ExternalDisplayPresentation), so the
 //  mirror maps their pixels one to one. A remote screen taken full screen is
-//  followed live from its own layers (PaneLayerMirror). Browser pages and
-//  their chrome are captured together on each accessory display frame.
+//  followed live from its own layers (PaneLayerMirror). BrowserPaneMirror
+//  supplies browser frames asynchronously from WebKit.
 //
 
 #if !targetEnvironment(macCatalyst) && !os(visionOS)
@@ -48,7 +48,7 @@ final class ExternalDisplayScreenView: UIView, PreviewRenderingParticipant {
         super.init(frame: .zero)
         backgroundColor = .black
         isUserInteractionEnabled = false
-        mirror.showsPaneChrome = true
+        mirror.isExternalDisplay = true
         addSubview(mirror)
         PreviewRenderingLifecycle.register(self)
     }
