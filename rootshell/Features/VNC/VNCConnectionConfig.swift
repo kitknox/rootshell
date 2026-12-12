@@ -242,6 +242,9 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
     /// its initial connection becomes operational.
     var automaticallyEnterFullScreen: Bool
 
+    /// Request Curtain Mode on every connection, including reconnects.
+    var automaticallyEnableCurtainMode: Bool
+
     /// Runs on the remote computer before an intentional disconnect.
     var preDisconnectAction: VNCPreDisconnectAction
 
@@ -261,6 +264,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         keyboardToolbar: KeyboardToolbarPreference = .followAppSetting,
         remoteSystem: RemoteSystemPreference = .automatic,
         automaticallyEnterFullScreen: Bool = false,
+        automaticallyEnableCurtainMode: Bool = false,
         preDisconnectAction: VNCPreDisconnectAction = VNCPreDisconnectAction()
     ) {
         self.host = host
@@ -278,6 +282,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         self.keyboardToolbar = keyboardToolbar
         self.remoteSystem = remoteSystem
         self.automaticallyEnterFullScreen = automaticallyEnterFullScreen
+        self.automaticallyEnableCurtainMode = automaticallyEnableCurtainMode
         self.preDisconnectAction = preDisconnectAction
     }
 
@@ -288,7 +293,7 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         case displaySizingModeRaw, displayModeRaw
         case enableRemoteAudio, syncVideoToAudio, promptForLoginPasswordAtLoginWindow
         case jump, keyboardToolbar, remoteSystem
-        case automaticallyEnterFullScreen
+        case automaticallyEnterFullScreen, automaticallyEnableCurtainMode
         case preDisconnectAction
     }
 
@@ -336,6 +341,9 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         automaticallyEnterFullScreen = Self.lossyBool(
             in: container,
             forKey: .automaticallyEnterFullScreen) ?? false
+        automaticallyEnableCurtainMode = Self.lossyBool(
+            in: container,
+            forKey: .automaticallyEnableCurtainMode) ?? false
         preDisconnectAction = ((try? container.decodeIfPresent(
             VNCPreDisconnectAction.self,
             forKey: .preDisconnectAction)) ?? nil) ?? VNCPreDisconnectAction()
@@ -426,6 +434,9 @@ struct VNCConnectionConfig: Codable, Hashable, Sendable {
         try container.encode(remoteSystem, forKey: .remoteSystem)
         try container.encode(automaticallyEnterFullScreen, forKey: .automaticallyEnterFullScreen)
         // Omitted when unset so existing profiles encode unchanged.
+        if automaticallyEnableCurtainMode {
+            try container.encode(true, forKey: .automaticallyEnableCurtainMode)
+        }
         if preDisconnectAction.isEnabled {
             try container.encode(preDisconnectAction, forKey: .preDisconnectAction)
         }

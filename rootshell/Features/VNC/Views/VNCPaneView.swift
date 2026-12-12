@@ -323,6 +323,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// Remains false while an auto-enter request is waiting for this pane to
     /// become the selected tab's focused leaf (notably during state restore).
     private var hasHandledAutomaticFullScreen = false
+    @Published fileprivate private(set) var automaticCurtain: VNCAutomaticCurtain = .idle
     /// A tab switch temporarily exits the window-level takeover so another
     /// tab can render. Returning to this pane should restore that takeover,
     /// independent of the profile's initial auto-full-screen preference.
@@ -889,12 +890,18 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// name into `displayTitle` once connected.
     private func observeSession() {
         guard !isClosed else { return }
-        let (state, serverName, encryption, canRequestHDR) = withObservationTracking {
+        let (state, serverName, encryption, canRequestHDR, curtain) = withObservationTracking {
             (
                 session.connectionState,
                 session.serverName,
                 session.negotiatedContentEncryption,
-                session.canRequestVirtualDisplayHDR
+                session.canRequestVirtualDisplayHDR,
+                automaticCurtain.next(
+                    enabled: config.automaticallyEnableCurtainMode,
+                    connected: session.connectionState.isConnected,
+                    supported: session.supportsCurtainMode,
+                    curtained: session.isCurtained,
+                    requestFailed: session.curtainChangeFailed)
             )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -902,6 +909,12 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
             }
         }
 
+        if automaticCurtain != curtain {
+            automaticCurtain = curtain
+            if curtain == .requesting {
+                session.setCurtainMode(true)
+            }
+        }
         applyClipboardSyncDefault(encryption: encryption)
         if canRequestHDR {
             restoreHDRIfNeeded()
@@ -1714,6 +1727,56 @@ struct VNCPaneRootView: View {
             .container,
             edges: pane.isDetachedForFullScreen ? .all : []
         )
+        .overlay {
+            if pane.automaticCurtain == .waitingForSupport || pane.automaticCurtain == .requesting {
+                // Keep the notice clear of the camera cutout in either orientation.
+                GeometryReader { proxy in
+                    VNCCurtainNotice(requesting: pane.automaticCurtain == .requesting)
+                        .frame(maxWidth: .infinity)
+                        .padding(proxy.safeAreaInsets)
+                }
+            }
+        }
+    }
+}
+
+/// Warn from the start, even on servers that never announce support. Keep
+/// listening for a late announcement after the user dismisses the notice.
+private struct VNCCurtainNotice: View {
+    let requesting: Bool
+    @State private var dismissed = false
+
+    var body: some View {
+        if !dismissed {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Group {
+                        if requesting {
+                            Text("Waiting for Curtain Mode confirmation")
+                        } else {
+                            Text("Curtain Mode is currently unavailable")
+                        }
+                    }
+                    .font(.subheadline.bold())
+                    Text("Anyone near the remote computer may still see your session.")
+                        .font(.footnote)
+                }
+                Button {
+                    dismissed = true
+                } label: {
+                    Label("Dismiss", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            .padding(.leading)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .padding(8)
+        }
     }
 }
 

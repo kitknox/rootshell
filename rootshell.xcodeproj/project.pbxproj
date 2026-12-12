@@ -126,6 +126,7 @@
 		47AC7E57000000000000C7AC /* rootshell/Features/VNC/Snapshots/RemoteScreenSnapshotCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7BC /* rootshell/Features/VNC/Snapshots/RemoteScreenSnapshotCodec.swift */; };
 		47AC7E57000000000000C7AD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7BD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift */; };
 		47AC7E57000000000000C7AE /* rootshell/Core/Sound/AppAudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7BE /* rootshell/Core/Sound/AppAudioSession.swift */; };
+		47AC7E57000000000000C7AF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7BF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift */; };
 		47AC7E57000000000000CB01 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB02 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift */; };
 		47AC7E57000000000000CB03 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB04 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift */; };
 		47AC7E57000000000000CB05 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB06 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift */; };
@@ -714,6 +715,7 @@
 		47AC7E57000000000000C7BC /* rootshell/Features/VNC/Snapshots/RemoteScreenSnapshotCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/Snapshots/RemoteScreenSnapshotCodec.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7BD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/Views/VNCPictureRenderer.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7BE /* rootshell/Core/Sound/AppAudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Sound/AppAudioSession.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000C7BF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/VNCAutomaticCurtain.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CB02 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CB04 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CB06 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift; sourceTree = SOURCE_ROOT; };
@@ -1527,6 +1529,7 @@
 				47AC7E57000000000000C7BB /* rootshell/Features/KVM/KVMAutoWake.swift */,
 				47AC7E57000000000000C7BC /* rootshell/Features/VNC/Snapshots/RemoteScreenSnapshotCodec.swift */,
 				47AC7E57000000000000C7BD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift */,
+				47AC7E57000000000000C7BF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift */,
 				47AC7E57000000000000C7BE /* rootshell/Core/Sound/AppAudioSession.swift */,
 				47AC7E57000000000000C7BA /* rootshell/Features/VNC/VNCPreDisconnectAction.swift */,
 				47AF05A00000000000000B03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift */,
@@ -2642,6 +2645,7 @@
 				47AC7E57000000000000C7AB /* rootshell/Features/KVM/KVMAutoWake.swift in Sources */,
 				47AC7E57000000000000C7AC /* rootshell/Features/VNC/Snapshots/RemoteScreenSnapshotCodec.swift in Sources */,
 				47AC7E57000000000000C7AD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift in Sources */,
+				47AC7E57000000000000C7AF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift in Sources */,
 				47AC7E57000000000000C7AE /* rootshell/Core/Sound/AppAudioSession.swift in Sources */,
 				47AC7E57000000000000C7AA /* rootshell/Features/VNC/VNCPreDisconnectAction.swift in Sources */,
 				47AF05A00000000000000A03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift in Sources */,

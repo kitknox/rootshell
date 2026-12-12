@@ -471,6 +471,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         /// Optional keeps window-state decoding compatible with builds that
         /// predate the profile setting. Live configs always materialize it.
         let automaticallyEnterFullScreen: Bool?
+        let automaticallyEnableCurtainMode: Bool?
         /// Optional for window state written before the setting existed.
         let remoteSystem: VNCConnectionConfig.RemoteSystemPreference?
         /// Optional for window state written before the setting existed.
@@ -499,6 +500,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
                 config.promptForLoginPasswordAtLoginWindow
             self.keyboardToolbar = config.keyboardToolbar
             self.automaticallyEnterFullScreen = config.automaticallyEnterFullScreen
+            self.automaticallyEnableCurtainMode = config.automaticallyEnableCurtainMode
             self.remoteSystem = config.remoteSystem
             self.preDisconnectAction = config.preDisconnectAction.isEnabled
                 ? config.preDisconnectAction : nil
@@ -546,6 +548,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
                 keyboardToolbar: keyboardToolbar,
                 remoteSystem: remoteSystem ?? .automatic,
                 automaticallyEnterFullScreen: automaticallyEnterFullScreen ?? false,
+                automaticallyEnableCurtainMode: automaticallyEnableCurtainMode ?? false,
                 preDisconnectAction: preDisconnectAction ?? VNCPreDisconnectAction()
             )
         }

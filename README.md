@@ -203,7 +203,7 @@ To start capturing:
 - **Standard Mode** - RFB over TCP for constrained networks, VPNs, and non-Mac servers: headless Mac mini, Raspberry Pi, lab boxes, Linux. VNC password, Apple Diffie-Hellman, Apple Remote Desktop, Apple SRP, and VeNCrypt authentication
 - **Full Input Support** - Tap to click, pinch to zoom, trackpad and mouse with a real pointer and native scrolling, hardware keyboards with physical key identity, and two-way clipboard with optional shared-clipboard sync
 - **Login Window Detection** - An on-device vision model spots the macOS login screen and offers to type your saved password. No frame or text read from one ever leaves the device
-- **Curtain Mode** - Blank the remote Mac's display while you keep control, with an optional on-screen message (requires Remote Management)
+- **Curtain Mode** - Hide your session on the remote Mac’s display while you keep control (requires Remote Management). Choose **Enable Curtain Mode on Connect** under **Session** for each connection that should request it on every connect and reconnect. The session menu still lets you turn it off or enable it with a message.
 - **Flexible Placement** - A tab, a split beside terminals, a separate window, or full screen, with a draggable HUD for status and controls. Standard mode tunnels over SSH or tssh jump hosts; Macs appear in Browse via Bonjour; profiles sync across devices
 
 ### YubiKey & FIDO2

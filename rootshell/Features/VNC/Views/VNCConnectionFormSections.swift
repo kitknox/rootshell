@@ -45,6 +45,7 @@ struct VNCFormState: Hashable {
     var keyboardToolbar: VNCConnectionConfig.KeyboardToolbarPreference = .followAppSetting
     var remoteSystem: VNCConnectionConfig.RemoteSystemPreference = .automatic
     var automaticallyEnterFullScreen: Bool = false
+    var automaticallyEnableCurtainMode: Bool = false
 
     /// Raw package enum values; nil = package default. Kept raw so the
     /// persisted config stays decoupled from package enum evolution.
@@ -88,6 +89,7 @@ struct VNCFormState: Hashable {
         keyboardToolbar = config.keyboardToolbar
         remoteSystem = config.remoteSystem
         automaticallyEnterFullScreen = config.automaticallyEnterFullScreen
+        automaticallyEnableCurtainMode = config.automaticallyEnableCurtainMode
         displaySizingModeRaw = config.displaySizingModeRaw
         displayModeRaw = config.displayModeRaw
         enableRemoteAudio = config.enableRemoteAudio
@@ -259,6 +261,7 @@ struct VNCFormState: Hashable {
             keyboardToolbar: keyboardToolbar,
             remoteSystem: remoteSystem,
             automaticallyEnterFullScreen: automaticallyEnterFullScreen,
+            automaticallyEnableCurtainMode: automaticallyEnableCurtainMode,
             preDisconnectAction: preDisconnect.normalized
         )
     }
@@ -647,6 +650,7 @@ struct VNCConnectionFormSections: View {
         Section {
             Group {
                 Toggle("Enter Full Screen on Connect", isOn: $form.automaticallyEnterFullScreen)
+                Toggle("Enable Curtain Mode on Connect", isOn: $form.automaticallyEnableCurtainMode)
 
                 Picker("Keyboard Toolbar", selection: $form.keyboardToolbar) {
                     ForEach(VNCConnectionConfig.KeyboardToolbarPreference.allCases, id: \.self) { preference in
@@ -658,11 +662,14 @@ struct VNCConnectionFormSections: View {
         } header: {
             Text("Session")
         } footer: {
-            #if targetEnvironment(macCatalyst)
-            Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the bar of keys shown over the remote screen.")
-            #else
-            Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the toolbar above the software keyboard.")
-            #endif
+            VStack(alignment: .leading, spacing: 4) {
+                #if targetEnvironment(macCatalyst)
+                Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the bar of keys shown over the remote screen.")
+                #else
+                Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the toolbar above the software keyboard.")
+                #endif
+                Text("Curtain Mode asks the Mac to hide your session on its display each time you connect or reconnect. It requires Remote Management on the Mac.")
+            }
         }
     }
 
