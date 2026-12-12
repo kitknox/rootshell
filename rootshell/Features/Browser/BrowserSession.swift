@@ -233,7 +233,14 @@ final class BrowserSession {
     }
 
     private func record(_ event: SOCKS5ProxyServer.Event) {
-        let label = holder.state.upstream?.label ?? routeLabel
+        // A restored route can predate the first peer list. Resolve its name
+        // when the connection occurs, after the on-demand engine has started.
+        let label: String
+        if case .exitNode = route {
+            label = routeLabel
+        } else {
+            label = holder.state.upstream?.label ?? routeLabel
+        }
         let entry: BrowserConnectionEvent
         switch event {
         case .opened(let host, let port):
@@ -300,6 +307,8 @@ final class BrowserSession {
             return DirectUpstream(path: path)
         case .tailnet:
             return TailnetUpstream()
+        case .exitNode(let id):
+            return TailnetUpstream(exitNodeID: id)
         case .sshProfile(let id, let firstHop):
             return SSHProfileUpstream(profileID: id, label: label, firstHop: firstHop, onHostKeyValidation: prompt)
         case .tsshProfile(let id):
@@ -321,6 +330,13 @@ final class BrowserSession {
             return path.shortName
         case .tailnet:
             return "Tailscale"
+        case .exitNode(let id):
+            #if CHINA_BUILD
+            let name = id
+            #else
+            let name = TailnetInAppEngine.shared.status?.peers?.first { $0.nodeID == id }?.displayName ?? id
+            #endif
+            return String(localized: "via \(name)", comment: "Browser route through a server, e.g. via bastion")
         case .sshProfile(let id, _), .tsshProfile(let id):
             let name = ConnectionProfileManager.shared.profile(for: id)?.name ?? String(localized: "missing profile", comment: "Browser route to a deleted profile")
             return String(localized: "via \(name)", comment: "Browser route through a server, e.g. via bastion")

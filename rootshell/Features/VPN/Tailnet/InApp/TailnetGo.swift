@@ -134,6 +134,16 @@ nonisolated enum TailnetGo {
         }
     }
 
+    /// A stream pinned to one exit node, without changing the app's preferences.
+    static func dialExitTCP(nodeID: String, host: String, port: Int, timeout: Duration) async throws -> Int32 {
+        try await run {
+            var fd = -1
+            var error: NSError?
+            try check(IosbridgeTailnetDialExitTCP(nodeID, host, port, timeout.milliseconds, &fd, &error), error)
+            return Int32(fd)
+        }
+    }
+
     /// A connected datagram socket for a UDP flow to host:remotePort. A
     /// non-zero localPort binds that port on this node.
     static func dialUDP(host: String, remotePort: Int, localPort: Int = 0, timeout: Duration = .seconds(10)) async throws -> Int32 {

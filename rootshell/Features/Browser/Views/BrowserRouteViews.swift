@@ -21,6 +21,9 @@ struct BrowserRoutePicker: View {
     var allowsLiveSessions = true
     @ObservedObject private var reachability = NetworkReachabilityMonitor.shared
     @State private var profiles = ConnectionProfileManager.shared
+    #if !CHINA_BUILD
+    @State private var loadingExits = false
+    #endif
 
     var body: some View {
         Section {
@@ -42,6 +45,7 @@ struct BrowserRoutePicker: View {
             choice(.tailnet, title: String(localized: "Tailnet Only", comment: "Browser route"),
                    detail: String(localized: "Only hosts on your tailnet, or everything through your exit node.", comment: "Browser route detail"))
         }
+        exitNodes
         #endif
         let ssh = profiles.profiles.filter { !$0.isDeleted && ($0.connectionProtocol == .ssh || $0.connectionProtocol == .mosh) }
         if !ssh.isEmpty {
@@ -79,6 +83,60 @@ struct BrowserRoutePicker: View {
             }
         }
     }
+
+    #if !CHINA_BUILD
+    @ViewBuilder private var exitNodes: some View {
+        let engine = TailnetInAppEngine.shared
+        let enabled = engine.routingEnabled
+        Section {
+            if enabled && engine.isRunning {
+                let peers = (engine.status?.peers ?? []).filter { $0.exitNodeOption == true && $0.nodeID?.isEmpty == false }
+                if case .exitNode(let id) = route, !peers.contains(where: { $0.nodeID == id }) {
+                    choice(route, title: id, detail: String(localized: "Unavailable", comment: "Browser exit node missing"))
+                        .disabled(true)
+                }
+                ForEach(peers, id: \.nodeID) { peer in
+                    if let id = peer.nodeID {
+                        choice(.exitNode(id), title: peer.displayName,
+                               detail: peer.online ? (peer.ips?.first ?? id) : String(localized: "Offline", comment: "Browser exit node offline"))
+                            .disabled(!peer.online)
+                    }
+                }
+                if peers.isEmpty {
+                    Text(String(localized: "No exit nodes on this tailnet.", comment: "Browser exit nodes empty"))
+                        .foregroundStyle(.secondary).themedRow()
+                }
+            } else if enabled {
+                Button {
+                    loadingExits = true
+                    Task {
+                        defer { loadingExits = false }
+                        if await engine.ensureRunning() { await engine.refreshStatus() }
+                    }
+                } label: {
+                    HStack {
+                        Text(String(localized: "Connect to Load Exit Nodes", comment: "Browser connect Tailscale button"))
+                        if loadingExits { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(loadingExits)
+                .themedRow()
+                if let error = engine.lastError ?? engine.status?.error {
+                    Text(error).font(.caption).foregroundStyle(.secondary).themedRow()
+                }
+            } else {
+                Text(String(localized: "Turn on Tailscale in rootshell Only mode to choose an exit node.", comment: "Browser exit nodes disabled"))
+                    .foregroundStyle(.secondary).themedRow()
+            }
+        } header: {
+            Text(String(localized: "Tailscale Exit Nodes", comment: "Browser route section"))
+        } footer: {
+            if enabled {
+                Text(String(localized: "Choosing an exit node here leaves other tabs and apps unchanged.", comment: "Browser exit node routing scope"))
+            }
+        }
+    }
+    #endif
 
     private var pathChoices: [BrowserNetworkPath] {
         var paths: [BrowserNetworkPath] = [.wifi, .cellular, .wired, .neverCellular]

@@ -119,6 +119,8 @@ nonisolated enum BrowserRoute: Codable, Hashable, Sendable {
     case network(BrowserNetworkPath)
     /// Only through in-app Tailscale.
     case tailnet
+    /// A stable peer ID, independent of the in-app engine's default exit node.
+    case exitNode(String)
     /// Through an SSH profile's server; its own connection may be pinned.
     case sshProfile(UUID, firstHop: BrowserNetworkPath)
     /// Through a tssh profile's server.
@@ -147,6 +149,7 @@ nonisolated enum BrowserRoute: Codable, Hashable, Sendable {
         switch self {
         case .automatic: return "globe"
         case .network(let path): return path.iconName
+        case .exitNode: return "arrow.up.forward.app"
         case .tailnet: return "point.3.filled.connected.trianglepath.dotted"
         case .sshProfile, .tsshProfile, .liveSession: return "lock.shield"
         case .unavailable: return "exclamationmark.triangle"

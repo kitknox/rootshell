@@ -25,6 +25,8 @@ final class TailnetInAppEngine {
     private static let logger = Logger(subsystem: "com.rootshell", category: "TailnetInApp")
 
     private(set) var status: TailnetStatus?
+    /// Observable even when an on-demand engine hasn't started yet.
+    private(set) var routingEnabled = TailnetRouting.shared.state.enabled
     /// The Go engine is up (in any login state).
     private(set) var isStarted = false
     private(set) var lastError: String?
@@ -536,6 +538,7 @@ final class TailnetInAppEngine {
     func syncRouting() {
         let mode = TailnetModeSettings.load()
         TailnetRouting.shared.update { TailnetRouting.apply(mode, to: &$0) }
+        routingEnabled = TailnetRouting.shared.state.enabled
     }
 
     /// Starts the loopback proxy local-shell tools use, or stops it.

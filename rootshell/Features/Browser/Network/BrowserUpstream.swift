@@ -90,20 +90,38 @@ nonisolated final class DirectUpstream: BrowserUpstream {
 /// Only hosts in-app Tailscale reaches, or everything when an exit node is set.
 nonisolated final class TailnetUpstream: BrowserUpstream {
     let label = "Tailscale"
+    private let exitNodeID: String?
+
+    init(exitNodeID: String? = nil) {
+        self.exitNodeID = exitNodeID
+    }
 
     func dial(host: String, port: Int, bridge: ChannelBridge) async throws -> Channel {
         #if CHINA_BUILD
         throw BrowserUpstreamError.unreachable(String(localized: "Tailscale is not available in this build.", comment: "Browser route error"))
         #else
-        let target: String
-        if let ip = await TailnetDialer.route(host) {
-            target = ip
-        } else if TailnetRouting.shared.state.exitNode, TailnetGo.isRunning {
-            target = host
+        let fd: Int32
+        if let exitNodeID {
+            // Pass the hostname through untouched. The ordinary dialer may
+            // resolve it locally or through a different, app-wide exit node.
+            guard TailnetRouting.shared.state.enabled else {
+                throw BrowserUpstreamError.unreachable(TailnetOffError().localizedDescription)
+            }
+            guard await TailnetInAppEngine.shared.ensureRunning() else {
+                throw BrowserUpstreamError.unreachable(String(localized: "Could not connect to Tailscale.", comment: "Browser route error"))
+            }
+            fd = try await TailnetGo.dialExitTCP(nodeID: exitNodeID, host: host, port: port, timeout: .seconds(15))
         } else {
-            throw BrowserUpstreamError.refused(String(localized: "\(host) is not on your tailnet.", comment: "Browser route error"))
+            let target: String
+            if let ip = await TailnetDialer.route(host) {
+                target = ip
+            } else if TailnetRouting.shared.state.exitNode, TailnetGo.isRunning {
+                target = host
+            } else {
+                throw BrowserUpstreamError.refused(String(localized: "\(host) is not on your tailnet.", comment: "Browser route error"))
+            }
+            fd = try await TailnetGo.dialTCP(host: target, port: port, timeout: .seconds(15))
         }
-        let fd = try await TailnetGo.dialTCP(host: target, port: port, timeout: .seconds(15))
         do {
             return try await NIOPipeBootstrap(group: MultiThreadedEventLoopGroup.singleton)
                 .channelInitializer { $0.pipeline.addHandler(bridge) }

@@ -958,7 +958,9 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
                 }
             case .automatic, .tailnet, nil:
                 if let host = browser.url?.host(), !host.isEmpty { hosts.append(host) }
-            case .network, .liveSession, .unavailable:
+            // An explicit exit starts the engine on demand without looking
+            // up the page hostname on the system network.
+            case .exitNode, .network, .liveSession, .unavailable:
                 break
             }
         }
