@@ -1474,7 +1474,7 @@ extension Ghostty {
         // Keyboard/input state is owned by TerminalInputController. These
         // accessors keep the existing input and gesture code compiling while
         // input behavior is separated from the UIView identity.
-        var keyRepeatManager: KeyRepeatManager { inputController.keyRepeatManager }
+        var keyRepeatManager: TerminalKeyRepeatManager { inputController.keyRepeatManager }
         var modTapInterceptor: Ghostty.ModTapInterceptor { inputController.modTapInterceptor }
         var virtualModTapModifier: ModTapModifier? {
             get { inputController.virtualModTapModifier }

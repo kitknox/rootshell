@@ -902,6 +902,10 @@ class KeyboardTracker {
         refreshHardwareModifierState()
 
         keyboardInput.keyChangedHandler = { [weak self] _, key, keyCode, pressed in
+            if !pressed {
+                TerminalKeyRepeatManager.notePhysicalRelease(keyCode)
+            }
+
             // Detect modifier key changes to refresh link detection
             // (e.g., Cmd+hover should highlight links without requiring mouse movement)
             let isModifierKey = keyCode == .leftGUI || keyCode == .rightGUI ||

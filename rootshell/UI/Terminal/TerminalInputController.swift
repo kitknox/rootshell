@@ -11,7 +11,7 @@ import GhosttyKit
 @MainActor
 final class TerminalInputController {
     /// Key repeat manager for physical and command-routed keys.
-    let keyRepeatManager = Ghostty.KeyRepeatManager()
+    let keyRepeatManager = TerminalKeyRepeatManager()
 
     /// Mod-tap interceptor for dual-function keys (for example Caps Lock = Esc/Ctrl).
     let modTapInterceptor = Ghostty.ModTapInterceptor()

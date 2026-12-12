@@ -11,78 +11,6 @@ import GameController
 import os
 import GhosttyKit
 
-// MARK: - Key Repeat Manager
-
-extension Ghostty {
-
-    /// Manages keyboard key repeat behavior with initial delay and repeat interval.
-    /// Encapsulates timer state that was previously spread across multiple instance variables.
-    /// Uses class (not struct) because Timer closures need to capture self.
-    class KeyRepeatManager {
-        private var repeatTimer: Timer?
-        private var delayTimer: Timer?
-        private var activeKey: UIKey?
-
-        /// Whether a key is currently repeating or pending repeat
-        var isActive: Bool { repeatTimer != nil || delayTimer != nil }
-
-        /// The key currently being repeated, if any
-        var currentKeyCode: UIKeyboardHIDUsage? { activeKey?.keyCode }
-
-        /// Starts key repeat for the given key and sequence.
-        /// - Parameters:
-        ///   - key: The UIKey being repeated
-        ///   - sequence: The escape sequence or characters to send
-        ///   - onRepeat: Callback invoked on each repeat with the sequence data
-        func start(for key: UIKey, sequence: String, onRepeat: @escaping (Data) -> Void) {
-            stop()
-            activeKey = key
-
-            // macOS fastest: 225ms delay, 30ms repeat interval
-            delayTimer = Timer.scheduledTimer(withTimeInterval: 0.225, repeats: false) { [weak self, sequence] _ in
-                self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { _ in
-                    if let data = sequence.data(using: .utf8) {
-                        onRepeat(data)
-                    }
-                }
-            }
-        }
-
-        /// Starts key repeat for the given key using a custom action closure.
-        /// Used for keys that trigger actions rather than sending text sequences.
-        /// - Parameters:
-        ///   - key: The UIKey being repeated
-        ///   - action: Closure invoked on each repeat
-        func start(for key: UIKey, action: @escaping () -> Void) {
-            stop()
-            activeKey = key
-
-            // macOS fastest: 225ms delay, 30ms repeat interval
-            delayTimer = Timer.scheduledTimer(withTimeInterval: 0.225, repeats: false) { [weak self] _ in
-                self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { _ in
-                    action()
-                }
-            }
-        }
-
-        /// Stops any active key repeat
-        func stop() {
-            delayTimer?.invalidate()
-            delayTimer = nil
-            repeatTimer?.invalidate()
-            repeatTimer = nil
-            activeKey = nil
-        }
-
-        /// Stops repeat if the given key matches the active key
-        func stopIfMatches(_ keyCode: UIKeyboardHIDUsage) {
-            if keyCode == activeKey?.keyCode {
-                stop()
-            }
-        }
-    }
-}
-
 // MARK: - Mod-Tap Interceptor
 
 extension Ghostty {
@@ -336,6 +264,10 @@ extension Ghostty.TerminalView {
         invalidateWritingAssistance()
         // iOS 13.4+ - use UIPress.key for better key information
         guard let key = press.key else { return (false, false) }
+
+        if !isModifierOnlyKey(key.keyCode) {
+            keyRepeatManager.begin(press)
+        }
 
         // Track which physical modifier sides are currently held.
         if key.keyCode == .keyboardLeftControl {
@@ -647,7 +579,7 @@ extension Ghostty.TerminalView {
             }
             specialKeyPressModifiers[key.keyCode] = effectiveModifiers
             let repeatModifiers = effectiveModifiers
-            keyRepeatManager.start(for: key) { [weak self] in
+            keyRepeatManager.start(for: press) { [weak self] in
                 self?.sendKeyViaGhostty(
                     keyCode: .keyboardReturnOrEnter,
                     action: .repeat,
@@ -716,7 +648,7 @@ extension Ghostty.TerminalView {
                 if let keybind = KeybindManager.shared.keybind(for: trigger),
                    let actionStr = keybind.action.ghosttyActionString {
                     performActionAsync(actionStr)
-                    keyRepeatManager.start(for: key) { [weak self] in
+                    keyRepeatManager.start(for: press) { [weak self] in
                         self?.performActionAsync(actionStr)
                     }
                 }
@@ -737,10 +669,10 @@ extension Ghostty.TerminalView {
             switch key.keyCode {
             case .keyboardLeftArrow:
                 sendUserInput(Data([0x1b, 0x62]))
-                startKeyRepeat(for: key, sequence: "\u{1b}b")
+                startKeyRepeat(for: press, sequence: "\u{1b}b")
             case .keyboardRightArrow:
                 sendUserInput(Data([0x1b, 0x66]))
-                startKeyRepeat(for: key, sequence: "\u{1b}f")
+                startKeyRepeat(for: press, sequence: "\u{1b}f")
             default:
                 break
             }
@@ -755,7 +687,7 @@ extension Ghostty.TerminalView {
                 let data = Data([0x15])
                 NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
                 sendUserInput(data)
-                startKeyRepeat(for: key, sequence: "\u{15}")
+                startKeyRepeat(for: press, sequence: "\u{15}")
                 return (true, true)
             }
             if effectiveModifiers.contains(.alternate) && !effectiveModifiers.contains(.command) {
@@ -763,7 +695,7 @@ extension Ghostty.TerminalView {
                 let data = Data([0x1b, 0x7f])
                 NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
                 sendUserInput(data)
-                startKeyRepeat(for: key, sequence: "\u{1b}\u{7f}")
+                startKeyRepeat(for: press, sequence: "\u{1b}\u{7f}")
                 return (true, true)
             }
         }
@@ -806,7 +738,7 @@ extension Ghostty.TerminalView {
                 if controlByte == 3,
                    let localSession = session as? LocalShellSession,
                    !localSession.hasActiveEmbeddedSession {
-                    keyRepeatManager.start(for: key) { [weak self] in
+                    keyRepeatManager.start(for: press) { [weak self] in
                         guard let self = self else { return }
                         if let localSession = self.session as? LocalShellSession,
                            !localSession.hasActiveEmbeddedSession {
@@ -816,10 +748,10 @@ extension Ghostty.TerminalView {
                         }
                     }
                 } else {
-                    startKeyRepeat(for: key, sequence: controlString)
+                    startKeyRepeat(for: press, sequence: controlString)
                 }
                 #else
-                startKeyRepeat(for: key, sequence: controlString)
+                startKeyRepeat(for: press, sequence: controlString)
                 #endif
 
                 return (true, true)
@@ -923,7 +855,7 @@ extension Ghostty.TerminalView {
                     NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
                     if hasOption || consumedOption { didHandleOptionKey = true }
                     let keyCode = key.keyCode
-                    keyRepeatManager.start(for: key) { [weak self] in
+                    keyRepeatManager.start(for: press) { [weak self] in
                         self?.sendKeyViaGhostty(
                             keyCode: keyCode, action: .repeat, mods: mods,
                             consumedMods: consumed, text: keyText,
@@ -973,7 +905,7 @@ extension Ghostty.TerminalView {
                 }
 
                 // Start key repeat for special keys
-                startKeyRepeat(for: key, sequence: finalSequence)
+                startKeyRepeat(for: press, sequence: finalSequence)
             }
             return (true, true)
         } else if let sentinel = KeyCode.sentinelKey(for: effectiveCharacters),
@@ -1011,7 +943,7 @@ extension Ghostty.TerminalView {
                 }
 
                 // Start key repeat for regular characters
-                startKeyRepeat(for: key, sequence: characters)
+                startKeyRepeat(for: press, sequence: characters)
             }
             return (true, true)
         }
@@ -1030,9 +962,8 @@ extension Ghostty.TerminalView {
         // Reset OPTION key flag on key release
         didHandleOptionKey = false
 
-        // Stop key repeat when any key is released
         for press in presses {
-            // Check mod-tap interceptor first
+            keyRepeatManager.stopIfMatches(press)
             if modTapInterceptor.handlePressEnded(press) {
                 continue
             }
@@ -1045,7 +976,6 @@ extension Ghostty.TerminalView {
                KeyCode(uiKey: key, modifiers: .command) == .period {
                 keysConsumedByOverlayAction.remove(.keyboardEscape)
             }
-            keyRepeatManager.stopIfMatches(key.keyCode)
             keysConsumedByOverlayAction.remove(key.keyCode)
             // Send release event for special keys routed through Ghostty,
             // using the same modifiers that were sent with the press event.
@@ -1117,11 +1047,14 @@ extension Ghostty.TerminalView {
         specialKeyPressModifiers.removeAll()
     }
 
-    func startKeyRepeat(for key: UIKey, sequence: String) {
+    func startKeyRepeat(for press: UIPress, sequence: String) {
+        let data = Data(sequence.utf8)
         let isBackspace = (sequence == "\u{7F}")
-        keyRepeatManager.start(for: key, sequence: sequence) { [weak self] data in
-            guard let self else { return }
+        keyRepeatManager.start(for: press) { [weak self] in
+            guard let self, let timer = self.keyRepeatManager.timer else { return }
             self.notifyInputDelegateOfExternalChange {
+                // A will-change callback can end this repeat before the send.
+                guard timer.isValid else { return }
                 if isBackspace {
                     self.sendUserInput(data, documentMutation: .backspace(eligible: false))
                 } else if !sequence.hasPrefix("\u{1B}") {
