@@ -133,8 +133,8 @@ extension View {
 
     /// Convenience for sub-sheets that inherit theme from parent environment.
     /// Derives the color scheme from the SheetThemeColors background color.
-    func themedSubSheet(_ themeColors: SheetThemeColors?) -> some View {
-        let colorScheme: ColorScheme? = themeColors.map { $0.background.isLight ? .light : .dark }
+    func themedSubSheet(_ themeColors: SheetThemeColors?, fallbackScheme: ColorScheme? = nil) -> some View {
+        let colorScheme = themeColors.map { $0.background.isLight ? ColorScheme.light : .dark } ?? fallbackScheme
         return modifier(ThemedSheetContent(
             themeColors: themeColors,
             accentColor: themeColors?.accentColor,

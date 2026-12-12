@@ -593,13 +593,9 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         window?.isKeyWindow == true && UIApplication.shared.applicationState == .active
     }
 
-    /// Pages see the tab theme's light or dark for prefers-color-scheme.
-    func applyAppearance(_ scheme: ColorScheme?) {
-        let style: UIUserInterfaceStyle = switch scheme {
-        case .dark: .dark
-        case .light: .light
-        default: .unspecified
-        }
+    /// WebKit inherits this pane's appearance for prefers-color-scheme.
+    func applyAppearance(_ scheme: ColorScheme) {
+        let style: UIUserInterfaceStyle = scheme == .dark ? .dark : .light
         if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style }
     }
 

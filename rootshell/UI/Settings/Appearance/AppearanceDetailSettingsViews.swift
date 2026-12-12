@@ -100,8 +100,12 @@ struct AppearanceModeSettingsView: View {
     var body: some View {
         List {
             Section {
-                AppearanceModePickerCard()
-                    .themedRow()
+                AppearanceModePickerCard(
+                    setting: Settings.Theme.appearanceMode,
+                    selection: $appearanceManager.currentAppearanceMode,
+                    modes: [.light, .dark, .automatic]
+                )
+                .themedRow()
             } footer: {
                 Text("Controls the appearance of the app interface. Terminal themes are configured separately.")
                     .font(.caption)

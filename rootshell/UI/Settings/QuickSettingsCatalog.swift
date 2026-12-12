@@ -274,6 +274,7 @@ enum QuickSettingsCatalog {
             entry(Settings.Sounds.bellVolume, .number(range: 0...1, step: 0.05, integral: false), set: { SoundManager.shared.bellVolume = $0 }),
         ]
         entries += [
+            choices(Settings.Browser.appearanceMode, label: { $0.displayName }),
             toggle(Settings.Connections.forceIPv4),
             toggle(Settings.Connections.typingPrediction),
             entry(Settings.Connections.typingPredictionCutoff, .choices {

@@ -11,6 +11,7 @@
 import SwiftUI
 
 struct BrowserSettingsView: View {
+    @Setting(Settings.Browser.appearanceMode) private var appearanceMode
     @Setting(Settings.Browser.homepage) private var homepage
     @Setting(Settings.Browser.searchTemplate) private var searchTemplate
     @Setting(Settings.Browser.searchSuggestions) private var searchSuggestions
@@ -29,6 +30,18 @@ struct BrowserSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .themedRow()
+            }
+            Section {
+                AppearanceModePickerCard(
+                    setting: Settings.Browser.appearanceMode,
+                    selection: $appearanceMode,
+                    modes: [.light, .dark, .system, .theme]
+                )
+                .themedRow()
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("Websites that support light and dark modes use the browser’s appearance.")
             }
             Section {
                 Picker(String(localized: "Search Engine", comment: "Browser setting"), selection: $searchTemplate) {

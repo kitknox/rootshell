@@ -49,6 +49,22 @@ nonisolated final class BrowserHelpersTests: XCTestCase {
         XCTAssertFalse(HostRuleMatcher.matches(pattern: "# note", host: "note"))
     }
 
+    // MARK: - Appearance
+
+    func testBrowserAppearanceFollowsTheSelectedSource() {
+        for system in [true, false] {
+            let theme = !system
+            XCTAssertEqual(BrowserAppearanceMode.theme.isDark(themeIsDark: theme, systemIsDark: system), theme)
+            XCTAssertEqual(BrowserAppearanceMode.system.isDark(themeIsDark: theme, systemIsDark: system), system)
+            XCTAssertEqual(BrowserAppearanceMode.theme.isDark(themeIsDark: nil, systemIsDark: system), system)
+        }
+    }
+
+    func testForcedBrowserAppearanceIgnoresThemeAndSystem() {
+        XCTAssertFalse(BrowserAppearanceMode.light.isDark(themeIsDark: true, systemIsDark: true))
+        XCTAssertTrue(BrowserAppearanceMode.dark.isDark(themeIsDark: false, systemIsDark: false))
+    }
+
     // MARK: - Address bar
 
     func testTopBarProtectsTheAddressAsThePaneNarrows() {

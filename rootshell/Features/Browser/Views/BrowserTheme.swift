@@ -2,9 +2,7 @@
 //  BrowserTheme.swift
 //  rootshell
 //
-//  The browser pane's chrome and overlays take the tab's theme, as Rex and
-//  herdr gateway screens do, and pass it to the sheets they present. Pages
-//  get the theme's light or dark appearance for prefers-color-scheme.
+//  The browser's controls, sheets and WebKit pages share one appearance.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -14,20 +12,29 @@ import SwiftUI
 struct BrowserThemeModifier: ViewModifier {
     let pane: BrowserPaneView
 
+    @Setting(Settings.Browser.appearanceMode) private var mode
     @Setting(Settings.Theme.themedUI) private var themedUIEnabled
-    @Environment(\.colorScheme) private var systemColorScheme
+    @State private var systemIsDark = SystemAppearanceProbe.currentSceneIsDark()
 
     func body(content: Content) -> some View {
-        let theme = themedUIEnabled
+        let tabTheme = mode == .theme
             ? HerdrTheme.resolve(tabID: pane.containingTabID, windowID: pane.windowId)
             : .none
+        let dark = mode.isDark(themeIsDark: tabTheme.colorScheme.map { $0 == .dark }, systemIsDark: systemIsDark)
+        let scheme: ColorScheme = dark ? .dark : .light
+        // Theme-Aware UI controls the palette separately from the light/dark preference.
+        let theme = themedUIEnabled ? tabTheme : .none
         content
             .environment(\.sheetThemeColors, theme.themeColors)
             .environment(\.browserChromeColors, BrowserChromeColors(theme: theme))
             .tint(theme.accentColor)
-            .environment(\.colorScheme, theme.colorScheme ?? systemColorScheme)
-            .onAppear { pane.applyAppearance(theme.colorScheme) }
-            .onChange(of: theme.colorScheme) { _, scheme in pane.applyAppearance(scheme) }
+            .environment(\.colorScheme, scheme)
+            .background {
+                if mode == .system || (mode == .theme && tabTheme.colorScheme == nil) {
+                    SystemAppearanceProbe(isDark: $systemIsDark)
+                }
+            }
+            .onChange(of: scheme, initial: true) { _, scheme in pane.applyAppearance(scheme) }
     }
 }
 

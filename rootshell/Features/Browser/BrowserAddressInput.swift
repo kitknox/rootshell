@@ -419,6 +419,28 @@ nonisolated struct BrowserAddressBar {
     }
 }
 
+nonisolated enum BrowserAppearanceMode: String, CaseIterable, Sendable {
+    case theme, system, light, dark
+
+    var displayName: String {
+        switch self {
+        case .theme: String(localized: "Theme", comment: "Browser appearance")
+        case .system: String(localized: "System", comment: "Browser appearance")
+        case .light: String(localized: "Light", comment: "Browser appearance")
+        case .dark: String(localized: "Dark", comment: "Browser appearance")
+        }
+    }
+
+    func isDark(themeIsDark: Bool?, systemIsDark: Bool) -> Bool {
+        switch self {
+        case .theme: themeIsDark ?? systemIsDark
+        case .system: systemIsDark
+        case .light: false
+        case .dark: true
+        }
+    }
+}
+
 /// Keep a readable address as a split shrinks. A floating pane can be
 /// just 220 points wide. The phone keeps its existing bottom controls.
 nonisolated enum BrowserBarLayout {

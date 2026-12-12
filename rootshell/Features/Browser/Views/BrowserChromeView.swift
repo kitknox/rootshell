@@ -36,6 +36,7 @@ private struct BrowserChromeContent: View {
     let session: BrowserSession
     @Environment(\.browserChromeColors) private var colors
     @Environment(\.sheetThemeColors) private var sheetColors
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -113,13 +114,13 @@ private struct BrowserChromeContent: View {
         .popover(isPresented: $model.showsRoute) {
             BrowserRouteSheet(pane: pane, model: model, onShowLog: { model.showsRoute = false; model.sheet = .log })
                 .frame(idealWidth: 380, idealHeight: 560)
-                .themedSubSheet(sheetColors)
+                .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 .presentationCompactAdaptation(.sheet)
         }
         .popover(isPresented: $model.showsShield) {
             BrowserShieldView(pane: pane, session: session)
                 .frame(idealWidth: 360, idealHeight: 480)
-                .themedSubSheet(sheetColors)
+                .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 .presentationCompactAdaptation(.sheet)
         }
         .sheet(item: $model.sheet) { sheet in
@@ -130,7 +131,7 @@ private struct BrowserChromeContent: View {
                 case .downloads: BrowserDownloadsView(model: model)
                 }
             }
-            .themedSubSheet(sheetColors)
+            .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
         }
         .alert(String(localized: "Custom User Agent", comment: "Browser alert title"), isPresented: $model.showsCustomAgent) {
             TextField("Mozilla/5.0 …", text: $model.customAgentText)
@@ -523,6 +524,7 @@ private struct BrowserPageMenu<Label: View>: View {
     @State private var presented = false
     @State private var pending: (() -> Void)?
     @Environment(\.sheetThemeColors) private var sheetColors
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if #available(iOS 27.0, *), UIDevice.current.userInterfaceIdiom == .phone {
@@ -547,7 +549,7 @@ private struct BrowserPageMenu<Label: View>: View {
                             }
                         }
                     }
-                    .themedSubSheet(sheetColors)
+                    .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 }
         } else {
             Menu {
