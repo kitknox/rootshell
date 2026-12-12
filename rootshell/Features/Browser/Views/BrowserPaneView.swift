@@ -113,6 +113,9 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var hasUsedWideView = false
     private weak var addressField: UITextField?
     private var hasNavigated = false
+    /// WebKit can restore the previous page's URL after a provisional failure.
+    private var pendingGET: URL?
+    private var pendingLoad: Task<Void, Never>?
 
     private(set) var config: BrowserSessionConfig
     /// This tab's jar and route; a route change moves the tab to another session.
@@ -349,6 +352,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
+        pendingLoad?.cancel()
         stateSaveTask?.cancel()
         faviconTask?.cancel()
         BrowserStateStore.remove(for: uuid)
@@ -489,13 +493,19 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         refreshTitle()
     }
 
-    private func loadInitialPage() async {
-        guard await session.ensureStarted(), let webView, !isClosed else {
+    private func routeReady(for webView: WKWebView) async -> Bool {
+        let ready = await session.ensureStarted()
+        guard !isClosed, !Task.isCancelled, self.webView === webView else { return false }
+        if !ready {
             if case .unavailable(let message) = session.status {
                 setOverlay(.error(title: String(localized: "The browser could not start its route.", comment: "Browser error"), message: message))
             }
-            return
         }
+        return ready
+    }
+
+    private func loadInitialPage() async {
+        guard let webView, await routeReady(for: webView) else { return }
         // A slow route startup must not supersede a submitted address.
         guard !hasNavigated else { return }
         if config.isPersistable, let state = BrowserStateStore.load(for: uuid) {
@@ -511,12 +521,16 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     func load(_ url: URL) {
+        guard !isClosed else { return }
         hasNavigated = true
-        setOverlay(nil)
-        session.noteLoadStarted()
-        Task {
-            guard await session.ensureStarted() else { return }
-            ensureWebView().load(URLRequest(url: url))
+        pendingGET = url
+        let webView = ensureWebView(loadsInitialPage: false)
+        pendingLoad?.cancel()
+        pendingLoad = Task {
+            guard await routeReady(for: webView) else { return }
+            setOverlay(nil)
+            session.noteLoadStarted()
+            webView.load(URLRequest(url: url))
         }
     }
 
@@ -597,18 +611,33 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     func reload(bypassingCache: Bool = false) {
-        setOverlay(nil)
         guard let webView else { return }
-        if webView.url == nil, let url = model.url ?? config.url {
+        if case .error = model.overlay, let pendingGET {
+            load(pendingGET)
+            return
+        }
+        if webView.url == nil, let url = model.url ?? config.url ?? session.homepage {
             load(url)
-        } else if bypassingCache {
-            webView.reloadFromOrigin()
-        } else {
-            webView.reload()
+            return
+        }
+        pendingLoad?.cancel()
+        pendingLoad = Task {
+            guard await routeReady(for: webView) else { return }
+            setOverlay(nil)
+            session.noteLoadStarted()
+            if bypassingCache {
+                webView.reloadFromOrigin()
+            } else {
+                webView.reload()
+            }
         }
     }
 
-    func stopLoading() { webView?.stopLoading() }
+    func stopLoading() {
+        pendingLoad?.cancel()
+        pendingGET = nil
+        webView?.stopLoading()
+    }
     func goBack() { webView?.goBack() }
     func goForward() { webView?.goForward() }
 
@@ -667,6 +696,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     /// there with its back and forward history.
     func changeRoute(_ route: BrowserRoute) {
         guard route != session.route, !isClosed else { return }
+        pendingLoad?.cancel()
+        pendingGET = nil
         expandChrome()
         faviconTask?.cancel()
         faviconTask = nil
@@ -694,8 +725,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         overlayHost?.rootView = BrowserOverlayView(pane: self, model: model, session: session)
         if isLogicallyFocused { session.presenter = self }
         let webView = ensureWebView(loadsInitialPage: false)
-        Task {
-            guard await session.ensureStarted(), !isClosed else { return }
+        pendingLoad = Task {
+            guard await routeReady(for: webView) else { return }
             if let state {
                 webView.interactionState = state
             } else if let url {
@@ -889,6 +920,12 @@ extension BrowserPaneView: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
+        if navigationAction.targetFrame?.isMainFrame == true, scheme == "http" || scheme == "https" {
+            // Links and history navigations can start while the foreground
+            // check is still replacing the session's listener.
+            guard await routeReady(for: webView) else { return (.cancel, preferences) }
+            pendingGET = navigationAction.request.httpMethod == "GET" ? url : nil
+        }
         return (.allow, preferences)
     }
 
@@ -910,6 +947,7 @@ extension BrowserPaneView: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        pendingGET = nil
         // A restored back/forward entry may retain a stylesheet from a
         // previous visit on the outer screen.
         if hasUsedWideView { updateWidePageStyle(force: true) }
@@ -1008,6 +1046,9 @@ extension BrowserPaneView: WKNavigationDelegate {
     """
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if BrowserProxyProbe.shouldVerify(after: error) {
+            session.verifyProxy()
+        }
         show(error)
     }
 

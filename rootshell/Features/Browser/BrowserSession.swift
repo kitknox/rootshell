@@ -97,6 +97,7 @@ final class BrowserSession {
     @ObservationIgnored let holder = BrowserRouteHolder()
     @ObservationIgnored private var server: SOCKS5ProxyServer?
     @ObservationIgnored private var starting: Task<Bool, Never>?
+    @ObservationIgnored private var needsListenerCheck = false
     /// Set once the last pane lets go; a start still in flight then undoes itself.
     @ObservationIgnored private var isShutDown = false
     @ObservationIgnored private let credentials = SOCKS5Handler.Credentials(
@@ -141,9 +142,16 @@ final class BrowserSession {
     @discardableResult
     func ensureStarted() async -> Bool {
         guard !isShutDown else { return false }
-        if let server, server.isListening { return true }
         if let starting { return await starting.value }
-        let task = Task { await self.startProxy() }
+        if !needsListenerCheck, server?.isListening == true { return true }
+        needsListenerCheck = false
+        let task = Task {
+            if let server, server.isListening, await BrowserProxyProbe.responds(port: server.port),
+               self.server === server, server.isListening {
+                return !isShutDown
+            }
+            return await startProxy()
+        }
         starting = task
         defer { starting = nil }
         return await task.value
@@ -155,8 +163,12 @@ final class BrowserSession {
         if holder.state.upstream == nil {
             _ = holder.swap(makeUpstream(for: route))
         }
-        let previousPort = server?.port ?? 0
-        await server?.stop()
+        if let previous = server {
+            Self.logger.info("Replacing unresponsive browser proxy")
+            server = nil
+            await previous.stop()
+        }
+        guard !isShutDown else { return false }
         let holder = holder
         let server = SOCKS5ProxyServer(
             dial: { host, port, bridge in
@@ -176,16 +188,21 @@ final class BrowserSession {
                 Task { @MainActor in self?.record(event) }
             })
         do {
-            let port: Int
-            if previousPort > 0, let reused = try? await server.start(port: previousPort) {
-                port = reused
-            } else {
-                port = try await server.start(port: 0)
-            }
+            // Give WebKit a fresh endpoint after losing the old listener.
+            let port = try await server.start(port: 0)
             // The last pane went away while this bound: nobody may use it.
             guard !isShutDown else {
                 await server.stop()
                 return false
+            }
+            // A fresh bind is authoritative. Another session may still
+            // remember this port after suspension, and our SOCKS greeting
+            // would look valid to its in-flight probe.
+            for other in BrowserSessions.all where other !== self {
+                guard let stale = other.server, stale.port == port else { continue }
+                other.server = nil
+                Task { await stale.stop() }
+                other.verifyProxy()
             }
             self.server = server
             applyProxy(port: port)
@@ -206,9 +223,11 @@ final class BrowserSession {
         dataStore.proxyConfigurations = [proxy]
     }
 
-    /// iOS may reclaim the listener while the app is suspended.
-    func resumeAfterForeground() {
-        guard paneCount > 0, server?.isListening != true else { return }
+    /// Mark synchronously so a navigation arriving before the task runs
+    /// also waits for the shared check and any necessary rebind.
+    func verifyProxy() {
+        guard paneCount > 0, !isShutDown, starting == nil else { return }
+        needsListenerCheck = true
         Task { await ensureStarted() }
     }
 
@@ -755,9 +774,9 @@ enum BrowserSessions {
     private static func observeForegroundIfNeeded() {
         guard !observingForeground else { return }
         observingForeground = true
-        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
-                for session in sessions.values { session.resumeAfterForeground() }
+                for session in sessions.values { session.verifyProxy() }
             }
         }
     }

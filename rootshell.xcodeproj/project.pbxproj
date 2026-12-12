@@ -301,6 +301,7 @@
 		4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */; };
 		4B5A0C1E000000000000A03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */; };
 		4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */; };
+		4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */; };
 		4E8C080100000000000000A1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */; };
 		4E8C080100000000000000A2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */; };
 		4E8C080100000000000000A3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */; };
@@ -815,6 +816,7 @@
 		4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/HostRuleMatcher.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Blocking/HostBlocklist.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/BrowserAddressInput.swift; sourceTree = SOURCE_ROOT; };
+		4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Network/BrowserProxyProbe.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreWire.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreProtocol.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift; sourceTree = SOURCE_ROOT; };
@@ -1530,6 +1532,7 @@
 				4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */,
 				4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */,
 				4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */,
+				4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */,
 				47AF04960000000000000B01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift */,
 				F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */,
 				F210A5E20000000000000002 /* rootshell/Core/Persistence/TerminalAlternateScreenSnapshot.swift */,
@@ -2639,6 +2642,7 @@
 				4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */,
 				4B5A0C1E000000000000A03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift in Sources */,
 				4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */,
+				4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */,
 				47AF04960000000000000A01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift in Sources */,
 				47AF04960000000000000A02 /* rootshell/Core/Terminal/BackgroundExecutionPolicy.swift in Sources */,
 				47AF04850000000000000A01 /* rootshell/Core/Terminal/TerminalScrollbarAvailabilityPolicy.swift in Sources */,
