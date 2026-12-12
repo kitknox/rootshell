@@ -22,9 +22,15 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
     /// that pane's connection. `key` tells hosts apart (user, host, port).
     case gateway(host: String, key: String)
 
+    static var localRootplex: Self {
+        let home = ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"] ?? NSHomeDirectory()
+        return .localSocket(path: home + "/Library/Application Support/rootplex/server.sock")
+    }
+
     var displayName: String {
         switch self {
         case .localSocket:
+            if self == .localRootplex { return "Rootplex" }
             return String(localized: "This Mac", comment: "Name of a Rex server running on the same Mac")
         case .paired(_, let name):
             return name.isEmpty ? "Rex" : name
@@ -46,6 +52,7 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
     var kindLabel: String {
         switch self {
         case .localSocket:
+            if self == .localRootplex { return String(localized: "This Mac") }
             return String(localized: "Rex", comment: "Rex server on this machine")
         case .gateway:
             return String(localized: "Rex over SSH", comment: "Rex server reached through an SSH connection")

@@ -39,6 +39,12 @@ struct RexConnectView: View {
         List {
             if RexEndpoint.localSocket(path: nil).isAvailable {
                 Section {
+                    row(title: "Rootplex",
+                        detail: String(localized: "The Rootplex server running on this Mac"),
+                        symbol: "desktopcomputer") {
+                        onConnect(.localRootplex)
+                    }
+                    .themedRow()
                     row(title: String(localized: "This Mac", comment: "Rex server on the same Mac"),
                         detail: String(localized: "The Rex server running on this Mac", comment: "Rex connect row detail"),
                         symbol: "desktopcomputer") {

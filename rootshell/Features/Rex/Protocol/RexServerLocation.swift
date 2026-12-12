@@ -23,14 +23,22 @@ nonisolated struct RexServerLocation: Equatable, Sendable {
         let rexVersion: String?
     }
 
+    /// Use the same selection for session discovery and attachment. A stopped
+    /// installation must never hide a running server on the same host.
+    static let selectExecutable = """
+        _rp=$(command -v rootplex 2>/dev/null) || _rp=""; \
+        _rex=$(command -v rex 2>/dev/null) || \
+        _rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"; \
+        _server_running() { "$1" --autostart=false --timeout 1s whoami --json >/dev/null 2>&1; }; \
+        if [ -x "$_rp" ] && { [ ! -x "$_rex" ] || _server_running "$_rp" || \
+        ! _server_running "$_rex"; }; then _rex="$_rp"; fi;
+        """ + " "
+
     /// The command that asks. With `autostart` off it never starts a server,
     /// which is what looking around must not do; connecting may.
     static func command(autostart: Bool, pathPrefix: String) -> (command: String, nonce: String) {
         let nonce = String(UUID().uuidString.prefix(8))
-        // A Mac that runs the server from its app has no `rex` on PATH.
-        let script = "_rex=$(command -v rex 2>/dev/null) || "
-            + "_rex=\"$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/"
-            + "Rex Server.app/Contents/MacOS/rex\"; "
+        let script = selectExecutable
             + "echo \"::REX_START_\(nonce)::\"; "
             + "if [ -x \"$_rex\" ]; then echo \"::REX:INSTALLED::\"; "
             + "\"$_rex\" --autostart=\(autostart) --timeout 5s whoami --json 2>/dev/null; fi; "

@@ -33,11 +33,8 @@ nonisolated enum RexDiscoveryCommand {
     /// looking for sessions must never start a server.
     static func section(nonce: String, skipCaptures: Bool) -> String {
         let rex = "\"$_rex\" --autostart=false --timeout 3s"
-        // A Mac that runs the server from its app has no `rex` on PATH.
         var script = "echo \"\(startMarker(nonce))\"; "
-            + "_rex=$(command -v rex 2>/dev/null) || "
-            + "_rex=\"$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/"
-            + "Rex Server.app/Contents/MacOS/rex\"; "
+            + RexServerLocation.selectExecutable
             + "if [ -x \"$_rex\" ]; then "
             + "\(rex) ls --json 2>/dev/null; echo; "
             + "echo \"\(clientsMarker)\"; "
