@@ -408,44 +408,118 @@ final class RexProtocolTests: XCTestCase {
         let names = actions.compactMap { $0["name"] as? String }
         XCTAssertEqual(Set(names).count, actions.count)
         XCTAssertTrue(names.contains("client.url.open"))
-        for action in RexBrowserAction.allCases { XCTAssertTrue(names.contains(action.rawValue)) }
+        for action in RexLocalPaneAction.allCases { XCTAssertTrue(names.contains(action.rawValue)) }
         let open = try XCTUnwrap(actions.first { $0["name"] as? String == "client.browser.open" })
         let args = try XCTUnwrap(open["args"] as? [String: Any])
         XCTAssertEqual(args["required"] as? [String], ["url"])
         let properties = try XCTUnwrap(args["properties"] as? [String: [String: Any]])
         XCTAssertEqual(properties["placement"]?["enum"] as? [String], ["right", "left", "down", "up", "floating"])
+        XCTAssertNotNil(properties["route"])
+        XCTAssertEqual(RexLocalPaneAction.route.info.args?.required, ["route"])
+        XCTAssertTrue(names.contains("client.screen_sharing.open"))
         let server = Data(#"{"actions":[{"name":"preview","kind":"lua","args":{"properties":{"n":{"type":"integer"}}}}]}"#.utf8)
         XCTAssertEqual(try Rex.decoder.decode(RexKeymapResult.self, from: server).actions?.first?.name, "preview")
     }
 
     func testBrowserArgumentsRejectUnsafeURLsAndInvalidTargets() throws {
-        let open = RexBrowserAction.open
+        let open = RexLocalPaneAction.open
         let url = "http://localhost:3000/?a=1&b=2"
         let args = try open.arguments(JSONEncoder().encode(["url": url]))
         XCTAssertEqual(args.url?.absoluteString, url)
         XCTAssertEqual(args.placement, .right)
         XCTAssertThrowsError(try open.arguments(nil))
-        XCTAssertThrowsError(try RexBrowserAction.navigate.arguments(nil))
+        XCTAssertThrowsError(try RexLocalPaneAction.navigate.arguments(nil))
         for invalid in ["file:///tmp/test", "rootshell://rex/local", "javascript:alert(1)", "data:,text",
                         "https:///path", "http://localhost:0", "http://localhost:65536",
                         "https://user@localhost:8443", "https://user:secret@localhost:8443"] {
             XCTAssertThrowsError(try open.arguments(JSONEncoder().encode(["url": invalid])), invalid)
         }
         XCTAssertThrowsError(try open.arguments(Data(#"{"url":"https://rootshell.com","placement":"tab"}"#.utf8)))
-        XCTAssertThrowsError(try RexBrowserAction.list.arguments(JSONEncoder().encode(["pane": UUID().uuidString])))
+        XCTAssertThrowsError(try RexLocalPaneAction.list.arguments(JSONEncoder().encode(["pane": UUID().uuidString])))
         for invalid in [#"{"pane":42}"#, #"{"pane":null}"#, #"{"pane":"abc"}"#, #"{"paen":"x"}"#] {
-            XCTAssertThrowsError(try RexBrowserAction.close.arguments(Data(invalid.utf8)))
+            XCTAssertThrowsError(try RexLocalPaneAction.close.arguments(Data(invalid.utf8)))
         }
+    }
+
+    func testBrowserRouteArguments() throws {
+        let routes: [(String, RexBrowserRoute)] = [
+            ("automatic", .network(.automatic)), ("wifi", .network(.wifi)),
+            ("wired", .network(.wired)), ("cellular", .network(.cellular)),
+            ("never-cellular", .network(.neverCellular)), ("interface:en0", .network(.interface("en0"))),
+            ("gateway", .gateway), ("tailnet", .tailnet), ("exit-node:n123", .exitNode("n123")),
+            ("ssh:Build Mac", .ssh("Build Mac", firstHop: .automatic)),
+            ("tssh:Dev", .tssh("Dev")), ("profile:Lab: East", .profile("Lab: East")),
+        ]
+        for (text, route) in routes {
+            let data = try JSONEncoder().encode(["route": text])
+            XCTAssertEqual(try RexLocalPaneAction.route.arguments(data).route, route)
+            let navigation = try JSONEncoder().encode(["url": "https://example.org", "route": text])
+            XCTAssertEqual(try RexLocalPaneAction.open.arguments(navigation).route, route)
+            XCTAssertEqual(try RexLocalPaneAction.navigate.arguments(navigation).route, route)
+        }
+        let args = try RexLocalPaneAction.route.arguments(Data(#"{"route":"ssh:Lab","first_hop":"wifi"}"#.utf8))
+        XCTAssertEqual(args.route, .ssh("Lab", firstHop: .wifi))
+        XCTAssertNil(try RexLocalPaneAction.navigate.arguments(Data(#"{"url":"https://example.org"}"#.utf8)).route)
+    }
+
+    func testInvalidRouteNeverDefaultsToAutomatic() throws {
+        XCTAssertThrowsError(try RexLocalPaneAction.route.arguments(nil))
+        for text in ["", "vpn", "ssh", "ssh:", "tssh: ", "profile:", "gateway:other", "interface:",
+                     "interface:en0:en1", "exit-node:", "tailnet:private", "wifi:foo"] {
+            let data = try JSONEncoder().encode(["url": "https://example.org", "route": text])
+            XCTAssertThrowsError(try RexLocalPaneAction.open.arguments(data), text)
+        }
+        for value in [#"{"first_hop":"wifi"}"#, #"{"route":"wifi","first_hop":"wired"}"#,
+                      #"{"route":"ssh:lab","first_hop":"tailnet"}"#, #"{"route":"gateway","url":"https://example.org"}"#] {
+            XCTAssertThrowsError(try RexLocalPaneAction.route.arguments(Data(value.utf8)))
+        }
+        XCTAssertThrowsError(try RexLocalPaneAction.reload.arguments(Data(#"{"route":"wifi"}"#.utf8)))
+    }
+
+    func testProfileSelectionRequiresOneEligibleMatch() throws {
+        let a = UUID(), b = UUID(), missing = UUID()
+        let profiles = [(a, "Lab", true), (b, "Lab", true), (UUID(), "Desk", false),
+                        (UUID(), "Desk", true), (UUID(), missing.uuidString, true)]
+        func resolve(_ text: String) throws -> UUID {
+            try RexProfileSelector.resolve(text, in: profiles) { p in p.2 ? (p.0, p.1) : nil }.0
+        }
+        XCTAssertEqual(try resolve(a.uuidString.lowercased()), a)
+        XCTAssertEqual(try resolve("Desk"), profiles[3].0)
+        XCTAssertThrowsError(try resolve("Lab"))
+        XCTAssertThrowsError(try resolve("Unknown"))
+        XCTAssertThrowsError(try resolve(profiles[2].0.uuidString))
+        XCTAssertThrowsError(try resolve(missing.uuidString))
+    }
+
+    func testScreenSharingUsesOnlySavedProfilesAndKeepsOriginatingBlock() throws {
+        let open = RexLocalPaneAction.openScreen
+        XCTAssertEqual(open.info.args?.required, ["profile"])
+        XCTAssertEqual(open.info.args?.properties["placement"]?.enum, RexLocalPaneAction.open.info.args?.properties["placement"]?.enum)
+        XCTAssertEqual(try open.arguments(Data(#"{"profile":"Desk"}"#.utf8)).placement, .right)
+        for bad in ["{}", #"{"profile":" "}"#, #"{"profile":12}"#, #"{"profile":"Desk","password":"x"}"#,
+                    #"{"profile":"Desk","host":"x"}"#, #"{"profile":"Desk","placement":"tab"}"#] {
+            XCTAssertThrowsError(try open.arguments(Data(bad.utf8)))
+        }
+        let raw = Data(#"{"client_actions":[{"action":"client.screen_sharing.open","args":{"profile":"Office Mac","placement":"floating"}},{"action":"client.browser.route","args":{"route":"wifi"}}]}"#.utf8)
+        let queued = RexRunActionResult(raw: raw).queued(sessionID: "session:s", blockID: "block:b")
+        XCTAssertEqual(queued.map(\.blockID), ["block:b", "block:b"])
+        let args = try open.arguments(XCTUnwrap(queued.first).args)
+        XCTAssertEqual(args.profile, "Office Mac")
+        XCTAssertEqual(args.placement, .floating)
+        let pane = UUID()
+        let focus = try RexLocalPaneAction.focusScreen.arguments(JSONEncoder().encode(["pane": pane.uuidString]))
+        XCTAssertThrowsError(try focus.target(in: [UUID()], focused: nil))
+        XCTAssertThrowsError(try RexLocalPaneAction.closeScreen.arguments(Data(#"{"profile":"Desk"}"#.utf8)))
     }
 
     func testBrowserTargetNeverFallsBackFromAnExplicitPane() throws {
         let a = UUID(), b = UUID()
-        let implicit = try RexBrowserAction.reload.arguments(nil)
+        let implicit = try RexLocalPaneAction.reload.arguments(nil)
         XCTAssertEqual(try implicit.target(in: [a, b], focused: b), b)
         XCTAssertEqual(try implicit.target(in: [a], focused: nil), a)
         XCTAssertThrowsError(try implicit.target(in: [], focused: nil))
         XCTAssertThrowsError(try implicit.target(in: [a, b], focused: nil))
-        let explicit = try RexBrowserAction.close.arguments(JSONEncoder().encode(["pane": a.uuidString]))
+        let explicit = try RexLocalPaneAction.close.arguments(JSONEncoder().encode(["pane": a.uuidString]))
         XCTAssertEqual(try explicit.target(in: [a, b], focused: b), a)
         XCTAssertThrowsError(try explicit.target(in: [b], focused: b))
     }
@@ -454,7 +528,7 @@ final class RexProtocolTests: XCTestCase {
         for scalar in [#""foo""#, "1"] {
             let raw = Data(#"{"client_actions":[{"action":"client.browser.close","args":\#(scalar)}]}"#.utf8)
             let item = try XCTUnwrap(RexRunActionResult(raw: raw).queued(sessionID: nil).first)
-            XCTAssertThrowsError(try RexBrowserAction.close.arguments(item.args))
+            XCTAssertThrowsError(try RexLocalPaneAction.close.arguments(item.args))
         }
     }
 
@@ -462,7 +536,7 @@ final class RexProtocolTests: XCTestCase {
         let raw = Data(#"{"client_actions":[{"action":"client.browser.open","args":{"placement":"floating","url":"https://rootshell.com"}},{"action":"client.browser.reload"},{"action":"pane.split"}]}"#.utf8)
         let queued = RexRunActionResult(raw: raw).queued(sessionID: "session:s", blockID: "block:b")
         XCTAssertEqual(queued.map(\.blockID), ["block:b", "block:b", nil])
-        let action = try XCTUnwrap(RexBrowserAction(rawValue: queued[0].action))
+        let action = try XCTUnwrap(RexLocalPaneAction(rawValue: queued[0].action))
         XCTAssertEqual(try action.arguments(queued[0].args).placement, .floating)
         XCTAssertEqual(queued[1].action, "client.browser.reload")
     }

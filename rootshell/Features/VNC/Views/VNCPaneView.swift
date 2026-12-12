@@ -404,6 +404,16 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         clipboardSynchronizer.setHostWindowActive(false)
         applyClipboardSyncDefault(encryption: session.negotiatedContentEncryption)
         let sessionLabel = config.displayName
+
+        // Jump-tunnel host-key and certificate prompts ride the per-window
+        // alert queue of whichever window holds the pane when they arrive.
+        onHostKeyValidation = { @Sendable [weak self] request in
+            await MainAlertController.routeHostKeyValidation(request, sessionLabel: sessionLabel, from: self)
+        }
+        onCertificateValidation = { @Sendable [weak self] request in
+            await MainAlertController.routeCertificateValidation(request, sessionLabel: sessionLabel, from: self)
+        }
+
         clipboardSynchronizer.onTransfer = { direction, text in
             let source: ClipboardEntry.Source = switch direction {
             case .deviceToRemote:

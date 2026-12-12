@@ -217,7 +217,7 @@ struct RexHostView: View {
     private var remoteControl: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Remote Control", isOn: $remoteControlEnabled)
-            Text("Lets programs on a Rex server open links and files, manage tabs and splits, and control browser panes in its windows. Only enable this for servers you trust.")
+            Text("Programs on a Rex server can open links and files, manage tabs and splits, control browser panes and their routes, and open saved Screen Sharing profiles. Only enable this for servers you trust.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

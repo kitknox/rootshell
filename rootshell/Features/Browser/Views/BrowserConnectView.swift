@@ -23,7 +23,7 @@ enum BrowserPaneOptions {
         if tab.splitTree.isEmpty {
             self = .tabOnly
         } else {
-            self = tab.splitTree.root == nil && tab.focusedBrowser == nil ? .floating : .all
+            self = tab.splitTree.root == nil && !tab.hasFocusedLocalPane ? .floating : .all
         }
     }
 

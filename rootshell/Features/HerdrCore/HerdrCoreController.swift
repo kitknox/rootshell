@@ -182,7 +182,7 @@ final class HerdrCoreController {
         if let tabsModel {
             for tab in tabs.values {
                 tab.playCloseEffect()
-                tab.closeMultiplexerBrowsers()
+                tab.closeMultiplexerLocalPanes()
             }
             let removed = Set(tabs.values.map(\.id))
             if let selected = tabsModel.selectedTabID, removed.contains(selected) {

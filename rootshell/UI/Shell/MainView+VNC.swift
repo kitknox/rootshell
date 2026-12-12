@@ -29,8 +29,7 @@ extension MainView {
     /// stamping and `isLogicallyFocused` before the pane joins the view
     /// hierarchy (`containingTabID` is stamped by the insertion cores).
     /// Window-state restore reuses it (stable `uuid`, `logicallyFocused:
-    /// false` — the restore path focuses only the selected tab's saved pane)
-    /// so host-key wiring stays in one place.
+    /// false` — the restore path focuses only the selected tab's saved pane).
     func makeVNCPane(
         config: VNCConnectionConfig,
         sourceProfileID: UUID?,
@@ -44,15 +43,6 @@ extension MainView {
         pane.setWindowActive(isWindowFocused)
         pane.isLogicallyFocused = logicallyFocused
 
-        // Jump-tunnel host-key and certificate prompts ride the per-window
-        // alert queue of whichever window holds the pane when they arrive.
-        let sessionLabel = config.displayName
-        pane.onHostKeyValidation = { @Sendable [weak pane] request in
-            await MainAlertController.routeHostKeyValidation(request, sessionLabel: sessionLabel, from: pane)
-        }
-        pane.onCertificateValidation = { @Sendable [weak pane] request in
-            await MainAlertController.routeCertificateValidation(request, sessionLabel: sessionLabel, from: pane)
-        }
         return pane
     }
 

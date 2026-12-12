@@ -729,7 +729,7 @@ extension MainView {
         let tab = terminals[tabIndex]
         let remaining = tab.isMultiplexerWindow ? rest : LocalFloatingPanes.settled(rest)
         let neighbor = container?.findNeighbor(of: node)?.leftmostLeaf()
-        if pane is BrowserPaneView, !(neighbor is BrowserPaneView), let previous = tab.browserReturnTarget(in: remaining) {
+        if pane is any ConnectionPane, !(neighbor is any ConnectionPane), let previous = tab.localPaneReturnTarget(in: remaining) {
             return (remaining, previous)
         }
         return (remaining, neighbor)

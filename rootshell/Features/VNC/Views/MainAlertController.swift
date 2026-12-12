@@ -587,6 +587,11 @@ import UserNotifications
         controllersByWindow[windowId] = WeakController(controller: controller)
     }
 
+    /// Server-driven window removal bypasses MainView's normal close path.
+    static func withdrawPrompts(for pane: any ConnectionPane) {
+        controllersByWindow[pane.windowId]?.controller?.withdrawPrompts(owner: pane.uuid)
+    }
+
     /// A tab moving between windows takes its queued prompts along, so they
     /// show, and are withdrawn, where the tab now lives. Without a live
     /// destination they stay, and the source's teardown rejects them.

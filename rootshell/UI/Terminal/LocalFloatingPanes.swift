@@ -40,7 +40,7 @@ final class LocalFloatingPanes: FloatingPaneController {
 
     /// A local layout, or a server tab with client-owned panes.
     static func manages(_ tab: TabModel) -> Bool {
-        holds(tab) || tab.splitTree.root?.leaves().contains { $0 is BrowserPaneView } == true
+        holds(tab) || tab.splitTree.root?.leaves().contains { $0 is any ConnectionPane } == true
             || !tab.splitTree.hiddenLayers.isEmpty || tab.splitTree.floating.contains { isLocalLayer($0.id) }
     }
 
@@ -105,7 +105,7 @@ final class LocalFloatingPanes: FloatingPaneController {
     /// The layout keeps another pane, so it never empties.
     func canFloat(pane view: SplitPaneView) -> Bool {
         if let terminal = view.asTerminal, let server { return server.canFloat(terminal) }
-        guard let tab = Self.tab(of: view), Self.holds(tab) || view is BrowserPaneView,
+        guard let tab = Self.tab(of: view), Self.holds(tab) || view is any ConnectionPane,
               let root = tab.splitTree.root,
               root.contains(view) else { return false }
         return root.leaves().count > 1
@@ -176,8 +176,8 @@ final class LocalFloatingPanes: FloatingPaneController {
         // `settled` keeps a local tab's layout from emptying.
         let rest = tab.splitTree.remove(.leaf(view: pane))
         guard let anchor = (rest.zoomed ?? rest.root)?.rightmostLeaf() else { return }
-        if tab.isMultiplexerWindow, let browser = pane as? BrowserPaneView {
-            if let docked = try? rest.insertingMultiplexerBrowser(browser, beside: anchor, direction: .right) {
+        if tab.isMultiplexerWindow, pane is any ConnectionPane {
+            if let docked = try? rest.insertingMultiplexerPane(pane, beside: anchor, direction: .right) {
                 tab.splitTree = docked
             }
         } else if let docked = try? rest.insert(view: pane, at: anchor, direction: .right) {
@@ -283,7 +283,7 @@ final class LocalFloatingPanes: FloatingPaneController {
         let focused = tab.focusedPane
         if minimized {
             guard let focused, moved.contains(where: { $0.node.contains(focused) }) else { return }
-            let next = tab.browserReturnTarget(in: tree) ?? tree.floating.last?.node.leftmostLeaf()
+            let next = tab.localPaneReturnTarget(in: tree) ?? tree.floating.last?.node.leftmostLeaf()
                 ?? (tree.zoomed ?? tree.root)?.leftmostLeaf()
             if let next {
                 focus(next, in: tab)

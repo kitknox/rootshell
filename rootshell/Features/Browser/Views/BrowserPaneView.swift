@@ -739,15 +739,22 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     /// Moves this tab to `route`. WebKit sets the proxy per website data
     /// store, so the tab joins that route's session and its page is rebuilt
-    /// there with its back and forward history.
-    func changeRoute(_ route: BrowserRoute) {
-        guard route != session.route, !isClosed else { return }
+    /// there with its back and forward history. A simultaneous navigation
+    /// starts fresh so the old page never loads on the new route.
+    func changeRoute(_ route: BrowserRoute, loading destination: URL? = nil) {
+        guard !isClosed else { return }
+        guard route != session.route else {
+            if let destination { load(destination) }
+            return
+        }
         pendingLoad?.cancel()
+        // A queued route change can arrive before the first GET commits.
+        let nextPage = destination ?? (webView?.url == nil ? pendingGET : nil)
         pendingGET = nil
         expandChrome()
         faviconTask?.cancel()
         faviconTask = nil
-        let state = webView?.interactionState
+        let state = nextPage == nil ? webView?.interactionState : nil
         let url = webView?.url ?? model.url
         if let old = webView {
             observations.removeAll()
@@ -766,11 +773,26 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         BrowserSessions.retain(session)
         BrowserSessions.release(previous)
         model.route = route
+        // The old web view stopped after its observers were detached.
+        model.isLoading = false
+        model.progress = 0
+        if let nextPage {
+            model.url = nextPage
+            model.title = ""
+            model.canGoBack = false
+            model.canGoForward = false
+            model.isSecure = false
+        }
         observeFavicon()
         refreshTitle()
         chromeHost?.rootView = BrowserChromeView(pane: self, model: model, session: session)
         overlayHost?.rootView = BrowserOverlayView(pane: self, model: model, session: session)
         if isLogicallyFocused { session.presenter = self }
+        if let nextPage {
+            load(nextPage)
+            scheduleStateSave()
+            return
+        }
         let webView = ensureWebView(loadsInitialPage: false)
         pendingLoad = Task {
             guard await routeReady(for: webView) else { return }

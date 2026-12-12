@@ -1600,8 +1600,8 @@ final class TmuxController {
             guard let pending = pendingSplitFocus[windowId] else { return false }
             return !pending.existingPaneIds.contains(paneId)
         }()
-        // A remote focus echo must not take the keyboard from a local page.
-        if !isLocalSplitFocus, tab.focusedBrowser != nil { return }
+        // A remote focus echo must not take the keyboard from a local pane.
+        if !isLocalSplitFocus, tab.hasFocusedLocalPane { return }
         // Before the flag-consuming checks below. ROOTSHELL-TMUX (id=tmux-focus-echo-gate)
         if !isLocalSplitFocus, localFocusGate.suppresses(windowId: windowId, paneId: paneId) {
             TmuxDebugLogger.shared.event("FOCUS", "ignored stale local echo win=\(windowId) pane=\(paneId)")
@@ -1702,7 +1702,7 @@ final class TmuxController {
         let windowsToRemove = windowTabs.filter { !windowIds.contains($0.key) }
         for tab in windowsToRemove.values {
             tab.playCloseEffect()
-            tab.closeMultiplexerBrowsers()
+            tab.closeMultiplexerLocalPanes()
         }
 
         // cleanup() unregisters the surface; a bare removal would leave it dangling.
@@ -2310,10 +2310,10 @@ final class TmuxController {
         let selectedID = hostModel.selectedTabID
         let groupedNeighborID = selectedID.flatMap { hostModel.groupedCloseNeighbor(for: $0) }
         clearPendingSplitFocus(windowId: windowId)
-        // Keep the panes alive for rollback, but suspend browser playback
-        // and release any focused web view or address field immediately.
+        // Keep the panes alive for rollback, but release local keyboard
+        // capture and suspend rendering immediately.
         for pane in tab.splitTree {
-            if pane.isLogicallyFocused, pane is BrowserPaneView { pane.focusDidChange(false) }
+            if pane.isLogicallyFocused, pane is any ConnectionPane { pane.focusDidChange(false) }
             pane.isLogicallyFocused = false
             pane.asTerminal?.shouldBecomeFirstResponderWhenReady = false
             pane.setOcclusion(false)

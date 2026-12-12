@@ -489,7 +489,7 @@ extension HerdrController {
         let staleTabs = tabs.filter { !tabIds.contains($0.key) }
         for tab in staleTabs.values {
             tab.playCloseEffect()
-            tab.closeMultiplexerBrowsers()
+            tab.closeMultiplexerLocalPanes()
         }
         let removedIDs = Set(staleTabs.values.map(\.id))
         let selectedID = tabsModel.selectedTabID
@@ -688,7 +688,7 @@ extension HerdrController {
         }
         let layoutFocus = paneInfos[layout.focused_pane_id].flatMap { paneViews[$0.terminal_id] }
         let survivingFocus = tab.focusedTerminal.flatMap { root.node(view: $0) != nil ? $0 : nil }
-        if tab.focusedBrowser == nil, let view = layoutFocus ?? survivingFocus ?? tree.shownTerminalLeaves.first {
+        if !tab.hasFocusedLocalPane, let view = layoutFocus ?? survivingFocus ?? tree.shownTerminalLeaves.first {
             // A matching focused-pane reference does not imply UIKit focus:
             // selection can precede this tree, or a rebuild can reparent it.
             if tab.focusedPane !== view || (tabsModel.selectedTabID == tab.id &&
@@ -867,7 +867,7 @@ extension HerdrController {
             tabsModel.selectedTabID = tab.id
             tabsModel.pendingScrollToTabID = tab.id
             showPanesIfSelected(in: tab)
-            if tab.focusedBrowser == nil, let view = tab.focusedTerminal ?? tab.splitTree.shownTerminalLeaves.first {
+            if !tab.hasFocusedLocalPane, let view = tab.focusedTerminal ?? tab.splitTree.shownTerminalLeaves.first {
                 focusPane(view, in: tab)
             }
         } else if let serverFocusedPaneID {
@@ -962,7 +962,7 @@ extension HerdrController {
             paneInfos[pane.pane_id] = updated
         }
         // Someone else drives a tab they own; their pane focus stays theirs.
-        guard tab.focusedBrowser == nil, tabGeometryStates[info.tab_id]?.isOwnedElsewhere != true else {
+        guard !tab.hasFocusedLocalPane, tabGeometryStates[info.tab_id]?.isOwnedElsewhere != true else {
             refreshTitle(of: tab)
             return
         }

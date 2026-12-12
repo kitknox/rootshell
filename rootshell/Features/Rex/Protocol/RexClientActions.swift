@@ -97,17 +97,104 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     }
 }
 
-/// A browser is local to one Rex window. Its pane UUID is never a Rex block ID.
-nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
+/// Route selectors are parsed before accessing any local profiles. A miss
+/// must never silently switch a page to the default network.
+nonisolated enum RexBrowserRoute: Equatable, Sendable {
+    case network(Path)
+    case tailnet
+    case exitNode(String)
+    case ssh(String, firstHop: Path)
+    case tssh(String)
+    case profile(String)
+    case gateway
+
+    enum Path: Equatable, Sendable {
+        case automatic, wifi, cellular, wired, neverCellular, interface(String)
+
+        init(_ text: String) throws {
+            switch text {
+            case "automatic": self = .automatic
+            case "wifi": self = .wifi
+            case "cellular": self = .cellular
+            case "wired": self = .wired
+            case "never-cellular": self = .neverCellular
+            default:
+                let name = text.dropFirst("interface:".count)
+                guard text.hasPrefix("interface:"), !name.isEmpty,
+                      name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }) else {
+                    throw RexActionFailure.refused("Invalid browser route or network path")
+                }
+                self = .interface(String(name))
+            }
+        }
+    }
+
+    init(_ text: String, firstHop: String?) throws {
+        let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard firstHop == nil || parts[0] == "ssh" else {
+            throw RexActionFailure.refused("first_hop requires an ssh route")
+        }
+        if parts.count == 2 {
+            let value = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { throw RexActionFailure.refused("Missing route target") }
+            switch parts[0] {
+            case "ssh": self = .ssh(value, firstHop: try Path(firstHop ?? "automatic"))
+            case "tssh": self = .tssh(value)
+            case "profile": self = .profile(value)
+            case "exit-node": self = .exitNode(value)
+            default: self = .network(try Path(text))
+            }
+        } else {
+            switch text {
+            case "gateway": self = .gateway
+            case "tailnet": self = .tailnet
+            default: self = .network(try Path(text))
+            }
+        }
+    }
+}
+
+/// Only eligible profiles participate. A UUID never falls back to a
+/// similarly named profile, even when its original profile is gone.
+nonisolated enum RexProfileSelector {
+    static func resolve<Profile>(_ selector: String, in profiles: [Profile],
+                                 identity: (Profile) -> (id: UUID, name: String)?) throws -> Profile {
+        let id = UUID(uuidString: selector)
+        let matches = profiles.filter { profile in
+            guard let candidate = identity(profile) else { return false }
+            return id.map { candidate.id == $0 } ?? (candidate.name == selector)
+        }
+        guard matches.count == 1, let profile = matches.first else {
+            throw RexActionFailure.refused("Specify a unique saved profile name or UUID of the requested type")
+        }
+        return profile
+    }
+}
+
+/// A local pane belongs to one Rex window. Its UUID is never a Rex block ID.
+nonisolated enum RexLocalPaneAction: String, CaseIterable, Sendable {
     case open = "client.browser.open"
     case list = "client.browser.list"
     case navigate = "client.browser.navigate"
+    case route = "client.browser.route"
     case back = "client.browser.back"
     case forward = "client.browser.forward"
     case reload = "client.browser.reload"
     case stop = "client.browser.stop"
     case focus = "client.browser.focus"
     case close = "client.browser.close"
+
+    case openScreen = "client.screen_sharing.open"
+    case listScreens = "client.screen_sharing.list"
+    case focusScreen = "client.screen_sharing.focus"
+    case closeScreen = "client.screen_sharing.close"
+
+    var isScreenSharing: Bool {
+        switch self {
+        case .openScreen, .listScreens, .focusScreen, .closeScreen: true
+        default: false
+        }
+    }
 
     enum Placement: String, CaseIterable, Sendable {
         case right, left, down, up, floating
@@ -118,6 +205,11 @@ nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
         case .open: "Open Browser Pane"
         case .list: "List Browser Panes"
         case .navigate: "Navigate Browser Pane"
+        case .route: "Change Browser Route"
+        case .openScreen: "Open Screen Sharing Pane"
+        case .listScreens: "List Screen Sharing Panes"
+        case .focusScreen: "Focus Screen Sharing Pane"
+        case .closeScreen: "Close Screen Sharing Pane"
         case .back: "Go Back"
         case .forward: "Go Forward"
         case .reload: "Reload Page"
@@ -125,7 +217,8 @@ nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
         case .focus: "Focus Browser Pane"
         case .close: "Close Browser Pane"
         }
-        return RexClientActionInfo(name: rawValue, title: title, category: "Browser", args: self == .list ? nil : schema)
+        return RexClientActionInfo(name: rawValue, title: title, category: isScreenSharing ? "Screen Sharing" : "Browser",
+                                   args: schema.properties.isEmpty ? nil : schema)
     }
 
     private var schema: RexClientActionInfo.Schema {
@@ -134,24 +227,35 @@ nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
             args.properties["url"] = .init(description: "An HTTP or HTTPS URL.")
             args.required = ["url"]
         }
-        if self == .open {
-            args.properties["placement"] = .init(description: "Where to open the private pane. Defaults to right.",
+        if self == .open || self == .navigate || self == .route {
+            args.properties["route"] = .init(description: "automatic, wifi, cellular, wired, never-cellular, interface:NAME, tailnet, exit-node:ID, gateway, ssh:PROFILE, tssh:PROFILE or profile:BROWSER. Profiles take a name or UUID.")
+            args.properties["first_hop"] = .init(description: "Network path to the SSH server. Defaults to automatic.")
+            if self == .route { args.required = ["route"] }
+        }
+        if self == .openScreen {
+            args.properties["profile"] = .init(description: "Saved Screen Sharing profile name or UUID.")
+            args.required = ["profile"]
+        }
+        if self == .open || self == .openScreen {
+            args.properties["placement"] = .init(description: "Where to open the pane. Defaults to right.",
                                                  enum: Placement.allCases.map(\.rawValue))
-        } else if self != .list {
-            args.properties["pane"] = .init(description: "Browser UUID from client.browser.list. Defaults to the focused or only browser in this window.")
+        } else if self != .list && self != .listScreens {
+            args.properties["pane"] = .init(description: "Pane UUID from \(isScreenSharing ? "client.screen_sharing.list" : "client.browser.list"). Defaults to the focused or only pane of this kind in this window.")
         }
         return args
     }
 
     struct Arguments: Sendable {
         var url: URL?
+        var route: RexBrowserRoute?
+        var profile: String?
         var placement: Placement = .right
         var pane: UUID?
 
         func target(in panes: [UUID], focused: UUID?) throws -> UUID {
             if let id = pane ?? focused, panes.contains(id) { return id }
             if pane == nil, panes.count == 1 { return panes[0] }
-            throw RexActionFailure.refused("No matching browser in this Rex window. Specify pane from client.browser.list.")
+            throw RexActionFailure.refused("Specify a matching pane UUID in this Rex window.")
         }
     }
 
@@ -172,6 +276,17 @@ nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
             }
             args.url = url
         }
+        if let route = values["route"] {
+            args.route = try RexBrowserRoute(route, firstHop: values["first_hop"])
+        } else if self == .route || values["first_hop"] != nil {
+            throw RexActionFailure.refused("Missing route")
+        }
+        if self == .openScreen {
+            guard let profile = values["profile"]?.trimmingCharacters(in: .whitespacesAndNewlines), !profile.isEmpty else {
+                throw RexActionFailure.refused("Specify a saved Screen Sharing profile name or UUID")
+            }
+            args.profile = profile
+        }
         if let value = values["placement"] {
             guard let placement = Placement(rawValue: value) else {
                 throw RexActionFailure.refused("placement must be right, left, down, up or floating")
@@ -180,7 +295,7 @@ nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
         }
         if let value = values["pane"] {
             guard let id = UUID(uuidString: value) else {
-                throw RexActionFailure.refused("pane must be a UUID from client.browser.list")
+                throw RexActionFailure.refused("pane must be a UUID")
             }
             args.pane = id
         }
@@ -189,7 +304,7 @@ nonisolated enum RexBrowserAction: String, CaseIterable, Sendable {
 }
 
 nonisolated struct RexKeymapRequest: Encodable, Sendable {
-    let actions = RexClientAction.allCases.map(\.info) + RexBrowserAction.allCases.map(\.info)
+    let actions = RexClientAction.allCases.map(\.info) + RexLocalPaneAction.allCases.map(\.info)
     /// Only the configuration file's actions come back: block actions are
     /// reached through the panes themselves.
     var serverActions = "configured"
@@ -225,9 +340,9 @@ nonisolated struct RexRunActionResult: Sendable {
             guard let action = item["action"] as? String else { return nil }
             let args = item["args"].flatMap { $0 is NSNull ? nil : try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
             // A menu action may finish after the user has switched windows.
-            let browser = RexBrowserAction(rawValue: action) != nil
+            let localPane = RexLocalPaneAction(rawValue: action) != nil
             return RexPerformRequest(callID: "queued-\(index)", action: action, args: args, origin: "script",
-                                     sessionID: sessionID, blockID: browser ? blockID : nil, requesterName: nil)
+                                     sessionID: sessionID, blockID: localPane ? blockID : nil, requesterName: nil)
         }
     }
 }

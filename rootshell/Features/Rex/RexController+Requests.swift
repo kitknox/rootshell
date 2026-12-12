@@ -83,13 +83,13 @@ extension RexController {
     /// Runs one of this client's actions. Also used for the actions a
     /// server action queues for this client.
     private func carryOut(_ request: RexPerformRequest) async throws -> Data? {
-        if let browser = RexBrowserAction(rawValue: request.action) {
+        if let localPane = RexLocalPaneAction(rawValue: request.action) {
             let (tab, _) = target(sessionID: request.sessionID, blockID: request.blockID)
             guard let tab, request.sessionID == nil || tab.rexSessionId == request.sessionID,
                   request.sessionID != nil || request.blockID != nil || tabsModel?.selectedTabID == tab.id else {
                 throw RexActionFailure.refused("Select a Rex window or specify its session or block")
             }
-            return try await performBrowserAction(browser, request: request, in: tab)
+            return try await performLocalPaneAction(localPane, request: request, in: tab)
         }
         guard let action = RexClientAction(rawValue: request.action) else {
             throw RexActionFailure.unsupported("rootshell has no action named \(request.action)")
@@ -302,7 +302,7 @@ extension RexController {
                     .queued(sessionID: request.sessionId, blockID: request.blockId) {
                     guard self.generation == generation else { return }
                     // An action this client does not know is skipped.
-                    guard RexClientAction(rawValue: item.action) != nil || RexBrowserAction(rawValue: item.action) != nil else { continue }
+                    guard RexClientAction(rawValue: item.action) != nil || RexLocalPaneAction(rawValue: item.action) != nil else { continue }
                     _ = try await self.carryOut(item)
                 }
             } catch {

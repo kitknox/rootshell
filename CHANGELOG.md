@@ -18,7 +18,7 @@ Versions are listed as `release-build`, matching the version shown in Settings, 
 - **Open Terminal Links in rootshell Browser** in Settings > Connections > Browser lets you preview localhost pages through your SSH or tssh connection.
 - **Browser profiles** save a site and its route. Each profile keeps its own cookies. Ad and tracker blocking is on by default. Tap the shield to see blocked hosts or allow a site.
 - **Cmd+W on iPad** closes the focused browser pane, even while you edit its address.
-- **Rex Remote Control** lets Rex commands and Lua scripts control browser panes in their Rex windows, including pages you opened yourself. Enable it in Settings > Connections > Multiplexers.
+- **Rex Remote Control** lets Rex commands and Lua scripts control browser panes, choose their routes, and open saved Screen Sharing profiles in splits or floating panes. This includes control of browser panes you opened yourself. Enable it in Settings > Connections > Multiplexers.
 
 ### SSH Keys and Agent Forwarding
 

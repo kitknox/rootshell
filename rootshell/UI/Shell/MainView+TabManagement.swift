@@ -300,8 +300,8 @@ extension MainView {
         // Insert the new split and set focus
         do {
             let tab = terminals[tabIndex]
-            if tab.isMultiplexerWindow, let browser = pane as? BrowserPaneView {
-                tab.splitTree = try tab.splitTree.insertingMultiplexerBrowser(browser, beside: targetPane, direction: direction)
+            if tab.isMultiplexerWindow, pane is any ConnectionPane {
+                tab.splitTree = try tab.splitTree.insertingMultiplexerPane(pane, beside: targetPane, direction: direction)
             } else {
                 tab.splitTree = try tab.splitTree.insert(view: pane, at: targetPane, direction: direction)
             }

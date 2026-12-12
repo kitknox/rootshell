@@ -409,16 +409,15 @@ final class TabModel: Identifiable {
         }
     }
 
-    /// The terminal a local browser took focus from. It may move or
-    /// disappear while the user is on the page.
-    @ObservationIgnored weak var browserReturnTerminal: Ghostty.TerminalView?
+    /// The terminal a local pane took focus from. It may move or disappear.
+    @ObservationIgnored weak var localPaneReturnTerminal: Ghostty.TerminalView?
 
     /// Setting this rewires title/health observation.
     var focusedPane: SplitPaneView? {
         didSet {
             guard oldValue !== focusedPane else { return }
-            if isMultiplexerWindow, focusedPane is BrowserPaneView, let terminal = oldValue?.asTerminal {
-                browserReturnTerminal = terminal
+            if isMultiplexerWindow, focusedPane is any ConnectionPane, let terminal = oldValue?.asTerminal {
+                localPaneReturnTerminal = terminal
             }
             paneFocusRevision &+= 1
             groupingRevision &+= 1
@@ -431,9 +430,9 @@ final class TabModel: Identifiable {
     var focusedTerminal: Ghostty.TerminalView? {
         get { focusedPane as? Ghostty.TerminalView }
         set {
-            if let browser = focusedBrowser {
-                browser.isLogicallyFocused = false
-                browser.focusDidChange(false)
+            if let pane = focusedPane, pane is any ConnectionPane {
+                pane.isLogicallyFocused = false
+                pane.focusDidChange(false)
             }
             focusedPane = newValue
         }
@@ -2494,12 +2493,11 @@ final class TabsModel {
     }
 
     private static func groupingPane(for tab: TabModel) -> SplitPaneView? {
-        // Floating overlays never determine the host tab's group. A browser
-        // beside a terminal is a companion, so focusing it must not move
-        // the whole tab (and its swipe neighbors) into the Browser group.
+        // Floating overlays never determine the host tab's group. Focusing a
+        // browser or a local multiplexer split also keeps the terminal's group.
         guard let root = tab.splitTree.root else { return tab.splitTree.first ?? tab.focusedPane }
         let pane = tab.focusedPane.flatMap { root.contains($0) ? $0 : nil } ?? root.leftmostLeaf()
-        if pane is BrowserPaneView, tab.splitTree.isSplit,
+        if pane is BrowserPaneView || (tab.isMultiplexerWindow && pane is any ConnectionPane), tab.splitTree.isSplit,
            let terminal = root.leaves().first(where: { $0.asTerminal != nil }) {
             return terminal
         }

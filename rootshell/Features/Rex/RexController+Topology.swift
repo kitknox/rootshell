@@ -160,7 +160,7 @@ extension RexController {
         // The tab keeps its own focused pane while that pane is still in it;
         // the server's choice fills in when there is none.
         let requested = takeRequestedFocus(in: window, tree: tree)
-        if requested == nil, tab.focusedBrowser != nil { return }
+        if requested == nil, tab.hasFocusedLocalPane { return }
         let surviving = tab.focusedTerminal.flatMap { tree.contains($0) ? $0 : nil }
         let serverFocus = window.focusedBlockId.flatMap { paneViews[$0] }.flatMap { tree.contains($0) ? $0 : nil }
         // A pane zoomed over the whole window is the only one showing.
@@ -275,7 +275,7 @@ extension RexController {
         let staleTabs = tabs.filter { $0.value.rexSessionId == sessionID && !windows.contains($0.key) }
         for tab in staleTabs.values {
             tab.playCloseEffect()
-            tab.closeMultiplexerBrowsers()
+            tab.closeMultiplexerLocalPanes()
         }
 
         let staleBlocks = paneViews.filter { blockID, view in

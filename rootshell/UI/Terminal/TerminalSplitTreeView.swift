@@ -767,7 +767,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         if treeChanged {
             hasCompletedHerdrLayout = false
             let panes = tree.root?.leaves() ?? []
-            let mixed = panes.contains { $0 is BrowserPaneView } && panes.contains {
+            let mixed = panes.contains { $0 is any ConnectionPane } && panes.contains {
                 guard let terminal = $0.asTerminal else { return false }
                 return terminal.isMultiplexerPane || terminal.isHerdrCorePane || terminal.isRexPane
             }
@@ -876,18 +876,18 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
-    /// Lay out the browser branches outside the server subtree, leaving
+    /// Lay out the local branches outside the server subtree, leaving
     /// the latter one rectangular viewport even while it is zoomed.
-    private func layoutBrowserSplits(in tree: SplitTree<SplitPaneView>, used: inout Set<ObjectIdentifier>) -> CGRect? {
+    private func layoutLocalSplits(in tree: SplitTree<SplitPaneView>, used: inout Set<ObjectIdentifier>) -> CGRect? {
         guard let server = nestedServerRoot, let root = tree.root,
-              let path = root.path(to: server), !(tree.zoomed?.leftmostLeaf() is BrowserPaneView) else { return nil }
+              let path = root.path(to: server), !(tree.zoomed?.leftmostLeaf() is any ConnectionPane) else { return nil }
         var viewport = bounds
         var node = root
         for side in path.path {
             guard case .split(let split) = node else { return nil }
             let (left, right, divider) = frames(for: viewport, ratio: CGFloat(split.ratio), direction: split.direction)
-            let browserBounds = side == .left ? right : left
-            layout(node: side == .left ? split.right : split.left, in: browserBounds, layoutBounds: browserBounds,
+            let localBounds = side == .left ? right : left
+            layout(node: side == .left ? split.right : split.left, in: localBounds, layoutBounds: localBounds,
                    isRoot: false, projection: nil, usedTerminals: &used)
             addDivider(for: node, direction: split.direction, visibleFrame: divider, parentBounds: viewport, displayRatio: nil)
             node = side == .left ? split.left : split.right
@@ -910,7 +910,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
 
         var usedTerminals = Set<ObjectIdentifier>()
-        serverFrame = layoutBrowserSplits(in: tree, used: &usedTerminals)
+        serverFrame = layoutLocalSplits(in: tree, used: &usedTerminals)
         guard let rootNode = layoutRoot else {
             cleanupTerminalViews(keeping: [])
             hideUnusedDividers(from: dividerReuseIndex)
@@ -1428,8 +1428,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         parentBounds: CGRect? = nil
     ) {
         guard case .split(let split) = node else { return }
-        // A local browser divider has no corresponding server boundary.
-        guard !(split.left.rightmostLeaf() is BrowserPaneView || split.right.leftmostLeaf() is BrowserPaneView) else { return }
+        // A local pane divider has no corresponding server boundary.
+        guard !(split.left.rightmostLeaf() is any ConnectionPane || split.right.leftmostLeaf() is any ConnectionPane) else { return }
         // A Rex window: the native tree mirrors the server's, so this split's
         // ratio is the server split's ratio.
         if let before = split.left.rightmostLeaf().asTerminal, before.isRexPane {
@@ -1624,7 +1624,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// another pane is zoomed).
     func slotFrame(for pane: SplitPaneView) -> CGRect? {
         guard let tree, let rootNode = layoutRoot else { return nil }
-        if pane is BrowserPaneView, serverFrame != nil, let root = tree.root {
+        if pane is any ConnectionPane, serverFrame != nil, let root = tree.root {
             return slotFrame(for: pane, node: root, in: bounds, layoutBounds: bounds)
         }
         let contentRect = tmuxDeadMargin()
