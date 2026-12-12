@@ -5280,15 +5280,22 @@ extension Ghostty {
             // grid. This report says one was applied, but a later one may
             // have been since, so the terminal is asked where it is now.
             // Ahead of the checks below, which skip a size already sent on.
-            if applied != nil, let rex = session as? RexPaneSession, rex.output.isHolding {
-                confirmRexTerminalGrid(for: rex)
+            if let rex = session as? RexPaneSession {
+                if rex.output.isHolding { confirmRexTerminalGrid(for: rex) }
+                // A pinned grid and a late acknowledgement of a superseded
+                // layout can confirm the parser, but cannot size the block.
+                guard herdrTargetGrid == nil else { return }
+                if let applied, applied.cols != surfaceSize.columns || applied.rows != surfaceSize.rows { return }
             }
 
             // If the session instance changed (e.g., reconnect), resend size even if unchanged.
             let sessionID = ObjectIdentifier(session as AnyObject)
             let gridSize = applied.map { (rows: $0.rows, cols: $0.cols) }
                 ?? (rows: surfaceSize.rows, cols: surfaceSize.columns)
-            if !surfaceController.shouldSendPTYSize(for: sessionID, gridSize: gridSize) {
+            // Rex also reports its full slot while pinned. Only its resize
+            // queue sees both sources and can deduplicate them correctly.
+            let gridChanged = surfaceController.shouldSendPTYSize(for: sessionID, gridSize: gridSize)
+            if !gridChanged, !(session is RexPaneSession) {
                 // Debug log for cursor position bug investigation
                 Ghostty.logger.debug("updatePTYSize: skipped (cache hit) \(gridSize.rows)x\(gridSize.cols)")
                 return
@@ -5310,9 +5317,11 @@ extension Ghostty {
                 return
             }
 
-            // Debug log for cursor position bug investigation
-            let lastSizeStr = surfaceController.lastSentPTYGridDescription
-            Ghostty.logger.info("updatePTYSize: SENDING resize \(lastSizeStr) -> \(gridSize.rows)x\(gridSize.cols)")
+            if gridChanged {
+                let lastSizeStr = surfaceController.lastSentPTYGridDescription
+                Ghostty.logger.info("updatePTYSize: SENDING resize \(lastSizeStr) -> \(gridSize.rows)x\(gridSize.cols)")
+                invalidateWritingAssistance()
+            }
 
             let scale = contentScaleFactor
             let size = bounds.size
@@ -5324,10 +5333,9 @@ extension Ghostty {
                 pixelHeight: applied?.heightPx ?? UInt16(size.height * scale)
             )
             do {
-                invalidateWritingAssistance()
                 try session.setSize(ptySize)
-                surfaceController.markPTYSizeSent(gridSize)
-                if Self.logFrequentLayout {
+                if gridChanged { surfaceController.markPTYSizeSent(gridSize) }
+                if gridChanged, Self.logFrequentLayout {
                     Ghostty.logger.debug("   Sent size update to session: \(ptySize.rows)x\(ptySize.cols)")
                 }
             } catch {

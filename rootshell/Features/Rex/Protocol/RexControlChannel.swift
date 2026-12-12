@@ -252,12 +252,24 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
         as type: Value.Type,
         timeout: Duration = .seconds(30)
     ) async throws -> RexReply<Value> {
-        let response = send(method, payload)
-        let limit = Task { [weak self] in
+        try await reply(to: send(method, payload), as: type, timeout: timeout)
+    }
+
+    /// Bound the wait even when the caller needs to send synchronously to
+    /// preserve wire order before starting its task.
+    func reply<Value: Decodable & Sendable>(
+        to response: RexPendingResponse, as type: Value.Type, timeout: Duration = .seconds(30)
+    ) async throws -> RexReply<Value> {
+        let limit = Task {
             try? await Task.sleep(for: timeout)
             guard !Task.isCancelled else { return }
-            response.fulfill(.failure(RexError.timedOut(method: method)))
-            _ = self
+            // Whichever of timeout, reply or close takes the entry owns it.
+            let expired = state.withLock { state -> Bool in
+                guard let id = state.pending.first(where: { $0.value === response })?.key else { return false }
+                state.pending.removeValue(forKey: id)
+                return true
+            }
+            if expired { response.fulfill(.failure(RexError.timedOut(method: response.method))) }
         }
         defer { limit.cancel() }
         return try await response.decoded(type)

@@ -25,9 +25,11 @@ final class RexPaneSession: TerminalSession {
     /// The block's stream has delivered its snapshot: what the surface shows
     /// is the program's screen.
     var isStreamLive = false
-    var lastSentGrid: (cols: Int, rows: Int)?
-    /// The surface's grid when no other grid pins it: this client's size.
-    var ownGrid: (cols: Int, rows: Int)?
+    var resizes = RexResizeQueue()
+    /// Keep the native cells too, so reconnecting while fitted never
+    /// advertises the smaller font's pixel dimensions.
+    var ownSize: RexTerminalMethod.Resize?
+    var ownGrid: RexGridPolicy.Grid? { ownSize.map { ($0.columns, $0.rows) } }
     var lastSentTheme: HerdrHostTheme?
     var lastSentFocus: Bool?
 
@@ -111,13 +113,12 @@ final class RexPaneSession: TerminalSession {
     private static let maxResponseCarryBytes = 64 * 1024
 
     func setSize(_ size: TerminalPTY.TerminalSize) throws {
-        controller?.paneGridDidChange(
-            self,
-            cols: Int(size.cols),
-            rows: Int(size.rows),
-            cellWidthPx: size.cols > 0 ? Int(size.pixelWidth) / Int(size.cols) : 0,
-            cellHeightPx: size.rows > 0 ? Int(size.pixelHeight) / Int(size.rows) : 0
-        )
+        // The framebuffer can include padding and partial cells. Use the
+        // same measured cell pixels as attach and pinned layouts.
+        guard let controller, let surface = controller.paneViews[blockID]?.surfaceSize else { return }
+        controller.reportOwnGrid(
+            for: self, cols: Int(size.cols), rows: Int(size.rows),
+            cellWidthPx: Int(surface.cell_width_px), cellHeightPx: Int(surface.cell_height_px))
     }
 
     /// The block is gone from the server, or the controller stopped.

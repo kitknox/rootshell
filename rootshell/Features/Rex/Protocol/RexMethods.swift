@@ -216,7 +216,7 @@ nonisolated enum RexTerminalMethod {
         let data: String
     }
 
-    struct Resize: Encodable, Sendable {
+    struct Resize: Encodable, Equatable, Sendable {
         let columns: Int
         let rows: Int
         var cellWidthPx: Int?

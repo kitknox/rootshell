@@ -584,7 +584,7 @@ final class RexController {
         blockStreams.removeAll()
         for session in paneSessions.values {
             session.isStreamLive = false
-            session.lastSentGrid = nil
+            session.resizes = RexResizeQueue()
             session.lastSentTheme = nil
             session.lastSentFocus = nil
         }

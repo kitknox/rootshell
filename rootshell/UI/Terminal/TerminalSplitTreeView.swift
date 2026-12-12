@@ -1566,6 +1566,17 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         let scale = terminal.contentScaleFactor > 0 ? terminal.contentScaleFactor : terminal.traitCollection.displayScale
         guard scale > 0 else { return slot }
         let chrome = terminal.herdrLayoutChrome
+        // A snapshot can pin a new pane before its first real layout.
+        // Report the full slot even if the clamped frame never changes.
+        if let session = terminal.session as? RexPaneSession, !terminal.suppressPTYSizeUpdates,
+           let own = RexGridPolicy.gridWhilePinned(
+               slot: slot.size, chrome: chrome,
+               cellPixels: CGSize(width: CGFloat(size.cell_width_px), height: CGFloat(size.cell_height_px)),
+               scale: scale, fittingFont: terminal.rexFitFontSize != nil || terminal.rexFitInFlight != nil) {
+            session.controller?.reportOwnGrid(
+                for: session, cols: own.cols, rows: own.rows,
+                cellWidthPx: Int(size.cell_width_px), cellHeightPx: Int(size.cell_height_px))
+        }
         var frame = slot
         let width = HerdrGeometry.requiredExtent(
             cells: grid.cols, cellPixels: size.cell_width_px, chrome: chrome.width, scale: scale)

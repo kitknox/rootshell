@@ -988,6 +988,78 @@ final class RexInputQueueTests: XCTestCase {
     }
 }
 
+final class RexResizeQueueTests: XCTestCase {
+    private let initial = RexTerminalMethod.Resize(columns: 80, rows: 24)
+    private let finalSize = RexTerminalMethod.Resize(columns: 164, rows: 48, cellWidthPx: 16, cellHeightPx: 32)
+
+    func testNewPaneWaitsForInitialResizeThenSendsOnlyLatestLayout() throws {
+        var queue = RexResizeQueue()
+        XCTAssertEqual(queue.enqueue(initial)?.columns, 80)
+        XCTAssertNil(queue.enqueue(.init(columns: 120, rows: 40)))
+        XCTAssertNil(queue.enqueue(finalSize))
+        let next = try XCTUnwrap(queue.completed(success: true))
+        XCTAssertEqual(next.columns, 164)
+        XCTAssertEqual(next.rows, 48)
+        XCTAssertEqual(next.cellWidthPx, 16)
+        XCTAssertEqual(next.cellHeightPx, 32)
+        XCTAssertNil(queue.completed(success: true))
+        XCTAssertNil(queue.enqueue(finalSize))
+    }
+
+    func testReturningToInFlightGridCancelsIntermediateResize() {
+        var queue = RexResizeQueue()
+        XCTAssertNotNil(queue.enqueue(initial))
+        XCTAssertNil(queue.enqueue(finalSize))
+        XCTAssertNil(queue.enqueue(initial))
+        XCTAssertNil(queue.completed(success: true))
+    }
+
+    func testDisplayScaleChangeWithSameGridUpdatesCellPixels() {
+        var queue = RexResizeQueue()
+        let smallerCells = RexTerminalMethod.Resize(columns: 164, rows: 48, cellWidthPx: 8, cellHeightPx: 16)
+        XCTAssertEqual(queue.enqueue(smallerCells), smallerCells)
+        XCTAssertNil(queue.enqueue(finalSize))
+        XCTAssertEqual(queue.completed(success: true), finalSize)
+        XCTAssertNil(queue.completed(success: true))
+        XCTAssertNil(queue.enqueue(finalSize))
+        XCTAssertEqual(queue.enqueue(smallerCells), smallerCells)
+    }
+
+    func testLostResizeReplyReleasesLatestLayoutAndLateReplyIsIgnored() async throws {
+        let (pipe, channel, _) = try await openControlChannel()
+        defer { channel.close() }
+        func send(_ size: RexTerminalMethod.Resize) -> RexPendingResponse {
+            channel.send(RexTerminalMethod.resize, RexBlockCall(sessionId: "s", blockId: "b", args: size))
+        }
+        var queue = RexResizeQueue()
+        let first = send(try XCTUnwrap(queue.enqueue(initial)))
+        XCTAssertNil(queue.enqueue(finalSize))
+        do {
+            _ = try await channel.reply(to: first, as: RexEmptyPayload.self, timeout: .milliseconds(10))
+            XCTFail("Expected a timeout")
+        } catch RexError.timedOut(let method) {
+            XCTAssertEqual(method, RexTerminalMethod.resize)
+        }
+        let next = try XCTUnwrap(queue.completed(success: false))
+        XCTAssertEqual(next, finalSize)
+        let second = send(next)
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1","seq":1}"#.utf8)))
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"2","seq":2}"#.utf8)))
+        let reply = try await channel.reply(to: second, as: RexEmptyPayload.self, timeout: .seconds(2))
+        XCTAssertEqual(reply.seq, 2)
+        XCTAssertNil(queue.completed(success: true))
+    }
+
+    func testFailureDoesNotDropNewLayoutOrCacheFailedSize() {
+        var queue = RexResizeQueue()
+        XCTAssertNotNil(queue.enqueue(initial))
+        XCTAssertNil(queue.enqueue(finalSize))
+        XCTAssertEqual(queue.completed(success: false)?.columns, 164)
+        XCTAssertNil(queue.completed(success: false))
+        XCTAssertNotNil(queue.enqueue(finalSize))
+    }
+}
+
 final class RexStreamRecoveryTests: XCTestCase {
 
     /// Output around one of the server's messages, as it follows a snapshot.
@@ -1090,6 +1162,21 @@ final class RexStreamRecoveryTests: XCTestCase {
     func testGridSnapshotAtOwnGridReleases() {
         XCTAssertEqual(decide((80, 24), own: (80, 24), surface: (80, 24), ownedHere: false),
                        .init(pinned: nil, releaseNow: true))
+    }
+
+    func testInitialSnapshotDoesNotLimitTheNewPanesOwnGrid() throws {
+        let slot = CGSize(width: 1330, height: 790)
+        let chrome = CGSize(width: 16, height: 16)
+        let own = try XCTUnwrap(RexGridPolicy.gridWhilePinned(
+            slot: slot, chrome: chrome, cellPixels: CGSize(width: 16, height: 32),
+            scale: 2, fittingFont: false))
+        XCTAssertEqual(own.cols, 164)
+        XCTAssertEqual(own.rows, 48)
+        XCTAssertEqual(decide((164, 48), own: own, surface: (80, 24), ownedHere: true),
+                       .init(pinned: nil, releaseNow: false))
+        XCTAssertNil(RexGridPolicy.gridWhilePinned(
+            slot: slot, chrome: chrome, cellPixels: CGSize(width: 8, height: 16),
+            scale: 2, fittingFont: true))
     }
 
     func testGridReturnToOwnWhilePinnedWaitsForParser() {

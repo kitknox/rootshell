@@ -10,10 +10,53 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import CoreGraphics
 import Foundation
+
+/// Terminal resize calls can run out of order on the server. Allow one
+/// outstanding call per block and keep only the newest layout behind it.
+nonisolated struct RexResizeQueue {
+    typealias Resize = RexTerminalMethod.Resize
+
+    private var lastSent: Resize?
+    private var inFlight = false
+    private var pending: Resize?
+
+    mutating func enqueue(_ size: Resize) -> Resize? {
+        if inFlight {
+            pending = size
+            return nil
+        }
+        guard lastSent != size else { return nil }
+        lastSent = size
+        inFlight = true
+        return size
+    }
+
+    mutating func completed(success: Bool) -> Resize? {
+        inFlight = false
+        if !success { lastSent = nil }
+        guard let pending else { return nil }
+        self.pending = nil
+        return enqueue(pending)
+    }
+}
 
 nonisolated enum RexGridPolicy {
     typealias Grid = (cols: Int, rows: Int)
+
+    /// While pinned, the surface can be smaller than its slot. Only the
+    /// pane's normal font tells us how many cells it can actually use.
+    static func gridWhilePinned(
+        slot: CGSize, chrome: CGSize, cellPixels: CGSize, scale: CGFloat, fittingFont: Bool
+    ) -> Grid? {
+        guard !fittingFont, scale > 0, cellPixels.width > 0, cellPixels.height > 0,
+              slot.width > chrome.width, slot.height > chrome.height else { return nil }
+        return (
+            HerdrGeometry.cellBudget(extent: slot.width, chrome: chrome.width, cell: cellPixels.width / scale),
+            HerdrGeometry.cellBudget(extent: slot.height, chrome: chrome.height, cell: cellPixels.height / scale)
+        )
+    }
 
     struct Decision: Equatable {
         /// The grid the pane is laid out at, or nil for its own.

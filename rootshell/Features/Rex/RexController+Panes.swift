@@ -47,24 +47,16 @@ extension RexController {
         guard isActive, let channel, let transport, blockStreams[blockID] == nil,
               let view = paneViews[blockID], !Ghostty.isAppBackgroundedAtomic else { return }
 
-        // Claimed and sized before the stream opens, so the snapshot it
-        // starts with is already laid out for this pane.
+        // Request ownership and the latest layout before opening the stream.
+        // The snapshot can still arrive at the block's previous size.
         let visible = tabsModel?.selectedTabID == view.containingTabID
         _ = channel.send("session.own_block", RexOwnBlock(
             sessionId: session.sessionID, blockIds: [blockID], mode: visible ? "take" : "request"))
-        if let size = view.surfaceSize, size.columns > 0, size.rows > 0 {
-            // A pinned surface shows another grid; this client's own size
-            // is the one it had unpinned.
-            if view.herdrTargetGrid == nil { session.ownGrid = (Int(size.columns), Int(size.rows)) }
-            if let own = session.ownGrid {
-                sendResize(
-                    for: session,
-                    cols: own.cols,
-                    rows: own.rows,
-                    cellWidthPx: Int(size.cell_width_px),
-                    cellHeightPx: Int(size.cell_height_px)
-                )
-            }
+        if view.herdrTargetGrid == nil, let size = view.surfaceSize, size.columns > 0, size.rows > 0 {
+            reportOwnGrid(for: session, cols: Int(size.columns), rows: Int(size.rows),
+                          cellWidthPx: Int(size.cell_width_px), cellHeightPx: Int(size.cell_height_px))
+        } else if let own = session.ownSize, let next = session.resizes.enqueue(own) {
+            sendResize(next, for: session, on: channel)
         }
         sendTheme(for: session)
 
@@ -160,9 +152,9 @@ extension RexController {
         // say counts as not there yet: the size last asked of it may still
         // be on its way.
         let terminal = view.rexTerminalGrid
-        let surface = view.surfaceSize.map { (cols: Int($0.columns), rows: Int($0.rows)) }
-        if session.ownGrid == nil, view.herdrTargetGrid == nil, let surface, surface.cols > 0, surface.rows > 0 {
-            session.ownGrid = surface
+        if session.ownSize == nil, view.herdrTargetGrid == nil, let size = view.surfaceSize {
+            reportOwnGrid(for: session, cols: Int(size.columns), rows: Int(size.rows),
+                          cellWidthPx: Int(size.cell_width_px), cellHeightPx: Int(size.cell_height_px))
         }
         let decision = RexGridPolicy.decide(
             stream: (cols, rows), own: session.ownGrid, surface: terminal, ownedHere: ownedHere)
@@ -272,33 +264,34 @@ extension RexController {
 
     // MARK: - Size and ownership
 
-    func paneGridDidChange(_ session: RexPaneSession, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
-        guard cols > 0, rows > 0 else { return }
-        // Output waiting for a grid goes once the terminal is there.
-        if session.output.isHolding { paneViews[session.blockID]?.confirmRexTerminalGrid(for: session) }
-        // A pinned grid is the stream's, not a size this client wants.
-        guard paneViews[session.blockID]?.herdrTargetGrid == nil else { return }
-        session.ownGrid = (cols, rows)
-        sendResize(for: session, cols: cols, rows: rows, cellWidthPx: cellWidthPx, cellHeightPx: cellHeightPx)
-    }
-
     /// The server keeps each client's last size and uses the owner's, so the
     /// size is always reported, owner or not.
-    private func sendResize(for session: RexPaneSession, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
-        guard isActive, let channel else { return }
-        if let last = session.lastSentGrid, last.cols == cols, last.rows == rows { return }
-        session.lastSentGrid = (cols, rows)
+    func reportOwnGrid(for session: RexPaneSession, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
+        guard cols > 0, rows > 0 else { return }
         let cell = cellWidthPx > 0 && cellHeightPx > 0
-        _ = channel.send(RexTerminalMethod.resize, RexBlockCall(
-            sessionId: session.sessionID,
-            blockId: session.blockID,
-            args: RexTerminalMethod.Resize(
-                columns: cols,
-                rows: rows,
-                cellWidthPx: cell ? cellWidthPx : nil,
-                cellHeightPx: cell ? cellHeightPx : nil
-            )
-        ))
+        let size = RexTerminalMethod.Resize(
+            columns: cols, rows: rows,
+            cellWidthPx: cell ? cellWidthPx : nil, cellHeightPx: cell ? cellHeightPx : nil)
+        session.ownSize = size
+        // The surface can report its constructor's provisional grid before
+        // start(). Attach samples the current surface when the session starts.
+        guard isActive, let channel, paneSessions[session.blockID] === session else { return }
+        if let next = session.resizes.enqueue(size) {
+            sendResize(next, for: session, on: channel)
+        }
+    }
+
+    private func sendResize(_ size: RexTerminalMethod.Resize, for session: RexPaneSession, on channel: RexControlChannel) {
+        let response = channel.send(RexTerminalMethod.resize, RexBlockCall(
+            sessionId: session.sessionID, blockId: session.blockID, args: size))
+        Task { [weak self, weak session] in
+            let reply = try? await channel.reply(to: response, as: RexEmptyPayload.self)
+            guard let self, let session, self.channel === channel,
+                  self.paneSessions[session.blockID] === session else { return }
+            if let next = session.resizes.completed(success: reply != nil) {
+                self.sendResize(next, for: session, on: channel)
+            }
+        }
     }
 
     /// Reports the pane's default colors. The server answers a program's
