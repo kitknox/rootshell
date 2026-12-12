@@ -469,8 +469,10 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         webView.backgroundColor = .systemBackground
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.delegate = self
+        #if !os(visionOS)
         // Scrolling the page puts the keyboard away, as Safari does.
         webView.scrollView.keyboardDismissMode = .interactive
+        #endif
         let tap = UITapGestureRecognizer(target: self, action: #selector(pageTapped))
         tap.cancelsTouchesInView = false
         tap.delegate = self

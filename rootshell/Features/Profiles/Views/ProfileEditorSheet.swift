@@ -331,7 +331,9 @@ struct ProfileEditorSheet: View {
                 }
             }
             .themedList()
+            #if !os(visionOS)
             .scrollDismissesKeyboard(.interactively)
+            #endif
             .navigationTitle(existingProfile == nil ? "New Profile" : "Edit Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

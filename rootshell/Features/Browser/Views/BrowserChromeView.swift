@@ -727,6 +727,7 @@ private struct BrowserWideViewButton: View {
     }
 }
 
+#if !targetEnvironment(macCatalyst) && !os(visionOS)
 /// The Duo side rail's browser controls, in place of the bar's buttons.
 @available(iOS 27.1, *)
 struct BrowserRailItems: ToolbarContent {
@@ -793,3 +794,4 @@ struct BrowserRailItems: ToolbarContent {
         .visibilityPriority(model.usesPresenterControls ? .high : .automatic)
     }
 }
+#endif

@@ -31,7 +31,9 @@ struct BrowserPresenterControls: View {
                                        onSelect: pane.navigateFromAddressBar)
                 }
                 .themedList()
+                #if !os(visionOS)
                 .scrollDismissesKeyboard(.never)
+                #endif
             } else {
                 // Panning a live WKWebView under a clip can expose partially
                 // repainted tiles in its snapshots. Move the phone's copy

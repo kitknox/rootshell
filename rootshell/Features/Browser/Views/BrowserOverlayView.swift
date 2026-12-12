@@ -43,7 +43,9 @@ private struct BrowserOverlayContent: View {
                 }
                 .listStyle(.insetGrouped)
                 .themedList()
+                #if !os(visionOS)
                 .scrollDismissesKeyboard(.never)
+                #endif
             case .error(let title, let message):
                 messageCard(symbol: "exclamationmark.triangle", title: title, message: message) {
                     Button(String(localized: "Try Again", comment: "Browser button")) { pane.reload() }
