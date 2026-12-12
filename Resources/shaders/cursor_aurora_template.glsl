@@ -1,3 +1,4 @@
+// rootshell: cursor-trail
 // Aurora: Theme-aware glow with color-shifting trail
 // Colors are injected from the active theme palette at generation time.
 // -- CONFIGURATION --
@@ -91,6 +92,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     #if !defined(WEB)
     fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
     #endif
+    if (iTime - iTimeCursorChange >= DURATION) return;
 
     vec2 vu = normalize(fragCoord, 1.);
     vec2 offsetFactor = vec2(-.5, 0.5);

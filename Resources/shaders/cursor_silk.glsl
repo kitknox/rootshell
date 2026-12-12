@@ -1,3 +1,4 @@
+// rootshell: cursor-trail
 // Silk: a fine, theme-colored ribbon with a soft pearlescent edge.
 // Keep this literal declaration: Ghostty reads it to schedule a finite animation.
 const float DURATION = 0.24;

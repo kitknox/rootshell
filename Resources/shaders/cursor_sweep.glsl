@@ -1,3 +1,4 @@
+// rootshell: cursor-trail
 // -- CONFIGURATION ---
 vec4 TRAIL_COLOR = iCurrentCursorColor; // can change to eg: vec4(0.2, 0.6, 1.0, 0.5);
 const float DURATION = 0.2; // in seconds
@@ -140,6 +141,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
     #if !defined(WEB)
     fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
     #endif
+    if (iTime - iTimeCursorChange >= DURATION) return;
 
     // normalization & setup(-1, 1 coords)
     vec2 vu = normalize(fragCoord, 1.);

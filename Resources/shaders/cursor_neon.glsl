@@ -1,3 +1,4 @@
+// rootshell: cursor-trail
 // Neon: Glowing neon trail with layered glow halos and cyan-magenta color pulse
 // -- CONFIGURATION --
 const float DURATION = 0.35;
@@ -69,6 +70,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     #if !defined(WEB)
     fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
     #endif
+    if (iTime - iTimeCursorChange >= DURATION) return;
 
     vec2 vu = normalize(fragCoord, 1.);
     vec2 offsetFactor = vec2(-.5, 0.5);

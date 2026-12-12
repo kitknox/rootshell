@@ -1,3 +1,4 @@
+// rootshell: cursor-overlay
 // https://gist.githubusercontent.com/krank56/212c1d1ffbfd1c0b1d878a59da2177a5/raw/60be8720d3b3fefd1cfff63fb23d61709115b959/tesla_coil.glsl
 
 // ============================================================================
@@ -156,7 +157,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     
     // Normalization for fragCoord to a space of -1 to 1;
     vec2 vu = normalize(fragCoord, 1.);
-    vec2 offsetFactor = vec2(-.5, 0.5);
     
     // Normalization for cursor position and size;
     vec4 currentCursor = vec4(normalize(iCurrentCursor.xy, 1.), normalize(iCurrentCursor.zw, 0.));
@@ -170,12 +170,18 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float easedProgress = ease(progress);
     
     float lineLength = distance(centerCC, centerCP_new);
-    float distanceToEnd = distance(vu.xy, centerCC);
-    float alphaModifier = distanceToEnd / (lineLength * easedProgress);
-    if (alphaModifier > 1.0) {
-        alphaModifier = 1.0;
+    float sdfCursor = getSdfRectangle(vu, centerCC, currentCursor.zw * 0.5);
+    float cursorAlpha = 1.0 - smoothstep(0.0, 0.01, sdfCursor);
+
+    // At rest only the cursor tint remains. Skip arc noise and division by zero.
+    if (easedProgress <= 0.0 || lineLength == 0.0) {
+        fragColor = mix(fragColor, CURRENT_CURSOR_COLOR, cursorAlpha * CURSOR_OPACITY);
+        return;
     }
-    
+
+    float distanceToEnd = distance(vu.xy, centerCC);
+    float alphaModifier = min(distanceToEnd / (lineLength * easedProgress), 1.0);
+
     // Enhanced tapering with smoothstep for smoother opacity falloff towards tail end
     float trailOpacity = 1.0 - smoothstep(0.0, 1.0, alphaModifier);
     
@@ -197,10 +203,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
          newColor = mix(newColor, ELECTRIC_COLOR * 0.5, glow * trailOpacity * GLOW_INTENSITY);
      }
      
-      // Draw cursor with semi-transparency to show character underneath
-      float sdfCursor = getSdfRectangle(vu, currentCursor.xy - (currentCursor.zw * offsetFactor), currentCursor.zw * 0.5);
-      float cursorAlpha = 1.0 - smoothstep(0.0, 0.01, sdfCursor);
-      newColor = mix(newColor, CURRENT_CURSOR_COLOR, cursorAlpha * CURSOR_OPACITY);
-    
-    fragColor = newColor;
+    // Draw cursor with semi-transparency to show character underneath.
+    fragColor = mix(newColor, CURRENT_CURSOR_COLOR, cursorAlpha * CURSOR_OPACITY);
 }
