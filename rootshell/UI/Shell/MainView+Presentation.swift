@@ -88,7 +88,7 @@ extension MainView {
             // refuses keyboard mode while the disabled/locked pane is showing).
             (showClipboardManager &&
                 (UIDevice.current.userInterfaceIdiom == .phone || clipboardManagerKeyboardMode)) ||
-            connectionInfoToShow != nil ||
+            connectionInfoToShow != nil || displayPickerPane != nil ||
             tmuxDashboardRequest != nil ||
             herdrDashboardRequest != nil ||
             pendingNewTabRequest != nil ||
@@ -235,6 +235,11 @@ extension MainView {
                 sheetTheme: sheetTheme,
                 onThemeSelected: handleThemePickerSelection
             ))
+            .sheet(item: $displayPickerPane) { pane in
+                VNCDisplayPicker(pane: pane)
+                    .presentationDetents([.medium, .large])
+                    .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
+            }
             .sheet(item: $connectionInfoToShow) { info in
                 ConnectionInfoSheet(info: info)
                     .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)

@@ -148,6 +148,12 @@ class KeyboardAccessoryView: UIInputView {
         }
     }
 
+    var onRemoteDisplaysRequested: (() -> Void)? {
+        didSet {
+            toolbarView.onRemoteDisplaysRequested = onRemoteDisplaysRequested
+        }
+    }
+
     var onPictureInPictureRequested: (() -> Void)? {
         didSet {
             toolbarView.onPictureInPictureRequested = onPictureInPictureRequested

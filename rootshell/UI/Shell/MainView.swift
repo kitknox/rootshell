@@ -434,6 +434,7 @@ struct MainView: View {
 
     // Connection info sheet state
     @State var connectionInfoToShow: ConnectionInfo?
+    @State var displayPickerPane: VNCPaneView?
     /// tmux session dashboard sheet (opened from a gateway/window tab's
     /// context menu). Carries the gateway's controller.
     @State var tmuxDashboardRequest: TmuxDashboardRequest?

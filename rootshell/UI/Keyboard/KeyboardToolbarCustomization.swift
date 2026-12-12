@@ -78,6 +78,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
     case aiAgent
     case brightnessBoost
     case pictureInPicture
+    case remoteDisplays
     case typePassword
     case clipboardManager
     case fileManager
@@ -151,6 +152,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .trackpadCursor: return String(localized: "Trackpad Cursor")
         case .aiAgent: return String(localized: "AI Agent")
         case .brightnessBoost: return String(localized: "Brightness Boost")
+        case .remoteDisplays: return String(localized: "Displays")
         case .pictureInPicture: return String(localized: "Picture in Picture")
         case .typePassword: return String(localized: "Type Password")
         case .clipboardManager: return String(localized: "Clipboard Manager")
@@ -193,6 +195,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .trackpadCursor: return "cursorarrow.motionlines"
         case .aiAgent: return "sparkles"
         case .brightnessBoost: return "sun.max"
+        case .remoteDisplays: return "display.2"
         case .pictureInPicture: return "pip.enter"
         case .typePassword: return "key.fill"
         case .clipboardManager: return "list.clipboard"
@@ -264,6 +267,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .trackpadCursor: return "__trackpadCursor__"
         case .aiAgent: return "__aiAgent__"
         case .brightnessBoost: return "__brightnessBoost__"
+        case .remoteDisplays: return "__remoteDisplays__"
         case .pictureInPicture: return "__pictureInPicture__"
         case .typePassword: return "__typePassword__"
         case .clipboardManager: return "__clipboardManager__"
@@ -319,6 +323,12 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
     /// False for keys whose feature this build or device lacks; they stay in the layout but don't render.
     func isAvailable(in context: ToolbarContext) -> Bool {
         switch self {
+        case .remoteDisplays:
+            #if os(iOS)
+            return context == .screenSharing
+            #else
+            return false
+            #endif
         case .pictureInPicture: return context == .screenSharing && VNCPictureInPicture.isSupported
         case .dictation: return DictationSupport.isEnabled
         case .trackpadCursor:
@@ -355,7 +365,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .dismiss, .tabSwitcher, .compose, .writingAssistance, .toolbarSettings, .paste, .voiceAgent,
              .toggleFullScreen, .toggleTabBar, .newConnection, .appSettings,
              .toggleMouseCapture, .trackpadCursor, .aiAgent, .brightnessBoost, .typePassword, .clipboardManager, .fileManager, .httpCapture, .dictation,
-             .pictureInPicture, .choosePaneToZoom, .togglePaneZoom, .gitDiff: return .action
+             .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff: return .action
         case .drawerToggle: return .toggle
         default: return .symbol
         }

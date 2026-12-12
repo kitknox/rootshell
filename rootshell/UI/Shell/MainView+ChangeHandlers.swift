@@ -144,7 +144,7 @@ extension MainView {
                     restoreFirstResponderAfterSheetDismissal()
                 }
             }
-            .onChange(of: connectionInfoToShow != nil) { oldValue, newValue in
+            .onChange(of: connectionInfoToShow != nil || displayPickerPane != nil) { oldValue, newValue in
                 if newValue {
                     resignFirstResponderForSheetPresentation()
                 } else if oldValue {

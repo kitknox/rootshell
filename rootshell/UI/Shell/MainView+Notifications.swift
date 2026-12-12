@@ -255,6 +255,12 @@ extension MainView {
             self.automaticallyEnterVNCFullScreen(for: pane)
         }
 
+        observerBag.observeOnMainActor(.vncShowDisplayPicker) { [self] notification in
+            guard let pane = notification.object as? VNCPaneView,
+                  self.shouldHandleNotification(notification) else { return }
+            self.displayPickerPane = pane
+        }
+
         observerBag.observeOnMainActor(.vncShowConnectionInfo) { [self] notification in
             guard let pane = notification.object as? any RemoteScreenPane else { return }
             guard self.shouldHandleNotification(notification) else { return }

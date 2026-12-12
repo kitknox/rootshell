@@ -96,6 +96,8 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     let keyboardCapture: VNCKeyboardCapture
     /// The last screen seen, shown until the session draws its own.
     let snapshots: RemoteScreenSnapshotRecorder
+    /// Last seen in this pane only, keyed by the Mac's display ID.
+    @Published var displayThumbnails: [UInt32: CGImage] = [:]
     fileprivate let initialViewportPanningMode: RemoteViewportPanningMode
     fileprivate let initialPointerMode: RemotePointerMode
 
@@ -238,7 +240,11 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// The route the session's password, or the open prompt, belongs to.
     @Published private(set) var route: RemoteScreenRoute? {
         // The route can move between attempts; snapshots follow the session.
-        didSet { snapshots.endpoint = route?.snapshotEndpoint(for: config.sessionPreference) }
+        didSet {
+            let endpoint = route?.snapshotEndpoint(for: config.sessionPreference)
+            if endpoint != snapshots.endpoint { displayThumbnails.removeAll() }
+            snapshots.endpoint = endpoint
+        }
     }
     /// The prompt reopened because the jump route moved under it.
     @Published private(set) var promptRouteChanged = false
@@ -895,6 +901,10 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// closes, and window retargets intentionally do not schedule re-entry.
     func fullScreenDidSuspendForTabChange() {
         shouldRestoreFullScreenAfterTabSwitch = true
+    }
+
+    func showDisplayPicker() {
+        NotificationCenter.default.post(name: .vncShowDisplayPicker, object: self)
     }
 
     /// HUD "Enter/Exit Full Screen": routed to MainView via notification
@@ -1555,8 +1565,8 @@ extension Notification.Name {
     /// takeover; handled by the owning MainView.
     static let vncToggleFullScreen = Notification.Name("com.rootshell.vncToggleFullScreen")
 
-    /// Posted by a VNCPaneView (object) to present the Connection Info sheet;
-    /// handled by the owning MainView.
+    /// The owning MainView presents these sheets for the requesting pane.
+    static let vncShowDisplayPicker = Notification.Name("com.rootshell.vncShowDisplayPicker")
     static let vncShowConnectionInfo = Notification.Name("com.rootshell.vncShowConnectionInfo")
     /// A pane's pre-disconnect action failed and needs the user's decision.
     static let vncPreDisconnectFailed = Notification.Name("com.rootshell.vncPreDisconnectFailed")
@@ -1704,7 +1714,7 @@ struct VNCPaneRootView: View {
                             }
                             #endif
                         },
-                        session: { VNCConnectionInfoMenuItem(pane: pane) })
+                        session: { VNCSessionMenuItems(pane: pane) })
                 )
                 .screenPlaceholder {
                     RemoteScreenLastSeenPlaceholder(recorder: pane.snapshots)
@@ -2526,10 +2536,9 @@ private struct VNCHDRMenuToggle: View {
     }
 }
 
-/// HUD menu extra: presents the Connection Info sheet through the owning
-/// MainView. Observes the session directly for the same capture reason as
-/// VNCQuickModeMenu.
-private struct VNCConnectionInfoMenuItem: View {
+/// Session sheets presented through the owning MainView. Observe the
+/// session directly for the same capture reason as VNCQuickModeMenu.
+private struct VNCSessionMenuItems: View {
     private let pane: VNCPaneView
     @Bindable private var session: VNCSession
 
@@ -2539,6 +2548,13 @@ private struct VNCConnectionInfoMenuItem: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        Button(action: pane.showDisplayPicker) {
+            Label("Displays", systemImage: "display.2")
+        }
+        .disabled(!session.connectionState.isConnected)
+        #endif
+
         Button {
             NotificationCenter.default.post(name: .vncShowConnectionInfo, object: pane)
         } label: {

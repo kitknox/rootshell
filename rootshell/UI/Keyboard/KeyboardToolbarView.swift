@@ -623,6 +623,7 @@ class KeyboardToolbarView: UIView {
 
     /// Callback when the brightness-boost button is tapped
     var onBrightnessBoostRequested: (() -> Void)?
+    var onRemoteDisplaysRequested: (() -> Void)?
     var onPictureInPictureRequested: (() -> Void)?
 
     /// Callback when a locked modifier is held, asking for two bare presses of it
@@ -1592,7 +1593,7 @@ class KeyboardToolbarView: UIView {
             let button = KeyboardSymbolButton(key: keyID.keyValue, display: .icon("mic"), sizes: sizes)
             button.delegate = self
             return button
-        case .pictureInPicture, .choosePaneToZoom, .togglePaneZoom, .gitDiff:
+        case .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff:
             let button = KeyboardSymbolButton(key: keyID.keyValue, display: .icon(keyID.iconName ?? ""), sizes: sizes)
             button.accessibilityLabel = keyID.displayName
             button.delegate = self
@@ -2548,6 +2549,10 @@ extension KeyboardToolbarView: KeyboardButtonDelegate {
         }
         if key == "__brightnessBoost__" {
             onBrightnessBoostRequested?()
+            return
+        }
+        if key == KeyID.remoteDisplays.keyValue {
+            onRemoteDisplaysRequested?()
             return
         }
         if key == KeyID.pictureInPicture.keyValue {
