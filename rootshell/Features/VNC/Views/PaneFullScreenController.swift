@@ -437,6 +437,7 @@ final class PaneFullScreenController {
         }
 
         let subtitle = pane.paneDisplayName
+        let canRetry = failure != nil || pane.canRetryLaunch
         let overlay = RemoteScreenThemedSurface(
             tabId: pane.containingTabID,
             windowId: pane.windowId
@@ -444,7 +445,7 @@ final class PaneFullScreenController {
             VNCConnectionFailureCard(
                 subtitle: subtitle,
                 message: message,
-                onRetry: { [weak self] in self?.retryConnection() },
+                onRetry: canRetry ? { [weak self] in self?.retryConnection() } : nil,
                 onCancel: { [weak pane] in pane?.cancelFailedConnection() },
                 onExitFullScreen: { [weak self] in self?.exit(animated: true) }
             )

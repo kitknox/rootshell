@@ -19,15 +19,6 @@ protocol RemoteScreenPasswordIdentity {
     var routeJump: VNCConnectionConfig.Jump { get }
 }
 
-/// A route captured in one step: the key a password is saved under and the
-/// jump profile the tunnel dials. Panes hold one per password or prompt.
-struct RemoteScreenRoute {
-    let passwordKey: String
-    let jumpProfile: ConnectionProfile?
-    /// A jump profile not on this device yet; no password belongs to it.
-    let isUnresolved: Bool
-}
-
 /// A typed, unsaved password for one connection attempt. The pane uses it
 /// only if its own route still has this key, and discards it otherwise.
 struct RemoteScreenPasswordHandoff {

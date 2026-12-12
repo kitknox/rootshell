@@ -20,6 +20,7 @@ protocol RemoteScreenPane: ConnectionPane {
     var fullScreenFailureMessage: String? { get }
     /// A failure before the session started, which the session state never shows.
     var launchErrorMessage: String? { get }
+    var canRetryLaunch: Bool { get }
     var wantsBackgroundKeepaliveGrace: Bool { get }
     func resumePresentationAfterForeground()
     func nudgeRetryAfterForeground()
@@ -71,6 +72,8 @@ enum RemoteScreenPreDisconnectPhase: Equatable {
 }
 
 extension RemoteScreenPane {
+    var canRetryLaunch: Bool { true }
+
     var keyboardToolbarContext: ToolbarContext { .screenSharing }
 
     /// A transformed pane travels under the phone's safe edges as the

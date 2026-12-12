@@ -120,6 +120,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// starts, so the package's own recovery overlay can't render it.
     @Published private(set) var launchErrorMessage: String?
 
+    // A missing jump profile can sync later. The pane's own config is immutable.
+    var canRetryLaunch: Bool { config.sessionPreferenceError == nil }
+
     /// True while jump credentials and the custom transport are being
     /// prepared, before VNCSession can transition from `.idle` to
     /// `.connecting`. Keeps the initial attempt visible from the moment the
@@ -235,7 +238,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// The route the session's password, or the open prompt, belongs to.
     @Published private(set) var route: RemoteScreenRoute? {
         // The route can move between attempts; snapshots follow the session.
-        didSet { snapshots.endpoint = route?.snapshotEndpoint }
+        didSet { snapshots.endpoint = route?.snapshotEndpoint(for: config.sessionPreference) }
     }
     /// The prompt reopened because the jump route moved under it.
     @Published private(set) var promptRouteChanged = false
@@ -356,7 +359,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         // The session reports what its view shows: the selected display
         // only, and every display that is on screen.
         self.snapshots = RemoteScreenSnapshotRecorder(
-            endpoint: config.currentRoute.snapshotEndpoint,
+            endpoint: config.currentRoute.snapshotEndpoint(for: config.sessionPreference),
             canPersist: RemoteScreenSnapshotRecorder.savedProfilePoints,
             hasLivePicture: { [session] in session.isPresentingPicture }
         ) { [session] in
@@ -570,6 +573,14 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     func connectIfNeeded() {
         guard !hasStartedConnect, !isClosed, !needsPassword,
               launchErrorMessage == nil else { return }
+
+        // Synced profiles and restored panes can bypass the connection form.
+        if let error = config.sessionPreferenceError {
+            passwordHandoff = nil
+            launchErrorMessage = error
+            fullScreenController?.refreshFailureOverlay()
+            return
+        }
 
         let route = config.currentRoute
         self.route = route
@@ -791,7 +802,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// Retry after a launcher failure: clears the error and re-runs the
     /// normal connect flow (password re-resolves from the Keychain).
     func retryLaunch() {
-        guard launchErrorMessage != nil else { return }
+        guard canRetryLaunch, launchErrorMessage != nil else { return }
         launchErrorMessage = nil
         connectIfNeeded()
     }
@@ -1938,7 +1949,7 @@ private struct VNCSessionOverlay: View {
                 VNCConnectionFailureCard(
                     subtitle: pane.config.displayName,
                     message: launchError,
-                    onRetry: { pane.retryLaunch() },
+                    onRetry: pane.canRetryLaunch ? { pane.retryLaunch() } : nil,
                     onCancel: { pane.cancelFailedConnection() }
                 )
             }
@@ -2348,7 +2359,7 @@ struct VNCReconnectCard: View {
 struct VNCConnectionFailureCard: View {
     let subtitle: String
     let message: String
-    let onRetry: () -> Void
+    let onRetry: (() -> Void)?
     let onCancel: () -> Void
     var onExitFullScreen: (() -> Void)?
 
@@ -2392,13 +2403,16 @@ struct VNCConnectionFailureCard: View {
         )
     }
 
+    @ViewBuilder
     private var retryButton: some View {
-        Button(action: onRetry) {
-            Label("Try Again", systemImage: "arrow.clockwise")
-                .frame(minWidth: 140)
+        if let onRetry {
+            Button(action: onRetry) {
+                Label("Try Again", systemImage: "arrow.clockwise")
+                    .frame(minWidth: 140)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
     }
 
     private var cancelButton: some View {

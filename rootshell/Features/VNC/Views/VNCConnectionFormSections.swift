@@ -40,6 +40,7 @@ struct VNCFormState: Hashable {
     var password: String = ""
     var savePassword: Bool = true
     var security: VNCConnectionConfig.SecurityPreference = .automatic
+    var sessionPreference: VNCConnectionConfig.SessionPreference = .shareConsole
     var quality: VNCConnectionConfig.QualityMode = .adaptive
     var highPerformanceBandwidth: VNCConnectionConfig.HighPerformanceBandwidth = .automatic
     var keyboardToolbar: VNCConnectionConfig.KeyboardToolbarPreference = .followAppSetting
@@ -84,6 +85,7 @@ struct VNCFormState: Hashable {
         port = "\(config.port)"
         username = config.username ?? ""
         security = config.security
+        sessionPreference = config.sessionPreference
         quality = config.quality
         highPerformanceBandwidth = config.highPerformanceBandwidth
         keyboardToolbar = config.keyboardToolbar
@@ -132,8 +134,13 @@ struct VNCFormState: Hashable {
 
     // MARK: Validation
 
+    var sessionPreferenceError: String? {
+        sessionPreference.validationError(username: username, security: security)
+    }
+
     var isValid: Bool {
-        guard !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard sessionPreferenceError == nil,
+              !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let portNum = Int(port), portNum > 0 && portNum <= 65535 else {
             return false
         }
@@ -200,6 +207,9 @@ struct VNCFormState: Hashable {
             throw BuildError(message: String(localized: "Please enter a hostname."))
         }
         let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let sessionPreferenceError {
+            throw BuildError(message: sessionPreferenceError)
+        }
 
         switch preDisconnect.kind {
         case .shortcut:
@@ -251,6 +261,7 @@ struct VNCFormState: Hashable {
             quality: quality,
             highPerformanceBandwidth: highPerformanceBandwidth,
             security: security,
+            sessionPreference: sessionPreference,
             displaySizingModeRaw: displaySizingModeRaw,
             displayModeRaw: displayModeRaw,
             enableRemoteAudio: enableRemoteAudio,
@@ -347,6 +358,7 @@ struct VNCConnectionFormSections: View {
     var body: some View {
         serverSection
         authenticationSection
+        desktopSessionSection
         qualitySection
         displaySizingSection
 
@@ -397,7 +409,10 @@ struct VNCConnectionFormSections: View {
     private var authenticationSection: some View {
         Section {
             Group {
-                TextField("Username (optional)", text: $form.username)
+                TextField(
+                    form.sessionPreference == .separateSession
+                        ? String(localized: "Username") : String(localized: "Username (optional)"),
+                    text: $form.username)
                     .autocapitalization(.none)
                     .autocorrectionDisabled()
 
@@ -430,8 +445,30 @@ struct VNCConnectionFormSections: View {
         } footer: {
             if hasSavedPassword && !form.savePassword {
                 Text("Turning off Save Password removes the saved password when you save.")
-            } else {
+            } else if form.sessionPreference == .shareConsole {
                 Text("Enter the remote account's username for Apple authentication. Leave it empty to sign in with a plain VNC password.")
+            }
+        }
+    }
+
+    private var desktopSessionSection: some View {
+        Section {
+            Picker("Session Preference", selection: $form.sessionPreference) {
+                Text("Share Current Desktop").tag(VNCConnectionConfig.SessionPreference.shareConsole)
+                Text("Log In as Configured User").tag(VNCConnectionConfig.SessionPreference.separateSession)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .themedRow()
+        } header: {
+            Text("Session Preference")
+        } footer: {
+            if let error = form.sessionPreferenceError {
+                Text(error).foregroundStyle(.red)
+            } else if form.sessionPreference == .separateSession {
+                Text("If someone else is using the Mac, open a separate desktop for this account. If the Mac declines, the connection stops.")
+            } else {
+                Text("Share the desktop currently in use, even if it belongs to another user.")
             }
         }
     }

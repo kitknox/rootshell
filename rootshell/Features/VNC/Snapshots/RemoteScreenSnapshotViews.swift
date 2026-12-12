@@ -149,21 +149,14 @@ struct ForgetRemoteScreenSnapshotButton: View {
 
 // MARK: - Snapshot identity
 
-extension RemoteScreenRoute {
-    /// Which computer a saved screen shows, jump route included: the same
-    /// private address behind two jump hosts is two machines. Nil while
-    /// the jump profile is missing, when the route names no computer.
-    var snapshotEndpoint: String? {
-        isUnresolved ? nil : passwordKey
-    }
-}
-
 extension ConnectionProfile {
     /// Where this profile points now. Nil unless it is a Screen Sharing or
     /// KVM profile with a route that resolves.
     var remoteScreenSnapshotEndpoint: String? {
         switch connectionProtocol {
-        case .vnc: return vncConfig?.currentRoute.snapshotEndpoint
+        case .vnc:
+            guard let vncConfig else { return nil }
+            return vncConfig.currentRoute.snapshotEndpoint(for: vncConfig.sessionPreference)
         case .kvm: return kvmConfig?.currentRoute.snapshotEndpoint
         case .local, .ssh, .mosh, .trzsz, .browser: return nil
         }
