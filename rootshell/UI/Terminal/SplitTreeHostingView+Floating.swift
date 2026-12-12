@@ -156,8 +156,11 @@ extension SplitTreeHostingView {
         if bar.superview !== host { host.addSubview(bar) }
         host.bringSubviewToFront(bar)
         // Clear of the screen's rounded corners and home indicator.
-        bar.place(minimized.map { .init(id: $0.id, title: $0.title, mark: $0.mark) },
-                  in: host.bounds.inset(by: host.safeAreaInsets))
+        bar.place(minimized.map { item in
+            // A restored browser's favicon can arrive after the group was minimized.
+            let mark = item.layer?.node.leftmostLeaf().presentation.paneMark ?? item.mark
+            return .init(id: item.id, title: item.title, mark: mark)
+        }, in: host.bounds.inset(by: host.safeAreaInsets))
     }
 
     /// The tab's floating pane controller, found through any of its panes, or

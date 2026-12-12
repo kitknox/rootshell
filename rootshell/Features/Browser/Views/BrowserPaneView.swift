@@ -145,6 +145,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var isOccluded = false
     private var overlayOwnsKeyboard = false
     private var stateSaveTask: Task<Void, Never>?
+    private var faviconSubscription: AnyCancellable?
     private var faviconTask: Task<Void, Never>?
     private var pendingTrust: (trust: SecTrust, host: String, port: Int)?
     private var backgroundObserver: NSObjectProtocol?
@@ -166,6 +167,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         model.route = config.route
         model.url = config.url
         model.title = config.title ?? ""
+        observeFavicon()
         refreshTitle()
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -209,12 +211,18 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     var displayTitlePublisher: AnyPublisher<String, Never> { titleSubject.eraseToAnyPublisher() }
 
-    var brandMark: BrandMark {
-        if let originKey = BrowserSession.originKey(for: model.url ?? config.url),
-           let data = session.cachedFavicon(forOrigin: originKey) {
-            return .image(data)
+    /// Restored and background panes may never create a web view. Follow
+    /// the session cache independently of navigation and title changes.
+    private func observeFavicon() {
+        faviconSubscription = nil
+        let fallback = BrandMark.symbol(session.key.isEphemeral ? "eye.slash" : "globe")
+        guard let origin = BrowserSession.originKey(for: model.url ?? config.url) else {
+            presentation.paneMark = fallback
+            return
         }
-        return .symbol(session.key.isEphemeral ? "eye.slash" : "globe")
+        faviconSubscription = session.favicons.publisher(for: origin).sink { [weak self] data in
+            self?.presentation.paneMark = data.map(BrandMark.image) ?? fallback
+        }
     }
 
     private func refreshTitle() {
@@ -230,8 +238,6 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             resolved = String(localized: "New Page", comment: "Browser pane title before a page loads")
         }
         if presentation.title != resolved { presentation.title = resolved }
-        let mark = brandMark
-        if presentation.paneMark != mark { presentation.paneMark = mark }
         if titleSubject.value != resolved { titleSubject.send(resolved) }
     }
 
@@ -359,6 +365,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         pendingLoad?.cancel()
         stateSaveTask?.cancel()
         faviconTask?.cancel()
+        faviconSubscription = nil
         BrowserStateStore.remove(for: uuid)
         observations.removeAll()
         if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
@@ -505,11 +512,13 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     private func urlDidChange(_ url: URL?) {
         guard let url else { return }
-        if BrowserSession.originKey(for: model.url) != BrowserSession.originKey(for: url) {
+        let previousOrigin = BrowserSession.originKey(for: model.url)
+        model.url = url
+        if previousOrigin != BrowserSession.originKey(for: url) {
             faviconTask?.cancel()
             faviconTask = nil
+            observeFavicon()
         }
-        model.url = url
         refreshTitle()
     }
 
@@ -740,6 +749,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         BrowserSessions.retain(session)
         BrowserSessions.release(previous)
         model.route = route
+        observeFavicon()
         refreshTitle()
         chromeHost?.rootView = BrowserChromeView(pane: self, model: model, session: session)
         overlayHost?.rootView = BrowserOverlayView(pane: self, model: model, session: session)
@@ -989,14 +999,13 @@ extension BrowserPaneView: WKNavigationDelegate {
     private func fetchFaviconIfNeeded(for webView: WKWebView) {
         guard let pageURL = webView.url,
               let originKey = BrowserSession.originKey(for: pageURL) else { return }
-        if session.cachedFavicon(forOrigin: originKey) != nil {
-            refreshTitle()
-            return
-        }
         faviconTask?.cancel()
         let currentSession = session
         let trustedPort = config.trustedLoopbackPort
-        faviconTask = Task { @MainActor [weak self, weak webView] in
+        let generation = currentSession.favicons.generation
+        faviconTask = Task { @MainActor [weak webView] in
+            await currentSession.favicons.restore?.value
+            guard !Task.isCancelled, currentSession.favicons.needsFetch(for: originKey, generation: generation) else { return }
             var candidates: [URL] = []
             if let webView,
                let raw = try? await webView.evaluateJavaScript(Self.faviconDiscoveryScript) as? [String] {
@@ -1012,16 +1021,12 @@ extension BrowserPaneView: WKNavigationDelegate {
                 candidates.append(fallback)
             }
             guard !Task.isCancelled else { return }
-            let data = await currentSession.fetchFavicon(
+            currentSession.fetchFavicon(
                 candidates: candidates,
                 originKey: originKey,
-                trustedLoopbackPort: trustedPort
+                trustedLoopbackPort: trustedPort,
+                generation: generation
             )
-            guard !Task.isCancelled, let self, !self.isClosed,
-                  self.session === currentSession,
-                  data != nil,
-                  BrowserSession.originKey(for: self.model.url ?? self.webView?.url) == originKey else { return }
-            self.refreshTitle()
         }
     }
 

@@ -111,6 +111,7 @@ final class BrowserSession {
 
     fileprivate init(key: BrowserSessionKey, route: BrowserRoute, profile: ConnectionProfile?, storeIdentifier: UUID?) {
         self.key = key
+        self.favicons = BrowserFaviconCache(storeID: route.isPersistable ? storeIdentifier : nil)
         self.profileID = profile?.id
         let config = profile?.browserConfig
         let store = SettingsStore.shared
@@ -423,8 +424,8 @@ final class BrowserSession {
 
     /// Clears this jar on every route, not just the one this tab rides.
     func clearWebsiteData() async {
-        clearFaviconCache()
         guard let base = key.dataStoreIdentifier else {
+            resetFavicons()
             await dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
             return
         }
@@ -434,20 +435,17 @@ final class BrowserSession {
     // MARK: - Favicons (origin-scoped, routed strictly through this session's proxy)
 
     private var currentProxyConfiguration: ProxyConfiguration?
-    private var faviconCache: [String: Data] = [:]
-    private var faviconInFlight: [String: Task<Data?, Never>] = [:]
-    private var faviconCacheGeneration: UInt64 = 0
-    private static let maxCachedFavicons = 128
+    let favicons: BrowserFaviconCache
+    private var faviconInFlight: [String: Task<Void, Never>] = [:]
     private static let maxFaviconBytes = 512 * 1024
     /// Base64-encoded 512 KiB is ~699 KiB plus header overhead.
     static let maxDataURILength = 700 * 1024
     static let maxHTTPURLLength = 8 * 1024
 
-    func clearFaviconCache() {
-        faviconCacheGeneration &+= 1
+    fileprivate func resetFavicons() {
         for task in faviconInFlight.values { task.cancel() }
         faviconInFlight.removeAll()
-        faviconCache.removeAll()
+        favicons.resetMemory()
     }
 
     /// Canonical `scheme://host[:port]` origin key for HTTP(S) pages.
@@ -465,48 +463,25 @@ final class BrowserSession {
         return "\(scheme)://\(formattedHost)"
     }
 
-    func cachedFavicon(forOrigin originKey: String) -> Data? {
-        faviconCache[originKey]
-    }
+    /// A single download per origin serves every subscribed pane. Only the
+    /// session proxy may fetch icons, including refreshes of stale entries.
+    func fetchFavicon(candidates: [URL], originKey: String, trustedLoopbackPort: Int?, generation: UInt64) {
+        guard favicons.needsFetch(for: originKey, generation: generation), faviconInFlight[originKey] == nil,
+              !isShutDown, server?.isListening == true, let proxy = currentProxyConfiguration else { return }
 
-    /// Fetches the first usable favicon candidate strictly over this session's
-    /// SOCKS5 proxy (respecting route and TLS exceptions).
-    /// Returns nil without contacting the network if the proxy is not listening.
-    func fetchFavicon(candidates: [URL], originKey: String, trustedLoopbackPort: Int?) async -> Data? {
-        if let cached = faviconCache[originKey] { return cached }
-        if let existing = faviconInFlight[originKey] { return await existing.value }
-        guard !isShutDown, server?.isListening == true, let proxy = currentProxyConfiguration else {
-            return nil
-        }
-
-        let generation = faviconCacheGeneration
         let exceptions = certificateExceptions
-        // Register the shared in-flight task before the first suspension so
-        // concurrent tabs for the same origin coalesce into a single fetch,
-        // and publish to `faviconCache` before the task completes so every
-        // waiter immediately sees the cached entry.
-        let task = Task<Data?, Never> { [weak self] in
-            guard let self else { return nil }
+        faviconInFlight[originKey] = Task { [weak self] in
+            guard let self else { return }
             let result = await self.downloadFavicon(
                 candidates: candidates,
                 proxy: proxy,
                 exceptions: exceptions,
                 trustedLoopbackPort: trustedLoopbackPort
             )
-            if !self.isShutDown, generation == self.faviconCacheGeneration {
-                if let result {
-                    if self.faviconCache.count >= Self.maxCachedFavicons, let oldest = self.faviconCache.keys.first {
-                        self.faviconCache.removeValue(forKey: oldest)
-                    }
-                    self.faviconCache[originKey] = result
-                }
-                self.faviconInFlight[originKey] = nil
-            }
-            return result
+            guard !self.isShutDown, generation == self.favicons.generation else { return }
+            self.faviconInFlight[originKey] = nil
+            if let result { self.favicons.store(result, for: originKey) }
         }
-
-        faviconInFlight[originKey] = task
-        return await task.value
     }
 
     private func downloadFavicon(
@@ -601,7 +576,7 @@ final class BrowserSession {
     fileprivate func shutDown() async {
         isShutDown = true
         currentProxyConfiguration = nil
-        clearFaviconCache()
+        resetFavicons()
         // A start in flight sees the flag and stops its own listener; wait
         // for it so the upstream it may have installed is closed below.
         _ = await starting?.value
@@ -750,6 +725,7 @@ enum BrowserSessions {
         pendingRemovals.remove(id)
         let owners = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
         let derived = owners.filter { $0.value == id.uuidString }.compactMap { UUID(uuidString: $0.key) }
+        BrowserFaviconCache.removeData(for: [id] + derived)
         Task {
             for store in [id] + derived { try? await WKWebsiteDataStore.remove(forIdentifier: store) }
             var remaining = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
@@ -761,10 +737,11 @@ enum BrowserSessions {
     /// Clears a jar's base store and every store derived from it for a route.
     static func clearData(forJar base: UUID) async {
         for session in sessions.values where session.key.dataStoreIdentifier == base {
-            session.clearFaviconCache()
+            session.resetFavicons()
         }
         let owners = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
         let derived = owners.filter { $0.value == base.uuidString }.compactMap { UUID(uuidString: $0.key) }
+        BrowserFaviconCache.removeData(for: [base] + derived)
         for id in [base] + derived {
             await WKWebsiteDataStore(forIdentifier: id)
                 .removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)

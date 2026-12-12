@@ -186,7 +186,6 @@ enum FloatingPanes {
 
     /// A floating pane's logo, as its tab would show it.
     static func mark(of pane: SplitPaneView) -> BrandMark? {
-        if pane.asTerminal == nil, let browser = pane as? BrowserPaneView { return browser.brandMark }
         let store = SettingsStore.shared
         return AgentBrandMark.logoMark(
             agentID: pane.presentation.detectedAgentRow?.agentID, presentation: pane.presentation,
