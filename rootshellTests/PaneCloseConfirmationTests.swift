@@ -1,6 +1,21 @@
 import XCTest
 
 final class PaneCloseConfirmationTests: XCTestCase {
+    func testLastPaneOnlyClosesItsOwnWindowWhenAnotherInteractiveWindowExists() {
+        func target(_ owner: String?, _ windows: [String]) -> String? {
+            PaneCloseConfirmationPolicy.windowToClose(ownerID: owner, windows: windows) {
+                $0 == "mirror" ? nil : $0
+            }
+        }
+        XCTAssertNil(target("main", ["main"]))
+        XCTAssertNil(target("main", ["main", "mirror"]))
+        XCTAssertEqual(target("second", ["main", "second"]), "second")
+        XCTAssertEqual(target("main", ["second", "mirror", "main"]), "main")
+        XCTAssertNil(target("mirror", ["second", "mirror", "main"]))
+        XCTAssertNil(target("gone", ["main", "second"]))
+        XCTAssertNil(target(nil, ["main", "second"]))
+    }
+
     func testPendingTargetSurvivesFocusOrderChangesButNotRemoval() {
         let target = UUID()
         let other = UUID()

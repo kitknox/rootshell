@@ -2,6 +2,17 @@ import Foundation
 
 /// Shared by the app and its standalone test target.
 nonisolated enum PaneCloseConfirmationPolicy {
+    /// A nil ID identifies a non-interactive display. Only return the owning
+    /// window, and only when another application window can take over.
+    static func windowToClose<Window>(
+        ownerID: String?, windows: [Window], applicationID: (Window) -> String?
+    ) -> Window? {
+        guard let ownerID else { return nil }
+        let interactive = windows.filter { applicationID($0) != nil }
+        guard interactive.count > 1 else { return nil }
+        return interactive.first { applicationID($0) == ownerID }
+    }
+
     static func shouldConfirm(isEnabled: Bool, paneCount: Int) -> Bool {
         isEnabled && paneCount > 1
     }

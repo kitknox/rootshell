@@ -51,10 +51,10 @@ final class WindowFocusRegistry {
         return keyStateBySceneId.first(where: { $0.value })?.key
     }
 
-    /// Menu shortcuts that follow the focused scene (the file editor's ⌘S) re-check.
+    /// Recheck the editor and browser shortcuts that follow the focused scene.
     private func notifyIfActiveSceneChanged(from previous: String?) {
         guard activeSceneSessionId() != previous else { return }
-        MenuShortcutState.shared.refreshSaveChordRelease()
+        MenuShortcutState.shared.refreshFocusedSceneShortcuts()
     }
 
     /// The key scene, or the last one that was key while another app is active.

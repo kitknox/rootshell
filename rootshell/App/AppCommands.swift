@@ -127,8 +127,7 @@ final class MenuShortcutState: ObservableObject {
                     #if targetEnvironment(macCatalyst)
                     self?.refreshRemoteScreenForwarding()
                     #endif
-                    self?.refreshSaveChordRelease()
-                    self?.refreshTerminalChordRelease()
+                    self?.refreshFocusedSceneShortcuts()
                 }
             }
         }
@@ -143,6 +142,9 @@ final class MenuShortcutState: ObservableObject {
 
     private var terminalReleasingPanes: [ObjectIdentifier: WeakPane] = [:]
     private(set) var releasesTerminalChords = false
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    private(set) var releasesSystemCloseShortcut = false
+    #endif
 
     static let terminalOnlyActions: Set<KeybindAction> = [
         .scroll_page_up, .scroll_page_down, .scroll_to_top, .scroll_to_bottom, .clear_screen, .reset_terminal,
@@ -157,7 +159,7 @@ final class MenuShortcutState: ObservableObject {
 
     private func refreshTerminalChordRelease() {
         terminalReleasingPanes = terminalReleasingPanes.filter { $0.value.view != nil }
-        let releases = terminalReleasingPanes.values.contains { $0.view?.window?.isKeyWindow == true }
+        let releases = hasFocusedOwner(terminalReleasingPanes)
         guard releases != releasesTerminalChords else { return }
         releasesTerminalChords = releases
         rebuildShortcuts()
@@ -188,16 +190,24 @@ final class MenuShortcutState: ObservableObject {
         input == saveChordInput && modifiers == saveChordModifiers
     }
 
-    /// Re-run when the focused scene changes. iPadOS keeps a key window per scene, so
-    /// the focused scene comes from WindowFocusRegistry, as command routing does.
-    func refreshSaveChordRelease() {
-        saveChordOwners = saveChordOwners.filter { $0.value.view != nil }
+    func refreshFocusedSceneShortcuts() {
+        refreshSaveChordRelease()
+        refreshTerminalChordRelease()
+    }
+
+    /// iPadOS keeps a key window per scene. Follow the same scene as command routing.
+    private func hasFocusedOwner(_ owners: [ObjectIdentifier: WeakPane]) -> Bool {
         let activeScene = WindowFocusRegistry.shared.activeSceneSessionId()
-        let releases = saveChordOwners.values.contains { owner in
+        return owners.values.contains { owner in
             guard let window = owner.view?.window else { return false }
             guard let activeScene else { return window.isKeyWindow }
             return window.windowScene?.session.persistentIdentifier == activeScene
         }
+    }
+
+    private func refreshSaveChordRelease() {
+        saveChordOwners = saveChordOwners.filter { $0.value.view != nil }
+        let releases = hasFocusedOwner(saveChordOwners)
         guard releases != releasesSaveChord else { return }
         releasesSaveChord = releases
         rebuildShortcuts()
@@ -296,7 +306,7 @@ final class MenuShortcutState: ObservableObject {
     func beginRecordingCapture() {
         recordingCaptureCount += 1
         if recordingCaptureCount == 1 {
-            shortcuts = [:]
+            rebuildShortcuts()
         }
     }
 
@@ -309,6 +319,20 @@ final class MenuShortcutState: ObservableObject {
     }
 
     private func rebuildShortcuts() {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if #available(iOS 26.0, *) {
+            // File > Close is a UIKit command. Release its fixed ⌘W while
+            // a browser is focused if another binding needs that chord.
+            let trigger = KeyTrigger(key: .w, modifiers: .command)
+            let release = isRecordingCapture || (releasesTerminalChords &&
+                (KeybindManager.shared.action(for: trigger) != .close_tab ||
+                 KeybindManager.shared.isSequencePrefix(trigger)))
+            if release != releasesSystemCloseShortcut {
+                releasesSystemCloseShortcut = release
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+        #endif
         guard recordingCaptureCount == 0 else {
             shortcuts = [:]
             return

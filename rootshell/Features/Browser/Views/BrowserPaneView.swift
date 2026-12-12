@@ -245,6 +245,9 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if isLogicallyFocused, !isClosed {
+            MenuShortcutState.shared.setPaneShortcutPolicy(window == nil ? .standard : .releaseTerminalOnly, for: self)
+        }
         guard window != nil, !isClosed else { return }
         installHostsIfNeeded()
         if !isOccluded { ensureWebView() }
@@ -362,6 +365,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
+        MenuShortcutState.shared.setPaneShortcutPolicy(.standard, for: self)
         pendingLoad?.cancel()
         stateSaveTask?.cancel()
         faviconTask?.cancel()
@@ -865,9 +869,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscape))
         commands.append(escape)
         if MenuShortcutState.menuRailOwnsShortcuts {
-            // On iPad the system Close Window shortcut otherwise wins while
-            // WebKit or the address field owns the keyboard.
-            if let close = manager.keyCommand(for: .close_tab, selector: #selector(closeSplit(_:)), wantsPriority: true) {
+            if let close = Self.closeKeyCommand(selector: #selector(closeSplit(_:))) {
                 commands.append(close)
             }
         } else {
@@ -876,8 +878,46 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         return commands
     }
 
+    /// Shared with the address editor when presenter controls host it outside
+    /// the pane. A sequence leader must not close a page on the first key.
+    static func closeKeyCommand(selector: Selector) -> UIKeyCommand? {
+        let manager = KeybindManager.shared
+        guard let trigger = manager.sequence(for: .close_tab)?.first,
+              !manager.isSequencePrefix(trigger),
+              !MenuShortcutState.shared.isRecordingCapture,
+              let close = manager.keyCommand(for: .close_tab, selector: selector, wantsPriority: true)
+        else { return nil }
+        if #available(iOS 26.0, macCatalyst 26.0, visionOS 26.0, *) {
+            close.repeatBehavior = .nonRepeatable
+        }
+        return close
+    }
+
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    // The system Close command can win over a responder's priority key
+    // command. Consume it here before it reaches the window scene.
+    @available(iOS 26.0, *)
+    override func performClose(_ sender: Any?) {
+        // A keyless File > Close still closes the page after a remap. Ignore
+        // a stale system key command while UIKit rebuilds the main menu.
+        if sender is UIKeyCommand, MenuShortcutState.shared.releasesSystemCloseShortcut { return }
+        closeSplit(sender)
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        if #available(iOS 26.0, *), command.action == #selector(performClose(_:)) {
+            command.repeatBehavior = .nonRepeatable
+        }
+    }
+    #endif
+
     // Catalyst's Close menu sends this selector up the responder chain too.
     @objc func closeSplit(_ sender: Any?) {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        guard isLogicallyFocused, !isClosed, !isOccluded, !overlayOwnsKeyboard,
+              !MenuShortcutState.shared.isRecordingCapture else { return }
+        #endif
         closePage()
     }
 

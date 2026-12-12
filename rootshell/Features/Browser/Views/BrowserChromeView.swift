@@ -357,6 +357,35 @@ private extension View {
     }
 }
 
+#if os(iOS) && !targetEnvironment(macCatalyst)
+// The address bar may be hosted outside the pane, e.g. on the device
+// while the page is on an external display. Its delegate is the owning pane.
+private final class BrowserAddressField: UITextField {
+    override var keyCommands: [UIKeyCommand]? {
+        guard let pane = delegate as? BrowserPaneView, pane.model.usesPresenterControls,
+              let close = BrowserPaneView.closeKeyCommand(selector: #selector(closeSplit(_:)))
+        else { return super.keyCommands }
+        return (super.keyCommands ?? []) + [close]
+    }
+
+    @objc private func closeSplit(_ sender: Any?) {
+        (delegate as? BrowserPaneView)?.closeSplit(sender)
+    }
+
+    @available(iOS 26.0, *)
+    override func performClose(_ sender: Any?) {
+        (delegate as? BrowserPaneView)?.performClose(sender)
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        if #available(iOS 26.0, *), command.action == #selector(performClose(_:)) {
+            command.repeatBehavior = .nonRepeatable
+        }
+    }
+}
+#endif
+
 /// Keep one native responder for the lifetime of the bar. UIKit owns the
 /// selection, marked text and clear button throughout an edit.
 private struct BrowserAddressEditor: UIViewRepresentable {
@@ -365,7 +394,11 @@ private struct BrowserAddressEditor: UIViewRepresentable {
     @Environment(\.browserChromeColors) private var colors
 
     func makeUIView(context: Context) -> UITextField {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        let field = BrowserAddressField()
+        #else
         let field = UITextField()
+        #endif
         field.accessibilityLabel = String(localized: "Address", comment: "Browser address field placeholder")
         field.font = .systemFont(ofSize: 17)
         field.keyboardType = .webSearch

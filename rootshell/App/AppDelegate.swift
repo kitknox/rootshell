@@ -12,6 +12,26 @@ import os.log
 import rootshellVNC
 
 class AppDelegate: UIResponder, UIApplicationDelegate {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard #available(iOS 26.0, *), builder.system == .main,
+              MenuShortcutState.shared.releasesSystemCloseShortcut else { return }
+
+        // A click and a shortcut can both send the same UIKeyCommand. Remove
+        // the shortcut at its source, keeping the menu action in the responder chain.
+        let action = #selector(UIResponder.performClose(_:))
+        guard let close = builder.command(for: action) as? UIKeyCommand,
+              KeyTrigger(uiKeyCommand: close) == KeyTrigger(key: .w, modifiers: .command) else { return }
+        builder.replace(command: action, with: [
+            UICommand(title: close.title, image: close.image, action: action,
+                      propertyList: close.propertyList, alternates: close.alternates,
+                      discoverabilityTitle: close.discoverabilityTitle,
+                      attributes: close.attributes, state: close.state)
+        ])
+    }
+    #endif
+
     private static let logger = Logger(subsystem: "com.rootshell", category: "AppDelegate")
     private let protectedDataNotificationQueue: OperationQueue = {
         let queue = OperationQueue()

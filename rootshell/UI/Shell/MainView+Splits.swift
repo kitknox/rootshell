@@ -687,16 +687,21 @@ extension MainView {
                 closeCurrentWindow(windowScene: windowSceneToClose)
                 #endif
                 #else
-                // iOS/iPadOS/visionOS: check if this is the only window scene.
-                // Destroying the sole scene leaves no visible UI and no recovery path.
-                let windowSceneCount = UIApplication.shared.connectedScenes
-                    .compactMap { $0 as? UIWindowScene }
-                    .count
-                if windowSceneCount > 1 {
-                    Ghostty.logger.info("Closing last split in last tab - closing window (\(windowSceneCount) scenes)")
-                    closeCurrentWindow(windowScene: windowSceneToClose)
+                // Presenter mirrors can't take over for the last application window.
+                // A background page may have no view attached, so resolve its
+                // owning scene by ID instead of closing an arbitrary active scene.
+                let ownerID = windowSceneToClose?.session.persistentIdentifier ?? windowSceneSessionID
+                let owner = PaneCloseConfirmationPolicy.windowToClose(
+                    ownerID: ownerID,
+                    windows: UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                ) { scene in
+                    scene.session.role == .windowApplication ? scene.session.persistentIdentifier : nil
+                }
+                if let owner {
+                    Ghostty.logger.info("Closing last split in last tab - closing window")
+                    closeCurrentWindow(windowScene: owner)
                 } else {
-                    Ghostty.logger.info("Closing last split in last tab - showing connection sheet (single scene)")
+                    Ghostty.logger.info("Closing last split in last tab - showing connection sheet")
                     closeTab(at: tabIndex)
                 }
                 #endif
