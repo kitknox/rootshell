@@ -101,6 +101,9 @@ nonisolated enum AgentUsageProbeCommand {
         let nonce = String(UUID().uuidString.prefix(8))
 
         var script = pathPrefix
+        if providers.contains(where: { $0 == .claude || $0 == .copilot || $0 == .antigravity }) {
+            script += bridgeHelpers
+        }
         for provider in providers {
             switch provider {
             case .claude: script += claudeSection(nonce: nonce)
@@ -117,6 +120,65 @@ nonisolated enum AgentUsageProbeCommand {
 
         return (script, nonce)
     }
+
+    /// Shell helpers for the reads a detached exec channel is refused (rc 36).
+    /// A multiplexer server started from the desktop session can make them,
+    /// so `_ubr SECONDS COMMAND PATTERN...` runs COMMAND in the context of a
+    /// tmux, Rex or Rootplex server, in that order, and leaves the first
+    /// output matching a PATTERN in `_ubo` and its source in `_ubsrc`.
+    ///
+    /// Rex and Rootplex have no run-shell, so the command runs in a detached
+    /// block: no window, no layout change, closed when it exits. Its output
+    /// comes back through a FIFO, never through the block's terminal, so a
+    /// secret is not left in scrollback or saved state. Nothing here runs
+    /// unless a read was refused, and a server that fails once is skipped
+    /// for the rest of the script (`_ubdead`).
+    ///
+    /// COMMAND is embedded in JSON, so it must hold no `"` or `\`.
+    private static let bridgeHelpers = #"""
+
+        _uwatch() { _uws=$1; shift; "$@" </dev/null 2>/dev/null & _uwp=$!; ( sleep "$_uws"; kill "$_uwp" ) >/dev/null 2>&1 & _uww=$!; wait "$_uwp"; _uwr=$?; kill "$_uww" 2>/dev/null; return "$_uwr"; }
+        _ubdead=''
+        _ubblock() {
+          _ubsid=$("$1" --autostart=false --timeout 2s ls -q --short=false 2>/dev/null | head -n 1)
+          [ -n "$_ubsid" ] || return 1
+          _ubd=$(mktemp -d 2>/dev/null) || return 1
+          _ubrc=1
+          case "$_ubsid$_ubd$3" in *[\"\\]*) ;; *)
+            if mkfifo "$_ubd/o" 2>/dev/null; then
+              "$1" --autostart=false --timeout 2s api call session.new_block "$(printf '{"session_id":"%s","flavor":"com.superlogical.terminal.shell","label":"rootshell usage","options":{"shell":"none","command":["/bin/sh","-c","/bin/sh -c \\"$1\\" >\\"$0\\" 2>/dev/null </dev/null & _c=$!; ( sleep %s; kill $_c ) >/dev/null 2>&1 </dev/null & _w=$!; wait $_c; kill $_w 2>/dev/null; exit 0","%s","%s"],"exit":{"on_completion":true,"quick_exit_threshold_ms":0}}}' "$_ubsid" "$2" "$_ubd/o" "$3")" >/dev/null 2>&1 && _uwatch "$(($2 + 2))" cat "$_ubd/o"
+              _ubrc=$?
+              rm -f "$_ubd/o"
+            fi;;
+          esac
+          rmdir "$_ubd" 2>/dev/null
+          return "$_ubrc"
+        }
+        _ubvia() {
+          _ubo=''
+          case "$1" in
+            tmux) command -v tmux >/dev/null 2>&1 && _ubo=$(_uwatch "$2" tmux run-shell "$3");;
+            *)
+              case " $_ubdead " in *" $1 "*) return 1;; esac
+              if [ "$1" = rex ]; then
+                _ubb=$(command -v rex 2>/dev/null) || _ubb="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+              else _ubb=$(command -v rootplex 2>/dev/null); fi
+              if [ -x "$_ubb" ] && _ubo=$(_ubblock "$_ubb" "$2" "$3"); then :
+              else _ubo=''; _ubdead="$_ubdead $1"; fi;;
+          esac
+        }
+        _ubr() {
+          _ubs=$1; _ubc=$2; shift 2
+          for _ubsrc in tmux rex rootplex; do
+            _ubvia "$_ubsrc" "$_ubs" "$_ubc"
+            for _ubp in "$@"; do
+              case "$_ubo" in $_ubp) return 0;; esac
+            done
+          done
+          _ubo=''; _ubsrc=''; return 1
+        }
+
+        """#
 
     /// Claude Code stores its OAuth credentials in `.credentials.json` under
     /// `$CLAUDE_CONFIG_DIR` (default `~/.claude`) on Linux, or in the macOS
@@ -167,10 +229,10 @@ nonisolated enum AgentUsageProbeCommand {
         // secret is legitimately readable after all. Verified on macOS: the
         // identical read that exits 36 directly succeeds through run-shell.
         // This runs a command on the server, never types into a pane.
-        s += " _tt='';"
-        s += " if command -v tmux >/dev/null 2>&1; then"
-        s += " _tt=$(tmux run-shell 'security find-generic-password -s \(service) -w'"
-        s += " 2>/dev/null); fi;"
+        // Without a usable tmux server, a Rex or Rootplex server does the
+        // same job (`bridgeHelpers`).
+        s += " _ubr 3 \"security find-generic-password -s 'Claude Code-credentials' -w\""
+        s += " '*claudeAiOauth*'; _tt=$_ubo; _ubo='';"
         // Match on the payload's own shape so a tmux error or banner can
         // never be mistaken for a credential.
         s += " case \"$_tt\" in"
@@ -254,27 +316,25 @@ nonisolated enum AgentUsageProbeCommand {
     /// On a Mac, a detached exec channel cannot read agy's keychain sign-in
     /// (rc 36, as for Claude), and agy then waits a minute on a login prompt
     /// that `--print-timeout` does not cover. So the keychain is checked
-    /// first (secret discarded) and an unreadable one goes straight to the
-    /// tmux server, which runs in the desktop session. Every run is killed
-    /// after 15 s so a prompt can never hold tssh's probe slot.
+    /// first (secret discarded) and an unreadable one goes straight to a
+    /// multiplexer server in the desktop session. The same check picks that
+    /// server, so agy only runs where its sign-in is readable. Every run is
+    /// killed after 15 s so a prompt can never hold tssh's probe slot.
     private static func antigravitySection(nonce: String) -> String {
         #"""
 
         printf '::AGB_\#(nonce)::\n'
-        _agwatch() { _agws=$1; shift; "$@" </dev/null 2>/dev/null & _agwp=$!; ( sleep "$_agws"; kill "$_agwp" ) >/dev/null 2>&1 & _agww=$!; wait "$_agwp"; _agwr=$?; kill "$_agww" 2>/dev/null; return "$_agwr"; }
         if _agbin=$(command -v agy 2>/dev/null) && [ -n "$_agbin" ]; then
           _ag=''; _agrc=0
           if [ "$(uname -s 2>/dev/null)" = Darwin ] && command -v security >/dev/null 2>&1; then
             security find-generic-password -s gemini -a antigravity -w >/dev/null 2>&1; _agrc=$?
           fi
           if [ "$_agrc" != 36 ]; then
-            _ag=$(_agwatch 15 "$_agbin" -p /usage --output-format json --print-timeout 15s)
+            _ag=$(_uwatch 15 "$_agbin" -p /usage --output-format json --print-timeout 15s)
+          elif _ubr 3 'security find-generic-password -s gemini -a antigravity -w >/dev/null 2>&1 && echo ok' ok; then
+            _ubvia "$_ubsrc" 15 "'$_agbin' -p /usage --output-format json --print-timeout 15s </dev/null 2>/dev/null"
+            _ag=$_ubo; _ubo=''
           fi
-          case "$_ag" in *'"buckets"'*) ;; *)
-            if [ "$_agrc" = 36 ] && command -v tmux >/dev/null 2>&1; then
-              _ag=$(_agwatch 15 tmux run-shell "'$_agbin' -p /usage --output-format json --print-timeout 15s </dev/null 2>/dev/null")
-            fi;;
-          esac
           case "$_ag" in
             *'"buckets"'*) printf '%s\n' "$_ag";;
             *) if [ "$_agrc" = 36 ]; then printf '::AGLOCKED_\#(nonce)::\n'
@@ -330,16 +390,14 @@ nonisolated enum AgentUsageProbeCommand {
         s += " if [ \"$_rc\" = 0 ] && [ -n \"$_t\" ]; then"
         s += " printf '\(copilotSourceSeparator)\\n%s\\n' \"$_t\"; _got=1;"
         s += " elif [ \"$_rc\" = 36 ]; then"
-        // A tmux server started from the desktop session retains keychain
-        // access, and run-shell executes in the SERVER's context — the
-        // read that exits 36 directly succeeds through it. Validate by
-        // token shape so a tmux error can never be mistaken for a
-        // credential. The item's content shape is undocumented (bare token
+        // A tmux, Rex or Rootplex server started from the desktop session
+        // retains keychain access and runs the read in the SERVER's
+        // context — the read that exits 36 directly succeeds through it.
+        // Validate by token shape so a server error can never be mistaken
+        // for a credential. The item's content shape is undocumented (bare token
         // or JSON), so the payload is printed raw, not synthesize-wrapped.
-        s += " _tt='';"
-        s += " if command -v tmux >/dev/null 2>&1; then"
-        s += " _tt=$(tmux run-shell 'security find-generic-password -s copilot-cli -w'"
-        s += " 2>/dev/null); fi;"
+        s += " _ubr 3 'security find-generic-password -s copilot-cli -w'"
+        s += " '*gho_*' '*ghu_*' '*github_pat_*'; _tt=$_ubo; _ubo='';"
         s += " case \"$_tt\" in"
         s += " *gho_*|*ghu_*|*github_pat_*)"
         s += " printf '\(copilotSourceSeparator)\\n%s\\n' \"$_tt\"; _got=1;;"
@@ -363,7 +421,7 @@ nonisolated enum AgentUsageProbeCommand {
         s += " done;"
         // gh is Copilot CLI's own documented fallback. It manages its own
         // keyring, which a detached channel cannot unlock either — so the
-        // same tmux bridge applies. A missing or signed-out gh sets no
+        // same server bridge applies. A missing or signed-out gh sets no
         // _fail: that is ordinary absence, not an error. Bare tokens are
         // shape-validated ([A-Za-z0-9_] only, JSON-safe) and synthesized
         // into the hosts.json shape so the app has one Copilot parser.
@@ -372,14 +430,14 @@ nonisolated enum AgentUsageProbeCommand {
         s += " case \"$_t\" in"
         s += " gh?_*|github_pat_*)"
         s += " printf '\(copilotSourceSeparator)\\n{\"github.com\":{\"oauth_token\":\"%s\"}}\\n' \"$_t\"; _got=1;;"
+        // By absolute path: a server's own PATH may not hold gh.
         s += " *)"
-        s += " if command -v tmux >/dev/null 2>&1; then"
-        s += " _tt=$(tmux run-shell 'gh auth token' 2>/dev/null);"
+        s += " _gh=$(command -v gh 2>/dev/null);"
+        s += " _ubr 3 \"'$_gh' auth token\" 'gh?_*' 'github_pat_*'; _tt=$_ubo; _ubo='';"
         s += " case \"$_tt\" in"
         s += " gh?_*|github_pat_*)"
         s += " printf '\(copilotSourceSeparator)\\n{\"github.com\":{\"oauth_token\":\"%s\"}}\\n' \"$_tt\"; _got=1;;"
-        s += " esac;"
-        s += " fi;;"
+        s += " esac;;"
         s += " esac;"
         s += " fi;"
         // Editor sign-in files LAST: they are not in Copilot CLI's chain
