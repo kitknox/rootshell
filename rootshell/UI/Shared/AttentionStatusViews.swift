@@ -224,7 +224,7 @@ struct AttentionStatusDotView: View {
     var body: some View {
         Image(systemName: "circle.fill")
             .font(.system(size: dotSize))
-            .foregroundStyle(status.statusColor.opacity(dotOpacity))
+            .themedForeground(status.statusColor.opacity(dotOpacity), minimum: 3)
             .frame(width: size, height: size)
             .accessibilityLabel(Text(verbatim: status.displayLabel))
     }
@@ -237,6 +237,7 @@ struct AttentionStatusDotView: View {
 /// working, and quiet relative time when idle. Only the timer text
 /// re-renders each second (OS-driven), never the row.
 struct AgentStatusLabel: View {
+    @Environment(\.themeLabels) private var labels
     let row: AgentRowState
     var fontSize: CGFloat = 12
 
@@ -295,7 +296,7 @@ struct AgentStatusLabel: View {
                 pointSize: fontSize - 1,
                 color: labelColor,
                 breathes: breathes,
-                minimumOpacity: Float(Self.breatheDim),
+                minimumOpacity: labels == nil ? Float(Self.breatheDim) : 0.8,
                 halfCycle: Self.breatheHalfCycle
             )
             .frame(width: fontSize, height: fontSize)
@@ -362,8 +363,8 @@ struct AgentStatusLabel: View {
 
     private var labelColor: Color {
         switch row.status {
-        case .idle, .unknown: return Color.secondary
-        default: return row.status.statusColor
+        case .idle, .unknown: return labels?.detail ?? .secondary
+        default: return labels?.adjusted(row.status.statusColor, minimum: 6) ?? row.status.statusColor
         }
     }
 
@@ -392,6 +393,7 @@ struct AgentStatusLabel: View {
 /// the leading (most urgent) segment is colored and bold. Reads the
 /// center's revision to register the Observation dependency.
 struct AttentionRollupSummary: View {
+    @Environment(\.themeLabels) private var labels
     var fontSize: CGFloat = 12
 
     /// Segment display order: the attention ladder, most urgent first.
@@ -411,7 +413,7 @@ struct AttentionRollupSummary: View {
                 AttentionStatusDotView(status: segments[0].status, size: 7)
                 if segments.allSatisfy({ $0.status == .idle }) {
                     Text("all idle")
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 } else {
                     segmentText(segments)
                 }
@@ -422,16 +424,18 @@ struct AttentionRollupSummary: View {
     }
 
     private func segmentText(_ segments: [(status: AgentAttentionStatus, count: Int)]) -> Text {
+        let muted = labels?.detail ?? Color.secondary
         var result = Text(verbatim: "")
         for (index, segment) in segments.enumerated() {
             if index > 0 {
-                result = result + Text(" · ").foregroundStyle(.secondary)
+                result = result + Text(" · ").foregroundStyle(muted)
             }
             let piece = Text(verbatim: segment.status.rollupLabel(count: segment.count))
             if index == 0 {
-                result = result + piece.bold().foregroundStyle(segment.status.statusColor)
+                let color = segment.status.statusColor
+                result = result + piece.bold().foregroundStyle(labels?.adjusted(color, minimum: 6) ?? color)
             } else {
-                result = result + piece.foregroundStyle(.secondary)
+                result = result + piece.foregroundStyle(muted)
             }
         }
         return result

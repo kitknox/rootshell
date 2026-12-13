@@ -124,7 +124,7 @@ struct HTTPCaptureView: View {
 
     private func header(inRail railHoldsActions: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "network.badge.shield.half.filled").foregroundStyle(Color.accentColor)
+            Image(systemName: "network.badge.shield.half.filled").themedForeground(Color.accentColor)
             CaptureSessionMenu(model: model, title: currentSessionTitle)
                 .equatable()
             Spacer(minLength: 4)
@@ -137,7 +137,7 @@ struct HTTPCaptureView: View {
                         .equatable()
                 }
                 Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").font(.title3).themedDetail()
                         .panelTouchTarget(touch)
                 }
                 .help(String(localized: "Close (esc)", comment: "HTTP capture close button tooltip"))
@@ -226,13 +226,14 @@ private struct CaptureStatusBanners: View {
 
     private func banner(icon: String, text: String, action: String, perform: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(.orange)
+            Image(systemName: icon).themedForeground(.orange)
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button(action, action: perform).buttonStyle(.bordered).controlSize(.small)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .themedSurface(Color.orange.opacity(0.1))
         .background(Color.orange.opacity(0.1))
     }
 }
@@ -253,7 +254,7 @@ private struct CaptureSessionMenu: View, Equatable {
         } label: {
             HStack(spacing: 4) {
                 Text(title).font(.headline).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).themedDetail()
             }
             .frame(minHeight: PanelTouch.isTouchPlatform ? 40 : nil)
             .contentShape(Rectangle())

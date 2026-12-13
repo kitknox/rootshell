@@ -248,7 +248,7 @@ extension MainView {
         ZStack {
             Image(systemName: "plus")
                 .font(.system(size: 18, weight: .medium))
-                .foregroundColor(theme.tabText)
+                .foregroundColor(theme.stripIcon)
                 .frame(width: TabMetrics.tabBarHeight, height: TabMetrics.tabBarHeight)
                 .accessibilityHidden(true)
 
@@ -277,7 +277,7 @@ extension MainView {
         ZStack {
             Image(systemName: "gearshape")
                 .font(.system(size: 18, weight: .medium))
-                .foregroundColor(theme.tabText)
+                .foregroundColor(theme.stripIcon)
                 .frame(width: TabMetrics.tabBarHeight, height: TabMetrics.tabBarHeight)
                 .accessibilityHidden(true)
 

@@ -43,6 +43,20 @@ struct ThemeSettingsView: View {
 
     private let roomTopPadding: CGFloat = 8
 
+    private var customBadgeInk: Color {
+        guard let labels = sheetThemeColors?.rowLabels else { return .white }
+        // The translucent capsule sits on the row, not the page background.
+        var environment = EnvironmentValues()
+        environment.colorScheme = labels.scheme
+        let fill = Color(Color.blue.resolve(in: environment)).opacity(0.7)
+        return ThemeContrast.ink(.white, on: fill.composited(over: labels.background))
+    }
+
+    private func rowIcon(_ color: Color) -> Color {
+        guard let labels = sheetThemeColors?.rowLabels else { return color }
+        return ThemeContrast.ink(color, on: labels.background, minimum: 3, scheme: labels.scheme)
+    }
+
     @State private var containerSize: CGSize = .zero
 
     /// The room keeps its 360 × 150 proportions as the card widens, and grows
@@ -455,13 +469,13 @@ struct ThemeSettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(theme.displayName)
-                            .foregroundColor(.primary)
+                            .foregroundColor(sheetThemeColors?.rowLabels?.primary ?? .primary)
                             .lineLimit(2)
                         if theme.isCustom {
                             Text("Custom")
                                 .font(.caption2)
                                 .fontWeight(.medium)
-                                .foregroundColor(.white)
+                                .foregroundColor(customBadgeInk)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(.blue.opacity(0.7)))
@@ -470,7 +484,7 @@ struct ThemeSettingsView: View {
                     if theme.family != theme.displayName {
                         Text(theme.family)
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     } else {
                         Text(" ")
                             .font(.caption)
@@ -486,7 +500,7 @@ struct ThemeSettingsView: View {
                         favoriteManager.toggleFavorite(theme.id)
                     } label: {
                         Image(systemName: isFavorite ? "star.fill" : "star")
-                            .foregroundColor(isFavorite ? .yellow : .secondary.opacity(0.5))
+                            .foregroundColor(rowIcon(isFavorite ? .yellow : .secondary.opacity(0.5)))
                             .panelTouchTarget(PanelTouch.isTouchPlatform, minWidth: 36, minHeight: 40)
                     }
                     .buttonStyle(.plain)
@@ -496,7 +510,7 @@ struct ThemeSettingsView: View {
 
                     if isThemeSelected(theme) {
                         Image(systemName: "checkmark")
-                            .foregroundColor(.blue)
+                            .foregroundColor(rowIcon(.blue))
                     }
                 }
             }
@@ -634,12 +648,12 @@ struct ThemeSettingsView: View {
                         .font(.caption)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .foregroundColor(.primary)
+                        .foregroundColor(sheetThemeColors?.rowLabels?.primary ?? .primary)
                     if theme.isCustom {
                         Text("Custom")
                             .font(.system(size: 9))
                             .fontWeight(.medium)
-                            .foregroundColor(.white)
+                            .foregroundColor(customBadgeInk)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(Capsule().fill(.blue.opacity(0.7)))
@@ -647,12 +661,15 @@ struct ThemeSettingsView: View {
                     Spacer()
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.blue)
+                            .foregroundColor(rowIcon(.blue))
                             .font(.caption)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
+            }
+            .transformEnvironment(\.colorScheme) { scheme in
+                if let labels = sheetThemeColors?.rowLabels { scheme = labels.scheme }
             }
             .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 10))

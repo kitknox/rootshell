@@ -104,12 +104,12 @@ private struct BackupCreateSection: View {
             if !password.isEmpty && !passwordLongEnough {
                 Text("Password must be at least 8 characters")
                     .font(.caption)
-                    .foregroundColor(.red)
+                    .themedForeground(.red)
                     .themedRow()
             } else if !password.isEmpty && !confirmPassword.isEmpty && !passwordsMatch {
                 Text("Passwords do not match")
                     .font(.caption)
-                    .foregroundColor(.red)
+                    .themedForeground(.red)
                     .themedRow()
             }
         } header: {
@@ -159,7 +159,7 @@ private struct BackupCreateSection: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Skipped keys (biometric cancelled):")
                         .font(.caption)
-                        .foregroundColor(.orange)
+                        .themedForeground(.orange)
                     ForEach(summary.skippedKeys, id: \.self) { name in
                         Text("  - \(name)")
                             .font(.caption)
@@ -174,7 +174,7 @@ private struct BackupCreateSection: View {
             Section {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
+                        .themedForeground(.green)
                         .font(.title2)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Backup Saved")
@@ -204,7 +204,7 @@ private struct BackupCreateSection: View {
             Section {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.orange)
+                        .themedForeground(.orange)
                         .font(.title2)
                     Text("Backup was created but not saved to a persistent location. It will be deleted when the app closes.")
                         .font(.caption)
@@ -318,7 +318,7 @@ private struct BackupRestoreSection: View {
                     Spacer()
                     if selectedFileURL != nil {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
+                            .themedForeground(.green)
                     }
                 }
             }
@@ -466,7 +466,7 @@ private struct BackupRestoreSection: View {
                                 if result.restored > 0 {
                                     Label("\(result.restored) restored", systemImage: "checkmark.circle")
                                         .font(.caption)
-                                        .foregroundColor(.green)
+                                        .themedForeground(.green)
                                 }
                                 if result.skipped > 0 {
                                     Label("\(result.skipped) skipped", systemImage: "minus.circle")
@@ -476,13 +476,13 @@ private struct BackupRestoreSection: View {
                                 if !result.errors.isEmpty {
                                     Label("\(result.errors.count) errors", systemImage: "exclamationmark.circle")
                                         .font(.caption)
-                                        .foregroundColor(.red)
+                                        .themedForeground(.red)
                                 }
                             }
                             ForEach(result.errors, id: \.self) { error in
                                 Text(error)
                                     .font(.caption2)
-                                    .foregroundColor(.red)
+                                    .themedForeground(.red)
                             }
                         }
                         .themedRow()
@@ -497,7 +497,7 @@ private struct BackupRestoreSection: View {
                         if summary.totalErrors > 0 {
                             Text("\(summary.totalErrors) errors")
                                 .font(.subheadline)
-                                .foregroundColor(.red)
+                                .themedForeground(.red)
                         }
                     }
                     Spacer()

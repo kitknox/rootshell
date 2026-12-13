@@ -104,7 +104,7 @@ struct FilePaneView: View {
                 if pane.status == .connecting {
                     ProgressView().controlSize(.mini)
                 }
-                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.caption2).themedDetail()
             }
             .frame(minHeight: chrome == .pointer ? nil : 40)
             .contentShape(Rectangle())
@@ -128,7 +128,7 @@ struct FilePaneView: View {
                 FilePaneBreadcrumbMenu(pane: pane, manager: manager, path: pane.path, minHeight: 40)
                     .equatable()
                 HStack(spacing: 5) {
-                    Image(systemName: "line.3.horizontal.decrease").foregroundStyle(.secondary).font(.caption)
+                    Image(systemName: "line.3.horizontal.decrease").themedDetail().font(.caption)
                     filterField(fontSize: 15)
                         .frame(height: 34)
                         .accessibilityLabel(String(localized: "Filter files", comment: "File manager filter accessibility"))
@@ -138,6 +138,7 @@ struct FilePaneView: View {
                 }
                 .padding(.horizontal, 9)
                 .frame(minWidth: 110, maxWidth: 170)
+                .themedSurface(Color.primary.opacity(0.06))
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
         }
@@ -164,7 +165,7 @@ struct FilePaneView: View {
     private var filterRow: some View {
         HStack(spacing: 6) {
             breadcrumb
-            Image(systemName: "line.3.horizontal.decrease").foregroundStyle(.secondary).font(.caption)
+            Image(systemName: "line.3.horizontal.decrease").themedDetail().font(.caption)
             filterField(fontSize: 14)
                 .frame(height: 22)
                 .frame(minWidth: 60, maxWidth: 180)
@@ -294,12 +295,12 @@ struct FilePaneView: View {
         case .connecting where pane.entries.isEmpty:
             statusView {
                 ProgressView()
-                Text("Connecting to \(pane.endpoint.displayName)…").foregroundStyle(.secondary)
+                Text("Connecting to \(pane.endpoint.displayName)…").themedDetail()
             }
         case .failed(let message):
             statusView {
-                Image(systemName: "exclamationmark.triangle").font(.title2).foregroundStyle(.orange)
-                Text(message).multilineTextAlignment(.center).foregroundStyle(.secondary).textSelection(.enabled)
+                Image(systemName: "exclamationmark.triangle").font(.title2).themedForeground(.orange)
+                Text(message).multilineTextAlignment(.center).themedDetail().textSelection(.enabled)
                 HStack {
                     Button(String(localized: "Retry", comment: "File manager: retry listing")) {
                         pane.path.isEmpty ? pane.connect(to: pane.endpoint) : pane.refresh()
@@ -325,11 +326,11 @@ struct FilePaneView: View {
             if pane.isSearchingPrefix {
                 ProgressView()
                 Text(String(localized: "Searching prefix “\(query)”…", comment: "File manager S3 prefix search status; argument is prefix"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .multilineTextAlignment(.center)
             } else if let error = pane.prefixSearchError, !query.isEmpty {
-                Image(systemName: "exclamationmark.triangle").font(.title2).foregroundStyle(.orange)
-                Text(error).multilineTextAlignment(.center).foregroundStyle(.secondary).textSelection(.enabled)
+                Image(systemName: "exclamationmark.triangle").font(.title2).themedForeground(.orange)
+                Text(error).multilineTextAlignment(.center).themedDetail().textSelection(.enabled)
                 Button(String(localized: "Retry", comment: "File manager: retry listing")) {
                     pane.retryPrefixSearch()
                 }
@@ -337,7 +338,7 @@ struct FilePaneView: View {
             } else if query.isEmpty {
                 if pane.hasMoreBaseEntries {
                     Text(String(localized: "No visible items in the first \(pane.entries.count.formatted()) entries", comment: "File manager: all loaded items are hidden while more pages exist"))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                         .multilineTextAlignment(.center)
                     Button(String(localized: "Load More", comment: "File manager: load next page of S3 listing")) {
                         pane.loadMore()
@@ -346,11 +347,11 @@ struct FilePaneView: View {
                     .disabled(pane.isLoadingMore)
                 } else {
                     Text(String(localized: "Empty folder", comment: "File manager: no files"))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 }
             } else {
                 Text(String(localized: "No matches", comment: "File manager: filter matched nothing"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                 if pane.hasMoreBaseEntries {
                     if pane.supportsServerPrefixSearch {
                         Text(
@@ -359,7 +360,7 @@ struct FilePaneView: View {
                                 : String(localized: "Only loaded items are filtered when the query contains “/”.", comment: "File manager S3 slash query hint")
                         )
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .themedDetail(tertiary: true)
                         .multilineTextAlignment(.center)
                     }
                     Button(String(localized: "Load More Folder Items", comment: "File manager: load next page of base S3 folder")) {
@@ -414,11 +415,11 @@ struct FilePaneView: View {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(String(localized: "Loading more…", comment: "File manager pagination status"))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 }
             } else if let error = pane.loadMoreError {
                 Text(error)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .multilineTextAlignment(.center)
                 Button(String(localized: "Retry", comment: "File manager: retry listing")) {
                     pane.loadMore()
@@ -444,21 +445,21 @@ struct FilePaneView: View {
             if pane.isLoadingMore {
                 ProgressView().controlSize(.mini)
                 Text(String(localized: "Loading more…", comment: "File manager pagination status"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                 Spacer(minLength: 4)
             } else if pane.isSearchingPrefix {
                 ProgressView().controlSize(.mini)
                 Text(String(localized: "Searching prefix “\(pane.trimmedFilterQuery)”…", comment: "File manager S3 prefix search status; argument is prefix"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
             } else if let error = pane.loadMoreError ?? pane.prefixSearchError {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .themedForeground(.orange)
                 Text(error)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
@@ -472,7 +473,7 @@ struct FilePaneView: View {
                 .buttonStyle(.borderless)
             } else if pane.hasMorePrefixEntries {
                 Text(String(localized: "Prefix “\(pane.trimmedFilterQuery)” · \(pane.prefixEntries.count.formatted())+ loaded", comment: "File manager S3 paginated prefix search status; arguments are prefix and count"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -482,7 +483,7 @@ struct FilePaneView: View {
                 .buttonStyle(.borderless)
             } else if pane.hasActivePrefixResults {
                 Text(String(localized: "Prefix “\(pane.trimmedFilterQuery)” · \(pane.visibleEntries.count.formatted()) shown", comment: "File manager S3 completed prefix search status; arguments are prefix and count"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -494,7 +495,7 @@ struct FilePaneView: View {
                 }
             } else if pane.hasMoreBaseEntries {
                 Text(String(localized: "\(pane.entries.count.formatted()) loaded · More available", comment: "File manager S3 paginated listing status; argument is loaded item count"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Button(String(localized: "Load More", comment: "File manager: load next page of S3 listing")) {
@@ -507,6 +508,7 @@ struct FilePaneView: View {
         .monospacedDigit()
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .themedSurface(.primary.opacity(0.03))
         .background(.primary.opacity(0.03))
     }
 
@@ -521,7 +523,7 @@ struct FilePaneView: View {
             Text("Mode").frame(width: 84, alignment: .trailing)
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .themedDetail()
         .padding(.horizontal, 16)
         .padding(.top, 4)
     }
@@ -755,7 +757,7 @@ private struct FilePaneBreadcrumbMenu: View, Equatable {
         } label: {
             Text(path.isEmpty ? "…" : path)
                 .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
+                .themedDetail()
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)

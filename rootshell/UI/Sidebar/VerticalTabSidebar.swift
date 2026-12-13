@@ -509,7 +509,7 @@ struct VerticalTabSidebar: View {
                     Spacer()
                     Text("No matching tabs")
                         .font(.system(size: metrics.titleSize))
-                        .foregroundColor(.secondary)
+                        .themedDetail()
                     Spacer()
                 } else {
                     rowList(rows, gatewayOwnerIDs: gatewayOwnerIDs)
@@ -522,6 +522,8 @@ struct VerticalTabSidebar: View {
                     isDocked: isDocked
                 )
             }
+            .environment(\.sheetThemeColors, sheetThemeColors)
+            .environment(\.themeLabels, sheetThemeColors?.labels)
             .padding(.bottom, dockedBottomClearance)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
             // Projects resolve asynchronously, so sync on value change, not events.
@@ -833,7 +835,7 @@ struct VerticalTabSidebar: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: metrics.searchFontSize - 1))
-                .foregroundColor(.secondary)
+                .themedDetail()
 
             // Escape clears the filter first, then dismisses.
             SidebarSearchField(
@@ -888,7 +890,7 @@ struct VerticalTabSidebar: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: metrics.searchFontSize - 1))
-                        .foregroundColor(.secondary)
+                        .themedDetail()
                         .frame(
                             width: max(22, metrics.rowButtonTarget - 8),
                             height: max(22, metrics.rowButtonTarget - 8)
@@ -905,7 +907,7 @@ struct VerticalTabSidebar: View {
             } label: {
                 Image(systemName: tabsModel.isGroupedModeEnabled ? "square.grid.2x2.fill" : "square.grid.2x2")
                     .font(.system(size: metrics.searchFontSize - 1, weight: .medium))
-                    .foregroundColor(tabsModel.isGroupedModeEnabled ? accentTint : .secondary)
+                    .themedForeground(tabsModel.isGroupedModeEnabled ? accentTint : .secondary)
                     .frame(
                         width: max(22, metrics.rowButtonTarget - 8),
                         height: max(22, metrics.rowButtonTarget - 8)
@@ -920,6 +922,7 @@ struct VerticalTabSidebar: View {
         .padding(.leading, 14)
         .padding(.trailing, 4)
         .frame(height: metrics.searchBarHeight)
+        .themedSurface(Color.primary.opacity(0.06))
         .background(
             Capsule()
                 .fill(Color.primary.opacity(0.06))
@@ -1736,7 +1739,7 @@ struct VerticalTabSidebar: View {
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: metrics.rowIconSize - 1, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .themedDetail()
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .frame(width: metrics.rowButtonTarget, height: metrics.rowButtonTarget)
                     .contentShape(Rectangle())
@@ -1752,14 +1755,14 @@ struct VerticalTabSidebar: View {
 
             Text(title)
                 .font(.system(size: metrics.subtitleSize + 2, weight: .semibold))
-                .foregroundColor(isActive ? .primary : .secondary)
+                .themedForeground(isActive ? .primary : .secondary)
                 .lineLimit(1)
 
             Spacer(minLength: 4)
 
             Text("\(count)")
                 .font(.system(size: metrics.hintSize, weight: .medium, design: .monospaced))
-                .foregroundColor(.secondary.opacity(0.75))
+                .themedDetail(tertiary: true)
                 .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
         }
         // A Rex session's header sits under its server's.
@@ -2013,23 +2016,23 @@ struct VerticalTabSidebar: View {
         HStack(spacing: 8) {
             Image(systemName: "chevron.right")
                 .font(.system(size: metrics.rowIconSize - 2, weight: .semibold))
-                .foregroundColor(.secondary)
+                .themedDetail()
                 .rotationEffect(.degrees(collapsed ? 0 : 90))
                 .frame(width: metrics.rowButtonTarget, height: metrics.rowButtonTarget)
 
             Image(systemName: "square.grid.2x2")
                 .font(.system(size: metrics.rowIconSize - 1))
-                .foregroundColor(.secondary)
+                .themedDetail()
 
             Text(title)
                 .font(.system(size: metrics.subtitleSize + 1, weight: .medium))
-                .foregroundColor(.secondary)
+                .themedDetail()
                 .lineLimit(1)
 
             if collapsed {
                 Text("(\(count))")
                     .font(.system(size: metrics.subtitleSize, weight: .regular))
-                    .foregroundColor(.secondary)
+                    .themedDetail()
             }
 
             Spacer()
@@ -2067,12 +2070,12 @@ struct VerticalTabSidebar: View {
                             .lineLimit(1)
                         Text(address)
                             .font(.system(size: metrics.subtitleSize - 1, design: .monospaced))
-                            .foregroundColor(.secondary)
+                            .themedDetail()
                     }
                     if let message = terminal.status?.msg, !message.isEmpty {
                         Text(message)
                             .font(.system(size: metrics.subtitleSize - 1))
-                            .foregroundColor(.secondary)
+                            .themedDetail()
                             .lineLimit(1)
                     }
                 }
@@ -2113,17 +2116,17 @@ struct VerticalTabSidebar: View {
         HStack(spacing: 8) {
             Image(systemName: "chevron.right")
                 .font(.system(size: metrics.rowIconSize - 2, weight: .semibold))
-                .foregroundColor(.secondary)
+                .themedDetail()
                 .rotationEffect(.degrees(expanded ? 90 : 0))
                 .frame(width: metrics.rowButtonTarget, height: metrics.rowButtonTarget)
 
             Image(systemName: "eye.slash")
                 .font(.system(size: metrics.rowIconSize - 1))
-                .foregroundColor(.secondary)
+                .themedDetail()
 
             Text("Hidden (\(count))")
                 .font(.system(size: metrics.subtitleSize + 1, weight: .medium))
-                .foregroundColor(.secondary)
+                .themedDetail()
 
             Spacer()
         }
@@ -2163,7 +2166,7 @@ struct VerticalTabSidebar: View {
                 } else {
                     Image(systemName: "chevron.right")
                         .font(.system(size: metrics.rowIconSize - 2, weight: .semibold))
-                        .foregroundColor(.secondary)
+                        .themedDetail()
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
                 }
             }
@@ -2171,7 +2174,7 @@ struct VerticalTabSidebar: View {
 
             Image(systemName: "folder")
                 .font(.system(size: metrics.rowIconSize - 1))
-                .foregroundColor(.secondary)
+                .themedDetail()
 
             Text(title)
                 .font(.system(size: metrics.subtitleSize + 1, weight: .semibold))
@@ -2183,7 +2186,7 @@ struct VerticalTabSidebar: View {
 
             Text("\(count)")
                 .font(.system(size: metrics.subtitleSize, design: .monospaced))
-                .foregroundColor(.secondary.opacity(0.7))
+                .themedDetail(tertiary: true)
                 .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
         }
         .padding(.horizontal, 8)
@@ -3591,7 +3594,7 @@ private struct SidebarAgentSummaryBar: View {
                 } else if hasProjects {
                     Text("Projects")
                         .font(.system(size: metrics.subtitleSize + 1))
-                        .foregroundColor(.secondary)
+                        .themedDetail()
                 }
                 Spacer(minLength: 8)
                 if unread > 0 {
@@ -3613,7 +3616,7 @@ private struct SidebarAgentSummaryBar: View {
                     Button(action: onCycleSort) {
                         Image(systemName: sortIconName)
                             .font(.system(size: metrics.headerIconSize, weight: .medium))
-                            .foregroundColor(sortIsActive ? accentTint : .secondary)
+                            .themedForeground(sortIsActive ? accentTint : .secondary)
                             .frame(width: metrics.headerButtonTarget, height: metrics.headerButtonTarget)
                             .contentShape(Rectangle())
                     }
@@ -3711,7 +3714,7 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
             Button(action: onToggleCollapse) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: metrics.rowIconSize - 1, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .themedDetail()
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .frame(width: metrics.rowButtonTarget, height: metrics.rowButtonTarget)
                     .contentShape(Rectangle())
@@ -3730,21 +3733,21 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
                         // How a Rex server is reached: this machine, SSH, a tailnet, a pairing.
                         Image(systemName: leadingSymbol)
                             .font(.system(size: metrics.rowIconSize - 1))
-                            .foregroundColor(.secondary)
+                            .themedDetail()
                     } else if naming.isLocal {
                         Image(systemName: "terminal")
                             .font(.system(size: metrics.rowIconSize - 1))
-                            .foregroundColor(.secondary)
+                            .themedDetail()
                     }
                     Text(title)
                         .font(.system(size: metrics.titleSize, weight: isSelected ? .semibold : .medium))
-                        .foregroundColor(isActive ? .primary : .secondary)
+                        .themedForeground(isActive ? .primary : .secondary)
                         .lineLimit(metrics.titleLineLimit)
                 }
                 if !detail.isEmpty {
                     Text(detail)
                         .font(.system(size: metrics.subtitleSize))
-                        .foregroundColor(.secondary)
+                        .themedDetail()
                         .lineLimit(1)
                 }
             }
@@ -3838,6 +3841,19 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
 }
 
 private struct SidebarTabRow: View {
+    @Environment(\.sheetThemeColors) private var theme
+
+    private var labels: ThemeContrast.Labels? {
+        guard let theme, let labels = theme.labels else { return nil }
+        if isSelected || isHighlighted {
+            return ThemeContrast.Labels(on: backgroundFill.composited(over: theme.background))
+        }
+        if isHovered {
+            return ThemeContrast.Labels(on: labels.primary.opacity(0.06).composited(over: theme.background))
+        }
+        return labels
+    }
+
     let title: String
     var roamProtocol: MainView.RoamProtocol = .none
     var tmuxBadge: TmuxTabBadge? = nil
@@ -3868,22 +3884,24 @@ private struct SidebarTabRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
+        let labels = labels
+        return Group {
             if let agentRow {
                 VStack(alignment: .leading, spacing: 2) {
-                    agentStatusLine(agentRow)
+                    agentStatusLine(agentRow, labels)
                         .opacity(recedingOpacity)
-                    mainLine
-                    agentContextFooter(agentRow)
+                    mainLine(labels)
+                    agentContextFooter(agentRow, labels)
                         .opacity(recedingOpacity)
                 }
             } else {
-                mainLine
+                mainLine(labels)
             }
         }
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .padding(.leading, CGFloat(indentLevel) * 20)
+        .environment(\.themeLabels, labels)
         .frame(height: agentRow != nil ? metrics.agentCardRowHeight : metrics.tabRowHeight)
         .contentShape(Rectangle())
         .background(
@@ -3909,12 +3927,12 @@ private struct SidebarTabRow: View {
 
     // MARK: Card lines
 
-    private func agentStatusLine(_ row: AgentRowState) -> some View {
+    private func agentStatusLine(_ row: AgentRowState, _ labels: ThemeContrast.Labels?) -> some View {
         HStack(spacing: 5) {
             AttentionStatusDotView(status: row.status, size: 7)
             Text(row.agentDisplayName ?? row.agentID ?? "agent")
                 .font(.system(size: metrics.subtitleSize, weight: .medium))
-                .foregroundColor(.secondary)
+                .foregroundColor(labels?.detail ?? .secondary)
                 .lineLimit(1)
             Spacer(minLength: 8)
             AgentStatusLabel(row: row, fontSize: metrics.subtitleSize)
@@ -3922,12 +3940,12 @@ private struct SidebarTabRow: View {
     }
 
     /// The branch truncates before the project; no project leaves a blank line.
-    private func agentContextFooter(_ row: AgentRowState) -> some View {
+    private func agentContextFooter(_ row: AgentRowState, _ labels: ThemeContrast.Labels?) -> some View {
         HStack(spacing: 5) {
             if let contextLine {
                 Text(contextLine.label)
                     .font(.system(size: metrics.subtitleSize))
-                    .foregroundColor(.secondary.opacity(0.8))
+                    .foregroundColor(labels?.detail ?? .secondary.opacity(0.8))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(1)
@@ -3935,10 +3953,10 @@ private struct SidebarTabRow: View {
                 if let branch = contextLine.branch, !branch.isEmpty {
                     Text("·")
                         .font(.system(size: metrics.subtitleSize))
-                        .foregroundColor(.secondary.opacity(0.5))
+                        .foregroundColor(labels?.secondary ?? .secondary.opacity(0.5))
                     Text(branch)
                         .font(.system(size: metrics.subtitleSize))
-                        .foregroundColor(.secondary.opacity(0.6))
+                        .foregroundColor(labels?.secondary ?? .secondary.opacity(0.6))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -3950,7 +3968,7 @@ private struct SidebarTabRow: View {
         }
     }
 
-    private var mainLine: some View {
+    private func mainLine(_ labels: ThemeContrast.Labels?) -> some View {
         HStack(spacing: 10) {
             Circle()
                 .fill(isSelected ? accentTint : Color.primary.opacity(0.25))
@@ -3977,7 +3995,7 @@ private struct SidebarTabRow: View {
             // Titles never recede; only agent metadata does.
             Text(title)
                 .font(.system(size: metrics.titleSize, weight: titleWeight))
-                .foregroundColor(.primary)
+                .foregroundColor(labels?.primary ?? .primary)
                 .lineLimit(metrics.titleLineLimit)
 
             Spacer()
@@ -3985,7 +4003,7 @@ private struct SidebarTabRow: View {
             if let hint = shortcutHint {
                 Text(hint)
                     .font(.system(size: metrics.hintSize, weight: .medium, design: .monospaced))
-                    .foregroundColor(.secondary.opacity(0.7))
+                    .foregroundColor(labels?.secondary ?? .secondary.opacity(0.7))
                     .opacity(recedingOpacity)
             }
 
@@ -4019,7 +4037,7 @@ private struct SidebarTabRow: View {
     }
 
     private var recedingOpacity: Double {
-        recedes ? 0.72 : 1
+        theme?.labels == nil && recedes ? 0.72 : 1
     }
 
     private var recedes: Bool {

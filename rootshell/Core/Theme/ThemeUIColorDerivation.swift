@@ -41,7 +41,9 @@ enum ThemeUIColorDerivation {
         let sheetRow = isLight
             ? base.blendedWithWhite(0.03)
             : base.lightenedPreservingHue(0.10)
-        let sheetAccent = themeColors.sheetTintColor(for: sheetBg)
+        // The sheet and its rows resolve contrast independently after overrides.
+        let sheetAccent = effective && PaletteManager.shared.improveTextContrast
+            ? themeColors.vibrantAccentColor : themeColors.sheetTintColor(for: sheetBg)
 
         let selectedTab: Color = isLight
             ? base.blendedWithBlack(0.20)

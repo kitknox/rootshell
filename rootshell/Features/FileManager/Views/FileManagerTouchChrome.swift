@@ -128,7 +128,7 @@ struct FileManagerTouchBar: View {
                 textButton(.done, pane: pane)
                 Text("\(pane.selection.count) selected")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .monospacedDigit()
                     .lineLimit(1)
                     .padding(.leading, 4)

@@ -90,7 +90,7 @@ struct TmuxTabBadgePalette {
                 !isReservedRoamHue(color.hue)
             }
             .map { adjustedForBadgeContrast($0, on: background) }
-            .filter { $0.contrastRatio(against: background) >= 2.0 }
+            .filter { PaletteManager.shared.improveTextContrast || $0.contrastRatio(against: background) >= 2.0 }
             .deduplicatedByHue()
     }
 
@@ -131,6 +131,9 @@ struct TmuxTabBadgePalette {
     }
 
     private func adjustedForBadgeContrast(_ color: Color, on background: Color) -> Color {
+        if baseColor != nil && PaletteManager.shared.improveTextContrast {
+            return ThemeContrast.ink(color, on: background, minimum: 3)
+        }
         guard color.contrastRatio(against: background) < 2.0 else { return color }
         return isLight
             ? color.blendedWithBlack(0.32)
@@ -429,6 +432,7 @@ struct TabButton: View {
     var controlledElsewhere: Bool = false
     var attentionBadge: AgentAttentionStatus? = nil  // agent attention dot (id=agent-attention)
     var logoMark: BrandMark? = nil  // detected agent, PSP, or shell/program logo
+    var titleBackground: ((_ hovered: Bool) -> Color?)? = nil
     /// Appearance of the tab's own surface, hovered or not and over the
     /// gradient behind it if any, for the logo's light/dark artwork.
     var logoSurfaceScheme: ((_ hovered: Bool, _ backdrop: Color?) -> ColorScheme?)? = nil
@@ -484,7 +488,7 @@ struct TabButton: View {
     }
 
     /// Ledger has no hover fill, so the title itself brightens on hover.
-    private var titleColor: Color {
+    private var proposedTitleColor: Color {
         if isSelected { return textColor }
         if style == .ledger, isHovered {
             return secondaryTextColor.blended(toward: textColor, amount: 0.6)
@@ -507,7 +511,10 @@ struct TabButton: View {
     }
 
     private var titleContent: some View {
-        HStack(spacing: 6) {
+        let background = titleBackground?(isHovered)
+        let proposed = proposedTitleColor
+        let titleColor = background.map { ThemeContrast.ink(proposed, on: $0) } ?? proposed
+        return HStack(spacing: 6) {
             RoamTabBadgeView(
                 roamProtocol: roamProtocol,
                 compensateVibrancy: badgeNeedsVibrancyEscape
@@ -568,7 +575,8 @@ struct TabButton: View {
             if let shortcut = keyboardShortcut {
                 Text(shortcut)
                     .font(.system(size: 11, weight: .regular))
-                    .foregroundColor(titleColor.opacity(0.6))
+                    .foregroundColor(background.map { ThemeContrast.ink(titleColor.opacity(0.6), on: $0) }
+                                     ?? titleColor.opacity(0.6))
                     .fixedSize()
             }
 
@@ -610,7 +618,9 @@ struct TabButton: View {
 
                 Image(systemName: "xmark")
                     .font(.system(size: TabMetrics.closeIconSize, weight: .medium))
-                    .foregroundColor(isSelected ? textColor : secondaryTextColor)
+                    .foregroundColor(titleBackground?(isHovered).map {
+                        ThemeContrast.ink(proposedTitleColor, on: $0, minimum: 3)
+                    } ?? (isSelected ? textColor : secondaryTextColor))
             }
             .frame(width: closeTargetSize.width, height: closeTargetSize.height)
             .offset(y: style == .integrated ? integratedContentOffset : 0)

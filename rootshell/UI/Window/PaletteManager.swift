@@ -2,7 +2,7 @@
 //  PaletteManager.swift
 //  rootshell
 //
-//  Manages palette generation settings (palette-generate, palette-harmonious)
+//  Manages terminal contrast and palette generation.
 //
 
 import Foundation
@@ -17,6 +17,15 @@ class PaletteManager {
     static let shared = PaletteManager()
 
     // MARK: - Observable Properties
+
+    var improveTextContrast: Bool {
+        didSet {
+            // SettingsRefreshHub pushes the entire batch to active surfaces.
+            guard !isReloading, oldValue != improveTextContrast else { return }
+            SettingsStore.shared.set(Settings.Palette.improveTextContrast, improveTextContrast)
+            NotificationCenter.default.post(name: .paletteConfigChanged, object: nil)
+        }
+    }
 
     var paletteGenerateEnabled: Bool {
         didSet {
@@ -37,10 +46,15 @@ class PaletteManager {
     // MARK: - Initialization
 
     private init() {
+        self.improveTextContrast = SettingsStore.shared.get(Settings.Palette.improveTextContrast)
         self.paletteGenerateEnabled = SettingsStore.shared.get(Settings.Palette.generate)
         self.paletteHarmoniousEnabled = SettingsStore.shared.get(Settings.Palette.harmonious)
         SettingsRefreshHub.shared.register(
-            keys: [Settings.Palette.generate.name, Settings.Palette.harmonious.name]
+            keys: [
+                Settings.Palette.improveTextContrast.name,
+                Settings.Palette.generate.name,
+                Settings.Palette.harmonious.name,
+            ]
         ) { [weak self] keys in
             self?.reload(keys: keys)
         }
@@ -50,6 +64,9 @@ class PaletteManager {
     func reload(keys: Set<String>) {
         isReloading = true
         defer { isReloading = false }
+        if keys.contains(Settings.Palette.improveTextContrast.name) {
+            improveTextContrast = SettingsStore.shared.get(Settings.Palette.improveTextContrast)
+        }
         if keys.contains(Settings.Palette.generate.name) {
             paletteGenerateEnabled = SettingsStore.shared.get(Settings.Palette.generate)
         }
@@ -62,6 +79,7 @@ class PaletteManager {
 
     func generatePaletteConfigLines() -> [String] {
         var lines: [String] = []
+        lines.append("improve-text-contrast = \(improveTextContrast)")
         lines.append("palette-generate = \(paletteGenerateEnabled)")
         if paletteGenerateEnabled {
             lines.append("palette-harmonious = \(paletteHarmoniousEnabled)")

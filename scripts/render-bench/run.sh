@@ -12,6 +12,8 @@
 #   --panes N           surfaces running the scenario side by side
 #   --flags N           ghostty_render_debug_set_flags bits (see ghostty.h)
 #   --opacity X         background-opacity
+#   --contrast          enable color-preserving text contrast
+#   --blending MODE     native (default), linear, or linear-corrected
 #
 # Results land in .build/render-bench/results/<label>.jsonl and are printed
 # as a table. Compare two runs with scripts/render-bench/compare.sh.

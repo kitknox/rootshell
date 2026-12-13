@@ -39,12 +39,12 @@ struct HostRulesEditor: View {
 
             Section(String(localized: "Rules", comment: "HTTP capture host rules section")) {
                 if rules.isEmpty {
-                    Text(String(localized: "No rules: HTTPS is never decrypted.", comment: "HTTP capture host rules empty")).foregroundStyle(.secondary)
+                    Text(String(localized: "No rules: HTTPS is never decrypted.", comment: "HTTP capture host rules empty")).themedDetail()
                 }
                 ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
                     HStack {
                         Image(systemName: rule.hasPrefix("-") ? "minus.circle" : "lock.open")
-                            .foregroundStyle(rule.hasPrefix("-") ? .orange : .green)
+                            .themedForeground(rule.hasPrefix("-") ? .orange : .green)
                         Text(rule).font(.body.monospaced())
                     }
                 }
@@ -64,7 +64,7 @@ struct HostRulesEditor: View {
                           ? String(localized: "Decrypted (rule \(match.rule ?? ""))", comment: "HTTP capture host rule test result")
                           : String(localized: "Not decrypted\(match.rule.map { " (rule \($0))" } ?? "")", comment: "HTTP capture host rule test result"),
                           systemImage: match.decrypt ? "lock.open" : "lock")
-                        .foregroundStyle(match.decrypt ? .green : .secondary)
+                        .themedForeground(match.decrypt ? .green : .secondary)
                 }
             } header: {
                 Text("Test")
@@ -121,13 +121,13 @@ struct RewriteRulesList: View {
             Section {
                 if rules.isEmpty {
                     Text(String(localized: "No rewrite rules. Add one here or from a request's menu.", comment: "HTTP capture rewrite rules empty"))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 }
                 ForEach($rules) { $rule in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(rule.name.isEmpty ? rule.match : rule.name)
-                            Text(RewriteRuleEditor.summary(rule)).font(.caption).foregroundStyle(.secondary)
+                            Text(RewriteRuleEditor.summary(rule)).font(.caption).themedDetail()
                         }
                         Spacer()
                         Toggle("", isOn: $rule.enabled).labelsHidden()
@@ -223,7 +223,7 @@ struct RewriteRuleEditor: View {
             .themedRow()
 
             if let problem = validation {
-                Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                Section { Label(problem, systemImage: "exclamationmark.triangle").themedForeground(.orange) }
                     .themedRow()
             }
 

@@ -1915,10 +1915,12 @@ struct VNCPaneTheme {
         let accent = overrides.sheetAccent.flatMap { Color(hex: $0) } ?? derived.sheetAccent
         let background = overrides.sheetBackground.flatMap { Color(hex: $0) }
             ?? derived.sheetBackground
+        let light = PaletteManager.shared.improveTextContrast
+            ? ThemeContrast.prefersDarkInk(on: background) : derived.isLight
         return VNCPaneTheme(
-            accent: accent,
+            accent: accent.map { ThemeContrast.ink($0, on: background) },
             background: background,
-            colorScheme: derived.isLight ? .light : .dark
+            colorScheme: light ? .light : .dark
         )
     }
 

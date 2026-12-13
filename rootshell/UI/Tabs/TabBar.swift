@@ -1514,6 +1514,9 @@ struct TabBarItem: View, Equatable {
             controlledElsewhere: tab.herdrIsControlledElsewhere,
             attentionBadge: attentionBadge,
             logoMark: logoMark,
+            titleBackground: { hovered in
+                theme.titleBackground(for: style, selected: isOnly || isSelected, hovered: hovered, flat: avoidsMaterials)
+            },
             logoSurfaceScheme: {
                 theme.contentScheme(selected: isOnly || isSelected, hovered: $0, style: style,
                                     flat: avoidsMaterials, backdrop: $1)

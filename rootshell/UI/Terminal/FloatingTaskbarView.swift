@@ -107,7 +107,8 @@ final class FloatingTaskbarView: UIView {
     /// The selected tab's fill and title, in the tab style's shape.
     private func style(_ capsule: UIButton, as item: Item) {
         let theme = look.theme
-        let text = UIColor(theme.tabText)
+        let ink = theme.improveContrast ? ThemeContrast.ink(theme.tabText, on: theme.selectedBackground) : theme.tabText
+        let text = UIColor(ink)
         guard var configuration = capsule.configuration else { return }
         configuration.title = item.title
         configuration.baseForegroundColor = text
@@ -116,7 +117,7 @@ final class FloatingTaskbarView: UIView {
         configuration.background.backgroundColor = UIColor(theme.selectedBackground)
         configuration.background.strokeColor = look.keyline
         configuration.background.strokeWidth = 1 / max(1, traitCollection.displayScale)
-        configuration.image = item.mark.flatMap { markImage($0, tint: theme.tabText) }
+        configuration.image = item.mark.flatMap { markImage($0, tint: ink) }
             ?? UIImage(systemName: "macwindow", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
         capsule.configuration = configuration
         capsule.accessibilityLabel = String(localized: "Show \(item.title)", comment: "Rex: bring back a minimized floating pane")

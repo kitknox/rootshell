@@ -83,7 +83,7 @@ struct RemoteFileEditorView: View {
 
     private var surfaceScheme: ColorScheme {
         guard let theme = sheetThemeColors else { return colorScheme }
-        return theme.isDarkSurface ? .dark : .light
+        return theme.labels?.scheme ?? (theme.isDarkSurface ? .dark : .light)
     }
 
     private var editorBackground: Color {
@@ -140,13 +140,13 @@ struct RemoteFileEditorView: View {
             HStack(spacing: 6) {
                 Text(request.endpoint.displayName)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)
                 Text(verbatim: request.entry.path)
                     .font(.caption.monospaced())
-                    .foregroundStyle(.tertiary)
+                    .themedDetail(tertiary: true)
                     .lineLimit(1)
                     .truncationMode(.head)
             }
@@ -206,7 +206,7 @@ struct RemoteFileEditorView: View {
                      ? String(localized: "Uploading…", comment: "File editor uploading status")
                      : String(localized: "Saving…", comment: "File editor saving status"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
             }
         case .saved:
             Label(isRemote
@@ -214,7 +214,7 @@ struct RemoteFileEditorView: View {
                   : String(localized: "Saved", comment: "File editor saved status"),
                   systemImage: "checkmark.circle.fill")
                 .font(.caption)
-                .foregroundStyle(.green)
+                .themedForeground(.green)
                 .labelStyle(.titleAndIcon)
         case .idle, .failed:
             EmptyView()
@@ -229,7 +229,7 @@ struct RemoteFileEditorView: View {
     private func errorBanner(_ message: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .themedForeground(.orange)
             Text(message)
                 .font(.caption)
                 .lineLimit(3)
@@ -248,12 +248,13 @@ struct RemoteFileEditorView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
             }
             .buttonStyle(.borderless)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .themedSurface(Color.orange.opacity(0.12))
         .background(Color.orange.opacity(0.12))
     }
 
@@ -267,7 +268,7 @@ struct RemoteFileEditorView: View {
                      ? String(localized: "Downloading \(request.entry.name)…", comment: "File editor loading remote file")
                      : String(localized: "Opening \(request.entry.name)…", comment: "File editor loading local file"))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -275,12 +276,12 @@ struct RemoteFileEditorView: View {
             VStack(spacing: 12) {
                 Image(systemName: "doc.fill")
                     .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                 Text(String(localized: "Binary File", comment: "File editor binary file title"))
                     .font(.headline)
                 Text(String(localized: "“\(request.entry.name)” doesn't look like plain text and can't be edited in the text editor.", comment: "File editor binary file message"))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
                 HStack(spacing: 10) {
@@ -301,10 +302,10 @@ struct RemoteFileEditorView: View {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.largeTitle)
-                    .foregroundStyle(.orange)
+                    .themedForeground(.orange)
                 Text(message)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
                     .frame(maxWidth: 380)
@@ -327,6 +328,7 @@ struct RemoteFileEditorView: View {
                 showLineNumbers: showLineNumbers,
                 isDark: surfaceScheme == .dark,
                 backgroundColor: editorBackgroundUIColor,
+                labels: sheetThemeColors?.labels,
                 findTrigger: document.findRequestID,
                 focusRequestID: focusRequestID,
                 isActive: isActive,
@@ -362,14 +364,14 @@ struct RemoteFileEditorView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: isConflict(decision) ? "exclamationmark.triangle.fill" : "questionmark.circle.fill")
-                    .foregroundStyle(isConflict(decision) ? Color.orange : Color.accentColor)
+                    .themedForeground(isConflict(decision) ? Color.orange : Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.callout.weight(.semibold))
                     if let message {
                         Text(message)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -640,22 +642,23 @@ private struct RemoteFileEditorStatusBar: View {
         HStack(spacing: 12) {
             Text(document.language.displayName)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .themedDetail()
             Text("Ln \(document.cursorPosition.line), Col \(document.cursorPosition.column)")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .themedDetail()
             Spacer(minLength: 4)
             Text("\(document.lineCount) \(document.lineCount == 1 ? String(localized: "line", comment: "Singular line count") : String(localized: "lines", comment: "Plural line count")) · \(FileRowView.sizeText(Int64(document.byteCount)))")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .themedDetail()
                 .lineLimit(1)
             Text("\(document.document.encoding.rawValue) · \(document.document.lineEnding.rawValue)")
                 .font(.caption.monospaced())
-                .foregroundStyle(.tertiary)
+                .themedDetail(tertiary: true)
                 .lineLimit(1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        .themedSurface(chromeBackground.opacity(0.6))
         .background(chromeBackground.opacity(0.6))
     }
 }
@@ -701,7 +704,7 @@ struct RemoteFileEditorTabStrip: View {
             // Icon only: the panel header above already says Files.
             Image(systemName: isSelected ? "folder.fill" : "folder")
                 .font(.callout.weight(isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                .themedForeground(isSelected ? Color.accentColor : Color.secondary)
                 .frame(minWidth: touchSized ? 44 : 32, minHeight: editorTabHeight(touchSized))
                 .editorTabBackground(selected: isSelected)
                 .contentShape(Rectangle())
@@ -752,7 +755,7 @@ private struct RemoteFileEditorTab: View {
                     } else {
                         Image(systemName: "xmark")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                     }
                 }
                 .frame(width: touchSized ? 28 : 16, height: editorTabHeight(touchSized))
@@ -803,6 +806,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
     let showLineNumbers: Bool
     let isDark: Bool
     let backgroundColor: UIColor
+    let labels: ThemeContrast.Labels?
     let findTrigger: Int
     let focusRequestID: Int
     /// False for an open tab that isn't on show; it keeps its view but not the keyboard.
@@ -850,6 +854,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
 
     func updateUIView(_ container: CodeEditorContainerView, context: Context) {
         let coordinator = context.coordinator
+        let labelsChanged = coordinator.parent.labels != labels
         coordinator.parent = self
         let textView = container.textView
         textView.onSaveShortcut = onSaveShortcut
@@ -870,7 +875,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
 
         let bgKey = ResolvedColorKey(backgroundColor)
         let fontChanged = coordinator.lastFontSize != fontSize
-        let appearanceChanged = coordinator.lastIsDark != isDark
+        let appearanceChanged = labelsChanged || coordinator.lastIsDark != isDark
             || coordinator.lastBackgroundKey != bgKey
         let languageChanged = coordinator.lastLanguage != language
         let styleChanged = fontChanged || appearanceChanged || languageChanged
@@ -888,16 +893,20 @@ private struct RemoteCodeTextView: UIViewRepresentable {
         coordinator.lastShowLineNumbers = showLineNumbers
         coordinator.lastExternalTextRevision = externalTextRevision
 
+        if appearanceChanged {
+            coordinator.palette = EditorSyntaxPalette(isDark: isDark, labels: labels)
+        }
         if layoutChanged {
             container.applyLayout(
                 wrapLines: wrapLines,
                 showLineNumbers: showLineNumbers,
                 fontSize: fontSize,
                 isDark: isDark,
-                backgroundColor: backgroundColor
+                backgroundColor: backgroundColor,
+                improveContrast: labels != nil
             )
         } else if appearanceChanged {
-            container.applyTheme(isDark: isDark, fontSize: fontSize, backgroundColor: backgroundColor)
+            container.applyTheme(isDark: isDark, fontSize: fontSize, backgroundColor: backgroundColor, improveContrast: labels != nil)
         }
 
         if textReplacedExternally {
@@ -905,7 +914,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
             let previousSelection = isFirstText ? document.savedSelection : textView.selectedRange
             coordinator.isApplyingExternalText = true
             coordinator.clearHighlightSpans()
-            let baseAttrs = coordinator.baseTextAttributes(fontSize: fontSize, isDark: isDark)
+            let baseAttrs = coordinator.baseTextAttributes(fontSize: fontSize)
             textView.attributedText = NSAttributedString(string: text, attributes: baseAttrs)
             textView.typingAttributes = baseAttrs
             let newUTF16Length = textView.textStorage.length
@@ -926,7 +935,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
             }
         } else if styleChanged {
             if fontChanged {
-                let baseAttrs = coordinator.baseTextAttributes(fontSize: fontSize, isDark: isDark)
+                let baseAttrs = coordinator.baseTextAttributes(fontSize: fontSize)
                 let savedSelection = textView.selectedRange
                 let storage = textView.textStorage
                 if storage.length > 0 {
@@ -940,7 +949,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
                 container.markNeedsFullLayout()
             }
             if appearanceChanged {
-                let baseAttrs = coordinator.baseTextAttributes(fontSize: fontSize, isDark: isDark)
+                let baseAttrs = coordinator.baseTextAttributes(fontSize: fontSize)
                 textView.typingAttributes = baseAttrs
             }
             if languageChanged {
@@ -978,6 +987,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: RemoteCodeTextView
+        var palette: EditorSyntaxPalette
         weak var container: CodeEditorContainerView?
 
         var lastFontSize: CGFloat = 0
@@ -1002,6 +1012,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
 
         init(parent: RemoteCodeTextView) {
             self.parent = parent
+            palette = EditorSyntaxPalette(isDark: parent.isDark, labels: parent.labels)
             // A rebuilt view opens the find bar only on a new request.
             lastFindTrigger = parent.findTrigger
         }
@@ -1024,9 +1035,9 @@ private struct RemoteCodeTextView: UIViewRepresentable {
             container = nil
         }
 
-        func baseTextAttributes(fontSize: CGFloat, isDark: Bool) -> [NSAttributedString.Key: Any] {
+        func baseTextAttributes(fontSize: CGFloat) -> [NSAttributedString.Key: Any] {
             let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-            let baseColor: UIColor = isDark ? UIColor(white: 0.92, alpha: 1) : UIColor(white: 0.12, alpha: 1)
+            let baseColor = palette.base
             return [
                 .font: font,
                 .foregroundColor: baseColor,
@@ -1044,7 +1055,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
         }
 
         func reapplyStoredHighlight(to textView: UITextView) {
-            applyHighlightColors(highlightSpans, to: textView, isDark: parent.isDark)
+            applyHighlightColors(highlightSpans, to: textView)
         }
 
         @objc private func handleTextStorageDidProcessEditing(_ notification: Notification) {
@@ -1135,7 +1146,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
                 return
             }
             highlightSpans = pending.spans
-            applyHighlightColors(pending.spans, to: textView, isDark: parent.isDark)
+            applyHighlightColors(pending.spans, to: textView)
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
@@ -1210,7 +1221,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
                 let needsClear = hasAppliedSyntaxColors
                 highlightSpans = []
                 if needsClear {
-                    applyHighlightColors([], to: textView, isDark: parent.isDark)
+                    applyHighlightColors([], to: textView)
                 }
                 return
             }
@@ -1221,7 +1232,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
             if immediate && utf16Count <= 24_000 {
                 let spans = FileEditorSyntax.highlight(snapshot, language: language)
                 highlightSpans = spans
-                applyHighlightColors(spans, to: textView, isDark: parent.isDark)
+                applyHighlightColors(spans, to: textView)
                 return
             }
 
@@ -1243,7 +1254,7 @@ private struct RemoteCodeTextView: UIViewRepresentable {
                     return
                 }
                 self.highlightSpans = spans
-                self.applyHighlightColors(spans, to: textView, isDark: self.parent.isDark)
+                self.applyHighlightColors(spans, to: textView)
             }
         }
 
@@ -1251,12 +1262,11 @@ private struct RemoteCodeTextView: UIViewRepresentable {
         /// invalidates display without invalidating glyphs, line layout, or `contentSize`.
         private func applyHighlightColors(
             _ spans: [FileEditorSyntax.Span],
-            to textView: UITextView,
-            isDark: Bool
+            to textView: UITextView
         ) {
             let storage = textView.textStorage
             let fullLength = storage.length
-            let baseColor: UIColor = isDark ? UIColor(white: 0.92, alpha: 1) : UIColor(white: 0.12, alpha: 1)
+            let baseColor = palette.base
             let font = UIFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .regular)
             textView.typingAttributes = [
                 .font: font,
@@ -1265,7 +1275,6 @@ private struct RemoteCodeTextView: UIViewRepresentable {
 
             guard fullLength > 0 else { return }
             let fullRange = NSRange(location: 0, length: fullLength)
-            let palette = EditorSyntaxPalette(isDark: isDark)
 
             storage.beginEditing()
             storage.addAttribute(.foregroundColor, value: baseColor, range: fullRange)
@@ -1284,9 +1293,24 @@ private struct RemoteCodeTextView: UIViewRepresentable {
 // MARK: - Syntax Palette
 
 private struct EditorSyntaxPalette {
-    let isDark: Bool
+    let base: UIColor
+    private let colors: [UIColor?]
+
+    // Resolve once per appearance. TextKit only indexes the palette per span.
+    init(isDark: Bool, labels: ThemeContrast.Labels?) {
+        func adjusted(_ color: UIColor) -> UIColor {
+            guard let labels else { return color }
+            return UIColor(labels.adjusted(Color(uiColor: color)))
+        }
+        base = adjusted(UIColor(white: isDark ? 0.92 : 0.12, alpha: 1))
+        colors = FileEditorSyntax.Token.allCases.map { Self.original($0, isDark: isDark).map(adjusted) }
+    }
 
     func color(for token: FileEditorSyntax.Token) -> UIColor? {
+        colors[Int(token.rawValue)]
+    }
+
+    private static func original(_ token: FileEditorSyntax.Token, isDark: Bool) -> UIColor? {
         switch token {
         case .plain:
             nil
@@ -1498,14 +1522,15 @@ private final class CodeEditorContainerView: UIView, NSLayoutManagerDelegate {
         showLineNumbers: Bool,
         fontSize: CGFloat,
         isDark: Bool,
-        backgroundColor: UIColor
+        backgroundColor: UIColor,
+        improveContrast: Bool
     ) {
         let wrapChanged = self.wrapLines != wrapLines
         self.wrapLines = wrapLines
         self.showsGutter = showLineNumbers
         self.currentFontSize = fontSize
 
-        applyTheme(isDark: isDark, fontSize: fontSize, backgroundColor: backgroundColor)
+        applyTheme(isDark: isDark, fontSize: fontSize, backgroundColor: backgroundColor, improveContrast: improveContrast)
 
         textView.textContainer.widthTracksTextView = wrapLines
         textView.textContainer.lineBreakMode = wrapLines ? .byWordWrapping : .byClipping
@@ -1533,14 +1558,14 @@ private final class CodeEditorContainerView: UIView, NSLayoutManagerDelegate {
         setNeedsLayout()
     }
 
-    func applyTheme(isDark: Bool, fontSize: CGFloat, backgroundColor: UIColor) {
+    func applyTheme(isDark: Bool, fontSize: CGFloat, backgroundColor: UIColor, improveContrast: Bool) {
         currentFontSize = fontSize
         overrideUserInterfaceStyle = isDark ? .dark : .light
         self.backgroundColor = backgroundColor
         textView.backgroundColor = backgroundColor
         textView.keyboardAppearance = isDark ? .dark : .light
 
-        gutterView.applyTheme(isDark: isDark, editorFontSize: fontSize, backgroundColor: backgroundColor)
+        gutterView.applyTheme(isDark: isDark, editorFontSize: fontSize, backgroundColor: backgroundColor, improveContrast: improveContrast)
         separatorView.backgroundColor = Self.blendedOpaqueColor(
             overlay: isDark ? UIColor.white : UIColor.black,
             alpha: isDark ? 0.09 : 0.08,
@@ -1780,7 +1805,7 @@ private final class LineNumberGutterView: UIView {
         CATransaction.commit()
     }
 
-    func applyTheme(isDark: Bool, editorFontSize: CGFloat, backgroundColor: UIColor) {
+    func applyTheme(isDark: Bool, editorFontSize: CGFloat, backgroundColor: UIColor, improveContrast: Bool) {
         self.isDark = isDark
         let newFontSize = max(10, editorFontSize - 1)
         let fontChanged = newFontSize != fontSize
@@ -1788,13 +1813,20 @@ private final class LineNumberGutterView: UIView {
         gutterFont = .monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
         gutterLineHeight = gutterFont.lineHeight
         editorLineHeight = UIFont.monospacedSystemFont(ofSize: editorFontSize, weight: .regular).lineHeight
-        normalColor = (isDark ? UIColor(white: 0.48, alpha: 1) : UIColor(white: 0.52, alpha: 1)).cgColor
-        activeColor = (isDark ? UIColor(white: 0.88, alpha: 1) : UIColor(white: 0.15, alpha: 1)).cgColor
-        self.backgroundColor = CodeEditorContainerView.blendedOpaqueColor(
+        let gutter = CodeEditorContainerView.blendedOpaqueColor(
             overlay: isDark ? UIColor.white : UIColor.black,
             alpha: isDark ? 0.03 : 0.025,
             over: backgroundColor
         )
+        self.backgroundColor = gutter
+        func lineColor(_ white: CGFloat, minimum: Double) -> CGColor {
+            let original = UIColor(white: white, alpha: 1)
+            guard improveContrast else { return original.cgColor }
+            let ink = ThemeContrast.ink(Color(uiColor: original), on: Color(uiColor: gutter), minimum: minimum)
+            return UIColor(ink).cgColor
+        }
+        normalColor = lineColor(isDark ? 0.48 : 0.52, minimum: 4.5)
+        activeColor = lineColor(isDark ? 0.88 : 0.15, minimum: 7)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)

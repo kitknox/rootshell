@@ -22,6 +22,9 @@ struct TerminalTouchKeyboardPalette: Equatable {
             return .init(red: Double(r), green: Double(g), blue: Double(b))
         }
         func readable(on surface: Color) -> Color {
+            if PaletteManager.shared.improveTextContrast {
+                return ThemeContrast.ink(preferred, on: surface)
+            }
             let ink = rgb(surface).readableInk(preferred: rgb(preferred))
             return Color(red: ink.red, green: ink.green, blue: ink.blue)
         }

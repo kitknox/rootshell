@@ -95,15 +95,15 @@ struct ActiveEditsBarView: View {
                 ProgressView().controlSize(.small)
             } else if center.hasAttentionItems {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .themedForeground(.orange)
             } else {
                 Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                    .foregroundStyle(Color.accentColor)
+                    .themedForeground(Color.accentColor)
             }
 
             Text(summary)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .themedDetail()
                 .lineLimit(1)
                 .truncationMode(.middle)
 
@@ -193,7 +193,7 @@ private struct PreservedUnsyncedEditRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "doc.badge.clock")
-                .foregroundStyle(.orange)
+                .themedForeground(.orange)
                 .frame(width: 18)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -205,9 +205,10 @@ private struct PreservedUnsyncedEditRow: View {
                     if let endpoint = edit.endpointDisplayName {
                         Text(endpoint)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
+                            .themedSurface(.primary.opacity(0.06))
                             .background(.primary.opacity(0.06), in: Capsule())
                     }
                     Spacer(minLength: 4)
@@ -262,11 +263,11 @@ private struct PreservedUnsyncedEditRow: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                 }
                 Text(detailText)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .themedForeground(.orange)
                     .textSelection(.enabled)
             }
         }
@@ -296,7 +297,7 @@ private struct RecoveryConflictRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .themedForeground(.orange)
                 .frame(width: 18)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -307,22 +308,23 @@ private struct RecoveryConflictRow: View {
                         .truncationMode(.middle)
                     Text(notice.endpointDisplayName)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
+                        .themedSurface(.primary.opacity(0.06))
                         .background(.primary.opacity(0.06), in: Capsule())
                     Spacer(minLength: 4)
                     Button(action: onDismiss) {
                         Image(systemName: "xmark.circle")
                     }
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .help(String(localized: "Dismiss notice", comment: "Recovery conflict dismiss button"))
                     .accessibilityLabel(String(localized: "Dismiss notice", comment: "Recovery conflict dismiss button"))
                 }
                 Text(notice.message)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .themedForeground(.orange)
                     .textSelection(.enabled)
             }
         }
@@ -350,9 +352,10 @@ private struct ActiveEditSessionRow: View {
                     if let editor = session.editorName {
                         Text(editor)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
+                            .themedSurface(.primary.opacity(0.06))
                             .background(.primary.opacity(0.06), in: Capsule())
                     }
                     Spacer(minLength: 4)
@@ -360,7 +363,7 @@ private struct ActiveEditSessionRow: View {
                 }
                 Text(detailText)
                     .font(.caption)
-                    .foregroundStyle(session.state.needsAttention ? .orange : .secondary)
+                    .themedForeground(session.state.needsAttention ? .orange : .secondary)
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
@@ -376,11 +379,11 @@ private struct ActiveEditSessionRow: View {
         case .uploading:
             ProgressView().controlSize(.mini)
         case .synced:
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Image(systemName: "checkmark.circle.fill").themedForeground(.green)
         case .conflict, .error, .stagingFilesRemaining:
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Image(systemName: "exclamationmark.triangle.fill").themedForeground(.orange)
         case .watching:
-            Image(systemName: "pencil.circle.fill").foregroundStyle(Color.accentColor)
+            Image(systemName: "pencil.circle.fill").themedForeground(Color.accentColor)
         }
     }
 
@@ -452,7 +455,7 @@ private struct ActiveEditSessionRow: View {
             .accessibilityLabel(String(localized: "Stop Watching", comment: "Active edit action"))
         }
         .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        .themedDetail()
     }
 
     private var detailText: String {

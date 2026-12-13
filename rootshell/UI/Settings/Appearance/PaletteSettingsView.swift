@@ -15,6 +15,18 @@ struct PaletteSettingsView: View {
         List {
             Section {
                 SettingToggle(
+                    Settings.Palette.improveTextContrast,
+                    isOn: Bindable(paletteManager).improveTextContrast,
+                    title: "Improve Text Contrast",
+                    icon: "textformat"
+                )
+                .themedRow()
+            } footer: {
+                Text("Targets 4.5∶1 contrast for terminal text and labels in Theme-Aware UI. Saved theme colors and terminal graphics stay unchanged.")
+            }
+
+            Section {
+                SettingToggle(
                     Settings.Palette.generate,
                     isOn: Bindable(paletteManager).paletteGenerateEnabled,
                     title: "Generate Palette",

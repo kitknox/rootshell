@@ -63,11 +63,11 @@ struct CaptureTransactionDetail: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(tx.method).font(.caption.monospaced().weight(.bold)).foregroundStyle(.secondary)
+                    Text(tx.method).font(.caption.monospaced().weight(.bold)).themedDetail()
                     if let status = tx.status {
                         Text("\(status) \(tx.reasonPhrase ?? HTTPURLResponse.localizedString(forStatusCode: status).capitalized)")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(CaptureFormat.statusColor(status))
+                            .themedForeground(CaptureFormat.statusColor(status))
                     }
                 }
                 Text(tx.url)
@@ -207,7 +207,7 @@ struct CaptureOverview: View {
                             Text(rules.first { $0.id == id }.map { $0.name.isEmpty ? $0.match : $0.name } ?? id)
                                 .font(.caption)
                         }
-                        if let note = tx.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+                        if let note = tx.note { Text(note).font(.caption).themedDetail() }
                     }
                 }
             }
@@ -221,7 +221,7 @@ struct CaptureOverview: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(problem, systemImage: "exclamationmark.triangle")
                 .font(.callout)
-                .foregroundStyle(.orange)
+                .themedForeground(.orange)
                 .fixedSize(horizontal: false, vertical: true)
             if tx.kind == .rejected || tx.kind == .failure {
                 Button(String(localized: "Don't Decrypt This Host", comment: "HTTP capture action")) {
@@ -233,6 +233,7 @@ struct CaptureOverview: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .themedSurface(Color.orange.opacity(0.1))
         .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 
@@ -290,7 +291,7 @@ struct CaptureOverview: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .themedDetail()
                 .frame(width: 100, alignment: .leading)
             value()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -314,6 +315,7 @@ private struct CaptureFieldTable<Content: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 4)
                         .padding(.horizontal, 8)
+                        .themedSurface(index.isMultiple(of: 2) ? Color.primary.opacity(0.035) : .clear)
                         .background(index.isMultiple(of: 2) ? Color.primary.opacity(0.035) : .clear)
                 }
             }
@@ -324,6 +326,7 @@ private struct CaptureFieldTable<Content: View>: View {
 }
 
 struct CaptureTimingBars: View {
+    @Environment(\.themeLabels) private var labels
     let tx: CaptureTransaction
 
     private var segments: [(String, Double, Color)] {
@@ -335,10 +338,12 @@ struct CaptureTimingBars: View {
         if let total = tx.durationMs {
             out.append((String(localized: "Download", comment: "HTTP capture timing"), max(0, total - ttfb), .blue))
         }
-        return out
+        guard let labels else { return out }
+        return out.map { ($0.0, $0.1, labels.adjusted($0.2, minimum: 3)) }
     }
 
     var body: some View {
+        let segments = self.segments
         let total = max(1, segments.reduce(0) { $0 + $1.1 })
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geo in
@@ -355,13 +360,13 @@ struct CaptureTimingBars: View {
                     Circle().fill(seg.2).frame(width: 8, height: 8)
                     Text(seg.0)
                     Spacer()
-                    Text(CaptureFormat.duration(seg.1)).monospacedDigit().foregroundStyle(.secondary)
+                    Text(CaptureFormat.duration(seg.1)).monospacedDigit().themedDetail()
                 }
                 .font(.caption)
             }
             if tx.reused {
                 Text("Connection reused; connect and TLS time belong to an earlier request.")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption2).themedDetail()
             }
         }
         .padding(.vertical, 4)
@@ -415,6 +420,7 @@ struct CaptureMessageView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
+                    .themedSurface(Color.primary.opacity(0.04))
                     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             } else {
                 let headers = tx.headers(side)
@@ -422,7 +428,7 @@ struct CaptureMessageView: View {
                     Text(side == .response && tx.status == nil
                          ? String(localized: "No response yet.", comment: "HTTP capture: pending response")
                          : String(localized: "No headers.", comment: "HTTP capture: empty header list"))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 } else {
                     CaptureKeyValueTable(pairs: headers.map { ($0.name, $0.value) })
                 }
@@ -463,7 +469,7 @@ struct CaptureKeyValueTable: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(pair.0)
                         .font(.caption.monospaced().weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                         .frame(minWidth: 90, maxWidth: 180, alignment: .leading)
                     Text(pair.1)
                         .font(.caption.monospaced())
@@ -472,6 +478,7 @@ struct CaptureKeyValueTable: View {
                 }
                 .padding(.vertical, 4)
                 .padding(.horizontal, 8)
+                .themedSurface(index.isMultiple(of: 2) ? Color.primary.opacity(0.035) : .clear)
                 .background(index.isMultiple(of: 2) ? Color.primary.opacity(0.035) : .clear)
                 .contextMenu {
                     Button(String(localized: "Copy Value", comment: "HTTP capture action")) { UIPasteboard.general.string = pair.1 }
@@ -496,18 +503,18 @@ struct CaptureWebSocketFramesView: View {
     var body: some View {
         List {
             if frames.isEmpty {
-                Text(String(localized: "No frames recorded.", comment: "HTTP capture WebSocket empty")).foregroundStyle(.secondary)
+                Text(String(localized: "No frames recorded.", comment: "HTTP capture WebSocket empty")).themedDetail()
             }
             ForEach(frames) { frame in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Image(systemName: frame.isOutgoing ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                            .foregroundStyle(frame.isOutgoing ? .green : .blue)
+                            .themedForeground(frame.isOutgoing ? .green : .blue)
                         Text(frame.opcodeName).font(.caption.monospaced().weight(.semibold))
-                        Text(CaptureFormat.bytes(frame.len)).font(.caption2).foregroundStyle(.secondary)
-                        if frame.truncated == true { Text(String(localized: "truncated", comment: "HTTP capture: body over the size limit")).font(.caption2).foregroundStyle(.orange) }
+                        Text(CaptureFormat.bytes(frame.len)).font(.caption2).themedDetail()
+                        if frame.truncated == true { Text(String(localized: "truncated", comment: "HTTP capture: body over the size limit")).font(.caption2).themedForeground(.orange) }
                         Spacer()
-                        Text(frame.date.formatted(date: .omitted, time: .standard)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(frame.date.formatted(date: .omitted, time: .standard)).font(.caption2.monospacedDigit()).themedDetail()
                     }
                     if let text = frame.text {
                         Text(text)
@@ -517,7 +524,7 @@ struct CaptureWebSocketFramesView: View {
                     } else if let data = frame.payload, !data.isEmpty {
                         Text(CaptureHex.dump(data.prefix(expanded.contains(frame.id) ? 4096 : 64)))
                             .font(.caption2.monospaced())
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                     }
                 }
                 .contentShape(Rectangle())

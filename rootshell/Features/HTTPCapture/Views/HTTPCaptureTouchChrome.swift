@@ -48,7 +48,7 @@ struct CaptureRecordControls: View {
             Task { await controller.stop() }
         } label: {
             label(String(localized: "Stop", comment: "HTTP capture: stop recording"), systemImage: "stop.circle.fill")
-                .foregroundStyle(.red)
+                .themedForeground(.red)
         }
         .disabled(controller.isStopping)
         .help(String(localized: "Stop recording", comment: "HTTP capture stop tooltip"))

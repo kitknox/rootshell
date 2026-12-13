@@ -93,14 +93,17 @@ extension MainView {
         }
         appearance.cornerRadius = roundedPanes ? PaneCardStyle.cornerRadius : 0
         appearance.rimPalette = roundedPanes ? theme.integratedEdgePalette : nil
-        appearance.textColor = UIColor(theme.tabText)
+        let background = theme.improveContrast ? (theme.surface?.terminal ?? theme.baseColor) : nil
+        let textColor = background.map { ThemeContrast.ink(theme.tabText, on: $0) } ?? theme.tabText
+        appearance.textColor = UIColor(textColor)
         appearance.captionInterfaceStyle = UIUserInterfaceStyle(theme.terminalSurfaceScheme)
         if let accent = sheetAccentColor {
             appearance.accentColor = UIColor(accent)
         }
         appearance.showsCaptions = TabExposeSettings.showsCaptions()
         let palette = TmuxTabBadgePalette(theme: theme)
-        let textColor = theme.tabText
+        let caption = background.map { ThemeContrast.ink(theme.tabText.opacity(0.85), on: $0) }
+            ?? textColor.opacity(0.85)
         let compact = workspaceSizeClass != .regular
         let attentionDots = SettingsStore.shared.get(Settings.CodingAgents.attentionBadges)
         appearance.captionProvider = { tab, index in
@@ -112,7 +115,8 @@ extension MainView {
                     keyboardShortcut: compact ? nil : keyboardShortcut(for: index),
                     titleFont: .system(size: compact ? 12 : 13, weight: .semibold),
                     shortcutFont: .system(size: compact ? 11 : 12, weight: .medium),
-                    textColor: textColor.opacity(0.85),
+                    textColor: caption,
+                    contrastBackground: background,
                     showsBadges: !compact,
                     showsAttentionDot: attentionDots,
                     logoSize: 13
@@ -128,7 +132,8 @@ extension MainView {
                     keyboardShortcut: compact ? nil : keyboardShortcut(for: index),
                     titleFont: .system(size: compact ? 12 : 13, weight: .semibold),
                     shortcutFont: .system(size: compact ? 11 : 12, weight: .medium),
-                    textColor: textColor.opacity(0.85)
+                    textColor: caption,
+                    secondary: background.map { ThemeContrast.ink(caption.opacity(0.6), on: $0) } ?? caption.opacity(0.6)
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.horizontal, 4)
@@ -282,13 +287,14 @@ private struct MuxTabCaption: View {
     let titleFont: Font
     let shortcutFont: Font
     let textColor: Color
+    let secondary: Color
 
     var body: some View {
         HStack(spacing: 5) {
             if let keyboardShortcut {
                 Text(keyboardShortcut)
                     .font(shortcutFont)
-                    .foregroundStyle(textColor.opacity(0.6))
+                    .foregroundStyle(secondary)
             }
             Text(tab.title)
                 .font(titleFont)
@@ -298,7 +304,7 @@ private struct MuxTabCaption: View {
             if let badge = tab.badge, !badge.isEmpty {
                 Text(badge)
                     .font(shortcutFont)
-                    .foregroundStyle(textColor.opacity(0.6))
+                    .foregroundStyle(secondary)
             }
         }
     }

@@ -237,7 +237,7 @@ struct FileManagerView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(systemName: "folder.badge.gearshape").foregroundStyle(Color.accentColor)
+            Image(systemName: "folder.badge.gearshape").themedForeground(Color.accentColor)
             Text("Files").font(.headline)
             Spacer()
             if let onSwitchPresentation, let current = style.presentation {
@@ -247,7 +247,7 @@ struct FileManagerView: View {
             FileManagerMoreMenu(manager: manager)
                 .equatable()
             Button(action: onClose) {
-                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                Image(systemName: "xmark.circle.fill").font(.title3).themedDetail()
             }
             .help(String(localized: "Close (esc)", comment: "File manager close button tooltip"))
             .accessibilityLabel(String(localized: "Close File Manager", comment: "File manager close button"))
@@ -261,7 +261,7 @@ struct FileManagerView: View {
     private func touchHeader(dual: Bool, chrome: FileManagerChrome) -> some View {
         HStack(spacing: 2) {
             if dual {
-                Image(systemName: "folder.badge.gearshape").foregroundStyle(Color.accentColor)
+                Image(systemName: "folder.badge.gearshape").themedForeground(Color.accentColor)
                     .padding(.trailing, 6)
                 Text("Files").font(.headline)
                 Spacer(minLength: 4)
@@ -276,7 +276,7 @@ struct FileManagerView: View {
                 FileManagerMoreMenu(manager: manager, touchSized: true)
                     .equatable()
                 Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").font(.title3).themedDetail()
                         .panelTouchTarget()
                 }
                 .accessibilityLabel(String(localized: "Close File Manager", comment: "File manager close button"))
@@ -303,16 +303,17 @@ struct FileManagerView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Text(verbatim: side == .left ? "A" : "B").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        Text(verbatim: side == .left ? "A" : "B").font(.caption2.weight(.bold)).themedDetail()
                         Text(pane.endpoint.displayName).lineLimit(1)
                         if pane.isBusy { ProgressView().controlSize(.mini) }
                         if isActive {
-                            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).themedDetail()
                         }
                     }
                     .font(.callout.weight(isActive ? .semibold : .regular))
                     .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity, minHeight: 34)
+                    .themedSurface(isActive ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
                     .background(isActive ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05),
                                 in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .padding(.vertical, 5)
@@ -341,7 +342,7 @@ struct FileManagerView: View {
                     manager.requestFocus()
                 } label: {
                     HStack(spacing: 4) {
-                        Text(side == .left ? "A" : "B").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        Text(side == .left ? "A" : "B").font(.caption2.weight(.bold)).themedDetail()
                         Text(pane.endpoint.displayName).lineLimit(1)
                         if pane.isBusy { ProgressView().controlSize(.mini) }
                     }
@@ -349,6 +350,7 @@ struct FileManagerView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .frame(maxWidth: .infinity)
+                    .themedSurface(manager.activeSide == side ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
                     .background(manager.activeSide == side ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05),
                                 in: RoundedRectangle(cornerRadius: 7))
                 }
@@ -379,11 +381,12 @@ struct FileManagerView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            .themedSurface(.primary.opacity(0.03))
             .background(.primary.opacity(0.03))
         } else {
             Text(String(localized: "Long-press for actions · Select to pick several", comment: "File manager touch hint"))
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .themedDetail(tertiary: true)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity)
         }

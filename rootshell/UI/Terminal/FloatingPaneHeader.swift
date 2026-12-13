@@ -136,6 +136,10 @@ struct FloatingPaneHeaderView: View {
                 logoMark: AgentBrandMark.logoMark(
                     agentID: presentation?.detectedAgentRow?.agentID, presentation: presentation,
                     agentMarks: agentMarks, programIcons: programIcons),
+                titleBackground: { hovered in
+                    if theme.improveContrast, style == .integrated, let surface = model.surface { return surface }
+                    return theme.titleBackground(for: style, selected: true, hovered: hovered, flat: avoidsMaterials)
+                },
                 logoSurfaceScheme: {
                     theme.contentScheme(selected: true, hovered: $0, style: style, flat: avoidsMaterials, backdrop: $1)
                 },

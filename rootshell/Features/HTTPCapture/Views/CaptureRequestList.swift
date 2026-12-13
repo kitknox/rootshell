@@ -11,6 +11,7 @@ import SwiftUI
 import UIKit
 
 struct CaptureRequestList: View {
+    @Environment(\.themeLabels) private var labels
     @Bindable var model: HTTPCaptureModel
     /// Narrow layouts push the detail with standard navigation links; the wide
     /// split selects a row instead.
@@ -30,15 +31,18 @@ struct CaptureRequestList: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(String(localized: "Filter by URL, host, method, or status", comment: "HTTP capture search field"), text: $model.search)
+        let hint = String(localized: "Filter by URL, host, method, or status", comment: "HTTP capture search field")
+        let fill = Color.primary.opacity(0.05)
+        let prompt = labels.map { Text(hint).foregroundStyle($0.adding(fill).detail) }
+        return HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").themedDetail()
+            TextField(hint, text: $model.search, prompt: prompt)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             if !model.search.isEmpty {
                 Button { model.search = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "xmark.circle.fill").themedDetail(tertiary: true)
                         .panelTouchTarget(PanelTouch.isTouchPlatform, minWidth: 32, minHeight: 28)
                 }
                 .buttonStyle(.plain)
@@ -47,7 +51,8 @@ struct CaptureRequestList: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+        .themedSurface(fill)
+        .background(fill, in: RoundedRectangle(cornerRadius: 8))
         .padding(.horizontal, 10)
         .padding(.top, 8)
     }
@@ -98,12 +103,14 @@ struct CaptureRequestList: View {
     }
 
     private func chipLabel(_ title: String, selected: Bool) -> some View {
-        Text(title)
+        let fill = selected ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.06)
+        return Text(title)
             .font(.caption.weight(.medium))
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(selected ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.06), in: Capsule())
-            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .themedForeground(selected ? Color.accentColor : Color.primary)
+            .themedSurface(fill)
+            .background(fill, in: Capsule())
             .frame(minHeight: PanelTouch.isTouchPlatform ? 40 : nil)
             .contentShape(Rectangle())
     }
@@ -147,6 +154,7 @@ private struct CaptureRequestRows: View {
             ScrollViewReader { proxy in
                 List(selection: pushesDetail ? nil : selectionBinding) {
                     ForEach(rows) { tx in
+                        let fill = rowBackground(selected: !pushesDetail && model.selectedTransactionID == tx.id)
                         Group {
                             if pushesDetail {
                                 NavigationLink(value: HTTPCaptureModel.Route.transaction(tx.id)) {
@@ -159,7 +167,8 @@ private struct CaptureRequestRows: View {
                         .tag(tx.id)
                         .contextMenu { CaptureTransactionMenu(model: model, document: document, tx: tx) }
                         .listRowInsets(EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10))
-                        .listRowBackground(rowBackground(selected: !pushesDetail && model.selectedTransactionID == tx.id))
+                        .themedSurface(fill)
+                        .listRowBackground(fill)
                     }
                 }
                 .listStyle(.plain)
@@ -168,7 +177,7 @@ private struct CaptureRequestRows: View {
                 .overlay(alignment: .bottom) {
                     Text("\(rows.count) of \(document.transactions.count)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(.regularMaterial, in: Capsule())
@@ -202,13 +211,13 @@ struct CaptureRequestRow: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon)
                 .font(.callout)
-                .foregroundStyle(iconColor)
+                .themedForeground(iconColor)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(tx.method)
                         .font(.caption.monospaced().weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                     statusBadge
                     Text(tx.displayHost)
                         .font(.callout.weight(.medium))
@@ -220,26 +229,26 @@ struct CaptureRequestRow: View {
                             .help(geo.countryName ?? geo.countryCode)
                     }
                     if tx.wasRewritten {
-                        Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.purple)
+                        Image(systemName: "wand.and.stars").font(.caption2).themedForeground(.purple)
                     }
                     if tx.isWebSocket {
-                        Image(systemName: "bolt.horizontal").font(.caption2).foregroundStyle(.teal)
+                        Image(systemName: "bolt.horizontal").font(.caption2).themedForeground(.teal)
                     }
                 }
                 Text(subtitle)
                     .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 2) {
                 if let duration = tx.durationMs {
-                    Text(CaptureFormat.duration(duration)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(CaptureFormat.duration(duration)).font(.caption2.monospacedDigit()).themedDetail()
                 } else {
                     ProgressView().controlSize(.mini)
                 }
-                Text(CaptureFormat.bytes(tx.responseBytes)).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                Text(CaptureFormat.bytes(tx.responseBytes)).font(.caption2.monospacedDigit()).themedDetail(tertiary: true)
             }
         }
         .padding(.vertical, 2)
@@ -260,14 +269,17 @@ struct CaptureRequestRow: View {
     @ViewBuilder
     private var statusBadge: some View {
         if let status = tx.status {
+            let color = CaptureFormat.statusColor(status)
+            let fill = color.opacity(0.18)
             Text(String(status))
                 .font(.caption2.monospacedDigit().weight(.bold))
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
-                .background(CaptureFormat.statusColor(status).opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
-                .foregroundStyle(CaptureFormat.statusColor(status))
+                .themedForeground(color, minimum: 5)
+                .themedSurface(fill)
+                .background(fill, in: RoundedRectangle(cornerRadius: 4))
         } else if tx.kind == .http, tx.error != nil {
-            Image(systemName: "exclamationmark.circle.fill").font(.caption2).foregroundStyle(.red)
+            Image(systemName: "exclamationmark.circle.fill").font(.caption2).themedForeground(.red)
         }
     }
 

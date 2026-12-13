@@ -839,7 +839,7 @@ struct ProfileEditorSheet: View {
                 } else if hasExistingPassword {
                     HStack {
                         Label("Password saved", systemImage: "checkmark.circle.fill")
-                            .foregroundColor(.green)
+                            .themedForeground(.green)
                         Spacer()
                         Button("Change") {
                             isChangingPassword = true
@@ -935,7 +935,7 @@ struct ProfileEditorSheet: View {
                 if let warning = trzszAdvancedWarning {
                     Text(warning)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .themedForeground(.red)
                 }
             }
             .themedRow()
@@ -990,7 +990,7 @@ struct ProfileEditorSheet: View {
                         if let key = sshKeyManager.findKey(id: overrideKeyID) {
                             Text(key.name).foregroundStyle(.secondary)
                         } else {
-                            Text("Key missing").foregroundStyle(.red)
+                            Text("Key missing").themedForeground(.red)
                         }
                     }
                     .themedRow()
@@ -1004,7 +1004,7 @@ struct ProfileEditorSheet: View {
                         if let key = sshKeyManager.findKey(id: entry.keyID) {
                             Text(key.name).foregroundStyle(.secondary)
                         } else {
-                            Text("Key missing").foregroundStyle(.red)
+                            Text("Key missing").themedForeground(.red)
                         }
                     }
                     .themedRow()
@@ -1187,7 +1187,7 @@ struct ProfileEditorSheet: View {
                 if gpgEligibleSSHKeys.isEmpty && gpgKeys.isEmpty {
                     HStack {
                         Image(systemName: "exclamationmark.triangle")
-                            .foregroundColor(.orange)
+                            .themedForeground(.orange)
                         Text("No keys available for GPG forwarding")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
@@ -1648,7 +1648,7 @@ struct ProfileEditorSheet: View {
                 }
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .themedForeground(.orange)
             }
         }
         if keys.isEmpty {
@@ -1810,7 +1810,7 @@ struct ProfileEditorSheet: View {
         if let message, attemptedSave || immediate {
             Text(message)
                 .font(.caption)
-                .foregroundStyle(.red)
+                .themedForeground(.red)
         }
     }
 
@@ -2739,7 +2739,7 @@ private struct ProfileTerminalTypeEditor: View {
                     if let customWarning {
                         Label(customWarning, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .themedForeground(.orange)
                             .themedRow()
                     }
                 }
@@ -2894,7 +2894,7 @@ private struct ProfileMultiplexerSessionEditor: View {
                     if let customWarning {
                         Label(customWarning, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .themedForeground(.orange)
                             .themedRow()
                     }
                 }

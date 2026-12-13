@@ -35,6 +35,7 @@ struct SidebarAgentUsageFooter: View {
         let _ = AgentUsageCenter.shared.revision
         let rows = AgentUsageCenter.shared.rows()
         if !rows.isEmpty || hasWeather {
+            let colors = UsageColors(labels: sheetThemeColors?.labels, accent: accentTint)
             VStack(spacing: 2) {
                 Divider()
                     .padding(.bottom, 3)
@@ -42,7 +43,7 @@ struct SidebarAgentUsageFooter: View {
                     Button {
                         popoverRowID = row.id
                     } label: {
-                        UsageCompactRow(row: row, metrics: metrics, accentTint: accentTint)
+                        UsageCompactRow(row: row, metrics: metrics, colors: colors)
                     }
                     .buttonStyle(.plain)
                     // Presented through UIKit, not SwiftUI's `.popover`: the
@@ -59,7 +60,7 @@ struct SidebarAgentUsageFooter: View {
                             set: { if !$0 { popoverRowID = nil } }
                         )
                     ) {
-                        AgentUsageDetailPopover(row: row, accentTint: accentTint)
+                        AgentUsageDetailPopover(row: row, colors: colors)
                             .themedSubSheet(sheetThemeColors)
                     })
                 }
@@ -97,7 +98,7 @@ struct SidebarAgentUsageFooter: View {
 private struct UsageCompactRow: View {
     let row: AgentUsageCenter.Row
     let metrics: SidebarMetrics
-    let accentTint: Color
+    let colors: UsageColors
 
     var body: some View {
         HStack(spacing: 8) {
@@ -108,7 +109,17 @@ private struct UsageCompactRow: View {
                 assetName: row.brand.assetName ?? "OhMyPiLogo",
                 size: metrics.subtitleSize + 1
             )
-                .frame(width: 20, alignment: .leading)
+            .frame(width: 20, alignment: .leading)
+            .overlay(alignment: .bottomTrailing) {
+                // Keep the bars aligned and leave room for the quota numbers.
+                if row.isStale, let labels = colors.labels {
+                    Image(systemName: "clock.fill")
+                        .font(.system(size: metrics.subtitleSize - 2))
+                        .foregroundColor(colors.secondary)
+                        .background(Circle().fill(labels.background))
+                        .offset(x: 3, y: 2)
+                }
+            }
 
             // Only for a provider we have no mark for, so the row is still
             // identifiable instead of showing a second generic oh-my-pi
@@ -116,7 +127,7 @@ private struct UsageCompactRow: View {
             if row.brand.assetName == nil {
                 Text(verbatim: row.displayName)
                     .font(.system(size: metrics.subtitleSize))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(colors.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(-1)
@@ -126,13 +137,13 @@ private struct UsageCompactRow: View {
             case .usage(let snapshot):
                 HStack(spacing: 4) {
                     if let session = snapshot.session {
-                        UsageMiniBar(window: session, accentTint: accentTint)
+                        UsageMiniBar(window: session, colors: colors)
                     }
                     if let weekly = snapshot.weekly {
-                        UsageMiniBar(window: weekly, accentTint: accentTint)
+                        UsageMiniBar(window: weekly, colors: colors)
                     }
                     if let monthly = snapshot.monthly {
-                        UsageMiniBar(window: monthly, accentTint: accentTint)
+                        UsageMiniBar(window: monthly, colors: colors)
                     }
                 }
 
@@ -147,7 +158,7 @@ private struct UsageCompactRow: View {
                         comment: "Agent usage plan has no metered quotas")
                     : AgentUsageFormat.compactLine(windows: snapshot.windows))
                     .font(.system(size: metrics.subtitleSize, weight: .regular).monospacedDigit())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(colors.secondary)
                     .contentTransition(.numericText())
                     .lineLimit(1)
 
@@ -162,15 +173,16 @@ private struct UsageCompactRow: View {
                         .font(.system(size: metrics.subtitleSize))
                         .lineLimit(1)
                 }
-                .foregroundColor(.secondary)
+                .foregroundColor(colors.secondary)
             }
         }
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .opacity(row.isStale ? 0.55 : 1.0)
+        .opacity(row.isStale && colors.labels == nil ? 0.55 : 1.0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: accessibilityLabel))
+        .accessibilityValue(row.isStale ? Text("Out of date") : Text(""))
     }
 
     private var accessibilityLabel: String {
@@ -196,28 +208,61 @@ private struct UsageCompactRow: View {
 /// the popover instead.
 private struct UsageMiniBar: View {
     let window: AgentUsageWindow
-    let accentTint: Color
+    let colors: UsageColors
 
     var body: some View {
         Capsule()
-            .fill(Color.primary.opacity(0.09))
+            .fill(colors.track)
             .frame(width: 36, height: 4)
             .overlay(alignment: .leading) {
                 Capsule()
-                    .fill(AgentUsageBarStyle.color(for: window.usedPercent, accentTint: accentTint))
+                    .fill(colors.bar(for: window.usedPercent))
                     .frame(width: 36 * window.barFraction, height: 4)
             }
     }
 }
 
-enum AgentUsageBarStyle {
-    static func color(for usedPercent: Double, accentTint: Color) -> Color {
-        switch AgentUsageBand.band(usedPercent: usedPercent) {
-        case .healthy: return accentTint.opacity(0.55)
-        case .warning: return .orange.opacity(0.8)
-        case .critical: return .red.opacity(0.85)
-        case .depleted: return .red
+/// Shared by the sidebar and the separately hosted detail. Resolve against
+/// the track and plan badge as drawn, including their translucent fills.
+@MainActor
+private struct UsageColors {
+    let labels: ThemeContrast.Labels?
+    let accent: Color
+    let secondary: Color
+    let badgeText: Color
+    let track: Color
+    let badge: Color
+
+    init(labels: ThemeContrast.Labels?, accent: Color) {
+        self.labels = labels
+        self.accent = accent
+        guard let labels else {
+            secondary = .secondary
+            badgeText = .secondary
+            track = .primary.opacity(0.09)
+            badge = .primary.opacity(0.08)
+            return
         }
+        let bg = labels.background
+        // The reset and update labels are only 10pt. Give them more margin
+        // than normal body text where the surface allows it.
+        secondary = ThemeContrast.ink(labels.secondary, on: bg, minimum: 7)
+        track = bg.blended(toward: labels.primary, amount: 0.12)
+        let pill = bg.blended(toward: labels.primary, amount: 0.08)
+        badge = pill
+        badgeText = ThemeContrast.ink(labels.secondary, on: pill, minimum: 7)
+    }
+
+    func bar(for usedPercent: Double) -> Color {
+        let color: Color
+        switch AgentUsageBand.band(usedPercent: usedPercent) {
+        case .healthy: color = accent.opacity(0.55)
+        case .warning: color = .orange.opacity(0.8)
+        case .critical: color = .red.opacity(0.85)
+        case .depleted: color = .red
+        }
+        guard let labels else { return color }
+        return ThemeContrast.ink(color, on: track, minimum: 3.5, scheme: labels.scheme)
     }
 }
 
@@ -228,7 +273,7 @@ private struct AgentUsageDetailPopover: View {
     /// well as the provider, since one oh-my-pi lane covers several brands
     /// and the detail must show only the one that was tapped.
     let row: AgentUsageCenter.Row
-    let accentTint: Color
+    let colors: UsageColors
 
     private var provider: AgentUsageProvider { row.provider }
 
@@ -247,7 +292,7 @@ private struct AgentUsageDetailPopover: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(accounts.enumerated()), id: \.offset) { index, account in
                 if index > 0 { Divider() }
-                AccountUsageSection(account: account, accentTint: accentTint)
+                AccountUsageSection(account: account, colors: colors)
             }
 
             if let reason {
@@ -270,20 +315,25 @@ private struct AgentUsageDetailPopover: View {
                     if !lockedHosts.isEmpty {
                         Text(verbatim: lockedHosts.joined(separator: ", "))
                             .font(.system(size: 11).monospaced())
-                            .foregroundColor(.secondary)
+                            .foregroundColor(colors.secondary)
                     }
                     Text(verbatim: reason.detail(for: provider))
                         .font(.system(size: 11))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(colors.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             Divider()
-            RefreshControl(provider: provider)
+            RefreshControl(provider: provider, colors: colors)
         }
         .padding(14)
         .frame(width: 300)
+        .foregroundColor(colors.labels?.primary)
+        // The UIKit popover has its own clear hosting view. Back the text
+        // with the same surface the sidebar used to choose its colors.
+        .background(colors.labels?.background ?? .clear)
+        .optionalColorSchemeEnvironment(colors.labels?.scheme)
     }
 
     /// The unavailable reason from the footer row, when that is what the
@@ -430,6 +480,7 @@ final class AnchoredUsagePopoverCoordinator: NSObject, UIPopoverPresentationCont
 /// resumed an agent — are exactly the ones our own timer is worst at.
 private struct RefreshControl: View {
     let provider: AgentUsageProvider
+    let colors: UsageColors
 
     var body: some View {
         let _ = AgentUsageCenter.shared.revision
@@ -468,13 +519,13 @@ private struct RefreshControl: View {
             }
             Spacer()
         }
-        .foregroundColor(.secondary)
+        .foregroundColor(colors.secondary)
     }
 }
 
 private struct AccountUsageSection: View {
     let account: AgentUsageCenter.Row
-    let accentTint: Color
+    let colors: UsageColors
 
     private var now: Date { Date() }
 
@@ -499,7 +550,7 @@ private struct AccountUsageSection: View {
                 if let label = snapshot.accountLabel {
                     Text(verbatim: label)
                         .font(.system(size: 11))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(colors.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -508,35 +559,35 @@ private struct AccountUsageSection: View {
                         .font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                        .foregroundColor(.secondary)
+                        .background(Capsule().fill(colors.badge))
+                        .foregroundColor(colors.badgeText)
                 }
                 Spacer()
                 Text(verbatim: AgentUsageFormat.updatedAgo(
                     fetchedAt: snapshot.fetchedAt,
                     now: now))
                     .font(.system(size: 10))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(colors.secondary)
             }
 
             ForEach(Array(snapshot.windows.enumerated()), id: \.offset) { _, window in
                 UsageWindowDetail(
                     window: window,
                     provider: account.provider,
-                    accentTint: accentTint,
+                    colors: colors,
                     now: now)
             }
 
             if snapshot.windows.isEmpty {
                 Text("No metered quotas on this plan.")
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(colors.secondary)
             }
 
             if let credits = snapshot.creditsBalance {
                 Text("Credits: \(Int(credits.rounded()))")
                     .font(.system(size: 11).monospacedDigit())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(colors.secondary)
             }
         }
     }
@@ -547,7 +598,7 @@ private struct AccountUsageSection: View {
 private struct UsageWindowDetail: View {
     let window: AgentUsageWindow
     let provider: AgentUsageProvider
-    let accentTint: Color
+    let colors: UsageColors
     let now: Date
 
     private var title: String {
@@ -605,7 +656,7 @@ private struct UsageWindowDetail: View {
             HStack {
                 Text(verbatim: title)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(colors.secondary)
                 Spacer()
                 Text(window.displayPercent, format: .percent)
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -616,16 +667,15 @@ private struct UsageWindowDetail: View {
                 let fraction = window.barFraction
                 ZStack(alignment: .topLeading) {
                     Capsule()
-                        .fill(Color.primary.opacity(0.09))
+                        .fill(colors.track)
                         .frame(height: 5)
                     Capsule()
-                        .fill(AgentUsageBarStyle.color(
-                            for: window.usedPercent, accentTint: accentTint))
+                        .fill(colors.bar(for: window.usedPercent))
                         .frame(width: geo.size.width * fraction, height: 5)
                     if let expected = AgentUsagePace.expectedUsedFraction(
                         window: window, now: now) {
                         PaceTick()
-                            .fill(Color.secondary)
+                            .fill(colors.secondary)
                             .frame(width: 6, height: 4)
                             .offset(x: geo.size.width * expected - 3, y: 6)
                     }
@@ -639,7 +689,7 @@ private struct UsageWindowDetail: View {
                         until: resetsAt,
                         now: now))
                         .font(.system(size: 10))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(colors.secondary)
                 }
                 Spacer()
                 // Where the provider meters in units rather than percent
@@ -649,7 +699,7 @@ private struct UsageWindowDetail: View {
                    let entitlement = window.entitlement, entitlement > 0 {
                     Text("\(Int(remaining.rounded())) of \(Int(entitlement.rounded())) left")
                         .font(.system(size: 10).monospacedDigit())
-                        .foregroundColor(.secondary)
+                        .foregroundColor(colors.secondary)
                 }
             }
         }

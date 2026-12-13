@@ -201,7 +201,7 @@ struct KeybindEditorView: View {
                                 onOutcome(.restoreDefault)
                                 dismiss()
                             }
-                            .foregroundColor(.orange)
+                            .themedForeground(.orange)
                         }
 
                         if displayedSequence != nil {
@@ -209,7 +209,7 @@ struct KeybindEditorView: View {
                                 onOutcome(.unbind)
                                 dismiss()
                             }
-                            .foregroundColor(.red)
+                            .themedForeground(.red)
                         }
                     }
                 }
@@ -252,7 +252,7 @@ struct KeybindEditorView: View {
                         if let captureError {
                             Text(captureError)
                                 .font(.caption)
-                                .foregroundColor(.red)
+                                .themedForeground(.red)
                                 .multilineTextAlignment(.center)
                                 .padding(.top, 4)
                         }
@@ -280,7 +280,7 @@ struct KeybindEditorView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Shortcut Already in Use", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
-                .foregroundStyle(.orange)
+                .themedForeground(.orange)
 
             Text(conflictMessage)
                 .font(.subheadline)

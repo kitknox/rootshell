@@ -43,11 +43,11 @@ struct TransferQueueView: View {
                 ProgressView().controlSize(.small)
             } else {
                 Image(systemName: failedCount > 0 ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(failedCount > 0 ? .orange : .green)
+                    .themedForeground(failedCount > 0 ? .orange : .green)
             }
             Text(summary)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .themedDetail()
                 .monospacedDigit()
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -126,7 +126,7 @@ private struct TransferJobRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
-                .foregroundStyle(tint)
+                .themedForeground(tint)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
@@ -141,7 +141,7 @@ private struct TransferJobRow: View {
                 }
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
                     .monospacedDigit()
                     .lineLimit(2)
                     .truncationMode(.middle)
@@ -149,6 +149,7 @@ private struct TransferJobRow: View {
             }
         }
         .padding(8)
+        .themedSurface(isCursor ? Color.accentColor.opacity(0.12) : .clear)
         .background(isCursor ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .accessibilityElement(children: .contain)
     }
@@ -170,7 +171,7 @@ private struct TransferJobRow: View {
             }
         }
         .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        .themedDetail()
     }
 
     private var symbol: String {

@@ -86,7 +86,7 @@ struct EndpointPickerSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Image(systemName: "magnifyingglass").themedDetail()
                     SidebarSearchField(
                         text: $query,
                         placeholder: String(localized: "Search locations", comment: "File manager location picker placeholder"),
@@ -104,6 +104,7 @@ struct EndpointPickerSheet: View {
                     .frame(height: 24)
                 }
                 .padding(10)
+                .themedSurface(.primary.opacity(0.06))
                 .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                 .padding()
 
@@ -116,17 +117,18 @@ struct EndpointPickerSheet: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(choice.title).foregroundStyle(.primary)
                                         if let detail = choice.detail {
-                                            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(detail).font(.caption).themedDetail().lineLimit(1)
                                         }
                                     }
                                     Spacer()
                                     if manager.pane(side).endpoint == choice.endpoint {
-                                        Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                        Image(systemName: "checkmark").themedForeground(Color.accentColor)
                                     }
                                 }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .themedSurface(index == cursor ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground ?? .clear)
                             .listRowBackground(index == cursor ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground)
                             .id(choice.id)
                         }
@@ -279,7 +281,7 @@ struct FileInfoSheet: View {
                         .themedRow()
                         HStack {
                             Text(String(format: "%04o", mode & 0o7777)).font(.body.monospaced())
-                            Text(FileRowView.permissionsText(mode)).font(.body.monospaced()).foregroundStyle(.secondary)
+                            Text(FileRowView.permissionsText(mode)).font(.body.monospaced()).themedDetail()
                         }
                         .themedRow()
                     }
@@ -338,9 +340,9 @@ struct TransferConflictSheet: View {
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "doc.on.doc").foregroundStyle(.orange)
+                Image(systemName: "doc.on.doc").themedForeground(.orange)
             }
-            Text(question.job.title).font(.caption).foregroundStyle(.secondary)
+            Text(question.job.title).font(.caption).themedDetail()
             Toggle(String(localized: "Apply to all conflicts in this transfer", comment: "File transfer conflict option"), isOn: $applyToAll)
             HStack {
                 Button(String(localized: "Stop", comment: "File transfer conflict: cancel the job"), role: .cancel) {
@@ -422,7 +424,7 @@ struct FileManagerShortcutsSheet: View {
         HStack {
             Text(title)
             Spacer()
-            Text(glyph).font(.callout.monospaced()).foregroundStyle(.secondary)
+            Text(glyph).font(.callout.monospaced()).themedDetail()
         }
     }
 }
@@ -496,7 +498,7 @@ struct FileManagerPromptSheet: View {
                     Section {
                         Text(prompt.info.suffix(8).joined(separator: "\n"))
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                             .themedRow()
                     }
                 }
@@ -511,7 +513,7 @@ struct FileManagerPromptSheet: View {
                 } footer: {
                     if prompt.isRetry {
                         Text(String(localized: "Incorrect, try again.", comment: "sudo prompt: the previous answer was rejected"))
-                            .foregroundStyle(.red)
+                            .themedForeground(.red)
                     }
                 }
             }

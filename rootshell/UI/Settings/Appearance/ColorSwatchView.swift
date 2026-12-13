@@ -190,8 +190,8 @@ extension Color {
         )
     }
 
-    /// Calculate relative luminance (0.0 = dark, 1.0 = light)
-    /// Uses the formula from WCAG 2.0
+    /// Gamma-encoded brightness for legacy theme layout and blending decisions.
+    /// Use ThemeContrast for linear-light text contrast.
     /// `nonisolated`: pure color math, called off the main thread by ThemeManager's
     /// background theme parse.
     nonisolated var luminance: CGFloat {
@@ -199,7 +199,6 @@ extension Color {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
 
-        // Apply gamma correction and weight by human perception
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 

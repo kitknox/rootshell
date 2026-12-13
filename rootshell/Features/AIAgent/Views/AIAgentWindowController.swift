@@ -305,6 +305,10 @@ struct AIAgentWindowContentView: View {
 
     @ViewBuilder
     private var sessionPicker: some View {
+        let strip = tabBarBackgroundColor
+        let selected = selectedTabBackgroundColor
+        let inactive = unselectedTabBackgroundColor
+        let improve = tabTheme != nil && PaletteManager.shared.improveTextContrast
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -313,8 +317,8 @@ struct AIAgentWindowContentView: View {
                             id: tabID,
                             title: windowState.displayName(for: tabID),
                             isSelected: tabID == windowState.selectedSessionTabID,
-                            selectedBackgroundColor: selectedTabBackgroundColor,
-                            unselectedBackgroundColor: unselectedTabBackgroundColor,
+                            selectedBackgroundColor: selected,
+                            unselectedBackgroundColor: inactive,
                             textColor: tabTextColor,
                             secondaryTextColor: tabSecondaryTextColor,
                             isLightTheme: isLightTheme,
@@ -331,7 +335,12 @@ struct AIAgentWindowContentView: View {
                             },
                             connectionHealth: nil,
                             showHealthIndicator: false,
-                            trackFrame: false
+                            trackFrame: false,
+                            titleBackground: { hovered in
+                                guard improve else { return nil }
+                                if tabID == windowState.selectedSessionTabID { return selected }
+                                return hovered ? inactive.opacity(TabMetrics.hoverFillOpacity).composited(over: strip) : strip
+                            }
                         )
                     }
                 }
@@ -341,7 +350,7 @@ struct AIAgentWindowContentView: View {
 
             Divider()
         }
-        .background(tabBarBackgroundColor)
+        .background(strip)
         .modifier(GlassEffectContainerModifier())
     }
 

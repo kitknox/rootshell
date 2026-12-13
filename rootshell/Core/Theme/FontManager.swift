@@ -5,6 +5,19 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
+nonisolated enum TerminalTextBlending: String, CaseIterable, SettingValue {
+    case native, linear
+    case linearCorrected = "linear-corrected"
+
+    var displayName: String {
+        switch self {
+        case .native: String(localized: "Native", comment: "Terminal text blending mode")
+        case .linear: String(localized: "Linear", comment: "Terminal text blending mode")
+        case .linearCorrected: String(localized: "Linear Corrected", comment: "Terminal text blending mode")
+        }
+    }
+}
+
 /// An OpenType font feature discovered from a font via CoreText
 struct FontFeature: Identifiable, Hashable {
     let tag: String           // "ss01", "zero", etc.
@@ -113,6 +126,7 @@ class FontManager: ObservableObject {
     /// Registered keys this manager reloads from the store; file-backed font lists stay raw.
     private static let ownedKeys: Set<String> = [
         Settings.Font.size.name, Settings.Font.family.name, Settings.Font.ligatures.name,
+        Settings.Font.smoothing.name, Settings.Font.blending.name,
         Settings.Font.featurePrefs.name, Settings.Font.cellAdjustmentPrefs.name,
     ]
 
@@ -185,6 +199,22 @@ class FontManager: ObservableObject {
         }
     }
 
+    @Published var fontSmoothing: Bool {
+        didSet {
+            guard !isReloading, oldValue != fontSmoothing, ProtectedDataGuard.isAvailable else { return }
+            SettingsStore.shared.set(Settings.Font.smoothing, fontSmoothing)
+            fontFeaturesDidChange.send()
+        }
+    }
+
+    @Published var textBlending: TerminalTextBlending {
+        didSet {
+            guard !isReloading, oldValue != textBlending, ProtectedDataGuard.isAvailable else { return }
+            SettingsStore.shared.set(Settings.Font.blending, textBlending)
+            fontFeaturesDidChange.send()
+        }
+    }
+
     /// Whether font ligatures are enabled
     @Published var ligaturesEnabled: Bool {
         didSet {
@@ -226,6 +256,8 @@ class FontManager: ObservableObject {
         self.currentFontFamily = store.get(Settings.Font.family)
 
         self.ligaturesEnabled = store.get(Settings.Font.ligatures)
+        self.fontSmoothing = store.get(Settings.Font.smoothing)
+        self.textBlending = store.get(Settings.Font.blending)
 
         // Clean up any previously-seeded legacy defaults (from earlier migration code)
         if UserDefaults.standard.bool(forKey: "fontFeatureMigrationV1Done") {
@@ -368,8 +400,13 @@ class FontManager: ObservableObject {
             if let family = currentFontFamily { requestInstalledFontIfMissing(family) }
         }
         if keys.contains(Settings.Font.ligatures.name) { ligaturesEnabled = store.get(Settings.Font.ligatures) }
+        if keys.contains(Settings.Font.smoothing.name) { fontSmoothing = store.get(Settings.Font.smoothing) }
+        if keys.contains(Settings.Font.blending.name) { textBlending = store.get(Settings.Font.blending) }
         if keys.contains(Settings.Font.featurePrefs.name) {
             enabledFontFeatures = Self.decodeFontFeatures(store.get(Settings.Font.featurePrefs))
+        }
+        if keys.contains(Settings.Font.featurePrefs.name) || keys.contains(Settings.Font.smoothing.name)
+            || keys.contains(Settings.Font.blending.name) {
             fontFeaturesDidChange.send()
         }
         if keys.contains(Settings.Font.cellAdjustmentPrefs.name) {
@@ -1091,6 +1128,10 @@ class FontManager: ObservableObject {
             .featureSettings: featureSettings
         ])
         return UIFont(descriptor: descriptor, size: font.pointSize)
+    }
+
+    var renderingConfigLines: [String] {
+        ["font-thicken = \(fontSmoothing)", "alpha-blending = \(textBlending.rawValue)"]
     }
 
     /// Generate Ghostty config lines for the current font's enabled features

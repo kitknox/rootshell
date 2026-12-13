@@ -11,7 +11,7 @@
 import Foundation
 
 nonisolated enum FileEditorSyntax {
-    enum Token: UInt8, Sendable, Equatable {
+    enum Token: UInt8, Sendable, Equatable, CaseIterable {
         case plain
         case keyword
         case key

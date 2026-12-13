@@ -17,6 +17,8 @@ struct Options {
     var panes: Int = 1
     var flags: UInt32 = 0
     var opacity: Double = 1
+    var improveTextContrast = false
+    var blending = "native"
     var fontSize: Double = 13
     var label = ""
 
@@ -29,6 +31,12 @@ struct Options {
             case "--panes": panes = max(1, Int(it.next() ?? "") ?? 1)
             case "--flags": flags = UInt32(it.next() ?? "") ?? 0
             case "--opacity": opacity = Double(it.next() ?? "") ?? 1
+            case "--contrast": improveTextContrast = true
+            case "--blending":
+                guard let mode = it.next(), ["native", "linear", "linear-corrected"].contains(mode) else {
+                    fatalError("Expected native, linear or linear-corrected for --blending")
+                }
+                blending = mode
             case "--font-size": fontSize = Double(it.next() ?? "") ?? fontSize
             case "--label": label = it.next() ?? ""
             default: break
@@ -586,6 +594,8 @@ final class BenchViewController: UIViewController {
             "label": options.label,
             "panes": panes.count,
             "flags": options.flags,
+            "improve_text_contrast": options.improveTextContrast,
+            "blending": options.blending,
             "seconds": (elapsed * 100).rounded() / 100,
             "grid": "\(grids[0].cols)x\(grids[0].rows)",
             "ticks_per_s": Double(ticksWritten) / elapsed,
@@ -633,19 +643,30 @@ final class BenchGhostty {
         }
         ghostty_render_debug_set_flags(options.flags)
 
-        let configText = """
+        var configText = """
         font-size = \(options.fontSize)
+        alpha-blending = \(options.blending)
         background = 1e1e2e
         foreground = cdd6f4
         background-opacity = \(options.opacity)
         window-padding-x = 4
         window-padding-y = 4
         """
+        let contrastKey = "improve-text-contrast"
+        if options.improveTextContrast {
+            configText += "\n\(contrastKey) = true\n"
+        }
         let configPath = NSTemporaryDirectory() + "render-bench.conf"
         try? configText.write(toFile: configPath, atomically: true, encoding: .utf8)
         guard let config = ghostty_config_new() else { fatalError("ghostty_config_new failed") }
         configPath.withCString { ghostty_config_load_file(config, $0) }
         ghostty_config_finalize(config)
+        if options.improveTextContrast {
+            var enabled = false
+            guard ghostty_config_get(config, &enabled, contrastKey, UInt(contrastKey.utf8.count)), enabled else {
+                fatalError("This framework did not enable text contrast")
+            }
+        }
 
         var runtime = ghostty_runtime_config_s(
             userdata: nil,

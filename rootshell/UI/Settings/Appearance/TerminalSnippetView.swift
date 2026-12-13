@@ -31,7 +31,7 @@ struct TerminalSnippetView: View {
     }
 
     private var foregroundColor: Color {
-        Color(hex: colors.foreground) ?? .white
+        ThemeContrast.ink(Color(hex: colors.foreground) ?? .white, on: backgroundColor)
     }
 
     /// Get palette color at index, falling back to foreground if unavailable
@@ -39,7 +39,7 @@ struct TerminalSnippetView: View {
         guard index < colors.palette.count else {
             return foregroundColor
         }
-        return Color(hex: colors.palette[index]) ?? foregroundColor
+        return ThemeContrast.ink(Color(hex: colors.palette[index]) ?? foregroundColor, on: backgroundColor)
     }
 
     var body: some View {

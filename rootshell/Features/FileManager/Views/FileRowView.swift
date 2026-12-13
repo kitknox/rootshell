@@ -27,33 +27,33 @@ struct FileRowView: View, Equatable {
         HStack(spacing: 8) {
             if showsCheckbox {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .themedForeground(isSelected ? Color.accentColor : .secondary)
                     .font(.body)
             }
             Image(systemName: Self.symbol(for: entry))
-                .foregroundStyle(entry.isDirectory ? Color.accentColor : .secondary)
+                .themedForeground(entry.isDirectory ? Color.accentColor : .secondary)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(entry.name)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .foregroundStyle(entry.isHidden ? .secondary : .primary)
+                        .themedForeground(entry.isHidden ? .secondary : .primary, minimum: 6)
                     if entry.isSymlink {
                         Image(systemName: "arrow.turn.up.right")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                             .accessibilityLabel(String(localized: "Symbolic link", comment: "File manager row accessibility"))
                     }
                     if isExternallyEdited {
                         Image(systemName: "pencil.circle.fill")
                             .font(.caption2)
-                            .foregroundStyle(Color.accentColor)
+                            .themedForeground(Color.accentColor)
                             .accessibilityLabel(String(localized: "Editing externally, auto-uploading on save", comment: "File manager row accessibility"))
                     }
                 }
                 if columns == .compact, let detail = compactDetail {
-                    Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(.caption2).themedDetail().lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
@@ -72,6 +72,7 @@ struct FileRowView: View, Equatable {
         .foregroundStyle(.primary)
         .padding(.horizontal, 10)
         .padding(.vertical, columns == .detailed ? 5 : 7)
+        .themedSurface(background)
         .background(background, in: RoundedRectangle(cornerRadius: 6))
         .overlay {
             if isCursor && showsCursor && !isSelected {

@@ -155,6 +155,8 @@ enum QuickSettingsCatalog {
         entries += [
             number(Settings.Font.size, 4...24, set: { FontManager.shared.currentFontSize = $0 }),
             toggle(Settings.Font.ligatures, set: { FontManager.shared.ligaturesEnabled = $0 }),
+            toggle(Settings.Font.smoothing, set: { FontManager.shared.fontSmoothing = $0 }),
+            choices(Settings.Font.blending, label: { $0.displayName }, set: { FontManager.shared.textBlending = $0 }),
             entry(Settings.Font.family, .choices {
                 let manager = FontManager.shared
                 let families = (manager.availableFamilies + manager.systemFontFamilies).map { ($0.configName, $0.displayName) }
@@ -178,6 +180,7 @@ enum QuickSettingsCatalog {
             entry(Settings.Cursor.textColor, .color, set: { CursorManager.shared.cursorTextColor = $0 }),
         ]
         entries += [
+            toggle(Settings.Palette.improveTextContrast, set: { PaletteManager.shared.improveTextContrast = $0 }),
             toggle(Settings.Palette.generate, set: { PaletteManager.shared.paletteGenerateEnabled = $0 }),
             toggle(Settings.Palette.harmonious, set: { PaletteManager.shared.paletteHarmoniousEnabled = $0 })
                 .requiring { PaletteManager.shared.paletteGenerateEnabled ? nil : String(localized: "Enable Generate Palette first.") },

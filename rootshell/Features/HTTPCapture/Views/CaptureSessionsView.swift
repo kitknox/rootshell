@@ -21,7 +21,7 @@ struct CaptureSessionsView: View {
     var body: some View {
         List {
             if store.sessions.isEmpty {
-                Text(String(localized: "No capture sessions yet.", comment: "HTTP capture sessions empty")).foregroundStyle(.secondary)
+                Text(String(localized: "No capture sessions yet.", comment: "HTTP capture sessions empty")).themedDetail()
                     .themedRow()
             }
             ForEach(store.sessions) { meta in
@@ -80,10 +80,10 @@ struct CaptureSessionsView: View {
     private func row(_ meta: CaptureSessionMeta) -> some View {
         HStack(spacing: 10) {
             Image(systemName: meta.isRecording ? "record.circle.fill" : "doc.text.magnifyingglass")
-                .foregroundStyle(meta.isRecording ? .red : .secondary)
+                .themedForeground(meta.isRecording ? .red : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(meta.name).font(.body.weight(model.sessionID == meta.id ? .semibold : .regular))
-                Text(details(meta)).font(.caption).foregroundStyle(.secondary)
+                Text(details(meta)).font(.caption).themedDetail()
             }
             Spacer()
         }

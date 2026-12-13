@@ -22,12 +22,26 @@ enum UserDefaultsMigration {
     }
 
     static func migrateIfNeeded() {
+        migrateTextContrast()
         migrateTouchScrollMode()
         migrateTouchKeyboardCompactHeight()
         // The migration may have written an explicit value to `scrollModeEnabled`.
         // Notify any TerminalView constructed during the deferred-launch window so it
         // re-runs `applyTouchMode()` against the new value.
         NotificationCenter.default.post(name: .touchModeChanged, object: nil)
+    }
+
+    /// Before the new default, no stored value meant contrast correction was off.
+    /// Run once before settings bootstrap so a later reset can use the new default.
+    private static func migrateTextContrast() {
+        let defaults = UserDefaults.standard
+        let marker = "textContrastDefaultMigrated"
+        guard !defaults.bool(forKey: marker), !SettingsStore.looksCorrupted() else { return }
+        let key = Settings.Palette.improveTextContrast.name
+        if UserDefaultsBackup.hasBackup && !persistentDomainContains(key) {
+            defaults.set(false, forKey: key)
+        }
+        defaults.set(true, forKey: marker)
     }
 
     /// Migrate "touchScrollMode" (default false) → "scrollModeEnabled" (default true).

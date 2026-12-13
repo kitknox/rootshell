@@ -50,6 +50,7 @@ struct ResolvedTabBarTheme: Equatable {
     let overrideSheetAccent: Color?
     /// Tabs sit on the Theme Gradient backdrop rather than flat chrome.
     var onBackdrop = false
+    var improveContrast = false
     /// What is visible behind the terminal and the tab strip.
     var surface: EffectiveSurface?
 
@@ -161,6 +162,11 @@ struct ResolvedTabBarTheme: Equatable {
         return isLight ? Color(white: 0.1) : Color(white: 0.95)
     }
 
+    @MainActor var stripIcon: Color {
+        guard improveContrast, let tabBase else { return tabText }
+        return ThemeContrast.ink(tabText, on: onBackdrop ? tabBase : tabBarBackground, minimum: 3)
+    }
+
     /// The selected Integrated tab sits on its terminal's surface, which can
     /// differ from the strip (a light tab theme over a dark backdrop), so its
     /// title contrasts with that surface instead.
@@ -207,8 +213,24 @@ struct ResolvedTabBarTheme: Equatable {
         style == .integrated && selected ? integratedSelectedText : tabText
     }
 
-    func indicatorColor(for style: TopTabStyle) -> Color {
-        style == .ledger ? ledgerIndicator : tabText
+    @MainActor func indicatorColor(for style: TopTabStyle) -> Color {
+        let color = style == .ledger ? ledgerIndicator : tabText
+        guard improveContrast, let background = titleBackground(for: style, selected: true, hovered: false, flat: false)
+        else { return color }
+        return ThemeContrast.ink(color, on: background, minimum: 3)
+    }
+
+    /// Resolve the fill once per state, including hover and the translucent well.
+    func titleBackground(for style: TopTabStyle, selected: Bool, hovered: Bool, flat: Bool) -> Color? {
+        guard improveContrast, let tabBase else { return nil }
+        if selected && style == .integrated { return surface?.terminal ?? terminalSurfaceBackground ?? tabBase }
+        if selected && style != .ledger { return selectedBackground }
+        var background = onBackdrop ? tabBase : (style == .integrated ? integratedStripBackground : tabBarBackground)
+        if style == .trough { background = troughWellFill(flat: flat).composited(over: background) }
+        if !selected, let fill = inactiveFill(for: style, hovered: hovered, flat: flat) {
+            background = fill.composited(over: background)
+        }
+        return background
     }
 
     /// The strip behind the tabs. Rounded panes sit on the strip color so
@@ -337,6 +359,7 @@ extension MainView {
             overrideSheetAccent: overrides.sheetAccent.flatMap { Color(hex: $0) }
         )
         resolved.onBackdrop = surface.onBackdrop
+        resolved.improveContrast = PaletteManager.shared.improveTextContrast
         resolved.surface = surface
         return resolved
     }

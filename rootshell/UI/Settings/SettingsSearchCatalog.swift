@@ -145,7 +145,7 @@ extension SettingsSearchDestination {
                  keywords: ["colors", "terminal theme", "day", "night", "light", "dark", "match system"])
         case .font:
             Meta(section: .appearance, title: String(localized: "Font"), systemImage: "textformat",
-                 keywords: ["typeface", "size", "ligatures"])
+                 keywords: ["typeface", "size", "ligatures", "smoothing", "blending"])
         case .cursor:
             Meta(section: .appearance, title: String(localized: "Cursor"), systemImage: "character.cursor.ibeam",
                  keywords: ["beam", "block", "underline"])
@@ -154,7 +154,7 @@ extension SettingsSearchDestination {
                  keywords: ["light", "dark", "system"])
         case .palette:
             Meta(section: .appearance, title: String(localized: "Colors"), systemImage: "swatchpalette",
-                 keywords: ["palette", "harmonious", "256", "generate", "colors"])
+                 keywords: ["palette", "harmonious", "256", "generate", "colors", "contrast", "readability"])
         case .tabCloseEffects:
             Meta(section: .appearance, title: String(localized: "Tab Close Effects"), systemImage: "sparkles.rectangle.stack",
                  keywords: ["close", "animation", "black hole", "shatter", "glass", "slime", "goo", "drip", "melt",
@@ -746,6 +746,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["thickness", "height", "size adjustments"]),
 
             // MARK: Font
+            row("font-thicken", String(localized: "Font Smoothing"), in: .font,
+                keywords: ["thicken", "smoothing", "weight", "antialiasing"]),
+            row("alpha-blending", String(localized: "Text Blending"), in: .font,
+                keywords: ["gamma", "native", "linear", "corrected", "alpha", "blending"]),
             row("font-size", String(localized: "Font Size"), in: .font,
                 keywords: ["size", "pt", "points"]),
             row("font-cell-spacing", String(localized: "Cell Spacing"), in: .font,
@@ -758,6 +762,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["custom font", "ttf", "otf", "install font"]),
 
             // MARK: Colors
+            row("improve-text-contrast", String(localized: "Improve Text Contrast"), in: .palette, icon: "textformat",
+                keywords: ["contrast", "readability", "legibility", "faint", "dim", "minimum contrast", "accessibility"]),
             row("palette-generate", String(localized: "Generate Palette"), in: .palette,
                 keywords: ["generate", "256", "ansi"]),
             row("palette-harmonious", String(localized: "Harmonious Mode"), in: .palette, icon: "circle.lefthalf.filled",

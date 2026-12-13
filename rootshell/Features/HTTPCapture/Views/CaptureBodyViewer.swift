@@ -79,7 +79,7 @@ struct CaptureBodyViewer: View {
                 Text(tx.bodyBytes(side) > 0
                      ? String(localized: "The body was not stored.", comment: "HTTP capture: body missing")
                      : String(localized: "No body.", comment: "HTTP capture: empty body"))
-                    .foregroundStyle(.secondary)
+                    .themedDetail()
             }
         }
         .task(id: "\(tx.id)-\(side.rawValue)-\(tx.ended?.timeIntervalSince1970 ?? 0)") {
@@ -93,7 +93,7 @@ struct CaptureBodyViewer: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(String(localized: "Body", comment: "HTTP capture section")).font(.headline)
-            Text(sizeDescription).font(.caption).foregroundStyle(.secondary)
+            Text(sizeDescription).font(.caption).themedDetail()
             Spacer(minLength: 4)
             if modes.count > 1 {
                 Picker(String(localized: "View", comment: "HTTP capture body view picker"), selection: Binding(get: { mode ?? modes[0] }, set: { mode = $0 })) {
@@ -148,7 +148,7 @@ struct CaptureBodyViewer: View {
             if let image = UIImage(data: data) {
                 VStack(alignment: .leading, spacing: 4) {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 420)
-                    Text("\(Int(image.size.width)) × \(Int(image.size.height))").font(.caption).foregroundStyle(.secondary)
+                    Text("\(Int(image.size.width)) × \(Int(image.size.height))").font(.caption).themedDetail()
                 }
             } else {
                 CaptureHexView(data: data)
@@ -285,6 +285,7 @@ struct CaptureJSONTree: View {
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .themedSurface(Color.primary.opacity(0.03))
                 .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
             } else if failed {
                 switch format {
@@ -434,12 +435,12 @@ private struct CaptureJSONNodeView: View {
                 HStack(spacing: 4) {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                         .frame(width: 12)
                     keyText
                     Text(summary(node.value, count: children.count))
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 }
             }
             .buttonStyle(.plain)
@@ -459,7 +460,7 @@ private struct CaptureJSONNodeView: View {
     @ViewBuilder
     private var keyText: some View {
         if let key = node.key {
-            Text(key + ":").font(.caption.monospaced().weight(.semibold)).foregroundStyle(Color.purple)
+            Text(key + ":").font(.caption.monospaced().weight(.semibold)).themedForeground(Color.purple)
         }
     }
 
@@ -495,7 +496,7 @@ private struct CaptureJSONNodeView: View {
         case .data: color = .secondary
         default: color = .primary
         }
-        return Text(text).font(.caption.monospaced()).foregroundStyle(color).lineLimit(8)
+        return Text(text).font(.caption.monospaced()).themedForeground(color).lineLimit(8)
     }
 
     private func summary(_ value: CaptureJSONNode.Value, count: Int) -> String {
@@ -609,12 +610,29 @@ nonisolated enum CaptureSyntax {
         }
     }
 
-    static func highlight(_ text: String, language: Language, font: UIFont) -> NSAttributedString {
-        let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.label])
+    struct Palette {
+        let base: UIColor
+        let rules: [(String, UIColor)]
+    }
+
+    /// Resolve the handful of syntax colors before the background task.
+    /// Matching and painting the actual spans stay off the main thread.
+    @MainActor static func palette(for language: Language, labels: ThemeContrast.Labels?) -> Palette {
+        let rules = rules(language)
+        guard let labels else { return Palette(base: .label, rules: rules) }
+        let traits = UITraitCollection(userInterfaceStyle: labels.scheme == .dark ? .dark : .light)
+        return Palette(base: UIColor(labels.primary), rules: rules.map { pattern, color in
+            let ink = Color(uiColor: color.resolvedColor(with: traits))
+            return (pattern, UIColor(labels.adjusted(ink)))
+        })
+    }
+
+    static func highlight(_ text: String, palette: Palette, font: UIFont) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: palette.base])
         guard text.utf16.count <= highlightLimit else { return result }
         let full = NSRange(location: 0, length: (text as NSString).length)
         var claimed = IndexSet()
-        for (pattern, color) in rules(language) {
+        for (pattern, color) in palette.rules {
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
             regex.enumerateMatches(in: text, range: full) { match, _, _ in
                 guard let range = match?.range, range.length > 0 else { return }
@@ -642,6 +660,7 @@ struct CaptureCodeView: View {
                 .font(.caption2)
             CaptureTextView(text: text, language: language, wraps: wraps)
                 .frame(minHeight: 120, maxHeight: 640)
+                .themedSurface(Color.primary.opacity(0.03))
                 .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
         }
     }
@@ -663,30 +682,48 @@ private struct CaptureTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        let key = "\(text.hashValue)-\(wraps)"
-        guard context.coordinator.key != key else { return }
-        context.coordinator.key = key
+        let coordinator = context.coordinator
+        let labels = context.environment.themeLabels
+        let key = RenderKey(text: text, language: language, wraps: wraps, labels: labels)
+        guard coordinator.key != key else { return }
+        let sameText = coordinator.key?.text == text
+        coordinator.key = key
         view.textContainer.widthTracksTextView = wraps
         view.textContainer.size = CGSize(width: wraps ? view.bounds.width : 1_000_000, height: .greatestFiniteMagnitude)
         view.textContainer.lineBreakMode = wraps ? .byCharWrapping : .byClipping
         let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         let snapshot = text
-        let language = language
-        view.attributedText = NSAttributedString(string: snapshot, attributes: [.font: font, .foregroundColor: UIColor.label])
-        let coordinator = context.coordinator
-        let fontBox = UncheckedSendableBox(font)
+        let palette = CaptureSyntax.palette(for: language, labels: labels)
+        if !sameText {
+            view.attributedText = NSAttributedString(string: snapshot, attributes: [.font: font, .foregroundColor: palette.base])
+        }
+        let inputs = UncheckedSendableBox((font, palette))
         Task { @MainActor [weak view] in
             let highlighted = await Task.detached(priority: .userInitiated) {
-                UncheckedSendableBox(CaptureSyntax.highlight(snapshot, language: language, font: fontBox.value))
+                let (font, palette) = inputs.value
+                return UncheckedSendableBox(CaptureSyntax.highlight(snapshot, palette: palette, font: font))
             }.value
-            if coordinator.key == key { view?.attributedText = highlighted.value }
+            guard coordinator.key == key, let view else { return }
+            // A theme update must not discard a user's selection or scroll position.
+            let selection = view.selectedRange
+            let offset = view.contentOffset
+            view.attributedText = highlighted.value
+            view.selectedRange = selection
+            view.contentOffset = offset
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    struct RenderKey: Equatable {
+        let text: String
+        let language: CaptureSyntax.Language
+        let wraps: Bool
+        let labels: ThemeContrast.Labels?
+    }
+
     final class Coordinator {
-        var key = ""
+        var key: RenderKey?
     }
 }
 
@@ -794,24 +831,25 @@ private struct CaptureMultipartView: View {
         let parts = CaptureForm.parseMultipart(data, contentType: contentType)
         VStack(alignment: .leading, spacing: 10) {
             if parts.isEmpty {
-                Text(String(localized: "Could not split the multipart body.", comment: "HTTP capture multipart error")).foregroundStyle(.secondary)
+                Text(String(localized: "Could not split the multipart body.", comment: "HTTP capture multipart error")).themedDetail()
             }
             ForEach(parts) { part in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(part.name ?? String(localized: "Part \(part.id + 1)", comment: "HTTP capture multipart part")).font(.callout.weight(.semibold))
-                        if let filename = part.filename { Text(filename).font(.caption).foregroundStyle(.secondary) }
+                        if let filename = part.filename { Text(filename).font(.caption).themedDetail() }
                         Spacer()
-                        Text(CaptureFormat.bytes(Int64(part.body.count))).font(.caption).foregroundStyle(.secondary)
+                        Text(CaptureFormat.bytes(Int64(part.body.count))).font(.caption).themedDetail()
                     }
                     CaptureKeyValueTable(pairs: part.headers)
                     if let text = String(data: part.body.prefix(4096), encoding: .utf8) {
                         Text(text).font(.caption.monospaced()).lineLimit(12).textSelection(.enabled)
                     } else {
-                        Text(CaptureHex.dump(part.body.prefix(256))).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                        Text(CaptureHex.dump(part.body.prefix(256))).font(.caption2.monospaced()).themedDetail()
                     }
                 }
                 .padding(8)
+                .themedSurface(Color.primary.opacity(0.03))
                 .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
             }
         }
@@ -861,13 +899,14 @@ struct CaptureHexView: View {
                 }
                 if data.count > maxBytes {
                     Text(String(localized: "Showing the first 4 MB. Use Quick Look or Share for the rest.", comment: "HTTP capture hex view limit"))
-                        .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                        .font(.caption).themedDetail().padding(.top, 6)
                 }
             }
             .padding(8)
             .textSelection(.enabled)
         }
         .frame(minHeight: 120, maxHeight: 480)
+        .themedSurface(Color.primary.opacity(0.03))
         .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
     }
 }

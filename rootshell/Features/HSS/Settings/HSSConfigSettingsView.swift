@@ -71,7 +71,7 @@ struct HSSConfigSettingsView: View {
                             Text("Re-select File (Bookmark Stale)")
                         }
                     }
-                    .foregroundColor(.orange)
+                    .themedForeground(.orange)
                     .themedRow()
                 }
 
@@ -113,7 +113,7 @@ struct HSSConfigSettingsView: View {
 
                             Text(pattern.short)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(.blue)
+                                .themedForeground(.blue)
 
                             Text(pattern.long)
                                 .font(.system(.caption2, design: .monospaced))
@@ -158,7 +158,7 @@ struct HSSConfigSettingsView: View {
 
                     Text("Usage: Type !shorthand in the quick connect field")
                         .font(.caption)
-                        .foregroundColor(.blue)
+                        .themedForeground(.blue)
 
                     Text("Example: !prod might expand to ssh deploy@production.example.com")
                         .font(.caption)
@@ -254,7 +254,7 @@ struct HSSConfigStatusBadge: View {
         case .loaded(let count):
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundColor(.green)
+                    .themedForeground(.green)
                 Text("\(count) patterns")
                     .foregroundColor(.secondary)
                     .font(.subheadline)
@@ -263,9 +263,9 @@ struct HSSConfigStatusBadge: View {
         case .error(let message):
             HStack(spacing: 4) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
+                    .themedForeground(.orange)
                 Text("Error")
-                    .foregroundColor(.orange)
+                    .themedForeground(.orange)
                     .font(.subheadline)
             }
             .help(message)
@@ -273,9 +273,9 @@ struct HSSConfigStatusBadge: View {
         case .staleBookmark:
             HStack(spacing: 4) {
                 Image(systemName: "arrow.clockwise.circle.fill")
-                    .foregroundColor(.yellow)
+                    .themedForeground(.yellow)
                 Text("Re-select File")
-                    .foregroundColor(.yellow)
+                    .themedForeground(.yellow)
                     .font(.subheadline)
             }
         }

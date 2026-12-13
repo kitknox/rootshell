@@ -17,6 +17,7 @@ struct TabTitleLine: View {
     var titleFont: Font = .system(size: 16, weight: .semibold)
     var shortcutFont: Font = .system(size: 14, weight: .medium)
     var textColor: Color = .white
+    var contrastBackground: Color? = nil
     var showsBadges = true
     var showsAttentionDot = false
     var logoSize: CGFloat = 14
@@ -62,7 +63,8 @@ struct TabTitleLine: View {
             if let keyboardShortcut {
                 Text(keyboardShortcut)
                     .font(shortcutFont)
-                    .foregroundColor(textColor.opacity(0.7))
+                    .foregroundColor(contrastBackground.map { ThemeContrast.ink(textColor.opacity(0.7), on: $0) }
+                                     ?? textColor.opacity(0.7))
             }
         }
     }

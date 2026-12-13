@@ -133,12 +133,23 @@ struct SidebarSearchField: UIViewRepresentable {
         if field.text != text {
             field.text = text
         }
-        if field.placeholder != placeholder {
-            field.placeholder = placeholder
-        }
         let font = UIFont.systemFont(ofSize: fontSize)
         if field.font != font {
             field.font = font
+        }
+        let labels = context.environment.themeLabels
+        if field.placeholder != placeholder || context.coordinator.lastLabels != labels {
+            context.coordinator.lastLabels = labels
+            if let labels {
+                field.textColor = UIColor(labels.primary)
+                field.attributedPlaceholder = NSAttributedString(
+                    string: placeholder, attributes: [.foregroundColor: UIColor(labels.detail)]
+                )
+            } else {
+                field.textColor = .label
+                field.attributedPlaceholder = nil
+                field.placeholder = placeholder
+            }
         }
         context.coordinator.applyFocusIfNeeded(field)
     }
@@ -170,6 +181,7 @@ struct SidebarSearchField: UIViewRepresentable {
         /// The last focusRequestID we successfully acted on, so a focus is
         /// applied exactly once per bump (idempotent across repeated
         /// `updateUIView`/`didMoveToWindow` calls).
+        var lastLabels: ThemeContrast.Labels?
         private var lastAppliedFocusRequestID = 0
         private var focusHopPending = false
 
