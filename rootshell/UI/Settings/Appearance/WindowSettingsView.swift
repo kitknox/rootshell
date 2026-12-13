@@ -245,6 +245,23 @@ struct WindowTabBarSettingsView: View {
                     Text("Choose the terminal layout when Duo is closed. Side Rail moves tabs beside the terminal. Below Camera keeps top tabs and uses the full width beneath the camera. Behind Camera lets the terminal extend beneath the camera.")
                         .font(.caption)
                 }
+
+                Section {
+                    SettingDescribedToggle(
+                        Settings.Tabs.duoInnerTabsInRail,
+                        title: "Tabs in Side Rail",
+                        description: "Shows your tabs down the side when Duo is open."
+                    )
+                    .themedRow()
+                    SettingDescribedToggle(
+                        Settings.Tabs.duoInnerHidesRailInFullScreen,
+                        title: "Hide Side Rail in Full Screen",
+                        description: "Gives the terminal more space in Full Screen when the workspace can use the full width."
+                    )
+                    .themedRow()
+                } header: {
+                    Text("Duo Inner Display")
+                }
             }
             #endif
 

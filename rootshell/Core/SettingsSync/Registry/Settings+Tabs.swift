@@ -103,6 +103,12 @@ nonisolated extension Settings {
         static let duoBehindCameraShowsTabs = SettingKey(
             "duoBehindCameraShowsTabs", default: true, group: .tabs, policy: .deviceOnly,
             title: String(localized: "Show Top Tabs Behind Camera", comment: "Setting title"))
+        static let duoInnerTabsInRail = SettingKey(
+            "duoInnerTabsInRail", default: false, group: .tabs, policy: .deviceOnly,
+            title: String(localized: "Duo Tabs in Side Rail", comment: "Setting title"))
+        static let duoInnerHidesRailInFullScreen = SettingKey(
+            "duoInnerHidesRailInFullScreen", default: false, group: .tabs, policy: .deviceOnly,
+            title: String(localized: "Hide Duo Side Rail in Full Screen", comment: "Setting title"))
         static let compactPillSpacing = SettingKey(
             "compactPillTabSpacing", default: false, group: .tabs, configKey: "compact-pill-tab-spacing",
             title: String(localized: "Compact Tab Spacing", comment: "Setting title"))
@@ -160,6 +166,7 @@ nonisolated extension Settings {
         static let all: [AnySettingDefinition] = [
             newTabAction.erased, barHidden.erased, barPosition.erased, barAnimationsDisabled.erased, topTabStyle.erased, compactPillSpacing.erased,
             duoFrontDisplayMode.erased, duoTerminalWideView.erased, duoBehindCameraShowsTabs.erased,
+            duoInnerTabsInRail.erased, duoInnerHidesRailInFullScreen.erased,
             showScopeMenu.erased, scopeMenuSize.erased, showShortcutIndicators.erased, exposeShowsCaptions.erased, programIcons.erased, exposeZoom.erased,
             hoverPreviews.erased, hoverPreviewActivation.erased, hoverPreviewZoom.erased,
             openInFolderRecents.erased, openInFolderPlacement.erased,

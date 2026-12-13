@@ -23,9 +23,9 @@ extension MainView {
         }
     }
 
-    /// How far the bottom tab bar rises to clear the keyboard and toolbar,
+    /// How far the bottom tab bar or Duo tab rail rises to clear the keyboard and toolbar,
     /// judged over the whole workspace so the bar's own height never feeds back.
-    private func bottomTabBarKeyboardLift(geometry: GeometryProxy, lowerReservation: CGFloat) -> CGFloat {
+    func bottomTabBarKeyboardLift(geometry: GeometryProxy, lowerReservation: CGFloat) -> CGFloat {
         let _ = effectManager.keyboardStateVersion
         var frame = geometry.frame(in: .global)
         frame.size.height = max(0, frame.height - lowerReservation)
