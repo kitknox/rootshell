@@ -81,12 +81,10 @@ struct SSHKeyGenerateView: View {
                             secureEnclaveAvailable: secureEnclaveAvailable
                         )
                     } label: {
-                        HStack {
-                            Label("Key Type", systemImage: selection.isSecureEnclave ? "lock.shield.fill" : "key.fill")
+                        HStack(spacing: 12) {
+                            SettingsIcon(systemName: selectionGlyph)
+                            Text("Key Type")
                             Spacer()
-                            if selection.isSecureEnclave {
-                                HardwarePill()
-                            }
                             Text(selectionShortLabel)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -100,10 +98,8 @@ struct SSHKeyGenerateView: View {
                 // Hardware-protection explanation (Secure Enclave only).
                 if selection.isSecureEnclave {
                     Section {
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "lock.shield.fill")
-                                .foregroundStyle(.indigo)
-                                .font(.title3)
+                        HStack(alignment: .top, spacing: 12) {
+                            SettingsIcon(systemName: "lock.shield.fill")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Hardware-protected")
                                     .font(.subheadline.bold())
@@ -186,7 +182,7 @@ struct SSHKeyGenerateView: View {
                                 if authRequirement != .none {
                                     HStack {
                                         Image(systemName: SSHKeyAuthManager.shared.biometricIconName)
-                                            .foregroundColor(.blue)
+                                            .foregroundStyle(.tint)
                                         Text("Uses \(SSHKeyAuthManager.shared.biometricTypeName) or device passcode")
                                             .font(.caption)
                                             .foregroundColor(.secondary)
@@ -300,6 +296,19 @@ struct SSHKeyGenerateView: View {
 
     private var canGenerate: Bool {
         !keyName.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var selectionGlyph: String {
+        switch selection {
+        case .secureEnclave:
+            return "lock.shield.fill"
+        case .software(let type) where type.isExperimental:
+            return "flask.fill"
+        case .software(.mldsa44Ed25519), .software(.mldsa87P384):
+            return "shield.lefthalf.filled"
+        case .software:
+            return "key.fill"
+        }
     }
 
     private var selectionShortLabel: String {
@@ -417,20 +426,9 @@ struct SSHKeyGenerateView: View {
     SSHKeyGenerateView()
 }
 
-/// A small "Hardware" capsule used to flag the Secure Enclave option.
-private struct HardwarePill: View {
-    var body: some View {
-        Text("Hardware")
-            .font(.caption2.bold())
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Color.indigo.opacity(0.15)))
-            .foregroundStyle(.indigo)
-    }
-}
-
 /// Grouped key-type chooser: a Hardware-Protected section (Secure Enclave,
-/// shown only when available) and a Software section (ECDSA / Ed25519 / RSA).
+/// shown only when available), a Software section (ECDSA / ML-DSA hybrid /
+/// RSA / Ed25519), and an Experimental section (pure ML-DSA).
 private struct SSHKeyTypeSelectionList: View {
     @Binding var selection: KeyProtectionSelection
     let secureEnclaveAvailable: Bool
@@ -447,6 +445,8 @@ private struct SSHKeyTypeSelectionList: View {
                     secureEnclaveRow(.p256)
                 } header: {
                     Text("Hardware-Protected")
+                } footer: {
+                    Text("Private keys are generated inside the Secure Enclave and never leave this device. They cannot be exported, backed up, or synced.")
                 }
             }
 
@@ -476,90 +476,127 @@ private struct SSHKeyTypeSelectionList: View {
     }
 
     private func secureEnclaveRow(_ kind: SecureEnclaveKeyKind) -> some View {
-        Button {
+        let title: String
+        let subtitle: String
+        switch kind {
+        case .p384:
+            title = String(localized: "Secure Enclave P-384", comment: "SSH key generation: Secure Enclave P-384 row title")
+            subtitle = String(localized: "Classical curve · Widely supported", comment: "SSH key generation: Secure Enclave P-384 row subtitle")
+        case .mldsa87P384:
+            title = String(localized: "Secure Enclave ML-DSA-87 + P-384", comment: "SSH key generation: Secure Enclave ML-DSA-87 + P-384 row title")
+            subtitle = String(localized: "Post-quantum · Requires OpenSSH newer than 10.6", comment: "SSH key generation: Secure Enclave ML-DSA-87 + P-384 row subtitle")
+        case .p256:
+            title = String(localized: "Secure Enclave P-256", comment: "SSH key generation: Secure Enclave P-256 row title")
+            subtitle = String(localized: "Legacy curve · Use P-384 unless required", comment: "SSH key generation: Secure Enclave P-256 row subtitle")
+        }
+
+        return optionRow(
+            systemImage: "lock.shield.fill",
+            title: title,
+            subtitle: subtitle,
+            isSelected: selection.secureEnclaveKind == kind
+        ) {
             selection = .secureEnclave(kind)
             dismiss()
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "lock.shield.fill")
-                    .foregroundStyle(.indigo)
-                    .font(.title3)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    switch kind {
-                    case .p256:
-                        HStack(spacing: 6) {
-                            Text("Secure Enclave P-256 (legacy)")
-                                .foregroundStyle(.primary)
-                            HardwarePill()
-                        }
-                        Text("Private key never leaves this device. P-256, not post-quantum.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .p384:
-                        HStack(spacing: 6) {
-                            Text("Secure Enclave P-384")
-                                .foregroundStyle(.primary)
-                            HardwarePill()
-                        }
-                        Text("Private key never leaves this device. P-384, not post-quantum.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .mldsa87P384:
-                        HStack(spacing: 6) {
-                            Text("Secure Enclave ML-DSA-87 + P-384")
-                                .foregroundStyle(.primary)
-                            HardwarePill()
-                        }
-                        Text("Private key never leaves this device. Post-quantum; needs an OpenSSH release newer than 10.6.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if selection.secureEnclaveKind == kind {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(.tint)
-                }
-            }
         }
-        .themedRow()
     }
 
-    @ViewBuilder
     private func keyTypeRow(_ type: GenerateKeyType) -> some View {
-        Button {
+        let systemImage: String
+        let iconColor: Color?
+        if type.isExperimental {
+            systemImage = "flask.fill"
+            iconColor = .orange
+        } else if type == .mldsa44Ed25519 || type == .mldsa87P384 {
+            systemImage = "shield.lefthalf.filled"
+            iconColor = nil
+        } else {
+            systemImage = "key.fill"
+            iconColor = nil
+        }
+
+        return optionRow(
+            systemImage: systemImage,
+            iconColor: iconColor,
+            title: type.shortDisplayName,
+            subtitle: subtitle(for: type),
+            isSelected: selection.softwareType == type
+        ) {
             selection = .software(type)
             dismiss()
-        } label: {
-            HStack {
-                Image(systemName: type.isExperimental ? "flask.fill" : "key.fill")
-                    .foregroundStyle(type.isExperimental ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    .frame(width: 28)
-                Text(type.displayName)
-                    .foregroundStyle(.primary)
-                if type.isExperimental {
-                    ExperimentalPill()
+        }
+    }
+
+    private func optionRow(
+        systemImage: String,
+        iconColor: Color? = nil,
+        title: String,
+        subtitle: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let iconColor {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 17))
+                        .foregroundStyle(iconColor)
+                        .frame(width: 28, height: 28)
+                        .accessibilityHidden(true)
+                } else {
+                    SettingsIcon(systemName: systemImage)
                 }
-                Spacer()
-                if selection.softwareType == type {
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 12)
+
+                if isSelected {
                     Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
                         .foregroundStyle(.tint)
                 }
             }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .themedRow()
     }
-}
 
-private struct ExperimentalPill: View {
-    var body: some View {
-        Text("Experimental")
-            .font(.caption2.bold())
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Color.orange.opacity(0.15)))
-            .foregroundStyle(.orange)
+    private func subtitle(for type: GenerateKeyType) -> String {
+        switch type {
+        case .ecdsaP384:
+            return String(localized: "Default · CNSA-approved, widely supported", comment: "SSH key generation: ECDSA P-384 row subtitle")
+        case .mldsa44Ed25519:
+            return String(localized: "Post-quantum hybrid · Recommended for OpenSSH 10.6+", comment: "SSH key generation: ML-DSA-44 + Ed25519 row subtitle")
+        case .mldsa87P384:
+            return String(localized: "Post-quantum composite · Requires OpenSSH newer than 10.6", comment: "SSH key generation: ML-DSA-87 + ECDSA P-384 row subtitle")
+        case .ecdsaP521:
+            return String(localized: "CNSA-approved · Widely supported", comment: "SSH key generation: ECDSA P-521 row subtitle")
+        case .rsa3072:
+            return String(localized: "Broad compatibility with older servers", comment: "SSH key generation: RSA 3072 row subtitle")
+        case .rsa4096:
+            return String(localized: "Broad compatibility · Slower to generate", comment: "SSH key generation: RSA 4096 row subtitle")
+        case .rsa6144, .rsa7680, .rsa8192:
+            return String(localized: "Very large key · Slow to generate, limited server support", comment: "SSH key generation: large RSA row subtitle")
+        case .ed25519:
+            return String(localized: "Legacy · Supported by OpenSSH 6.5+", comment: "SSH key generation: Ed25519 row subtitle")
+        case .ecdsaP256:
+            return String(localized: "Legacy · Use P-384 unless required", comment: "SSH key generation: ECDSA P-256 row subtitle")
+        case .rsa2048:
+            return String(localized: "Legacy · Only for older servers that require it", comment: "SSH key generation: RSA 2048 row subtitle")
+        case .mldsa44, .mldsa65, .mldsa87:
+            return String(localized: "FIPS 204 · Experimental servers only", comment: "SSH key generation: pure ML-DSA row subtitle")
+        }
     }
 }
 
