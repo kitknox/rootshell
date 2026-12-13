@@ -1443,13 +1443,16 @@ extension MainView {
 
         HStack(spacing: 0) {
             if let dockedSidebarTheme {
-                dockedTabSidebar(geometry: geometry, theme: dockedSidebarTheme)
-                    .frame(width: dockedWidth)
-                    .transition(.move(edge: .leading))
-                    // Paint the docked column above the terminal content so an
-                    // effect spanning in from the terminal stays behind its
-                    // controls and resize divider.
-                    .zIndex(1)
+                let windowWidth = geometry.size.width
+                DockedTabSidebar {
+                    dockedTabSidebar(windowWidth: windowWidth, theme: dockedSidebarTheme)
+                }
+                .frame(width: dockedWidth)
+                .transition(.move(edge: .leading))
+                // Paint the docked column above the terminal content so an
+                // effect spanning in from the terminal stays behind its
+                // controls and resize divider.
+                .zIndex(1)
             }
 
             terminalContentZStack(
@@ -1591,13 +1594,22 @@ extension MainView {
         #endif
     }
 
+    // Build the column in its own body after the GeometryReader and terminal
+    // row builders have unwound. Their large intermediate views otherwise
+    // share the stack with sidebar construction during a tab close.
+    private struct DockedTabSidebar<Content: View>: View {
+        let content: () -> Content
+
+        var body: some View { content() }
+    }
+
     /// The pinned tab sidebar rendered inline as a docked left column (square
     /// edges + trailing separator). Reuses the same `VerticalTabSidebar`
     /// content the floating overlay hosts. On Mac Catalyst the user can opt
     /// into matching the terminal window's background opacity.
     @ViewBuilder
     private func dockedTabSidebar(
-        geometry: GeometryProxy,
+        windowWidth: CGFloat,
         theme: ResolvedSheetTheme
     ) -> some View {
         HStack(spacing: 0) {
@@ -1618,7 +1630,7 @@ extension MainView {
                 width: $tabSidebarDockedWidth,
                 isDragging: $tabSidebarIsDragging,
                 minWidth: TabSidebarLayout.dockedMinWidth(largeControls: tabSidebarLargeControls),
-                maxWidth: geometry.size.width * 0.5,
+                maxWidth: windowWidth * 0.5,
                 defaultWidth: TabSidebarLayout.defaultWidth,
                 cardGap: roundedPanes ? PaneCardStyle.gap : nil,
                 // The parent supplies the fill below the effect. Keeping the
