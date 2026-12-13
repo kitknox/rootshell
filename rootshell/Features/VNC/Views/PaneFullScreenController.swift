@@ -193,7 +193,9 @@ final class PaneFullScreenController {
                                frame: CGRect, presentation: ExternalDisplayPresentation, stage: CGSize) {
         let safe = frame.intersection(container.bounds.inset(by: container.safeAreaInsets))
         guard !safe.isEmpty else { return }
-        let regions = ExternalPreviewRegions(space: safe.size, stage: stage, browser: false, addressHeight: 0)
+        let slot = presentation.hudSlot
+        let regions = ExternalPreviewRegions(space: safe.size, stage: stage,
+                                             deviceBar: .remoteHUD(barHeight: slot.barHeight))
         let layout = ExternalPreviewLayout(stage: stage, available: regions.viewport, zoom: preview.zoom ?? 1,
                                           center: preview.center ?? CGPoint(x: 0.5, y: 0.5))
         container.viewport.frame = CGRect(origin: safe.origin, size: regions.viewport)
@@ -224,9 +226,20 @@ final class PaneFullScreenController {
             controlsHost = host
         }
         controlsHost?.view.isHidden = rect.isEmpty
+
+        // The HUD bar stays at the device's size below the scaled screen.
+        let slotFrame = regions.hudSlot.offsetBy(dx: safe.minX, dy: safe.minY)
+        if slot.view.superview !== container {
+            container.insertSubview(slot.view, aboveSubview: container.viewport)
+        }
+        slot.view.autoresizingMask = []
+        if slot.view.frame != slotFrame { slot.view.frame = slotFrame }
     }
 
     private func removePreview(in container: PaneFullScreenContainerView) {
+        if let slot = presentation?.hudSlot, slot.view.superview === container {
+            slot.view.removeFromSuperview()
+        }
         guard let host = controlsHost else { return }
         host.willMove(toParent: nil)
         host.removeFromParent()
@@ -243,6 +256,7 @@ final class PaneFullScreenController {
             _ = EffectManager.shared.keyboardFrame
             _ = EffectManager.shared.keyboardStateVersion
             _ = presentation?.stageSize
+            _ = presentation?.hudSlot.barHeight
             _ = preview.zoom
             _ = preview.center
         } onChange: { [weak self] in

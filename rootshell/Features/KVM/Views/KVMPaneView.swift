@@ -44,6 +44,7 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
     @Published private(set) var launchErrorMessage: String?
     /// A destructive power action waiting for confirmation.
     @Published var pendingATXAction: KVMATXAction?
+    @Published var hudSlot: VNCHUDSlot?
     /// Dot at the local pointer, ahead of the pointer in the video.
     @Published var showsLocalCursor = SettingsStore.shared.value(
         Settings.ScreenSharing.kvmLocalCursorDefault)

@@ -50,13 +50,13 @@ struct BrowserPresenterControls: View {
                 }
                 .clipped()
                 .allowsHitTesting(false)
-                if !regions.inlineBrowserControls, regions.controls.height > 0 {
+                if !regions.inlinesControls, regions.controls.height > 0 {
                     previewControls.frame(height: regions.controls.height)
                 }
             }
             // Keep the editor mounted as it expands into the preview's space.
             HStack(spacing: 0) {
-                if regions.inlineBrowserControls, !suggestions {
+                if regions.inlinesControls, !suggestions {
                     previewControls.padding(.leading, 8)
                         .frame(width: regions.controls.width)
                 }

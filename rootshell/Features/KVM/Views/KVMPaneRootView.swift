@@ -26,7 +26,8 @@ struct KVMPaneRootView: View {
                     touchGestures: touchGestures.configuration,
                     showsLocalCursor: pane.showsLocalCursor,
                     brightnessGain: brightnessManager.effectiveGain,
-                    hudSafeAreaEdges: pane.hudSafeAreaEdges)
+                    hudSafeAreaEdges: pane.hudSafeAreaEdges,
+                    hudPlacement: pane.hudPlacement)
 
                 KVMSessionOverlay(pane: pane)
             }
@@ -81,6 +82,7 @@ private struct KVMScreenContent: View {
     let showsLocalCursor: Bool
     let brightnessGain: Double
     let hudSafeAreaEdges: Edge.Set
+    let hudPlacement: VNCHUDPlacement
 
     init(
         pane: KVMPaneView,
@@ -89,7 +91,8 @@ private struct KVMScreenContent: View {
         touchGestures: RemoteTouchGestureConfiguration,
         showsLocalCursor: Bool,
         brightnessGain: Double,
-        hudSafeAreaEdges: Edge.Set
+        hudSafeAreaEdges: Edge.Set,
+        hudPlacement: VNCHUDPlacement
     ) {
         self.pane = pane
         self._session = Bindable(wrappedValue: pane.session)
@@ -99,6 +102,7 @@ private struct KVMScreenContent: View {
         self.showsLocalCursor = showsLocalCursor
         self.brightnessGain = brightnessGain
         self.hudSafeAreaEdges = hudSafeAreaEdges
+        self.hudPlacement = hudPlacement
     }
 
     var body: some View {
@@ -135,6 +139,7 @@ private struct KVMScreenContent: View {
         .screenPlaceholder {
             RemoteScreenLastSeenPlaceholder(recorder: pane.snapshots)
         }
+        .hudPlacement(hudPlacement)
         #if !os(visionOS)
         .hudAccessory(
             isEnabled: pane.keyboardCoordinator?.hudModel.barEnabled ?? false,

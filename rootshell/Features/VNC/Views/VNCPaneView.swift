@@ -98,6 +98,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     let snapshots: RemoteScreenSnapshotRecorder
     /// Last seen in this pane only, keyed by the Mac's display ID.
     @Published var displayThumbnails: [UInt32: CGImage] = [:]
+    @Published var hudSlot: VNCHUDSlot?
     fileprivate let initialViewportPanningMode: RemoteViewportPanningMode
     fileprivate let initialPointerMode: RemotePointerMode
 
@@ -1719,6 +1720,7 @@ struct VNCPaneRootView: View {
                 .screenPlaceholder {
                     RemoteScreenLastSeenPlaceholder(recorder: pane.snapshots)
                 }
+                .hudPlacement(pane.hudPlacement)
                 #if !os(visionOS)
                 .hudAccessory(
                     isEnabled: pane.keyboardCoordinator?.hudModel.barEnabled ?? false,

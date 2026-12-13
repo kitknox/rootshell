@@ -28,6 +28,10 @@ protocol RemoteScreenPane: ConnectionPane {
     func retryRemoteConnection()
     func cancelFailedConnection()
 
+    /// The external display presenter's slot for this pane's HUD bar, while
+    /// this is the remote screen it presents.
+    var hudSlot: VNCHUDSlot? { get set }
+
     /// Renderers whose video layers this pane shows, for live mirrors.
     var videoRenderers: [VideoBandLayerRenderer] { get }
     /// Whether the pane's picture layers show this connection live. A
@@ -80,6 +84,14 @@ extension RemoteScreenPane {
     /// overview pans. The stage already reserves those edges and the keyboard.
     var remoteSafeAreaRegions: SafeAreaRegions {
         ExternalDisplayPresentation.contentScale(forWindow: windowId) == nil ? .all : []
+    }
+
+    /// Presenting, the pane is scaled to fit the device, which would shrink
+    /// a HUD drawn over it. The presented pane's bar moves to the device's
+    /// own slot; others in the window hide theirs.
+    var hudPlacement: VNCHUDPlacement {
+        if let hudSlot { return .slot(hudSlot) }
+        return remoteSafeAreaRegions.isEmpty ? .hidden : .overlay
     }
 
     /// The full-screen takeover covers a Duo's side rail, whose column the

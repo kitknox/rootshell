@@ -10,6 +10,7 @@
 //
 
 import UIKit
+import rootshellVNC
 
 @MainActor
 @Observable
@@ -60,6 +61,32 @@ final class ExternalDisplayPresentation {
         guard isPresenting, let tab = tabsModel?.selectedTab,
               tab.splitTree.paneCount == 1 else { return nil }
         return tab.focusedPane as? BrowserPaneView
+    }
+
+    /// Where the presented remote screen's HUD bar sits on the device, at
+    /// the device's own size, while the screen itself is scaled to fit.
+    let hudSlot = VNCHUDSlot()
+
+    /// The remote screen whose HUD bar is in `hudSlot`: the one taken full
+    /// screen, or else the selected tab's focused pane.
+    var presentedRemote: (any RemoteScreenPane)? {
+        guard isPresenting, let tabsModel, let tab = tabsModel.selectedTab else { return nil }
+        if let id = tabsModel.fullScreenPaneID {
+            return tab.splitTree.first { $0.uuid == id } as? any RemoteScreenPane
+        }
+        return tab.focusedPane as? any RemoteScreenPane
+    }
+
+    @ObservationIgnored private weak var hudOwner: (any RemoteScreenPane)?
+
+    /// Hands the slot to the presented remote screen. Remote screens in the
+    /// window that don't hold it hide their bars while presenting.
+    func syncRemoteHUD() {
+        let owner = presentedRemote
+        guard owner !== hudOwner else { return }
+        hudOwner?.hudSlot = nil
+        owner?.hudSlot = hudSlot
+        hudOwner = owner
     }
 
     func attach(windowId: String, tabsModel: TabsModel) {

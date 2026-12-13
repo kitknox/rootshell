@@ -8,6 +8,8 @@
 //
 
 import SwiftUI
+import UIKit
+import rootshellVNC
 
 /// Registers the window's accessory (iOS 27+) and feeds the presentation its
 /// window. A pass-through where scene accessories don't exist.
@@ -29,6 +31,9 @@ struct ExternalDisplayAccessoryModifier: ViewModifier {
                 .onChange(of: presentation.presentedBrowser, initial: true) { old, new in
                     old?.setPresenterControls(false)
                     new?.setPresenterControls(true)
+                }
+                .onChange(of: presentation.presentedRemote?.uuid, initial: true) {
+                    presentation.syncRemoteHUD()
                 }
                 .sceneAccessory {
                     ExternalNonInteractiveAccessory(isEnabled: $enabled) {
@@ -65,13 +70,21 @@ struct ExternalDisplayStageModifier: ViewModifier {
             let container = proxy.size
             let stage = presentation.stageSize
             let browser = presentation.presentedBrowser
+            // A full-screen remote lays its own bar out over the window.
+            let remote = presentation.tabPreview == nil ? nil : presentation.presentedRemote
             let top: CGFloat = stage == nil ? 0 : topSafeEdge
             let bottom = stage == nil ? 0 : max(bottomSafeArea, bottomInset)
             let height = max(1, container.height - top - bottom)
+            let deviceBar: ExternalPreviewRegions.DeviceBar? = if let browser {
+                .browser(height: BrowserPaneView.barHeight, inRail: browser.model.controlsInRail)
+            } else if remote != nil {
+                .remoteHUD(barHeight: presentation.hudSlot.barHeight)
+            } else {
+                nil
+            }
             let regions = ExternalPreviewRegions(
                 space: CGSize(width: container.width, height: height), stage: stage ?? container,
-                browser: browser != nil, addressHeight: BrowserPaneView.barHeight,
-                browserInRail: browser?.model.controlsInRail == true)
+                deviceBar: deviceBar)
             let available = regions.viewport
             let state = browser?.model.externalPreview ?? presentation.tabPreview
             let terminal = stage == nil ? nil : presentation.focusedTerminal
@@ -110,16 +123,59 @@ struct ExternalDisplayStageModifier: ViewModifier {
                             .id(browser.uuid)
                             .frame(width: available.width, height: height)
                             .offset(y: top)
-                    } else if regions.controls.height > 0 {
-                        ExternalPreviewControls(presentation: presentation, state: state, layout: preview,
-                                                stage: stage, terminal: terminal)
-                            .environment(\.colorScheme, scheme)
-                            .frame(width: regions.controls.width, height: regions.controls.height)
-                            .offset(x: regions.controls.minX, y: top + regions.controls.minY)
+                    } else {
+                        if regions.controls.height > 0 {
+                            ExternalPreviewControls(presentation: presentation, state: state, layout: preview,
+                                                    stage: stage, terminal: terminal)
+                                .environment(\.colorScheme, scheme)
+                                .frame(width: regions.controls.width, height: regions.controls.height)
+                                .offset(x: regions.controls.minX, y: top + regions.controls.minY)
+                        }
+                        if remote != nil, !regions.bar.isEmpty {
+                            let slot = regions.hudSlot
+                            ExternalHUDSlotHost(slot: presentation.hudSlot)
+                                .environment(\.colorScheme, scheme)
+                                .frame(width: slot.width, height: slot.height)
+                                .offset(x: slot.minX, y: top + slot.minY)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/// Holds the presenter's HUD slot in the device layout. The full-screen
+/// takeover adopts the same view while it shows, then this takes it back.
+struct ExternalHUDSlotHost: UIViewRepresentable {
+    let slot: VNCHUDSlot
+
+    func makeUIView(context: Context) -> ExternalHUDSlotContainer {
+        ExternalHUDSlotContainer()
+    }
+
+    func updateUIView(_ uiView: ExternalHUDSlotContainer, context: Context) {
+        uiView.adopt(slot.view)
+    }
+}
+
+final class ExternalHUDSlotContainer: UIView {
+    func adopt(_ view: UIView) {
+        if view.superview !== self {
+            addSubview(view)
+        }
+        view.frame = bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for view in subviews { view.frame = bounds }
+    }
+
+    /// The bar's drawer rows open above the slot.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        subviews.contains { $0.point(inside: convert(point, to: $0), with: event) }
     }
 }
 
