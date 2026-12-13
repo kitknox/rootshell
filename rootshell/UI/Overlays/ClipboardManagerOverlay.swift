@@ -126,6 +126,19 @@ struct ClipboardManagerOverlay: View {
 
     // MARK: - Keyboard mode (HUD)
 
+    /// A row moving between sections needs a fresh context menu. With just
+    /// the UUID, iPad can reuse the old Pin action after moving to Pinned.
+    /// The keyboard highlight still follows the entry across sections.
+    private struct HUDRowID: Hashable {
+        let id: UUID
+        let pinned: Bool
+
+        init(_ entry: ClipboardEntry) {
+            id = entry.id
+            pinned = entry.pinned
+        }
+    }
+
     /// The list in display order (pinned section, then recent). Computed live
     /// so key-handler closures always act on current data, not a stale capture.
     private var flattenedEntries: [ClipboardEntry] {
@@ -169,7 +182,7 @@ struct ClipboardManagerOverlay: View {
         } ?? (delta > 0 ? -1 : entries.count)
         let next = max(0, min(entries.count - 1, currentIndex + delta))
         highlightedEntryID = entries[next].id
-        proxy.scrollTo(entries[next].id, anchor: nil)
+        proxy.scrollTo(HUDRowID(entries[next]), anchor: nil)
     }
 
     /// Enter: paste the highlighted entry and close. State first, paste second:
@@ -188,7 +201,7 @@ struct ClipboardManagerOverlay: View {
     private func copyHighlighted(proxy: ScrollViewProxy) {
         guard let entry = highlightedEntry else { return }
         copyEntry(entry)
-        proxy.scrollTo(entry.id, anchor: nil)
+        proxy.scrollTo(HUDRowID(entry), anchor: nil)
     }
 
     /// Ctrl+digit: paste the Nth visible entry (1-based) and close.
@@ -207,7 +220,9 @@ struct ClipboardManagerOverlay: View {
     private func togglePinHighlighted(proxy: ScrollViewProxy) {
         guard let entry = highlightedEntry else { return }
         manager.togglePin(entry.id)
-        proxy.scrollTo(entry.id, anchor: nil)
+        if let updated = highlightedEntry {
+            proxy.scrollTo(HUDRowID(updated), anchor: nil)
+        }
     }
 
     /// Ctrl+Delete: delete the highlighted entry, keep the highlight at the
@@ -223,7 +238,7 @@ struct ClipboardManagerOverlay: View {
         }
         let next = entries[min(index, entries.count - 1)]
         highlightedEntryID = next.id
-        proxy.scrollTo(next.id, anchor: nil)
+        proxy.scrollTo(HUDRowID(next), anchor: nil)
     }
 
     // MARK: - Entry actions
@@ -594,24 +609,32 @@ struct ClipboardManagerOverlay: View {
     }
 
     private func hudRow(_ entry: ClipboardEntry, quickSelectIndex: Int? = nil) -> some View {
-        Button {
-            selectedEntryID = entry.id
-        } label: {
-            entryRowContent(entry, quickSelectIndex: quickSelectIndex)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+        let isHighlighted = keyboardMode && entry.id == highlightedEntryID
+        return ClipboardContextMenuRow(
+            entry: entry,
+            quickSelectIndex: quickSelectIndex,
+            isHighlighted: isHighlighted
+        ) {
+            Button {
+                selectedEntryID = entry.id
+            } label: {
+                entryRowContent(entry, quickSelectIndex: quickSelectIndex)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // Keyboard-mode highlight: a background fill, so zero size impact.
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.accentColor.opacity(isHighlighted ? 0.18 : 0))
+                    .padding(.horizontal, 8)
+            )
+        } menu: {
+            entryContextMenu(entry)
         }
-        .buttonStyle(.plain)
-        // Keyboard-mode highlight: a background fill, so zero size impact.
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color.accentColor.opacity(
-                    keyboardMode && entry.id == highlightedEntryID ? 0.18 : 0))
-                .padding(.horizontal, 8)
-        )
-        .id(entry.id)
-        .contextMenu { entryContextMenu(entry) }
+        .equatable()
+        .id(HUDRowID(entry))
     }
 
     // MARK: - Shared row context menu
@@ -746,37 +769,41 @@ struct ClipboardManagerOverlay: View {
     }
 
     private func sheetRow(_ entry: ClipboardEntry) -> some View {
-        NavigationLink {
-            ClipboardEntryDetailView(
-                entry: entry,
-                style: .sheet,
-                onBack: nil,
-                onCopy: { copyEntry($0) },
-                onPaste: { pasteEntry($0) },
-                onTogglePin: { manager.togglePin($0.id) },
-                onDelete: { manager.delete($0.id) }
-            )
-        } label: {
-            entryRowContent(entry)
-        }
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            Button {
-                manager.togglePin(entry.id)
+        ClipboardContextMenuRow(entry: entry) {
+            NavigationLink {
+                ClipboardEntryDetailView(
+                    entry: entry,
+                    style: .sheet,
+                    onBack: nil,
+                    onCopy: { copyEntry($0) },
+                    onPaste: { pasteEntry($0) },
+                    onTogglePin: { manager.togglePin($0.id) },
+                    onDelete: { manager.delete($0.id) }
+                )
             } label: {
-                entry.pinned
-                    ? Label(String(localized: "Unpin"), systemImage: "pin.slash")
-                    : Label(String(localized: "Pin"), systemImage: "pin")
+                entryRowContent(entry)
             }
-            .tint(.orange)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                manager.delete(entry.id)
-            } label: {
-                Label(String(localized: "Delete"), systemImage: "trash")
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button {
+                    manager.togglePin(entry.id)
+                } label: {
+                    entry.pinned
+                        ? Label(String(localized: "Unpin"), systemImage: "pin.slash")
+                        : Label(String(localized: "Pin"), systemImage: "pin")
+                }
+                .tint(.orange)
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) {
+                    manager.delete(entry.id)
+                } label: {
+                    Label(String(localized: "Delete"), systemImage: "trash")
+                }
+            }
+        } menu: {
+            entryContextMenu(entry)
         }
-        .contextMenu { entryContextMenu(entry) }
+        .equatable()
     }
 
     // MARK: - Shared row content
@@ -935,6 +962,72 @@ struct ClipboardManagerOverlay: View {
     }
 }
 
+// MARK: - Menu isolation
+
+/// Keyboard and terminal updates replace the HUD's root view. Rebuilding an
+/// open iPad submenu in response can trigger another keyboard update. Keep
+/// the context menu modifier itself behind the equality check on both layouts.
+private struct ClipboardContextMenuRow<Row: View, MenuContent: View>: View, Equatable {
+    let entry: ClipboardEntry
+    var quickSelectIndex: Int? = nil
+    var isHighlighted = false
+    @ViewBuilder let row: () -> Row
+    @ViewBuilder let menu: () -> MenuContent
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // Coalescing a selection changes text and lastUsedAt under the same ID.
+        // Check the timestamp first to skip comparing large, changed strings.
+        lhs.entry.lastUsedAt == rhs.entry.lastUsedAt &&
+        lhs.entry == rhs.entry &&
+        lhs.quickSelectIndex == rhs.quickSelectIndex &&
+        lhs.isHighlighted == rhs.isHighlighted
+    }
+
+    var body: some View {
+        row().contextMenu(menuItems: menu)
+    }
+}
+
+private struct ClipboardTransformMenu: View, Equatable {
+    let entry: ClipboardEntry
+    let selectedTransform: ClipboardTransform?
+    let onSelect: (ClipboardTransform) -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // The selection callback captures the entry's input, but pinning,
+        // usage timestamps and in-flight results don't affect the picker.
+        lhs.entry.id == rhs.entry.id &&
+        lhs.entry.text == rhs.entry.text &&
+        lhs.selectedTransform?.id == rhs.selectedTransform?.id
+    }
+
+    var body: some View {
+        Menu {
+            ForEach(ClipboardTransform.Category.allCases) { category in
+                let transforms = ClipboardTransformCatalog.transforms(in: category)
+                if !transforms.isEmpty {
+                    Menu(category.displayName) {
+                        ForEach(transforms) { transform in
+                            Button {
+                                onSelect(transform)
+                            } label: {
+                                Label(transform.name, systemImage: transform.icon)
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(selectedTransform?.name ?? String(localized: "Choose…", comment: "Transform picker placeholder"))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2)
+            }
+            .font(.subheadline)
+        }
+    }
+}
+
 // MARK: - Entry detail + transforms
 
 struct ClipboardEntryDetailView: View {
@@ -1066,29 +1159,8 @@ struct ClipboardEntryDetailView: View {
 
                 Spacer()
 
-                Menu {
-                    ForEach(ClipboardTransform.Category.allCases) { category in
-                        let transforms = ClipboardTransformCatalog.transforms(in: category)
-                        if !transforms.isEmpty {
-                            Menu(category.displayName) {
-                                ForEach(transforms) { transform in
-                                    Button {
-                                        select(transform)
-                                    } label: {
-                                        Label(transform.name, systemImage: transform.icon)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(selectedTransform?.name ?? String(localized: "Choose…", comment: "Transform picker placeholder"))
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption2)
-                    }
-                    .font(.subheadline)
-                }
+                ClipboardTransformMenu(entry: entry, selectedTransform: selectedTransform, onSelect: select)
+                    .equatable()
             }
 
             if let transform = selectedTransform {
