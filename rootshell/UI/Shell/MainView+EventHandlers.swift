@@ -92,6 +92,18 @@ extension MainView {
         }
     }
 
+    // Repeated appearances must respect any toggle made since launch.
+    func initializeTabSidebar(from state: SerializableWindow?) {
+        guard !didInitializeTabSidebar else { return }
+        didInitializeTabSidebar = true
+        guard tabSidebarPinned else { return }
+        let visible = state?.dockedTabSidebarVisible ?? true
+        dockedTabSidebarVisible = visible
+        if tabSidebarUsesDockedPresentation {
+            showingTabSwitcher = visible
+        }
+    }
+
     func handleOnAppear() {
         LaunchSignposts.event("mainView.onAppear.\(windowId)")
         // Before any pane connects: remote screen panes find their window's
@@ -99,13 +111,6 @@ extension MainView {
         MainAlertController.attach(alerts, toWindow: windowId)
         updateWindowFocusState()
 
-        // Restore the docked sidebar if it was pinned: `tabSidebarPinned`
-        // persists but `showingTabSwitcher` does not, so re-assert it here.
-        // The docked instance does not auto-focus its search field
-        // (VerticalTabSidebar.isDocked), so this never steals the keyboard.
-        if tabSidebarPinned && canPinTabSidebar && !showingTabSwitcher {
-            showingTabSwitcher = true
-        }
         // Register with WindowStateManager for state persistence
         WindowStateManager.shared.registerWindow(windowId: windowId) { [self] in
             self.serializeWindowState()
@@ -234,6 +239,7 @@ extension MainView {
             // as restored — so it must be read exactly once and the value
             // reused (a second call returns nil and would skip restore).
             let pendingState = WindowStateManager.shared.getPendingState(forWindowId: windowId)
+            initializeTabSidebar(from: pendingState)
             // Stash this window's saved size/position; it is applied exactly once
             // the scene link is live (from the WindowSceneReporter callback above,
             // or right here if the link is already up). Restoring it also triggers
@@ -286,6 +292,7 @@ extension MainView {
 #else
             // Non-Catalyst path (iPad/iPhone/visionOS)
             if let savedState = WindowStateManager.shared.getPendingState(forWindowId: windowId) {
+                initializeTabSidebar(from: savedState)
                 // Mark restoration in-progress for crash detection
                 RestorationHealthTracker.shared.markRestorationStarted()
                 Ghostty.logger.info("Restoring window state: \(savedState.tabs.count) tabs")
@@ -304,6 +311,13 @@ extension MainView {
             }
 #endif
         }
+        // Fresh and transferred windows use the pin default. The Catalyst
+        // visor claims its state separately on first summon.
+        #if targetEnvironment(macCatalyst)
+        if !isVisorWindow { initializeTabSidebar(from: nil) }
+        #else
+        initializeTabSidebar(from: nil)
+        #endif
         // Setup notification observers
         setupNotificationObservers()
         

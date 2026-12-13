@@ -126,7 +126,22 @@ extension MainView {
                     }
                 }
             }
+            .onChange(of: tabSidebarPinned) { _, pinned in
+                if !pinned { dockedTabSidebarVisible = nil }
+            }
+            .onChange(of: tabSidebarUsesDockedPresentation) { _, docked in
+                guard didInitializeTabSidebar, docked else { return }
+                if let dockedTabSidebarVisible {
+                    showingTabSwitcher = dockedTabSidebarVisible
+                } else {
+                    // Pinning a floating switcher keeps its current visibility.
+                    dockedTabSidebarVisible = showingTabSwitcher
+                }
+            }
             .onChange(of: showingTabSwitcher) { oldValue, newValue in
+                if tabSidebarUsesDockedPresentation {
+                    dockedTabSidebarVisible = newValue
+                }
                 if newValue {
                     if tabSidebarIsDocked {
                         // Docked sidebar sits beside the terminal and never owns

@@ -127,6 +127,9 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
     /// Tab-level theme overrides (keyed by tab UUID)
     var tabThemeOverrides: [UUID: String]
 
+    /// Visibility while pinned. Older saves and floating switchers use the pin default.
+    var dockedTabSidebarVisible: Bool?
+
     /// Whether vertical-sidebar grouped mode was enabled for this window.
     var tabGroupingEnabled: Bool?
 
@@ -164,6 +167,7 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
         herdrSelection: SerializableHerdrSelection? = nil,
         themeOverride: String? = nil,
         tabThemeOverrides: [UUID: String] = [:],
+        dockedTabSidebarVisible: Bool? = nil,
         tabGroupingEnabled: Bool? = nil,
         activeTabGroupID: TabGroupID? = nil,
         tabGroupOverrides: [UUID: TabGroupID]? = nil,
@@ -184,6 +188,7 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
         self.rexConnections = rexConnections
         self.themeOverride = themeOverride
         self.tabThemeOverrides = tabThemeOverrides
+        self.dockedTabSidebarVisible = dockedTabSidebarVisible
         self.tabGroupingEnabled = tabGroupingEnabled
         self.activeTabGroupID = activeTabGroupID
         self.tabGroupOverrides = tabGroupOverrides

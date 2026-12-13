@@ -214,6 +214,7 @@ extension MainView {
             herdrSelection: herdrSelection,
             themeOverride: windowTheme,
             tabThemeOverrides: tabThemes,
+            dockedTabSidebarVisible: tabSidebarPinned ? dockedTabSidebarVisible : nil,
             tabGroupingEnabled: tabsModel.isGroupedModeEnabled ? true : nil,
             activeTabGroupID: tabsModel.activeGroupID,
             tabGroupOverrides: groupOverrides.filter { persistedIDs.contains($0.key) }.isEmpty

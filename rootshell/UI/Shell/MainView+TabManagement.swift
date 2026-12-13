@@ -25,7 +25,9 @@ extension MainView {
         let isAvailable = await HelperConnection.shared.ensureHelperRunning()
         guard terminals.isEmpty else { return true }
 
-        if let savedState = WindowStateManager.shared.getPendingStateExactly(forWindowId: "visor") {
+        let pendingState = WindowStateManager.shared.getPendingStateExactly(forWindowId: "visor")
+        initializeTabSidebar(from: pendingState)
+        if let savedState = pendingState {
             RestorationHealthTracker.shared.markRestorationStarted()
             Ghostty.logger.info("Restoring visor window state: \(savedState.tabs.count) tabs")
             restoreWindowState(savedState)
