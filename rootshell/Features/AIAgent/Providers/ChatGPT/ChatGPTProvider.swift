@@ -128,7 +128,7 @@ final class ChatGPTProvider: AIProvider {
 
             // Run stream processing off MainActor to avoid UI stalls
             let streamTask = Task.detached { [modelID, effort, replayCache] in
-                var forcedRefresh = false
+                var rejectedToken: String?
 
                 while true {
                     if Task.isCancelled {
@@ -136,10 +136,10 @@ final class ChatGPTProvider: AIProvider {
                         return
                     }
 
-                    // A fresh (or force-refreshed) access token per attempt.
+                    // Reuse a concurrent refresh if it already replaced the rejected token.
                     let session: ChatGPTSession
                     do {
-                        session = try await ChatGPTCredentialStore.shared.validSession(forceRefresh: forcedRefresh)
+                        session = try await ChatGPTCredentialStore.shared.validSession(rejecting: rejectedToken)
                     } catch {
                         continuation.finish(throwing: Self.mapAuthError(error))
                         return
@@ -163,12 +163,9 @@ final class ChatGPTProvider: AIProvider {
                             continuation.finish(throwing: AIProviderError.cancelled)
                             return
                         }
-                        // A 401 may be a token expired or revoked server-side:
-                        // force one refresh and retry. A second rejection means
-                        // the grant itself is gone.
-                        if !forcedRefresh, Self.isUnauthorized(error) {
-                            Self.logger.info("Responses API rejected the token; refreshing and retrying once")
-                            forcedRefresh = true
+                        if rejectedToken == nil, Self.isUnauthorized(error) {
+                            Self.logger.info("Responses API rejected the token; retrying once with a fresh token")
+                            rejectedToken = session.accessToken
                             continue
                         }
                         continuation.finish(throwing: Self.mapRequestError(error, modelID: modelID))

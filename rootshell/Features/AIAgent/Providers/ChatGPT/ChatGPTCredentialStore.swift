@@ -204,8 +204,8 @@ actor ChatGPTCredentialStore {
     // MARK: - Access tokens
 
     /// The active account's session, fresh for at least the refresh skew.
-    /// - Parameter forceRefresh: bypass the expiry check, e.g. after a 401.
-    func validSession(forceRefresh: Bool = false) async throws -> ChatGPTSession {
+    /// On a 401, refresh only if another request hasn't already replaced the rejected token.
+    func validSession(rejecting rejectedToken: String? = nil) async throws -> ChatGPTSession {
         guard let active = loadFile().active, let current = active.session else {
             Self.setCached(false)
             throw ChatGPTAuthError.notSignedIn
@@ -214,34 +214,39 @@ actor ChatGPTCredentialStore {
             throw ChatGPTAuthError.planNotEnabled
         }
 
-        if !forceRefresh, Date().addingTimeInterval(Self.refreshSkew) < current.expiryDate {
-            return current
-        }
-
-        // Join an in-flight refresh rather than starting a second one.
+        // A 401 can start a refresh while the cached token still looks fresh.
         if let refreshTask, refreshTask.clientID == active.clientID {
             return try await refreshTask.task.value
         }
 
+        if current.accessToken != rejectedToken, Date().addingTimeInterval(Self.refreshSkew) < current.expiryDate {
+            return current
+        }
+
         let clientID = active.clientID
-        let task = Task<ChatGPTSession, Error> {
-            let response = try await ChatGPTOAuth.refresh(refreshToken: current.refreshToken, clientID: clientID)
-            return response.session(fallbackScopes: current.scopes)
+        // All waiters must see the same scope check and authentication error.
+        let task = Task {
+            try await refreshSession(current, clientID: clientID)
         }
         refreshTask = (clientID, task)
         defer {
             if refreshTask?.clientID == clientID { refreshTask = nil }
         }
+        return try await task.value
+    }
 
+    private func refreshSession(_ current: ChatGPTSession, clientID: String) async throws -> ChatGPTSession {
         do {
-            let refreshed = try await task.value
+            let response = try await ChatGPTOAuth.refresh(refreshToken: current.refreshToken, clientID: clientID)
+            try Task.checkCancellation()
+            let refreshed = response.session(fallbackScopes: current.scopes)
             // Access token, expiry, scopes, and the rotated refresh token land together.
             update(clientID: clientID) { $0.session = refreshed }
             logger.info("Refreshed ChatGPT access token")
             guard refreshed.canUsePlan else { throw ChatGPTAuthError.planNotEnabled }
             return refreshed
         } catch {
-            logger.error("ChatGPT token refresh failed: \(error.localizedDescription, privacy: .public)")
+            logger.error("ChatGPT token refresh failed: \(error.localizedDescription, privacy: .private)")
             throw classifyRefreshFailure(error, clientID: clientID)
         }
     }

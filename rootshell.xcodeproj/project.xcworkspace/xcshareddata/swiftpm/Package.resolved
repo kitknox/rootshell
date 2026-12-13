@@ -1,5 +1,5 @@
 {
-  "originHash" : "bedb1ee7fd3019686a4e196c1867d2914959a21146531b393017dc1c7dbd4847",
+  "originHash" : "b2f9cb608abef78dcf1c63a2af662e3168598d8a04d517a795508d95de725148",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -124,6 +124,15 @@
       "location" : "https://github.com/kitknox/libgit2-rootshell.git",
       "state" : {
         "revision" : "ed3a4d8cc0ce153821917d4121ecfdd30221f3fb",
+        "version" : "0.1.6"
+      }
+    },
+    {
+      "identity" : "merry-rootshell",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kitknox/merry-rootshell.git",
+      "state" : {
+        "revision" : "e05f95fbf21b41e57508c76b7ce57625681d8324",
         "version" : "0.1.6"
       }
     },

@@ -96,6 +96,7 @@
 		47A1020C2F9D0BCD009B5D30 /* AppIconRadicalTokyoNight.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A1000C2F9D0BCD009B5D30 /* AppIconRadicalTokyoNight.icon */; };
 		47A51A932EEDC704000D76E0 /* VimRuntime.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 47A51A922EEDC704000D76E0 /* VimRuntime.bundle */; platformFilters = (ios, xros, ); };
 		47A66CBA2F3EEF82006E36BD /* HelixKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47HLX0012FD00000AABB0001 /* HelixKit */; };
+		47AE22000000000000000003 /* Merry in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47AE22000000000000000002 /* Merry */; };
 		47A810A82EE39B03005A0B9C /* curl in CopyFiles */ = {isa = PBXBuildFile; fileRef = 47A810A72EE39B03005A0B9C /* curl */; platformFilters = (ios, xros, ); };
 		47A810B22EE40000005A0B9C /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilter = maccatalyst; productRef = 47A810B12EE40000005A0B9C /* Sparkle */; };
 		47A85EE92EE639FB005A0B9C /* jq_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47JQPKG12FB00000AABB0001 /* jq_ios */; };
@@ -1287,6 +1288,7 @@
 				47280D7B2EEEFF6200624984 /* SwiftOpenAI in Frameworks */,
 				4711C9542F4A54C300FE521D /* bat_ios in Frameworks */,
 				47A66CBA2F3EEF82006E36BD /* HelixKit in Frameworks */,
+				47AE22000000000000000003 /* Merry in Frameworks */,
 				4739D05A2ED3A4F4000EE57A /* Citadel in Frameworks */,
 				4747A10B2F2ADF800080DE63 /* YubiKit in Frameworks */,
 				47564E4300000000000000C1 /* rootshellVNC in Frameworks */,
@@ -1893,6 +1895,7 @@
 				47HLX0012FD00000AABB0001 /* HelixKit */,
 				47B617122FF30000AABB0001 /* libgit2 */,
 				47FLA0012FFA0000AABB0001 /* FluidAudio */,
+				47AE22000000000000000002 /* Merry */,
 			);
 			productName = rootshell;
 			productReference = 47D8B2422ECAAE7F00CA99EC /* rootshell.app */;
@@ -2143,6 +2146,7 @@
 				47B617022FF30000AABB0000 /* XCRemoteSwiftPackageReference "libgit2-rootshell" */,
 				47A810B02EE40000005A0B9C /* XCRemoteSwiftPackageReference "Sparkle-rootshell" */,
 				47FLA0002FFA0000AABB0000 /* XCRemoteSwiftPackageReference "fluidaudio-rootshell" */,
+				47AE22000000000000000001 /* XCRemoteSwiftPackageReference "merry-rootshell" */,
 				47PKG0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellPushKit" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -7441,9 +7445,22 @@
 				version = 0.2.40;
 			};
 		};
+		47AE22000000000000000001 /* XCRemoteSwiftPackageReference "merry-rootshell" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kitknox/merry-rootshell.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.1.6;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		47AE22000000000000000002 /* Merry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47AE22000000000000000001 /* XCRemoteSwiftPackageReference "merry-rootshell" */;
+			productName = Merry;
+		};
 		1F83B189B33FFF1BDDA28F6B /* GhosttyKitAppStore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 9CE133DDBCF3D8D79F649B5F /* XCRemoteSwiftPackageReference "ghosttykit-rootshell" */;

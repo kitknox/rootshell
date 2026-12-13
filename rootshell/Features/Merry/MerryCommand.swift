@@ -29,7 +29,7 @@ final class MerryCommand {
         cols: UInt16,
         rows: UInt16
     ) throws {
-        let configuration = TuiSession.Configuration(
+        var configuration = TuiSession.Configuration(
             workspaceRoot: workspace,
             stateDir: try Self.stateDirectory().path(percentEncoded: false),
             provider: provider,
@@ -37,6 +37,13 @@ final class MerryCommand {
             launchMode: launchMode,
             processMode: .hostCallback
         )
+        var bearerTokenProvider: Merry.BearerTokenProvider?
+        if case let .chatGPTPlan(model, _, _, _, _) = provider {
+            configuration.generation = .init(
+                reasoningEffort: ChatGPTReasoningSettings.effectiveEffort(for: model).rawValue
+            )
+            bearerTokenProvider = Self.chatGPTTokenProvider
+        }
         let terminal = TuiSession.Terminal(
             cols: cols,
             rows: rows,
@@ -47,6 +54,7 @@ final class MerryCommand {
             configuration: configuration,
             terminal: terminal,
             processRunner: processRunner,
+            bearerTokenProvider: bearerTokenProvider,
             onOutput: onOutput
         )
         self.session = session
@@ -81,6 +89,23 @@ final class MerryCommand {
     /// Requests shutdown; `onComplete` fires once Merry has torn down.
     func cancel() {
         session?.shutdown()
+    }
+
+    private nonisolated static let chatGPTTokenProvider: Merry.BearerTokenProvider = { rejectedToken in
+        do {
+            return try await ChatGPTCredentialStore.shared.validSession(rejecting: rejectedToken).accessToken
+        } catch {
+            switch error {
+            case ChatGPTAuthError.notSignedIn, ChatGPTAuthError.planNotEnabled,
+                 ChatGPTAuthError.sessionExpired, ChatGPTAuthError.invalidClient:
+                throw Merry.BearerTokenProviderError.reauthRequired(error.localizedDescription)
+            case is CancellationError, ChatGPTAuthError.cancelled:
+                throw CancellationError()
+            default:
+                // Keep network and token endpoint details out of the terminal.
+                throw Merry.BearerTokenProviderError.transient("Could not refresh your ChatGPT session. Try again.")
+            }
+        }
     }
 
     private static func stateDirectory() throws -> URL {

@@ -3,12 +3,12 @@
 import Foundation
 import Merry
 
-/// Maps the AI agent's selected model and stored keys onto a Merry provider.
-/// Merry takes API keys only, so ChatGPT sign-in and Bedrock are refused.
+/// Maps the AI agent's selected model and authentication mode onto a Merry provider.
 enum MerryProviderResolver {
     enum Failure: LocalizedError {
         case noModel
         case missingKey(String)
+        case chatGPTSignInRequired
         case unsupported(String)
 
         var errorDescription: String? {
@@ -17,8 +17,10 @@ enum MerryProviderResolver {
                 return "no AI model is configured. Add a provider in Settings > AI Assistant."
             case .missingKey(let provider):
                 return "no API key is stored for \(provider)."
+            case .chatGPTSignInRequired:
+                return "Sign in with ChatGPT and enable plan usage in Settings > AI Assistant."
             case .unsupported(let provider):
-                return "\(provider) is not supported by merry yet. Pick an API-key model in Settings > AI Assistant."
+                return "\(provider) is not supported by merry yet. Pick another model in Settings > AI Assistant."
             }
         }
     }
@@ -26,7 +28,12 @@ enum MerryProviderResolver {
     static func resolve(modelID requested: String? = nil) -> Result<Merry.Provider, Failure> {
         let credentials = AICredentialsManager.shared
         let modelID = requested ?? credentials.validatedSelectedModelID
-        guard !modelID.isEmpty else { return .failure(.noModel) }
+        guard !modelID.isEmpty else {
+            if credentials.openAIAuthMode == .chatgptSignIn && !credentials.hasChatGPTSignIn {
+                return .failure(.chatGPTSignInRequired)
+            }
+            return .failure(.noModel)
+        }
 
         if let custom = credentials.customProvider(for: modelID) {
             guard let key = credentials.loadAPIKey(for: custom) else {
@@ -82,7 +89,12 @@ enum MerryProviderResolver {
         }
 
         if credentials.openAIAuthMode == .chatgptSignIn {
-            return .failure(.unsupported("Sign in with ChatGPT"))
+            guard credentials.hasChatGPTSignIn else { return .failure(.chatGPTSignInRequired) }
+            let model = ChatGPTModelStore.shared.model(id: modelID)
+            return .success(.chatGPTPlan(
+                model: modelID,
+                contextWindowTokens: model.flatMap { $0.contextWindow > 0 ? UInt64($0.contextWindow) : nil }
+            ))
         }
         guard let key = credentials.loadAPIKey(for: OpenAIProvider.providerID) else {
             return .failure(.missingKey("OpenAI"))
