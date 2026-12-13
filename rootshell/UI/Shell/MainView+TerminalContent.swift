@@ -138,6 +138,7 @@ extension MainView {
     @ViewBuilder
     func clipboardManagerOverlayView(isPresented: Binding<Bool>, keyboardMode: Binding<Bool>) -> some View {
         if showClipboardManager && UIDevice.current.userInterfaceIdiom != .phone {
+            let theme = resolvedSheetTheme()
             DraggableHUDContainer(
                 dismissShortcuts: [.escape],
                 // Answer the app's toggle_clipboard_manager menu action while the
@@ -156,6 +157,7 @@ extension MainView {
                     keyboardMode: keyboardMode,
                     pasteHandler: { text in pasteFromClipboardManager(text) }
                 )
+                .fileManagerTheme(theme.themeColors?.labels == nil ? .none : theme)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

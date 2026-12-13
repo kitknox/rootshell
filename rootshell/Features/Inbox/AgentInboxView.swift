@@ -74,11 +74,12 @@ struct AgentInboxView: View {
     /// colours must resolve against the panel's own surface.
     private var surfaceScheme: ColorScheme {
         guard let theme = sheetThemeColors else { return colorScheme }
+        if let labels = theme.labels { return labels.scheme }
         return theme.isDarkSurface ? .dark : .light
     }
 
-    /// The floating HUD is glass: an opaque theme card reads as a hole in it.
-    private var onGlass: Bool { style == .overlay }
+    // Contrast needs a known base under the translucent cards and controls.
+    private var onGlass: Bool { style == .overlay && sheetThemeColors?.labels == nil }
 
     private var cardFill: Color {
         if onGlass { return surfaceScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.45) }
@@ -95,6 +96,11 @@ struct AgentInboxView: View {
         onGlass ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(cardFill)
     }
 
+    private var footerTint: Color? {
+        guard let theme = sheetThemeColors, let labels = theme.labels else { return sheetThemeColors?.accentColor }
+        return labels.adding(cardFill).adjusted(theme.accentColor ?? .accentColor)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -103,6 +109,7 @@ struct AgentInboxView: View {
             content
         }
         .environment(\.colorScheme, surfaceScheme)
+        .background(style == .overlay ? sheetThemeColors?.labels?.background : nil)
         .background(style == .sheet ? sheetThemeColors?.background.ignoresSafeArea() : nil)
         .animation(.snappy(duration: 0.2), value: model.undo?.id)
         .animation(.snappy(duration: 0.2), value: model.isSelecting)
@@ -138,9 +145,10 @@ struct AgentInboxView: View {
                 Text(unread.formatted())
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(.white)
+                    .themedForeground(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
+                    .themedSurface(Color.accentColor)
                     .background(Capsule().fill(Color.accentColor))
                     .accessibilityLabel(String(localized: "\(unread) unread", comment: "Inbox unread count"))
             }
@@ -152,7 +160,7 @@ struct AgentInboxView: View {
                         .equatable()
                 }
                 Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").font(.title3).themedDetail()
                         .panelTouchTarget(touch)
                 }
                 .help(String(localized: "Close (esc)", comment: "Agent inbox close button tooltip"))
@@ -239,6 +247,8 @@ struct AgentInboxView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .tint(footerTint)
+            .themedSurface(cardFill)
             .padding(.bottom, model.isSelecting ? 0 : 10)
         }
     }
@@ -263,7 +273,7 @@ struct AgentInboxView: View {
                             Text(String(localized: "Archived messages are removed two hours after they are archived.",
                                         comment: "Inbox archive retention note"))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .themedDetail()
                         }
                     }
                 }
@@ -299,16 +309,18 @@ struct AgentInboxView: View {
     @ViewBuilder
     private var emptyState: some View {
         if store.isEmpty {
-            ContentUnavailableView(
-                String(localized: "No Agent Messages", comment: "Inbox empty state title"),
-                systemImage: "tray",
-                description: Text(String(localized: "Hook messages from your agents land here.", comment: "Inbox empty state detail"))
-            )
+            ContentUnavailableView {
+                Label(String(localized: "No Agent Messages", comment: "Inbox empty state title"), systemImage: "tray")
+            } description: {
+                Text(String(localized: "Hook messages from your agents land here.", comment: "Inbox empty state detail"))
+                    .themedDetail()
+            }
         } else if !model.query.isEmpty || model.filtersActive {
             ContentUnavailableView {
                 Label(String(localized: "No Matching Messages", comment: "Inbox empty filter title"), systemImage: "line.3.horizontal.decrease.circle")
             } description: {
                 Text(String(localized: "Try a different search or filter.", comment: "Inbox empty filter detail"))
+                    .themedDetail()
             } actions: {
                 Button(String(localized: "Clear Filters", comment: "Inbox empty filter action")) {
                     model.query = ""
@@ -318,17 +330,19 @@ struct AgentInboxView: View {
                 }
             }
         } else if model.scope == .archive {
-            ContentUnavailableView(
-                String(localized: "Archive Is Empty", comment: "Inbox archive empty title"),
-                systemImage: "archivebox",
-                description: Text(String(localized: "Archived messages stay here for two hours.", comment: "Inbox archive empty detail"))
-            )
+            ContentUnavailableView {
+                Label(String(localized: "Archive Is Empty", comment: "Inbox archive empty title"), systemImage: "archivebox")
+            } description: {
+                Text(String(localized: "Archived messages stay here for two hours.", comment: "Inbox archive empty detail"))
+                    .themedDetail()
+            }
         } else {
-            ContentUnavailableView(
-                String(localized: "All Caught Up", comment: "Inbox zero title"),
-                systemImage: "checkmark.circle",
-                description: Text(String(localized: "Messages you archive move to the archive.", comment: "Inbox zero detail"))
-            )
+            ContentUnavailableView {
+                Label(String(localized: "All Caught Up", comment: "Inbox zero title"), systemImage: "checkmark.circle")
+            } description: {
+                Text(String(localized: "Messages you archive move to the archive.", comment: "Inbox zero detail"))
+                    .themedDetail()
+            }
         }
     }
 
@@ -353,6 +367,7 @@ struct AgentInboxView: View {
         )
         .tag(row.id)
         .id(row.id)
+        .themedSurface(cardFill)
         .listRowBackground(cardFill)
         .listRowSeparatorTint(cardStroke)
         .listRowInsets(EdgeInsets())

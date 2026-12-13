@@ -27,16 +27,17 @@ struct AgentInboxGroupHeader: View {
                 Button(action.title, action: action.perform)
                     .buttonStyle(.borderless)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(action.destructive ? Color.red : Color.accentColor)
+                    .themedForeground(action.destructive ? Color.red : Color.accentColor)
             }
         }
         .font(.footnote.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .themedDetail()
         .textCase(nil)
     }
 }
 
 struct AgentInboxRowView: View {
+    @Environment(\.themeLabels) private var labels
     let row: AgentInboxRow
     let now: Date
     /// The tab's number in the hosting window's strip, when the tab is still there.
@@ -60,9 +61,11 @@ struct AgentInboxRowView: View {
     }
 
     private var content: some View {
-        HStack(alignment: .top, spacing: 8) {
+        let highlight = highlighted ? Color.accentColor.opacity(0.10) : Color.clear
+        let dot = labels?.adding(highlight).adjusted(.accentColor, minimum: 3) ?? .accentColor
+        return HStack(alignment: .top, spacing: 8) {
             Circle()
-                .fill(isUnread ? Color.accentColor : Color.clear)
+                .fill(isUnread ? dot : Color.clear)
                 .frame(width: 8, height: 8)
                 .padding(.top, 8)
                 .accessibilityHidden(true)
@@ -88,7 +91,7 @@ struct AgentInboxRowView: View {
                         if let tab = row.tab {
                             Text(tab)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .themedDetail()
                                 .lineLimit(1)
                         }
                     }
@@ -98,7 +101,7 @@ struct AgentInboxRowView: View {
                 if unreachable {
                     Text(String(localized: "This pane is no longer open.", comment: "Inbox row: its pane cannot be found"))
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .themedForeground(.orange)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,14 +111,14 @@ struct AgentInboxRowView: View {
                 } else {
                     Text(AgentInboxTime.short(row.receivedAt, now: now))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 }
                 HStack(spacing: 4) {
                     AgentInboxStatusDot(status: row.status)
                     if let label = archivedStatusLabel {
                         Text(label)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .themedDetail()
                             .lineLimit(1)
                     }
                 }
@@ -126,7 +129,8 @@ struct AgentInboxRowView: View {
         .padding(.trailing, 14)
         .padding(.vertical, 11)
         .contentShape(Rectangle())
-        .background(highlighted ? Color.accentColor.opacity(0.10) : Color.clear)
+        .themedSurface(highlight)
+        .background(highlight)
         .accessibilityElement(children: .combine)
         .accessibilityValue(isUnread ? String(localized: "Unread", comment: "Inbox row accessibility value") : "")
     }
@@ -175,17 +179,19 @@ struct AgentInboxGlyph: View {
 
 struct AgentInboxStatusDot: View {
     let status: AgentInboxStatus
+    @Environment(\.themeLabels) private var labels
 
     var body: some View {
         Group {
             if status == .done {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .black))
-                    .foregroundStyle(.green)
+                    .themedForeground(.green, minimum: 3)
             } else {
+                let ink = labels?.adjusted(color, minimum: 3) ?? color
                 Circle()
-                    .strokeBorder(color, lineWidth: status == .other ? 1.5 : 0)
-                    .background(Circle().fill(status == .other ? .clear : color))
+                    .strokeBorder(ink, lineWidth: status == .other ? 1.5 : 0)
+                    .background(Circle().fill(status == .other ? .clear : ink))
                     .frame(width: 11, height: 11)
             }
         }
@@ -225,6 +231,7 @@ struct AgentInboxHostChip: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let fill = colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05)
         HStack(spacing: 3) {
             Image(systemName: "server.rack")
                 .font(.system(size: 8, weight: .semibold))
@@ -233,12 +240,11 @@ struct AgentInboxHostChip: View {
                 .monospaced()
                 .lineLimit(1)
         }
-        .foregroundStyle(.secondary)
+        .themedDetail()
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
-        .background(
-            Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05))
-        )
+        .themedSurface(fill)
+        .background(Capsule().fill(fill))
         .accessibilityLabel(Text(String(localized: "Host", comment: "Inbox row host label") + " " + host))
     }
 }
@@ -249,15 +255,14 @@ struct AgentInboxTabChip: View {
     let isCurrent: Bool
 
     var body: some View {
+        let fill = isCurrent ? Color.accentColor : Color.accentColor.opacity(0.22)
         Text(number.formatted())
             .font(.caption2.monospaced().weight(.bold))
-            .foregroundStyle(isCurrent ? Color.white : Color.primary)
+            .themedForeground(isCurrent ? Color.white : Color.primary)
             .frame(minWidth: 16, minHeight: 15)
             .padding(.horizontal, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(isCurrent ? Color.accentColor : Color.accentColor.opacity(0.22))
-            )
+            .themedSurface(fill)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(fill))
             .accessibilityLabel(isCurrent
                 ? String(localized: "Tab \(number), current tab", comment: "Inbox row tab label")
                 : String(localized: "Tab \(number)", comment: "Inbox row tab label"))

@@ -17,19 +17,22 @@ struct AgentInboxScopeBar: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
 
     var body: some View {
+        let fill = sheetThemeColors?.controlFill ?? (colorScheme == .dark ? Color.white.opacity(0.06) : Color(uiColor: .secondarySystemGroupedBackground))
         HStack(spacing: 2) {
             item(.inbox, title: String(localized: "Inbox", comment: "Inbox scope"), count: inboxCount)
             item(.archive, title: String(localized: "Archive", comment: "Inbox scope"), count: archiveCount)
         }
         .padding(3)
+        .themedSurface(fill)
         .background(
             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(sheetThemeColors?.controlFill ?? (colorScheme == .dark ? Color.white.opacity(0.06) : Color(uiColor: .secondarySystemGroupedBackground)))
+                .fill(fill)
         )
     }
 
     private func item(_ value: AgentInboxPanelModel.Scope, title: String, count: Int) -> some View {
         let selected = value == scope
+        let fill = selected ? selectedFill : Color.clear
         return Button {
             withAnimation(.snappy(duration: 0.18)) { scope = value }
         } label: {
@@ -40,17 +43,18 @@ struct AgentInboxScopeBar: View {
                     Text(count.formatted())
                         .font(.caption.weight(.medium))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .themedDetail()
                 }
             }
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .themedForeground(selected ? Color.primary : Color.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
+            .themedSurface(fill)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected ? selectedFill : Color.clear)
+                    .fill(fill)
             )
             .contentShape(Rectangle())
         }
@@ -69,11 +73,14 @@ struct AgentInboxSearchField: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
 
     var body: some View {
+        let fill = sheetThemeColors?.controlFill ?? (colorScheme == .dark ? Color.white.opacity(0.06) : Color(uiColor: .secondarySystemGroupedBackground))
+        let hint = String(localized: "Search", comment: "Inbox search placeholder")
+        let prompt = sheetThemeColors?.labels.map { Text(hint).foregroundStyle($0.adding(fill).detail) }
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
-            TextField(String(localized: "Search", comment: "Inbox search placeholder"), text: $text)
+                .themedDetail()
+            TextField(hint, text: $text, prompt: prompt)
                 .font(.subheadline)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
@@ -81,7 +88,7 @@ struct AgentInboxSearchField: View {
                 .submitLabel(.search)
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").themedDetail()
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(String(localized: "Clear Search", comment: "Inbox search clear button"))
@@ -89,9 +96,10 @@ struct AgentInboxSearchField: View {
         }
         .padding(.horizontal, 9)
         .frame(minHeight: 34)
+        .themedSurface(fill)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(sheetThemeColors?.controlFill ?? (colorScheme == .dark ? Color.white.opacity(0.06) : Color(uiColor: .secondarySystemGroupedBackground)))
+                .fill(fill)
         )
     }
 }

@@ -31,6 +31,7 @@ struct ClipboardManagerSettingsView: View {
             } footer: {
                 Text("Keeps an encrypted history of copies, pastes, and remote clipboard writes made inside the app. Turning this off deletes all history.")
                     .font(.caption)
+                    .themedDetail()
             }
 
             if manager.isEnabled {
@@ -66,6 +67,7 @@ struct ClipboardManagerSettingsView: View {
                 } footer: {
                     Text("Pinned entries are kept regardless of the retention period.")
                         .font(.caption)
+                        .themedDetail()
                 }
 
                 Section {
@@ -74,7 +76,7 @@ struct ClipboardManagerSettingsView: View {
                         Text("Entries")
                         Spacer()
                         Text("\(manager.entries.count)")
-                            .foregroundColor(.secondary)
+                            .themedDetail()
                     }
                     .themedRow()
 
@@ -90,6 +92,7 @@ struct ClipboardManagerSettingsView: View {
                 } footer: {
                     Text("History is encrypted on this device and never synced.")
                         .font(.caption)
+                        .themedDetail()
                 }
             }
         }
