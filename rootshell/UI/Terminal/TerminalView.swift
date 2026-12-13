@@ -278,7 +278,7 @@ extension Ghostty {
         /// cycle can never land first responder in the wrong place.
         private var sceneOverlayOwnsKeyboard = false
         private weak var paneZoomKeyboardOwner: AnyObject?
-        private var overlayOwnsKeyboard: Bool {
+        var overlayOwnsKeyboard: Bool {
             sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil
         }
 
@@ -4371,6 +4371,7 @@ extension Ghostty {
             #if os(iOS) && !targetEnvironment(macCatalyst)
             guard iPadVisorController.permitsFocus(self) else { return false }
             #endif
+            guard !rexGatewayDialogOwnsKeyboard else { return false }
             if !isFirstResponder { invalidateWritingAssistance(resetDocument: true) }
             refreshWritingAssistanceTraits()
             // Gate: while a keyboard-owning overlay (tab sidebar, connection

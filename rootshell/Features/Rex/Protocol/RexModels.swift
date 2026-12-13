@@ -88,6 +88,25 @@ nonisolated struct RexSessionList {
         return true
     }
 
+    /// Keep the same row through reorders, or its position when it disappears.
+    func selection(keeping id: String?, from previous: RexSessionList) -> String? {
+        guard let id, !sessions.isEmpty else { return sessions.first?.sessionId }
+        if sessions.contains(where: { $0.sessionId == id }) { return id }
+        let index = previous.sessions.firstIndex { $0.sessionId == id } ?? 0
+        return sessions[min(index, sessions.count - 1)].sessionId
+    }
+
+    /// Only sessions with projected windows can share a tab group with the
+    /// gateway. Preserve the last group when focus leaves the server.
+    static func gatewayGroupSession(
+        selected: String?, previous: String?, attached: [String], windowCounts: [String: Int]
+    ) -> String? {
+        func hasWindows(_ id: String) -> Bool { (windowCounts[id] ?? 0) > 0 }
+        if let selected, hasWindows(selected) { return selected }
+        if let previous, hasWindows(previous) { return previous }
+        return attached.first(where: hasWindows)
+    }
+
     func neighbor(of id: String, forward: Bool, wrap: Bool) -> String? {
         guard sessions.count > 1, let index = sessions.firstIndex(where: { $0.sessionId == id }) else { return nil }
         let next = index + (forward ? 1 : -1)

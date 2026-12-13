@@ -54,7 +54,8 @@ struct RexHostView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 40
     @State private var renameText = ""
-    @State private var confirmsStop = false
+    @State private var visibleRows: Set<String> = []
+    private var showsKeys: Bool { KeyboardTracker.shared.isHardwareKeyboard }
 
     private var sessionHosts: [RexController] {
         RexController.all.filter { $0.isActive && $0.hostWindowId == controller.hostWindowId }
@@ -71,6 +72,16 @@ struct RexHostView: View {
             : .none
         content(theme: theme)
             .transaction { $0.animation = nil }
+            .onChange(of: controller.isPresentingGatewayDialog) { _, presented in
+                if presented {
+                    if let pane = controller.tabsModel?.selectedTab?.focusedPane,
+                       pane.uuid == controller.gatewayUUID, pane.isFirstResponder {
+                        pane.resignFirstResponder()
+                    }
+                } else {
+                    controller.restoreGatewayFocus()
+                }
+            }
             .background((theme.translucentBackground ?? theme.themeColors?.background ?? Color(uiColor: .systemBackground))
                 .opacity(TransparencyManager.shared.terminalSurfaceOpacity))
             .environment(\.sheetThemeColors, theme.themeColors)
@@ -119,7 +130,7 @@ struct RexHostView: View {
                 controller.endpoint.isLocal
                     ? String(localized: "Stop the \(controller.serverKind.name) server on this Mac?")
                     : String(localized: "Stop the \(controller.serverKind.name) server on \(controller.serverName)?"),
-                isPresented: $confirmsStop,
+                isPresented: $controller.confirmsStop,
                 titleVisibility: .visible
             ) {
                 Button("Stop Server", role: .destructive) { controller.stopServer() }
@@ -137,11 +148,21 @@ struct RexHostView: View {
     }
 
     private func content(theme: ResolvedSheetTheme) -> some View {
+        ScrollViewReader { proxy in
+            gatewayLayout(theme: theme)
+                .onChange(of: controller.gatewaySelection) { _, id in
+                    if showsKeys, let id, !visibleRows.contains(id) { proxy.scrollTo(id) }
+                }
+        }
+    }
+
+    private func gatewayLayout(theme: ResolvedSheetTheme) -> some View {
         GeometryReader { geometry in
             let isCompact = geometry.size.width < 500
             ScrollView {
                 VStack(spacing: isCompact ? 16 : 24) {
                     header
+                    if showsKeys { keyboardHints }
                     if controller.isActive { sessionList(theme: theme) }
                     if let error = controller.lastActionError {
                         Text(error)
@@ -236,18 +257,54 @@ struct RexHostView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(sessions, id: \.sessionId) { session in
+                    let selected = showsKeys && session.sessionId == controller.gatewaySelection
                     RexSessionRow(controller: controller, session: session)
+                        .background(selected ? AnyShapeStyle(.tint.opacity(0.14)) : AnyShapeStyle(Color.clear))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .onTapGesture { controller.gatewaySelection = session.sessionId }
+                        .onScrollVisibilityChange(threshold: 0.99) { visible in
+                            if visible { visibleRows.insert(session.sessionId) }
+                            else { visibleRows.remove(session.sessionId) }
+                        }
+                        // Removal during reconnect may not send a visibility change.
+                        .onDisappear { visibleRows.remove(session.sessionId) }
+                        .id(session.sessionId)
                     if session.sessionId != sessions.last?.sessionId {
                         Divider().padding(.leading, 52)
                     }
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
             .background(theme.themeColors?.rowBackground ?? Color.primary.opacity(0.035),
                         in: RoundedRectangle(cornerRadius: 16))
             .overlay {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             }
         }
+    }
+
+    private var keyboardHints: some View {
+        VStack(spacing: 4) {
+            if controller.isActive {
+                if let id = controller.gatewaySelection {
+                    Text("↑ ↓ or K J  Select    ↩  Open    E  Rename    X  Close…")
+                    // Reserve the same space as selection moves between open and closed sessions.
+                    Text("T  New Tab    D  Detach")
+                        .opacity(controller.attachedSessionIDs.contains(id) ? 1 : 0.4)
+                        .accessibilityHidden(!controller.attachedSessionIDs.contains(id))
+                }
+                if controller.canJoinAll {
+                    Text("N  New Session    A  Join All    R  Refresh")
+                } else {
+                    Text("N  New Session    R  Refresh")
+                }
+            } else if controller.phase != .connecting {
+                Text("R  Retry Connection")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
     }
 
     // MARK: - Actions
@@ -287,7 +344,7 @@ struct RexHostView: View {
                 Button("Refresh Sessions", systemImage: "arrow.clockwise") { controller.refreshSessions() }
                 if controller.canStopServer {
                     Divider()
-                    Button("Stop Server…", systemImage: "power", role: .destructive) { confirmsStop = true }
+                    Button("Stop Server…", systemImage: "power", role: .destructive) { controller.confirmsStop = true }
                 }
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
@@ -312,7 +369,10 @@ private struct RexSessionRow: View {
     private var isOpen: Bool { controller.attachedSessionIDs.contains(sessionID) }
     private var windowCount: Int { controller.windowCounts[sessionID] ?? 0 }
 
-    private func open() { controller.attachSession(sessionID) }
+    private func open() {
+        controller.gatewaySelection = sessionID
+        controller.attachSession(sessionID)
+    }
 
     private var detail: String {
         guard isOpen else {

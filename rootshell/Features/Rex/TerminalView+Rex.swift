@@ -74,6 +74,12 @@ extension Ghostty.TerminalView {
         RexController.controller(forGateway: uuid)?.showsGatewayCard == true
     }
 
+    var rexGatewayDialogOwnsKeyboard: Bool {
+        guard rexGatewayHost != nil else { return false }
+        return RexController.controller(forGateway: uuid)?.isPresentingGatewayDialog == true
+            || window?.rootViewController?.presentedViewController != nil
+    }
+
     /// The server's status and sessions, hosted over the shell while its
     /// connection carries a Rex server. The shell keeps first responder.
     func updateRexGatewayOverlay() {

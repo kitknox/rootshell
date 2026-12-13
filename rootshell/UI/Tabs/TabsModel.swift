@@ -298,8 +298,8 @@ final class TabModel: Identifiable {
     }
     var herdrCoreAddress: String?
 
-    /// Holds the status pane of a Rex connection. Hidden while the
-    /// connection has window tabs to show.
+    /// Dedicated status pane. A carrying shell has a rexGatewayUUID too,
+    /// but still persists and closes as a shell.
     var isRexGateway: Bool = false {
         didSet { markGroupingChanged(oldValue, isRexGateway) }
     }
@@ -313,6 +313,10 @@ final class TabModel: Identifiable {
     /// its windows, its status tab, or the shell that carries it.
     var rexGatewayUUID: UUID? {
         didSet { markGroupingChanged(oldValue, rexGatewayUUID) }
+    }
+    /// The gateway shares the active session's group without becoming a window.
+    var rexGatewayGroupSessionID: String? {
+        didSet { markGroupingChanged(oldValue, rexGatewayGroupSessionID) }
     }
     var rexSessionId: String? {
         didSet { markGroupingChanged(oldValue, rexSessionId) }
@@ -1425,6 +1429,7 @@ final class TabsModel {
         AgentAttentionCenter.shared.visibilityDidChange()
         HerdrController.selectedTabDidChange(in: self)
         HerdrCoreController.selectedTabDidChange(in: self)
+        RexController.selectedTabDidChange(in: self)
         onRapidTabSwitchSettled?(origin, selectedTabID)
     }
 
@@ -1463,13 +1468,26 @@ final class TabsModel {
         var buckets: [TabGroupID: [UUID]] = [:]
         var order: [TabGroupID] = []
 
+        // Insert gateways after collecting the window groups. A gateway moving
+        // between sessions must not change the order of the sessions themselves.
+        var rexGateways: [(group: TabGroupID, tabID: UUID)] = []
         for tab in groupableTabs {
             let auto = autoIDs[tab.id] ?? .other(String(localized: "Other", comment: "Tab group title for uncategorized terminals"))
             let override = tabGroupOverrides[tab.id].flatMap { validIDs.contains($0) ? $0 : nil }
-            let id = override ?? auto
+            // Suspend a carrying shell's custom group until it disconnects.
+            let id = auto.kind == .rex ? auto : (override ?? auto)
             effectiveIDs[tab.id] = id
+            if tab.rexGatewayUUID != nil, !tab.isRexWindow, tab.rexGatewayGroupSessionID != nil {
+                rexGateways.append((id, tab.id))
+                continue
+            }
             if buckets[id] == nil { order.append(id) }
             buckets[id, default: []].append(tab.id)
+        }
+        for (id, gateway) in rexGateways {
+            if buckets[id] == nil { order.append(id) }
+            // Keep ⌘1 on the gateway even if its shell moved in flat mode.
+            buckets[id, default: []].insert(gateway, at: 0)
         }
         let byID = Dictionary(uniqueKeysWithValues: groupableTabs.map { ($0.id, $0) })
         for (groupID, tabIDs) in buckets {
@@ -1941,6 +1959,7 @@ final class TabsModel {
             guard let movedOrder = TabOrderRules.moving(movingID, to: targetID, in: ordered)
             else { return false }
             if sourceGroup.kind == .rex {
+                guard movingTab.isRexWindow, tab(withID: targetID)?.isRexWindow == true else { return false }
                 return setRawOrder(ofRexSession: movedOrder)
             }
             withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
@@ -1983,8 +2002,10 @@ final class TabsModel {
     /// they have in `tabs`: a move rearranges them there, in the slots they
     /// hold, and the drop tells the server.
     private func setRawOrder(ofRexSession orderedIDs: [UUID]) -> Bool {
-        guard let replacement = TabOrderRules.replacingSubsequence(orderedIDs, in: tabs.map(\.id)) else { return false }
         let byID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        let windows = orderedIDs.filter { byID[$0]?.isRexWindow == true }
+        guard !windows.isEmpty,
+              let replacement = TabOrderRules.replacingSubsequence(windows, in: tabs.map(\.id)) else { return false }
         withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
             tabs = replacement.compactMap { byID[$0] }
         }
@@ -2042,7 +2063,11 @@ final class TabsModel {
                     orderedIDs,
                     in: fullOrder
                   ) else { return }
-            if groupID.kind != .rex { sidebarGroupTabOrders[groupID.rawValue] = replacement }
+            if groupID.kind == .rex {
+                _ = setRawOrder(ofRexSession: orderedIDs)
+                return
+            }
+            sidebarGroupTabOrders[groupID.rawValue] = replacement
             // Keep the canonical sibling slots aligned for multiplexer drags.
             let rawIDs = tabs.map(\.id)
             if let rawReplacement = TabOrderRules.replacingSubsequence(
@@ -2237,7 +2262,7 @@ final class TabsModel {
         if id.kind == .rex {
             // Several servers and sessions can be open at once; name each.
             let members = tabIDs.compactMap { byID[$0] }
-            // The server's own group holds only its gateway tab.
+            // With no attached windows the gateway is the only member.
             guard let tab = members.first(where: { $0.isRexWindow }) ?? members.first(where: { $0.rexGatewayUUID != nil })
             else { return id.title }
             let server = RexController.controller(forTab: tab)?.serverName
@@ -2305,7 +2330,7 @@ final class TabsModel {
 
     func setGroupOverride(for tabID: UUID, to groupID: TabGroupID) {
         // Rex groups follow the server, never an override.
-        guard tab(withID: tabID) != nil, groupID.kind != .rex else { return }
+        guard let tab = tab(withID: tabID), tab.rexGatewayUUID == nil, groupID.kind != .rex else { return }
         let validIDs = Set(groupingSnapshot().groupOrder)
         guard validIDs.contains(groupID) else { return }
         tabGroupOverrides[tabID] = groupID
@@ -2411,8 +2436,7 @@ final class TabsModel {
             if tab.isRexWindow, let ownerID = tab.rexGatewayUUID, let sessionID = tab.rexSessionId {
                 ids[tab.id] = .rex(ownerID: ownerID, sessionID: sessionID)
             } else if let ownerID = tab.rexGatewayUUID {
-                // A status tab or carrying shell: listed under its server's header.
-                ids[tab.id] = .rex(ownerID: ownerID, sessionID: "")
+                ids[tab.id] = .rex(ownerID: ownerID, sessionID: tab.rexGatewayGroupSessionID ?? "")
             } else if let ownerID = Self.herdrCoreOwnerID(for: tab) {
                 ids[tab.id] = .herdrCore(ownerID: ownerID)
             } else if let ownerID = TmuxTabBadgeResolver.herdrOwnerID(for: tab) {

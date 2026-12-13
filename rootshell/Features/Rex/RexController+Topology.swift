@@ -63,7 +63,7 @@ extension RexController {
             tabsModel.selectedTabID = tab.id
             tabsModel.pendingScrollToTabID = tab.id
         }
-        refreshGatewayVisibility()
+        refreshGatewayGroup()
     }
 
     // MARK: - Tabs
@@ -308,6 +308,7 @@ extension RexController {
         views.removeValue(forKey: sessionID)
         windowCounts.removeValue(forKey: sessionID)
         prune(sessionID: sessionID, windows: [], blocks: [])
+        refreshGatewayGroup()
     }
 
     func pruneAll() {
@@ -357,21 +358,17 @@ extension RexController {
 
     // MARK: - Gateway
 
-    /// The status pane's tab shows while it is the only thing to show (no
-    /// session attached, or the connection is not up) or the user asked
-    /// for it.
-    func refreshGatewayVisibility() {
-        guard let tabsModel, let gatewayTabID,
-              let gateway = tabsModel.tabs.first(where: { $0.id == gatewayTabID }), gateway.isRexGateway else { return }
-        let hide = !tabs.isEmpty && !isStatusTabRequested
-        guard gateway.isHiddenTmuxWindow != hide else { return }
-        gateway.isHiddenTmuxWindow = hide
-        if hide, tabsModel.selectedTabID == gatewayTabID {
-            let first = attachedSessionIDs.first.flatMap { views[$0]?.activeWindowId }.flatMap { tabs[$0] }
-            tabsModel.selectedTabID = (first ?? tabs.values.first)?.id
-        } else if !hide, tabsModel.selectedTabID == nil {
-            tabsModel.selectedTabID = gatewayTabID
-        }
+    /// The gateway follows the last session visited, independently of the
+    /// highlighted row. Only window tabs have a real rexSessionId.
+    func refreshGatewayGroup() {
+        guard let tabsModel, let gatewayTabID, let gateway = tabsModel.tab(withID: gatewayTabID),
+              gateway.rexGatewayUUID == gatewayUUID else { return }
+        let selected = tabsModel.selectedTab
+        let current = selected?.rexGatewayUUID == gatewayUUID ? selected?.rexSessionId : nil
+        let previous = gateway.rexGatewayGroupSessionID
+        let session = RexSessionList.gatewayGroupSession(
+            selected: current, previous: previous, attached: attachedSessionIDs, windowCounts: windowCounts)
+        if previous != session { gateway.rexGatewayGroupSessionID = session }
     }
 
     func selectFirstTab(of sessionID: String) {

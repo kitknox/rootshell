@@ -163,7 +163,7 @@ extension MainView {
             return
         }
         // A Rex connection lists its sessions on its status tab.
-        if tab.isRexWindow || tab.isRexGateway, let controller = RexController.controller(forTab: tab) {
+        if let controller = RexController.controller(forTab: tab) {
             controller.showStatusTab()
             return
         }

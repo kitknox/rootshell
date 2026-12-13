@@ -382,12 +382,9 @@ extension RexController {
 
     /// The tab showing changed: its panes' blocks follow this client.
     func selectedTabDidChange() {
-        if isStatusTabRequested, tabsModel?.selectedTabID != gatewayTabID {
-            isStatusTabRequested = false
-            refreshGatewayVisibility()
-        }
         guard let tabsModel, let selected = tabsModel.selectedTabID else { return }
         if let tab = tabsModel.selectedTab, tab.rexGatewayUUID == gatewayUUID, let id = tab.rexSessionId {
+            refreshGatewayGroup()
             RexSessionStore.setSessionID(id, for: endpoint.storeKey)
         }
         guard isActive else { return }

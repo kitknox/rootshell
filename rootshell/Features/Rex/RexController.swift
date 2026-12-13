@@ -62,9 +62,6 @@ final class RexController {
     @ObservationIgnored var gatewayTabID: UUID?
     /// Closes the status pane's tab. Set by the window that opened it.
     @ObservationIgnored var closeGatewayTab: (() -> Void)?
-    /// The user asked for the status tab while windows are showing; it
-    /// hides again when they leave it.
-    @ObservationIgnored var isStatusTabRequested = false
     /// The sessions a relaunch should show again, for the first connect.
     @ObservationIgnored private var restoreSessionIDs: [String]?
     /// The window tab a relaunch found selected. It takes the selection
@@ -132,7 +129,17 @@ final class RexController {
     private(set) var phase: Phase = .connecting
     private(set) var serverName: String
     /// Every session on the server, in its order.
-    private(set) var sessionList = RexSessionList()
+    private(set) var sessionList = RexSessionList() {
+        didSet {
+            let next = sessionList.selection(keeping: gatewaySelection, from: oldValue)
+            if next != gatewaySelection { gatewaySelection = next }
+        }
+    }
+    var gatewaySelection: String?
+    var confirmsStop = false
+    var isPresentingGatewayDialog: Bool {
+        renameRequest != nil || closeRequest != nil || choosingSessionHost || confirmsStop
+    }
     var sessions: [RexSessionSummary] { sessionList.sessions }
     private var attachments: [String: Task<Void, Error>] = [:]
     /// Nil for a direct connection. An explicit profile choice leaves the
@@ -383,6 +390,7 @@ final class RexController {
         // Groups the carrying shell with the server's tabs, not by its host.
         // After registering, so the group's title finds the server's name.
         if let tabID = gateway.containingTabID, let tab = tabsModel.tab(withID: tabID) {
+            tab.rexGatewayGroupSessionID = nil
             tab.rexGatewayUUID = gateway.uuid
             tabsModel.markGroupingInputsChanged(for: tabID)
         }
@@ -420,7 +428,10 @@ final class RexController {
         // or with another Rex connection a split of it still carries.
         if let tabsModel, let tabID = gatewayTabID, let gateway = tabsModel.tab(withID: tabID),
            !gateway.isRexGateway, gateway.rexGatewayUUID == gatewayUUID {
-            gateway.rexGatewayUUID = Self.controllers.values.first { $0.gatewayTabID == tabID }?.gatewayUUID
+            let remaining = Self.controllers.values.first { $0.gatewayTabID == tabID }
+            gateway.rexGatewayUUID = remaining?.gatewayUUID
+            gateway.rexGatewayGroupSessionID = nil
+            remaining?.refreshGatewayGroup()
             tabsModel.markGroupingInputsChanged(for: tabID)
         }
         gatewayTerminal?.updateRexGatewayOverlay()
@@ -644,7 +655,7 @@ final class RexController {
             isRestoringSavedState = false
             restoreSessionIDs = nil
             mayStartServer = false
-            apply(boot.value, baseline: boot.seq, channel: channel)
+            apply(boot.value, baseline: boot.seq, channel: channel, selectActive: !wasConnected && !restoring)
             declareClientActions(on: channel)
             // A window saved as selected that is gone now is not waited for.
             if !wasConnected { restoreSelectedWindowID = nil }
@@ -679,7 +690,7 @@ final class RexController {
         }
     }
 
-    private func apply(_ boot: RexBootstrapResult, baseline: Int, channel: RexControlChannel) {
+    private func apply(_ boot: RexBootstrapResult, baseline: Int, channel: RexControlChannel, selectActive: Bool) {
         clientID = boot.clientId
         sessionList = RexSessionList(sessions: boot.sessions, sequence: baseline)
         let expires = Date()
@@ -704,9 +715,8 @@ final class RexController {
         }
         for item in attached {
             views[item.view.sessionId] = nil
-            apply(item.view)
+            apply(item.view, selectActive: selectActive)
         }
-        refreshGatewayVisibility()
         startEvents(on: channel, after: baseline)
     }
 
@@ -903,7 +913,6 @@ final class RexController {
         guard attachedSessionIDs.contains(id) else { return }
         attachedSessionIDs.removeAll { $0 == id }
         removeSession(id)
-        refreshGatewayVisibility()
     }
 
     /// Reads a session's view again. One read at a time for each session; a
@@ -1300,7 +1309,6 @@ final class RexController {
         guard attachedSessionIDs.contains(sessionID) else { return }
         attachedSessionIDs.removeAll { $0 == sessionID }
         removeSession(sessionID)
-        refreshGatewayVisibility()
         _ = channel?.send("session.detach", RexSessionRef(sessionId: sessionID))
     }
 

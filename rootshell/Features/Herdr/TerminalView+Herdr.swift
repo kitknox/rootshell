@@ -215,6 +215,8 @@ extension Ghostty.TerminalView {
     @discardableResult
     func detachHerdrGatewayIfCovered() -> Bool {
         if let controller = RexController.controller(forGateway: uuid), controller.showsGatewayCard {
+            // Escape belongs to the dialog, including during its dismissal.
+            guard !controller.isPresentingGatewayDialog, !rexGatewayDialogOwnsKeyboard else { return true }
             controller.disconnect()
             return true
         }

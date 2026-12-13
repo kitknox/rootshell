@@ -1047,7 +1047,7 @@ struct VerticalTabSidebar: View {
         case .groupHeader(let groupID, _, _, _, _):
             toggleGroupCollapse(groupID)
         case .gatewayHeader(_, _, let ownerID):
-            if row.tab.isHiddenTmuxWindow {
+            if row.tab.isHiddenTmuxWindow || RexController.controller(forGateway: ownerID) != nil {
                 activateRow(row)
             } else {
                 toggleGatewayCollapse(ownerID)
@@ -1190,9 +1190,7 @@ struct VerticalTabSidebar: View {
     /// Via the controller, since onSelectTab never unhides; without one, clear
     /// the flag so the tab can't become unreachable. (id=tmux-hidden-gateway)
     private func showHiddenGateway(_ tab: TabModel) {
-        if tab.isRexGateway, let controller = RexController.controller(forTab: tab) {
-            controller.showStatusTab()
-        } else if let controller = tmuxController(tab) {
+        if let controller = tmuxController(tab) {
             controller.showGatewayTab(andSelect: true)
         } else if tab.isHerdrGateway, let controller = HerdrController.controller(forAnyTab: tab) {
             controller.showGatewayTab()
@@ -1862,7 +1860,7 @@ struct VerticalTabSidebar: View {
         return SidebarGatewayHeaderItem(
             tab: row.tab,
             tabsModel: tabsModel,
-            familyID: .rex(ownerID: ownerID, sessionID: attached.first ?? ""),
+            familyID: .rex(ownerID: ownerID, sessionID: row.tab.rexGatewayGroupSessionID ?? ""),
             isHiddenKind: false,
             tmuxBadge: nil,
             naming: GatewayNaming(machine: controller.serverName, isLocal: false),
@@ -2820,7 +2818,7 @@ struct VerticalTabSidebar: View {
     /// The Rex connection `tab` belongs to: one of its window tabs, its
     /// status tab, or the shell whose connection carries it.
     private func rexController(owning tab: TabModel) -> RexController? {
-        if tab.isRexWindow || tab.isRexGateway { return RexController.controller(forTab: tab) }
+        if let controller = RexController.controller(forTab: tab) { return controller }
         for pane in tab.splitTree {
             if let controller = RexController.controller(forGateway: pane.uuid) { return controller }
         }

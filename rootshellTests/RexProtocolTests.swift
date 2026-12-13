@@ -250,6 +250,31 @@ final class RexSessionManagementTests: XCTestCase {
         XCTAssertEqual(list.ordered(["d", "e", "c", "e"]), ["c", "d", "e"])
     }
 
+    func testGatewaySelectionFollowsSessionThenNearestRow() {
+        let empty = RexSessionList()
+        let original = RexSessionList(sessions: summaries(["a", "b", "c"]))
+        let reordered = RexSessionList(sessions: summaries(["c", "a", "b"]))
+        let remaining = RexSessionList(sessions: summaries(["a", "c"]))
+        XCTAssertEqual(original.selection(keeping: nil, from: empty), "a")
+        XCTAssertEqual(reordered.selection(keeping: "b", from: original), "b")
+        XCTAssertEqual(remaining.selection(keeping: "b", from: original), "c")
+        XCTAssertEqual(remaining.selection(keeping: "b", from: reordered), "c")
+        XCTAssertNil(empty.selection(keeping: "a", from: remaining))
+    }
+
+    func testGatewayFollowsLastActiveSessionWithWindows() {
+        func group(_ selected: String?, _ previous: String?, _ counts: [String: Int]) -> String? {
+            RexSessionList.gatewayGroupSession(
+                selected: selected, previous: previous, attached: ["empty", "a", "b"], windowCounts: counts)
+        }
+        let counts = ["empty": 0, "a": 2, "b": 1]
+        XCTAssertEqual(group(nil, nil, counts), "a")
+        XCTAssertEqual(group("b", "a", counts), "b")
+        XCTAssertEqual(group(nil, "b", counts), "b")
+        XCTAssertEqual(group(nil, "b", ["a": 2]), "a")
+        XCTAssertNil(group(nil, "a", ["a": 0]))
+    }
+
     func testSessionNavigationAndServerMoves() throws {
         var list = RexSessionList(sessions: summaries(["a", "b", "c"]))
         XCTAssertEqual(list.neighbor(of: "a", forward: false, wrap: true), "c")
