@@ -7,6 +7,17 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
         return ThemeManager.shared.themeInfo(for: name)?.colors
     }
 
+    func touchKeyboardAppearanceDidChange() {
+        // UIKit reads keyboardAppearance from the responder, independently of the
+        // keys' traits. Wait until trait delivery and activation have finished.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isFirstResponder,
+                  self.keyboardAccessoryController?.touchKeyboard?.host === self,
+                  self.keyboardAppearance != self.resolvedKeyboardAppearance else { return }
+            self.reloadInputViews()
+        }
+    }
+
     var touchKeyboardCanSend: Bool {
         isFirstResponder && window != nil && !aiAgentOverlayActive && !showComposeOverlay
     }

@@ -26,6 +26,7 @@ private struct TerminalTouchKeyboardEffectBackground: View {
 @MainActor
 protocol TerminalTouchKeyboardHost: AnyObject {
     var touchKeyboardThemeColors: ThemeManager.ThemeInfo.ThemeColors? { get }
+    func touchKeyboardAppearanceDidChange()
     var touchKeyboardCanSend: Bool { get }
     var touchKeyboardSuggestionContext: TerminalTouchKeyboardModel.SuggestionContext? { get }
     var touchKeyboardPredictionContext: TerminalTouchKeyboardModel.PredictionSnapshot? { get }
@@ -50,6 +51,7 @@ extension TerminalTouchKeyboardHost {
     var touchKeyboardDictationTarget: DictationTarget? { self as? DictationTarget }
     #endif
     var touchKeyboardThemeColors: ThemeManager.ThemeInfo.ThemeColors? { nil }
+    func touchKeyboardAppearanceDidChange() {}
     var touchKeyboardPredictionContext: TerminalTouchKeyboardModel.PredictionSnapshot? { nil }
     var touchKeyboardHeldModifiers: KeyModifiers { [] }
     func touchKeyboardConsumeShortcut(_ key: String, modifiers: KeyModifiers) -> Bool { false }
@@ -1123,9 +1125,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                         self.updateSteampunkMachinery()
                         return
                     }
-                    // Activation only pauses and resumes the effect. Settings,
-                    // theme and toolbar changes each arrive through their own
-                    // notification, so no rebuild is needed on either edge.
+                    // Settings, theme and toolbar changes have their own notifications,
+                    // so activation doesn't need to rebuild the keys.
                     if name == UIApplication.willResignActiveNotification {
                         self.cancelInteraction(preservingModifiers: true)
                         self.effectsSuspended = true
@@ -1135,6 +1136,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                     if name == UIApplication.didBecomeActiveNotification {
                         self.effectsSuspended = false
                         self.updateBackgroundEffect()
+                        // A theme change while inactive couldn't reload UIKit's backdrop.
+                        self.host?.touchKeyboardAppearanceDidChange()
                         return
                     }
                     self.refreshSettings()
@@ -1319,7 +1322,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         palette = SettingsStore.shared.value(Settings.Keyboard.touchThemeAware)
             ? (host?.touchKeyboardThemeColors ?? ThemeManager.shared.currentThemeInfo?.colors).flatMap { TerminalTouchKeyboardPalette(colors: $0) } : nil
         let style: UIUserInterfaceStyle = palette.map { $0.isLight ? .light : .dark } ?? .unspecified
-        if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style }
+        if overrideUserInterfaceStyle != style {
+            overrideUserInterfaceStyle = style
+            host?.touchKeyboardAppearanceDidChange()
+        }
         let toolbar = palette?.background ?? TerminalTouchKeyboardAppearance.toolbar
         let floatingStyle = SettingsStore.shared.value(Settings.Keyboard.touchFloatingGlassStyle)
         let usesFloatingGlass = keysOnGlass
