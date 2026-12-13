@@ -59,7 +59,7 @@ nonisolated final class ExternalPreviewLayoutTests: XCTestCase {
         // Phone, folded device, landscape above a keyboard, tablet and split window.
         for (w, h) in [(320, 196), (382, 578), (760, 110), (720, 212), (1024, 690), (360, 268)] {
             let space = CGSize(width: w, height: h)
-            let r = ExternalPreviewRegions(space: space, stage: stage, browser: false, addressHeight: 0)
+            let r = ExternalPreviewRegions(space: space, stage: stage, deviceBar: nil)
             let visible = CGRect(origin: .zero, size: r.viewport)
             XCTAssertFalse(visible.intersects(r.controls))
             XCTAssertEqual(visible.union(r.controls), CGRect(origin: .zero, size: space))
@@ -75,7 +75,7 @@ nonisolated final class ExternalPreviewLayoutTests: XCTestCase {
         let stage = CGSize(width: 1440, height: 810)
         for height: CGFloat in [720, 298, 186, 112] {
             let r = ExternalPreviewRegions(space: CGSize(width: 390, height: height),
-                                           stage: stage, browser: false, addressHeight: 0)
+                                           stage: stage, deviceBar: nil)
             let layout = ExternalPreviewLayout(stage: stage, available: r.viewport, zoom: 3,
                                                center: CGPoint(x: 0, y: 1))
             XCTAssertEqual(layout.visible.minX, 0)
@@ -87,7 +87,7 @@ nonisolated final class ExternalPreviewLayoutTests: XCTestCase {
     func testBrowserAddressRemainsBelowZoomAndAboveKeyboard() {
         let r = ExternalPreviewRegions(space: CGSize(width: 350, height: 248),
                                        stage: CGSize(width: 1920, height: 1080),
-                                       browser: true, addressHeight: 60)
+                                       deviceBar: .browser(height: 60, inRail: false))
         XCTAssertEqual(r.viewport.height, 140)
         XCTAssertEqual(r.controls.minY, 140)
         XCTAssertEqual(r.controls.maxY, 188)
@@ -99,7 +99,8 @@ nonisolated final class ExternalPreviewLayoutTests: XCTestCase {
             for width: CGFloat in [320, 760] {
                 for height: CGFloat in [1, 40, 47, 48, 60, 61, 90, 108, 109, 151, 152, 164] {
                     let r = ExternalPreviewRegions(space: CGSize(width: width, height: height),
-                                                   stage: stage, browser: browser, addressHeight: 60)
+                                                   stage: stage,
+                                                   deviceBar: browser ? .browser(height: 60, inRail: false) : nil)
                     XCTAssertGreaterThanOrEqual(r.viewport.height, 1)
                     XCTAssertLessThanOrEqual(r.viewport.height, height)
                     XCTAssertEqual(r.controls.maxY + r.addressBarHeight, height, accuracy: 0.001)
