@@ -28,6 +28,7 @@ extension Ghostty.TerminalView {
                         self.writingAssistanceRequeryDeferred = false
                         self.requestWritingAssistanceRequery()
                     }
+                    self.releaseKeyboardExtensionCaretIfInactive()
                     // Repeated show notifications (including trait reloads)
                     // are not input-source changes. refresh compares identity.
                     self.refreshWritingAssistanceTraits()
@@ -167,7 +168,7 @@ extension Ghostty.TerminalView {
     }
 
     @discardableResult
-    func mutateInputDocument(_ mutation: TerminalCorrectionContext.Mutation) -> Bool {
+    func mutateInputDocument(_ mutation: TerminalCorrectionContext.Mutation, requery: Bool = true) -> Bool {
         let generation = correctionContext.generation
         let documentGeneration = correctionContext.documentGeneration
         let hadSelection = writingAssistanceSelection != nil
@@ -183,8 +184,11 @@ extension Ghostty.TerminalView {
         if documentGeneration != correctionContext.documentGeneration {
             writingAssistanceSelection = nil
         }
-        if generation != correctionContext.generation || documentGeneration != correctionContext.documentGeneration
-            || (hadSelection && writingAssistanceSelection == nil) {
+        guard requery else { return true }
+        let needsRequery = correctionContext.needsRequery(after: mutation, generation: generation,
+                                                          documentGeneration: documentGeneration,
+                                                          clearedSelection: hadSelection && writingAssistanceSelection == nil)
+        if needsRequery {
             // Resets before focus acquisition are read by UIKit when it
             // installs the new responder. Only an existing input session
             // needs a subsequent external-document-change notification.

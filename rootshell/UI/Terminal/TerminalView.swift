@@ -4714,21 +4714,22 @@ extension Ghostty {
             case 0x08, 0x7F:
                 return .deleteBackward
             case 0x1C:
-                return .arrow(catalystArrowSequence(.keyboardLeftArrow))
+                return .arrow(arrowSequence(.keyboardLeftArrow))
             case 0x1D:
-                return .arrow(catalystArrowSequence(.keyboardRightArrow))
+                return .arrow(arrowSequence(.keyboardRightArrow))
             case 0x1E:
-                return .arrow(catalystArrowSequence(.keyboardUpArrow))
+                return .arrow(arrowSequence(.keyboardUpArrow))
             case 0x1F:
-                return .arrow(catalystArrowSequence(.keyboardDownArrow))
+                return .arrow(arrowSequence(.keyboardDownArrow))
             case 0x00..<0x20, 0x80...0x9F:
                 return .other(UInt8(scalar.value))
             default:
                 return nil
             }
         }
+        #endif
 
-        private func catalystArrowSequence(_ keyCode: UIKeyboardHIDUsage) -> String {
+        func arrowSequence(_ keyCode: UIKeyboardHIDUsage) -> String {
             let appMode = surface.map { ghostty_surface_cursor_key_mode($0) } ?? false
             switch keyCode {
             case .keyboardUpArrow:
@@ -4743,7 +4744,6 @@ extension Ghostty {
                 return ""
             }
         }
-        #endif
         
         func resetDoubleSpaceTracking() { lastSpaceInsertTime = nil }
 
@@ -4823,6 +4823,7 @@ extension Ghostty {
             if dictationDeliveryDepth == 0, correctionContext.plainTextClosesDictation(text) {
                 endDictationSession()
             }
+            if handleThirdPartyKeyboardInsert(text) { return }
             let assistanceEligible = refreshWritingAssistanceTraits()
             if consumeWritingAssistanceSelection(with: text) { return }
             var finalText = text.precomposedStringWithCanonicalMapping
@@ -4872,12 +4873,6 @@ extension Ghostty {
 
             // Apply dictation auto-corrections (e.g., "shell pipe" → "|")
             finalText = applyDictationReplacements(finalText)
-
-            if activeKeyboardModifiers.isEmpty,
-               virtualModTapModifier == nil,
-               handleThirdPartyKeyboardInsert(finalText) {
-                return
-            }
 
             // Notify that input was received (for scroll-to-bottom behavior)
             NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
