@@ -278,6 +278,12 @@ nonisolated extension Settings {
         static let quickSettingsHUDHeight = SettingKey(
             "quickSettings.hud.height", default: 560.0, group: .window, policy: .deviceOnly,
             title: String(localized: "Quick Settings Overlay Height", comment: "Setting title"))
+        static let themePickerHUDWidth = SettingKey(
+            "themePicker.hud.width", default: 380.0, group: .window, policy: .deviceOnly,
+            title: String(localized: "Theme Picker Overlay Width", comment: "Setting title"))
+        static let themePickerHUDHeight = SettingKey(
+            "themePicker.hud.height", default: 620.0, group: .window, policy: .deviceOnly,
+            title: String(localized: "Theme Picker Overlay Height", comment: "Setting title"))
         /// Off leaves connected displays and AirPlay to the system mirror.
         static let externalDisplayEnabled = SettingKey(
             "externalDisplayEnabled", default: true, group: .window, policy: .localByDefault,
@@ -293,6 +299,7 @@ nonisolated extension Settings {
             confirmBeforeClosingPane.erased, confirmBeforeClosingTab.erased,
             lastWidth.erased, lastHeight.erased, lastOriginX.erased, lastOriginY.erased, lastHasOrigin.erased,
             titlebarLeadingInset.erased, quickSettingsHUDWidth.erased, quickSettingsHUDHeight.erased,
+            themePickerHUDWidth.erased, themePickerHUDHeight.erased,
             externalDisplayEnabled.erased,
         ]
     }

@@ -30,16 +30,9 @@ struct ThemeSettingsView: View {
     @State private var showingDeleteConfirmation = false
     @State private var themeToDelete: ThemeManager.ThemeInfo?
     @State private var uiOverridesEditTarget: ThemeManager.ThemeInfo?
-    /// 0 with the room fully shown, 1 once it has shrunk to the band.
-    @State private var roomCollapse = 0.0
+    @State private var roomFold = ThemeRoomFold()
     @State private var filterHeight: CGFloat = 0
     @State private var locateRequest = 0
-    /// The room opened in place over the list, wherever it is scrolled to.
-    @State private var roomPeek = false
-    @State private var scrollOffset: CGFloat = 0
-    @State private var peekOffset: CGFloat = 0
-    /// A room opened for a theme change ignores scrolling until its repaint is done.
-    @State private var peekHoldUntil = Date.distantPast
 
     private let roomTopPadding: CGFloat = 8
 
@@ -78,20 +71,13 @@ struct ThemeSettingsView: View {
         return (min(max(natural, 110), cap), collapsed)
     }
 
-    /// Opens the room over the list without scrolling; only while it is shrunk.
-    private func setRoomPeek(_ open: Bool) {
-        guard open != roomPeek, !open || roomCollapse > 0.05 else { return }
-        peekOffset = scrollOffset
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { roomPeek = open }
-    }
-
     private func locateTheme() {
         guard let theme = displayedTheme else { return }
         if !theme.name.localizedCaseInsensitiveContains(searchText) { searchText = "" }
         if (filterMode == .light && !theme.isLight) || (filterMode == .dark && theme.isLight) {
             filterMode = .all
         }
-        setRoomPeek(false)
+        roomFold.setPeek(false, reduceMotion: reduceMotion)
         locateRequest += 1
     }
 
@@ -135,33 +121,17 @@ struct ThemeSettingsView: View {
                         themeGrid
                     }
                 }
-                .contentMargins(.top, roomMetrics.expanded + roomTopPadding + filterHeight, for: .scrollContent)
-                .contentMargins(.top, roomMetrics.expanded + roomTopPadding + filterHeight, for: .scrollIndicators)
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.contentOffset.y + geometry.contentInsets.top
-                } action: { _, offset in
-                    scrollOffset = offset
-                    let range = roomMetrics.expanded - roomMetrics.collapsed
-                    let next = min(max(offset / range, 0), 1)
-                    if next != roomCollapse { roomCollapse = next }
-                    // Scrolling on puts an opened room back to the band, once a repaint
-                    // that opened it has had time to play.
-                    if roomPeek, Date() > peekHoldUntil, abs(offset - peekOffset) > 40 { setRoomPeek(false) }
-                }
+                .themeRoomScrolling(roomFold, inset: roomMetrics.expanded + roomTopPadding + filterHeight,
+                                    range: roomMetrics.expanded - roomMetrics.collapsed)
 
                 VStack(spacing: 0) {
                     ThemeRoomHeader(
                         theme: displayedTheme,
-                        collapse: roomPeek ? 0 : roomCollapse,
-                        isPeeking: roomPeek,
+                        fold: roomFold,
                         expandedHeight: roomMetrics.expanded,
                         collapsedHeight: roomMetrics.collapsed,
                         slotSymbol: dayNightManager.enabled ? editingMode.icon : nil,
-                        onLocate: locateTheme,
-                        onTap: { setRoomPeek(!roomPeek) },
-                        onPinch: { scale in
-                            if scale > 1.1 { setRoomPeek(true) } else if scale < 0.9 { setRoomPeek(false) }
-                        }
+                        onLocate: locateTheme
                     )
                     .padding(.top, roomTopPadding)
                     .padding(.leading, 16)
@@ -176,14 +146,7 @@ struct ThemeSettingsView: View {
                 }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
-            // Picking a theme with the room shrunk opens it for the repaint. It stays
-            // open until a scroll or tap; closing on a timer moved the search field
-            // under a finger reaching for the room.
-            .onChange(of: displayedTheme?.id) { _, _ in
-                guard !reduceMotion, roomCollapse > 0.05 else { return }
-                peekHoldUntil = Date().addingTimeInterval(ThemeRoomTransition.duration + ThemeRoomTransition.handoff)
-                setRoomPeek(true)
-            }
+            .onChange(of: displayedTheme?.id) { _, _ in roomFold.themeChanged(reduceMotion: reduceMotion) }
         }
         // Awaits the background parse if the browser is opened before it lands;
         // normally it has already finished and this returns immediately.

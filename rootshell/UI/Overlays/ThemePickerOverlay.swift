@@ -20,12 +20,13 @@ struct ThemePickerOverlay: View {
     @Binding var isPresented: Bool
     let windowId: String
     let currentTabId: UUID?
-    /// Available container size from the HUD host so the panel adapts to narrow
-    /// displays, landscape, tabletop mode, and on-screen keyboards.
-    var availableSize: CGSize? = nil
+    /// The panel size the resizable HUD host gives the picker, already clamped
+    /// to narrow displays, landscape, tabletop mode, and on-screen keyboards.
+    var panelSize: CGSize = .zero
     let onThemeSelected: (String, ThemePickerScope) -> Void
 
     @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var themeManager = ThemeManager.shared
     @ObservedObject private var favoriteManager = FavoriteThemesManager.shared
     var overrideManager = ThemeOverrideManager.shared
@@ -35,6 +36,15 @@ struct ThemePickerOverlay: View {
     @State private var isSearchFocused = false
     @State private var keyboardSelection: ScrollTarget?
     @State private var arrowKeyRepeatManager = ArrowKeyRepeatManager()
+    /// Size of the list region the room floats over.
+    @State private var scrollerSize: CGSize = .zero
+    @State private var roomFold = ThemeRoomFold()
+    /// A row to select once clearing the search rebuilds the list.
+    @State private var pendingLocate: ScrollTarget?
+
+    private static let roomTopPadding: CGFloat = 8
+    private static let roomCollapsedHeight: CGFloat = 44
+    private static let minRoomHeight: CGFloat = 88
 
     private var shouldAutoFocusSearch: Bool {
         #if targetEnvironment(macCatalyst)
@@ -44,26 +54,14 @@ struct ThemePickerOverlay: View {
         #endif
     }
 
-    private var panelWidth: CGFloat {
-        guard let width = availableSize?.width, width > 0 else { return 340 }
-        let maxUsable = max(240, width - 24)
-        // Fill evenly on compact widths (such as iPhone Duo's front display
-        // beside the side rail) so the panel sits centered instead of hugging
-        // one side; keep the classic 340pt floating card on wider screens.
-        return width <= 420 ? maxUsable : min(340, maxUsable)
-    }
-
     private static let fullChromeHeight: CGFloat = 156
     private static let compactChromeHeight: CGFloat = 112
     private static let ultraCompactChromeHeight: CGFloat = 54
     private static let minPinnedListHeight: CGFloat = 120
     private static let minCompactListHeight: CGFloat = 80
 
-    /// Maximum height the panel may occupy inside `DraggableHUDContainer` (which
-    /// reserves `inset * 2` vertically). Nil when unconstrained.
     private var maxPanelHeight: CGFloat? {
-        guard let height = availableSize?.height, height > 0 else { return nil }
-        return max(0, height - 24)
+        panelSize.height > 0 ? panelSize.height : nil
     }
 
     /// When the host is too short for the full chrome + a usable list (e.g.,
@@ -83,23 +81,41 @@ struct ThemePickerOverlay: View {
         return maxPanelHeight < Self.compactChromeHeight + Self.minCompactListHeight
     }
 
-    private var listHeight: CGFloat {
-        guard let maxPanelHeight else { return 350 }
-        let pinnedChrome: CGFloat
-        if isUltraCompact {
-            pinnedChrome = Self.ultraCompactChromeHeight
-        } else if scrollsScope {
-            pinnedChrome = Self.compactChromeHeight
-        } else {
-            pinnedChrome = Self.fullChromeHeight
+    /// The room keeps its 360 × 150 proportions within the list region, and
+    /// leaves the list most of a short region. Nil when it would not fit.
+    private var roomMetrics: (expanded: CGFloat, collapsed: CGFloat)? {
+        guard !isUltraCompact, scrollerSize.width > 0, scrollerSize.height > 0 else { return nil }
+        let natural = (scrollerSize.width - 24) * 150 / 360
+        let expanded = min(natural, 200, scrollerSize.height * 0.45)
+        guard expanded >= Self.minRoomHeight else { return nil }
+        return (expanded, Self.roomCollapsedHeight)
+    }
+
+    /// How much of the top of the list region the room hides.
+    private var roomCoverHeight: CGFloat {
+        guard let room = roomMetrics else { return 0 }
+        return Self.roomTopPadding + room.expanded + (room.collapsed - room.expanded) * roomFold.shownCollapse
+    }
+
+    /// The keyboard-highlighted row previews in the room; otherwise the theme in effect.
+    private var roomTheme: ThemeManager.ThemeInfo? {
+        if isSearchFocused, let id = keyboardSelection?.themeID,
+           let theme = themeManager.availableThemes.first(where: { $0.id == id }) {
+            return theme
         }
-        return min(350, max(0, maxPanelHeight - pinnedChrome))
+        return currentThemeInfo
     }
 
     private enum ScrollTarget: Hashable {
         case current(String)
         case favorite(String)
         case theme(String)
+
+        var themeID: String {
+            switch self {
+            case .current(let id), .favorite(let id), .theme(let id): return id
+            }
+        }
     }
 
     enum ThemePickerScope: String, CaseIterable {
@@ -133,13 +149,15 @@ struct ThemePickerOverlay: View {
             }
             .onChange(of: searchText) { _, _ in
                 arrowKeyRepeatManager.stop()
-                keyboardSelection = navigationRows.first?.id
+                keyboardSelection = pendingLocate ?? navigationRows.first?.id
+                pendingLocate = nil
             }
             .onChange(of: navigationRows.map(\.id)) { _, ids in
                 if let keyboardSelection, !ids.contains(keyboardSelection) {
                     self.keyboardSelection = ids.first
                 }
             }
+            .onChange(of: currentThemeInfo?.id) { _, _ in roomFold.themeChanged(reduceMotion: reduceMotion) }
             // Awaits the background parse if the picker is opened before it
             // lands; normally it has already finished and this returns at once.
             .task { await themeManager.ensureThemesLoaded() }
@@ -165,31 +183,11 @@ struct ThemePickerOverlay: View {
 
             Divider()
 
-            // Theme list (plus scope picker when compact)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if scrollsScope {
-                            scopePicker
-                                .padding(.top, 8)
-                        }
-                        themeListContent(proxy: proxy)
-                            .id(searchText)
-                    }
-                }
-                #if !os(visionOS)
-                .scrollDismissesKeyboard(.interactively)
-                #endif
-                .onChange(of: keyboardSelection) { _, target in
-                    guard let target else { return }
-                    proxy.scrollTo(target, anchor: .center)
-                }
-            }
-            // Fixed (not max) height: hosted in a UIHostingController, a ScrollView
-            // with only a max height collapses under intrinsic sizing.
-            .frame(height: listHeight)
+            // Theme list (plus scope picker when compact) takes what the chrome leaves.
+            themeScroller(scopeInList: scrollsScope)
+                .frame(maxHeight: .infinity)
         }
-        .frame(width: panelWidth)
+        .frame(width: panelSize.width, height: panelSize.height)
         .floatingHUDPanelBackground()
         // Theme shortcut / Escape dismissal is handled by host-level UIKeyCommands in
         // DraggableHUDContainer — a SwiftUI .onKeyPress here is preempted on macOS by
@@ -208,20 +206,8 @@ struct ThemePickerOverlay: View {
 
                 Divider()
 
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        themeListContent(proxy: proxy)
-                            .id(searchText)
-                    }
-                    #if !os(visionOS)
-                    .scrollDismissesKeyboard(.interactively)
-                    #endif
-                    .onChange(of: keyboardSelection) { _, target in
-                        guard let target else { return }
-                        proxy.scrollTo(target, anchor: .center)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                themeScroller(scopeInList: false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background((sheetThemeColors?.background ?? Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
             .navigationTitle("Theme")
@@ -231,6 +217,75 @@ struct ThemePickerOverlay: View {
                     Button("Done") { isPresented = false }
                 }
             }
+        }
+    }
+
+    // MARK: - Room
+
+    /// The list with the room floating over its top. The list reserves the
+    /// expanded room, so rows stay attached as the room shrinks to a band.
+    private func themeScroller(scopeInList: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ZStack(alignment: .top) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if scopeInList {
+                            scopePicker
+                                .padding(.top, 8)
+                        }
+                        themeListContent(proxy: proxy)
+                            .id(searchText)
+                    }
+                }
+                #if !os(visionOS)
+                .scrollDismissesKeyboard(.interactively)
+                #endif
+                .themeRoomScrolling(roomFold, inset: roomMetrics.map { $0.expanded + Self.roomTopPadding } ?? 0,
+                                    range: roomMetrics.map { $0.expanded - $0.collapsed } ?? 0)
+                // The panel is translucent, so rows passing under the room are cut off
+                // rather than covered, a little below its edge. The list's own top
+                // padding keeps that gap clear of the first row at rest.
+                .mask {
+                    Rectangle().padding(.top, roomCoverHeight + (roomMetrics == nil ? 0 : 4))
+                }
+                .onChange(of: keyboardSelection) { _, target in
+                    guard let target else { return }
+                    proxy.scrollTo(target, anchor: .center)
+                }
+
+                if let room = roomMetrics {
+                    roomHeader(room, proxy: proxy)
+                }
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { scrollerSize = $0 }
+        }
+    }
+
+    private func roomHeader(_ room: (expanded: CGFloat, collapsed: CGFloat), proxy: ScrollViewProxy) -> some View {
+        ThemeRoomHeader(
+            theme: roomTheme,
+            fold: roomFold,
+            expandedHeight: room.expanded,
+            collapsedHeight: room.collapsed,
+            slotSymbol: nil,
+            onLocate: { locateRoomTheme(proxy: proxy) }
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, Self.roomTopPadding)
+        // Masked rows still take taps; keep the gutters around the room from reaching them.
+        .background(Color.primary.opacity(0.001))
+    }
+
+    private func locateRoomTheme(proxy: ScrollViewProxy) {
+        guard let theme = roomTheme else { return }
+        roomFold.setPeek(false, reduceMotion: reduceMotion)
+        let target = ScrollTarget.theme(theme.id)
+        if filteredThemes.contains(where: { $0.id == theme.id }) {
+            keyboardSelection = target
+            withAnimation { proxy.scrollTo(target, anchor: .center) }
+        } else {
+            pendingLocate = target
+            searchText = ""
         }
     }
 
@@ -645,13 +700,20 @@ struct ThemePickerOverlay: View {
         }
     }
 
+    /// Stays open so the room repaints and the next theme is a tap away.
     private func selectTheme(_ theme: ThemeManager.ThemeInfo) {
         onThemeSelected(theme.name, scope)
-        isPresented = false
     }
 
     private func toggleFavorite(_ theme: ThemeManager.ThemeInfo) {
         favoriteManager.toggleFavorite(theme.id)
     }
 
+}
+
+extension HUDResizing {
+    static let themePicker = HUDResizing(
+        minSize: CGSize(width: 280, height: 240),
+        widthKey: Settings.Window.themePickerHUDWidth,
+        heightKey: Settings.Window.themePickerHUDHeight)
 }

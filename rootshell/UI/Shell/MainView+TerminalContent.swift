@@ -106,6 +106,7 @@ extension MainView {
 
                     if !needsSheet, available.height > 0 {
                         DraggableHUDContainer(
+                            resizing: .themePicker,
                             dismissShortcuts: [.escape],
                             // Answer the app's toggle_theme_picker menu action while the picker is
                             // focused — that shortcut already honors KeybindManager remaps, and the
@@ -113,14 +114,16 @@ extension MainView {
                             forwardsThemePickerToggle: true,
                             onDismiss: { isPresented.wrappedValue = false }
                         ) {
-                            ThemePickerOverlay(
-                                style: .hud,
-                                isPresented: isPresented,
-                                windowId: windowId,
-                                currentTabId: terminals.indices.contains(selectedTabIndex) ? terminals[selectedTabIndex].id : nil,
-                                availableSize: available,
-                                onThemeSelected: handleThemePickerSelection
-                            )
+                            GeometryReader { geometry in
+                                ThemePickerOverlay(
+                                    style: .hud,
+                                    isPresented: isPresented,
+                                    windowId: windowId,
+                                    currentTabId: terminals.indices.contains(selectedTabIndex) ? terminals[selectedTabIndex].id : nil,
+                                    panelSize: geometry.size,
+                                    onThemeSelected: handleThemePickerSelection
+                                )
+                            }
                         }
                         .padding(.bottom, keyboardClearance)
                     }
