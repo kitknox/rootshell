@@ -242,6 +242,10 @@ nonisolated extension Settings {
             "persistentToolbar", default: false, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "persistent-toolbar",
             title: String(localized: "Persistent Toolbar", comment: "Setting title"))
+        static let tapShowsKeyboard = SettingKey(
+            "tapShowsKeyboard", default: true, group: .keyboardToolbar, policy: .localByDefault,
+            configKey: "tap-shows-keyboard",
+            title: String(localized: "Tap to Show Keyboard", comment: "Setting title"))
         static let showWithHardwareKeyboard = SettingKey(
             "showToolbarWithHardwareKeyboard", default: false, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "show-toolbar-with-hardware-keyboard",
@@ -262,7 +266,7 @@ nonisolated extension Settings {
             glyphColorSymbols.erased, glyphColorActions.erased, glyphColorCustomKeys.erased, keyColors.erased,
             sizePhone.erased, sizePad.erased, sizeDuoInner.erased, sizeDuoFront.erased,
             minKeyWidthPhone.erased, minKeyWidthPad.erased, minKeyWidthDuoInner.erased, minKeyWidthDuoFront.erased,
-            persistent.erased, showWithHardwareKeyboard.erased, arrowJoystickMode.erased,
+            persistent.erased, tapShowsKeyboard.erased, showWithHardwareKeyboard.erased, arrowJoystickMode.erased,
             remoteScreenStripExpanded.erased, glassBarWithTerminalKeyboard.erased,
         ]
 

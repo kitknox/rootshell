@@ -826,6 +826,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["double", "space", "period", "shortcut", "keyboard"], available: !isCatalyst),
             row("space-cursor-speed", String(localized: "Cursor Speed"), in: .terminal, icon: "arrow.left.and.right",
                 keywords: ["spacebar", "space bar", "trackpad", "cursor", "sensitivity", "arrow keys", "keyboard"], available: isTouch),
+            row("tap-shows-keyboard", String(localized: "Tap to Show Keyboard"), in: .terminal, icon: "hand.tap",
+                keywords: ["keyboard", "tap", "chevron", "show keyboard", "hide keyboard", "pop up"], available: isTouch),
             row("persistent-toolbar", String(localized: "Persistent Toolbar"), in: .terminal, icon: "arrow.up.and.down.text.horizontal",
                 keywords: ["toolbar", "keyboard dismissed", "keep visible"], available: isTouch),
             row("toolbar-hardware-keyboard", String(localized: "Show Toolbar with Hardware Keyboard"), in: .terminal, icon: "keyboard.badge.ellipsis",

@@ -462,6 +462,7 @@ enum QuickSettingsCatalog {
         #if !os(visionOS)
         entries += [
             toggle(Settings.Connections.backgroundKeepalive),
+            toggle(Settings.KeyboardToolbar.tapShowsKeyboard),
             toggle(Settings.KeyboardToolbar.showWithHardwareKeyboard, set: {
                 SettingsStore.shared.set(Settings.KeyboardToolbar.showWithHardwareKeyboard, $0)
                 NotificationCenter.default.post(name: .keyboardToolbarHardwareSettingChanged, object: nil)

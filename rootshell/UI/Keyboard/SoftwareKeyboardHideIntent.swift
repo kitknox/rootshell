@@ -32,9 +32,9 @@ final class SoftwareKeyboardHideIntentStore {
 
     private let intents = NSMapTable<UIWindow, Box>.weakToStrongObjects()
 
-    func intent(for window: UIWindow?) -> SoftwareKeyboardHideIntent {
+    func intent(for window: UIWindow?, fallback: SoftwareKeyboardHideIntent = .none) -> SoftwareKeyboardHideIntent {
         guard let window else { return .none }
-        return intents.object(forKey: window)?.intent ?? .none
+        return intents.object(forKey: window)?.intent ?? fallback
     }
 
     func oneShotOwner(for window: UIWindow?) -> AnyObject? {
@@ -51,10 +51,7 @@ final class SoftwareKeyboardHideIntentStore {
     func set(_ intent: SoftwareKeyboardHideIntent, for window: UIWindow?,
              oneShotOwner: AnyObject? = nil, oneShotRequestState: AnyObject? = nil) {
         guard let window else { return }
-        guard intent != .none else {
-            intents.removeObject(forKey: window)
-            return
-        }
+        // Keep `.none` so showing the keys overrides a hidden fallback.
         let box = Box(intent)
         if intent.isOneShot {
             box.oneShotOwner = oneShotOwner

@@ -4496,8 +4496,16 @@ extension Ghostty {
             }
             Ghostty.logger.debug("resignFirstResponder() called on terminal \(self.uuid.uuidString.prefix(8))")
             keyboardAccessoryController?.cancelTouchKeyboardInteraction()
+            #if !os(visionOS) && !targetEnvironment(macCatalyst)
+            let wasFirstResponder = isFirstResponder
+            #endif
             let result = super.resignFirstResponder()
             if result {
+                #if !os(visionOS) && !targetEnvironment(macCatalyst)
+                if wasFirstResponder {
+                    keyboardAccessoryController?.recordSystemKeyboardDismissal()
+                }
+                #endif
                 if aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
                 // Ownership ends only on a real focus loss. An incoming
                 // terminal has usually claimed the keyboard already, in which

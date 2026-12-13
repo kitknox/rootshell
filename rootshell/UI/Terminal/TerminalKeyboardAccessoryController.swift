@@ -916,8 +916,30 @@ final class TerminalKeyboardAccessoryController: NSObject {
     var onActiveKeyboardModifiersChanged: ((KeyModifiers) -> Void)?
     /// Window-scoped hide intent; hosts without a window (VNC) keep it local.
     var hideIntent: SoftwareKeyboardHideIntent {
+        guard keysWaitForChevron else { return storedHideIntent() }
+        let intent = storedHideIntent(fallback: .hidden(pinned: false))
+        return intent.isHidden ? .hidden(pinned: true) : intent
+    }
+
+    private func storedHideIntent(fallback: SoftwareKeyboardHideIntent = .none) -> SoftwareKeyboardHideIntent {
         guard let window = host?.keyboardHideIntentWindow else { return localHideIntent }
-        return SoftwareKeyboardHideIntentStore.shared.intent(for: window)
+        return SoftwareKeyboardHideIntentStore.shared.intent(for: window, fallback: fallback)
+    }
+
+    private var keysWaitForChevron: Bool {
+        #if os(visionOS) || targetEnvironment(macCatalyst)
+        return false
+        #else
+        guard let host, host.keyboardHideIntentWindow != nil,
+              !SettingsStore.shared.value(Settings.KeyboardToolbar.tapShowsKeyboard) else { return false }
+        let manager = KeyboardToolbarManager.shared
+        let context = host.keyboardToolbarContext
+        guard let section = manager.section(holding: .builtIn(.dismiss), in: context) else { return false }
+        if case .drawer = section {
+            return !manager.layout(for: context).hiddenKeys.contains(.drawerToggle)
+        }
+        return true
+        #endif
     }
     private var localHideIntent: SoftwareKeyboardHideIntent = .none
     private var usesHideIntent: Bool { host?.keyboardHideIntentWindow != nil }
@@ -959,9 +981,8 @@ final class TerminalKeyboardAccessoryController: NSObject {
         }
     }
     var keyboardPinnedHidden: Bool { hideIntent.isPinned }
-    /// A pinned hide keeps its restore chevron beside a hardware keyboard too:
-    /// taps never restore it, so the toolbar is the only way back.
-    private var pinnedHideShowsToolbar: Bool { toolbarOnlyMode && keyboardPinnedHidden }
+    /// Only an explicit pin overrides the hardware keyboard's toolbar setting.
+    private var pinnedHideShowsToolbar: Bool { toolbarOnlyMode && storedHideIntent().isPinned }
     /// The toolbar row is on loan to a floating, draggable host.
     var toolbarIsDetachedFromScreenEdge = false {
         didSet {
@@ -1610,7 +1631,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
                 self.finishOneShotKeyboard()
             } else if self.usesHideIntent || SettingsStore.shared.value(Settings.KeyboardToolbar.persistent) {
                 self.setHideIntent(.hidden(pinned: false))
-                self.enterToolbarOnlyMode(pinned: false)
+                self.enterToolbarOnlyMode(pinned: self.hideIntent.isPinned)
             } else {
                 // Hosts without a hide-intent window (a remote screen on Mac)
                 // keep the legacy resign path.
@@ -1765,16 +1786,26 @@ final class TerminalKeyboardAccessoryController: NSObject {
         for name in [Notification.Name.settingsDidChange, .duoDisplayDidChange] {
             let sizeObserver = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
+                    guard let self, let host = self.host else { return }
                     #if !os(visionOS) && !targetEnvironment(macCatalyst)
+                    if note.name == .settingsDidChange,
+                       let keys = note.userInfo?[SettingsChange.userInfoKeys] as? [String],
+                       keys.contains(Settings.KeyboardToolbar.tapShowsKeyboard.name),
+                       self.keysWaitForChevron, host.keyboardIsFirstResponder, !self.toolbarOnlyMode,
+                       KeyboardTracker.shared.isSoftwareKeyboardVisible || self.floatingKeyboardOverlay != nil,
+                       self.storedHideIntent() == .none {
+                        // Keep the shown state through the next pane focus.
+                        self.setHideIntent(.none)
+                    }
                     // Before resizing, so the reload that resize asks for joins the handoff's.
                     // Initial hinge discovery at launch only resizes; it is not a display handoff.
                     if note.name == .duoDisplayDidChange, DuoHingeEvents.isSwitchingDisplay,
-                       let host = self?.host, host.keyboardHostView.window != nil, host.keyboardExpectsFocus {
-                        self?.requestHandoffRefresh(display: true)
+                       host.keyboardHostView.window != nil, host.keyboardExpectsFocus {
+                        self.requestHandoffRefresh(display: true)
                     }
                     #endif
                     // A display change always resizes: this observer alone answers it.
-                    guard let self, let host = self.host, let toolbar = self.keyboardAccessory?.toolbarView,
+                    guard let toolbar = self.keyboardAccessory?.toolbarView,
                           note.name == .duoDisplayDidChange
                             || toolbar.rowHeight != host.keyboardSizes.toolbar.height else { return }
                     host.keyboardUpdateAccessoryForTraitCollection()
@@ -2047,6 +2078,24 @@ final class TerminalKeyboardAccessoryController: NSObject {
         leaveToolbarOnlyMode()
     }
 
+    #if !os(visionOS) && !targetEnvironment(macCatalyst)
+    func recordSystemKeyboardDismissal() {
+        guard keysWaitForChevron, !toolbarOnlyMode,
+              floatingKeyboardOverlay == nil,
+              !pendingHandoffRefresh, !DuoHingeEvents.isBroadcastingDisplayChange,
+              let window = host?.keyboardHideIntentWindow else { return }
+        let hingeGeneration = DuoHingeEvents.generation
+        // Let the next responder, sheet or hinge update settle first.
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.host?.keyboardHideIntentWindow === window,
+                  DuoHingeEvents.generation == hingeGeneration, !self.pendingHandoffRefresh,
+                  self.host?.keyboardLostFocusOutsideWindow == true,
+                  self.keysWaitForChevron, self.hideIntent == .none else { return }
+            self.setHideIntent(.hidden(pinned: false))
+        }
+    }
+    #endif
+
     /// Shows the keyboard without touching the window's hide intent.
     private func leaveToolbarOnlyMode() {
         touchKeyboardRequestedWithHardware = KeyboardTracker.shared.isHardwareKeyboard
@@ -2068,14 +2117,14 @@ final class TerminalKeyboardAccessoryController: NSObject {
     /// leave this a no-op.
     func beginOneShotKeyboard() {
         // A delayed sequence can finish after focus moved to another terminal.
-        guard usesHideIntent, host?.keyboardIsFirstResponder == true else { return }
+        guard let window = host?.keyboardHideIntentWindow, host?.keyboardIsFirstResponder == true else { return }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         guard host?.keyboardSoftwareKeyboardRequest == nil else { return }
         #endif
         let intent = hideIntent
         let previous: SoftwareKeyboardHideIntent
         if toolbarOnlyMode, intent.isHidden {
-            previous = intent
+            previous = storedHideIntent(fallback: .hidden(pinned: false))
         } else {
             #if !os(visionOS) && !targetEnvironment(macCatalyst)
             // A hardware keyboard showing only the toolbar.
@@ -2091,7 +2140,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         let requestState: AnyObject? = nil
         #endif
         setHideIntent(.oneShot(returningTo: previous), oneShotRequestState: requestState)
-        oneShotWindow = host?.keyboardHideIntentWindow
+        oneShotWindow = window
         // Same path as the chevron restoring keys in either state.
         leaveToolbarOnlyMode()
     }
@@ -2132,8 +2181,8 @@ final class TerminalKeyboardAccessoryController: NSObject {
               let previous = endOneShotIntent(in: window) else { return }
         oneShotWindow = nil
         guard applying, host?.keyboardHideIntentWindow === window else { return }
-        if case .hidden(let pinned) = previous {
-            enterToolbarOnlyMode(pinned: pinned)
+        if previous.isHidden {
+            enterToolbarOnlyMode(pinned: hideIntent.isPinned)
         } else {
             host?.keyboardReloadInputViews()
             scheduleKeyboardToolbarUpdate(reason: "oneShotKeyboardFinished")

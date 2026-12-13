@@ -449,6 +449,14 @@ struct SettingsTerminalSection: View {
                     .foregroundColor(.secondary)
                     .themedRow()
 
+                SettingToggle(Settings.KeyboardToolbar.tapShowsKeyboard, title: "Tap to Show Keyboard", icon: "hand.tap")
+                    .themedRow()
+
+                Text("Tap the terminal to show the on-screen keyboard. When off, use the toolbar chevron.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .themedRow()
+
                 SettingToggle(Settings.KeyboardToolbar.persistent, title: "Persistent Toolbar", icon: "arrow.up.and.down.text.horizontal")
                     .themedRow()
 
