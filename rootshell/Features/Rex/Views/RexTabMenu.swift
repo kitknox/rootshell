@@ -36,6 +36,13 @@ struct RexTabMenuItems: View {
                     }
                 }
                 if let sessionID = tab.rexSessionId {
+                    if controller.sessions.count > 1 {
+                        Menu("Move Tab to Session", systemImage: "rectangle.stack") {
+                            ForEach(controller.sessions.filter { $0.sessionId != sessionID }, id: \.sessionId) { session in
+                                Button(session.label) { controller.moveWindow(tab, to: session.sessionId) }
+                            }
+                        }
+                    }
                     Button {
                         // The status screen asks for the name.
                         controller.showStatusTab()
@@ -109,6 +116,20 @@ struct RexDetachMenuItems: View {
     }
 }
 
+struct RexSessionOrderMenu: View {
+    let controller: RexController
+    let sessionID: String
+
+    var body: some View {
+        if let move = controller.sessionList.move(sessionID, up: true) {
+            Button("Move Session Up", systemImage: "arrow.up") { controller.moveSession(move) }
+        }
+        if let move = controller.sessionList.move(sessionID, up: false) {
+            Button("Move Session Down", systemImage: "arrow.down") { controller.moveSession(move) }
+        }
+    }
+}
+
 /// Menu of a Rex session's header row in the sidebar. `tab` is any tab of
 /// the session.
 struct RexSessionMenuItems: View {
@@ -127,6 +148,10 @@ struct RexSessionMenuItems: View {
                     controller.renameRequest = sessionID
                 } label: {
                     Label("Rename Session…", systemImage: "pencil.line")
+                }
+                RexSessionOrderMenu(controller: controller, sessionID: sessionID)
+                Button("Collapse Other Sessions", systemImage: "rectangle.compress.vertical") {
+                    controller.setSessionDisclosure(.collapseOthers, sessionID: sessionID)
                 }
             }
             .disabled(!controller.isActive)
@@ -165,6 +190,8 @@ struct RexServerMenuItems: View {
             Label("\(controller.serverKind.name) Sessions…", systemImage: "rectangle.stack")
         }
         Group {
+            Button("Join All", systemImage: "rectangle.stack.badge.plus") { controller.joinAllSessions() }
+                .disabled(!controller.canJoinAll)
             Button {
                 controller.createSession(label: nil)
             } label: {

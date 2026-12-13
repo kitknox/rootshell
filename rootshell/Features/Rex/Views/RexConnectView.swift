@@ -154,7 +154,7 @@ struct RexConnectView: View {
 
     private func forgetTailnet(_ url: URL) {
         RexTailnetServerStore.remove(url)
-        RexLastSessionStore.setSessionID(nil, for: RexEndpoint.tailnet(url: url).storeKey)
+        RexSessionStore.forget(RexEndpoint.tailnet(url: url).storeKey)
         reload()
     }
 
@@ -163,7 +163,7 @@ struct RexConnectView: View {
         forgetCandidate = nil
         do {
             try RexPairingStore.remove(id: server.id)
-            RexLastSessionStore.setSessionID(nil, for: RexEndpoint.paired(id: server.id, name: server.name).storeKey)
+            RexSessionStore.forget(RexEndpoint.paired(id: server.id, name: server.name).storeKey)
             storeError = nil
         } catch {
             storeError = (error as? LocalizedError)?.errorDescription

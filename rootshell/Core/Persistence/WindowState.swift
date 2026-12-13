@@ -101,6 +101,8 @@ nonisolated struct SerializableRexConnection: Codable, Equatable, Sendable {
     /// connection waits for that pane to reconnect; one with none opens
     /// on its own.
     var gatewayTerminalUUID: UUID?
+    /// A reused server connection can have been opened by a second profile.
+    var sessionJoinMode: RexSessionJoinMode?
 }
 
 /// Serializable state for a window

@@ -131,6 +131,15 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
         }
     }
 
+    /// One SSH login may carry separate daemons at different socket paths.
+    /// Wait for discovery before enabling automatic joins for that route.
+    var joinAllKey: String? {
+        if case .gateway(_, _, _, let path) = self {
+            return path.map { storeKey + ":" + $0 }
+        }
+        return storeKey
+    }
+
     /// Whether this build can reach the endpoint at all.
     var isAvailable: Bool {
         switch self {
@@ -198,9 +207,23 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
     }
 }
 
-/// The session last shown for each server, kept on this device only: it
-/// changes with every attach and means nothing to another device's window.
-nonisolated enum RexLastSessionStore {
+/// Session choices are local to this device and keyed like the connection.
+nonisolated enum RexSessionStore {
+    static func joinsAll(for serverKey: String) -> Bool {
+        UserDefaults.standard.bool(forKey: "rexJoinAll." + serverKey)
+    }
+
+    static func setJoinsAll(_ enabled: Bool, for serverKey: String) {
+        let key = "rexJoinAll." + serverKey
+        if enabled { UserDefaults.standard.set(true, forKey: key) }
+        else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
+    static func forget(_ serverKey: String) {
+        setJoinsAll(false, for: serverKey)
+        setSessionID(nil, for: serverKey)
+    }
+
     private static let defaultsKey = "rexLastSessionByServer"
 
     static func sessionID(for serverKey: String) -> String? {

@@ -11,8 +11,42 @@
 
 import SwiftUI
 
+/// Shared by the profile editor and Quick Connect for Rex and rootplex.
+struct RexSessionJoinPicker: View {
+    @Binding var mode: RexSessionJoinMode
+    let preferredName: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Sessions", selection: $mode) {
+                Text("Use server preference").tag(RexSessionJoinMode.server)
+                Text("Join preferred session only").tag(RexSessionJoinMode.preferred)
+                Text("Join all sessions").tag(RexSessionJoinMode.all)
+            }
+            .pickerStyle(.menu)
+            Group {
+                if preferredName.isEmpty {
+                    Text("Show the last session used on this server.")
+                } else {
+                    Text("Show “\(preferredName)” and create it if needed.")
+                }
+                switch mode {
+                case .server:
+                    Text("Use “Always join all sessions” from the server’s Sessions screen on this device.")
+                case .preferred:
+                    EmptyView()
+                case .all:
+                    Text("Open other sessions in the background, including new ones as they appear.")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct RexHostView: View {
-    let controller: RexController
+    @Bindable var controller: RexController
     let disconnect: () -> Void
 
     @Setting(Settings.Theme.themedUI) private var themedUIEnabled
@@ -21,6 +55,14 @@ struct RexHostView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 40
     @State private var renameText = ""
     @State private var confirmsStop = false
+
+    private var sessionHosts: [RexController] {
+        RexController.all.filter { $0.isActive && $0.hostWindowId == controller.hostWindowId }
+            .sorted {
+                ($0.serverName, $0.kindLabel, $0.gatewayUUID.uuidString) <
+                ($1.serverName, $1.kindLabel, $1.gatewayUUID.uuidString)
+            }
+    }
 
     var body: some View {
         // The tab's theme, as the other gateway screens take it.
@@ -34,6 +76,11 @@ struct RexHostView: View {
             .environment(\.sheetThemeColors, theme.themeColors)
             .tint(theme.accentColor)
             .environment(\.colorScheme, theme.colorScheme ?? systemColorScheme)
+            .confirmationDialog("New Session on Host", isPresented: $controller.choosingSessionHost) {
+                ForEach(sessionHosts, id: \.gatewayUUID) { host in
+                    Button("\(host.serverName) · \(host.kindLabel)") { host.createSession(label: nil) }
+                }
+            }
             .alert("Rename Session", isPresented: Binding(
                 get: { controller.renameRequest != nil },
                 set: { if !$0 { controller.renameRequest = nil } }
@@ -104,6 +151,20 @@ struct RexHostView: View {
                             .multilineTextAlignment(.center)
                     }
                     actions
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("Always join all sessions", isOn: $controller.alwaysJoinAllSessions)
+                            .disabled(controller.usesServerJoinPreference && controller.endpoint.joinAllKey == nil)
+                        Group {
+                            if controller.usesServerJoinPreference {
+                                Text("Open all sessions on this server now and whenever you connect. New sessions open as they appear.")
+                            } else {
+                                Text("The connection settings override the server preference. Changes here apply only to this connection.")
+                            }
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: 420)
                     remoteControl
                     if controller.showsGatewayCard {
                         Text("The shell this connection came in on is underneath. Disconnecting, or Esc, goes back to it.")
@@ -175,18 +236,8 @@ struct RexHostView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(sessions, id: \.sessionId) { session in
-                    let sessionID = session.sessionId
-                    RexSessionRow(
-                        label: session.label,
-                        isOpen: controller.attachedSessionIDs.contains(sessionID),
-                        windowCount: controller.windowCounts[sessionID],
-                        open: { open(sessionID) },
-                        newTab: { controller.requestNewWindow(inSession: sessionID) },
-                        rename: { controller.renameRequest = sessionID },
-                        detach: { controller.detachSession(sessionID) },
-                        close: { controller.closeRequest = sessionID }
-                    )
-                    if sessionID != sessions.last?.sessionId {
+                    RexSessionRow(controller: controller, session: session)
+                    if session.sessionId != sessions.last?.sessionId {
                         Divider().padding(.leading, 52)
                     }
                 }
@@ -197,12 +248,6 @@ struct RexHostView: View {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             }
         }
-    }
-
-    /// Opens a session that is not showing, shows one that is, and gives an
-    /// open one with no tabs its first.
-    private func open(_ sessionID: String) {
-        controller.attachSession(sessionID)
     }
 
     // MARK: - Actions
@@ -233,7 +278,11 @@ struct RexHostView: View {
                 Label("New Session", systemImage: "plus.rectangle.on.rectangle")
             }
             .buttonStyle(.borderedProminent)
+            Button("Join All", systemImage: "rectangle.stack.badge.plus") { controller.joinAllSessions() }
+                .buttonStyle(.bordered)
+                .disabled(!controller.canJoinAll)
             Menu {
+                Button("New Session on Host…", systemImage: "desktopcomputer") { controller.choosingSessionHost = true }
                 Button("Reopen Closed", systemImage: "arrow.uturn.backward") { controller.reopenClosed() }
                 Button("Refresh Sessions", systemImage: "arrow.clockwise") { controller.refreshSessions() }
                 if controller.canStopServer {
@@ -256,23 +305,20 @@ struct RexHostView: View {
 /// One of the server's sessions: whether it is open here, and what can be
 /// done to it.
 private struct RexSessionRow: View {
-    let label: String
-    let isOpen: Bool
-    /// Known only for a session open here.
-    let windowCount: Int?
-    let open: () -> Void
-    let newTab: () -> Void
-    let rename: () -> Void
-    let detach: () -> Void
-    let close: () -> Void
+    let controller: RexController
+    let session: RexSessionSummary
 
-    private var hasTabs: Bool { (windowCount ?? 0) > 0 }
+    private var sessionID: String { session.sessionId }
+    private var isOpen: Bool { controller.attachedSessionIDs.contains(sessionID) }
+    private var windowCount: Int { controller.windowCounts[sessionID] ?? 0 }
+
+    private func open() { controller.attachSession(sessionID) }
 
     private var detail: String {
         guard isOpen else {
             return String(localized: "Not open here", comment: "Rex session row: not attached in this app")
         }
-        switch windowCount ?? 0 {
+        switch windowCount {
         case 0: return String(localized: "Open here, no tabs", comment: "Rex session row")
         case 1: return String(localized: "Open here, 1 tab", comment: "Rex session row")
         case let count: return String(localized: "Open here, \(count) tabs", comment: "Rex session row")
@@ -281,7 +327,7 @@ private struct RexSessionRow: View {
 
     private var primaryTitle: LocalizedStringKey {
         if !isOpen { return "Open" }
-        return hasTabs ? "Show" : "New Tab"
+        return windowCount > 0 ? "Show" : "New Tab"
     }
 
     var body: some View {
@@ -291,7 +337,7 @@ private struct RexSessionRow: View {
                 .foregroundStyle(isOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(label)
+                Text(session.label)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
                 Text(detail)
@@ -303,21 +349,26 @@ private struct RexSessionRow: View {
                 .buttonStyle(.bordered)
             Menu {
                 if isOpen {
-                    Button("New Tab", systemImage: "plus.rectangle.on.rectangle", action: newTab)
-                    Button("Rename Session…", systemImage: "pencil", action: rename)
-                    Button("Detach", systemImage: "eject", action: detach)
+                    Button("New Tab", systemImage: "plus.rectangle.on.rectangle") {
+                        controller.requestNewWindow(inSession: sessionID)
+                    }
+                    Button("Detach", systemImage: "eject") { controller.detachSession(sessionID) }
                 } else {
                     Button("Open", systemImage: "rectangle.stack", action: open)
                 }
+                Button("Rename Session…", systemImage: "pencil") { controller.renameRequest = sessionID }
+                RexSessionOrderMenu(controller: controller, sessionID: sessionID)
                 Divider()
-                Button("Close Session…", systemImage: "xmark", role: .destructive, action: close)
+                Button("Close Session…", systemImage: "xmark", role: .destructive) {
+                    controller.closeRequest = sessionID
+                }
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.title3)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(Text("More for \(label)"))
+            .accessibilityLabel(Text("More for \(session.label)"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

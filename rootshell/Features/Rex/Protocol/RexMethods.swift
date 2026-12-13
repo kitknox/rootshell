@@ -26,6 +26,14 @@ nonisolated struct RexNewLayout: Encodable, Sendable {
     }
 }
 
+nonisolated struct RexSessionRef: Encodable, Sendable {
+    let sessionId: String
+}
+
+nonisolated struct RexSessionListResult: Decodable, Sendable {
+    let sessions: [RexSessionSummary]?
+}
+
 nonisolated struct RexSessionCreate: Encodable, Sendable {
     struct Window: Encodable, Sendable {
         var windowLabel: String?
@@ -37,6 +45,18 @@ nonisolated struct RexSessionCreate: Encodable, Sendable {
 
 nonisolated struct RexSessionCreated: Decodable, Sendable {
     let sessionId: String
+}
+
+nonisolated struct RexMoveSession: Encodable, Equatable, Sendable {
+    let sessionId: String
+    let beforeSessionId: String?
+}
+
+nonisolated struct RexTransferWindow: Encodable, Sendable {
+    let sessionId: String
+    let windowId: String
+    let toSessionId: String
+    var focus = true
 }
 
 nonisolated struct RexSetSessionLabel: Encodable, Sendable {

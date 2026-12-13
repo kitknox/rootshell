@@ -16,7 +16,7 @@ final class RexPaneSession: TerminalSession {
     let pty = TerminalPTY()
     private(set) var isRunning = false
 
-    let sessionID: String
+    var sessionID: String
     let blockID: String
     private(set) weak var controller: RexController?
 

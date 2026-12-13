@@ -10,6 +10,27 @@
 
 import Foundation
 
+/// A profile can override this device's per-server session preference.
+nonisolated enum RexSessionJoinMode: String, Codable, Sendable {
+    case server
+    case preferred
+    case all
+
+    /// An older history record can carry Rex auto-start without a join mode.
+    static func merged(local: Self?, remote: Self?, remoteAutoEnable: Bool?) -> Self? {
+        guard let remoteAutoEnable else { return local }
+        return remoteAutoEnable ? (remote ?? local) : nil
+    }
+
+    func joinsAll(serverPreference: @autoclosure () -> Bool) -> Bool {
+        switch self {
+        case .server: serverPreference()
+        case .preferred: false
+        case .all: true
+        }
+    }
+}
+
 nonisolated enum RexServerKind: String, Codable, Hashable, Sendable, CaseIterable {
     case rex, rootplex
 

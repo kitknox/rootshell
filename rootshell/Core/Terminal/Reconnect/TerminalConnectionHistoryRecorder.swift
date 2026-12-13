@@ -109,6 +109,7 @@ final class TerminalConnectionHistoryRecorder {
                 herdrCoreAutoEnable: sshConfig.herdrCoreAutoEnable,
                 rexAutoEnable: sshConfig.rexAutoEnable,
                 rexServerKind: sshConfig.rexServerKind,
+                rexSessionJoinMode: sshConfig.rexSessionJoinMode,
                 launchCommand: sshConfig.launchCommand,
                 launchCommandMode: sshConfig.launchCommandMode,
                 terminalType: sshConfig.terminalType,

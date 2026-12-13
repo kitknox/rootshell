@@ -192,6 +192,7 @@ struct ProfileEditorSheet: View {
     // The host's Rex server (in the same picker)
     @State private var enableRex: Bool = false
     @State private var rexServerKind: RexServerKind = .rex
+    @State private var rexSessionJoinMode: RexSessionJoinMode = .server
 
     // Globals the multiplexer captions fall back to. Observed rather than read
     // directly so the captions refresh when Settings change; the values
@@ -1563,11 +1564,7 @@ struct ProfileEditorSheet: View {
                     .foregroundColor(.secondary)
                     .themedRow()
             } else if tmuxLaunchSelection.wrappedValue.rexEnabled {
-                Text(multiplexerCaptionSessionName.isEmpty
-                     ? "Open the host's \(rexServerKind.name) server on connect and show the session last used"
-                     : "Open the host's \(rexServerKind.name) server on connect and attach to or create session \"\(multiplexerCaptionSessionName)\"")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                RexSessionJoinPicker(mode: $rexSessionJoinMode, preferredName: multiplexerCaptionSessionName)
                     .themedRow()
             } else if tmuxLaunchSelection.wrappedValue == .herdrCore {
                 Text("List the terminals in herdr-core session \"\(multiplexerCaptionSessionName)\" on connect")
@@ -2038,6 +2035,7 @@ struct ProfileEditorSheet: View {
             enableHerdrCore = config.herdrCoreAutoEnable
             enableRex = config.rexAutoEnable
             rexServerKind = config.rexServerKind ?? .rex
+            rexSessionJoinMode = config.rexSessionJoinMode ?? .server
 
             // Load launch command
             launchCommand = config.launchCommand ?? ""
@@ -2133,6 +2131,7 @@ struct ProfileEditorSheet: View {
             enableHerdrCore = entry.herdrCoreAutoEnable ?? false
             enableRex = entry.rexAutoEnable ?? false
             rexServerKind = entry.rexServerKind ?? .rex
+            rexSessionJoinMode = entry.rexSessionJoinMode ?? .server
 
             // Launch command from history
             launchCommand = entry.launchCommand ?? ""
@@ -2285,6 +2284,7 @@ struct ProfileEditorSheet: View {
         finalConfig.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh
         finalConfig.rexAutoEnable = enableRex && connectionProtocol != .mosh
         finalConfig.rexServerKind = enableRex && connectionProtocol != .mosh ? rexServerKind : nil
+        finalConfig.rexSessionJoinMode = finalConfig.rexServerKind == nil ? nil : rexSessionJoinMode
 
         // TERM override. Empty (or malformed) means inherit the global default
         // rather than pinning a value that would silently fall back anyway.

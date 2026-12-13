@@ -27,14 +27,18 @@ enum TabSidebarCollapseStore {
     }
 }
 
+@MainActor
 enum TabSidebarGroupCollapseStore {
     static func load() -> Set<String> {
         Set(SettingsStore.shared.get(Settings.Sidebar.collapsedGroups))
     }
 
-    static func save(_ collapsed: Set<String>, knownGroups: Set<String>) {
-        let pruned = collapsed.intersection(knownGroups)
-        SettingsStore.shared.set(Settings.Sidebar.collapsedGroups, pruned.sorted())
+    static func update(_ change: (inout Set<String>) -> Void) {
+        let saved = load()
+        var collapsed = saved
+        change(&collapsed)
+        guard collapsed != saved else { return }
+        SettingsStore.shared.set(Settings.Sidebar.collapsedGroups, collapsed.sorted())
     }
 }
 
@@ -591,14 +595,8 @@ struct VerticalTabSidebar: View {
             })
             TabSidebarCollapseStore.save(newValue, knownGateways: known)
         }
-        .onChange(of: collapsedGroups) { _, newValue in
-            // herdr workspace headers have their own keys.
-            var known = Set(tabsModel.availableGroups.map { $0.id.rawValue })
-            for tab in tabsModel.tabs where tab.isHerdrWindow {
-                guard let ownerID = tab.owningGatewayTerminalUUID, let workspaceId = tab.herdrWorkspaceId else { continue }
-                known.insert(Self.herdrWorkspaceCollapseKey(ownerID: ownerID, workspaceId: workspaceId))
-            }
-            TabSidebarGroupCollapseStore.save(newValue, knownGroups: known)
+        .onChange(of: collapsedGroups) { previous, current in
+            saveCollapsedGroups(from: previous, to: current)
         }
         .onChange(of: tabsModel.groupingInputsRevision) { _, _ in
             if !canReorderSections {
@@ -609,6 +607,11 @@ struct VerticalTabSidebar: View {
             if !canReorderSections {
                 draggingSectionID = nil
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .rexSessionDisclosureChanged)) { note in
+            guard let change = note.object as? RexSessionDisclosureChange,
+                  RexController.controller(forGateway: change.gateway)?.tabsModel === tabsModel else { return }
+            change.apply(to: &collapsedGroups)
         }
         .onReceive(NotificationCenter.default.publisher(for: .tabSwitcherVisibilityChanged)) { note in
             guard let visible = note.userInfo?["visible"] as? Bool else { return }
@@ -1098,6 +1101,31 @@ struct VerticalTabSidebar: View {
             }
         case .flat, .windowRow:
             onSelectTab(row.tab.id)
+        }
+    }
+
+    private func saveCollapsedGroups(from previous: Set<String>, to current: Set<String>) {
+        // Another window may have saved a change since this sidebar opened.
+        // Merge only our edits and prune groups absent from every live window.
+        let others = TerminalWindowRegistry.allTabsModels().filter { $0 !== tabsModel }
+        var known = Set<String>()
+        for model in [tabsModel] + others {
+            known.formUnion(model.availableGroups.map { $0.id.rawValue })
+            for tab in model.tabs where tab.isHerdrWindow {
+                guard let ownerID = tab.owningGatewayTerminalUUID, let workspaceId = tab.herdrWorkspaceId else { continue }
+                known.insert(Self.herdrWorkspaceCollapseKey(ownerID: ownerID, workspaceId: workspaceId))
+            }
+        }
+        // An attached Rex session can temporarily have no tab.
+        for controller in RexController.all {
+            for id in controller.attachedSessionIDs {
+                known.insert(TabGroupID.rex(ownerID: controller.gatewayUUID, sessionID: id).rawValue)
+            }
+        }
+        TabSidebarGroupCollapseStore.update { saved in
+            saved.subtract(previous.subtracting(current))
+            saved.formUnion(current.subtracting(previous))
+            saved.formIntersection(known)
         }
     }
 

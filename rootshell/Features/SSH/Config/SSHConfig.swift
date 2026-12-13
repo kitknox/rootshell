@@ -195,6 +195,7 @@ struct SSHConfig: Codable, Hashable {
     /// Mosh). A separate flag for the same reason as herdr-core's.
     var rexAutoEnable: Bool = false
     var rexServerKind: RexServerKind?
+    var rexSessionJoinMode: RexSessionJoinMode?
 
     /// The Rex session this connection opens, by its label; nil opens the
     /// one last shown, or the server's first.
@@ -653,7 +654,7 @@ struct SSHConfig: Codable, Hashable {
         case host, port, username, authMethod, cachedIP, jumpHost, extraJumpHosts
         case hssShorthand, cloudInstanceLabel, agentConfig, gpgAgentConfig, askpassConfig, portForwardConfig
         case tmuxAutoEnable, tmuxAutoMode, herdrAutoEnable, herdrAutoMode, zmxAutoEnable, launchCommand, launchCommandMode, fallbackKeyIDs, keyResolutionHints
-        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable, rexServerKind
+        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable, rexServerKind, rexSessionJoinMode
     }
 
     init(from decoder: Decoder) throws {
@@ -679,6 +680,7 @@ struct SSHConfig: Codable, Hashable {
         zmxAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .zmxAutoEnable) ?? false
         herdrCoreAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrCoreAutoEnable) ?? false
         rexServerKind = try container.decodeIfPresent(RexServerKind.self, forKey: .rexServerKind)
+        rexSessionJoinMode = try container.decodeIfPresent(RexSessionJoinMode.self, forKey: .rexSessionJoinMode)
         rexAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .rexAutoEnable) ?? false
         launchCommand = try container.decodeIfPresent(String.self, forKey: .launchCommand)
         launchCommandMode = try container.decodeIfPresent(LaunchCommandMode.self, forKey: .launchCommandMode) ?? .afterConnect
@@ -1160,6 +1162,7 @@ extension SSHConfig {
         config.herdrCoreAutoEnable = false
         config.rexAutoEnable = false
         config.rexServerKind = nil
+        config.rexSessionJoinMode = nil
         config.multiplexerSessionName = target.sessionName
         config.remoteCommand = nil
         config.launchCommand = nil

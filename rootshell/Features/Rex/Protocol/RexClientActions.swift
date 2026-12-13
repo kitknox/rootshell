@@ -40,10 +40,44 @@ nonisolated struct RexClientActionInfo: Encodable, Sendable {
     }
 }
 
+/// Only the sidebar in the gateway's window owns its current collapsed groups.
+nonisolated struct RexSessionDisclosureChange: Sendable {
+    let gateway: UUID
+    let action: RexClientAction
+    let target: String
+    let groups: Set<String>
+
+    func apply(to collapsed: inout Set<String>) {
+        switch action {
+        case .collapseSession: collapsed.insert(target)
+        case .expandSession: collapsed.remove(target)
+        case .collapseOthers:
+            collapsed.formUnion(groups)
+            collapsed.remove(target)
+        default: break
+        }
+    }
+}
+
 /// The actions this client performs itself, by the names bindings and
 /// `rex do` use for them.
 nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     case openURL = "client.url.open"
+    case newSession = "session.new"
+    case newSessionOnHost = "session.new.on_host"
+    case switchSession = "session.switch"
+    case selectSession = "session.select"
+    case nextSession = "session.next"
+    case previousSession = "session.previous"
+    case renameSession = "session.rename"
+    case closeSession = "session.close"
+    case undoClose = "session.undo_close"
+    case refreshSessions = "session.refresh"
+    case collapseSession = "session.collapse"
+    case expandSession = "session.expand"
+    case collapseOthers = "session.collapse_others"
+    case moveTabToPreviousSession = "client.tab.move_to_previous_session"
+    case moveTabToNextSession = "client.tab.move_to_next_session"
     case newTab = "client.tab.new"
     case closeTab = "client.tab.close"
     case nextTab = "client.tab.next"
@@ -59,12 +93,38 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     case minimizeAllFloating = "pane.minimize_all_floating"
 
     var info: RexClientActionInfo {
-        RexClientActionInfo(name: rawValue, title: title, description: summary, category: category)
+        var info = RexClientActionInfo(name: rawValue, title: title, description: summary, category: category)
+        if [.selectSession, .collapseSession, .expandSession, .collapseOthers].contains(self) {
+            var schema = RexClientActionInfo.Schema(properties: [
+                "session_id": .init(description: "The session ID on this server.")
+            ])
+            if self == .selectSession {
+                schema.required = ["session_id"]
+                schema.properties["window_id"] = .init(description: "The window to show in that session.")
+            }
+            info.args = schema
+        }
+        return info
     }
 
     private var title: String {
         switch self {
         case .openURL: return "Open URL"
+        case .newSession: return "New Session"
+        case .newSessionOnHost: return "New Session on Host…"
+        case .switchSession: return "Change Session…"
+        case .selectSession: return "Go to Session"
+        case .nextSession: return "Next Session"
+        case .previousSession: return "Previous Session"
+        case .renameSession: return "Rename Session"
+        case .closeSession: return "Close Session"
+        case .undoClose: return "Undo Close"
+        case .refreshSessions: return "Refresh Sessions"
+        case .collapseSession: return "Collapse Session"
+        case .expandSession: return "Expand Session"
+        case .collapseOthers: return "Collapse Other Sessions"
+        case .moveTabToPreviousSession: return "Move Tab to Previous Session"
+        case .moveTabToNextSession: return "Move Tab to Next Session"
         case .newTab: return "New Tab"
         case .closeTab: return "Close Tab"
         case .nextTab: return "Next Tab"
@@ -94,7 +154,11 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     private var category: String {
         switch self {
         case .openURL: return "Client"
-        case .newTab, .closeTab, .nextTab, .previousTab, .gotoTab: return "Tabs"
+        case .newSession, .newSessionOnHost, .switchSession, .selectSession, .nextSession, .previousSession,
+             .renameSession, .closeSession, .undoClose, .refreshSessions, .collapseSession, .expandSession,
+             .collapseOthers: return "Session"
+        case .newTab, .closeTab, .nextTab, .previousTab, .gotoTab,
+             .moveTabToPreviousSession, .moveTabToNextSession: return "Tabs"
         default: return "Pane"
         }
     }

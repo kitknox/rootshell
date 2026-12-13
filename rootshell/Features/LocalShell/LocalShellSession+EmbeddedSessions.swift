@@ -136,6 +136,7 @@ extension LocalShellSession {
             zmxAutoEnable: config.zmxAutoEnable,
             rexAutoEnable: config.rexAutoEnable,
             rexServerKind: config.rexServerKind,
+            rexSessionJoinMode: config.rexSessionJoinMode,
             remoteCommand: config.remoteCommand,
             remoteCommandPolicy: config.remoteCommandPolicy,
             multiplexerSessionName: config.multiplexerSessionName
@@ -341,6 +342,7 @@ extension LocalShellSession {
             zmxAutoEnable: config.zmxAutoEnable,
             rexAutoEnable: config.rexAutoEnable,
             rexServerKind: config.rexServerKind,
+            rexSessionJoinMode: config.rexSessionJoinMode,
             launchCommand: config.launchCommand,
             launchCommandMode: config.launchCommandMode,
             terminalType: config.terminalType,

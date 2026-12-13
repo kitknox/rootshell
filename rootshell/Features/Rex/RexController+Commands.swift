@@ -73,7 +73,45 @@ extension RexController {
         tabsModel.pendingScrollToTabID = gatewayTabID
     }
 
+    func setSessionDisclosure(_ action: RexClientAction, sessionID: String) {
+        func group(_ id: String) -> String {
+            TabGroupID.rex(ownerID: gatewayUUID, sessionID: id).rawValue
+        }
+        let change = RexSessionDisclosureChange(gateway: gatewayUUID, action: action, target: group(sessionID),
+                                                groups: Set(attachedSessionIDs.map(group)))
+        // A key binding or remote action can run before the sidebar exists.
+        TabSidebarGroupCollapseStore.update { change.apply(to: &$0) }
+        NotificationCenter.default.post(name: .rexSessionDisclosureChanged, object: change)
+    }
+
     // MARK: - Windows
+
+    func moveWindow(_ tab: TabModel, to id: String) {
+        perform { try await self.transferWindow(tab, to: id) }
+    }
+
+    func transferWindow(_ tab: TabModel, to id: String) async throws {
+        guard isActive, let channel, let source = tab.rexSessionId, let window = tab.rexWindowId,
+              source != id, sessionList.ids.contains(id), tabs[window] === tab else {
+            throw RexActionFailure.refused("Choose another session on this server")
+        }
+        try await ensureAttached(id)
+        guard self.channel === channel else { throw RexError.closed }
+        let sessions: Set = [source, id]
+        try await windowPlacements.acquire(sessions)
+        defer { finishPlacement(sessions, on: channel) }
+        guard self.channel === channel, tab.rexSessionId == source, tabs[window] === tab,
+              attachedSessionIDs.contains(id) else {
+            throw RexActionFailure.refused("The tab or session changed")
+        }
+        // Read the destination first so the original tab and any local panes
+        // travel with the window before the source prunes its missing windows.
+        viewRefetchWanted.insert(source)
+        try await outcome(of: channel.send("session.transfer_window",
+            RexTransferWindow(sessionId: source, windowId: window, toSessionId: id)))
+        try await readPlacedView(id, on: channel)
+        if tabsModel?.selectedTabID == tab.id { selectedTabDidChange() }
+    }
 
     /// Opens a new window in the session of `tab`, right after `tab`'s
     /// window, and shows it. `directory` is a folder on the server; nil
@@ -93,8 +131,10 @@ extension RexController {
         guard isActive, let channel, let sessionID = targetSessionID(for: tab) else {
             throw RexActionFailure.refused("rootshell is not connected")
         }
+        try await windowPlacements.acquire([sessionID])
+        defer { finishPlacement([sessionID], on: channel) }
+        guard self.channel === channel, attachedSessionIDs.contains(sessionID) else { throw RexError.closed }
         let pane = tab?.focusedTerminal
-        let generation = self.generation
         // The server appends a new window; the one after the source is
         // where it moves to. Nil when the source is last or not in this session.
         let windows = views[sessionID]?.windows.map(\.windowId) ?? []
@@ -102,38 +142,28 @@ extension RexController {
             ? tab?.rexWindowId.flatMap { windows.firstIndex(of: $0) }
                 .flatMap { $0 + 1 < windows.count ? windows[$0 + 1] : nil }
             : nil
-        if nextWindowID != nil { placingWindowSessions.insert(sessionID) }
         var directory = directory
         if directory == nil, let binding = pane?.rexPaneBinding {
             directory = await refreshWorkingDirectory(for: binding) ?? pane?.rexWorkingDirectory
         }
-        var windowID: String?
-        var failure: Error?
-        do {
-            let reply = try await channel.request(
-                "session.new_window",
-                RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory)),
-                as: RexNewWindowResult.self)
-            windowID = reply.value.windowId
-            if let windowID, let nextWindowID {
-                _ = try await channel.request(
-                    "session.move_window",
-                    RexMoveWindow(sessionId: sessionID, windowId: windowID, beforeWindowId: nextWindowID),
-                    as: RexEmptyPayload.self)
-            }
-        } catch {
-            failure = error
+        guard self.channel === channel else { throw RexError.closed }
+        viewRefetchWanted.insert(sessionID)
+        let reply = try await channel.request(
+            "session.new_window",
+            RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory)),
+            as: RexNewWindowResult.self)
+        guard let windowID = reply.value.windowId else { return }
+        if let nextWindowID {
+            _ = try await channel.request(
+                "session.move_window",
+                RexMoveWindow(sessionId: sessionID, windowId: windowID, beforeWindowId: nextWindowID),
+                as: RexEmptyPayload.self)
         }
-        placingWindowSessions.remove(sessionID)
-        if let failure {
-            if self.generation == generation { fetchView(sessionID) }
-            throw failure
-        }
-        guard self.generation == generation, let windowID else { return }
+        guard self.channel === channel else { throw RexError.closed }
         // Done once the tab shows and is selected, so a later action (a
         // close, say) finds the new tab rather than the one before it.
         pendingSelection = windowID
-        try await showCurrentView(sessionID)
+        try await readPlacedView(sessionID, on: channel)
         guard let tab = tabs[windowID], let tabsModel else {
             throw RexActionFailure.failed("The new tab was made on the server but did not show here")
         }

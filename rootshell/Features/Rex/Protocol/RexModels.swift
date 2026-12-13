@@ -11,9 +11,94 @@
 
 import Foundation
 
+/// A transfer reserves both sessions together so opposite moves can't
+/// deadlock. Operations on unrelated sessions can still run concurrently.
+@MainActor
+final class RexWindowPlacements {
+    private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var generation = UUID()
+
+    func contains(_ id: String) -> Bool { held[id] != nil }
+
+    func acquire(_ ids: Set<String>) async throws {
+        let generation = self.generation
+        while let busy = ids.first(where: { contains($0) }) {
+            await withCheckedContinuation { held[busy, default: []].append($0) }
+            guard generation == self.generation else { throw RexError.closed }
+        }
+        try Task.checkCancellation()
+        for id in ids { held[id] = [] }
+    }
+
+    func release(_ ids: Set<String>) {
+        for id in ids {
+            for waiter in held.removeValue(forKey: id) ?? [] { waiter.resume() }
+        }
+    }
+
+    func reset() {
+        generation = UUID()
+        release(Set(held.keys))
+    }
+}
+
 nonisolated struct RexSessionSummary: Codable, Hashable, Sendable {
     let sessionId: String
     let label: String
+}
+
+/// The server's display order is independent of the order attachments finish.
+nonisolated struct RexSessionList {
+    private(set) var sessions: [RexSessionSummary] = []
+    private(set) var sequence = 0
+
+    var ids: [String] { sessions.map(\.sessionId) }
+
+    /// A list read can race a create, rename or destroy on the event stream.
+    mutating func replace(_ list: [RexSessionSummary], at seq: Int) {
+        guard seq >= sequence else { return }
+        sequence = seq
+        sessions = list
+    }
+
+    /// Newly created sessions can attach before their creation event arrives.
+    func ordered(_ attached: [String]) -> [String] {
+        var remaining = Set(attached)
+        let known = ids.filter { remaining.remove($0) != nil }
+        return known + attached.filter { remaining.remove($0) != nil }
+    }
+
+    func missing(excluding open: Set<String>) -> [String] {
+        var seen = open
+        return ids.filter { seen.insert($0).inserted }
+    }
+
+    mutating func moved(_ id: String, before: String?, at seq: Int) -> Bool {
+        guard seq > sequence else { return true }
+        guard let index = sessions.firstIndex(where: { $0.sessionId == id }) else { return false }
+        var list = sessions
+        let session = list.remove(at: index)
+        if let before {
+            guard let destination = list.firstIndex(where: { $0.sessionId == before }) else { return false }
+            list.insert(session, at: destination)
+        } else {
+            list.append(session)
+        }
+        replace(list, at: seq)
+        return true
+    }
+
+    func neighbor(of id: String, forward: Bool, wrap: Bool) -> String? {
+        guard sessions.count > 1, let index = sessions.firstIndex(where: { $0.sessionId == id }) else { return nil }
+        let next = index + (forward ? 1 : -1)
+        guard wrap || sessions.indices.contains(next) else { return nil }
+        return sessions[(next + sessions.count) % sessions.count].sessionId
+    }
+
+    func move(_ id: String, up: Bool) -> RexMoveSession? {
+        guard let other = neighbor(of: id, forward: !up, wrap: false) else { return nil }
+        return RexMoveSession(sessionId: id, beforeSessionId: up ? other : neighbor(of: other, forward: true, wrap: false))
+    }
 }
 
 /// `[x, y, w, h]` as fractions of the window.

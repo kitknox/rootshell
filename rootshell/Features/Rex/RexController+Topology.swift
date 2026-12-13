@@ -15,7 +15,7 @@ import UIKit
 extension RexController {
 
     /// Applies a view unless a newer one is already shown.
-    func apply(_ view: RexSessionView) {
+    func apply(_ view: RexSessionView, selectActive: Bool = true) {
         guard let tabsModel, attachedSessionIDs.contains(view.sessionId) else { return }
         if let current = views[view.sessionId], current.revision >= view.revision { return }
         let panesBefore = Set(paneViews.keys)
@@ -23,7 +23,6 @@ extension RexController {
         let first = views[view.sessionId] == nil
         views[view.sessionId] = view
         windowCounts[view.sessionId] = view.windows.count
-        RexLastSessionStore.setSessionID(view.sessionId, for: endpoint.storeKey)
 
         var liveWindows: Set<String> = []
         var liveBlocks: Set<String> = []
@@ -53,7 +52,7 @@ extension RexController {
                     tabsModel.pendingScrollToTabID = tab.id
                 }
             }
-        } else if first, let active = view.activeWindowId, let tab = tabs[active], selectionIsGateways {
+        } else if selectActive, first, let active = view.activeWindowId, let tab = tabs[active], selectionIsGateways {
             // The server's active window is followed only when the session
             // is first shown; after that the selection is this window's own.
             tabsModel.selectedTabID = tab.id
@@ -74,6 +73,7 @@ extension RexController {
     private func ensureTab(for window: RexWindow, in view: RexSessionView, after previous: TabModel?) -> TabModel {
         let label = window.hasDefaultLabel ? nil : window.label
         if let existing = tabs[window.windowId], tabsModel?.tabs.contains(where: { $0 === existing }) == true {
+            existing.rexSessionId = view.sessionId
             existing.rexSessionLabel = view.label
             if existing.rexWindowLabel != label {
                 existing.rexWindowLabel = label
@@ -120,8 +120,11 @@ extension RexController {
         let binding = Ghostty.TerminalView.RexPaneBinding(
             gatewayUUID: gatewayUUID, sessionID: sessionID, blockID: block.blockId)
         if let existing = paneViews[block.blockId] {
-            if existing.rexPaneBinding != binding { existing.rexPaneBinding = binding }
             if existing.containingTabID != tab.id { existing.containingTabID = tab.id }
+            if existing.rexPaneBinding != binding {
+                existing.rexPaneBinding = binding
+                reattachTransferredPane(binding)
+            }
             return
         }
         guard let ghosttyApp, let tabsModel else { return }

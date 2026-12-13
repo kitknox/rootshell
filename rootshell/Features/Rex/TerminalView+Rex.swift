@@ -28,6 +28,7 @@ extension Ghostty.TerminalView {
     func startRex(
         sessionLabel: String?,
         sessionID: String? = nil,
+        joinMode: RexSessionJoinMode? = nil,
         kind: RexServerKind = .rex,
         socketPath: String? = nil,
         instanceID: String? = nil,
@@ -37,7 +38,7 @@ extension Ghostty.TerminalView {
               let tabsModel = TmuxWindowRegistry.tabsModel(for: windowId) else { return }
         RexController.start(
             on: self, tabsModel: tabsModel, sessionLabel: sessionLabel, sessionID: sessionID,
-            kind: kind, socketPath: socketPath, instanceID: instanceID, restoring: saved)
+            joinMode: joinMode, kind: kind, socketPath: socketPath, instanceID: instanceID, restoring: saved)
     }
 
     /// Auto-start hook for connections whose profile opens Rex.
@@ -64,7 +65,8 @@ extension Ghostty.TerminalView {
         }
         guard let sshConfig, sshConfig.rexAutoEnable else { return }
         if let remoteCommand = sshConfig.remoteCommand, !remoteCommand.isEmpty { return }
-        startRex(sessionLabel: sshConfig.rexSessionLabelForConnection, kind: sshConfig.rexServerKind ?? .rex)
+        startRex(sessionLabel: sshConfig.rexSessionLabelForConnection,
+                 joinMode: sshConfig.rexSessionJoinMode ?? .server, kind: sshConfig.rexServerKind ?? .rex)
     }
 
     /// This pane's connection carries a Rex server and its card is showing.

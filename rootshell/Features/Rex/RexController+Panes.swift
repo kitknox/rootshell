@@ -42,6 +42,23 @@ extension RexController {
         }
     }
 
+    /// A transferred block keeps its ID, but its stream and input must use
+    /// the destination session. The destination view may arrive first.
+    func reattachTransferredPane(_ binding: Ghostty.TerminalView.RexPaneBinding) {
+        let id = binding.blockID
+        blockStreams.removeValue(forKey: id)?.stop(end: true)
+        tickets[id] = nil
+        if let session = paneSessions[id] {
+            session.sessionID = binding.sessionID
+            session.isStreamLive = false
+            session.resizes = RexResizeQueue()
+            session.lastSentTheme = nil
+            session.lastSentFocus = nil
+            attach(session)
+        }
+        NotificationCenter.default.post(name: .rexPaneBindingsChanged, object: gatewayUUID)
+    }
+
     private func attach(_ session: RexPaneSession) {
         let blockID = session.blockID
         guard isActive, let channel, let transport, blockStreams[blockID] == nil,
@@ -284,12 +301,13 @@ extension RexController {
     }
 
     private func sendResize(_ size: RexTerminalMethod.Resize, for session: RexPaneSession, on channel: RexControlChannel) {
+        let sessionID = session.sessionID
         let response = channel.send(RexTerminalMethod.resize, RexBlockCall(
-            sessionId: session.sessionID, blockId: session.blockID, args: size))
+            sessionId: sessionID, blockId: session.blockID, args: size))
         Task { [weak self, weak session] in
             let reply = try? await channel.reply(to: response, as: RexEmptyPayload.self)
             guard let self, let session, self.channel === channel,
-                  self.paneSessions[session.blockID] === session else { return }
+                  session.sessionID == sessionID, self.paneSessions[session.blockID] === session else { return }
             if let next = session.resizes.completed(success: reply != nil) {
                 self.sendResize(next, for: session, on: channel)
             }
@@ -368,7 +386,11 @@ extension RexController {
             isStatusTabRequested = false
             refreshGatewayVisibility()
         }
-        guard isActive, let tabsModel, let selected = tabsModel.selectedTabID else { return }
+        guard let tabsModel, let selected = tabsModel.selectedTabID else { return }
+        if let tab = tabsModel.selectedTab, tab.rexGatewayUUID == gatewayUUID, let id = tab.rexSessionId {
+            RexSessionStore.setSessionID(id, for: endpoint.storeKey)
+        }
+        guard isActive else { return }
         for (blockID, view) in paneViews where view.containingTabID == selected {
             if let session = paneSessions[blockID] { takeOwnership(of: session) }
         }

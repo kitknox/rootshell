@@ -145,6 +145,154 @@ private func sentRequests(_ pipe: FakeRexPipe, from offset: Int) async throws ->
     }
 }
 
+final class RexSessionManagementTests: XCTestCase {
+    private func summaries(_ ids: [String]) -> [RexSessionSummary] {
+        ids.map { RexSessionSummary(sessionId: $0, label: $0.uppercased()) }
+    }
+
+    func testDisclosurePreservesOtherServersAndLocalGroups() {
+        var collapsed: Set<String> = ["local", "other-server", "a"]
+        let gateway = UUID()
+        func apply(_ action: RexClientAction, to target: String) {
+            RexSessionDisclosureChange(gateway: gateway, action: action, target: target, groups: ["a", "b", "c"])
+                .apply(to: &collapsed)
+        }
+        apply(.collapseOthers, to: "a")
+        XCTAssertEqual(collapsed, ["local", "other-server", "b", "c"])
+        apply(.expandSession, to: "b")
+        apply(.collapseSession, to: "a")
+        XCTAssertEqual(collapsed, ["local", "other-server", "a", "c"])
+    }
+
+    func testHistoryMergeDistinguishesMissingModeFromExplicitServerDefault() {
+        for mode in [RexSessionJoinMode.all, .preferred] {
+            XCTAssertEqual(RexSessionJoinMode.merged(local: mode, remote: nil, remoteAutoEnable: nil), mode)
+            XCTAssertEqual(RexSessionJoinMode.merged(local: mode, remote: nil, remoteAutoEnable: true), mode)
+            XCTAssertEqual(RexSessionJoinMode.merged(local: mode, remote: .server, remoteAutoEnable: true), .server)
+            XCTAssertNil(RexSessionJoinMode.merged(local: mode, remote: mode, remoteAutoEnable: false))
+        }
+    }
+
+    @MainActor
+    func testNewWindowWaitsForTransferWithoutBlockingUnrelatedSessions() async throws {
+        let placements = RexWindowPlacements()
+        try await placements.acquire(["source", "destination"])
+        try await placements.acquire(["unrelated"])
+        // On the main actor this can run only once the second acquire yields.
+        let transfer = Task { @MainActor in
+            XCTAssertTrue(placements.contains("source"))
+            placements.release(["source", "destination"])
+        }
+        try await placements.acquire(["source"])
+        XCTAssertFalse(placements.contains("destination"))
+        await transfer.value
+        XCTAssertTrue(placements.contains("source"))
+        placements.release(["source"])
+        XCTAssertFalse(placements.contains("source"))
+        XCTAssertTrue(placements.contains("unrelated"))
+    }
+
+    @MainActor
+    func testResetRejectsQueuedPlacementsFromPreviousConnection() async throws {
+        let placements = RexWindowPlacements()
+        try await placements.acquire(["a"])
+        let reset = Task { @MainActor in placements.reset() }
+        do {
+            try await placements.acquire(["a", "b"])
+            XCTFail("A queued transfer survived its connection")
+        } catch RexError.closed {}
+        await reset.value
+        XCTAssertFalse(placements.contains("a"))
+        XCTAssertFalse(placements.contains("b"))
+    }
+
+    func testProfileJoinModeOverridesOnlyAutomaticJoins() throws {
+        for preference in [true, false] {
+            XCTAssertEqual(RexSessionJoinMode.server.joinsAll(serverPreference: preference), preference)
+            XCTAssertTrue(RexSessionJoinMode.all.joinsAll(serverPreference: preference))
+            XCTAssertFalse(RexSessionJoinMode.preferred.joinsAll(serverPreference: preference))
+        }
+        struct Profile: Codable { var rexSessionJoinMode: RexSessionJoinMode? }
+        let legacy = try JSONDecoder().decode(Profile.self, from: Data("{}".utf8))
+        XCTAssertEqual(legacy.rexSessionJoinMode ?? .server, .server)
+        for mode in [RexSessionJoinMode.server, .preferred, .all] {
+            let data = try JSONEncoder().encode(Profile(rexSessionJoinMode: mode))
+            XCTAssertEqual(try JSONDecoder().decode(Profile.self, from: data).rexSessionJoinMode, mode)
+        }
+    }
+
+    func testJoinAllKeepsPreferredAndSkipsPendingSessions() throws {
+        let json = """
+        {"client_id":"c","server_status":{"instance_id":"i"},
+         "attach_all":{"sessions":[{"session_id":"a","label":"A"},{"session_id":"b","label":"B"},
+            {"session_id":"c","label":"C"},{"session_id":"d","label":"D"},{"session_id":"e","label":"E"}]},
+         "selected_session":{"session":{"session_id":"c","label":"C"},
+            "view":{"revision":1,"session_id":"c","label":"C","windows":[]}}}
+        """
+        let boot = try Rex.decoder.decode(RexBootstrapResult.self, from: Data(json.utf8))
+        let list = RexSessionList(sessions: boot.sessions)
+        let showing = Set(boot.attached.map(\.view.sessionId))
+        XCTAssertEqual(list.missing(excluding: showing), ["a", "b", "d", "e"])
+        XCTAssertEqual(list.missing(excluding: showing.union(["a", "e"])), ["b", "d"])
+        XCTAssertTrue(list.missing(excluding: Set(list.ids)).isEmpty)
+        XCTAssertEqual(list.ordered(["c", "e", "b", "a", "d"]), list.ids)
+    }
+
+    func testRefreshRespectsDetachAndStaleReadsCannotUndoChanges() {
+        var list = RexSessionList(sessions: summaries(["a", "b"]), sequence: 5)
+        let previous = Set(list.ids)
+        list.replace(summaries(["a", "c", "d"]), at: 9)
+        list.replace(summaries(["b"]), at: 8)
+        // A refresh picks up new sessions. A reconnect or explicit Join All
+        // also picks up the previously detached a.
+        XCTAssertEqual(list.missing(excluding: previous.union(["d"])), ["c"])
+        XCTAssertEqual(list.missing(excluding: ["d"]), ["a", "c"])
+        XCTAssertEqual(list.ordered(["d", "e", "c", "e"]), ["c", "d", "e"])
+    }
+
+    func testSessionNavigationAndServerMoves() throws {
+        var list = RexSessionList(sessions: summaries(["a", "b", "c"]))
+        XCTAssertEqual(list.neighbor(of: "a", forward: false, wrap: true), "c")
+        XCTAssertEqual(list.neighbor(of: "c", forward: true, wrap: true), "a")
+        XCTAssertNil(list.neighbor(of: "c", forward: true, wrap: false))
+        XCTAssertNil(list.move("a", up: true))
+        XCTAssertNil(list.move("c", up: false))
+        XCTAssertEqual(list.move("b", up: true), RexMoveSession(sessionId: "b", beforeSessionId: "a"))
+        XCTAssertEqual(list.move("a", up: false), RexMoveSession(sessionId: "a", beforeSessionId: "c"))
+        let move = try XCTUnwrap(list.move("b", up: false))
+        XCTAssertNil(move.beforeSessionId)
+        XCTAssertTrue(list.moved(move.sessionId, before: move.beforeSessionId, at: 7))
+        XCTAssertEqual(list.ids, ["a", "c", "b"])
+        XCTAssertTrue(list.moved("b", before: "a", at: 8))
+        XCTAssertTrue(list.moved("a", before: "b", at: 6))
+        XCTAssertFalse(list.moved("b", before: "gone", at: 9))
+        XCTAssertEqual(list.ordered(["c", "b"]), ["b", "c"])
+        XCTAssertEqual(list.ids, ["b", "a", "c"])
+    }
+
+    func testSessionActionsAndWireArguments() throws {
+        let actions = RexKeymapRequest().actions
+        let names = Set(actions.map(\.name))
+        for action in ["new", "new.on_host", "switch", "select", "next", "previous", "rename", "close",
+                       "undo_close", "refresh", "collapse", "expand", "collapse_others"] {
+            XCTAssertTrue(names.contains("session." + action), action)
+        }
+        XCTAssertTrue(names.contains("client.tab.move_to_previous_session"))
+        XCTAssertTrue(names.contains("client.tab.move_to_next_session"))
+        XCTAssertEqual(RexClientAction.selectSession.info.args?.required, ["session_id"])
+        XCTAssertNotNil(RexClientAction.selectSession.info.args?.properties["window_id"])
+        XCTAssertEqual(RexClientAction.collapseOthers.info.args?.required, [])
+        let move = RexMoveSession(sessionId: "a", beforeSessionId: nil)
+        let payload = try JSONSerialization.jsonObject(with: Rex.encoder.encode(move))
+        XCTAssertEqual(payload as? [String: String], ["session_id": "a"])
+        let transfer = RexTransferWindow(sessionId: "a", windowId: "w", toSessionId: "b")
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Rex.encoder.encode(transfer)) as? [String: Any])
+        XCTAssertEqual(encoded["to_session_id"] as? String, "b")
+        XCTAssertEqual(encoded["window_id"] as? String, "w")
+        XCTAssertEqual(encoded["focus"] as? Bool, true)
+    }
+}
+
 final class RexProtocolTests: XCTestCase {
 
     // MARK: - Stream parser

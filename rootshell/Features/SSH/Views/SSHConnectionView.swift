@@ -126,6 +126,7 @@ struct SSHConnectionView: View {
     // The host's Rex server (in the same picker)
     @State private var enableRex: Bool = false
     @State private var rexServerKind: RexServerKind = .rex
+    @State private var rexSessionJoinMode: RexSessionJoinMode = .server
 
     // Launch command
     @State private var launchCommand: String = ""
@@ -1278,11 +1279,7 @@ struct SSHConnectionView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             } else if tmuxLaunchSelection.wrappedValue.rexEnabled {
-                Text(multiplexerCaptionSessionName.isEmpty
-                     ? "Open the host's \(rexServerKind.name) server on connect and show the session last used"
-                     : "Open the host's \(rexServerKind.name) server on connect and attach to or create session \"\(multiplexerCaptionSessionName)\"")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                RexSessionJoinPicker(mode: $rexSessionJoinMode, preferredName: multiplexerCaptionSessionName)
             } else if tmuxLaunchSelection.wrappedValue == .herdrCore {
                 Text("List the terminals in herdr-core session \"\(multiplexerCaptionSessionName)\" on connect")
                     .font(.caption)
@@ -1916,6 +1913,7 @@ struct SSHConnectionView: View {
             enableHerdrCore = config.herdrCoreAutoEnable
             enableRex = config.rexAutoEnable
             rexServerKind = config.rexServerKind ?? .rex
+            rexSessionJoinMode = config.rexSessionJoinMode ?? .server
             launchCommand = config.launchCommand ?? ""
             launchCommandMode = config.launchCommandMode
             restoreCarriedOverrides(terminalType: config.terminalType,
@@ -2109,6 +2107,7 @@ struct SSHConnectionView: View {
         entry.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh ? true : nil
         entry.rexAutoEnable = enableRex && connectionProtocol != .mosh ? true : nil
         entry.rexServerKind = enableRex && connectionProtocol != .mosh ? rexServerKind : nil
+        entry.rexSessionJoinMode = entry.rexServerKind == nil ? nil : rexSessionJoinMode
         let extraHops = jumpHops.dropFirst().map { $0.historyHop(relays: relays) }
         entry.extraJumpHops = extraHops.isEmpty ? nil : extraHops
         return entry
@@ -2287,6 +2286,7 @@ struct SSHConnectionView: View {
         config.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh
         config.rexAutoEnable = enableRex && connectionProtocol != .mosh
         config.rexServerKind = enableRex && connectionProtocol != .mosh ? rexServerKind : nil
+        config.rexSessionJoinMode = config.rexServerKind == nil ? nil : rexSessionJoinMode
 
         // Apply the GPG agent config after the SSHConfig is built —
         // the convenience initializers above don't carry it.
@@ -2490,6 +2490,7 @@ struct SSHConnectionView: View {
         guard carriedOverrideEndpoint != endpoint else { return }
         terminalType = ""
         multiplexerSessionName = ""
+        if carriedOverrideEndpoint != nil { rexSessionJoinMode = .server }
         carriedOverrideEndpoint = nil
     }
 
@@ -2741,6 +2742,8 @@ struct SSHConnectionView: View {
         enableHerdrCore = entry.herdrCoreAutoEnable ?? false
         enableRex = entry.rexAutoEnable ?? false
         rexServerKind = entry.rexServerKind ?? .rex
+        let sameEndpoint = endpointIdentity(host: entry.host, username: entry.username, port: entry.port) == currentEndpointIdentity
+        rexSessionJoinMode = sameEndpoint ? entry.rexSessionJoinMode ?? .server : .server
 
         // Restore launch command if present
         launchCommand = entry.launchCommand ?? ""
@@ -2834,6 +2837,7 @@ struct SSHConnectionView: View {
         enableHerdrCore = config.herdrCoreAutoEnable
         enableRex = config.rexAutoEnable
         rexServerKind = config.rexServerKind ?? .rex
+        rexSessionJoinMode = config.rexSessionJoinMode ?? .server
 
         // Set launch command
         launchCommand = config.launchCommand ?? ""
