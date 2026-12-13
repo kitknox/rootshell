@@ -19,7 +19,7 @@ extension RexController {
             guard isActive, self.generation == generation, let windowID = tab.rexWindowId,
                   tabs[windowID] === tab, tabsModel?.tab(withID: tab.id) === tab,
                   request.blockID.map({ paneViews[$0]?.containingTabID == tab.id }) ?? true else {
-                throw RexActionFailure.refused("The Rex window is no longer available")
+                throw RexActionFailure.refused("The window is no longer available")
             }
         }
 
@@ -160,7 +160,7 @@ extension RexController {
         do {
             if let direction = placement.direction {
                 guard let terminal = tab.splitTree.root?.serverSubtree?.leftmostLeaf() else {
-                    throw RexActionFailure.refused("This Rex window has no tiled terminal. Use placement=floating.")
+                    throw RexActionFailure.refused("This window has no tiled terminal. Use placement=floating.")
                 }
                 tab.splitTree = try tab.splitTree.insertingMultiplexerPane(pane, beside: terminal, direction: direction)
             } else {
@@ -195,7 +195,7 @@ extension RexController {
         case .exitNode(let id): route = .exitNode(id)
         case .gateway:
             guard let gatewayTerminal, LiveSessionUpstream.tunnelDial(for: gatewayTerminal.uuid) != nil else {
-                throw RexActionFailure.refused("This Rex connection has no available SSH or tssh gateway")
+                throw RexActionFailure.refused("This connection has no available SSH or tssh gateway")
             }
             route = .liveSession(gatewayTerminal.uuid)
         case .ssh(let name, let hop):

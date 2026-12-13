@@ -203,6 +203,21 @@ nonisolated struct RexSessionView: Decodable, Equatable, Sendable {
 }
 
 nonisolated struct RexServerStatus: Decodable, Equatable, Sendable {
+    struct Listener: Decodable, Equatable, Sendable {
+        let endpoint: String?
+        let primary: Bool?
+    }
+
+    // Revision 31 uses the same protocol and version field for both products.
+    // The primary listener remains visible over pairing and tailnet too.
+    var listeners: [Listener]? = nil
+    var primarySocket: String? {
+        guard let endpoint = listeners?.first(where: { $0.primary == true })?.endpoint else { return nil }
+        return RexServerLocation.socketPath(from: endpoint)
+    }
+
+    var isRootplex: Bool { primarySocket?.hasSuffix("/rootplex/server.sock") == true }
+
     let instanceId: String
     let hostId: String?
     let sessionCount: Int?

@@ -46,9 +46,9 @@ nonisolated enum RexError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .closed: return "The Rex connection is closed"
-        case .timedOut(let method): return "Rex did not answer \(method) in time"
-        case .malformed(let what): return "Unexpected Rex message: \(what)"
+        case .closed: return "The connection is closed"
+        case .timedOut(let method): return "The server did not answer \(method) in time"
+        case .malformed(let what): return "Unexpected server message: \(what)"
         case .incompatible(let reason): return reason
         case .refused(_, let message): return message
         }

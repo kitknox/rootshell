@@ -28,18 +28,16 @@ extension Ghostty.TerminalView {
     func startRex(
         sessionLabel: String?,
         sessionID: String? = nil,
+        kind: RexServerKind = .rex,
+        socketPath: String? = nil,
+        instanceID: String? = nil,
         restoring saved: SerializableRexConnection? = nil
     ) {
         guard allowsHerdrControlDiscoveryAttach,
               let tabsModel = TmuxWindowRegistry.tabsModel(for: windowId) else { return }
-        rexAutoAttachSuppressed = false
-        // Already carrying the server: the session opens beside the others.
-        if let open = RexController.controller(forGateway: uuid) {
-            if let sessionID { open.attachSession(sessionID) }
-            return
-        }
         RexController.start(
-            on: self, tabsModel: tabsModel, sessionLabel: sessionLabel, sessionID: sessionID, restoring: saved)
+            on: self, tabsModel: tabsModel, sessionLabel: sessionLabel, sessionID: sessionID,
+            kind: kind, socketPath: socketPath, instanceID: instanceID, restoring: saved)
     }
 
     /// Auto-start hook for connections whose profile opens Rex.
@@ -49,12 +47,24 @@ extension Ghostty.TerminalView {
         // What a relaunch found showing on this pane comes back, whether
         // the profile opens Rex by itself or the user picked it.
         if let saved = RexController.takePendingRestore(forGateway: uuid) {
-            startRex(sessionLabel: sshConfig?.rexSessionLabelForConnection, restoring: saved)
+            guard let endpoint = try? JSONDecoder().decode(RexEndpoint.self, from: saved.endpointJSON) else { return }
+            var path: String?
+            switch endpoint {
+            case .gateway(_, let key, _, let pinned):
+                guard let sshConfig, key == "\(sshConfig.username)@\(sshConfig.host):\(sshConfig.port)" else { return }
+                path = pinned
+            case .localSocket(let pinned, _):
+                guard sshConfig == nil else { return }
+                path = pinned
+            default: return
+            }
+            startRex(sessionLabel: sshConfig?.rexSessionLabelForConnection, kind: endpoint.serverKind,
+                     socketPath: path, restoring: saved)
             return
         }
         guard let sshConfig, sshConfig.rexAutoEnable else { return }
         if let remoteCommand = sshConfig.remoteCommand, !remoteCommand.isEmpty { return }
-        startRex(sessionLabel: sshConfig.rexSessionLabelForConnection)
+        startRex(sessionLabel: sshConfig.rexSessionLabelForConnection, kind: sshConfig.rexServerKind ?? .rex)
     }
 
     /// This pane's connection carries a Rex server and its card is showing.

@@ -129,7 +129,7 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
             // Nobody holds the socket yet: a failed open closes it here.
             socket.abort()
             if case RexWebSocketError.closed(let code, let reason) = error, code == 1008 {
-                throw RexError.incompatible(reason.isEmpty ? "This Rex server speaks a different API revision" : reason)
+                throw RexError.incompatible(reason.isEmpty ? "This server speaks a different API revision" : reason)
             }
             throw error
         }

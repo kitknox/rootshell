@@ -57,7 +57,7 @@ extension Ghostty.TerminalView {
             Self.removeTemporary(incoming.temporary)
             rexAlert(
                 title: String(localized: "Upload Unavailable"),
-                message: String(localized: "rootshell is not connected to this pane's Rex server.")
+                message: String(localized: "rootshell is not connected to this pane's server.")
             )
             return
         }

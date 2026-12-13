@@ -367,11 +367,7 @@ enum SessionDiscoveryParser {
             herdrCoreInstalled = output[start.upperBound..<end.lowerBound].contains("::HC:INSTALLED::")
         }
 
-        var rexSessions: [RexSessionInfo] = []
-        if let start = output.range(of: RexDiscoveryCommand.startMarker(nonce)),
-           let end = output.range(of: RexDiscoveryCommand.endMarker(nonce)), start.upperBound <= end.lowerBound {
-            rexSessions = RexDiscoveryParser.parse(output: String(output[start.upperBound..<end.lowerBound]))
-        }
+        let rexSessions = RexDiscoveryParser.parse(output: output, nonce: nonce)
 
         return merge(
             tmux: tmuxSessions,

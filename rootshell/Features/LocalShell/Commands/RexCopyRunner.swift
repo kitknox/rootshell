@@ -101,27 +101,35 @@ enum RexCopyRunner {
     /// for it, ignoring case. With no name, the only one connected.
     private static func server(named name: String?) throws -> RexController {
         let connected = RexController.all.filter(\.isActive)
-        let names = connected.map(\.serverName).sorted().joined(separator: ", ")
+        func qualifiedName(_ server: RexController) -> String {
+            "\(server.serverKind.rawValue)@\(server.serverName)"
+        }
+        let names = connected.map { qualifiedName($0) }.sorted().joined(separator: ", ")
         guard let name else {
             guard connected.count == 1, let only = connected.first else {
                 throw RexActionFailure.refused(connected.isEmpty
-                    ? "rootshell is not connected to a Rex server"
-                    : "rootshell is connected to several Rex servers (\(names)); name one with -S or NAME:PATH")
+                    ? "rootshell is not connected to a multiplexer server"
+                    : "rootshell is connected to several servers (\(names)); name one with -S or NAME:PATH")
             }
             return only
         }
         let matches = connected.filter {
             $0.serverName.caseInsensitiveCompare(name) == .orderedSame
+                || qualifiedName($0).caseInsensitiveCompare(name) == .orderedSame
                 || $0.endpoint.displayName.caseInsensitiveCompare(name) == .orderedSame
         }
         guard let match = matches.first else {
             throw RexActionFailure.refused(connected.isEmpty
-                ? "rootshell is not connected to a Rex server"
-                : "no connected Rex server is named \(name) (connected: \(names))")
+                ? "rootshell is not connected to a multiplexer server"
+                : "no connected server is named \(name) (connected: \(names))")
         }
         // Two servers can share a name; guessing could copy to the wrong one.
         guard matches.count == 1 else {
-            throw RexActionFailure.refused("several connected Rex servers are named \(name); disconnect the others first")
+            let choices = matches.map(qualifiedName).sorted()
+            if Set(choices).count == choices.count {
+                throw RexActionFailure.refused("several servers are named \(name). Choose one with -S \(choices.joined(separator: " or -S "))")
+            }
+            throw RexActionFailure.refused("several servers share the same qualified name. Disconnect the others first.")
         }
         return match
     }

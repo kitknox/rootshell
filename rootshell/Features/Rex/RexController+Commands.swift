@@ -37,7 +37,7 @@ extension RexController {
         guard let sessionID = tab.rexSessionId, attachedSessionIDs.contains(sessionID) else { return }
         let label = sessions.first(where: { $0.sessionId == sessionID })?.label ?? tab.rexSessionLabel
         detachSession(sessionID)
-        let name = label.flatMap { $0.isEmpty ? nil : "Rex “\($0)”" } ?? "Rex"
+        let name = label.flatMap { $0.isEmpty ? nil : "\(serverKind.name) “\($0)”" } ?? serverKind.name
         NotificationCenter.default.post(
             name: .muxSessionDidDetach, object: nil, userInfo: ["displayName": name, "windowId": hostWindowId])
     }

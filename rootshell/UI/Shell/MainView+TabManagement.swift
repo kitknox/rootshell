@@ -1334,7 +1334,7 @@ struct NewTabRequest {
         case .tmux: return String(localized: "New tmux Window")
         case .herdr: return String(localized: "New herdr Tab")
         case .herdrCore: return String(localized: "New herdr-core Terminal")
-        case .rex: return String(localized: "New Rex Tab")
+        case .rex(let controller, _): return String(localized: "New \(controller.serverKind.name) Tab")
         case .connection(let config, _):
             return String(localized: "Duplicate “\(config.hostDisplayName)”")
         }

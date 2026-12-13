@@ -36,9 +36,9 @@ struct RexConnectionInfoSections: View {
 
     // Attach lifecycle work to one stable section, not to the group of sections.
     private var statusSection: some View {
-        Section("Rex") {
+        Section(request.serverKind.name) {
             if snapshot == nil && errorMessage == nil {
-                ProgressView("Loading Rex information…")
+                ProgressView("Loading server information…")
                     .themedRow()
             }
             if let errorMessage {
@@ -97,7 +97,7 @@ struct RexConnectionInfoSections: View {
     }
 
     private func serverSection(_ server: RexConnectionSnapshot.Server) -> some View {
-        Section("Rex Server") {
+        Section("Server") {
             row("Name", server.name)
             row("Reached Via", server.reachedVia)
             if server.address != nil { row("Address", server.address) }
@@ -118,14 +118,14 @@ struct RexConnectionInfoSections: View {
             row("Attached Sessions", String(client.attachedSessions))
             row("Route", client.isRemote.map { $0 ? "Remote" : "Same machine" })
         } header: {
-            Text("Rex Client")
+            Text("Client")
         } footer: {
             Text("Connected measures the current control connection. It restarts when the connection is made again.")
         }
     }
 
     private func tabSection(_ snapshot: RexConnectionSnapshot) -> some View {
-        Section("This Rex Tab") {
+        Section("This Tab") {
             row("Session", snapshot.session.map { session in
                 session.label.map { "\($0) (\(session.id))" } ?? session.id
             })

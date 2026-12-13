@@ -106,7 +106,7 @@ final class RexPairingSession {
             let known = RexPairingStore.servers().first { $0.address == link.address }
             let server = RexPairedServer(
                 id: known?.id ?? UUID(),
-                name: link.serverName.isEmpty ? "Rex" : link.serverName,
+                name: link.serverName.isEmpty ? "Server" : link.serverName,
                 address: link.address,
                 deviceKey: deviceKey,
                 pairedAt: Date()

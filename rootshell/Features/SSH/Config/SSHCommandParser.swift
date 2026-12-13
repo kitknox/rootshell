@@ -44,6 +44,8 @@ struct SSHCommandParser {
         var herdrAutoEnable: Bool = false
         var herdrAutoMode: HerdrAutoMode = .regular
         var zmxAutoEnable: Bool = false
+        var rexAutoEnable: Bool = false
+        var rexServerKind: RexServerKind?
         var remoteCommand: String?
         var remoteCommandPolicy: SSHConfig.RemoteCommandPolicy = .verbatim
         /// Per-profile multiplexer session name, carried through the password
@@ -67,6 +69,8 @@ struct SSHCommandParser {
             config.herdrAutoEnable = herdrAutoEnable
             config.herdrAutoMode = herdrAutoMode
             config.zmxAutoEnable = zmxAutoEnable
+            config.rexAutoEnable = rexAutoEnable
+            config.rexServerKind = rexServerKind
             config.multiplexerSessionName = multiplexerSessionName
             config.remoteCommand = remoteCommand
             config.extraJumpHosts = extraJumpHosts

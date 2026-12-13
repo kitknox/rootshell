@@ -14,7 +14,7 @@ extension RexController {
     /// Throws while the server is not reachable.
     func fileTransfer() throws -> RexFileTransfer {
         guard isActive, let channel, let transport else {
-            throw RexActionFailure.refused(String(localized: "rootshell is not connected to the Rex server"))
+            throw RexActionFailure.refused(String(localized: "rootshell is not connected to the server"))
         }
         let isLocalSocket: Bool
         if case .localSocket = endpoint { isLocalSocket = true } else { isLocalSocket = false }

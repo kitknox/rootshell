@@ -311,7 +311,7 @@ struct PushPairingView: View {
 
     private static func rexHost(_ endpoint: RexEndpoint) -> String? {
         switch endpoint {
-        case .gateway(let host, _): return host
+        case .gateway(let host, _, _, _): return host
         case .paired(_, let name): return name.isEmpty ? nil : name
         case .tailnet(let url): return RexEndpoint.machineName(of: url)
         case .localSocket: return nil

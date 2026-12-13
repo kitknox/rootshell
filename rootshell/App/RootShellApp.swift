@@ -206,8 +206,8 @@ struct RootShellApp: App {
                         #endif
                     }
                     // rootshell://rex/local opens the Rex server on this Mac.
-                    else if url.scheme == "rootshell" && url.host == "rex" {
-                        let endpoint = RexEndpoint.localSocket(path: nil)
+                    else if url.scheme == "rootshell" && (url.host == "rex" || url.host == "rootplex") {
+                        let endpoint: RexEndpoint = url.host == "rootplex" ? .localRootplex : .localSocket(path: nil)
                         if url.pathComponents.dropFirst().first == "local", endpoint.isAvailable {
                             AppIntentCoordinator.shared.depositURLRequest(
                                 .openRex(endpoint), source: "app.onOpenURL")

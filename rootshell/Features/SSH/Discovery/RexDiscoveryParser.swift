@@ -17,6 +17,9 @@ nonisolated struct RexSessionInfo: Equatable, Sendable {
     let label: String
     let isAttached: Bool
     var capturedContent: String?
+    var kind: RexServerKind = .rex
+    var socketPath: String? = nil
+    var instanceID: String? = nil
 }
 
 nonisolated enum RexDiscoveryCommand {
@@ -32,10 +35,23 @@ nonisolated enum RexDiscoveryCommand {
     /// The section's script. Every call passes `--autostart=false`:
     /// looking for sessions must never start a server.
     static func section(nonce: String, skipCaptures: Bool) -> String {
-        let rex = "\"$_rex\" --autostart=false --timeout 3s"
+        RexServerKind.allCases.map { kind in
+            section(kind: kind, nonce: nonce, skipCaptures: skipCaptures)
+        }.joined(separator: "; ")
+    }
+
+    static func tag(_ kind: RexServerKind, _ nonce: String) -> String {
+        "\(kind.rawValue)_\(nonce)"
+    }
+
+    private static func section(kind: RexServerKind, nonce: String, skipCaptures: Bool) -> String {
+        let nonce = tag(kind, nonce)
+        let rex = "\(kind.invocation) --autostart=false --timeout 3s"
         var script = "echo \"\(startMarker(nonce))\"; "
-            + RexServerLocation.selectExecutable
+            + kind.executable
             + "if [ -x \"$_rex\" ]; then "
+            + "echo \"::REX_START_\(nonce)::\"; echo \"::REX:INSTALLED::\"; "
+            + "if \(rex) whoami --json 2>/dev/null; then echo; echo \"::REX_END_\(nonce)::\"; "
             + "\(rex) ls --json 2>/dev/null; echo; "
             + "echo \"\(clientsMarker)\"; "
             + "\(rex) client ls --json 2>/dev/null; echo; "
@@ -45,12 +61,37 @@ nonisolated enum RexDiscoveryCommand {
                 + "\(rex) capture -s \"$s\" --format=vt --trim 2>/dev/null | tail -n 200; echo; "
                 + "done; "
         }
-        script += "fi; echo \"\(endMarker(nonce))\""
+        script += "fi; fi; echo \"\(endMarker(nonce))\""
         return script
     }
 }
 
 nonisolated enum RexDiscoveryParser {
+    /// Prefer the native socket when Rootplex also serves the Rex socket.
+    /// Session IDs and labels alone need not be unique across daemons.
+    static func parse(output: String, nonce: String) -> [RexSessionInfo] {
+        var instances = Set<String>()
+        var results: [RexSessionInfo] = []
+        for kind in [RexServerKind.rootplex, .rex] {
+            let tag = RexDiscoveryCommand.tag(kind, nonce)
+            guard let start = output.range(of: RexDiscoveryCommand.startMarker(tag)),
+                  let end = output.range(of: RexDiscoveryCommand.endMarker(tag), range: start.upperBound..<output.endIndex) else { continue }
+            let section = String(output[start.upperBound..<end.lowerBound])
+            guard let locationEnd = section.range(of: "::REX_END_\(tag)::"),
+                  case .server(let location) = RexServerLocation.parse(section, nonce: tag) else { continue }
+            let sessions = parse(output: String(section[locationEnd.upperBound...]))
+            guard !sessions.isEmpty else { continue }
+            if let id = location.instanceID, !id.isEmpty, !instances.insert(id).inserted { continue }
+            for var session in sessions {
+                session.kind = kind
+                session.socketPath = location.socketPath
+                session.instanceID = location.instanceID
+                results.append(session)
+            }
+        }
+        return results
+    }
+
     private struct SessionList: Decodable {
         struct Session: Decodable {
             let sessionId: String

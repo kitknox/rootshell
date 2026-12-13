@@ -52,6 +52,9 @@ struct SessionPickerOverlay: View {
 
     private var title: String {
         if sessionTypes.count == 1, let type = sessionTypes.first {
+            if type == .rex {
+                return isMixed ? "rootplex & Rex Sessions" : "\(sessions.first?.displayType ?? type.rawValue) Sessions"
+            }
             return "\(type.rawValue) Sessions"
         }
         return "Terminal Sessions"
@@ -71,7 +74,7 @@ struct SessionPickerOverlay: View {
         return MultiplexerType.tmux.iconName
     }
 
-    private var isMixed: Bool { sessionTypes.count > 1 }
+    private var isMixed: Bool { sessionTypes.count > 1 || Set(sessions.map(\.displayType)).count > 1 }
 
     private var selectedSession: MultiplexerSession? {
         guard sessions.indices.contains(selectedIndex) else { return nil }
@@ -423,7 +426,7 @@ struct SessionPickerOverlay: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
-        .accessibilityLabel("Selected session: \(session.type.rawValue) \(session.name)")
+        .accessibilityLabel("Selected session: \(session.displayType) \(session.name)")
     }
 
     private func controlModeToggle(_ binding: Binding<Bool>, session: MultiplexerSession) -> some View {
@@ -432,7 +435,7 @@ struct SessionPickerOverlay: View {
             .toggleStyle(.switch)
             .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: 44)
-            .accessibilityLabel("\(session.type.rawValue) control mode")
+            .accessibilityLabel("\(session.displayType) control mode")
     }
 
     private func attachButton(for session: MultiplexerSession) -> some View {
@@ -549,7 +552,7 @@ struct SessionPickerOverlay: View {
                 .layoutPriority(1)
 
             if isMixed {
-                Text(session.type.rawValue)
+                Text(session.displayType)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
@@ -633,6 +636,6 @@ struct SessionPickerOverlay: View {
         if session.type == .herdr, herdrAttachMode == .control, allowsHerdrControlAttach {
             return "herdr control"
         }
-        return "\(session.type.rawValue) attach"
+        return "\(session.displayType) attach"
     }
 }

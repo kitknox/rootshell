@@ -134,6 +134,8 @@ extension LocalShellSession {
             herdrAutoEnable: config.herdrAutoEnable,
             herdrAutoMode: config.herdrAutoMode,
             zmxAutoEnable: config.zmxAutoEnable,
+            rexAutoEnable: config.rexAutoEnable,
+            rexServerKind: config.rexServerKind,
             remoteCommand: config.remoteCommand,
             remoteCommandPolicy: config.remoteCommandPolicy,
             multiplexerSessionName: config.multiplexerSessionName
@@ -337,6 +339,8 @@ extension LocalShellSession {
             tmuxAutoMode: config.tmuxAutoMode,
             herdrAutoEnable: config.herdrAutoEnable,
             zmxAutoEnable: config.zmxAutoEnable,
+            rexAutoEnable: config.rexAutoEnable,
+            rexServerKind: config.rexServerKind,
             launchCommand: config.launchCommand,
             launchCommandMode: config.launchCommandMode,
             terminalType: config.terminalType,

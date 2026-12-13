@@ -18,6 +18,7 @@ nonisolated struct RexConnectionInfo: Sendable {
     let windowID: String?
     let blockID: String?
     let openedAt: Date
+    var serverKind: RexServerKind = .rex
 }
 
 nonisolated struct RexConnectionSnapshot: Sendable {
@@ -87,9 +88,9 @@ nonisolated enum RexConnectionInfoError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: return String(localized: "The Rex connection is unavailable.",
+        case .unavailable: return String(localized: "The connection is unavailable.",
                                          comment: "Connection Info: no Rex connection for this pane")
-        case .ended: return String(localized: "This Rex connection has ended.",
+        case .ended: return String(localized: "This connection has ended.",
                                    comment: "Connection Info: the Rex connection was closed")
         }
     }

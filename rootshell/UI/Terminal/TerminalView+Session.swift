@@ -761,11 +761,20 @@ extension Ghostty.TerminalView {
                         types: result.types.subtracting([.herdrCore, .rex]),
                         swipeBindings: result.swipeBindings)
                 }
-                // A server this pane already carries has nothing left to offer here.
-                if RexController.controller(forGateway: self.uuid) != nil, result.types.contains(.rex) {
+                // Manual discovery may focus sessions on either server already
+                // open, but a single carrying shell cannot host a second one.
+                if let current = RexController.controller(forGateway: self.uuid), result.types.contains(.rex) {
+                    let sessions = result.sessions.filter { session in
+                        guard session.type == .rex else { return true }
+                        guard manual else { return false }
+                        let target = RexEndpoint.target(ssh: self.connectionConfig.underlyingSSHConfig,
+                                                        kind: session.rexKind, socketPath: session.rexSocketPath)
+                        return RexController.reusableController(
+                            for: target, on: current, instanceID: session.rexInstanceID) != nil
+                    }
                     result = SessionDiscoveryResult(
-                        sessions: result.sessions.filter { $0.type != .rex },
-                        types: result.types.subtracting([.rex]),
+                        sessions: sessions,
+                        types: sessions.contains { $0.type == .rex } ? result.types : result.types.subtracting([.rex]),
                         swipeBindings: result.swipeBindings)
                 }
 
@@ -819,6 +828,14 @@ extension Ghostty.TerminalView {
         return !discoveredSessions.isEmpty
     }
 
+    /// A shell-launched SSH connection still owns an exec channel.
+    private var discoverySSHSession: CitadelSSHSession? {
+        #if !targetEnvironment(macCatalyst)
+        if let local = session as? LocalShellSession { return local.embeddedSSHSession as? CitadelSSHSession }
+        #endif
+        return session as? CitadelSSHSession
+    }
+
     /// Whether this surface can run multiplexer discovery at all: the Catalyst
     /// local shell, or an SSH-backed session reachable by an exec channel.
     /// Mirrors the early returns in `discoverSessionsIfConfigured`.
@@ -827,7 +844,7 @@ extension Ghostty.TerminalView {
         if session is CatalystLocalShellSession, case .local = connectionConfig { return true }
         #endif
         guard connectionConfig.sshConfigForHistory != nil else { return false }
-        return session is CitadelSSHSession || session is TrzszSession || session is MoshSession
+        return discoverySSHSession != nil || TmuxController.gatewayTrzszSession(for: session) != nil || session is MoshSession
     }
 
     /// Discovers multiplexer sessions (tmux, zellij, herdr, zmx) on the active host or local shell.
@@ -929,8 +946,8 @@ extension Ghostty.TerminalView {
         // - CitadelSSHSession: reuse existing client (fast, no extra connection)
         // - TrzszSession: run over the tssh transport (no second authentication)
         // - MoshSession: create temporary connection using SSHConfig
-        let citadelSession = session as? CitadelSSHSession
-        let trzszSession = session as? TrzszSession
+        let citadelSession = discoverySSHSession
+        let trzszSession = TmuxController.gatewayTrzszSession(for: session)
 
         // Only support SSH-based sessions
         guard citadelSession != nil || trzszSession != nil || session is MoshSession else { return }
@@ -1105,7 +1122,8 @@ extension Ghostty.TerminalView {
             // Nothing is typed: this pane's connection carries the server
             // and the chosen session's windows open as tabs.
             if allowsHerdrControlDiscoveryAttach {
-                startRex(sessionLabel: nil, sessionID: session.rexSessionID)
+                startRex(sessionLabel: nil, sessionID: session.rexSessionID,
+                         kind: session.rexKind, socketPath: session.rexSocketPath, instanceID: session.rexInstanceID)
             }
             dismissSessionDiscovery()
             return

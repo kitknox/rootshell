@@ -455,7 +455,7 @@ nonisolated struct RexFileTransfer: Sendable {
         _ body: (_ sessionID: String, _ blockID: String) async throws -> T
     ) async throws -> T {
         guard let sessionID else {
-            throw RexActionFailure.refused(String(localized: "Attach to a Rex session on this server first"))
+            throw RexActionFailure.refused(String(localized: "Attach to a session on this server first"))
         }
         let created = try await Self.remote {
             try await channel.request(

@@ -69,7 +69,9 @@ struct RexHostView: View {
                 Text("Every program in the session ends. Detaching keeps it running instead.")
             }
             .confirmationDialog(
-                "Stop the Rex server on \(controller.serverName)?",
+                controller.endpoint.isLocal
+                    ? String(localized: "Stop the \(controller.serverKind.name) server on this Mac?")
+                    : String(localized: "Stop the \(controller.serverKind.name) server on \(controller.serverName)?"),
                 isPresented: $confirmsStop,
                 titleVisibility: .visible
             ) {
@@ -131,9 +133,9 @@ struct RexHostView: View {
                 .textSelection(.enabled)
             switch controller.phase {
             case .connecting:
-                ProgressView("Connecting to Rex…")
+                ProgressView("Connecting…")
             case .reconnecting(let reason):
-                ProgressView("Reconnecting to Rex…")
+                ProgressView("Reconnecting to \(controller.serverKind.name)…")
                 Text(reason)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -200,15 +202,7 @@ struct RexHostView: View {
     /// Opens a session that is not showing, shows one that is, and gives an
     /// open one with no tabs its first.
     private func open(_ sessionID: String) {
-        guard controller.attachedSessionIDs.contains(sessionID) else {
-            controller.attachSession(sessionID)
-            return
-        }
-        if controller.windowCounts[sessionID] ?? 0 == 0 {
-            controller.requestNewWindow(inSession: sessionID)
-        } else {
-            controller.selectFirstTab(of: sessionID)
-        }
+        controller.attachSession(sessionID)
     }
 
     // MARK: - Actions
@@ -217,7 +211,7 @@ struct RexHostView: View {
     private var remoteControl: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Remote Control", isOn: $remoteControlEnabled)
-            Text("Programs on a Rex server can open links and files, manage tabs and splits, control browser panes and their routes, and open saved Screen Sharing profiles. Only enable this for servers you trust.")
+            Text("Programs on this server can open links and files, manage tabs and splits, control browser panes and their routes, and open saved Screen Sharing profiles. Only enable this for servers you trust.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -254,7 +248,7 @@ struct RexHostView: View {
             Button("Retry Connection") { controller.retryNow() }
                 .buttonStyle(.bordered)
         }
-        Button("Disconnect from Rex", action: disconnect)
+        Button("Disconnect from \(controller.serverKind.name)", action: disconnect)
             .buttonStyle(.bordered)
     }
 }

@@ -28,8 +28,13 @@ struct MultiplexerSession: Identifiable, Equatable, Sendable {
     var supportsControlStream: Bool? = nil
     /// Rex only: the session's id on its server. Labels can repeat.
     var rexSessionID: String? = nil
+    var rexKind: RexServerKind = .rex
+    var rexSocketPath: String? = nil
+    var rexInstanceID: String? = nil
 
-    var id: String { rexSessionID.map { "rex:\($0)" } ?? "\(type.rawValue):\(name)" }
+    var displayType: String { type == .rex ? rexKind.name : type.rawValue }
+
+    var id: String { rexSessionID.map { "\(rexKind.rawValue):\($0)" } ?? "\(type.rawValue):\(name)" }
 }
 
 // MARK: - Factory: from TmuxSessionInfo
@@ -125,7 +130,10 @@ extension MultiplexerSession {
             workingDirectory: nil,
             capturedContent: session.capturedContent,
             isExited: false,
-            rexSessionID: session.id
+            rexSessionID: session.id,
+            rexKind: session.kind,
+            rexSocketPath: session.socketPath,
+            rexInstanceID: session.instanceID
         )
     }
 }

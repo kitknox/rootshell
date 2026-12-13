@@ -12,7 +12,7 @@ import Network
 
 nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
     /// A server on this Mac, through its socket. Nil is the default path.
-    case localSocket(path: String?)
+    case localSocket(path: String?, kind: RexServerKind? = nil)
     /// A server this device is paired with. The id names its entry in
     /// `RexPairingStore`, which holds the secrets; this holds none.
     case paired(id: UUID, name: String)
@@ -20,23 +20,57 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
     case tailnet(url: URL)
     /// The server on a host a terminal pane is connected to, carried by
     /// that pane's connection. `key` tells hosts apart (user, host, port).
-    case gateway(host: String, key: String)
+    case gateway(host: String, key: String, kind: RexServerKind? = nil, socketPath: String? = nil)
+
+    var serverKind: RexServerKind {
+        switch self {
+        case .gateway(_, _, let kind, _): return kind ?? .rex
+        case .localSocket(_, let kind): return kind ?? (self == .localRootplex ? .rootplex : .rex)
+        case .tailnet, .paired: return .rex
+        }
+    }
 
     static var localRootplex: Self {
         let home = ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"] ?? NSHomeDirectory()
         return .localSocket(path: home + "/Library/Application Support/rootplex/server.sock")
     }
 
+    static func local(kind: RexServerKind, socketPath: String?) -> Self {
+        let standard: Self = kind == .rootplex ? .localRootplex : .localSocket(path: nil)
+        guard let socketPath else { return standard }
+        #if targetEnvironment(macCatalyst) || targetEnvironment(simulator)
+        if kind == .rex, socketPath == RexLocalSocket.defaultPath { return standard }
+        #endif
+        if case .localSocket(let path, _) = standard, path == socketPath { return standard }
+        return .localSocket(path: socketPath, kind: kind)
+    }
+
+    static func target(ssh: SSHConfig?, kind: RexServerKind, socketPath: String?) -> Self {
+        guard let ssh else { return .local(kind: kind, socketPath: socketPath) }
+        return .gateway(host: ssh.host, key: "\(ssh.username)@\(ssh.host):\(ssh.port)", kind: kind, socketPath: socketPath)
+    }
+
+    /// A profile may have no resolved path yet. Two known paths must agree
+    /// before a session ID can be handed to an existing connection.
+    func matches(_ target: Self) -> Bool {
+        guard serverKind == target.serverKind, storeKey == target.storeKey else { return false }
+        if case .gateway(_, _, _, let current?) = self,
+           case .gateway(_, _, _, let requested?) = target {
+            return current == requested
+        }
+        return true
+    }
+
     var displayName: String {
         switch self {
         case .localSocket:
-            if self == .localRootplex { return "Rootplex" }
+            if serverKind == .rootplex { return "rootplex" }
             return String(localized: "This Mac", comment: "Name of a Rex server running on the same Mac")
         case .paired(_, let name):
-            return name.isEmpty ? "Rex" : name
+            return name.isEmpty ? "Server" : name
         case .tailnet(let url):
-            return Self.machineName(of: url) ?? "Rex"
-        case .gateway(let host, _):
+            return Self.machineName(of: url) ?? "Server"
+        case .gateway(let host, _, _, _):
             return host
         }
     }
@@ -49,17 +83,17 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
     }
 
     /// How the server is reached, for a row that also names it.
-    var kindLabel: String {
+    func kindLabel(for serverKind: RexServerKind, tssh: Bool) -> String {
         switch self {
         case .localSocket:
-            if self == .localRootplex { return String(localized: "This Mac") }
+            if serverKind == .rootplex { return String(localized: "This Mac") }
             return String(localized: "Rex", comment: "Rex server on this machine")
         case .gateway:
-            return String(localized: "Rex over SSH", comment: "Rex server reached through an SSH connection")
+            return tssh ? String(localized: "\(serverKind.name) over tssh") : String(localized: "\(serverKind.name) over SSH")
         case .tailnet:
-            return String(localized: "Rex on tailnet", comment: "Rex server reached at its tailnet address")
+            return String(localized: "\(serverKind.name) on tailnet")
         case .paired:
-            return String(localized: "Rex paired", comment: "Rex server this device is paired with")
+            return String(localized: "\(serverKind.name) paired")
         }
     }
 
@@ -80,13 +114,20 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
         }
     }
 
+    var isSocketRoute: Bool {
+        switch self {
+        case .localSocket, .gateway: return true
+        case .paired, .tailnet: return false
+        }
+    }
+
     /// Identifies the server for what this device remembers about it.
     var storeKey: String {
         switch self {
-        case .localSocket(let path): return "local:" + (path ?? "")
+        case .localSocket(let path, _): return "local:" + (path ?? "")
         case .paired(let id, _): return "paired:" + id.uuidString.lowercased()
         case .tailnet(let url): return "tailnet:" + (url.host ?? "").lowercased() + (url.port.map { ":\($0)" } ?? "")
-        case .gateway(_, let key): return "ssh:" + key
+        case .gateway(_, let key, _, _): return (serverKind == .rootplex ? "ssh:rootplex:" : "ssh:") + key
         }
     }
 
@@ -118,18 +159,18 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
 
     func makeTransport(gatewayUUID: UUID) async throws -> any RexTransport {
         switch self {
-        case .localSocket(let path):
+        case .localSocket(let path, _):
             #if targetEnvironment(macCatalyst) || targetEnvironment(simulator)
             return RexLocalSocket.transport(path: path ?? RexLocalSocket.defaultPath)
             #else
             throw RexError.refused(status: 0, message: String(
-                localized: "A local Rex server can only be reached on a Mac",
+                localized: "A local server can only be reached on a Mac",
                 comment: "Error when a Rex server on the same machine is chosen on a device that cannot have one"))
             #endif
         case .paired(let id, _):
             #if CHINA_BUILD
             throw RexError.refused(status: 0, message: String(
-                localized: "Paired Rex servers are not available in this build",
+                localized: "Paired servers are not available in this build",
                 comment: "Error when a paired Rex server is chosen in a build without the tunnel"))
             #else
             guard let server = RexPairingStore.server(id: id) else {
@@ -145,7 +186,7 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
         case .tailnet(let url):
             #if CHINA_BUILD
             throw RexError.refused(status: 0, message: String(
-                localized: "Tailnet Rex servers are not available in this build",
+                localized: "Tailnet servers are not available in this build",
                 comment: "Error when a tailnet Rex server is chosen in a build without tailnet support"))
             #else
             return RexTailnetTransport(base: url)

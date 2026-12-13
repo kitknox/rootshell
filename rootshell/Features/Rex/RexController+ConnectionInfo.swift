@@ -24,7 +24,7 @@ extension RexController {
             sessionID: sessionID,
             windowID: windowID,
             blockID: blockID,
-            openedAt: Date()
+            openedAt: Date(), serverKind: serverKind
         ), transport: gatewayConnectionInfo)
     }
 
@@ -91,7 +91,7 @@ extension RexController {
         case .localSocket: return nil
         case .paired: return nil
         case .tailnet(let url): return url.absoluteString
-        case .gateway(_, let key): return key
+        case .gateway(_, let key, _, _): return key
         }
     }
 

@@ -421,6 +421,12 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertEqual(RexKeymapResult(raw: server).actions.first?.name, "preview")
     }
 
+    func testCustomSocketServerIdentificationFromKeymap() {
+        let raw = Data(#"{"config":{"path":"/home/test/.config/rootplex/init.lua"}}"#.utf8)
+        XCTAssertTrue(RexKeymapResult(raw: raw).usesRootplexConfig)
+        XCTAssertFalse(RexKeymapResult(raw: Data(#"{"config":{"path":"/srv/rex/init.lua"}}"#.utf8)).usesRootplexConfig)
+    }
+
     func testKeymapReplyKeepsBindingsAndTheirArguments() throws {
         let raw = Data(#"{"bindings":[{"keys":["ctrl+s","h"],"action":"pane.focus","args":{"direction":"left"},"source":"init.lua:3"},{"keys":["x"],"action":"pane.zoom","mode":"resize"},{"keys":["q"]}],"actions":[{"name":"dev","kind":"lua","title":"Dev"},{"name":"com.superlogical.terminal.reset","kind":"block"}],"diagnostics":[]}"#.utf8)
         let result = RexKeymapResult(raw: raw)
@@ -953,6 +959,45 @@ final class RexServerLocationTests: XCTestCase {
         XCTAssertTrue(RexServerLocation.command(autostart: true, pathPrefix: "").command.contains("--autostart=true"))
     }
 
+    func testRootplexIgnoresSavedServerAndRexNeverStartsRootplex() {
+        let rp = RexServerLocation.command(autostart: true, pathPrefix: "", kind: .rootplex).command
+        XCTAssertTrue(rp.contains("-S rootplex --autostart=true"))
+        XCTAssertFalse(rp.contains("command -v rex "))
+        XCTAssertFalse(rp.contains("Library/Application Support"))
+        XCTAssertEqual(rp.filter { $0 == "'" }.count, 2)
+        let rex = RexServerLocation.command(autostart: true, pathPrefix: "", kind: .rex).command
+        XCTAssertFalse(rex.contains("rootplex"))
+        XCTAssertTrue(rex.contains("Darwin"))
+    }
+
+    func testUnixEndpointsRespectRemoteStateDirectory() {
+        for (endpoint, expected) in [
+            ("unix:///home/u/.local/state/rex/server.sock", "/home/u/.local/state/rex/server.sock"),
+            ("unix:///srv/state%20dir/100%25/rootplex/server.sock", "/srv/state dir/100%/rootplex/server.sock"),
+            ("/run/user/502/test%20.sock", "/run/user/502/test%20.sock")
+        ] {
+            let output = """
+            ::REX_START_n::
+            ::REX:INSTALLED::
+            {"endpoint":"\(endpoint)"}
+            ::REX_END_n::
+            """
+            XCTAssertEqual(RexServerLocation.parse(output, nonce: "n"),
+                           .server(.init(socketPath: expected, hostID: nil, version: nil)))
+        }
+    }
+
+    func testIdentityFromPrimaryListenerOverPairingAndTailnet() throws {
+        for product in ["rootplex", "rex"] {
+            let json = """
+            {"instance_id":"one","listeners":[{"primary":true,"endpoint":"unix:///srv/\(product)/server.sock"},
+            {"primary":false,"endpoint":"unix:///srv/rootplex/server.sock"}]}
+            """
+            let status = try Rex.decoder.decode(RexServerStatus.self, from: Data(json.utf8))
+            XCTAssertEqual(status.isRootplex, product == "rootplex")
+        }
+    }
+
     func testAnswerReadsTheSocketFromTheServersEndpoint() {
         let output = """
         motd noise
@@ -984,12 +1029,49 @@ final class RexDiscoveryTests: XCTestCase {
 
     func testEveryCallLeavesAStoppedServerStopped() {
         let section = RexDiscoveryCommand.section(nonce: "n1", skipCaptures: false)
-        // Every use of the binary but the test that it exists.
-        let calls = section.components(separatedBy: "\"$_rex\" --").dropFirst()
-        XCTAssertEqual(calls.count, 4)
-        XCTAssertTrue(calls.allSatisfy { $0.hasPrefix("autostart=false ") })
+        for kind in RexServerKind.allCases {
+            let calls = section.components(separatedBy: kind.invocation + " --").dropFirst()
+            XCTAssertEqual(calls.count, 5)
+            XCTAssertTrue(calls.allSatisfy { $0.hasPrefix("autostart=false ") })
+        }
+        XCTAssertTrue(section.contains("command -v rootplex"))
+        XCTAssertTrue(section.contains("command -v rex "))
         XCTAssertFalse(section.contains("'"))
         XCTAssertFalse(RexDiscoveryCommand.section(nonce: "n1", skipCaptures: true).contains("capture"))
+    }
+
+    private func section(_ kind: RexServerKind, instance: String) -> String {
+        let tag = RexDiscoveryCommand.tag(kind, "n")
+        return """
+        \(RexDiscoveryCommand.startMarker(tag))
+        ::REX_START_\(tag)::
+        ::REX:INSTALLED::
+        {"instance_id":"\(instance)","endpoint":"unix:///srv/\(kind.rawValue)/server.sock"}
+        ::REX_END_\(tag)::
+        {"sessions":[{"session_id":"same","label":"work"}]}
+        ::REXD:CLIENTS::
+        {"clients":[]}
+        ::REXD:CAP:same::
+        \(kind.name)
+        \(RexDiscoveryCommand.endMarker(tag))
+        """
+    }
+
+    func testCoexistingDaemonsKeepSeparateSocketsAndCaptures() {
+        let output = section(.rex, instance: "r") + "\n" + section(.rootplex, instance: "p")
+        let sessions = RexDiscoveryParser.parse(output: output, nonce: "n")
+        XCTAssertEqual(sessions.map(\.kind), [.rootplex, .rex])
+        XCTAssertEqual(sessions.map(\.socketPath), ["/srv/rootplex/server.sock", "/srv/rex/server.sock"])
+        XCTAssertEqual(sessions.map(\.capturedContent), ["rootplex", "Rex"])
+    }
+
+    func testCompatibilityListenerIsShownOnceAndMissingServerDoesNotHideOther() {
+        let rp = section(.rootplex, instance: "same")
+        let rex = section(.rex, instance: "same")
+        for output in [rp, rex + "\n" + rp, rp + "\n" + rex] {
+            XCTAssertEqual(RexDiscoveryParser.parse(output: output, nonce: "n").map(\.kind), [.rootplex])
+        }
+        XCTAssertEqual(RexDiscoveryParser.parse(output: rex, nonce: "n").map(\.kind), [.rex])
     }
 
     func testSessionsCarryTheirAttachedStateAndPreview() {

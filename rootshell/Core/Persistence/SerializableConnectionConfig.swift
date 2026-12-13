@@ -239,6 +239,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         let herdrCoreAutoEnable: Bool?
         /// Rex on connect. Optional for backward compat.
         let rexAutoEnable: Bool?
+        let rexServerKind: RexServerKind?
         let launchCommand: String?
         let launchCommandMode: SSHConfig.LaunchCommandMode?
         /// Per-connection TERM override. Optional for backward compat — older
@@ -343,6 +344,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             self.herdrAutoMode = config.herdrAutoMode
             self.zmxAutoEnable = config.zmxAutoEnable
             self.herdrCoreAutoEnable = config.herdrCoreAutoEnable
+            self.rexServerKind = config.rexServerKind
             self.rexAutoEnable = config.rexAutoEnable ? true : nil
             self.launchCommand = config.launchCommand
             self.launchCommandMode = config.launchCommandMode
@@ -410,6 +412,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             config.herdrAutoMode = herdrAutoMode ?? .regular
             config.zmxAutoEnable = zmxAutoEnable ?? false
             config.herdrCoreAutoEnable = herdrCoreAutoEnable ?? false
+            config.rexServerKind = rexServerKind
             config.rexAutoEnable = rexAutoEnable ?? false
             config.launchCommand = launchCommand
             config.launchCommandMode = launchCommandMode ?? .afterConnect

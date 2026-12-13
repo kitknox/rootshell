@@ -30,7 +30,7 @@ struct RexPairingView: View {
         NavigationStack {
             content
                 .background((sheetThemeColors?.background ?? Color(.systemGroupedBackground)).ignoresSafeArea())
-                .navigationTitle("Pair with Rex Server")
+                .navigationTitle("Pair with a Server")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -142,11 +142,11 @@ struct RexPairingView: View {
                     let host = url.host ?? ""
                     if case RexError.refused = error {
                         hint = String(
-                            localized: "\(host) answered, but not as a Rex server.",
+                            localized: "\(host) answered, but not as a compatible server.",
                             comment: "Rex pairing: the scanned address is some other site")
                     } else {
                         hint = String(
-                            localized: "No Rex server answered at \(host). This device has to be on the same tailnet, and the server needs its own Tailscale connection turned on.",
+                            localized: "No compatible server answered at \(host). This device has to be on the same tailnet, and the server needs its own Tailscale connection turned on.",
                             comment: "Rex pairing: the scanned tailnet address is unreachable")
                     }
                 }
@@ -158,7 +158,7 @@ struct RexPairingView: View {
                     comment: "Rex pairing: the App Store QR code was scanned")
             } else {
                 hint = String(
-                    localized: "That is not a Rex server's address or pairing link.", comment: "Rex pairing: unrecognized code")
+                    localized: "That is not a supported server's address or pairing link.", comment: "Rex pairing: unrecognized code")
             }
         }
     }

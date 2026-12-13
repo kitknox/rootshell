@@ -31,6 +31,7 @@ extension RexController {
             guard let reply = try? await channel.send("client.keymap", request).value(),
                   let self, self.generation == generation else { return }
             let result = RexKeymapResult(raw: reply.value)
+            if result.usesRootplexConfig { self.recognizeRootplex() }
             self.serverActions = result.actions.filter { $0.kind == "lua" }
             self.bindableServerActions = Set(result.actions.map(\.name))
             self.keymap = RexKeymap(bindings: result.bindings)
@@ -162,7 +163,7 @@ extension RexController {
             let (tab, _) = target(sessionID: request.sessionID, blockID: request.blockID)
             guard let tab, request.sessionID == nil || tab.rexSessionId == request.sessionID,
                   request.sessionID != nil || request.blockID != nil || tabsModel?.selectedTabID == tab.id else {
-                throw RexActionFailure.refused("Select a Rex window or specify its session or block")
+                throw RexActionFailure.refused("Select a server window or specify its session or block")
             }
             return try await performLocalPaneAction(localPane, request: request, in: tab)
         }

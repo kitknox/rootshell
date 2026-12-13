@@ -52,7 +52,7 @@ final class RexController {
     /// The pane this connection hangs off: its status pane, or the SSH
     /// terminal whose connection carries it.
     @ObservationIgnored let gatewayUUID: UUID
-    @ObservationIgnored let endpoint: RexEndpoint
+    @ObservationIgnored private(set) var endpoint: RexEndpoint
     @ObservationIgnored private weak var weakTabsModel: TabsModel?
     var tabsModel: TabsModel? { weakTabsModel }
     @ObservationIgnored let app: ghostty_app_t
@@ -105,7 +105,16 @@ final class RexController {
     var showsGatewayCard: Bool { !didEnd && gatewayTerminal != nil }
 
     /// How the server is reached, naming the connection that carries it.
-    @ObservationIgnored private(set) var kindLabel: String
+    var kindLabel: String {
+        endpoint.kindLabel(for: serverKind, tssh: gatewayTerminal?.connectionConfig.isTrzsz == true)
+    }
+    private(set) var serverKind: RexServerKind
+    @ObservationIgnored private var instanceID: String?
+    private var usingCompatibilitySocket: Bool {
+        serverKind == .rootplex && endpoint.serverKind == .rex && endpoint.isSocketRoute
+    }
+    @ObservationIgnored private var queuedOpens: [OpenRequest] = []
+    @ObservationIgnored private var discoveryPath: String?
 
     // MARK: - Published state
 
@@ -227,7 +236,7 @@ final class RexController {
         self.ghosttyApp = ghosttyApp
         self.hostWindowId = hostWindowId
         self.serverName = endpoint.displayName
-        self.kindLabel = endpoint.kindLabel
+        self.serverKind = endpoint.serverKind
         prompts.window = { [weak self] in self?.presentationWindow }
         input.onWriteFailure = { [weak self] error in
             self?.lastActionError = String(
@@ -265,6 +274,23 @@ final class RexController {
         return controller
     }
 
+    /// Live connections can match across sockets. After a disconnect the
+    /// daemon may have restarted, so only the original route is reliable.
+    static func reusableController(
+        for target: RexEndpoint, on current: RexController? = nil, instanceID: String? = nil
+    ) -> RexController? {
+        func matches(_ controller: RexController) -> Bool {
+            if controller.isActive, controller.channel != nil,
+               let instanceID, !instanceID.isEmpty,
+               let connectedID = controller.instanceID, !connectedID.isEmpty {
+                return instanceID == connectedID
+            }
+            return controller.endpoint.matches(target)
+        }
+        if let current, matches(current) { return current }
+        return all.first { matches($0) }
+    }
+
     /// Opens the Rex server on the host `gateway` is connected to, over that
     /// pane's own connection. `sessionLabel` names the session to show,
     /// created if the server has none by that name; `sessionID` is one the
@@ -275,21 +301,26 @@ final class RexController {
         tabsModel: TabsModel,
         sessionLabel: String?,
         sessionID: String? = nil,
+        kind: RexServerKind = .rex,
+        socketPath: String? = nil,
+        instanceID: String? = nil,
         restoring saved: SerializableRexConnection? = nil
     ) -> RexController? {
-        if let existing = controllers[gateway.uuid] { return existing }
-        guard let ghosttyApp = gateway.ghosttyApp, let app = ghosttyApp.app else { return nil }
-        let endpoint: RexEndpoint
-        if let ssh = gateway.connectionConfig.underlyingSSHConfig {
-            endpoint = .gateway(host: ssh.host, key: "\(ssh.username)@\(ssh.host):\(ssh.port)")
-        } else {
-            endpoint = .localSocket(path: nil)
+        let endpoint = RexEndpoint.target(ssh: gateway.connectionConfig.underlyingSSHConfig, kind: kind, socketPath: socketPath)
+        let current = controllers[gateway.uuid]
+        if let open = reusableController(for: endpoint, on: current, instanceID: instanceID) {
+            open.openRequestedSessions(sessionID: sessionID, label: sessionLabel, restoring: saved)
+            return open
         }
-        // One connection per server, whichever way it is reached.
-        if let open = all.first(where: { $0.endpoint.storeKey == endpoint.storeKey }) {
-            open.showStatusTab()
+        // A gateway can carry only one controller. Never give a session ID
+        // from one daemon to the other, even when their IDs happen to match.
+        if let current {
+            current.lastActionError = String(localized: "Open another terminal connection to use \(kind.name) alongside \(current.serverKind.name).")
+            current.showStatusTab()
             return nil
         }
+        guard let ghosttyApp = gateway.ghosttyApp, let app = ghosttyApp.app else { return nil }
+        gateway.rexAutoAttachSuppressed = false
         let controller = RexController(
             gatewayUUID: gateway.uuid,
             endpoint: endpoint,
@@ -300,10 +331,6 @@ final class RexController {
         )
         controller.gatewayTerminal = gateway
         controller.gatewayTabID = gateway.containingTabID
-        if gateway.connectionConfig.isTrzsz {
-            controller.kindLabel = String(
-                localized: "Rex over tssh", comment: "Rex server reached through a tssh connection")
-        }
         if let saved {
             // What a relaunch found showing comes back as it was.
             controller.restoreSessionIDs = saved.sessionIDs
@@ -311,6 +338,10 @@ final class RexController {
             controller.isRestoringSavedState = saved.sessionIDs != nil
             if saved.sessionIDs == nil { controller.wantedSessionLabel = sessionLabel }
         } else if let sessionID {
+            // Discovery already located a running server. Open that exact
+            // socket without starting a replacement if it has since stopped.
+            controller.discoveryPath = socketPath
+            controller.mayStartServer = false
             controller.restoreSessionIDs = [sessionID]
         } else {
             controller.wantedSessionLabel = sessionLabel
@@ -445,6 +476,7 @@ final class RexController {
     /// The user asked for another try: the host may start its server for it.
     func retryNow() {
         guard !didEnd else { return }
+        discoveryPath = nil
         mayStartServer = true
         reconnectNow()
     }
@@ -477,13 +509,25 @@ final class RexController {
         let wasConnected = clientID != nil
         do {
             let transport: any RexTransport
-            if case .gateway = endpoint {
+            if case .gateway(let host, let key, let kind, _) = endpoint {
                 // The pane is gone: so is the connection that carried this.
                 guard let gatewayTerminal else {
                     stop()
                     return
                 }
-                transport = try await RexGatewayTransport.make(for: gatewayTerminal, autostart: mayStartServer)
+                // Only the initial picker request pins a socket. Resolve later
+                // connections with the original CLI. Automatic reconnects
+                // never start a server, while Retry Connection may start one.
+                let path: String
+                if let discoveryPath {
+                    path = discoveryPath
+                } else {
+                    path = try await RexGatewayTransport.resolvePath(
+                        for: gatewayTerminal, autostart: mayStartServer, kind: kind ?? .rex)
+                    guard self.generation == generation, !didEnd else { return }
+                    endpoint = .gateway(host: host, key: key, kind: kind, socketPath: path)
+                }
+                transport = try RexGatewayTransport.make(for: gatewayTerminal, path: path)
             } else {
                 transport = try await endpoint.makeTransport(gatewayUUID: gatewayUUID)
             }
@@ -533,6 +577,25 @@ final class RexController {
             }
             let boot = try await channel.request("session.bootstrap", request, as: RexBootstrapResult.self)
             guard self.generation == generation, !didEnd else { return }
+            let status = boot.value.serverStatus
+            discoveryPath = nil
+            if instanceID != status.instanceId {
+                serverKind = endpoint.serverKind
+                serverName = endpoint.displayName
+            }
+            if status.isRootplex { recognizeRootplex() }
+            if !status.instanceId.isEmpty,
+               let other = Self.all.first(where: { $0 !== self && $0.instanceID == status.instanceId }) {
+                // A failed connection's last instance ID never wins against
+                // a live connection. Prefer the native socket over its alias.
+                if other.isActive, other.channel != nil,
+                   !other.usingCompatibilitySocket || usingCompatibilitySocket || !endpoint.isSocketRoute {
+                    other.absorb(self)
+                    return
+                }
+                absorb(other)
+            }
+            instanceID = status.instanceId
             let restoring = isRestoringSavedState
             isRestoringSavedState = false
             restoreSessionIDs = nil
@@ -554,16 +617,13 @@ final class RexController {
                     requestNewWindow(inSession: sessionID)
                 }
             }
-            // Asked for once connected: attaching and creating both need an
-            // active connection.
             if let label = wantedSessionLabel {
                 wantedSessionLabel = nil
-                if let named = sessions.first(where: { $0.label == label }) {
-                    attachSession(named.sessionId)
-                } else {
-                    createSession(label: label)
-                }
+                handle(.label(label))
             }
+            let requests = queuedOpens
+            queuedOpens.removeAll()
+            for request in requests { handle(request) }
         } catch {
             guard self.generation == generation, !didEnd else { return }
             // The control connection can be healthy when only the bootstrap
@@ -789,27 +849,113 @@ final class RexController {
 
     // MARK: - Sessions
 
+    private enum OpenRequest: Equatable {
+        case session(String)
+        case label(String)
+        case restore([String], selectedWindow: String?)
+    }
+
+    /// A request for a server that already has a controller, including a
+    /// second saved gateway returning while the first is still connecting.
+    func openRequestedSessions(sessionID: String? = nil, label: String? = nil,
+                               restoring saved: SerializableRexConnection? = nil) {
+        let request: OpenRequest?
+        if let ids = saved?.sessionIDs {
+            request = .restore(ids, selectedWindow: saved?.selectedWindowID)
+        } else if let sessionID {
+            request = .session(sessionID)
+        } else {
+            request = label.map(OpenRequest.label)
+        }
+        if let request, isActive, channel != nil {
+            handle(request)
+            return
+        }
+        if let request, !queuedOpens.contains(request) { queuedOpens.append(request) }
+        if saved == nil { showStatusTab() }
+        if case .failed = phase, !isConnecting { retryNow() }
+    }
+
+    /// Called only after both routes have reported the same instance.
+    private func absorb(_ duplicate: RexController) {
+        var requests: [OpenRequest] = []
+        if let ids = duplicate.restoreSessionIDs {
+            if duplicate.isRestoringSavedState {
+                requests.append(.restore(ids, selectedWindow: duplicate.restoreSelectedWindowID))
+            } else {
+                requests += ids.map(OpenRequest.session)
+            }
+        } else if !duplicate.attachedSessionIDs.isEmpty {
+            requests.append(.restore(duplicate.attachedSessionIDs, selectedWindow: nil))
+        }
+        if let label = duplicate.wantedSessionLabel { requests.append(.label(label)) }
+        requests += duplicate.queuedOpens
+
+        // Leave a carrying terminal and its auto-attach preference intact.
+        // A dedicated status pane has no shell to return to.
+        let closeStatusPane = duplicate.closeGatewayTab
+        duplicate.stop()
+        closeStatusPane?()
+        if isActive, channel != nil {
+            if requests.isEmpty { showStatusTab() }
+            for request in requests { handle(request) }
+        } else {
+            // Our own bootstrap is still being applied.
+            queuedOpens += requests
+        }
+    }
+
+    private func handle(_ request: OpenRequest) {
+        switch request {
+        case .session(let id):
+            attachSession(id)
+        case .label(let label):
+            if let named = sessions.first(where: { $0.label == label }) {
+                attachSession(named.sessionId)
+            } else {
+                createSession(label: label)
+            }
+        case .restore(let ids, let selectedWindow):
+            for id in ids { attachSession(id, restoring: true, selectedWindow: selectedWindow) }
+        }
+    }
+
     /// Shows another of the server's sessions as its own tab group.
-    func attachSession(_ sessionID: String) {
-        guard let channel, isActive, !attachedSessionIDs.contains(sessionID) else { return }
+    func attachSession(_ sessionID: String, restoring: Bool = false, selectedWindow: String? = nil) {
+        guard let channel, isActive else { return }
+        if attachedSessionIDs.contains(sessionID) {
+            showAttachedSession(sessionID, restoring: restoring, selectedWindow: selectedWindow)
+            return
+        }
         let generation = self.generation
         Task { [weak self] in
             do {
                 let reply = try await channel.request(
                     "session.attach", RexSessionRef(sessionId: sessionID), as: RexAttachResult.self)
                 guard let self, self.generation == generation else { return }
-                self.attachedSessionIDs.append(sessionID)
+                if !self.attachedSessionIDs.contains(sessionID) { self.attachedSessionIDs.append(sessionID) }
                 self.apply(reply.value.view)
                 self.refreshGatewayVisibility()
-                if reply.value.view.windows.isEmpty {
-                    // Opened on purpose: it opens on a shell, not on nothing.
-                    self.requestNewWindow(inSession: sessionID)
-                } else {
-                    self.selectFirstTab(of: sessionID)
-                }
+                self.showAttachedSession(sessionID, restoring: restoring, selectedWindow: selectedWindow)
             } catch {
-                self?.lastActionError = Self.describe(error)
+                guard let self, self.generation == generation else { return }
+                self.lastActionError = Self.describe(error)
+                if !restoring { self.showStatusTab() }
             }
+        }
+    }
+
+    private func showAttachedSession(_ id: String, restoring: Bool, selectedWindow: String?) {
+        if restoring {
+            // Restoring an empty session must not create a shell.
+            if let selectedWindow, let tab = tabs[selectedWindow], tab.rexSessionId == id {
+                tabsModel?.selectedTabID = tab.id
+                tabsModel?.pendingScrollToTabID = tab.id
+            }
+        } else if views[id]?.windows.isEmpty == true {
+            requestNewWindow(inSession: id)
+        } else {
+            selectFirstTab(of: id)
         }
     }
 
@@ -911,6 +1057,13 @@ final class RexController {
                 self.disconnect()
             }
         }
+    }
+
+    /// The server's product identifies it in the UI. Its primary listener
+    /// may be unreachable here, and a rex wrapper may be the only CLI.
+    func recognizeRootplex() {
+        serverKind = .rootplex
+        if endpoint.isLocal { serverName = serverKind.name }
     }
 
     private func fetchServerVersion() {

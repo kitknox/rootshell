@@ -47,7 +47,7 @@ enum ConnectionInfo: Identifiable, Sendable {
         switch self {
         case .tmux: return "tmux Control Mode"
         case .herdr: return "herdr Control Mode"
-        case .rex: return "Rex"
+        case .rex(let info, _): return info.serverKind.name
         case .local: return "Local Shell"
         case .ssh: return "SSH"
         case .kubernetes: return "Kubernetes"

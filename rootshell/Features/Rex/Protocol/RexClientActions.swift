@@ -258,7 +258,7 @@ nonisolated enum RexLocalPaneAction: String, CaseIterable, Sendable {
         func target(in panes: [UUID], focused: UUID?) throws -> UUID {
             if let id = pane ?? focused, panes.contains(id) { return id }
             if pane == nil, panes.count == 1 { return panes[0] }
-            throw RexActionFailure.refused("Specify a matching pane UUID in this Rex window.")
+            throw RexActionFailure.refused("Specify a matching pane UUID in this window.")
         }
     }
 
@@ -313,6 +313,8 @@ nonisolated struct RexKeymapRequest: Encodable, Sendable {
 }
 
 nonisolated struct RexKeymapResult: Sendable {
+    /// Useful when a paired or tailnet server uses a custom socket.
+    let usesRootplexConfig: Bool
     /// The actions the server runs: the configuration file's, then each
     /// block creator's.
     let actions: [RexActionInfo]
@@ -322,6 +324,8 @@ nonisolated struct RexKeymapResult: Sendable {
     /// Read by hand: a binding's arguments are any JSON object, kept as written.
     init(raw: Data) {
         let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        let config = object?["config"] as? [String: Any]
+        usesRootplexConfig = (config?["path"] as? String)?.hasSuffix("/rootplex/init.lua") == true
         let actions = object?["actions"] as? [[String: Any]] ?? []
         self.actions = actions.compactMap { item in
             guard let name = item["name"] as? String else { return nil }

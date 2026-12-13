@@ -42,13 +42,13 @@ nonisolated struct RexCopyCommand: Equatable, Sendable {
     }
 
     static let helpText = """
-    Copy files and directories between this device and a Rex server.
+    Copy files and directories between this device and a rootplex or Rex server.
 
     A path on the server starts with a colon, and the server is the one -S
     names, or the only one rootshell is connected to:
 
       rex cp report.pdf :docs/
-      rex -S build cp ':out/*.tar.gz' .
+      rex -S rootplex@build cp ':out/*.tar.gz' .
 
     A server's name can stand before the colon instead:
 

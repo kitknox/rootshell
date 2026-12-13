@@ -58,14 +58,16 @@ enum TmuxLaunchSelection: Hashable, CaseIterable {
     case herdrControl
     case herdrCore
     case rex
+    case rootplex
     case zmx
 
     init(tmuxEnabled: Bool, mode: TmuxAutoMode, herdrEnabled: Bool, zmxEnabled: Bool,
-         herdrMode: HerdrAutoMode = .regular, herdrCoreEnabled: Bool = false, rexEnabled: Bool = false) {
+         herdrMode: HerdrAutoMode = .regular, herdrCoreEnabled: Bool = false, rexEnabled: Bool = false,
+         rexServerKind: RexServerKind = .rex) {
         if tmuxEnabled {
             self = (mode == .control) ? .control : .regular
         } else if rexEnabled {
-            self = .rex
+            self = rexServerKind == .rootplex ? .rootplex : .rex
         } else if herdrCoreEnabled {
             self = .herdrCore
         } else if herdrEnabled {
@@ -87,7 +89,7 @@ enum TmuxLaunchSelection: Hashable, CaseIterable {
     var herdrCoreEnabled: Bool { self == .herdrCore }
 
     /// Whether the connection opens the host's Rex server.
-    var rexEnabled: Bool { self == .rex }
+    var rexEnabled: Bool { self == .rex || self == .rootplex }
 
     /// Whether zmx auto-start is on.
     var zmxEnabled: Bool { self == .zmx }
@@ -192,6 +194,7 @@ struct SSHConfig: Codable, Hashable {
     /// The connection carries it, so it needs a real SSH connection (not
     /// Mosh). A separate flag for the same reason as herdr-core's.
     var rexAutoEnable: Bool = false
+    var rexServerKind: RexServerKind?
 
     /// The Rex session this connection opens, by its label; nil opens the
     /// one last shown, or the server's first.
@@ -650,7 +653,7 @@ struct SSHConfig: Codable, Hashable {
         case host, port, username, authMethod, cachedIP, jumpHost, extraJumpHosts
         case hssShorthand, cloudInstanceLabel, agentConfig, gpgAgentConfig, askpassConfig, portForwardConfig
         case tmuxAutoEnable, tmuxAutoMode, herdrAutoEnable, herdrAutoMode, zmxAutoEnable, launchCommand, launchCommandMode, fallbackKeyIDs, keyResolutionHints
-        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable
+        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable, rexServerKind
     }
 
     init(from decoder: Decoder) throws {
@@ -675,6 +678,7 @@ struct SSHConfig: Codable, Hashable {
         herdrAutoMode = try container.decodeIfPresent(HerdrAutoMode.self, forKey: .herdrAutoMode) ?? .regular
         zmxAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .zmxAutoEnable) ?? false
         herdrCoreAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrCoreAutoEnable) ?? false
+        rexServerKind = try container.decodeIfPresent(RexServerKind.self, forKey: .rexServerKind)
         rexAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .rexAutoEnable) ?? false
         launchCommand = try container.decodeIfPresent(String.self, forKey: .launchCommand)
         launchCommandMode = try container.decodeIfPresent(LaunchCommandMode.self, forKey: .launchCommandMode) ?? .afterConnect
@@ -1020,7 +1024,7 @@ struct SSHConfig: Codable, Hashable {
             return isEmbeddableHerdrSessionName(raw) ? raw : "default"
         case .herdrCore:
             return pinned.flatMap { HerdrCoreLaunchCommand.isValidSessionName($0) ? $0 : nil } ?? "default"
-        case .rex:
+        case .rex, .rootplex:
             // No name means the session last shown, which has no name to give.
             return pinned ?? ""
         case .zmx:
@@ -1155,6 +1159,7 @@ extension SSHConfig {
         config.zmxAutoEnable = target.type == .zmx
         config.herdrCoreAutoEnable = false
         config.rexAutoEnable = false
+        config.rexServerKind = nil
         config.multiplexerSessionName = target.sessionName
         config.remoteCommand = nil
         config.launchCommand = nil

@@ -151,6 +151,7 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
     var herdrCoreAutoEnable: Bool?
     /// Open the host's Rex server on connect. Optional like the flag above.
     var rexAutoEnable: Bool?
+    var rexServerKind: RexServerKind?
 
     // Launch command to run when the session is ready/started (optional for backward compatibility)
     var launchCommand: String?
@@ -279,7 +280,7 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
         case jumpHost, jumpPort, jumpUsername, jumpAuthType, tsshRelay, extraJumpHops
         case hssShorthand, agentConfig, gpgAgentConfig, askpassConfig, portForwardConfig, tmuxAutoEnable, tmuxAutoMode, herdrAutoEnable, herdrAutoMode, zmxAutoEnable, launchCommand, launchCommandMode
         case connectionProtocol, keyResolutionHints
-        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable
+        case terminalType, multiplexerSessionName, herdrCoreAutoEnable, rexAutoEnable, rexServerKind
         case modifiedAt, isDeleted
     }
 
@@ -314,6 +315,7 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
         herdrAutoMode = try container.decodeIfPresent(HerdrAutoMode.self, forKey: .herdrAutoMode)
         zmxAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .zmxAutoEnable)
         herdrCoreAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .herdrCoreAutoEnable)
+        rexServerKind = try container.decodeIfPresent(RexServerKind.self, forKey: .rexServerKind)
         rexAutoEnable = try container.decodeIfPresent(Bool.self, forKey: .rexAutoEnable)
         launchCommand = try container.decodeIfPresent(String.self, forKey: .launchCommand)
         launchCommandMode = try container.decodeIfPresent(SSHConfig.LaunchCommandMode.self, forKey: .launchCommandMode)
@@ -523,6 +525,7 @@ class SSHConnectionHistoryManager: ObservableObject {
         zmxAutoEnable: Bool? = nil,
         herdrCoreAutoEnable: Bool? = nil,
         rexAutoEnable: Bool? = nil,
+        rexServerKind: RexServerKind? = nil,
         launchCommand: String? = nil,
         launchCommandMode: SSHConfig.LaunchCommandMode? = nil,
         terminalType: String? = nil,
@@ -577,6 +580,7 @@ class SSHConnectionHistoryManager: ObservableObject {
             }
             if let rexAutoEnable {
                 updated.rexAutoEnable = rexAutoEnable
+                updated.rexServerKind = rexServerKind
             }
             updated.launchCommand = launchCommand
             updated.launchCommandMode = launchCommandMode
@@ -649,6 +653,7 @@ class SSHConnectionHistoryManager: ObservableObject {
             }
             if let rexAutoEnable {
                 updated.rexAutoEnable = rexAutoEnable
+                updated.rexServerKind = rexServerKind
             }
             updated.launchCommand = launchCommand
             updated.launchCommandMode = launchCommandMode
@@ -695,6 +700,7 @@ class SSHConnectionHistoryManager: ObservableObject {
             )
             newEntry.herdrCoreAutoEnable = herdrCoreAutoEnable
             newEntry.rexAutoEnable = rexAutoEnable
+            newEntry.rexServerKind = rexServerKind
             newEntry.tsshRelay = tsshRelay
             newEntry.extraJumpHops = extraJumpHops
             try? TSSHRelayStore.shared.update(owner: .history, key: newEntry.connectionIdentity,
@@ -870,6 +876,7 @@ class SSHConnectionHistoryManager: ObservableObject {
                 // Not synced yet; keep this device's choice.
                 updated.herdrCoreAutoEnable = remote.herdrCoreAutoEnable ?? existing.herdrCoreAutoEnable
                 updated.rexAutoEnable = remote.rexAutoEnable ?? existing.rexAutoEnable
+                updated.rexServerKind = remote.rexAutoEnable == nil ? existing.rexServerKind : remote.rexServerKind
                 do {
                     try store.save(updated, updateTimestamp: false, notifySync: false)
                     applied += 1

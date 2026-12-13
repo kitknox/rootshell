@@ -163,7 +163,7 @@ nonisolated enum AgentUsageProbeCommand {
               if [ "$1" = rex ]; then
                 _ubb=$(command -v rex 2>/dev/null) || _ubb="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
               else _ubb=$(command -v rootplex 2>/dev/null); fi
-              if [ -x "$_ubb" ] && _ubo=$(_ubblock "$_ubb" "$2" "$3"); then :
+              if [ -x "$_ubb" ] && _ubo=$(if [ "$1" = rootplex ]; then export ROOTPLEX_SERVER=rootplex; fi; _ubblock "$_ubb" "$2" "$3"); then :
               else _ubo=''; _ubdead="$_ubdead $1"; fi;;
           esac
         }

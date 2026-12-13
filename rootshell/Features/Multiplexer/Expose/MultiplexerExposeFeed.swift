@@ -109,7 +109,9 @@ final class MultiplexerExposeFeed: MuxPreviewFrameSource {
         case .herdr: mux = "herdr"
         case .zmx: mux = "zmx"
         case .herdrCore: mux = "herdr-core"
-        case .rex: mux = "Rex"
+        case .rex:
+            let controller = terminal.flatMap { RexController.controller(for: $0) ?? RexController.controller(forGateway: $0.uuid) }
+            mux = controller?.serverKind.name ?? "rootplex & Rex"
         case nil: mux = ""
         }
         if let sessionName, !sessionName.isEmpty { return "\(mux) · \(sessionName)" }

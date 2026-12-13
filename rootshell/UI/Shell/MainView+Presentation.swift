@@ -41,7 +41,7 @@ extension MainView {
         guard let id = pendingMuxCloseTabID,
               let tab = terminals.first(where: { $0.id == id }) else { return .tmux(canHide: true) }
         if tab.isHerdrWindow { return .herdr }
-        if tab.isRexWindow { return .rex }
+        if tab.isRexWindow { return .rex(RexController.controller(forTab: tab)?.serverKind ?? .rex) }
         // Hiding an already-hidden tab is a no-op, and performTmuxClose(.hideTab)
         // would fall back to kill-window, turning a non-destructive choice destructive.
         return .tmux(canHide: !tab.isHiddenTmuxWindow)
@@ -599,14 +599,14 @@ private struct MultiplexerCloseTabDialogModifier: ViewModifier {
     enum Kind: Equatable {
         case tmux(canHide: Bool)
         case herdr
-        case rex
+        case rex(RexServerKind)
     }
 
     private var title: LocalizedStringKey {
         switch kind {
         case .tmux: return "Close tmux Tab"
         case .herdr: return "Close herdr Tab"
-        case .rex: return "Close Rex Window"
+        case .rex(let server): return "Close \(server.name) Window"
         }
     }
 
@@ -637,11 +637,11 @@ private struct MultiplexerCloseTabDialogModifier: ViewModifier {
                     .keyboardShortcut(.defaultAction)
                 Button("Detach from herdr") { run(.detachSession) }
                 Button("Detach & Close Gateway") { run(.detachSessionAndCloseGateway) }
-            case .rex:
-                Button("Close Rex Window") { run(.closeWindow) }
+            case .rex(let server):
+                Button("Close \(server.name) Window") { run(.closeWindow) }
                     .keyboardShortcut(.defaultAction)
                 Button("Detach Session") { run(.detachSession) }
-                Button("Disconnect from Rex") { run(.detachSessionAndCloseGateway) }
+                Button("Disconnect from \(server.name)") { run(.detachSessionAndCloseGateway) }
             }
             Button("Cancel", role: .cancel) { pendingTabID = nil }
                 .keyboardShortcut(.cancelAction)
@@ -652,7 +652,7 @@ private struct MultiplexerCloseTabDialogModifier: ViewModifier {
             case .herdr:
                 Text("Closing removes the tab from the herdr session on the host. Detaching leaves the session running and returns the gateway tab to its shell.")
             case .rex:
-                Text("Closing ends this window on the server. Detaching leaves the session running; open it again from the Rex status tab.")
+                Text("Closing ends this window on the server. Detaching leaves the session running. Open it again from the server status tab.")
             }
         }
     }

@@ -103,7 +103,7 @@ extension RexController {
                     .first(where: { $0.windowId == views[sessionID]?.activeWindowId })?.focusedBlockId {
             source = (sessionID, focused)
         } else {
-            throw RexActionFailure.refused("rex open can send a file only from a Rex terminal")
+            throw RexActionFailure.refused("\(serverKind.rawValue) open can send a file only from a terminal on this server")
         }
         // The asker hears the outcome: `rex open` stops at the first file
         // that fails, and opens the rest in order.
