@@ -231,6 +231,18 @@ struct FontSettingsView: View {
                 .themedRow()
             }
 
+            if let axis = fontManager.weightAxis(for: fontManager.currentFontFamily) {
+                FontWeightSection(fontManager: fontManager, family: fontManager.currentFontFamily,
+                                  displayName: fontManager.currentFontFamilyDisplayName, axis: axis)
+                    .id(fontManager.currentFontFamily)
+            } else if let family = fontManager.currentFontFamily {
+                let options = fontManager.faceChoices(for: family)
+                if !options.faces.isEmpty {
+                    FontFaceSection(fontManager: fontManager, family: family,
+                                    displayName: fontManager.currentFontFamilyDisplayName, options: options)
+                }
+            }
+
             cellSpacingSection
 
             Section {
@@ -463,6 +475,123 @@ struct FontSettingsView: View {
                 .font(.caption)
                 .themedForeground(.secondary)
         }
+    }
+}
+
+/// The installed face that draws regular text, for static families with several weights.
+private struct FontFaceSection: View {
+    @ObservedObject var fontManager: FontManager
+    let family: String
+    let displayName: String
+    /// Computed once by the parent; listing faces walks CoreText.
+    let options: (defaultName: String, faces: [FontManager.FontFace])
+
+    var body: some View {
+        let stored = fontManager.fontFace(for: family)
+        let current = options.faces.contains { $0.styleName == stored } ? stored : nil
+        let selection = Binding<String?>(
+            get: { current },
+            set: { fontManager.setFontFace($0, for: family) }
+        )
+
+        Section {
+            Menu {
+                Picker("Face", selection: selection) {
+                    Text(options.defaultName).tag(String?.none)
+                    ForEach(options.faces) { face in
+                        Text(face.styleName).tag(Optional(face.styleName))
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack {
+                    Text("Face").foregroundStyle(Color.primary)
+                    Spacer()
+                    Text(current ?? options.defaultName).themedForeground(.secondary)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption)
+                        .themedForeground(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .settingRow(Settings.Font.facePrefs)
+            .disabled(SettingFileLock.isReadOnly(Settings.Font.facePrefs.name))
+            .themedRow()
+        } header: {
+            Text("Font Face — \(displayName)")
+        } footer: {
+            Text("Chooses the installed face that draws regular text. Italic text uses the matching italic face when the font has one; bold text keeps the font's Bold. Settings are saved per font.")
+                .font(.caption)
+                .themedForeground(.secondary)
+        }
+    }
+}
+
+/// Weight of a variable font. A drag applies on release so terminals don't rebuild
+/// their glyphs at every step; keyboard and VoiceOver steps apply at once.
+private struct FontWeightSection: View {
+    @ObservedObject var fontManager: FontManager
+    /// nil for the built-in default font.
+    let family: String?
+    let displayName: String
+    let axis: FontManager.FontWeightAxis
+    @State private var draft: Double?
+    @State private var isDragging = false
+
+    private var isLocked: Bool { SettingFileLock.isReadOnly(Settings.Font.weightPrefs.name) }
+
+    var body: some View {
+        let saved = fontManager.fontWeight(for: family).map(axis.clamped) ?? axis.defaultValue
+        let shown = draft.map { Int($0.rounded()) } ?? saved
+        let bounds = Double(axis.range.lowerBound)...Double(axis.range.upperBound)
+        let binding = Binding<Double>(
+            get: { draft ?? Double(saved) },
+            set: { value in
+                draft = value
+                if !isDragging { commit() }
+            }
+        )
+
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Weight")
+                        .settingRow(Settings.Font.weightPrefs)
+                    Spacer()
+                    Text(FontManager.weightName(shown).map { "\(shown) \($0)" } ?? "\(shown)")
+                        .monospacedDigit()
+                        .themedForeground(.secondary)
+                }
+                Slider(value: binding, in: bounds, step: 1) { editing in
+                    isDragging = editing
+                    if !editing { commit() }
+                }
+                .disabled(isLocked)
+            }
+            .padding(.vertical, 4)
+            .themedRow()
+
+            if fontManager.fontWeight(for: family) != nil {
+                Button("Reset to \(axis.defaultValue)") {
+                    fontManager.setFontWeight(nil, for: family)
+                }
+                .disabled(isLocked)
+                .themedRow()
+            }
+        } header: {
+            Text("Font Weight — \(displayName)")
+        } footer: {
+            Text("Sets the stroke weight of this variable font. Bold text stays heavier than regular text. Settings are saved per font.")
+                .font(.caption)
+                .themedForeground(.secondary)
+        }
+    }
+
+    private func commit() {
+        guard let value = draft else { return }
+        draft = nil
+        let weight = axis.clamped(Int(value.rounded()))
+        fontManager.setFontWeight(weight == axis.defaultValue ? nil : weight, for: family)
     }
 }
 

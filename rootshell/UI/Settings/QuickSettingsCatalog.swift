@@ -23,6 +23,8 @@ struct QuickSetting: Identifiable {
     var keywords: String = ""
     var note: String = ""
     var unavailableReason: () -> String? = { nil }
+    /// Per-font entries store a blob; their editor's choices are the validation.
+    var validatesWithEditor = false
     let read: () -> CodableValue?
     let write: (CodableValue?) -> Void
     var id: String { definition.name }
@@ -44,7 +46,7 @@ struct QuickSetting: Identifiable {
     func commit(_ value: CodableValue?) -> String? {
         if let disabledReason { return disabledReason }
         if let value {
-            guard definition.validate(value) else { return String(localized: "Invalid setting value.") }
+            guard validatesWithEditor || definition.validate(value) else { return String(localized: "Invalid setting value.") }
         } else if !definition.isOptional {
             return String(localized: "A value is required.")
         }
@@ -131,6 +133,74 @@ enum QuickSettingsCatalog {
         entry(key, .number(range: Double(range.lowerBound)...Double(range.upperBound), step: 1, integral: true), set: set)
     }
 
+    /// The current font's weight. Stored per font, so it reads and writes through FontManager
+    /// and its choices follow whichever font is selected.
+    private static func fontWeightEntry() -> QuickSetting {
+        var entry = QuickSetting(
+            definition: Settings.Font.weightPrefs.erased,
+            editor: .choices {
+                let manager = FontManager.shared
+                guard let axis = manager.weightAxis(for: manager.currentFontFamily) else { return [] }
+                var weights = Set(stride(from: axis.range.lowerBound, through: axis.range.upperBound, by: 50))
+                weights.formUnion([axis.range.upperBound, axis.defaultValue])
+                if let current = manager.fontWeight(for: manager.currentFontFamily) { weights.insert(axis.clamped(current)) }
+                return weights.sorted().map { weight in
+                    .init(id: String(weight), title: FontManager.weightName(weight).map { "\(weight) \($0)" } ?? "\(weight)",
+                          value: .int(weight))
+                }
+            },
+            keywords: "variable font wght light bold heavier thin",
+            read: {
+                let manager = FontManager.shared
+                guard let axis = manager.weightAxis(for: manager.currentFontFamily) else { return nil }
+                return .int(manager.fontWeight(for: manager.currentFontFamily).map(axis.clamped) ?? axis.defaultValue)
+            },
+            write: { value in
+                let manager = FontManager.shared
+                guard case .int(let weight) = value, let axis = manager.weightAxis(for: manager.currentFontFamily) else { return }
+                manager.setFontWeight(weight == axis.defaultValue ? nil : axis.clamped(weight), for: manager.currentFontFamily)
+            })
+        entry.validatesWithEditor = true
+        return entry
+            .requiring {
+                let manager = FontManager.shared
+                return manager.weightAxis(for: manager.currentFontFamily) == nil
+                    ? String(localized: "The current font has fixed weights. Choose a variable font first.") : nil
+            }
+            .annotated(String(localized: "Applies to the current font. Bold text stays heavier."))
+    }
+
+    /// The installed face that draws regular text in the current font.
+    private static func fontFaceEntry() -> QuickSetting {
+        var entry = QuickSetting(
+            definition: Settings.Font.facePrefs.erased,
+            editor: .choices {
+                let options = FontManager.shared.faceChoices(for: FontManager.shared.currentFontFamily)
+                guard !options.faces.isEmpty else { return [] }
+                return [.init(id: FontManager.defaultFontKey, title: options.defaultName, value: nil)]
+                    + options.faces.map { .init(id: $0.styleName, title: $0.styleName, value: .string($0.styleName)) }
+            },
+            keywords: "style medium book light semibold heavier",
+            read: {
+                FontManager.shared.selectedFace(for: FontManager.shared.currentFontFamily).map { .string($0) }
+            },
+            write: { value in
+                let manager = FontManager.shared
+                if case .string(let name) = value {
+                    manager.setFontFace(name, for: manager.currentFontFamily)
+                } else {
+                    manager.setFontFace(nil, for: manager.currentFontFamily)
+                }
+            })
+        entry.validatesWithEditor = true
+        return entry
+            .requiring {
+                FontManager.shared.faceChoices(for: FontManager.shared.currentFontFamily).faces.isEmpty
+                    ? String(localized: "The current font has no other faces to choose.") : nil
+            }
+            .annotated(String(localized: "Applies to the current font. Italic text uses the matching face."))
+    }
+
     static func makeEntries() -> [QuickSetting] {
         var entries: [QuickSetting] = [
             choices(Settings.Theme.appearanceMode, label: { $0.displayName }, set: { AppearanceManager.shared.currentAppearanceMode = $0 }),
@@ -166,6 +236,8 @@ enum QuickSettingsCatalog {
                     .init(id: $0.0, title: $0.1, value: .string($0.0))
                 }
             }, keywords: "typeface typography", set: { FontManager.shared.currentFontFamily = $0 }),
+            fontWeightEntry(),
+            fontFaceEntry(),
         ]
         entries += [
             choices(Settings.Cursor.style, label: { $0.displayName }, set: { CursorManager.shared.cursorStyle = $0 }),

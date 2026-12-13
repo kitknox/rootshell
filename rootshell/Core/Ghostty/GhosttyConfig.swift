@@ -357,6 +357,8 @@ extension Ghostty {
 
             // Per-font cell box adjustments (adjust-cell-width / -height)
             configLines.append(contentsOf: fontManager.cellAdjustmentConfigLines())
+            configLines.append(contentsOf: fontManager.fontWeightConfigLines())
+            configLines.append(contentsOf: fontManager.fontFaceConfigLines())
 
             configLines.append(contentsOf: fontManager.renderingConfigLines)
             configLines.append(contentsOf: SelectionManager.shared.generateSelectionConfigLines())
@@ -525,6 +527,8 @@ extension Ghostty {
 
             // Per-font cell box adjustments (adjust-cell-width / -height)
             configLines.append(contentsOf: fontManager.cellAdjustmentConfigLines())
+            configLines.append(contentsOf: fontManager.fontWeightConfigLines())
+            configLines.append(contentsOf: fontManager.fontFaceConfigLines())
 
             configLines.append(contentsOf: fontManager.renderingConfigLines)
             configLines.append(contentsOf: SelectionManager.shared.generateSelectionConfigLines())

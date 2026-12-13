@@ -90,6 +90,12 @@ nonisolated extension Settings {
         static let cellAdjustmentPrefs = SettingKey<Data?>(
             "cellAdjustmentPrefs", default: nil, group: .font,
             title: String(localized: "Cell Width & Height", comment: "Setting title"))
+        static let weightPrefs = SettingKey<Data?>(
+            "fontWeightPrefs", default: nil, group: .font,
+            title: String(localized: "Font Weight", comment: "Setting title"))
+        static let facePrefs = SettingKey<Data?>(
+            "fontFacePrefs", default: nil, group: .font,
+            title: String(localized: "Font Face", comment: "Setting title"))
         static let customFamilies = SettingKey<Data?>(
             "customFontFamilies", default: nil, group: .font, policy: .deviceOnly,
             title: String(localized: "Custom Fonts", comment: "Setting title"))
@@ -105,7 +111,7 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             size.erased, family.erased, smoothing.erased, blending.erased, ligatures.erased, featurePrefs.erased, cellAdjustmentPrefs.erased,
-            customFamilies.erased, replacedBundledFamilies.erased, nerdFontMigrationDone.erased,
+            weightPrefs.erased, facePrefs.erased, customFamilies.erased, replacedBundledFamilies.erased, nerdFontMigrationDone.erased,
             featureMigrationV1Done.erased,
         ]
     }
