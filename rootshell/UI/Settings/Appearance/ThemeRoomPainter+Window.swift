@@ -138,6 +138,13 @@ nonisolated extension ThemeRoomPainter {
     // MARK: View
 
     func drawView(_ c: inout GraphicsContext, _ g: CGRect) {
+        switch room.feature {
+        case .reef, .abyss: return drawUnderwater(&c, g)
+        case .lookout: return drawLookout(&c, g)
+        case .vampire: return drawGothicSky(&c, g)
+        case .stainedGlass(let petals): return drawStainedGlass(&c, g, petals: petals)
+        default: break
+        }
         let dark = darkOutside
         let skyTop: PreviewRGB, skyBottom: PreviewRGB
         switch (room.view, dark) {
@@ -154,7 +161,17 @@ nonisolated extension ThemeRoomPainter {
         // Colored haze at the horizon ties the different landscapes to the theme.
         let dusk = p.magenta.mix(p.red, 0.4)
         softEllipse(&c, g.insetBy(dx: -19, dy: 4).offsetBy(dx: -8, dy: 15), dusk, dark ? 0.32 : 0.16)
-        if dark && room.view != .rain {
+        if room.feature == .roses {
+            c.fill(Path(g), with: verticalFade(p.red.mix(.white, 0.2), [0.11, 0.65, 0.24], g.minY, g.maxY))
+        }
+        if room.feature == .tokyoStorm {
+            c.fill(Path(g), with: verticalFade(p.cyan, [0, 0.35, 0.12], g.minY, g.maxY))
+            for i in 0..<5 {
+                let x = g.width * hash(i, 72)
+                softEllipse(&c, CGRect(x: x - 35, y: g.minY - 8, width: 70, height: 18 + hash(i, 75) * 17),
+                            skyTop.mix(.black, 0.5), 0.62)
+            }
+        } else if dark && room.view != .rain {
             if room.view == .space { drawNebula(&c, g) }
             if [.snow, .forest, .sky].contains(room.view) {
                 // The lower edge of a ribbon of northern lights.
@@ -168,8 +185,16 @@ nonisolated extension ThemeRoomPainter {
                     c.fill(veil, with: verticalFade(i == 0 ? p.green : p.cyan, [0, 0.08, 0.38], g.minY, g.minY + 25))
                 }
             }
+            if room.feature == .aurora { drawNorthernLights(&c, g) }
             drawStars(&c, g, count: room.view == .space ? 46 : 24)
-            if room.view != .space { drawMoon(&c, CGPoint(x: g.maxX - 14, y: g.minY + 13)) }
+            if room.feature == .roses {
+                drawMoon(&c, pt(g.midX + 9, g.minY + 17))
+            } else if room.feature == .tokyoMoon {
+                var moon = c
+                moon.translateBy(x: g.minX + g.width * 0.85, y: g.minY + 12)
+                moon.scaleBy(x: 1.9, y: 1.9)
+                drawMoon(&moon, .zero)
+            } else if room.view != .space && room.feature != .eclipse { drawMoon(&c, CGPoint(x: g.maxX - 14, y: g.minY + 13)) }
         } else if !dark && room.view != .rain && room.view != .desert {
             // The sun is just out of frame, up and to the left.
             c.fill(Path(g), with: .radialGradient(Gradient(colors: [.white.opacity(0.8), .white.opacity(0)]),
@@ -183,10 +208,14 @@ nonisolated extension ThemeRoomPainter {
 
         switch room.view {
         case .sky: drawCountryside(&c, g, haze: skyBottom)
-        case .city: drawCity(&c, g, haze: skyBottom)
+        case .city:
+            drawCity(&c, g, haze: skyBottom)
+            if room.feature == .tokyoStorm { drawRainOnGlass(&c, g) }
         case .snow: drawAlps(&c, g, haze: skyBottom)
         case .forest: drawForest(&c, g, haze: skyBottom)
-        case .ocean: drawOcean(&c, g, haze: skyBottom)
+        case .ocean:
+            drawOcean(&c, g, haze: skyBottom)
+            if room.feature == .surf { drawSurf(&c, g) }
         case .desert: drawDesert(&c, g, haze: skyBottom, sky: skyTop)
         case .space: drawSpace(&c, g)
         case .rain: drawRain(&c, g, haze: skyBottom)
@@ -232,7 +261,7 @@ nonisolated extension ThemeRoomPainter {
         }
     }
 
-    private func drawCity(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB) {
+    func drawCity(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB, showLandmark: Bool = true) {
         let dark = darkOutside
         if dark {
             c.fill(Path(g), with: verticalFade(p.magenta.mix(PreviewRGB(1, 0.55, 0.3), 0.5), [0, 0.34], g.maxY - 30, g.maxY))
@@ -253,11 +282,19 @@ nonisolated extension ThemeRoomPainter {
         }
         c.fill(far, with: solid(tower.mix(haze, dark ? 0.3 : 0.62)))
 
+        // Keep the observation deck between the mullions in the second bay.
+        let tokyo = showLandmark && [.tokyo, .tokyoStorm, .tokyoMoon].contains(room.feature)
+        let landmark = g.minX + g.width * 0.36
+        if tokyo { drawObservationTower(&c, x: landmark, base: g.maxY - 5) }
         var near = Path(), panes = Path(), neon = Path(), masts = Path()
         var beacons: [CGPoint] = []
         x = g.minX - 2
         while x < g.maxX {
-            let width = 8 + next(7), height = 14 + next(26)
+            let width = 8 + next(7)
+            var height = 14 + next(26)
+            if tokyo && abs(x + width / 2 - landmark) < 10 + width / 2 {
+                height = 12 + height * 0.16
+            }
             let body = CGRect(x: x, y: g.maxY - height, width: width, height: height)
             near.addRect(body)
             if next(3) == 0 {
@@ -380,8 +417,9 @@ nonisolated extension ThemeRoomPainter {
             }
         }
         c.fill(ridge(g, height: 4, roll: 1.6, wave: 4, phase: 2), with: solid(near.mix(.black, 0.2)))
-        for (tx, height) in [(7.0, 30.0), (22.0, 22.0), (40.0, 34.0), (57.0, 25.0), (72.0, 31.0)] {
-            fir(&c, x: g.minX + tx, base: g.maxY - 2, height: height, color: near)
+        for i in 0...Int(g.width / 16) {
+            let tx = 6 + Double(i) * 16 + hash(i, 3) * 3
+            fir(&c, x: g.minX + tx, base: g.maxY - 2, height: 22 + hash(i, 8) * 13, color: near)
         }
         if dark {
             // Fireflies.
@@ -470,7 +508,9 @@ nonisolated extension ThemeRoomPainter {
 
     private func drawDesert(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB, sky: PreviewRGB) {
         let dark = darkOutside
-        if !dark {
+        if room.feature == .eclipse {
+            drawEclipse(&c, g, sky: sky)
+        } else if !dark {
             // A low sun behind thin cloud.
             let sun = CGPoint(x: g.midX + 14, y: g.minY + g.height * 0.3)
             c.fill(circle(sun, 26), with: .radialGradient(Gradient(colors: [PreviewRGB(1, 0.9, 0.6).color(0.75), PreviewRGB(1, 0.9, 0.6).color(0)]),
@@ -506,6 +546,7 @@ nonisolated extension ThemeRoomPainter {
             c.fill(lee, with: solid(sand.mix(.black, 0.2 + shade)))
             c.fill(lit, with: vertical([sand.mix(.white, dark ? 0.06 : 0.2).mix(.black, shade), sand.mix(.black, shade)], crest.y, g.maxY))
         }
+        if room.feature == .oasis { return drawOasis(&c, g) }
         // A saguaro.
         let cactus = (dark ? PreviewRGB(0.08, 0.14, 0.14) : PreviewRGB(0.22, 0.4, 0.3)).mix(p.green, 0.15)
         let cx = g.maxX - 13, base = g.maxY - 3
@@ -528,6 +569,18 @@ nonisolated extension ThemeRoomPainter {
     }
 
     private func drawSpace(_ c: inout GraphicsContext, _ g: CGRect) {
+        switch room.feature {
+        case .aurora: break
+        case .spiral: drawGalaxy(&c, g)
+        case .stargazing: drawConstellations(&c, g)
+        case .orbit: drawOrbiter(&c, g)
+        default: drawRingedPlanet(&c, g)
+        }
+        if [.standard, .stargazing, .aurora].contains(room.feature) { drawAurora(&c, g) }
+        drawSpaceHorizon(&c, g)
+    }
+
+    private func drawRingedPlanet(_ c: inout GraphicsContext, _ g: CGRect) {
         // A ringed planet: the ring's far half, the globe, then the near half.
         let planet = CGPoint(x: g.minX + g.width * 0.7, y: g.minY + g.height * 0.36)
         let ringColor = p.yellow.mix(.white, 0.4)
@@ -555,7 +608,9 @@ nonisolated extension ThemeRoomPainter {
         let moon = CGPoint(x: g.minX + 15, y: g.minY + 15)
         c.fill(circle(moon, 2.3), with: .linearGradient(Gradient(colors: [PreviewRGB(0.9, 0.9, 0.95).color(), PreviewRGB(0.3, 0.32, 0.42).color()]),
                                                         startPoint: CGPoint(x: moon.x - 2, y: moon.y - 2), endPoint: CGPoint(x: moon.x + 2, y: moon.y + 2)))
+    }
 
+    private func drawAurora(_ c: inout GraphicsContext, _ g: CGRect) {
         // Aurora in two curtains, soft-edged by stacking strokes.
         let sway = reduceMotion ? 0 : sin(time * 0.5) * 4
         for (lift, color, strength) in [(0.0, p.green, 1.0), (9.0, p.cyan.mix(p.magenta, 0.35), 0.6)] {
@@ -569,6 +624,9 @@ nonisolated extension ThemeRoomPainter {
                     startPoint: CGPoint(x: g.minX, y: 0), endPoint: CGPoint(x: g.maxX, y: 0)), lineWidth: width)
             }
         }
+    }
+
+    private func drawSpaceHorizon(_ c: inout GraphicsContext, _ g: CGRect) {
         if !reduceMotion {
             // Now and then, a shooting star.
             let flight = fract(time / 9) / 0.09
@@ -613,6 +671,11 @@ nonisolated extension ThemeRoomPainter {
             c.fill(circle(point, 0.55), with: solid(lampLight))
             glow(&c, point, 3.2, lampLight, 0.28)
         }
+        drawRainOnGlass(&c, g)
+    }
+
+    func drawRainOnGlass(_ c: inout GraphicsContext, _ g: CGRect) {
+        let dark = darkOutside
         // Rain in two depths.
         var fine = Path(), heavy = Path()
         for index in 0..<40 {
@@ -706,7 +769,7 @@ nonisolated extension ThemeRoomPainter {
     }
 
     /// A fir in three tiers on a short trunk.
-    private func fir(_ c: inout GraphicsContext, x: Double, base: Double, height: Double, color: PreviewRGB) {
+    func fir(_ c: inout GraphicsContext, x: Double, base: Double, height: Double, color: PreviewRGB) {
         c.fill(Path(CGRect(x: x - height * 0.03, y: base - height * 0.2, width: height * 0.06, height: height * 0.2)), with: solid(color.mix(.black, 0.4)))
         var tiers = Path()
         for (foot, tip, half) in [(0.12, 0.6, 0.27), (0.36, 0.82, 0.21), (0.6, 1.0, 0.14)] {

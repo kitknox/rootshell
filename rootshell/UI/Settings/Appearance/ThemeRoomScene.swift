@@ -94,22 +94,26 @@ nonisolated enum ThemeRoomScene {
         return min(max(focus - band / 2, 0), size.height - band)
     }
 
-    /// Draws `to`, with `from` still showing ahead of the roller while
-    /// `progress` runs from 0 to 1.
+    /// Keep the expanded layout throughout a collapse, but render only the
+    /// visible band. The roller, both sets of furniture and taps share its origin.
     static func draw(_ context: inout GraphicsContext, size: CGSize, from: ThemeRoomState?, to: ThemeRoomState,
-                     progress: Double, time: Double, reduceMotion: Bool, pulse: ThemeRoomPulse? = nil) {
+                     progress: Double, time: Double, reduceMotion: Bool, pulse: ThemeRoomPulse? = nil,
+                     band: CGFloat? = nil) {
         guard size.width > 1, size.height > 1 else { return }
         let k = scale(for: size)
         let extra = (size.width / k - designWidth) / 2
         let ceiling = designHeight - size.height / k
+        let height = min(size.height, band ?? size.height)
+        let offset = bandOffset(size: size, band: height)
+        let showsFloor = ceiling + (offset + height) / k >= floorY - 2
         var c = context
-        c.translateBy(x: extra * k, y: -ceiling * k)
+        c.translateBy(x: extra * k, y: -ceiling * k - offset)
         c.scaleBy(x: k, y: k)
         let span = (-extra - 2)...(designWidth + extra + 2)
         var next = ThemeRoomPainter(state: to, time: reduceMotion ? 3.4 : time, reduceMotion: reduceMotion,
-                                    span: span, ceiling: ceiling)
+                                    span: span, ceiling: ceiling, showsFloor: showsFloor)
         if !reduceMotion, let pulse {
-            next.pulse = ThemeRoomPulse(location: CGPoint(x: pulse.location.x / k - extra, y: pulse.location.y / k + ceiling),
+            next.pulse = ThemeRoomPulse(location: CGPoint(x: pulse.location.x / k - extra, y: (pulse.location.y + offset) / k + ceiling),
                                         age: pulse.age)
         }
         defer { next.drawSparks(&c) }
@@ -122,7 +126,8 @@ nonisolated enum ThemeRoomScene {
         // Keep the two halves opaque under the sleeve, even at fractional pixel scales.
         next.progress = max(0, progress)
         let x = next.rollerX
-        var old = ThemeRoomPainter(state: from, time: time, reduceMotion: false, span: span, ceiling: ceiling, pulse: next.pulse)
+        var old = ThemeRoomPainter(state: from, time: time, reduceMotion: false, span: span, ceiling: ceiling,
+                                   showsFloor: showsFloor, pulse: next.pulse)
         if x > span.lowerBound {
             var painted = c
             painted.clip(to: Path(CGRect(x: span.lowerBound, y: ceiling - 1, width: x - span.lowerBound + 1,

@@ -671,55 +671,46 @@ nonisolated extension ThemeRoomPainter {
 }
 
 nonisolated extension ThemeRoomPainter {
-    /// In the wider layouts, continue the room with built-in, arched bookcases.
-    func drawLibrary(_ c: inout GraphicsContext) {
-        guard span.lowerBound < -26 else { return }
+    func drawLibraryBay(_ c: inout GraphicsContext, at x: Double, seed: Int) {
         let walnut = p.wood.mix(p.background, 0.32)
         let wood = [walnut.mix(.white, 0.12), walnut, walnut.mix(.black, 0.42)]
-        let count = Int((-span.lowerBound + 78) / 104)
-        for side in [-1.0, 1.0] {
-            for bay in 0..<count {
-                let x = 180 + side * (246 + Double(bay) * 104)
-                guard visible.overlaps((x - 50)...(x + 50)) else { continue }
-                let arch = rounded(CGRect(x: x - 39, y: 14, width: 78, height: 134), 39)
-                var alcove = c
-                alcove.clip(to: Path(CGRect(x: x - 43, y: 10, width: 86, height: 103)))
-                alcove.fill(arch, with: solid(walnut.mix(.black, 0.64)))
-                alcove.stroke(arch, with: solid(walnut), lineWidth: 5)
-                alcove.stroke(arch, with: solid(brass, 0.8), lineWidth: 0.8)
-                alcove.clip(to: arch)
-                var books = Array(repeating: Path(), count: 6)
-                for row in 0..<3 {
-                    let base = 49.0 + Double(row) * 22
-                    let start = row == 0 ? 20.0 : 34.0
-                    var position = x - start
-                    var i = row * 40 + bay * 141 + Int(side) * 5
-                    while position < x + start - 4 {
-                        let h = 10 + hash(i, 71) * 9
-                        let width = 2 + hash(i, 72) * 4
-                        books[Int(hash(i, 73) * 6)].addRect(CGRect(x: position, y: base - h, width: width, height: h))
-                        i += 1
-                        position += width + 0.8
-                    }
-                    alcove.fill(Path(CGRect(x: x - 40, y: base, width: 80, height: 3)), with: vertical(wood, base, base + 3))
-                }
-                for (index, spines) in books.enumerated() {
-                    alcove.fill(spines, with: solid(p.ansi[index + 1].mix(walnut, 0.3), 0.8))
-                }
-                for y in [49.0, 71.0, 93.0] {
-                    alcove.fill(Path(CGRect(x: x - 40, y: y - 19, width: 80, height: 19)),
-                                with: verticalFade(.black, [0.3, 0, 0.45], y - 19, y))
-                    alcove.fill(Path(CGRect(x: x - 40, y: y - 3, width: 80, height: 0.7)), with: solid(lampLight, 0.3))
-                }
-                alcove.fill(Path(CGRect(x: x - 40, y: 94, width: 80, height: 19)), with: vertical(wood, 94, 113))
-                for dx in [-19.0, 19.0] {
-                    alcove.stroke(rounded(CGRect(x: x + dx - 16, y: 97, width: 32, height: 13), 2), with: solid(.black, 0.38), lineWidth: 1)
-                    alcove.fill(circle(pt(x + dx, 101), 1.2), with: solid(brass))
-                }
-                alcove.fill(circle(pt(x, 22), 2.5), with: solid(lampLight))
-                if night { glow(&alcove, pt(x, 26), 26, lampLight, 0.42) }
+        let arch = rounded(CGRect(x: x - 39, y: 14, width: 78, height: 134), 39)
+        var alcove = c
+        alcove.clip(to: Path(CGRect(x: x - 43, y: 10, width: 86, height: 103)))
+        alcove.fill(arch, with: solid(walnut.mix(.black, 0.64)))
+        alcove.stroke(arch, with: solid(walnut), lineWidth: 5)
+        alcove.stroke(arch, with: solid(brass, 0.8), lineWidth: 0.8)
+        alcove.clip(to: arch)
+        var books = Array(repeating: Path(), count: 6)
+        for row in 0..<3 {
+            let base = 49.0 + Double(row) * 22
+            let start = row == 0 ? 20.0 : 34.0
+            var position = x - start
+            var i = row * 40 + seed
+            while position < x + start - 4 {
+                let h = 10 + hash(i, 71) * 9
+                let width = 2 + hash(i, 72) * 4
+                books[Int(hash(i, 73) * 6)].addRect(CGRect(x: position, y: base - h, width: width, height: h))
+                i += 1
+                position += width + 0.8
             }
+            alcove.fill(Path(CGRect(x: x - 40, y: base, width: 80, height: 3)), with: vertical(wood, base, base + 3))
         }
+        for (index, spines) in books.enumerated() {
+            alcove.fill(spines, with: solid(p.ansi[index + 1].mix(walnut, 0.3), 0.8))
+        }
+        for y in [49.0, 71.0, 93.0] {
+            alcove.fill(Path(CGRect(x: x - 40, y: y - 19, width: 80, height: 19)),
+                        with: verticalFade(.black, [0.3, 0, 0.45], y - 19, y))
+            alcove.fill(Path(CGRect(x: x - 40, y: y - 3, width: 80, height: 0.7)), with: solid(lampLight, 0.3))
+        }
+        alcove.fill(Path(CGRect(x: x - 40, y: 94, width: 80, height: 19)), with: vertical(wood, 94, 113))
+        for dx in [-19.0, 19.0] {
+            alcove.stroke(rounded(CGRect(x: x + dx - 16, y: 97, width: 32, height: 13), 2), with: solid(.black, 0.38), lineWidth: 1)
+            alcove.fill(circle(pt(x + dx, 101), 1.2), with: solid(brass))
+        }
+        alcove.fill(circle(pt(x, 22), 2.5), with: solid(lampLight))
+        if night { glow(&alcove, pt(x, 26), 26, lampLight, 0.42) }
     }
 
     /// A portable radio on two art books under the print.

@@ -32,11 +32,9 @@ struct Render {
     static func render(_ state: ThemeRoomState, size: CGSize = phone, band: CGFloat? = nil,
                        from: ThemeRoomState? = nil, progress: Double = 1, time: Double = 4.1,
                        reduceMotion: Bool = false, pulse: ThemeRoomPulse? = nil) -> CGImage {
-        let offset = band.map { ThemeRoomScene.bandOffset(size: size, band: $0) } ?? 0
         let view = Canvas { context, _ in
-            context.translateBy(x: 0, y: -offset)
             ThemeRoomScene.draw(&context, size: size, from: from, to: state, progress: progress,
-                                time: time, reduceMotion: reduceMotion, pulse: pulse)
+                                time: time, reduceMotion: reduceMotion, pulse: pulse, band: band)
         }.frame(width: size.width, height: band ?? size.height)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
@@ -49,19 +47,17 @@ struct Render {
     }
 
     static func main() throws {
-        let names = ["Catppuccin Mocha", "TokyoNight", "GitHub Light Default", "Nord", "12-bit Rainbow", "Night Owl",
-                     "Dracula", "Kanagawa Wave", "Everforest Light Med", "Matrix", "Nordfox", "rootshell AMOLED",
-                     "Sakura", "Chalk", "Banana Blueberry", "Cyberpunk", "Light Owl", "Homebrew",
-                     "Ocean", "Solarized Dark Patched", "Ayu Light", "Catppuccin Latte"]
         let args = CommandLine.arguments
-        if args.contains("--all") {
+        if args.contains("--all") || args.contains("--playback") {
             let files = try FileManager.default.contentsOfDirectory(atPath: "Resources/themes").filter { !$0.hasPrefix(".") }
+            if args.contains("--playback") { return try playback(files.sorted()) }
             var counts = [RoomStyle: Int]()
+            let day = try load("Catppuccin Latte")
+            let night = try load("Nord")
             for name in files.sorted() {
                 try autoreleasepool {
                     let state = try load(name)
-                    let image = render(state)
-                    precondition(image.width == 720 && image.height > 0)
+                    checkRoom(state, name: name, prior: state.palette.isLight ? night : day)
                     counts[state.room.style, default: 0] += 1
                 }
             }
@@ -69,37 +65,34 @@ struct Render {
                 precondition(counts[style] != nil)
                 print("\(style)  \(counts[style]!)")
             }
-            print("Rendered all \(files.count) bundled themes")
+            print("Checked all \(files.count) bundled themes, cropped bands and reduced-motion stills")
             return
         }
 
-        let gallery = ["rootshell AMOLED", "Catppuccin Mocha", "Nord", "TokyoNight", "Kanagawa Wave", "Dracula",
-                       "Ocean", "Ayu Light", "Night Owl", "Matrix", "Cyberpunk", "Sakura"]
+        let gallery = ["Catppuccin Mocha", "TokyoNight Storm", "Nord", "Gruvbox Dark", "Rose Pine", "Kanagawa Wave",
+                       "Mariana", "Galaxy", "Dracula", "Cyberpunk", "Ayu Light", "rootshell AMOLED"]
+        let families = ["Catppuccin Latte", "Catppuccin Frappe", "Catppuccin Mocha", "Catppuccin Macchiato",
+                        "TokyoNight Moon", "TokyoNight Storm", "Nord Light", "Firewatch", "Sakura", "Everforest Dark Hard",
+                        "Builtin Solarized Light", "iTerm2 Solarized Dark"]
+        let details = ["GitHub Dark", "GitLab Light", "Xcode Dark", "IBM 5153 CGA", "12-bit Rainbow", "Matrix",
+                       "Under The Sea", "Ocean", "Night Owl", "Spacegray", "Black Metal (Mayhem)", "Pencil Light"]
+        if args.contains("--tour") {
+            try animate(gallery.map(load), tour: true)
+            print("Rendered a tour of \(gallery.count) rooms in \(output.path)")
+            return
+        }
+        let extra = ["TokyoNight", "GitHub Light Default", "Everforest Light Med", "Nordfox", "Chalk",
+                     "Banana Blueberry", "Light Owl", "Homebrew", "Solarized Dark Patched"]
+        let names = Set(gallery + families + details + extra)
         var images = [String: CGImage]()
         for name in names {
             let image = try render(load(name))
             try png(image, name)
             images[name] = image
         }
-        let sheet = Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
-            ForEach(0..<(gallery.count / 2), id: \.self) { row in
-                GridRow {
-                    ForEach(0..<2, id: \.self) { column in
-                        let name = gallery[row * 2 + column]
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: name).font(.headline)
-                            Image(decorative: images[name]!, scale: 2).clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .foregroundStyle(.white)
-        .background(Color(white: 0.09))
-        let renderer = ImageRenderer(content: sheet)
-        renderer.scale = 2
-        try png(renderer.cgImage!, "gallery")
+        try contactSheet(gallery, images: images, filename: "gallery")
+        try contactSheet(families, images: images, filename: "families")
+        try contactSheet(details, images: images, filename: "details")
 
         let a = try load(args.count > 1 ? args[1] : "Nord")
         let b = try load(args.count > 2 ? args[2] : "Catppuccin Mocha")
@@ -120,30 +113,64 @@ struct Render {
         precondition(transition.frame(at: start.addingTimeInterval(2)).to == a)
 
         // During Reduce Motion neither the interaction nor the clock may alter the still.
-        let location = CGPoint(x: 265, y: 115)
         let still = render(b, reduceMotion: true)
         let changed = render(b, from: a, progress: 0.4, time: 9, reduceMotion: true,
-                             pulse: ThemeRoomPulse(location: location, age: 0.2))
+                             pulse: ThemeRoomPulse(location: CGPoint(x: 265, y: 115), age: 0.2))
         precondition(CFEqual(still.dataProvider!.data!, changed.dataProvider!.data!))
 
-        let url = output.appendingPathComponent("repaint.gif")
-        let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, 90, nil)!
+        try animate([a, b], tour: false)
+        print("Rendered \(names.count) rooms, size variants and animation in \(output.path)")
+    }
+
+    private static func contactSheet(_ gallery: [String], images: [String: CGImage], filename: String) throws {
+        precondition(gallery.count.isMultiple(of: 2))
+        let sheet = Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+            ForEach(0..<(gallery.count / 2), id: \.self) { row in
+                GridRow {
+                    ForEach(0..<2, id: \.self) { column in
+                        let name = gallery[row * 2 + column]
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: name).font(.headline)
+                            Image(decorative: images[name]!, scale: 2).clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .foregroundStyle(.white)
+        .background(Color(white: 0.09))
+        let renderer = ImageRenderer(content: sheet)
+        renderer.scale = 2
+        try png(renderer.cgImage!, filename)
+    }
+
+    private static func animate(_ rooms: [ThemeRoomState], tour: Bool) throws {
+        let url = output.appendingPathComponent(tour ? "tour.gif" : "repaint.gif")
+        let length = tour ? rooms.count * 60 : 90
+        let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, length, nil)!
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        transition = ThemeRoomTransition(a)
-        transition.select(b, at: start.addingTimeInterval(0.3))
-        for i in 0..<90 {
+        let start = Date(timeIntervalSinceReferenceDate: 4.1)
+        var transition = ThemeRoomTransition(rooms[0])
+        for i in 0..<length {
             try autoreleasepool {
                 let t = Double(i) / 20
-                if i == 60 { transition.select(a, at: start.addingTimeInterval(t)) }
-                let frame = transition.frame(at: start.addingTimeInterval(t))
-                let pulse = (1.6..<3).contains(t) ? ThemeRoomPulse(location: location, age: t - 1.6) : nil
+                let date = start.addingTimeInterval(t)
+                if tour && i % 60 == 30 {
+                    transition.select(rooms[(i / 60 + 1) % rooms.count], at: date)
+                } else if !tour && (i == 6 || i == 60) {
+                    transition.select(rooms[i == 6 ? 1 : 0], at: date)
+                }
+                let frame = transition.frame(at: date)
+                let age = tour ? Double(i % 60) / 20 - 0.2 : t - 1.6
+                let location = tour ? CGPoint(x: 244, y: 87) : CGPoint(x: 265, y: 115)
+                let pulse = (0..<1.4).contains(age) ? ThemeRoomPulse(location: location, age: age) : nil
                 let image = render(frame.to, from: frame.from, progress: frame.progress, time: 4.1 + t, pulse: pulse)
-                if [10, 15, 20, 36].contains(i) { try png(image, "frame-\(i)") }
+                if !tour && [10, 15, 20, 36].contains(i) { try png(image, "frame-\(i)") }
                 let props = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.05]]
                 CGImageDestinationAddImage(gif, image, props as CFDictionary)
             }
         }
         precondition(CGImageDestinationFinalize(gif))
-        print("Rendered \(names.count) rooms, size variants and animation in \(output.path)")
     }
 }

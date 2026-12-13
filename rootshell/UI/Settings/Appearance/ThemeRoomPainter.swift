@@ -19,6 +19,8 @@ nonisolated struct ThemeRoomPainter {
     let ceiling: Double
     /// Set while painting a piece's mirror image in the floor, which casts no shadows.
     var isReflection = false
+    /// A collapsed band often ends above the floor and all of its reflections.
+    var showsFloor = true
     /// Skip whole pieces on the far side of the roller, including their reflections.
     var visible: ClosedRange<Double> = -.infinity ... .infinity
     var progress = 1.0
@@ -38,7 +40,7 @@ nonisolated struct ThemeRoomPainter {
     func drawPieces(_ c: inout GraphicsContext) {
         drawArchitecture(&c)
         if room.style == .apartment, visible.overlaps(145...350) { drawWindow(&c) }
-        if let mount = artMount {
+        if let mount = artMount, visible.overlaps((mount.x - 64)...(mount.x + 64)) {
             var art = c
             art.translateBy(x: mount.x, y: mount.y)
             art.scaleBy(x: mount.scale, y: mount.scale)
@@ -52,9 +54,11 @@ nonisolated struct ThemeRoomPainter {
             pivot(&lamp, at: pt(164, ceiling), degrees: pendantAngle)
             drawPendant(&lamp)
         }
-        if [.apartment, .cafe, .adobe].contains(room.style) { drawHangingPlant(&c) }
-        drawReflections(&c)
-        if visible.overlaps(58...302) { drawCarpet(&c) }
+        if visible.overlaps(302...372), [.apartment, .cafe, .adobe].contains(room.style) { drawHangingPlant(&c) }
+        if showsFloor {
+            drawReflections(&c)
+            if visible.overlaps(58...302) { drawCarpet(&c) }
+        }
         drawFurniture(&c)
     }
 
@@ -62,12 +66,14 @@ nonisolated struct ThemeRoomPainter {
         // The garden and the lodge have their view on the left, reversing
         // the floor plan without mirroring lettering, clocks or the terminal.
         let cornerX = reversedPlan ? 326.0 : 34.0
-        if visible.overlaps((cornerX - 56)...(cornerX + 56)) {
+        if room.style == .cafe {
+            if visible.overlaps(4...110) { drawCoffeeBar(&c) }
+        } else if visible.overlaps((cornerX - 56)...(cornerX + 56)) {
             var corner = c
             corner.translateBy(x: cornerX - 34, y: isReflection && room.corner != .lamp ? 3.2 : 0)
             drawCorner(&corner)
         }
-        if !reversedPlan, visible.overlaps(57...119), room.corner == .lamp || room.corner == .bonsai {
+        if room.style != .cafe, !reversedPlan, visible.overlaps(57...119), room.corner == .lamp || room.corner == .bonsai {
             drawRadio(&c)
         }
         if visible.overlaps(99...261) { drawCenter(&c) }
@@ -132,7 +138,9 @@ nonisolated struct ThemeRoomPainter {
 
     /// What comes in through the window: sun, sunset, overcast, aurora, or moon.
     var windowLight: PreviewRGB {
-        switch (room.view, night) {
+        if room.underwater { return p.cyan.mix(PreviewRGB(0.01, 0.77, 1), 0.54) }
+        if room.feature == .lookout { return PreviewRGB(1, 0.56, 0.29) }
+        return switch (room.view, night) {
         case (.rain, false): PreviewRGB(0.84, 0.88, 0.94)
         case (.rain, true): PreviewRGB(0.5, 0.58, 0.72)
         case (.desert, false): PreviewRGB(1, 0.83, 0.56)
@@ -281,6 +289,7 @@ nonisolated struct ThemeRoomPainter {
         } else {
             drawBackdrop(&c)
         }
+        guard showsFloor else { return }
         if [.station, .machineRoom, .arcade, .castle, .adobe, .garden].contains(room.style) {
             drawTileFloor(&c)
         } else {
@@ -294,16 +303,7 @@ nonisolated struct ThemeRoomPainter {
         let wall = CGRect(x: left, y: top, width: width, height: floorY - top)
         c.fill(Path(wall), with: vertical([p.background.mix(p.foreground, 0.035), p.background,
                                            p.background.mix(.black, night ? 0.12 : 0.03)], ceiling, floorY))
-        // Tone-on-tone wallpaper: a wide stripe and a pinstripe.
-        var stripes = Path(), pins = Path()
-        var x = (left / 14).rounded(.down) * 14
-        while x < right {
-            stripes.addRect(CGRect(x: x, y: ceiling, width: 6, height: Self.wainscotTop - ceiling))
-            pins.addRect(CGRect(x: x + 9.8, y: ceiling, width: 0.4, height: Self.wainscotTop - ceiling))
-            x += 14
-        }
-        c.fill(stripes, with: solid(p.foreground, p.isLight ? 0.035 : 0.028))
-        c.fill(pins, with: solid(p.foreground, p.isLight ? 0.05 : 0.04))
+        drawWallpaper(&c, wall)
 
         // Daylight falls off away from the window; at night the corners sink
         // and the pendant leaves a pool on the wall behind it.
@@ -335,7 +335,7 @@ nonisolated struct ThemeRoomPainter {
         c.fill(Path(CGRect(x: left, y: 9.6, width: width, height: 2.5)), with: verticalFade(.black, [night ? 0.2 : 0.1, 0], 9.6, 12.1))
 
         drawWainscot(&c)
-        drawLibrary(&c)
+        drawSideBays(&c)
         drawGarland(&c)
     }
 

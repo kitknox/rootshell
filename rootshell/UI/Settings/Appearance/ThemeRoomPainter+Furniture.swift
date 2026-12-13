@@ -49,7 +49,7 @@ nonisolated extension ThemeRoomPainter {
     private func drawSofa(_ c: inout GraphicsContext) {
         let dye = switch room.style {
         case .lodge: p.red.mix(p.wood, 0.46)
-        case .cafe: p.green.mix(p.cyan, 0.28)
+        case .cafe: cafeFabric
         case .castle: p.red.mix(p.magenta, 0.25)
         default: p.blue
         }
@@ -314,16 +314,30 @@ nonisolated extension ThemeRoomPainter {
         let accent = phosphor ?? p.cyan
         let cycle = reduceMotion ? 3 : fract(time / 8) * 8
         let reveal = min(1, cycle / 0.8)
+        let command = switch room.feature {
+        case .github, .gitlab: "git log --graph"
+        case .xcode: "swift build"
+        default: "rootshell"
+        }
+        let typed = Int(Double(command.count) * reveal)
         label(&term, "❯", at: pt(4, 4.5), size: 4, weight: .heavy, color: phosphor ?? p.green, design: .monospaced)
-        label(&term, String("rootshell".prefix(Int(9 * reveal))), at: pt(7, 4.5), size: 4.2,
+        label(&term, String(command.prefix(typed)), at: pt(7, 4.5), size: 4.2,
               weight: .semibold, color: ink, design: .monospaced, anchor: .leading)
         if reduceMotion || sin(time * 5) > -0.3 {
-            term.fill(Path(CGRect(x: 8 + 22 * reveal, y: 2.5, width: 2.2, height: 4)), with: solid(phosphor ?? p.cursor))
+            term.fill(Path(CGRect(x: 8 + 2.53 * Double(typed), y: 2.5, width: 2.2, height: 4)), with: solid(phosphor ?? p.cursor))
         }
         guard reveal == 1 else { return }
-        let logo = hashPath(center: pt(13, 18.8), size: 15)
-        glow(&term, pt(13, 19), 12, accent, 0.18)
-        term.stroke(logo, with: solid(accent), style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
+        if room.feature == .github || room.feature == .gitlab {
+            var graph = term
+            graph.translateBy(x: 12, y: 19)
+            graph.rotate(by: .degrees(-90))
+            graph.scaleBy(x: 0.48, y: 0.62)
+            drawCommitGraph(&graph, base: p.background)
+        } else {
+            let logo = hashPath(center: pt(13, 18.8), size: 15)
+            glow(&term, pt(13, 19), 12, accent, 0.18)
+            term.stroke(logo, with: solid(accent), style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
+        }
         for i in 0..<4 where cycle > 0.8 + 0.07 * Double(i) {
             let y = 10.2 + Double(i) * 3.3
             let key = phosphor ?? p.ansi[1 + i]
@@ -349,10 +363,13 @@ nonisolated extension ThemeRoomPainter {
 
         var display = c
         display.clip(to: rounded(screen, 1.4))
-        display.fill(Path(screen), with: solid(p.background))
+        // A very slight glass tint keeps a pure-black screen from flashing
+        // white when SwiftUI switches to a cropped Canvas.
+        let screenFill = vertical([p.background.mix(p.foreground, 0.025), p.background], screen.minY, screen.maxY)
+        display.fill(Path(screen), with: screenFill)
         // The tab bar, then a few lines of a session.
         display.fill(Path(CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: 4)), with: solid(p.background.mix(p.foreground, 0.1)))
-        display.fill(rounded(CGRect(x: screen.minX + 2, y: screen.minY + 0.9, width: 15, height: 3.1), 0.9), with: solid(p.background))
+        display.fill(rounded(CGRect(x: screen.minX + 2, y: screen.minY + 0.9, width: 15, height: 3.1), 0.9), with: screenFill)
         display.fill(rounded(CGRect(x: screen.minX + 4, y: screen.minY + 2, width: 7, height: 0.9), 0.45), with: solid(p.foreground, 0.7))
         for tab in 0..<2 {
             display.fill(rounded(CGRect(x: screen.minX + 21 + Double(tab) * 15, y: screen.minY + 2, width: 8, height: 0.9), 0.45), with: solid(p.foreground, 0.3))
@@ -501,6 +518,7 @@ nonisolated extension ThemeRoomPainter {
         pivot(&item, at: pt(x, top), degrees: 9 * impulse(at: reversedPlan ? 34 : x))
         switch room.table {
         case .succulent: drawSucculent(&item, x: x, top: top)
+        case .mug where room.style == .cafe: drawHouseDrink(&item, x: x, top: top)
         case .mug: drawMug(&item, x: x, top: top)
         case .candle: drawCandle(&item, x: x, top: top)
         case .duck: drawDuck(&item, x: x, top: top)
@@ -690,7 +708,7 @@ nonisolated extension ThemeRoomPainter {
         layer.fill(poly([pt(disk.minX, disk.minY), pt(disk.maxX - 1.6, disk.minY), pt(disk.maxX, disk.minY + 1.6), pt(disk.maxX, disk.maxY), pt(disk.minX, disk.maxY)]),
                    with: vertical([shell.mix(.white, 0.14), shell.mix(.black, 0.12)], disk.minY, disk.maxY))
         layer.fill(Path(CGRect(x: -4.6, y: -7, width: 9.2, height: 5)), with: vertical([PreviewRGB(0.86, 0.88, 0.92), PreviewRGB(0.66, 0.68, 0.73)], -7, -2))
-        layer.fill(Path(CGRect(x: 0.8, y: -6.2, width: 2, height: 3.4)), with: solid(shell))
+        layer.fill(Path(CGRect(x: 0.8, y: -6.2, width: 2, height: 3.4)), with: vertical([shell, shell.mix(.white, 0.1)], -6, -3))
         layer.fill(rounded(CGRect(x: -6, y: -0.2, width: 12, height: 7), 0.6), with: solid(PreviewRGB(0.97, 0.96, 0.92)))
         for line in 0..<3 {
             layer.fill(Path(CGRect(x: -4.6, y: 1.4 + Double(line) * 1.7, width: [9, 6, 7.5][line], height: 0.5)), with: solid(line == 0 ? p.red : p.blue, 0.65))
@@ -754,7 +772,7 @@ nonisolated extension ThemeRoomPainter {
         clock.fill(Path(ellipseIn: CGRect(x: center.x - 4.5, y: center.y - 5, width: 3.2, height: 2)), with: .color(.white.opacity(0.4)))
     }
 
-    private func steam(_ c: inout GraphicsContext, from point: CGPoint) {
+    func steam(_ c: inout GraphicsContext, from point: CGPoint) {
         guard !reduceMotion else { return }
         for index in 0..<3 {
             let rise = fract(time / 2.6 + Double(index) / 3)

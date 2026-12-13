@@ -14,7 +14,7 @@ nonisolated extension ThemeRoomPainter {
 
     var artMount: (x: Double, y: Double, scale: Double)? {
         switch room.style {
-        case .lodge: (260, 36, 0.76)
+        case .lodge: room.feature == .vinyl ? nil : (260, 36, 0.76)
         case .garden: (251, 39, 0.92)
         case .station: (90, 49, 0.8)
         case .castle: (95, 48, 0.92)
@@ -88,7 +88,7 @@ nonisolated extension ThemeRoomPainter {
         }
         c.fill(Path(CGRect(x: wall.minX, y: floorY - 5, width: wall.width, height: 5)),
                with: vertical([p.trim, joint.mix(.black, 0.54)], floorY - 5, floorY))
-        if room.style != .arcade && room.style != .machineRoom && room.style != .station { drawLibrary(&c) }
+        drawSideBays(&c)
     }
 
     func drawTileFloor(_ c: inout GraphicsContext) {
@@ -106,6 +106,13 @@ nonisolated extension ThemeRoomPainter {
         for i in Int(floor(span.lowerBound / pitch))...Int(ceil(span.upperBound / pitch)) {
             joints.move(to: floorPoint(Double(i) * pitch, 0))
             joints.addLine(to: floorPoint(Double(i) * pitch, 1.06))
+        }
+        if room.style == .garden {
+            var rushes = Path()
+            for y in stride(from: floorY, to: 150, by: 1.6) {
+                rushes.addRect(CGRect(x: rect.minX, y: y, width: rect.width, height: 0.65))
+            }
+            c.fill(rushes, with: solid(lampLight, 0.13))
         }
         let depths = room.style == .garden ? [0.48] : [0.12, 0.31, 0.56, 0.9]
         for depth in depths {
@@ -164,17 +171,22 @@ nonisolated extension ThemeRoomPainter {
         case .garden: drawGarden(&c)
         case .station, .machineRoom, .arcade: drawElectronicWall(&c)
         case .seaside:
-            let r = CGRect(x: 202, y: 1, width: 94, height: 94)
+            let r = room.underwater ? CGRect(x: 189, y: -9, width: 112, height: 112) : CGRect(x: 202, y: 1, width: 94, height: 94)
             let rim = Path(ellipseIn: r)
             vista(&c, in: r, shape: rim, frame: brass)
             c.stroke(rim, with: solid(lampLight, 0.6), lineWidth: 1.3)
             for i in 0..<16 {
                 let a = Double(i) * .pi / 8
-                let bolt = pt(r.midX + 50 * cos(a), r.midY + 50 * sin(a))
+                let radius = r.width / 2 + 3
+                let bolt = pt(r.midX + radius * cos(a), r.midY + radius * sin(a))
                 c.fill(circle(bolt, 1.25), with: solid(brass.mix(.black, 0.52)))
                 c.fill(circle(pt(bolt.x - 0.3, bolt.y - 0.4), 0.68), with: solid(.white, 0.66))
             }
-            drawGarland(&c)
+            if room.underwater {
+                drawCabinLighting(&c)
+            } else {
+                drawGarland(&c)
+            }
         case .adobe, .castle: drawArches(&c)
         }
     }
@@ -185,6 +197,7 @@ nonisolated extension ThemeRoomPainter {
         spill(&c, pt(rect.midX, rect.midY), rect.width * 0.8, windowLight, 0.14)
         c.stroke(shape.offsetBy(dx: 0, dy: 2), with: solid(.black, 0.34), lineWidth: 14)
         c.stroke(shape, with: vertical([frame.mix(.white, 0.2), frame, frame.mix(.black, 0.32)], rect.minY, rect.maxY), lineWidth: 11)
+        guard visible.overlaps((rect.minX - 7)...(rect.maxX + 7)) else { return }
         var view = c
         view.clip(to: shape)
         let k = rect.height / ThemeRoomScene.windowGlass.height
@@ -198,31 +211,7 @@ nonisolated extension ThemeRoomPainter {
         let r = CGRect(x: 193, y: 2, width: 105, height: 90)
         vista(&c, in: r, shape: rounded(r, 15), frame: p.wood)
         c.fill(Path(CGRect(x: 244, y: 3, width: 3, height: 89)), with: solid(p.wood))
-        let sign = CGRect(x: 66, y: 24, width: 65, height: 44)
-        wallShadow(&c, sign, radius: 4)
-        c.fill(rounded(sign, 3), with: solid(p.wood))
-        c.fill(rounded(sign.insetBy(dx: 3, dy: 3), 1), with: solid(PreviewRGB(0.09, 0.17, 0.16)))
-        let chalk = PreviewRGB(0.98, 0.93, 0.83)
-        c.stroke(circle(pt(105, 47), 4.2), with: solid(chalk), lineWidth: 1.5)
-        c.fill(rounded(CGRect(x: 88, y: 42, width: 17, height: 11), 4), with: solid(chalk))
-        c.fill(rounded(CGRect(x: 85, y: 54, width: 25, height: 1.6), 0.8), with: solid(chalk))
-        for side in [-1.0, 1.0] {
-            c.fill(spark(at: pt(98 + 18 * side, 41), size: 3.6), with: solid(p.yellow))
-            var steam = Path()
-            let x = 97 + 3 * side
-            steam.move(to: pt(x, 40))
-            steam.addCurve(to: pt(x, 32), control1: pt(x - 4, 37), control2: pt(x + 4, 35))
-            c.stroke(steam, with: solid(chalk, 0.82), lineWidth: 1)
-        }
-        // Scalloped canvas awning.
-        let trim = p.red.mix(p.wood, 0.24)
-        for i in Int(floor(span.lowerBound / 21))...Int(ceil(span.upperBound / 21)) {
-            let x = Double(i) * 21
-            let tone = i.isMultiple(of: 2) ? trim : chalk.mix(p.wood, 0.24)
-            let stripe = rounded(CGRect(x: x - 0.1, y: ceiling - 12, width: 21.2, height: 28 - ceiling), 9)
-            c.fill(stripe.offsetBy(dx: 0, dy: 2.8), with: solid(.black, 0.28))
-            c.fill(stripe, with: vertical([tone.mix(.black, 0.35), tone, tone.mix(.black, 0.18)], ceiling, 16))
-        }
+        drawCafeFront(&c)
     }
 
     private func drawLodge(_ c: inout GraphicsContext) {
@@ -231,52 +220,34 @@ nonisolated extension ThemeRoomPainter {
         for x in [56.0, 96.0, 136.0] {
             c.fill(Path(CGRect(x: x, y: 6, width: 4, height: 80)), with: horizontal([p.wood, p.wood.mix(.black, 0.42)], x, x + 4))
         }
-        // The hearth sits under a mantel with a small framed print.
-        let stone = p.trim.mix(p.wood, 0.34)
-        c.fill(Path(CGRect(x: 229, y: ceiling, width: 62, height: 113 - ceiling)), with: horizontal([stone, stone.mix(.black, 0.36)], 229, 291))
-        c.fill(rounded(CGRect(x: 224, y: 58, width: 72, height: 5), 1), with: solid(p.wood))
-        c.fill(rounded(CGRect(x: 237, y: 68, width: 46, height: 45), 8), with: solid(PreviewRGB(0.1, 0.05, 0.055)))
-        for i in 0..<11 {
-            let x = 240 + Double(i) * 4
-            let phase = Double(i) * 2.4 + time * 5
-            let height = 10 + 13 * abs(sin(Double(i) * 2)) + 5 * sin(phase)
-            var flame = Path()
-            flame.move(to: pt(x - 3, 108))
-            flame.addQuadCurve(to: pt(x + 3 * cos(phase), 107 - height), control: pt(x - 6, 100))
-            flame.addQuadCurve(to: pt(x + 3, 108), control: pt(x + 5, 102))
-            c.fill(flame, with: vertical([PreviewRGB(1, 0.3, 0.1), lampLight], 107 - height, 108))
+        if room.feature == .vinyl {
+            drawStereo(&c)
+        } else {
+            drawHearth(&c)
         }
-        c.fill(rounded(CGRect(x: 233, y: 106, width: 54, height: 6), 2), with: solid(p.wood.mix(.black, 0.6)))
-        glow(&c, pt(260, 101), 44, PreviewRGB(1, 0.46, 0.13), 0.44 + 0.05 * sin(time * 6))
         drawGarland(&c)
     }
 
     private func drawGarden(_ c: inout GraphicsContext) {
-        let r = CGRect(x: 36, y: -2, width: 104, height: 104)
         let wood = p.wood.mix(.black, 0.46)
+        if room.feature == .conservatory {
+            let r = CGRect(x: -6, y: ceiling - 6, width: 197, height: 99 - ceiling)
+            vista(&c, in: r, shape: Path(r), frame: wood)
+            drawGreenhouse(&c, r)
+            return
+        }
+        let r = CGRect(x: 36, y: -2, width: 104, height: 104)
         vista(&c, in: r, shape: Path(ellipseIn: r), frame: wood)
         c.fill(Path(CGRect(x: 22, y: 89, width: 135, height: 5)), with: solid(wood))
-        let blossom = p.red.mix(.white, 0.63)
-        var branch = Path()
-        branch.move(to: pt(0, 57))
-        branch.addQuadCurve(to: pt(114, 10), control: pt(37, 6))
-        branch.move(to: pt(39, 25))
-        branch.addQuadCurve(to: pt(73, 45), control: pt(61, 26))
-        c.stroke(branch, with: solid(wood), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
-        for i in 0..<80 {
-            let t = hash(i, 16)
-            let x = 14 + t * 98
-            let y = 12 + pow(1 - t, 2) * 24 + (hash(i, 17) - 0.5) * 15
-            c.fill(circle(pt(x, y), 1 + hash(i, 18) * 3), with: solid(blossom.mix(p.magenta, hash(i, 19) * 0.44)))
-        }
-        for i in 0..<12 {
-            let fall = fract(time * 0.11 + hash(i, 20))
-            let x = 34 + 87 * hash(i, 22) + 6 * sin(fall * 8 + Double(i))
-            c.fill(Path(ellipseIn: CGRect(x: x, y: 18 + 72 * fall, width: 3, height: 1.7)), with: solid(blossom, 1 - fall))
+        switch room.feature {
+        case .roses: drawRoseVines(&c, window: r)
+        case .surf, .bamboo: drawBamboo(&c)
+        default: drawBlossomBranch(&c, wood: wood)
         }
         let lamp = CGRect(x: 161, y: 9, width: 27, height: 32)
         c.fill(Path(CGRect(x: 174, y: ceiling, width: 1, height: 12 - ceiling)), with: solid(wood))
-        c.fill(rounded(lamp, 13), with: horizontal([p.red, lampLight, p.red], 161, 188))
+        let silk = room.feature == .bamboo ? p.yellow : room.feature == .surf ? p.blue : p.red
+        c.fill(rounded(lamp, 13), with: horizontal([silk, lampLight, silk], 161, 188))
         var shade = c
         shade.clip(to: rounded(lamp, 13))
         for y in stride(from: 10.0, to: 42, by: 3) {
@@ -299,32 +270,34 @@ nonisolated extension ThemeRoomPainter {
             }
         } else if room.style == .machineRoom {
             c.fill(Path(wall), with: solid(.black, 0.48))
-            let green = p.green.mix(PreviewRGB(0.16, 1, 0.46), 0.4)
-            // Draw the digital rain as paths, without resolving a font per glyph.
-            var bits = Path(), heads = Path()
-            for i in 0..<Int(wall.width / 8) {
-                let x = wall.minX + Double(i) * 8
-                let y = ceiling + fract(time * (0.09 + hash(i, 6) * 0.14) + hash(i, 7)) * (wall.height + 60)
-                for j in 0..<10 {
-                    let top = y - Double(j) * 6
-                    guard top < floorY - 4, top > ceiling else { continue }
-                    let cell = CGRect(x: x, y: top, width: hash(i, j) < 0.5 ? 0.6 : 2.6, height: 3.8)
-                    if j == 0 { heads.addRect(cell) } else { bits.addRect(cell) }
-                }
+            if room.feature == .mainframe {
+                drawTapeDrives(&c, wall)
+            } else {
+                drawDigitalRain(&c, wall)
             }
-            c.stroke(bits, with: solid(green, 0.38), lineWidth: 0.6)
-            c.fill(heads, with: solid(green.mix(.white, 0.42)))
+        } else if room.feature == .neonCity {
+            drawNeonCity(&c, wall)
         } else {
             let sun = pt(237, 42)
             c.fill(Path(wall), with: vertical([p.background, p.blue.mix(.black, 0.64), p.magenta.mix(.black, 0.13)], ceiling, 99))
             drawStars(&c, wall, count: 48)
             glow(&c, sun, 80, p.red, 0.38)
             var disc = c
-            disc.clip(to: circle(sun, 41))
+            if room.feature == .pixelSun {
+                var pixels = Path()
+                for i in -5...5 {
+                    let width = (6 - max(0, (abs(i) - 2))) * 13
+                    pixels.addRect(CGRect(x: sun.x - Double(width) / 2, y: sun.y + Double(i) * 7 - 3, width: Double(width), height: 7))
+                }
+                disc.clip(to: pixels)
+            } else {
+                disc.clip(to: circle(sun, 41))
+            }
             disc.fill(Path(CGRect(x: 194, y: 0, width: 86, height: 39)), with: vertical([p.yellow, p.red], 2, 39))
             for i in 0..<8 {
                 let y = 40 + Double(i) * 5.5
-                disc.fill(Path(CGRect(x: 194, y: y, width: 86, height: 5 - Double(i) * 0.46)), with: solid(p.red.mix(p.magenta, Double(i) / 8)))
+                let tone = room.feature == .pixelSun ? p.ansi[1 + i % 6] : p.red.mix(p.magenta, Double(i) / 8)
+                disc.fill(Path(CGRect(x: 194, y: y, width: 86, height: 5 - Double(i) * 0.46)), with: solid(tone))
             }
             for layer in 0...1 {
                 var mountains = Path()
@@ -369,7 +342,9 @@ nonisolated extension ThemeRoomPainter {
                     lattice.addLine(to: pt(x + side * 60, 96))
                 }
             }
-            glass.stroke(lattice, with: solid(.black, 0.56), lineWidth: 0.85)
+            if room.feature == .standard {
+                glass.stroke(lattice, with: solid(.black, 0.56), lineWidth: 0.85)
+            }
             for x in [200.0, 263.0] {
                 c.fill(rounded(CGRect(x: x - 2, y: 45, width: 4, height: 14), 1), with: solid(brass))
                 let tip = pt(x, 42 + sin(time * 8 + x) * 1.4)

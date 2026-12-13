@@ -31,18 +31,55 @@ nonisolated extension ThemeRoomPainter {
     }
 
     func drawSparks(_ c: inout GraphicsContext) {
-        guard let pulse, pulse.age < 0.8 else { return }
+        guard let pulse, pulse.age > 0, pulse.age < 0.8 else { return }
         let t = pulse.age / 0.8
-        glow(&c, pulse.location, 30, lampLight, 0.28 * pow(1 - t, 3))
+        let underwater = room.underwater
+        glow(&c, pulse.location, 30, underwater ? windowLight : lampLight, 0.28 * pow(1 - t, 3))
         for index in 0..<12 {
             let a = Double(index) * .pi / 6 + hash(index, 4) * 0.5
             let reach = (12 + hash(index, 5) * 27) * (1 - pow(1 - t, 4))
-            let center = pt(pulse.location.x + cos(a) * reach, pulse.location.y + sin(a) * reach + 24 * t * t)
+            let rise = underwater ? -42 * t : 24 * t * t
+            let center = pt(pulse.location.x + cos(a) * reach, pulse.location.y + sin(a) * reach + rise)
             let size = (2 + hash(index, 6) * 3.5) * sin(sqrt(t) * .pi)
             let color = p.ansi[1 + index % 6]
-            c.fill(spark(at: center, size: size), with: solid(color))
-            c.fill(spark(at: center, size: size * 0.54), with: solid(.white, 0.92))
-            if night { glow(&c, center, size * 2.2, color, 0.48) }
+            if underwater {
+                var bubble = c
+                bubble.opacity *= 1 - t * t
+                bubble.stroke(circle(center, size), with: solid(windowLight.mix(.white, 0.6)), lineWidth: 0.9)
+                bubble.fill(circle(pt(center.x - size * 0.3, center.y - size * 0.4), size * 0.26), with: solid(.white))
+            } else if room.feature == .vinyl && index.isMultiple(of: 2) {
+                var note = c
+                note.translateBy(x: center.x, y: center.y - t * 35)
+                note.rotate(by: .degrees(15 * sin(a + t * 5)))
+                note.fill(Path(ellipseIn: CGRect(x: -size, y: 0, width: size, height: size * 0.8)), with: solid(lampLight))
+                note.fill(Path(CGRect(x: -size * 0.25, y: -size, width: size * 0.25, height: size * 1.5)), with: solid(lampLight))
+                note.fill(poly([pt(0, -size), pt(size * 0.68, -size * 0.2), pt(0, -size * 0.54)]), with: solid(lampLight))
+            } else if room.style == .garden {
+                var petal = c
+                petal.translateBy(x: center.x, y: center.y)
+                petal.rotate(by: .radians(a + 4 * t))
+                let dye = room.feature == .conservatory || room.feature == .bamboo ? p.green : p.red
+                petal.fill(Path(ellipseIn: CGRect(x: -size * 0.55, y: -size, width: size * 1.1, height: size * 2)),
+                           with: vertical([dye.mix(.white, 0.8), dye], -size, size))
+            } else if room.style == .cafe && index.isMultiple(of: 2) {
+                var heart = c
+                heart.translateBy(x: center.x, y: center.y - t * 27)
+                heart.scaleBy(x: size, y: size)
+                var outline = Path()
+                outline.move(to: pt(0, 1))
+                outline.addCurve(to: pt(0, -0.54), control1: pt(-2.1, -0.45), control2: pt(-0.7, -1.55))
+                outline.addCurve(to: pt(0, 1), control1: pt(0.7, -1.55), control2: pt(2.1, -0.45))
+                heart.fill(outline, with: solid(p.red))
+                heart.stroke(outline, with: solid(.white, 0.82), lineWidth: 0.16)
+            } else if room.style == .arcade || room.style == .machineRoom {
+                let pixel = CGRect(x: center.x - size * 0.6, y: center.y - size * 0.6, width: size * 1.2, height: size * 1.2)
+                c.fill(Path(pixel), with: solid(color.mix(.white, 0.22)))
+                glow(&c, center, size * 2.2, color, 0.48)
+            } else {
+                c.fill(spark(at: center, size: size), with: solid(color))
+                c.fill(spark(at: center, size: size * 0.54), with: solid(.white, 0.92))
+                if night { glow(&c, center, size * 2.2, color, 0.48) }
+            }
         }
     }
 
@@ -81,9 +118,9 @@ nonisolated extension ThemeRoomPainter {
     }
 
     /// A ceramic hanging pot with three trailing vines of different lengths.
-    func drawHangingPlant(_ c: inout GraphicsContext) {
+    func drawHangingPlant(_ c: inout GraphicsContext, x: Double = 337) {
         var basket = c
-        let x = 337.0, top = ceiling + 2
+        let top = ceiling + 2
         let green = p.green.mix(PreviewRGB(0.13, 0.55, 0.32), 0.42)
         wallShade(&c, CGRect(x: x - 17, y: 25, width: 32, height: 30), opacity: 0.2)
         basket.translateBy(x: x, y: top)

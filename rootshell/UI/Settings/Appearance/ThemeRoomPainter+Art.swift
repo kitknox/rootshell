@@ -162,6 +162,11 @@ nonisolated extension ThemeRoomPainter {
     }
 
     private func drawCodePoster(_ art: inout GraphicsContext, _ frame: CGRect) {
+        switch room.feature {
+        case .github, .gitlab: return drawGitPoster(&art, frame)
+        case .xcode: return drawBlueprint(&art, frame)
+        default: break
+        }
         let base = p.background.mix(.black, p.isLight ? 0.75 : 0.35)
         art.fill(Path(frame), with: vertical([base.mix(.white, 0.05), base], frame.minY, frame.maxY))
         var grid = Path()
@@ -222,6 +227,10 @@ nonisolated extension ThemeRoomPainter {
     private func drawFlowers(_ art: inout GraphicsContext, _ frame: CGRect) {
         art.fill(Path(frame), with: solid(PreviewRGB(0.97, 0.94, 0.9)))
         art.fill(Path(CGRect(x: frame.minX, y: frame.maxY - 7, width: frame.width, height: 7)), with: solid(PreviewRGB(0.9, 0.84, 0.76)))
+        drawBouquet(&art, frame)
+    }
+
+    func drawBouquet(_ art: inout GraphicsContext, _ frame: CGRect) {
         let mouth = CGPoint(x: frame.midX, y: frame.maxY - 13)
         for (index, x) in [frame.minX + 15, frame.midX + 1, frame.maxX - 14].enumerated() {
             let top = CGPoint(x: x, y: frame.minY + 11 + Double(index % 2) * 5)
@@ -443,7 +452,7 @@ nonisolated extension ThemeRoomPainter {
         return path
     }
 
-    private func bat(_ c: inout GraphicsContext, _ center: CGPoint, _ size: Double) {
+    func bat(_ c: inout GraphicsContext, _ center: CGPoint, _ size: Double) {
         let flap = reduceMotion ? 0 : sin(time * 9 + center.x) * 0.35
         var wing = Path()
         wing.move(to: center)

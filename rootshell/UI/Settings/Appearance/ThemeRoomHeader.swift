@@ -33,11 +33,9 @@ struct ThemeRoomHeader: View {
     var body: some View {
         ZStack(alignment: .top) {
             if let transition {
-                ThemeRoomCanvas(transition: transition, touch: touch, reduceMotion: reduceMotion)
-                    .frame(height: expandedHeight)
-                    // The band shows the middle of the room: window, art, sofa back.
-                    .offset(y: -ThemeRoomScene.bandOffset(size: CGSize(width: cardWidth, height: expandedHeight),
-                                                         band: collapsedHeight) * collapse)
+                ThemeRoomCanvas(transition: transition, touch: touch, reduceMotion: reduceMotion,
+                                expandedHeight: expandedHeight)
+                    .frame(height: height)
                     .accessibilityHidden(true)
             }
         }
@@ -70,6 +68,7 @@ struct ThemeRoomHeader: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .environment(\.colorScheme, roomScheme)
                 .accessibilityLabel(Text("Show or Hide Room"))
             }
         }
@@ -79,6 +78,10 @@ struct ThemeRoomHeader: View {
         .onChange(of: reduceMotion) { _, _ in repaint() }
     }
 
+    private var roomScheme: ColorScheme {
+        (transition?.target.palette.isLight ?? false) ? .light : .dark
+    }
+
     private var nameChip: some View {
         Button(action: onLocate) {
             HStack(spacing: 6) {
@@ -86,8 +89,11 @@ struct ThemeRoomHeader: View {
                     Image(systemName: slotSymbol)
                         .foregroundStyle(slotSymbol.hasPrefix("sun") ? Color.orange : Color.indigo)
                 }
+                // Keep the family and the variant visible on narrow cards.
                 Text(theme?.displayName ?? "")
                     .lineLimit(1)
+                    .allowsTightening(true)
+                    .truncationMode(.middle)
                     .contentTransition(.opacity)
                 Image(systemName: "scope")
             }
@@ -102,10 +108,10 @@ struct ThemeRoomHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: max(0, min(cardWidth - 48, max(184, cardWidth * 0.55))), alignment: .leading)
+        .frame(maxWidth: max(0, min(cardWidth - 48, max(184, cardWidth * 0.7))), alignment: .leading)
         .accessibilityLabel(Text("Show Current Theme in List"))
         .accessibilityValue(Text(theme?.displayName ?? ""))
-        .environment(\.colorScheme, (transition?.target.palette.isLight ?? false) ? .light : .dark)
+        .environment(\.colorScheme, roomScheme)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: theme?.id)
     }
 
@@ -136,6 +142,7 @@ private struct ThemeRoomCanvas: View {
     let transition: ThemeRoomTransition
     let touch: (location: CGPoint, date: Date)?
     let reduceMotion: Bool
+    let expandedHeight: CGFloat
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
@@ -149,8 +156,9 @@ private struct ThemeRoomCanvas: View {
                 return age < 1.4 ? ThemeRoomPulse(location: touch.location, age: max(0, age)) : nil
             }
             Canvas { context, size in
-                ThemeRoomScene.draw(&context, size: size, from: frame.from, to: frame.to, progress: frame.progress,
-                                    time: time, reduceMotion: reduceMotion, pulse: pulse)
+                let roomSize = CGSize(width: size.width, height: expandedHeight)
+                ThemeRoomScene.draw(&context, size: roomSize, from: frame.from, to: frame.to, progress: frame.progress,
+                                    time: time, reduceMotion: reduceMotion, pulse: pulse, band: size.height)
             }
         }
         .onAppear { isVisible = true }
