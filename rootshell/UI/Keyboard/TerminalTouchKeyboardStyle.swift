@@ -91,8 +91,9 @@ class TerminalTouchKeycap: UIView {
 
     /// The legend color for a style's `ink`. A chosen toolbar glyph color
     /// replaces it, except on a cap the style draws as selected.
-    func legendInk(_ ink: UIColor, selected: Bool) -> UIColor {
-        selected ? ink : glyphTint ?? ink
+    func legendInk(_ ink: UIColor, selected: Bool, on surface: @autoclosure () -> UIColor?) -> UIColor {
+        guard !selected, let glyphTint else { return ink }
+        return KeyboardToolbarManager.glyphInk(glyphTint, on: surface(), traits: traitCollection)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     var legendScale: CGFloat { TerminalTouchLegend.scale(label.text) }

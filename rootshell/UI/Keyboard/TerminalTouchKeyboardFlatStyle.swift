@@ -4,6 +4,11 @@ import UIKit
 final class TerminalTouchFlatKeycap: TerminalTouchKeycap {
     private let lockIndicator = UIView()
     private let toolbarKey: Bool
+    /// The toolbar plate can be themed even when the keys use system colors.
+    /// A nil surface lets the contrast calculation account for clear glass.
+    var toolbarSurface: UIColor? = TerminalTouchKeyboardAppearance.toolbar {
+        didSet { if toolbarSurface != oldValue { updateColor() } }
+    }
     override var palette: TerminalTouchKeyboardPalette? { didSet { updateColor() } }
     override var locked: Bool { didSet { lockIndicator.isHidden = !locked } }
     override var pressed: Bool { didSet { updateColor() } }
@@ -35,6 +40,11 @@ final class TerminalTouchFlatKeycap: TerminalTouchKeycap {
         lockIndicator.isHidden = true
         plate.addSubview(lockIndicator)
         setSymbol(key.symbol)
+        if key.glyphColor != nil {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: TerminalTouchFlatKeycap, _: UITraitCollection) in
+                self.updateColor()
+            }
+        }
         updateColor()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -80,7 +90,7 @@ final class TerminalTouchFlatKeycap: TerminalTouchKeycap {
             ink = selected ? palette.key : (toolbarKey ? palette.toolbarInk : (pressed ? palette.pressedInk : palette.ink))
             plate.backgroundColor = selected ? palette.ink : (toolbarKey ? (pressed ? palette.toolbarInk.withAlphaComponent(0.12) : .clear) : (pressed ? palette.pressedKey : palette.key))
         }
-        ink = legendInk(ink, selected: selected)
+        ink = legendInk(ink, selected: selected, on: toolbarSurface)
         label.textColor = ink
         icon.tintColor = ink
         lockIndicator.backgroundColor = ink

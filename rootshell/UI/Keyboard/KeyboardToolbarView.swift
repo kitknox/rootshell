@@ -827,6 +827,27 @@ class KeyboardToolbarView: UIView {
     /// Edge padding with no plate of our own, as inside a host's bar.
     private var plainEdgePadding: CGFloat { isPhoneLandscape ? 6 : 2 }
 
+    /// Precompute both inks on the main actor. UIKit can then recolor live
+    /// and cached rows without rebuilding buttons or changing drawer state.
+    private func glyphInk(_ color: UIColor?) -> UIColor? {
+        guard let color, PaletteManager.shared.improveTextContrast else { return color }
+        func ink(_ style: UIUserInterfaceStyle) -> UIColor {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let surface: UIColor?
+            if showsKeycaps {
+                surface = KeyboardKeyColors.keycap
+            } else if usesGlassPlate && (!usesClearGlass || UIAccessibility.isReduceTransparencyEnabled) {
+                surface = glassPlateTint(for: traits).withAlphaComponent(1)
+            } else {
+                surface = nil
+            }
+            return KeyboardToolbarManager.glyphInk(color, on: surface, traits: traits, remoteGlass: usesHostChrome)
+                .resolvedColor(with: traits)
+        }
+        let light = ink(.light), dark = ink(.dark)
+        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+
     /// The row sits inside a host's own glass (a remote screen's HUD): no plate,
     /// no window insets, and drawers open in place, since the host grows with them.
     var usesHostChrome = false {
@@ -1300,7 +1321,7 @@ class KeyboardToolbarView: UIView {
                 display: .icon("keyboard.badge.ellipsis"), sizes: sizes)
             button.accessibilityLabel = String(localized: "Use Terminal Keyboard")
             button.delegate = self
-            button.glyphColor = manager.glyphColorHex(for: .action).flatMap { UIColor(hex: $0) }
+            button.glyphColor = glyphInk(manager.glyphColorHex(for: .action).flatMap { UIColor(hex: $0) })
             // It leads the row, held still with the pinned keys when there are
             // any or when the keys after it scroll.
             (layout.leadingCount > 0 || scrolls ? leadingStackView : mainRowStackView).addArrangedSubview(button)
@@ -1522,7 +1543,7 @@ class KeyboardToolbarView: UIView {
             view = createCustomKeyButton(uuid: uuid)
         }
         if let view { keySlots.setObject(KeySlotBox(slot), forKey: view) }
-        let color = KeyboardToolbarManager.shared.glyphColor(for: slot)
+        let color = glyphInk(KeyboardToolbarManager.shared.glyphColor(for: slot))
         (view as? KeyboardButton)?.glyphColor = color
         #if !os(visionOS)
         (view as? KeyboardArrowJoystickButton)?.glyphColor = color
@@ -2242,7 +2263,7 @@ class KeyboardToolbarView: UIView {
             )
             button.delegate = self
             button.shouldAutoRepeat = true
-            button.glyphColor = KeyboardToolbarManager.shared.glyphColor(for: .builtIn(arrow))
+            button.glyphColor = glyphInk(KeyboardToolbarManager.shared.glyphColor(for: .builtIn(arrow)))
             row.stackView.addArrangedSubview(button)
         }
     }

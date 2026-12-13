@@ -220,6 +220,26 @@ class KeyboardToolbarManager {
         glyphColorHex(for: slot).flatMap { UIColor(hex: $0) }
     }
 
+    /// Use the face itself for solid keys and tinted plates. Only untinted
+    /// glass needs a reference shade. Remote glass can span letterboxing
+    /// and a bright desktop, so allow more contrast there.
+    static func glyphInk(_ color: UIColor, on surface: UIColor?, traits: UITraitCollection,
+                         remoteGlass: Bool = false) -> UIColor {
+        guard PaletteManager.shared.improveTextContrast else { return color }
+        let background: Color
+        let minimum: Double
+        if let surface {
+            background = Color(uiColor: surface.resolvedColor(with: traits))
+            minimum = ThemeContrast.prefersDarkInk(on: background) ? 3 : 4.5
+        } else {
+            let dark = traits.userInterfaceStyle == .dark
+            let white = remoteGlass ? (dark ? 0.30 : 0.60) : (dark ? 0.20 : 0.80)
+            background = Color(.sRGB, white: white)
+            minimum = dark || remoteGlass ? 4.5 : 3
+        }
+        return UIColor(ThemeContrast.ink(Color(uiColor: color), on: background, minimum: minimum))
+    }
+
     func setGlyphColor(_ color: UIColor, for key: SettingKey<String>) {
         let hex = color.hexString
         guard SettingsStore.shared.value(key) != hex else { return }
@@ -383,9 +403,22 @@ class KeyboardToolbarManager {
         SettingsRefreshHub.shared.register(keys: Self.ownedKeys) { [weak self] keys in
             self?.reload(keys: keys)
         }
+        observeContrastPreference()
         // The minimum key width is per display, so moving between a Duo's displays refits the row.
         NotificationCenter.default.addObserver(forName: .duoDisplayDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.notifyChange() }
+        }
+    }
+
+    private func observeContrastPreference() {
+        withObservationTracking {
+            _ = PaletteManager.shared.improveTextContrast
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.observeContrastPreference()
+                self.notifyChange()
+            }
         }
     }
 

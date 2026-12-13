@@ -133,6 +133,26 @@ struct AgentInboxView: View {
 
     // MARK: - Header
 
+    private struct UnreadBadge: View {
+        let count: Int
+        @Environment(\.self) private var environment
+
+        var body: some View {
+            // Resolve the live panel tint once. A fresh environment would
+            // measure the app's default accent instead of the capsule's fill.
+            let fill = Color(Color.accentColor.resolve(in: environment))
+            let darkInk = PaletteManager.shared.improveTextContrast && ThemeContrast.prefersDarkInk(on: fill)
+            Text(count.formatted())
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(darkInk ? Color.black : Color.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(fill))
+                .accessibilityLabel(String(localized: "\(count) unread", comment: "Inbox unread count"))
+        }
+    }
+
     private var header: some View {
         let unread = store.unreadActions.count
         return HStack(spacing: 10) {
@@ -142,15 +162,7 @@ struct AgentInboxView: View {
                 .lineLimit(1)
                 .contentTransition(.opacity)
             if unread > 0, !model.isSelecting {
-                Text(unread.formatted())
-                    .font(.caption.weight(.bold))
-                    .monospacedDigit()
-                    .themedForeground(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .themedSurface(Color.accentColor)
-                    .background(Capsule().fill(Color.accentColor))
-                    .accessibilityLabel(String(localized: "\(unread) unread", comment: "Inbox unread count"))
+                UnreadBadge(count: unread)
             }
             Spacer(minLength: 4)
             if !actionsInRail {

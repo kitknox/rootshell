@@ -1351,6 +1351,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let keycapPalette = self.keycapPalette
         preview.palette = keycapPalette
         accents.backgroundColor = keycapPalette?.key ?? .secondarySystemBackground
+        for cap in controls + toolbarMiddleButtons.map(\.keycap) {
+            configureToolbarSurface(for: cap)
+        }
         (controls + rows.flatMap { $0 }).forEach { $0.palette = keycapPalette }
         (drawerButtons + allToolbarRowButtons).forEach { $0.updatePalette(keycapPalette) }
         refreshWritingAssistance()
@@ -1526,8 +1529,14 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         effectSurface?.detach(from: self)
     }
 
+    private func configureToolbarSurface(for cap: TerminalTouchKeycap) {
+        guard let flat = cap as? TerminalTouchFlatKeycap, let style = controlGlassStyle else { return }
+        flat.toolbarSurface = style.floating ? nil : style.toolbar
+    }
+
     private func makeCap(_ key: Model.Key, small: Bool = false, style: Model.Style? = nil) -> TerminalTouchKeycap {
         let cap = (style ?? keyboardStyle).makeKeycap(key, small: small)
+        if small { configureToolbarSurface(for: cap) }
         cap.palette = keycapPalette
         cap.activate = { [weak self, weak cap] in
             guard let self, let cap, self.canSend else { return }
@@ -2913,6 +2922,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let button = (container != nil ? toolbarKeyStyle : keyboardStyle).makeDrawerButton(
             key: key ?? Model.Key(title: title, action: toolPage == .symbols ? .text(title) : .key(title)),
             subtitle: subtitle, toolbar: container != nil, palette: keycapPalette)
+        if container != nil { configureToolbarSurface(for: button.keycap) }
         button.accessibilityLabel = [title, subtitle].compactMap { $0 }.joined(separator: ", ")
         // A scroll can take the touch back, and a key it took back must stay silent.
         if !feedbackOnRelease { button.addAction(UIAction { [weak self] _ in self?.feedback() }, for: .touchDown) }

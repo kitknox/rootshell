@@ -191,7 +191,7 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         artwork.image = images.indices.contains(index) ? images[index] : nil
         plate.backgroundColor = artwork.image == nil ? material.face.ui : .clear
-        let ink = legendInk(material.ink.ui, selected: index >= 2)
+        let ink = legendInk(material.ink.ui, selected: index >= 2, on: material.face.ui)
         label.textColor = ink; subtitleLabel.textColor = ink
         icon.tintColor = ink; lockBadge.tintColor = ink
         homeMark.strokeColor = material.ink.ui.withAlphaComponent(material.highContrast ? 1 : 0.5).cgColor
