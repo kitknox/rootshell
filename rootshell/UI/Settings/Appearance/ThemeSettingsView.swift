@@ -9,6 +9,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ThemeSettingsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.sheetThemeColors) private var sheetThemeColors
@@ -67,7 +68,17 @@ struct ThemeSettingsView: View {
     private func setRoomPeek(_ open: Bool) {
         guard open != roomPeek, !open || roomCollapse > 0.05 else { return }
         peekOffset = scrollOffset
-        withAnimation(.smooth(duration: 0.35)) { roomPeek = open }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { roomPeek = open }
+    }
+
+    private func locateTheme() {
+        guard let theme = displayedTheme else { return }
+        if !theme.name.localizedCaseInsensitiveContains(searchText) { searchText = "" }
+        if (filterMode == .light && !theme.isLight) || (filterMode == .dark && theme.isLight) {
+            filterMode = .all
+        }
+        setRoomPeek(false)
+        locateRequest += 1
     }
 
     /// The theme for the slot being chosen, which the room shows.
@@ -128,10 +139,11 @@ struct ThemeSettingsView: View {
                     ThemeRoomHeader(
                         theme: displayedTheme,
                         collapse: roomPeek ? 0 : roomCollapse,
+                        isPeeking: roomPeek,
                         expandedHeight: roomMetrics.expanded,
                         collapsedHeight: roomMetrics.collapsed,
                         slotSymbol: dayNightManager.enabled ? editingMode.icon : nil,
-                        onLocate: { locateRequest += 1 },
+                        onLocate: locateTheme,
                         onTap: { setRoomPeek(!roomPeek) },
                         onPinch: { scale in
                             if scale > 1.1 { setRoomPeek(true) } else if scale < 0.9 { setRoomPeek(false) }
@@ -154,8 +166,8 @@ struct ThemeSettingsView: View {
             // open until a scroll or tap; closing on a timer moved the search field
             // under a finger reaching for the room.
             .onChange(of: displayedTheme?.id) { _, _ in
-                guard roomCollapse > 0.05 else { return }
-                peekHoldUntil = Date().addingTimeInterval(1.6)
+                guard !reduceMotion, roomCollapse > 0.05 else { return }
+                peekHoldUntil = Date().addingTimeInterval(ThemeRoomTransition.duration + ThemeRoomTransition.handoff)
                 setRoomPeek(true)
             }
         }
@@ -421,7 +433,7 @@ struct ThemeSettingsView: View {
     private func scrollToSelectedTheme(proxy: ScrollViewProxy) {
         if let selectedTheme = filteredThemes.first(where: { $0.name == selectedThemeName }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                withAnimation {
+                withAnimation(reduceMotion ? nil : .default) {
                     proxy.scrollTo(selectedTheme.id, anchor: .center)
                 }
             }

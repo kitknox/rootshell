@@ -75,86 +75,69 @@ nonisolated extension ThemeRoomPainter {
         drawCurtain(&c, outer: 313, dir: -1)
     }
 
-    /// One pleated panel hanging straight from its rings. `dir` is 1 when the window lies to the right.
+    /// Velvet drapes gathered into a braided tie. Each fold runs from its
+    /// own ring through the waist to a free, independently moving hem.
     private func drawCurtain(_ c: inout GraphicsContext, outer: Double, dir: Double) {
-        let fabric = p.magenta.mix(p.background, 0.35)
-        let top = 13.2, hem = 101.0, breadth = 23.0, pleats = 5
-        let inner = outer + dir * breadth
-        let sway = reduceMotion ? 0 : sin(time * 0.9 + (dir < 0 ? 1 : 0)) * 0.8
-        // The hem ripples with the pleats and drifts a little in the air.
-        func hemPoint(_ across: Double, lift: Double = 0) -> CGPoint {
-            CGPoint(x: outer + dir * across * breadth + sway, y: hem - lift + 0.8 * cos(across * Double(pleats) * 2 * .pi))
-        }
-        var panel = Path()
-        panel.move(to: CGPoint(x: outer, y: top))
-        panel.addQuadCurve(to: hemPoint(0), control: CGPoint(x: outer, y: hem - 30))
-        for step in 1...60 { panel.addLine(to: hemPoint(Double(step) / 60)) }
-        panel.addQuadCurve(to: CGPoint(x: inner, y: top), control: CGPoint(x: inner, y: hem - 30))
-        panel.closeSubpath()
-
-        // The panel shades the wall on one side and the window frame on the other.
-        let dusk = night ? 0.22 : 0.11
-        c.fill(Path(CGRect(x: dir > 0 ? outer - 4 : outer, y: top, width: 4, height: hem - top)),
-               with: horizontalFade(.black, dir > 0 ? [0, dusk] : [dusk, 0], dir > 0 ? outer - 4 : outer, dir > 0 ? outer : outer + 4))
-        c.fill(Path(CGRect(x: dir > 0 ? inner : inner - 3, y: top, width: 3, height: hem - top)),
-               with: horizontalFade(.black, dir > 0 ? [dusk * 1.3, 0] : [0, dusk * 1.3], dir > 0 ? inner : inner - 3, dir > 0 ? inner + 3 : inner))
-
-        // Each pleat rolls from shadow up to a lit crown and back.
-        var stops: [Gradient.Stop] = []
-        for pleat in 0..<pleats {
-            let start = Double(pleat) / Double(pleats), width = 1 / Double(pleats)
-            stops.append(.init(color: fabric.mix(.black, 0.32).color(), location: start))
-            stops.append(.init(color: fabric.mix(.white, 0.2).color(), location: start + width * 0.4))
-            stops.append(.init(color: fabric.mix(.black, 0.03).color(), location: start + width * 0.74))
-        }
-        stops.append(.init(color: fabric.mix(.black, 0.32).color(), location: 1))
-        c.fill(panel, with: .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: outer, y: 0), endPoint: CGPoint(x: inner, y: 0)))
         var cloth = c
-        cloth.clip(to: panel)
-        cloth.fill(panel, with: verticalFade(.black, [0.2, 0.02, 0, 0.1], top, hem + 2))
-        if !darkOutside {
-            // Daylight catches the edge nearest the glass.
-            cloth.fill(panel, with: horizontalFade(windowLight, dir > 0 ? [0, 0.14] : [0.14, 0], min(inner, inner - dir * 7), max(inner, inner - dir * 7)))
-        }
-        // A crease down each valley and a glint down each crown.
-        var creases = Path(), crowns = Path(), tucks = Path()
-        for pleat in 0..<pleats {
-            let valley = outer + dir * Double(pleat) * breadth / Double(pleats) + sway * 0.5
-            let crown = valley + dir * 0.4 * breadth / Double(pleats)
-            if pleat > 0 {
-                creases.move(to: CGPoint(x: valley, y: top + 4))
-                creases.addLine(to: CGPoint(x: valley + sway * 0.5, y: hem))
+        cloth.translateBy(x: outer, y: 0)
+        cloth.scaleBy(x: dir, y: 1)
+        let fabric = p.magenta.mix(p.background, night ? 0.29 : 0.24)
+        let wind = reduceMotion ? 0 : dir * (sin(time * 1.2 + dir) * 2 + impulse(at: outer) * 6)
+        let top = 13.2, waist = 66.0
+        func drape(_ t: Double, reverse: Bool, path: inout Path) {
+            let ring = pt(t * 26, top)
+            let gather = pt(-4 + 12 * t, waist - 2 * t)
+            let hem = pt(-7 + 24 * t + wind, 104 + sin(t * 4 + time * 1.2) * 0.8)
+            let a = pt(t * 26, 40), b = pt(-6 + t * 19, 56)
+            let d = pt(-3 + 11 * t, 77), e = pt(hem.x - 2 * t, 89)
+            if reverse {
+                path.addQuadCurve(to: hem, control: pt(hem.x + 2.3, hem.y + 2.6))
+                path.addCurve(to: gather, control1: e, control2: d)
+                path.addCurve(to: ring, control1: b, control2: a)
+            } else {
+                path.move(to: ring)
+                path.addCurve(to: gather, control1: a, control2: b)
+                path.addCurve(to: hem, control1: d, control2: e)
             }
-            crowns.move(to: CGPoint(x: crown, y: top + 9))
-            crowns.addLine(to: CGPoint(x: crown + sway * 0.5, y: hem - 12))
-            // The heading is pinched under each ring.
-            let ring = outer + dir * (Double(pleat) + 0.5) * breadth / Double(pleats)
-            tucks.addPath(poly([CGPoint(x: ring - 1.1, y: top), CGPoint(x: ring + 1.1, y: top), CGPoint(x: ring, y: top + 5)]))
         }
-        cloth.stroke(creases, with: .color(.black.opacity(0.13)), lineWidth: 0.4)
-        cloth.stroke(crowns, with: .color(.white.opacity(night ? 0.05 : 0.12)), style: StrokeStyle(lineWidth: 0.5, lineCap: .round))
-        cloth.fill(Path(CGRect(x: min(outer, inner), y: top, width: breadth, height: 2.6)), with: .color(.black.opacity(0.14)))
-        cloth.fill(tucks, with: .color(.black.opacity(0.16)))
-        // The hem, turned up and stitched.
-        var turned = Path()
-        turned.addLines((0...60).map { hemPoint(Double($0) / 60, lift: 3.4) })
-        for step in stride(from: 60, through: 0, by: -1) { turned.addLine(to: hemPoint(Double(step) / 60, lift: -2)) }
-        turned.closeSubpath()
-        cloth.fill(turned, with: .color(.black.opacity(0.09)))
-        var stitch = Path()
-        stitch.addLines((0...60).map { hemPoint(Double($0) / 60, lift: 3.4) })
-        cloth.stroke(stitch, with: .color(.white.opacity(night ? 0.07 : 0.16)), style: StrokeStyle(lineWidth: 0.35, dash: [0.9, 0.7]))
-
-        var rings = Path()
-        for pleat in 0..<pleats {
-            rings.addEllipse(in: CGRect(x: outer + dir * (Double(pleat) + 0.5) * breadth / Double(pleats) - 1, y: 10.2, width: 2, height: 3.5))
+        var shadow = Path()
+        drape(1, reverse: false, path: &shadow)
+        drape(0, reverse: true, path: &shadow)
+        cloth.fill(shadow.offsetBy(dx: -2.6, dy: 1.6), with: solid(.black, night ? 0.24 : 0.13))
+        let dim = fabric.mix(.black, 0.52)
+        for i in 0..<5 {
+            let t = Double(i) / 5
+            var fold = Path()
+            drape(t + 0.2, reverse: false, path: &fold)
+            drape(t, reverse: true, path: &fold)
+            fold.closeSubpath()
+            let light = fabric.mix(.white, 0.1 + t * 0.18)
+            cloth.fill(fold, with: vertical([dim, fabric, light, dim, fabric, dim], top, 105))
+            cloth.stroke(fold, with: solid(dim, 0.92), lineWidth: 0.85)
+            var crest = Path()
+            drape(t + 0.08, reverse: false, path: &crest)
+            cloth.stroke(crest, with: verticalFade(.white, [0, 0.32, 0.05, 0.18], top, 104), lineWidth: 1.1)
+            let ring = Path(ellipseIn: CGRect(x: t * 26 + 1.6, y: 10, width: 2, height: 4))
+            cloth.stroke(ring, with: solid(brass), lineWidth: 0.7)
         }
-        c.stroke(rings, with: solid(brass.mix(.black, 0.2)), lineWidth: 0.55)
+        var edge = Path()
+        drape(1, reverse: false, path: &edge)
+        cloth.stroke(edge, with: solid(windowLight, 0.65), style: StrokeStyle(lineWidth: 0.8, dash: [2, 0.6]))
+        var tie = Path()
+        tie.move(to: pt(-5, waist - 1))
+        tie.addQuadCurve(to: pt(9, waist - 3), control: pt(1, waist + 2))
+        tie.addQuadCurve(to: pt(6 + wind * 0.5, 76), control: pt(9, 70))
+        cloth.stroke(tie.offsetBy(dx: 0, dy: 1), with: solid(.black, 0.32), lineWidth: 1.8)
+        cloth.stroke(tie, with: solid(brass), lineWidth: 1.8)
+        cloth.stroke(tie, with: solid(lampLight, 0.85), style: StrokeStyle(lineWidth: 1, dash: [0.8, 0.55]))
+        let x = 6 + wind * 0.5
+        cloth.fill(poly([pt(x, 74), pt(x + 2, 82), pt(x - 2, 82)]), with: horizontal([brass, lampLight, brass], x - 2, x + 2))
+        cloth.fill(circle(pt(x, 76), 1.6), with: solid(lampLight))
     }
 
     // MARK: View
 
-    private func drawView(_ c: inout GraphicsContext, _ g: CGRect) {
+    func drawView(_ c: inout GraphicsContext, _ g: CGRect) {
         let dark = darkOutside
         let skyTop: PreviewRGB, skyBottom: PreviewRGB
         switch (room.view, dark) {
@@ -168,8 +151,23 @@ nonisolated extension ThemeRoomPainter {
         case (_, true): skyTop = PreviewRGB(0.03, 0.05, 0.14).mix(p.blue, 0.1); skyBottom = PreviewRGB(0.14, 0.18, 0.36).mix(p.blue, 0.15)
         }
         c.fill(Path(g), with: vertical([skyTop, skyBottom], g.minY, g.maxY))
+        // Colored haze at the horizon ties the different landscapes to the theme.
+        let dusk = p.magenta.mix(p.red, 0.4)
+        softEllipse(&c, g.insetBy(dx: -19, dy: 4).offsetBy(dx: -8, dy: 15), dusk, dark ? 0.32 : 0.16)
         if dark && room.view != .rain {
             if room.view == .space { drawNebula(&c, g) }
+            if [.snow, .forest, .sky].contains(room.view) {
+                // The lower edge of a ribbon of northern lights.
+                for i in 0..<2 {
+                    var veil = Path()
+                    let drift = reduceMotion ? 0 : sin(time * 0.5 + Double(i)) * 5
+                    veil.move(to: pt(g.minX, g.minY))
+                    veil.addLine(to: pt(g.minX, g.minY + 22 + Double(i) * 5))
+                    veil.addCurve(to: pt(g.maxX, g.minY + 7), control1: pt(g.minX + 31, g.minY + drift),
+                                  control2: pt(g.midX, g.minY + 30 + drift))
+                    c.fill(veil, with: verticalFade(i == 0 ? p.green : p.cyan, [0, 0.08, 0.38], g.minY, g.minY + 25))
+                }
+            }
             drawStars(&c, g, count: room.view == .space ? 46 : 24)
             if room.view != .space { drawMoon(&c, CGPoint(x: g.maxX - 14, y: g.minY + 13)) }
         } else if !dark && room.view != .rain && room.view != .desert {
@@ -288,6 +286,16 @@ nonisolated extension ThemeRoomPainter {
         if dark {
             c.fill(panes, with: solid(lampLight, 0.9))
             c.fill(neon, with: solid(p.cyan.mix(.white, 0.3)))
+            // A train slips across an elevated track in front of the towers.
+            let y = g.maxY - 6
+            c.fill(Path(CGRect(x: g.minX, y: y, width: g.width, height: 1.6)), with: solid(tower))
+            let start = g.minX - 54 + (g.width + 56) * (reduceMotion ? 0.65 : fract(time * 0.09))
+            for i in 0..<3 {
+                let x = start + Double(i) * 18
+                c.fill(rounded(CGRect(x: x, y: y - 4.2, width: 17.7, height: 4.2), 1.4), with: solid(p.blue.mix(.black, 0.44)))
+                c.fill(rounded(CGRect(x: x + 1, y: y - 3.4, width: 15.5, height: 1.8), 0.6), with: solid(lampLight))
+            }
+            glow(&c, pt(start + 54, y - 1), 5, p.cyan, 0.7)
             let blink = reduceMotion || fract(time / 1.6) < 0.5
             for beacon in beacons where blink {
                 glow(&c, beacon, 3.5, PreviewRGB(1, 0.25, 0.2), 0.8)
@@ -323,6 +331,8 @@ nonisolated extension ThemeRoomPainter {
             c.fill(poly(spine + [left]), with: vertical([tone(.white), tone(PreviewRGB(0.8, 0.87, 0.97))], apex.y, g.maxY))
             c.fill(poly(spine + [right]), with: vertical([tone(PreviewRGB(0.7, 0.79, 0.94)), tone(PreviewRGB(0.52, 0.62, 0.82))], apex.y, g.maxY))
         }
+        let foothills = ridge(g, height: 16, roll: 3.5, wave: 8, phase: 0.6)
+        c.fill(foothills, with: vertical([tone(.white), tone(PreviewRGB(0.43, 0.59, 0.88))], g.maxY - 20, g.maxY))
         // Snowed-in pines along a drift.
         let pine = tone(PreviewRGB(0.16, 0.34, 0.3)).mix(p.green, 0.12)
         for index in 0..<8 {
@@ -462,7 +472,7 @@ nonisolated extension ThemeRoomPainter {
         let dark = darkOutside
         if !dark {
             // A low sun behind thin cloud.
-            let sun = CGPoint(x: g.midX + 8, y: g.minY + g.height * 0.5)
+            let sun = CGPoint(x: g.midX + 14, y: g.minY + g.height * 0.3)
             c.fill(circle(sun, 26), with: .radialGradient(Gradient(colors: [PreviewRGB(1, 0.9, 0.6).color(0.75), PreviewRGB(1, 0.9, 0.6).color(0)]),
                                                           center: sun, startRadius: 6, endRadius: 26))
             c.fill(circle(sun, 9), with: vertical([PreviewRGB(1, 0.93, 0.62), PreviewRGB(1, 0.66, 0.3).mix(p.yellow, 0.2)], sun.y - 9, sun.y + 9))
@@ -596,6 +606,13 @@ nonisolated extension ThemeRoomPainter {
         glow(&c, CGPoint(x: home.x, y: home.y - 2), 8, lampLight, dark ? 0.4 : 0.2)
         c.fill(ridge(g, height: 3, roll: 1.5, wave: 4.4, phase: 5), with: solid(hill.mix(.black, 0.25)))
 
+        // A string of amber lights receding down the valley.
+        for i in 0..<11 {
+            let t = hash(i, 82)
+            let point = pt(g.minX + 48 * t, g.maxY - 6 - 6 * sin(t * 4) - 3 * hash(i, 83))
+            c.fill(circle(point, 0.55), with: solid(lampLight))
+            glow(&c, point, 3.2, lampLight, 0.28)
+        }
         // Rain in two depths.
         var fine = Path(), heavy = Path()
         for index in 0..<40 {
@@ -637,7 +654,7 @@ nonisolated extension ThemeRoomPainter {
 
     // MARK: Sky pieces
 
-    private func drawStars(_ c: inout GraphicsContext, _ g: CGRect, count: Int) {
+    func drawStars(_ c: inout GraphicsContext, _ g: CGRect, count: Int) {
         var glints = Path()
         for index in 0..<count {
             let star = CGPoint(x: g.minX + hash(index, 21) * g.width, y: g.minY + hash(index, 22) * g.height * 0.74)
@@ -674,7 +691,7 @@ nonisolated extension ThemeRoomPainter {
     }
 
     /// A rolling skyline across the glass, `height` above its foot with `roll` of swell.
-    private func ridge(_ g: CGRect, height: Double, roll: Double, wave: Double, phase: Double) -> Path {
+    func ridge(_ g: CGRect, height: Double, roll: Double, wave: Double, phase: Double) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: g.minX - 2, y: g.maxY))
         var x = g.minX - 2

@@ -10,13 +10,14 @@ import SwiftUI
 nonisolated extension ThemeRoomPainter {
     func drawCompanion(_ c: inout GraphicsContext) {
         let x = 270.0, ground = 120.0
-        let blink = !reduceMotion && fract(time / 3.7) < 0.04
+        let beat = fract(time / 5.7)
+        let blink = !reduceMotion && (beat < 0.022 || (beat > 0.54 && beat < 0.565) || (beat > 0.59 && beat < 0.604))
         switch room.companion {
         case .none: return
         case .cat: drawCat(&c, x: x, ground: ground, blink: blink)
         case .owl: drawOwl(&c, x: x, ground: ground, blink: blink)
         case .fishbowl: drawFishbowl(&c, x: x, ground: ground)
-        case .dog: drawGoldenRetriever(&c, x: x, ground: ground, blink: blink)
+        case .dog: drawGoldenRetriever(&c, x: x, ground: ground, blink: !reduceMotion && fract(time / 3.7) < 0.04)
         case .fox: drawFox(&c, x: x, ground: ground, blink: blink)
         }
     }
@@ -56,14 +57,32 @@ nonisolated extension ThemeRoomPainter {
             c.fill(Path(ellipseIn: CGRect(x: paw - 0.5, y: ground - 2.9, width: 4.9, height: 3.1)), with: solid(cream))
         }
 
-        let head = pt(x, ground - 22)
+        softEllipse(&c, CGRect(x: x - 7, y: ground - 20, width: 15, height: 10), .black, 0.38)
+        let collar = p.red.mix(PreviewRGB(0.86, 0.16, 0.19), 0.46)
+        c.fill(rounded(CGRect(x: x - 6, y: ground - 16, width: 12, height: 2.7), 1.35), with: solid(collar))
+        c.fill(circle(pt(x, ground - 12.6), 1.55), with: vertical([lampLight, brass], ground - 14, ground - 11))
+        c.fill(circle(pt(x, ground - 12.3), 0.5), with: solid(.black, 0.5))
+        let head = pt(x, ground - 23)
+        // Tilt from the neck and perk up when the lights ripple past.
+        let idle = reduceMotion ? 0 : 5 * sin(time * 0.95) * pow(sin(time * 0.37), 4)
+        var face = c
+        face.translateBy(x: head.x, y: head.y)
+        face.scaleBy(x: 1.28, y: 1.22)
+        face.translateBy(x: -head.x, y: -head.y)
+        pivot(&face, at: pt(x, head.y + 5), degrees: idle + 10 * impulse(at: petX))
         for side in [-1.0, 1.0] {
-            c.fill(poly([pt(x + side * 2, head.y - 4), pt(x + side * 6.6, head.y - 9.8), pt(x + side * 7.3, head.y - 1)]), with: solid(fur))
-            c.fill(poly([pt(x + side * 3.7, head.y - 4.6), pt(x + side * 6.1, head.y - 8), pt(x + side * 6.3, head.y - 3.2)]),
+            face.fill(poly([pt(x + side * 2, head.y - 4), pt(x + side * 6.6, head.y - 9.8), pt(x + side * 7.3, head.y - 1)]), with: solid(fur))
+            face.fill(poly([pt(x + side * 3.7, head.y - 4.6), pt(x + side * 6.1, head.y - 8), pt(x + side * 6.3, head.y - 3.2)]),
                    with: solid(PreviewRGB(1, 0.72, 0.72).mix(fur, 0.3)))
         }
-        c.fill(Path(ellipseIn: CGRect(x: head.x - 7.8, y: head.y - 6.2, width: 15.6, height: 12.6)), with: vertical([fur.mix(.white, 0.12), fur], head.y - 6.2, head.y + 6.4))
-        c.fill(Path(ellipseIn: CGRect(x: head.x - 3.7, y: head.y + 0.3, width: 7.4, height: 5.4)), with: solid(cream, 0.9))
+        face.fill(Path(ellipseIn: CGRect(x: head.x - 7.8, y: head.y - 6.2, width: 15.6, height: 12.6)), with: vertical([fur.mix(.white, 0.12), fur], head.y - 6.2, head.y + 6.4))
+        let cheeks = CGRect(x: head.x - 7.8, y: head.y - 6.2, width: 15.6, height: 12.6)
+        volume(&face, Path(ellipseIn: cheeks), in: cheeks, highlight: 0.36, shadow: 0.32)
+        for side in [-1.0, 1.0] {
+            face.fill(Path(ellipseIn: CGRect(x: head.x + side * 5 - 1.4, y: head.y + 1.35, width: 2.8, height: 1.3)),
+                      with: solid(p.red, 0.5))
+        }
+        face.fill(Path(ellipseIn: CGRect(x: head.x - 3.7, y: head.y + 0.3, width: 7.4, height: 5.4)), with: solid(cream, 0.9))
         var marks = Path()
         for dx in [-1.9, 0.0, 1.9] {
             marks.move(to: pt(head.x + dx, head.y - 5.7))
@@ -73,11 +92,11 @@ nonisolated extension ThemeRoomPainter {
             marks.move(to: pt(head.x + side * 7.2, head.y + 0.6))
             marks.addLine(to: pt(head.x + side * 5.2, head.y + 1.2))
         }
-        c.stroke(marks, with: solid(stripe, 0.75), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
+        face.stroke(marks, with: solid(stripe, 0.75), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
         for side in [-1.0, 1.0] {
-            drawEye(&c, at: pt(head.x + side * 3.1, head.y - 0.7), radius: 1.5, iris: p.green.mix(.white, 0.15), blink: blink, slit: true)
+            drawEye(&face, at: pt(head.x + side * 3.1, head.y - 0.7), radius: 1.85, iris: p.green.mix(.white, 0.15), blink: blink, slit: true)
         }
-        c.fill(poly([pt(head.x - 0.95, head.y + 1.5), pt(head.x + 0.95, head.y + 1.5), pt(head.x, head.y + 2.7)]), with: solid(PreviewRGB(1, 0.58, 0.64)))
+        face.fill(poly([pt(head.x - 0.95, head.y + 1.5), pt(head.x + 0.95, head.y + 1.5), pt(head.x, head.y + 2.7)]), with: solid(PreviewRGB(1, 0.58, 0.64)))
         var mouth = Path(), whiskers = Path()
         for side in [-1.0, 1.0] {
             mouth.move(to: pt(head.x, head.y + 2.7))
@@ -87,8 +106,8 @@ nonisolated extension ThemeRoomPainter {
                 whiskers.addLine(to: pt(head.x + side * 9, head.y + 2.2 + lift * 1.3))
             }
         }
-        c.stroke(mouth, with: solid(stripe.mix(.black, 0.4), 0.8), style: StrokeStyle(lineWidth: 0.4, lineCap: .round))
-        c.stroke(whiskers, with: solid(p.isLight ? .black : .white, p.isLight ? 0.3 : 0.65), lineWidth: 0.3)
+        face.stroke(mouth, with: solid(stripe.mix(.black, 0.4), 0.8), style: StrokeStyle(lineWidth: 0.4, lineCap: .round))
+        face.stroke(whiskers, with: solid(p.isLight ? .black : .white, p.isLight ? 0.3 : 0.65), lineWidth: 0.3)
     }
 
     /// An owl on a turned wooden perch.
@@ -127,7 +146,8 @@ nonisolated extension ThemeRoomPainter {
         }
         for side in [-1.0, 1.0] {
             let eye = pt(x + side * 3.1, body.minY + 6.4)
-            c.fill(circle(eye, 3.5), with: solid(feathers.mix(.white, 0.52)))
+            c.fill(circle(eye, 3.8), with: solid(feathers.mix(.white, 0.74)))
+            c.stroke(circle(eye, 3.45), with: solid(brass.mix(.black, 0.32)), lineWidth: 0.6)
             drawEye(&c, at: eye, radius: 2.5, iris: PreviewRGB(0.97, 0.7, 0.14), blink: blink)
         }
         c.fill(poly([pt(x - 1.1, body.minY + 8.2), pt(x + 1.1, body.minY + 8.2), pt(x, body.minY + 11.2)]), with: solid(amber))
@@ -151,6 +171,11 @@ nonisolated extension ThemeRoomPainter {
         c.fill(Path(CGRect(x: plinth.minX - 1, y: ground - 1.8, width: plinth.width + 2, height: 1.8)), with: solid(wood.mix(.black, 0.45)))
         c.fill(rounded(CGRect(x: x - 9.6, y: ground - 21, width: 19.2, height: 2.6), 0.8), with: vertical([wood.mix(.white, 0.22), wood.mix(.black, 0.1)], ground - 21, ground - 18.4))
 
+        for i in 0..<5 {
+            let x = plinth.minX + 4 + Double(i) * 2
+            c.fill(rounded(CGRect(x: x, y: plinth.minY + 4, width: 1, height: 11), 0.5), with: solid(brass, 0.66))
+        }
+        if night { glow(&c, pt(x, ground - 28), 19, p.cyan, 0.22) }
         let bowl = CGRect(x: x - 11, y: ground - 42.4, width: 22, height: 21.4)
         let open = CGRect(x: bowl.minX - 1, y: bowl.minY + 2.4, width: bowl.width + 2, height: bowl.height)
         var inside = c
@@ -185,6 +210,9 @@ nonisolated extension ThemeRoomPainter {
                           pt(fish.x - 6.6 * facing, fish.y + 2.8 + flick)]), with: solid(gold.mix(.white, 0.25), 0.9))
         inside.fill(poly([pt(fish.x - 1 * facing, fish.y - 1.8), pt(fish.x + 1.2 * facing, fish.y - 3.4), pt(fish.x + 1.6 * facing, fish.y - 1.6)]), with: solid(gold.mix(.black, 0.1)))
         inside.fill(Path(ellipseIn: CGRect(x: fish.x - 3.7, y: fish.y - 2.1, width: 7.4, height: 4.2)), with: vertical([gold.mix(.white, 0.3), gold, gold.mix(.black, 0.15)], fish.y - 2.1, fish.y + 2.1))
+        var scales = inside
+        scales.clip(to: Path(ellipseIn: CGRect(x: fish.x - 3.7, y: fish.y - 2.1, width: 7.4, height: 4.2)))
+        scales.fill(Path(CGRect(x: fish.x - 0.8, y: fish.y - 3, width: 1.2, height: 6)), with: solid(.white, 0.84))
         inside.fill(circle(pt(fish.x + 2 * facing, fish.y - 0.5), 0.75), with: .color(.white))
         inside.fill(circle(pt(fish.x + 2.2 * facing, fish.y - 0.5), 0.4), with: .color(.black))
         for index in 0..<3 where !reduceMotion {
@@ -235,27 +263,35 @@ nonisolated extension ThemeRoomPainter {
             c.fill(rounded(CGRect(x: paw, y: ground - 7.6, width: 3.5, height: 7.6), 1.6), with: vertical([coat, sock, sock], ground - 7.6, ground))
         }
 
-        let head = pt(x, ground - 21)
+        let scarf = p.cyan.mix(p.blue, 0.34)
+        c.fill(poly([pt(x - 6, ground - 15), pt(x + 6, ground - 15), pt(x, ground - 8)]), with: solid(scarf))
+        c.fill(spark(at: pt(x, ground - 12), size: 2), with: solid(.white))
+        let head = pt(x, ground - 22)
+        var portrait = c
+        pivot(&portrait, at: head, degrees: reduceMotion ? 0 : 5 * sin(time * 0.8) + 9 * impulse(at: petX))
+        portrait.translateBy(x: x, y: head.y)
+        portrait.scaleBy(x: 1.3, y: 1.25)
+        portrait.translateBy(x: -x, y: -head.y)
         for side in [-1.0, 1.0] {
-            c.fill(poly([pt(x + side * 1.5, head.y - 4), pt(x + side * 7, head.y - 11.2), pt(x + side * 7.2, head.y - 1)]), with: solid(coat.mix(.black, 0.1)))
-            c.fill(poly([pt(x + side * 3.4, head.y - 4.6), pt(x + side * 6.4, head.y - 9), pt(x + side * 6.4, head.y - 3.4)]), with: solid(sock))
+            portrait.fill(poly([pt(x + side * 1.5, head.y - 4), pt(x + side * 7, head.y - 11.2), pt(x + side * 7.2, head.y - 1)]), with: solid(coat.mix(.black, 0.1)))
+            portrait.fill(poly([pt(x + side * 3.4, head.y - 4.6), pt(x + side * 6.4, head.y - 9), pt(x + side * 6.4, head.y - 3.4)]), with: solid(sock))
         }
         var face = Path()
         face.move(to: pt(head.x - 7.6, head.y - 3))
         face.addQuadCurve(to: pt(head.x + 7.6, head.y - 3), control: pt(head.x, head.y - 9.4))
         face.addLine(to: pt(head.x, head.y + 6.2))
         face.closeSubpath()
-        c.fill(face, with: vertical([coat.mix(.white, 0.12), coat], head.y - 7, head.y + 6))
+        portrait.fill(face, with: vertical([coat.mix(.white, 0.12), coat], head.y - 7, head.y + 6))
         var cheeks = Path()
         cheeks.move(to: pt(head.x - 7.6, head.y - 2))
         cheeks.addLine(to: pt(head.x, head.y + 6.2))
         cheeks.addLine(to: pt(head.x + 7.6, head.y - 2))
         cheeks.addQuadCurve(to: pt(head.x - 7.6, head.y - 2), control: pt(head.x, head.y + 1.2))
-        c.fill(cheeks, with: solid(cream))
-        c.fill(circle(pt(head.x, head.y + 5.2), 1.1), with: solid(PreviewRGB(0.1, 0.08, 0.08)))
-        c.fill(circle(pt(head.x - 0.3, head.y + 4.9), 0.3), with: .color(.white.opacity(0.5)))
+        portrait.fill(cheeks, with: solid(cream))
+        portrait.fill(circle(pt(head.x, head.y + 5.2), 1.1), with: solid(PreviewRGB(0.1, 0.08, 0.08)))
+        portrait.fill(circle(pt(head.x - 0.3, head.y + 4.9), 0.3), with: .color(.white.opacity(0.5)))
         for side in [-1.0, 1.0] {
-            drawEye(&c, at: pt(head.x + side * 3.1, head.y - 1.9), radius: 1.15, iris: PreviewRGB(0.78, 0.5, 0.12), blink: blink)
+            drawEye(&portrait, at: pt(head.x + side * 3.1, head.y - 1.9), radius: 1.4, iris: PreviewRGB(0.78, 0.5, 0.12), blink: blink)
         }
     }
 
@@ -433,9 +469,12 @@ nonisolated extension ThemeRoomPainter {
         }
         c.fill(circle(eye, radius), with: solid(iris))
         let pupil = slit
-            ? CGRect(x: eye.x - radius * 0.3, y: eye.y - radius * 0.9, width: radius * 0.6, height: radius * 1.8)
+            ? CGRect(x: eye.x - radius * 0.47, y: eye.y - radius * 0.9, width: radius * 0.94, height: radius * 1.8)
             : CGRect(x: eye.x - radius * 0.55, y: eye.y - radius * 0.55, width: radius * 1.1, height: radius * 1.1)
-        c.fill(Path(ellipseIn: pupil), with: .color(.black))
-        c.fill(circle(pt(eye.x - radius * 0.35, eye.y - radius * 0.4), radius * 0.28), with: .color(.white.opacity(0.9)))
+        let gaze = reduceMotion ? 0 : sin(time * 0.95) * 0.13
+        let look = pulse.map { min(1, max(-1, ($0.location.x - petX) / 40)) * sin(.pi * $0.age / 1.4) } ?? 0
+        let dx = (gaze + 0.22 * look) * radius
+        c.fill(Path(ellipseIn: pupil.offsetBy(dx: dx, dy: 0)), with: .color(.black))
+        c.fill(circle(pt(eye.x + dx - radius * 0.35, eye.y - radius * 0.4), radius * 0.28), with: .color(.white.opacity(0.9)))
     }
 }
