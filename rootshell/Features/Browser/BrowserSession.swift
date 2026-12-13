@@ -359,14 +359,47 @@ final class BrowserSession {
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.defaultWebpagePreferences.allowsContentJavaScript = javaScriptEnabled
-        configuration.defaultWebpagePreferences.preferredContentMode = (requestsDesktopSite || userAgent.isDesktop) ? .desktop : .mobile
+        configuration.defaultWebpagePreferences.preferredContentMode = prefersDesktopLayout(for: nil) ? .desktop : .mobile
         configuration.applicationNameForUserAgent = BrowserUserAgent.safariSuffix
         if blocksWebRTC && !route.isAutomatic {
             configuration.userContentController.addUserScript(WKUserScript(
                 source: Self.disableWebRTCScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Self.netflixTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         return configuration
     }
+
+    // MARK: - Site quirks
+
+    /// Netflix only plays for desktop Safari (FairPlay) and sends touch devices
+    /// to its app, so its pages get the Mac Safari agent unless one is custom.
+    nonisolated static func isNetflix(_ url: URL?) -> Bool {
+        guard let host = url?.host?.lowercased() else { return false }
+        return host == "netflix.com" || host.hasSuffix(".netflix.com")
+    }
+
+    private func usesNetflixQuirk(for url: URL?) -> Bool {
+        if case .custom = userAgent { return false }
+        return Self.isNetflix(url)
+    }
+
+    /// The agent for a top-level page at `url`; nil is WebKit's own.
+    func effectiveUserAgent(for url: URL?) -> String? {
+        usesNetflixQuirk(for: url) ? BrowserUserAgent.safariMac.string : userAgent.string
+    }
+
+    func prefersDesktopLayout(for url: URL?) -> Bool {
+        requestsDesktopSite || userAgent.isDesktop || usesNetflixQuirk(for: url)
+    }
+
+    private static let netflixTouchScript = """
+    (function () {
+      if (!/(^|\\.)netflix\\.com$/i.test(location.hostname)) return;
+      try { Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: function () { return 0; }, configurable: true }); } catch (e) {}
+      try { Object.defineProperty(window, 'ontouchstart', { get: function () { return null; }, set: function () {}, configurable: true }); } catch (e) {}
+    })();
+    """
 
     /// WebRTC's UDP would leave outside the proxy and give away the real path.
     private static let disableWebRTCScript = """

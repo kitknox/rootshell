@@ -121,6 +121,9 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     /// WebKit can restore the previous page's URL after a provisional failure.
     private var pendingGET: URL?
     private var pendingLoad: Task<Void, Never>?
+    /// An agent set during a policy decision reaches the outgoing web process;
+    /// a page restored from another one keeps the old agent until it's resent.
+    private var resendsUserAgentOnCommit = false
 
     private(set) var config: BrowserSessionConfig
     /// This tab's jar and route; a route change moves the tab to another session.
@@ -726,9 +729,26 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     func applySessionSettings() {
         guard let webView else { return }
-        webView.customUserAgent = session.userAgent.string
+        webView.customUserAgent = session.effectiveUserAgent(for: webView.url)
         webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = session.javaScriptEnabled
         webView.reload()
+    }
+
+    private func applyUserAgent(for url: URL, to webView: WKWebView) {
+        let agent = session.effectiveUserAgent(for: url)
+        // The getter reports WebKit's own agent as "".
+        guard (webView.customUserAgent ?? "") != (agent ?? "") else { return }
+        webView.customUserAgent = agent
+        resendsUserAgentOnCommit = true
+    }
+
+    private func resendUserAgentIfNeeded(_ webView: WKWebView) {
+        guard resendsUserAgentOnCommit else { return }
+        resendsUserAgentOnCommit = false
+        let agent = webView.customUserAgent.flatMap { $0.isEmpty ? nil : $0 }
+        // Setting the same value sends nothing, so step through another one.
+        webView.customUserAgent = agent == nil ? " " : nil
+        webView.customUserAgent = agent
     }
 
     private func updateSwipeNavigation() {
@@ -1026,9 +1046,10 @@ extension BrowserPaneView: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
-        preferences.preferredContentMode = (session.requestsDesktopSite || session.userAgent.isDesktop) ? .desktop : .mobile
         preferences.allowsContentJavaScript = session.javaScriptEnabled
         guard let url = navigationAction.request.url else { return (.cancel, preferences) }
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame == true
+        preferences.preferredContentMode = session.prefersDesktopLayout(for: isMainFrame ? url : webView.url) ? .desktop : .mobile
         let scheme = url.scheme?.lowercased() ?? ""
         if !["http", "https", "about", "blob", "data"].contains(scheme) {
             if navigationAction.targetFrame?.isMainFrame != false, UIApplication.shared.canOpenURL(url) {
@@ -1042,11 +1063,12 @@ extension BrowserPaneView: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
-        if navigationAction.targetFrame?.isMainFrame == true, scheme == "http" || scheme == "https" {
+        if isMainFrame, scheme == "http" || scheme == "https" {
             // Links and history navigations can start while the foreground
             // check is still replacing the session's listener.
             guard await routeReady(for: webView) else { return (.cancel, preferences) }
             pendingGET = navigationAction.request.httpMethod == "GET" ? url : nil
+            applyUserAgent(for: url, to: webView)
         }
         return (.allow, preferences)
     }
@@ -1071,6 +1093,7 @@ extension BrowserPaneView: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         pendingGET = nil
+        resendUserAgentIfNeeded(webView)
         // A restored back/forward entry may retain a stylesheet from a
         // previous visit on the outer screen.
         if hasUsedWideView { updateWidePageStyle(force: true) }
