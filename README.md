@@ -129,7 +129,7 @@ See the [herdr control mode guide](docs/herdr-control-mode.md) for setup, the fo
 
 ### Visual Effects
 - **Custom Shaders** - Import shaders directly from Shadertoy with full uniform support
-- **Cursor Effects** - Warp, Sweep, Tail, and Blaze cursor animations
+- **Cursor Effects** - Warp, Sweep, Tail, Blaze, Blaze Tapered, Blaze No Trail, Frozen, Gradient, Rainbow, Tesla Coil, Neon, Aurora, and Silk cursor animations
 - **Background Effects** - Solar (real-time sun tracking), Starfield, Fireflies, Aurora, Nebula, Aquarium, Butterflies, and Jellyfish. Butterflies flock, court, and perch with real physics; Butterflies and Jellyfish steer around active terminal text
 - **Live Weather** - A sky that follows current conditions and the time of day: layered clouds, rain, snow, fog, wind, thunderstorms, sun, moon, and stars. Use device location (rounded to about 1 km and sent only to the weather providers) or a chosen city; the tab sidebar shows conditions and a six-hour forecast
 - **Theme Gradient** - A soft, drifting gradient built from your theme's colors in eight styles or your own colors, as a terminal effect or a window-wide backdrop that shows around Rounded Panes and through transparent terminals

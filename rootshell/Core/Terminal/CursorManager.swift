@@ -73,6 +73,11 @@ enum CursorEffect: String, CaseIterable, Codable {
     case sweep
     case tail
     case blaze
+    case blazeTapered
+    case blazeNoTrail
+    case frozen
+    case gradient
+    case rainbow
     case teslaCoil
     case neon
     case aurora
@@ -85,6 +90,11 @@ enum CursorEffect: String, CaseIterable, Codable {
         case .sweep: return String(localized: "Sweep", comment: "Cursor effect: sweep trail")
         case .tail: return String(localized: "Tail", comment: "Cursor effect: comet tail")
         case .blaze: return String(localized: "Blaze", comment: "Cursor effect: fiery blaze")
+        case .blazeTapered: return String(localized: "Blaze Tapered", comment: "Cursor effect: A bright trail that narrows to a point")
+        case .blazeNoTrail: return String(localized: "Blaze No Trail", comment: "Cursor effect: A brief glow around the cursor after it moves")
+        case .frozen: return String(localized: "Frozen", comment: "Cursor effect: An icy blue trail with a cyan core")
+        case .gradient: return String(localized: "Gradient", comment: "Cursor effect: A shifting trail of gold, green, and blue")
+        case .rainbow: return String(localized: "Rainbow", comment: "Cursor effect: A flowing rainbow trail")
         case .teslaCoil: return String(localized: "Tesla Coil", comment: "Cursor effect: electric arc")
         case .neon: return String(localized: "Neon", comment: "Cursor effect: glowing neon trail")
         case .aurora: return String(localized: "Aurora", comment: "Cursor effect: theme-aware aurora glow")
@@ -99,6 +109,11 @@ enum CursorEffect: String, CaseIterable, Codable {
         case .sweep: return String(localized: "Animated shrinking trail", comment: "Cursor effect description")
         case .tail: return String(localized: "Comet-like trail (kitty-style)", comment: "Cursor effect description")
         case .blaze: return String(localized: "Fiery blaze effect", comment: "Cursor effect description")
+        case .blazeTapered: return String(localized: "A bright trail that narrows to a point", comment: "Cursor effect description")
+        case .blazeNoTrail: return String(localized: "A brief glow around the cursor after it moves", comment: "Cursor effect description")
+        case .frozen: return String(localized: "An icy blue trail with a cyan core", comment: "Cursor effect description")
+        case .gradient: return String(localized: "A shifting trail of gold, green, and blue", comment: "Cursor effect description")
+        case .rainbow: return String(localized: "A flowing rainbow trail", comment: "Cursor effect description")
         case .teslaCoil: return String(localized: "Electric arc with branching", comment: "Cursor effect description")
         case .neon: return String(localized: "Glowing neon trail with color pulse", comment: "Cursor effect description")
         case .aurora: return String(localized: "Theme-aware glow with color-shifting trail", comment: "Cursor effect description")
@@ -114,6 +129,11 @@ enum CursorEffect: String, CaseIterable, Codable {
         case .sweep: return "cursor_sweep.glsl"
         case .tail: return "cursor_tail.glsl"
         case .blaze: return "cursor_blaze.glsl"
+        case .blazeTapered: return "cursor_blaze_tapered.glsl"
+        case .blazeNoTrail: return "cursor_blaze_no_trail.glsl"
+        case .frozen: return "cursor_frozen.glsl"
+        case .gradient: return "cursor_smear_gradient.glsl"
+        case .rainbow: return "cursor_smear_rainbow.glsl"
         case .teslaCoil: return "cursor_tesla_coil.glsl"
         case .neon: return "cursor_neon.glsl"
         case .aurora: return nil // Generated dynamically from theme palette
