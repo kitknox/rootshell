@@ -54,6 +54,7 @@ final class BrowserPageModel {
     var showsShield = false
     var showsCustomAgent = false
     var customAgentText = ""
+    var showsClearDataConfirm = false
     /// A Duo side rail carries the bar's buttons.
     var controlsInRail = false
     var usesPresenterControls = false

@@ -75,7 +75,6 @@ struct BrowserConnectView: View {
     @State private var profileName = ""
     @State private var showsSave = false
     @FocusState private var addressFocused: Bool
-    @Environment(\.sheetThemeColors) private var sheetColors
     @Environment(\.browserPaneOptions) private var paneOptions
 
     var body: some View {
@@ -122,14 +121,19 @@ struct BrowserConnectView: View {
                             .themedList()
                             .navigationTitle(String(localized: "Route", comment: "Browser route popover title"))
                     } label: {
-                        HStack {
+                        HStack(spacing: 12) {
+                            SettingsIcon(systemName: route.iconName)
                             Text(String(localized: "Route", comment: "Browser route popover title"))
                             Spacer()
-                            Image(systemName: route.iconName).foregroundStyle(.secondary)
                             Text(BrowserSession.label(for: route)).foregroundStyle(.secondary)
                         }
                     }
-                    Toggle(String(localized: "Private", comment: "Browser setting"), isOn: $isPrivate)
+                    Toggle(isOn: $isPrivate) {
+                        HStack(spacing: 12) {
+                            SettingsIcon(systemName: "eye.slash")
+                            Text(String(localized: "Private", comment: "Browser setting"))
+                        }
+                    }
                 }
                 .themedRow()
             } footer: {
@@ -143,11 +147,11 @@ struct BrowserConnectView: View {
                         profileName = BrowserAddressInput.url(from: address)?.host() ?? ""
                         showsSave = true
                     } label: {
-                        HStack {
-                            Image(systemName: "star").foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            SettingsIcon(systemName: "star")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(String(localized: "Save as Profile…", comment: "Browser connect button"))
-                                    .foregroundStyle(sheetColors?.accentColor ?? .accentColor)
+                                    .foregroundStyle(Color.primary)
                                 Text(String(localized: "Reuse this page and route on every device.", comment: "Browser connect button detail"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

@@ -112,6 +112,11 @@ final class BrowserHistory {
         scheduleSave()
     }
 
+    func removeEntry(_ entry: Entry) {
+        entries.removeAll { $0.url == entry.url }
+        scheduleSave()
+    }
+
     /// Bookmarks first, then history by visits and recency.
     func suggestions(for text: String, limit: Int = 8, includeHistory: Bool = true) -> [(url: URL, title: String, isBookmark: Bool)] {
         loadIfNeeded()

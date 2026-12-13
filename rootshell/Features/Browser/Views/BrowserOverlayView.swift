@@ -49,23 +49,30 @@ private struct BrowserOverlayContent: View {
                     title: String(localized: "This connection's certificate isn't trusted.", comment: "Browser certificate warning title"),
                     message: String(localized: "\(host) sent a certificate that can't be verified. Trust it only if this is your own server.\n\n\(summary)",
                                     comment: "Browser certificate warning message")) {
-                    HStack {
-                        Button(String(localized: "Go Back", comment: "Browser button")) {
-                            pane.setOverlay(nil)
-                            if model.canGoBack { pane.goBack() }
-                        }
-                        .buttonStyle(.bordered)
-                        Button(String(localized: "Trust for \(host):\(String(port))", comment: "Browser button")) {
-                            pane.trustPendingCertificate()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
+                    // A long host doesn't fit beside Go Back on a phone; stack them.
+                    ViewThatFits(in: .horizontal) {
+                        HStack { certificateActions(host: host, port: port) }
+                        VStack(spacing: 10) { certificateActions(host: host, port: port) }
                     }
                 }
             case nil:
                 EmptyView()
             }
         }
+    }
+
+    @ViewBuilder
+    private func certificateActions(host: String, port: Int) -> some View {
+        Button(String(localized: "Go Back", comment: "Browser button")) {
+            pane.setOverlay(nil)
+            if model.canGoBack { pane.goBack() }
+        }
+        .buttonStyle(.bordered)
+        Button(String(localized: "Trust for \(host):\(String(port))", comment: "Browser button")) {
+            pane.trustPendingCertificate()
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.orange)
     }
 
     private func messageCard<Actions: View>(symbol: String, title: String, message: String,
@@ -291,7 +298,7 @@ struct BrowserSuggestions: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(selected ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(selected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(Color.clear), in: RoundedRectangle(cornerRadius: 6))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

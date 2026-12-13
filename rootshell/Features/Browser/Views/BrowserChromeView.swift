@@ -76,6 +76,7 @@ private struct BrowserChromeContent: View {
                         BrowserPageMenu(pane: pane, layout: layout) {
                             Image(systemName: atBottom ? "ellipsis" : "ellipsis.circle")
                                 .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(colors.text)
                                 .frame(width: buttonSize, height: buttonSize)
                                 .contentShape(Rectangle())
                         }
@@ -120,12 +121,14 @@ private struct BrowserChromeContent: View {
                 .frame(idealWidth: 380, idealHeight: 560)
                 .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 .presentationCompactAdaptation(.sheet)
+                .presentationDetents([.medium, .large])
         }
         .popover(isPresented: $model.showsShield) {
             BrowserShieldView(pane: pane, session: session)
                 .frame(idealWidth: 360, idealHeight: 480)
                 .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 .presentationCompactAdaptation(.sheet)
+                .presentationDetents([.medium, .large])
         }
         .sheet(item: $model.sheet) { sheet in
             Group {
@@ -144,6 +147,16 @@ private struct BrowserChromeContent: View {
                 session.userAgent = .custom(model.customAgentText)
                 pane.applySessionSettings()
             }
+        }
+        .alert(String(localized: "Clear Website Data?", comment: "Browser alert title"), isPresented: $model.showsClearDataConfirm) {
+            Button(String(localized: "Cancel", comment: "Button"), role: .cancel) {}
+            Button(String(localized: "Clear", comment: "Button"), role: .destructive) {
+                let session = pane.session
+                Task { await session.clearWebsiteData(); pane.reload() }
+            }
+        } message: {
+            Text(String(localized: "Removes cookies, site storage and cached files for every page that shares this page's website data. You'll be signed out of those sites.",
+                        comment: "Browser clear website data confirmation"))
         }
     }
 
@@ -309,7 +322,7 @@ private struct BrowserChromeContent: View {
         } label: {
             Image(systemName: BrowserShieldIcon.name(for: session))
                 .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(session.blocksContent && !session.blockingPaused ? colors.accent : .secondary)
+                .foregroundStyle(session.blocksContent && !session.blockingPaused ? colors.accent : colors.text.opacity(0.62))
                 .frame(width: buttonSize, height: buttonSize)
                 .contentShape(Rectangle())
         }
@@ -472,6 +485,7 @@ struct BrowserChromeButton: View {
     let size: CGFloat
     var enabled = true
     let action: () -> Void
+    @Environment(\.browserChromeColors) private var colors
 
     var body: some View {
         Button(action: action) {
@@ -481,7 +495,7 @@ struct BrowserChromeButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.4))
+        .foregroundStyle(enabled ? colors.text : colors.text.opacity(0.3))
         .disabled(!enabled)
         .browserControlLabel(label)
     }
@@ -527,8 +541,6 @@ private struct BrowserPageMenu<Label: View>: View {
     @ViewBuilder let label: () -> Label
     @State private var presented = false
     @State private var pending: (() -> Void)?
-    @Environment(\.sheetThemeColors) private var sheetColors
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if #available(iOS 27.0, *), UIDevice.current.userInterfaceIdiom == .phone {
@@ -541,10 +553,10 @@ private struct BrowserPageMenu<Label: View>: View {
                                 pending = action
                                 presented = false
                             }
-                            .themedRow()
+                            .browserRow()
                         }
-                        .themedList()
-                        .labelStyle(.titleAndIcon)
+                        .browserGlassSheet()
+                        .labelStyle(BrowserRowLabelStyle())
                         .navigationTitle(String(localized: "Page Menu", comment: "Browser button"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -553,7 +565,13 @@ private struct BrowserPageMenu<Label: View>: View {
                             }
                         }
                     }
-                    .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
+                    // The Duo rail presents from the window toolbar, outside the
+                    // themed bar, so take the tab's theme from the pane itself.
+                    .modifier(BrowserSheetTheme())
+                    .browserThemed(pane)
+                    // Half height keeps the page in view while zooming or toggling.
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
                 }
         } else {
             Menu {
@@ -615,8 +633,10 @@ struct BrowserPageMenuItems: View {
                 }
                 if !layout.showsRouteAndReload {
                     actionButton { model.showsRoute = true } label: {
-                        Label(String(localized: "Route: \(session.routeLabel)", comment: "Browser route chip accessibility label"),
-                              systemImage: session.route.iconName)
+                        valueLabel(String(localized: "Route", comment: "Browser route popover title"),
+                                   value: session.routeLabel,
+                                   menuTitle: String(localized: "Route: \(session.routeLabel)", comment: "Browser route chip accessibility label"),
+                                   systemImage: session.route.iconName)
                     }
                 }
                 actionButton { model.showsShield = true } label: {
@@ -627,35 +647,38 @@ struct BrowserPageMenuItems: View {
         }
         Section {
             actionButton { pane.presentFind() } label: { Label(String(localized: "Find on Page", comment: "Browser menu"), systemImage: "magnifyingglass") }
-            submenu {
-                actionButton { pane.stepZoom(1) } label: { Label(String(localized: "Zoom In", comment: "Browser menu"), systemImage: "plus.magnifyingglass") }
-                actionButton { pane.stepZoom(-1) } label: { Label(String(localized: "Zoom Out", comment: "Browser menu"), systemImage: "minus.magnifyingglass") }
-                actionButton { pane.setZoom(1) } label: { Text(String(localized: "Actual Size", comment: "Browser menu")) }
-            } label: {
-                Label(String(localized: "Zoom (\(Int((model.pageZoom * 100).rounded()))%)", comment: "Browser menu"), systemImage: "textformat.size")
+            if select != nil {
+                // Each step applies live; the sheet stays up for the next one.
+                BrowserZoomRow(pane: pane, model: model)
+            } else {
+                Menu {
+                    Button { pane.stepZoom(1) } label: { Label(String(localized: "Zoom In", comment: "Browser menu"), systemImage: "plus.magnifyingglass") }
+                    Button { pane.stepZoom(-1) } label: { Label(String(localized: "Zoom Out", comment: "Browser menu"), systemImage: "minus.magnifyingglass") }
+                    Button { pane.setZoom(1) } label: { Label(String(localized: "Actual Size", comment: "Browser menu"), systemImage: "1.magnifyingglass") }
+                } label: {
+                    Label(String(localized: "Zoom (\(Int((model.pageZoom * 100).rounded()))%)", comment: "Browser menu"), systemImage: "textformat.size")
+                }
             }
             Toggle(isOn: Binding(get: { session.requestsDesktopSite }, set: { session.requestsDesktopSite = $0; pane.applySessionSettings() })) {
-                Label(String(localized: "Request Desktop Site", comment: "Browser menu"), systemImage: "desktopcomputer")
+                Label(String(localized: "Request Desktop Site", comment: "Browser menu"), systemImage: "display")
             }
-            submenu {
-                Picker(selection: Binding(get: { session.userAgent.storageValue }, set: { value in
-                    session.userAgent = BrowserUserAgent(storageValue: value)
-                    pane.applySessionSettings()
-                })) {
-                    ForEach(BrowserUserAgent.presets) { preset in
-                        Text(preset.displayName).tag(preset.storageValue)
-                    }
-                    if case .custom = session.userAgent {
-                        Text(session.userAgent.displayName).tag(session.userAgent.storageValue)
-                    }
-                } label: { EmptyView() }
-                .pickerStyle(.inline)
-                actionButton {
-                    if case .custom(let value) = session.userAgent { model.customAgentText = value }
-                    model.showsCustomAgent = true
-                } label: { Text(String(localized: "Custom…", comment: "Browser menu")) }
-            } label: {
-                Label(String(localized: "User Agent: \(session.userAgent.displayName)", comment: "Browser menu"), systemImage: "person.text.rectangle")
+            if let select {
+                NavigationLink {
+                    BrowserUserAgentChoices(session: session, selection: userAgentSelection) { select(editCustomAgent) }
+                } label: {
+                    valueLabel(String(localized: "User Agent", comment: "Browser setting"),
+                               value: session.userAgent.displayName, menuTitle: "", systemImage: "person.text.rectangle")
+                }
+            } else {
+                Menu {
+                    Picker(selection: userAgentSelection) {
+                        BrowserUserAgentOptions(session: session)
+                    } label: { EmptyView() }
+                    .pickerStyle(.inline)
+                    Button(action: editCustomAgent) { Label(String(localized: "Custom…", comment: "Browser menu"), systemImage: "pencil") }
+                } label: {
+                    Label(String(localized: "User Agent: \(session.userAgent.displayName)", comment: "Browser menu"), systemImage: "person.text.rectangle")
+                }
             }
             Toggle(isOn: Binding(get: { session.javaScriptEnabled }, set: { session.javaScriptEnabled = $0; pane.applySessionSettings() })) {
                 Label(String(localized: "JavaScript", comment: "Browser menu"), systemImage: "curlybraces")
@@ -684,8 +707,8 @@ struct BrowserPageMenuItems: View {
                 actionButton { session.saveToProfile() } label: { Label(String(localized: "Save Settings to Profile", comment: "Browser menu"), systemImage: "square.and.arrow.down") }
             }
             actionButton(role: .destructive) {
-                Task { await session.clearWebsiteData(); pane.reload() }
-            } label: { Label(String(localized: "Clear Website Data", comment: "Browser menu"), systemImage: "trash") }
+                model.showsClearDataConfirm = true
+            } label: { Label(String(localized: "Clear Website Data…", comment: "Browser menu"), systemImage: "trash") }
         }
         if let (controller, tab) = pane.paneFloatingContext, let action = controller.floatAction(for: pane, in: tab) {
             Section {
@@ -704,21 +727,43 @@ struct BrowserPageMenuItems: View {
         }
     }
 
+    @ViewBuilder
     private func actionButton<Content: View>(role: ButtonRole? = nil, action: @escaping () -> Void,
                                              @ViewBuilder label: () -> Content) -> some View {
-        Button(role: role) {
+        let button = Button(role: role) {
             if let select { select(action) } else { action() }
         } label: { label() }
+        if select != nil, role != nil {
+            button.labelStyle(BrowserRowLabelStyle(role: role))
+        } else {
+            button
+        }
     }
 
+    /// The sheet shows the current value trailing, as Settings does; the menu inlines it.
     @ViewBuilder
-    private func submenu<Content: View, Label: View>(@ViewBuilder content: @escaping () -> Content,
-                                                     @ViewBuilder label: () -> Label) -> some View {
+    private func valueLabel(_ title: String, value: String, menuTitle: String, systemImage: String) -> some View {
         if select != nil {
-            DisclosureGroup(content: content, label: label)
+            LabeledContent {
+                Text(value).foregroundStyle(Color.secondary)
+            } label: {
+                Label(title, systemImage: systemImage)
+            }
         } else {
-            Menu(content: content, label: label)
+            Label(menuTitle, systemImage: systemImage)
         }
+    }
+
+    private var userAgentSelection: Binding<String> {
+        Binding(get: { session.userAgent.storageValue }, set: { value in
+            session.userAgent = BrowserUserAgent(storageValue: value)
+            pane.applySessionSettings()
+        })
+    }
+
+    private func editCustomAgent() {
+        if case .custom(let value) = session.userAgent { model.customAgentText = value }
+        model.showsCustomAgent = true
     }
 
     private func postNewPage(_ kind: BrowserPageRequest.Kind) {
@@ -737,6 +782,76 @@ private struct BrowserWideViewButton: View {
             if let select { select(toggle) } else { toggle() }
         }
         .disabled(pane.model.url?.host() == nil)
+    }
+}
+
+/// The page sheet's zoom: step out, reset and step in without leaving the sheet.
+private struct BrowserZoomRow: View {
+    let pane: BrowserPaneView
+    let model: BrowserPageModel
+
+    var body: some View {
+        HStack {
+            Label(String(localized: "Zoom", comment: "Browser menu: page zoom row"), systemImage: "textformat.size")
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Button { pane.stepZoom(-1) } label: { Image(systemName: "minus").frame(height: 20) }
+                    .accessibilityLabel(String(localized: "Zoom Out", comment: "Browser menu"))
+                Button { pane.setZoom(1) } label: {
+                    Text(model.pageZoom, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                        .frame(minWidth: 44, minHeight: 20)
+                }
+                .accessibilityLabel(String(localized: "Actual Size", comment: "Browser menu"))
+                .accessibilityValue(Text(model.pageZoom, format: .percent.precision(.fractionLength(0))))
+                Button { pane.stepZoom(1) } label: { Image(systemName: "plus").frame(height: 20) }
+                    .accessibilityLabel(String(localized: "Zoom In", comment: "Browser menu"))
+            }
+            .font(.subheadline.weight(.medium))
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+        }
+    }
+}
+
+private struct BrowserUserAgentOptions: View {
+    let session: BrowserSession
+
+    var body: some View {
+        ForEach(BrowserUserAgent.presets) { preset in
+            Text(preset.displayName).tag(preset.storageValue)
+        }
+        if case .custom = session.userAgent {
+            Text(session.userAgent.displayName).tag(session.userAgent.storageValue)
+        }
+    }
+}
+
+/// The page sheet's user agent list, pushed from its row.
+private struct BrowserUserAgentChoices: View {
+    let session: BrowserSession
+    let selection: Binding<String>
+    let onCustom: () -> Void
+
+    var body: some View {
+        List {
+            Picker(selection: selection) {
+                BrowserUserAgentOptions(session: session)
+            } label: { EmptyView() }
+            .pickerStyle(.inline)
+            .browserRow()
+            Section {
+                Button(action: onCustom) {
+                    Label(String(localized: "Custom…", comment: "Browser menu"), systemImage: "pencil")
+                }
+                .browserRow()
+            }
+        }
+        .browserGlassSheet()
+        .labelStyle(BrowserRowLabelStyle())
+        .navigationTitle(String(localized: "User Agent", comment: "Browser setting"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

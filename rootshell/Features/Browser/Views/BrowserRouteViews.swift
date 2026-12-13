@@ -16,7 +16,6 @@ import SwiftUI
 /// profile, or an open terminal.
 struct BrowserRoutePicker: View {
     @Binding var route: BrowserRoute
-    @Environment(\.sheetThemeColors) private var sheetColors
     /// Offer open terminals (not for saved profiles).
     var allowsLiveSessions = true
     @ObservedObject private var reachability = NetworkReachabilityMonitor.shared
@@ -59,7 +58,7 @@ struct BrowserRoutePicker: View {
                         set: { route = .sshProfile(id, firstHop: $0) })) {
                         ForEach([BrowserNetworkPath.automatic] + pathChoices, id: \.self) { Text($0.displayName).tag($0) }
                     }
-                    .themedRow()
+                    .browserRow()
                 }
             }
         }
@@ -104,7 +103,7 @@ struct BrowserRoutePicker: View {
                 }
                 if peers.isEmpty {
                     Text(String(localized: "No exit nodes on this tailnet.", comment: "Browser exit nodes empty"))
-                        .foregroundStyle(.secondary).themedRow()
+                        .foregroundStyle(.secondary).browserRow()
                 }
             } else if enabled {
                 Button {
@@ -120,13 +119,13 @@ struct BrowserRoutePicker: View {
                     }
                 }
                 .disabled(loadingExits)
-                .themedRow()
+                .browserRow()
                 if let error = engine.lastError ?? engine.status?.error {
-                    Text(error).font(.caption).foregroundStyle(.secondary).themedRow()
+                    Text(error).font(.caption).foregroundStyle(.secondary).browserRow()
                 }
             } else {
                 Text(String(localized: "Turn on Tailscale in rootshell Only mode to choose an exit node.", comment: "Browser exit nodes disabled"))
-                    .foregroundStyle(.secondary).themedRow()
+                    .foregroundStyle(.secondary).browserRow()
             }
         } header: {
             Text(String(localized: "Tailscale Exit Nodes", comment: "Browser route section"))
@@ -166,21 +165,25 @@ struct BrowserRoutePicker: View {
         Button {
             route = value
         } label: {
-            HStack {
-                Image(systemName: value.iconName).frame(width: 22).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Image(systemName: value.iconName)
+                    .font(.system(size: 17))
+                    .foregroundStyle(.tint)
+                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if isSelected(value) {
-                    Image(systemName: "checkmark").foregroundStyle(sheetColors?.accentColor ?? .accentColor)
+                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .themedRow()
+        .browserRow()
     }
 
     private func isSelected(_ value: BrowserRoute) -> Bool {
@@ -221,14 +224,22 @@ struct BrowserRouteSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    HStack {
-                        Label(session.routeLabel, systemImage: session.route.iconName)
-                        Spacer()
-                        Text(statusText).font(.caption).foregroundStyle(statusColor)
+                    // The picker below names the route; this row says how it's doing.
+                    LabeledContent {
+                        HStack(spacing: 6) {
+                            Circle().fill(statusColor).frame(width: 7, height: 7)
+                            Text(statusText).foregroundStyle(statusColor)
+                        }
+                        .font(.subheadline)
+                    } label: {
+                        Label(String(localized: "Status", comment: "Browser route popover: connection status row"),
+                              systemImage: "dot.radiowaves.left.and.right")
                     }
-                    .themedRow()
-                    Button(String(localized: "Connection Log", comment: "Browser button"), action: onShowLog)
-                        .themedRow()
+                    .browserRow()
+                    Button(action: onShowLog) {
+                        Label(String(localized: "Connection Log", comment: "Browser button"), systemImage: "list.bullet.rectangle")
+                    }
+                    .browserRow()
                 } footer: {
                     Text(String(localized: "This tab's connections go through this route. If it can't, the page fails instead of going another way. Other tabs keep their own route.",
                                 comment: "Browser route popover footer"))
@@ -236,14 +247,18 @@ struct BrowserRouteSheet: View {
                 BrowserRoutePicker(route: Binding(get: { model.route }, set: { pane.changeRoute($0) }))
                 if session.profileID != nil {
                     Section {
-                        Button(String(localized: "Save Route to Profile", comment: "Browser button")) { session.saveToProfile() }
-                            .themedRow()
+                        Button { session.saveToProfile() } label: {
+                            Label(String(localized: "Save Route to Profile", comment: "Browser button"), systemImage: "square.and.arrow.down")
+                        }
+                        .browserRow()
                     }
                 }
             }
-            .themedList()
+            .browserGlassSheet()
+            .labelStyle(BrowserRowLabelStyle())
             .navigationTitle(String(localized: "Route", comment: "Browser route popover title"))
             .navigationBarTitleDisplayMode(.inline)
+            .browserPopoverDoneButton()
         }
     }
 
@@ -276,16 +291,21 @@ struct BrowserShieldView: View {
     let pane: BrowserPaneView
     @Bindable var session: BrowserSession
     @State private var catalog = BlocklistCatalog.shared
+    @Setting(Settings.Browser.allowRules) private var allowRules
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle(String(localized: "Block Ads and Trackers", comment: "Browser setting"), isOn: $session.blocksContent)
-                        .themedRow()
+                    Toggle(isOn: $session.blocksContent) {
+                        Label(String(localized: "Block Ads and Trackers", comment: "Browser setting"), systemImage: "shield.lefthalf.filled")
+                    }
+                    .browserRow()
                     if session.blocksContent {
-                        Toggle(String(localized: "Pause for This Session", comment: "Browser setting"), isOn: $session.blockingPaused)
-                            .themedRow()
+                        Toggle(isOn: $session.blockingPaused) {
+                            Label(String(localized: "Pause for This Session", comment: "Browser setting"), systemImage: "pause.circle")
+                        }
+                        .browserRow()
                     }
                 } footer: {
                     Text("^[\(session.blockedCount) connection](inflect: true) blocked in this session. ^[\(catalog.totalDomains) listed domain](inflect: true).",
@@ -293,41 +313,70 @@ struct BrowserShieldView: View {
                 }
                 if let host = pane.model.url?.host() {
                     Section(host) {
-                        Button(String(localized: "Always Allow \(host)", comment: "Browser button")) {
-                            catalog.addRule(host, allow: true)
-                            pane.reload()
+                        if allowRules.contains(host) {
+                            Label(String(localized: "Always Allowed", comment: "Browser blocking: this site is on the allow list"), systemImage: "checkmark.shield")
+                                .browserRow()
+                        } else {
+                            Button {
+                                catalog.addRule(host, allow: true)
+                                pane.reload()
+                            } label: {
+                                Label(String(localized: "Always Allow \(host)", comment: "Browser button"), systemImage: "checkmark.shield")
+                            }
+                            .browserRow()
                         }
-                        .themedRow()
                     }
                 }
-                let recent = session.events.reversed().compactMap { event -> (String, String)? in
-                    if case .blocked(let rule) = event.outcome { return (event.host, rule) }
-                    return nil
-                }
+                let recent = recentlyBlocked
                 if !recent.isEmpty {
                     Section(String(localized: "Recently Blocked", comment: "Browser blocking section")) {
-                        ForEach(Array(recent.prefix(20).enumerated()), id: \.offset) { _, entry in
+                        ForEach(recent, id: \.self) { host in
                             HStack {
-                                Text(entry.0).font(.callout).lineLimit(1)
+                                Text(host).font(.callout).lineLimit(1).truncationMode(.middle)
                                 Spacer()
-                                Button(String(localized: "Allow", comment: "Browser button")) { catalog.addRule(entry.0, allow: true) }
-                                    .font(.caption)
+                                if allowRules.contains(host) {
+                                    Text(String(localized: "Allowed", comment: "Browser blocking: host was added to the allow list"))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    // A styled button keeps its own tap target; a plain one would make the whole row allow.
+                                    Button(String(localized: "Allow", comment: "Browser button")) { catalog.addRule(host, allow: true) }
+                                        .buttonStyle(.bordered)
+                                        .buttonBorderShape(.capsule)
+                                        .controlSize(.small)
+                                }
                             }
-                            .themedRow()
+                            .browserRow()
                         }
                     }
                 }
                 Section {
-                    NavigationLink(String(localized: "Blocklists and Rules", comment: "Browser button")) {
+                    NavigationLink {
                         BrowserBlockingSettingsView()
+                    } label: {
+                        Label(String(localized: "Blocklists and Rules", comment: "Browser button"), systemImage: "list.bullet.indent")
                     }
-                    .themedRow()
+                    .browserRow()
                 }
             }
-            .themedList()
+            .browserGlassSheet()
+            .labelStyle(BrowserRowLabelStyle())
             .navigationTitle(String(localized: "Content Blocking", comment: "Browser shield title"))
             .navigationBarTitleDisplayMode(.inline)
+            .browserPopoverDoneButton()
         }
+    }
+
+    /// Newest first, one row per host.
+    private var recentlyBlocked: [String] {
+        var seen = Set<String>()
+        var hosts: [String] = []
+        for event in session.events.reversed() {
+            guard case .blocked = event.outcome, seen.insert(event.host).inserted else { continue }
+            hosts.append(event.host)
+            if hosts.count == 20 { break }
+        }
+        return hosts
     }
 }
 
@@ -355,9 +404,9 @@ struct BrowserConnectionLogView: View {
                         Text(event.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
                     }
                     .contextMenu {
-                        Button(String(localized: "Block \(event.host)", comment: "Browser button")) { catalog.addRule(event.host, allow: false) }
-                        Button(String(localized: "Always Allow \(event.host)", comment: "Browser button")) { catalog.addRule(event.host, allow: true) }
-                        Button(String(localized: "Copy Host", comment: "Browser button")) { UIPasteboard.general.string = event.host }
+                        Button(String(localized: "Block \(event.host)", comment: "Browser button"), systemImage: "hand.raised") { catalog.addRule(event.host, allow: false) }
+                        Button(String(localized: "Always Allow \(event.host)", comment: "Browser button"), systemImage: "checkmark.shield") { catalog.addRule(event.host, allow: true) }
+                        Button(String(localized: "Copy Host", comment: "Browser button"), systemImage: "doc.on.doc") { UIPasteboard.general.string = event.host }
                     }
                     .themedRow()
                 }
@@ -366,14 +415,18 @@ struct BrowserConnectionLogView: View {
             .searchable(text: $filter)
             .overlay {
                 if session.events.isEmpty {
-                    ContentUnavailableView(String(localized: "No Connections Yet", comment: "Browser log empty"), systemImage: "list.bullet.rectangle")
+                    ContentUnavailableView(String(localized: "No Connections Yet", comment: "Browser log empty"), systemImage: "list.bullet.rectangle",
+                                           description: Text(String(localized: "Each connection this tab's route opens, blocks or refuses shows here.", comment: "Browser log empty detail")))
+                } else if filtered.isEmpty {
+                    ContentUnavailableView.search(text: filter)
                 }
             }
             .navigationTitle(String(localized: "Connection Log", comment: "Browser log title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Clear", comment: "Button")) { session.clearLog() }
+                    Button(String(localized: "Clear", comment: "Button"), role: .destructive) { session.clearLog() }
+                        .disabled(session.events.isEmpty)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "Done", comment: "Button")) { dismiss() }
@@ -424,44 +477,64 @@ struct BrowserLibraryView: View {
     let pane: BrowserPaneView
     @Environment(\.dismiss) private var dismiss
     @State private var history = BrowserHistory.shared
-    @State private var showsHistory = false
+    @State private var filter = ""
+    @State private var showsClearConfirm = false
+
+    private typealias Day = (start: Date, entries: [BrowserHistory.Entry])
 
     var body: some View {
+        let bookmarks = matchingBookmarks
+        let days = historyDays
         NavigationStack {
             List {
-                Section(String(localized: "Bookmarks", comment: "Browser library section")) {
-                    if history.bookmarks.isEmpty {
-                        Text(String(localized: "No bookmarks yet.", comment: "Browser library empty")).foregroundStyle(.secondary)
-                            .themedRow()
-                    }
-                    ForEach(history.bookmarks) { bookmark in
-                        Button { open(bookmark.url) } label: {
-                            VStack(alignment: .leading) {
-                                Text(bookmark.title).lineLimit(1)
-                                Text(bookmark.url.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
+                if filter.isEmpty || !bookmarks.isEmpty {
+                    Section(String(localized: "Bookmarks", comment: "Browser library section")) {
+                        if history.bookmarks.isEmpty {
+                            Text(String(localized: "No bookmarks yet.", comment: "Browser library empty")).foregroundStyle(.secondary)
+                                .themedRow()
                         }
-                        .swipeActions { Button(role: .destructive) { history.removeBookmark(bookmark) } label: { Label("Delete", systemImage: "trash") } }
-                        .themedRow()
+                        ForEach(bookmarks) { bookmark in
+                            row(title: bookmark.title, url: bookmark.url)
+                                .swipeActions {
+                                    Button(role: .destructive) { history.removeBookmark(bookmark) } label: { Label("Delete", systemImage: "trash") }
+                                }
+                                .themedRow()
+                        }
                     }
                 }
-                Section(String(localized: "History", comment: "Browser library section")) {
-                    ForEach(history.entries.sorted { $0.visitedAt > $1.visitedAt }.prefix(200)) { entry in
-                        Button { open(entry.url) } label: {
-                            VStack(alignment: .leading) {
-                                Text(entry.title.isEmpty ? entry.url.absoluteString : entry.title).lineLimit(1)
-                                Text(entry.url.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
+                ForEach(days, id: \.start) { day in
+                    Section(dayTitle(day.start)) {
+                        ForEach(day.entries) { entry in
+                            row(title: entry.title.isEmpty ? entry.url.absoluteString : entry.title, url: entry.url)
+                                .swipeActions {
+                                    Button(role: .destructive) { history.removeEntry(entry) } label: { Label("Delete", systemImage: "trash") }
+                                }
+                                .themedRow()
                         }
-                        .themedRow()
                     }
-                    if !history.entries.isEmpty {
-                        Button(String(localized: "Clear History", comment: "Browser button"), role: .destructive) { history.clearHistory() }
-                            .themedRow()
+                }
+                if filter.isEmpty, !history.entries.isEmpty {
+                    Section {
+                        Button(role: .destructive) { showsClearConfirm = true } label: {
+                            Label(String(localized: "Clear History…", comment: "Browser button"), systemImage: "trash")
+                        }
+                        .labelStyle(BrowserRowLabelStyle(role: .destructive))
+                        .themedRow()
                     }
                 }
             }
             .themedList()
+            .searchable(text: $filter, prompt: String(localized: "Search Bookmarks and History", comment: "Browser library search prompt"))
+            .overlay {
+                if !filter.isEmpty, bookmarks.isEmpty, days.isEmpty {
+                    ContentUnavailableView.search(text: filter)
+                }
+            }
+            .confirmationDialog(String(localized: "Clear browser history?", comment: "Browser confirm"), isPresented: $showsClearConfirm, titleVisibility: .visible) {
+                Button(String(localized: "Clear History", comment: "Browser button"), role: .destructive) { history.clearHistory() }
+            } message: {
+                Text(String(localized: "Bookmarks are kept.", comment: "Browser clear history confirmation detail"))
+            }
             .navigationTitle(String(localized: "Bookmarks & History", comment: "Browser library title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -470,6 +543,54 @@ struct BrowserLibraryView: View {
                 }
             }
         }
+    }
+
+    private func row(title: String, url: URL) -> some View {
+        Button { open(url) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                // A list button tints its whole label; keep the title readable.
+                Text(title).foregroundStyle(Color.primary).lineLimit(1)
+                Text(url.absoluteString).font(.caption).foregroundStyle(Color.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .contextMenu {
+            Button(String(localized: "Copy Link", comment: "Browser menu"), systemImage: "link") { UIPasteboard.general.url = url }
+        }
+    }
+
+    private func matches(_ title: String, _ url: URL) -> Bool {
+        filter.isEmpty || title.localizedCaseInsensitiveContains(filter) || url.absoluteString.localizedCaseInsensitiveContains(filter)
+    }
+
+    private var matchingBookmarks: [BrowserHistory.Bookmark] {
+        history.bookmarks.filter { matches($0.title, $0.url) }
+    }
+
+    /// The latest 200 matching visits, one section per day.
+    private var historyDays: [Day] {
+        let calendar = Calendar.current
+        let recent = history.entries.filter { matches($0.title, $0.url) }
+            .sorted { $0.visitedAt > $1.visitedAt }
+            .prefix(200)
+        var days: [Day] = []
+        for entry in recent {
+            let start = calendar.startOfDay(for: entry.visitedAt)
+            if days.last?.start == start {
+                days[days.count - 1].entries.append(entry)
+            } else {
+                days.append((start, [entry]))
+            }
+        }
+        return days
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return String(localized: "Today", comment: "Browser history day") }
+        if calendar.isDateInYesterday(day) { return String(localized: "Yesterday", comment: "Browser history day") }
+        return day.formatted(.dateTime.weekday(.wide).month(.wide).day())
     }
 
     private func open(_ url: URL) {
@@ -486,19 +607,27 @@ struct BrowserDownloadsView: View {
     var body: some View {
         NavigationStack {
             List(model.downloads) { item in
-                HStack {
-                    Image(systemName: "doc")
-                    VStack(alignment: .leading) {
-                        Text(item.filename).lineLimit(1)
+                HStack(spacing: 12) {
+                    Image(systemName: symbol(for: item.state))
+                        .font(.system(size: 17))
+                        .foregroundStyle(item.state.isFailure ? AnyShapeStyle(colors.failure) : AnyShapeStyle(.tint))
+                        .frame(width: 28, height: 28)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.filename).lineLimit(1).truncationMode(.middle)
                         switch item.state {
-                        case .running: ProgressView().controlSize(.mini)
+                        case .running: ProgressView().controlSize(.small)
                         case .finished: Text(String(localized: "Saved to Downloads in Files", comment: "Browser download status")).font(.caption).foregroundStyle(.secondary)
                         case .failed(let message): Text(message).font(.caption).foregroundStyle(colors.failure)
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     if item.state == .finished, let url = item.fileURL {
-                        ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+                        ShareLink(item: url) {
+                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(String(localized: "Share…", comment: "Browser menu"))
                     }
                 }
                 .themedRow()
@@ -513,4 +642,16 @@ struct BrowserDownloadsView: View {
             }
         }
     }
+
+    private func symbol(for state: BrowserDownloadItem.State) -> String {
+        switch state {
+        case .running: return "arrow.down.circle"
+        case .finished: return "doc"
+        case .failed: return "exclamationmark.triangle"
+        }
+    }
+}
+
+private extension BrowserDownloadItem.State {
+    var isFailure: Bool { if case .failed = self { return true }; return false }
 }
