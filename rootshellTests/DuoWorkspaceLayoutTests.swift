@@ -78,25 +78,22 @@ final class DuoWorkspaceLayoutTests: XCTestCase {
         XCTAssertTrue(DuoRailFit.clearsSystemItems(raised, occlusions: []))
     }
 
-    func testFrontRailReclaimsSystemSpaceBeforeSeparatingButtons() throws {
+    func testCompactRailReclaimsSystemSpaceBeforeSeparatingButtonsOnEitherDisplay() throws {
         let initial = DuoRailFit()
-        let expanded = try XCTUnwrap(initial.nextIfOverflowing(front: true, terminalButtons: true))
+        let expanded = try XCTUnwrap(initial.nextIfOverflowing(terminalButtons: true))
         XCTAssertTrue(expanded.hidesSystemItems)
         XCTAssertFalse(expanded.separateButtons)
-        let fallback = try XCTUnwrap(expanded.nextIfOverflowing(front: true, terminalButtons: true))
+        let fallback = try XCTUnwrap(expanded.nextIfOverflowing(terminalButtons: true))
         XCTAssertTrue(fallback.hidesSystemItems)
         XCTAssertTrue(fallback.separateButtons)
-        XCTAssertNil(fallback.nextIfOverflowing(front: true, terminalButtons: true))
-        XCTAssertEqual(initial.nextIfOverflowing(front: true, terminalButtons: false), expanded)
-        XCTAssertNil(expanded.nextIfOverflowing(front: true, terminalButtons: false))
+        XCTAssertNil(fallback.nextIfOverflowing(terminalButtons: true))
     }
 
-    func testInnerRailOverflowKeepsSystemItemsVisible() throws {
-        let fallback = try XCTUnwrap(DuoRailFit().nextIfOverflowing(front: false, terminalButtons: true))
-        XCTAssertFalse(fallback.hidesSystemItems)
-        XCTAssertTrue(fallback.separateButtons)
-        XCTAssertNil(fallback.nextIfOverflowing(front: false, terminalButtons: true))
-        XCTAssertNil(DuoRailFit().nextIfOverflowing(front: false, terminalButtons: false))
+    func testIndividualRailItemsReclaimSystemSpaceOnceOnEitherDisplay() throws {
+        let expanded = try XCTUnwrap(DuoRailFit().nextIfOverflowing(terminalButtons: false))
+        XCTAssertTrue(expanded.hidesSystemItems)
+        XCTAssertFalse(expanded.separateButtons)
+        XCTAssertNil(expanded.nextIfOverflowing(terminalButtons: false))
     }
 
     @MainActor

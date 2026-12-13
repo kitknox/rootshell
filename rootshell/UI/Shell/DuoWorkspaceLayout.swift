@@ -242,7 +242,7 @@ struct DuoWorkspaceLayout: Equatable {
 }
 
 /// Keep the compact group clear of the system items even if UIKit shifts it up.
-/// Only the front display can reclaim the clock and Live Activity area.
+/// Both displays can reclaim the clock and Live Activity area on overflow.
 struct DuoRailFit: Equatable {
     var hidesSystemItems = false
     var separateButtons = false
@@ -251,8 +251,8 @@ struct DuoRailFit: Equatable {
         !occlusions.contains { !buttons.intersection($0).isEmpty }
     }
 
-    func nextIfOverflowing(front: Bool, terminalButtons: Bool) -> Self? {
-        if front && !hidesSystemItems {
+    func nextIfOverflowing(terminalButtons: Bool) -> Self? {
+        if !hidesSystemItems {
             return Self(hidesSystemItems: true)
         }
         // A stack can't become individual menu actions. Fall back to native

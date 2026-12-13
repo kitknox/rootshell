@@ -315,10 +315,10 @@ private struct DuoRailOverflow: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
-        let watching = watches && scenePhase == .active && (front || terminalButtons)
+        let watching = watches && scenePhase == .active
         let keyboardHeight = watching ? KeyboardTracker.shared.currentVisibleKeyboardHeight : 0
         let next = watching && !tabVisible
-            ? fit.nextIfOverflowing(front: front, terminalButtons: terminalButtons) : nil
+            ? fit.nextIfOverflowing(terminalButtons: terminalButtons) : nil
         content
             .task(id: next) {
                 guard let next else { return }
