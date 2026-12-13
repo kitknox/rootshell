@@ -1820,6 +1820,11 @@ extension Ghostty.TerminalView {
         if dictationDelivering {
             noteUserInputForOutputCoalescing()
         }
+        if isRexPane, takeRexBoundInput(data) {
+            // The key never reaches the application's input line.
+            invalidateWritingAssistance()
+            return
+        }
         // Track that user has typed (for tmux discovery overlay)
         if !hasUserTyped { hasUserTyped = true }
         // Sessions (SSH or local shell) handle their own I/O. A tmux control

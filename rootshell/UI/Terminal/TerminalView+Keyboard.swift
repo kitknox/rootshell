@@ -517,6 +517,12 @@ extension Ghostty.TerminalView {
             normalizedBindingTrigger($0)
         }
 
+        // The Rex server's configuration binds keys above this app's defaults.
+        if isRexPane, takeRexBoundPress(key, modifiers: effectiveModifiers, trigger: bindingTrigger) {
+            if effectiveModifiers.contains(.alternate) || consumedOption { didHandleOptionKey = true }
+            return (true, true)
+        }
+
         // Early custom binding check: if the user has a non-default binding for this
         // key combo (from external config or in-app override), execute it immediately.
         // This takes priority over all hardcoded special-case handlers below (Cmd+arrow,
@@ -982,6 +988,7 @@ extension Ghostty.TerminalView {
             if let pressMods = specialKeyPressModifiers.removeValue(forKey: key.keyCode) {
                 sendKeyViaGhostty(keyCode: key.keyCode, action: .release, modifiers: pressMods)
             }
+            if isRexPane { releaseRexBoundKey(key.keyCode) }
             // Track OPTION key release
             if key.keyCode == .keyboardLeftControl {
                 heldControlSide = heldControlSide == .both ? .right : .none
@@ -1029,6 +1036,9 @@ extension Ghostty.TerminalView {
         keyRepeatManager.stop()
         modTapInterceptor.reset()
         keysConsumedByOverlayAction.removeAll()
+        if let binding = rexPaneBinding {
+            RexController.controller(for: self)?.keyboardDidReset(forBlock: binding.blockID)
+        }
         virtualModTapModifier = nil
         heldControlSide = .none
         heldOptionSide = .none
@@ -1671,6 +1681,11 @@ extension Ghostty.TerminalView {
         let modifiers = effectiveCapsLockModifiers(HardwareKeyboardModifiers.applyingCapsLock(
             KeyboardTracker.isCapsLockActive, to: command.modifierFlags
         ))
+
+        if isRexPane, let hidUsage = currentCatalystPressedPrintableHIDUsage() ?? Self.charToHIDUsage[char],
+           takeRexBoundControlCommand(hidUsage: hidUsage, character: char, modifiers: modifiers) {
+            return
+        }
 
         // When Shift is also held, route through Ghostty's encoder for correct
         // CSI u / Kitty protocol encoding (Ctrl+Shift is distinct from Ctrl).

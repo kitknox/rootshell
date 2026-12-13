@@ -5,7 +5,8 @@
 //  What the server asks of this client: perform one of the actions it
 //  declared (`rex open`, `rex do`), put an action's question to the user,
 //  or make a call on another server for an action this client ran. Every
-//  request gets an answer, even one this client cannot carry out.
+//  request gets an answer, even one this client cannot carry out. Also the
+//  configuration file's key bindings, which the server leaves to the client.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -18,7 +19,7 @@ extension RexController {
     // MARK: - Declaring actions
 
     /// Tells the server which actions other clients may ask of this one,
-    /// and reads back the configuration file's own.
+    /// and reads back the configuration file's own, with its key bindings.
     func declareClientActions(on channel: RexControlChannel) {
         refreshServerActions(on: channel)
     }
@@ -27,10 +28,84 @@ extension RexController {
         let generation = self.generation
         Task { [weak self] in
             let request = RexKeymapRequest()
-            guard let reply = try? await channel.request("client.keymap", request, as: RexKeymapResult.self),
+            guard let reply = try? await channel.send("client.keymap", request).value(),
                   let self, self.generation == generation else { return }
-            self.serverActions = (reply.value.actions ?? []).filter { $0.kind == "lua" }
+            let result = RexKeymapResult(raw: reply.value)
+            self.serverActions = result.actions.filter { $0.kind == "lua" }
+            self.bindableServerActions = Set(result.actions.map(\.name))
+            self.keymap = RexKeymap(bindings: result.bindings)
+            self.keySequencePane = nil
         }
+    }
+
+    // MARK: - Key bindings
+
+    /// Gives the configuration file's bindings the first chance at a key on
+    /// its way to the server. True when one took it: the key goes nowhere
+    /// else. `beforeShortcuts` is a press this app's own shortcuts have not
+    /// seen yet, which would not reach the server by being let through.
+    func takeBoundKey(_ key: RexKey, from session: RexPaneSession, beforeShortcuts: Bool = false) -> Bool {
+        if key.action == "release" { return boundKeysDown.remove(key.key) != nil }
+        let held = boundKeysDown.remove(key.key) != nil
+        // A sequence belongs to the pane it was started in.
+        if keymap.isWaiting, keySequencePane != session.blockID { keymap.cancel() }
+        guard isActive, !keymap.isEmpty, let press = RexKeyPress(key) else { return false }
+        func taken() -> Bool {
+            if key.key != "unidentified" { boundKeysDown.insert(key.key) }
+            return true
+        }
+        // A bound key held down does not run its action again.
+        if key.action == "repeat", held { return taken() }
+        let outcome = keymap.press(press, isAvailable: bindingMayRun)
+        keySequencePane = keymap.isWaiting ? session.blockID : nil
+        switch outcome {
+        case .unbound:
+            return false
+        case .swallowed:
+            return taken()
+        case .run(let binding, let prefix):
+            let (action, args) = RexBoundAction.resolve(binding)
+            if action == RexBoundAction.forward {
+                // The server's function gets the key as any other key.
+                guard beforeShortcuts || !prefix.isEmpty else { return false }
+                // Where typing is off the key goes nowhere, as any key would.
+                if paneViews[session.blockID]?.isRexInputSuppressed != true {
+                    sendKey(key, prefix: prefix, from: session)
+                }
+            } else if RexClientAction(rawValue: action) != nil || RexLocalPaneAction(rawValue: action) != nil {
+                let request = RexPerformRequest(
+                    callID: "key", action: action, args: args, origin: "key",
+                    sessionID: session.sessionID, blockID: session.blockID, requesterName: nil)
+                Task { [weak self] in
+                    do {
+                        _ = try await self?.carryOut(request)
+                    } catch {
+                        self?.lastActionError = Self.message(for: error)
+                    }
+                }
+            } else {
+                runServerAction(action, args: args, origin: "key", from: paneViews[session.blockID])
+            }
+            return taken()
+        }
+    }
+
+    /// Whether a binding's action can run now. One that cannot leaves its
+    /// key to the next binding, or to the terminal.
+    private func bindingMayRun(_ action: String) -> Bool {
+        if RexBoundAction.needsRemoteControl(action) { return Self.acceptsRemoteControl }
+        return action == RexBoundAction.forward || RexClientAction(rawValue: action) != nil
+            || bindableServerActions.contains(action)
+    }
+
+    /// The pane gave up the keyboard: a sequence it started is over, and
+    /// none of its keys is held any more.
+    func keyboardDidReset(forBlock blockID: String) {
+        if keySequencePane == blockID {
+            keymap.cancel()
+            keySequencePane = nil
+        }
+        boundKeysDown.removeAll()
     }
 
     // MARK: - Performing
@@ -166,6 +241,17 @@ extension RexController {
         case .closePane:
             guard let binding = try requirePane().rexPaneBinding else { return }
             try await outcome(of: channel.send("block.close", RexCloseBlock(sessionId: binding.sessionID, blockId: binding.blockID)))
+        case .focusPane:
+            // Focus moves from the pane the user is in, so only in the tab showing.
+            let pane = try requirePane()
+            guard let direction = request.argument("direction", as: String.self),
+                  ["right", "left", "down", "up"].contains(direction) else {
+                throw RexActionFailure.refused("pane.focus takes direction right, left, down or up")
+            }
+            guard pane.containingTabID == tabsModel.selectedTabID else {
+                throw RexActionFailure.refused("The tab showing in rootshell does not hold that pane")
+            }
+            NotificationCenter.default.post(name: .navigateSplit, object: pane, userInfo: ["direction": direction])
         case .zoomPane:
             guard let binding = try requirePane().rexPaneBinding else { return }
             try await outcome(of: channel.send("session.zoom_block", RexZoomBlock(
@@ -262,12 +348,22 @@ extension RexController {
     /// in. The other Rex servers this app is connected to go along, so the
     /// action can reach them.
     func runServerAction(_ name: String, from tab: TabModel?) {
+        runServerAction(name, args: nil, origin: "palette",
+                        from: tab?.focusedTerminal ?? tab?.splitTree.terminalLeaves.first, tab: tab)
+    }
+
+    /// As above, for the pane a key was typed in, with its binding's arguments.
+    func runServerAction(_ name: String, args: Data?, origin: String, from pane: Ghostty.TerminalView?, tab: TabModel? = nil) {
         guard isActive, let channel else { return }
-        let binding = (tab?.focusedTerminal ?? tab?.splitTree.terminalLeaves.first)?.rexPaneBinding
+        let binding = pane?.rexPaneBinding
         var used: Set<String> = []
         var grants: [String: UUID] = [:]
+        // A key binding is the server's configuration acting: without
+        // Remote Control its action is lent no other server.
+        let bound = origin == "key"
+        let lendsServers = !bound || Self.acceptsRemoteControl
         let servers: [RexRunAction.Server] = Self.all
-            .filter { $0 !== self && $0.isActive }
+            .filter { lendsServers && $0 !== self && $0.isActive }
             .sorted { $0.serverName < $1.serverName }
             .map { other in
                 var name = other.serverName.isEmpty ? "server" : other.serverName
@@ -285,6 +381,7 @@ extension RexController {
         relayGrants.merge(grants) { $1 }
         let request = RexRunAction(
             action: name,
+            origin: origin,
             sessionId: binding?.sessionID ?? tab?.rexSessionId,
             blockId: binding?.blockID,
             servers: servers.isEmpty ? nil : servers
@@ -294,7 +391,7 @@ extension RexController {
             do {
                 // The server ends an action after 30 seconds; the call
                 // ends with the connection at the latest.
-                let reply = try await channel.send("client.action", request).value()
+                let reply = try await channel.send("client.action", payload: request.payload(args: args)).value()
                 guard let self else { return }
                 for id in grants.keys { self.relayGrants.removeValue(forKey: id) }
                 guard self.generation == generation else { return }
@@ -303,6 +400,8 @@ extension RexController {
                     guard self.generation == generation else { return }
                     // An action this client does not know is skipped.
                     guard RexClientAction(rawValue: item.action) != nil || RexLocalPaneAction(rawValue: item.action) != nil else { continue }
+                    // What a binding may not do, its action may not queue either.
+                    if bound, !self.bindingMayRun(item.action) { continue }
                     _ = try await self.carryOut(item)
                 }
             } catch {

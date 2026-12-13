@@ -95,6 +95,9 @@ nonisolated enum RexKeyNames {
 
 nonisolated enum RexInputItem: Equatable, Sendable {
     case key(RexKey)
+    /// The last key of a sequence bound to a function on the server, with
+    /// the keys pressed before it.
+    case sequenceKey(RexKey, prefix: [String])
     /// Bytes with no key event to stand for them.
     case write(Data)
 }

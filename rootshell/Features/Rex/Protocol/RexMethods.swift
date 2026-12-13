@@ -168,6 +168,8 @@ nonisolated struct RexClientKey: Encodable, Sendable {
     let sessionId: String
     let blockId: String
     let key: RexKey
+    /// The keys pressed before `key` when it ends a sequence.
+    var prefix: [String]?
 }
 
 nonisolated struct RexBlockEventCall: Encodable, Sendable {

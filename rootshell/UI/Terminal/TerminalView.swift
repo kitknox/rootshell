@@ -6681,6 +6681,12 @@ extension Ghostty.TerminalView {
         // A UIKit sentinel is a key name, not text.
         let text = text.flatMap { KeyCode.isUIKeyInputSentinel($0) ? nil : $0 }
 
+        if isRexPane, takeRexBoundKey(
+            hidUsage: keyCode.rawValue, action: action, mods: mods, consumedMods: consumedMods,
+            text: text, unshiftedCodepoint: unshiftedCodepoint) {
+            return true
+        }
+
         let event = Ghostty.Input.KeyEvent(
             nativeKeyCode: nativeKeycode,
             action: action,

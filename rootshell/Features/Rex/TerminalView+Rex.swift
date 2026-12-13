@@ -124,9 +124,22 @@ extension Ghostty.TerminalView {
         unshiftedCodepoint: UInt32
     ) {
         guard let pane = session as? RexPaneSession, let controller = RexController.controller(for: self) else { return }
+        controller.sendKey(Self.rexKey(
+            hidUsage: hidUsage, action: action, mods: mods, consumedMods: consumedMods,
+            text: text, unshiftedCodepoint: unshiftedCodepoint), from: pane)
+    }
+
+    private static func rexKey(
+        hidUsage: Int,
+        action: Ghostty.Input.Action,
+        mods: Ghostty.Input.Mods,
+        consumedMods: Ghostty.Input.Mods,
+        text: String?,
+        unshiftedCodepoint: UInt32
+    ) -> RexKey {
         var key = RexKey(key: RexKeyNames.name(hidUsage: hidUsage))
-        key.mods = Self.rexMods(mods).wire
-        key.consumedMods = Self.rexMods(consumedMods).wire
+        key.mods = rexMods(mods).wire
+        key.consumedMods = rexMods(consumedMods).wire
         // Control characters are the key's own encoding, not typed text.
         if let text, let first = text.unicodeScalars.first, first.value >= 0x20, first.value != 0x7F {
             key.text = text
@@ -137,7 +150,76 @@ extension Ghostty.TerminalView {
         case .release: key.action = "release"
         case .repeat: key.action = "repeat"
         }
-        controller.sendKey(key, from: pane)
+        return key
+    }
+
+    // MARK: - The server's key bindings
+
+    /// True when the server's configuration binds the key about to be
+    /// given to the surface. It then reaches neither surface nor server.
+    func takeRexBoundKey(
+        hidUsage: Int,
+        action: Ghostty.Input.Action,
+        mods: Ghostty.Input.Mods,
+        consumedMods: Ghostty.Input.Mods,
+        text: String?,
+        unshiftedCodepoint: UInt32
+    ) -> Bool {
+        guard let pane = session as? RexPaneSession, let controller = RexController.controller(for: self) else { return false }
+        return controller.takeBoundKey(Self.rexKey(
+            hidUsage: hidUsage, action: action, mods: mods, consumedMods: consumedMods,
+            text: text, unshiftedCodepoint: unshiftedCodepoint), from: pane)
+    }
+
+    /// The same for bytes typed outside the key encoder, when they are one key.
+    func takeRexBoundInput(_ data: Data) -> Bool {
+        guard data.count <= 8, let pane = session as? RexPaneSession,
+              let controller = RexController.controller(for: self) else { return false }
+        let items = RexTypedInput.items(for: data)
+        guard items.count == 1, case .key(let key) = items[0] else { return false }
+        return controller.takeBoundKey(key, from: pane)
+    }
+
+    /// The same for a hardware press, before this app's own shortcuts see
+    /// it. A shortcut the user set here keeps its key.
+    func takeRexBoundPress(_ key: UIKey, modifiers: UIKeyModifierFlags, trigger: KeyTrigger?) -> Bool {
+        guard let pane = session as? RexPaneSession, let controller = RexController.controller(for: self),
+              !KeySequenceTracker.shared.isAwaitingSecondKey else { return false }
+        // Also one that only starts a sequence the user set.
+        if !controller.keymap.isWaiting, let trigger,
+           KeybindManager.shared.bindingsStartingWith(trigger: trigger).contains(where: { $0.source != .default }) {
+            return false
+        }
+        let typed = key.characters
+        let isText = modifiers.intersection([.control, .command]).isEmpty && !KeyCode.isUIKeyInputSentinel(typed)
+        return controller.takeBoundKey(Self.rexKey(
+            hidUsage: key.keyCode.rawValue, action: .press, mods: ghosttyInputMods(from: modifiers),
+            consumedMods: isText && modifiers.contains(.shift) ? .shift : .none,
+            text: isText ? typed : nil, unshiftedCodepoint: unshiftedCodepoint(for: key.keyCode, key: key)),
+            from: pane, beforeShortcuts: true)
+    }
+
+    /// The same for a Control chord that arrives as a key command, while
+    /// its key is still known: as a byte, Control-I is Tab and Control-M is
+    /// Enter. A held command comes again as a new one.
+    func takeRexBoundControlCommand(hidUsage: UIKeyboardHIDUsage, character: Character, modifiers: UIKeyModifierFlags) -> Bool {
+        guard let pane = session as? RexPaneSession, let controller = RexController.controller(for: self) else { return false }
+        var key = Self.rexKey(
+            hidUsage: hidUsage.rawValue, action: .press, mods: ghosttyInputMods(from: modifiers), consumedMods: .none,
+            text: nil, unshiftedCodepoint: character.lowercased().unicodeScalars.first?.value ?? 0)
+        if controller.boundKeysDown.contains(key.key) { key.action = "repeat" }
+        return controller.takeBoundKey(key, from: pane)
+    }
+
+    /// A key going up ends its hold, however its press was taken.
+    func releaseRexBoundKey(_ keyCode: UIKeyboardHIDUsage) {
+        RexController.controller(for: self)?.boundKeysDown.remove(RexKeyNames.name(hidUsage: keyCode.rawValue))
+    }
+
+    /// Read-only mode, an exited program or the terminal's own keyboard
+    /// lock: the surface takes no typing.
+    var isRexInputSuppressed: Bool {
+        surface.map { ghostty_surface_input_suppressed($0) } ?? false
     }
 
     // MARK: - Another client's grid

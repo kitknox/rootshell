@@ -83,11 +83,11 @@ final class RexInputQueue {
         while let next = queue.first, !writeInFlight {
             let epoch = self.epoch
             switch next.item {
-            case .key(let key):
+            case .key(let key), .sequenceKey(let key, _):
+                var request = RexClientKey(sessionId: next.sessionID, blockId: next.blockID, key: key)
+                if case .sequenceKey(_, let prefix) = next.item { request.prefix = prefix }
                 // A channel that closed keeps what it refused for `attach`.
-                guard let response = channel.sendIfOpen(
-                    "client.key", RexClientKey(sessionId: next.sessionID, blockId: next.blockID, key: key)
-                ) else { return }
+                guard let response = channel.sendIfOpen("client.key", request) else { return }
                 queue.removeFirst()
                 keysInFlight += 1
                 Task { [weak self] in

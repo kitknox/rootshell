@@ -418,7 +418,136 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertEqual(RexLocalPaneAction.route.info.args?.required, ["route"])
         XCTAssertTrue(names.contains("client.screen_sharing.open"))
         let server = Data(#"{"actions":[{"name":"preview","kind":"lua","args":{"properties":{"n":{"type":"integer"}}}}]}"#.utf8)
-        XCTAssertEqual(try Rex.decoder.decode(RexKeymapResult.self, from: server).actions?.first?.name, "preview")
+        XCTAssertEqual(RexKeymapResult(raw: server).actions.first?.name, "preview")
+    }
+
+    func testKeymapReplyKeepsBindingsAndTheirArguments() throws {
+        let raw = Data(#"{"bindings":[{"keys":["ctrl+s","h"],"action":"pane.focus","args":{"direction":"left"},"source":"init.lua:3"},{"keys":["x"],"action":"pane.zoom","mode":"resize"},{"keys":["q"]}],"actions":[{"name":"dev","kind":"lua","title":"Dev"},{"name":"com.superlogical.terminal.reset","kind":"block"}],"diagnostics":[]}"#.utf8)
+        let result = RexKeymapResult(raw: raw)
+        XCTAssertEqual(result.actions.map(\.name), ["dev", "com.superlogical.terminal.reset"])
+        XCTAssertEqual(result.bindings.map(\.keys), [["ctrl+s", "h"], ["x"]])
+        XCTAssertEqual(result.bindings[1].mode, "resize")
+        let args = try XCTUnwrap(result.bindings[0].args)
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: args) as? [String: String], ["direction": "left"])
+        XCTAssertTrue(RexKeymapResult(raw: Data("{}".utf8)).bindings.isEmpty)
+
+        let request = RexRunAction(action: "dev", origin: "key", sessionId: "session:s", blockId: "block:b")
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: request.payload(args: args)) as? [String: Any])
+        XCTAssertEqual(sent["origin"] as? String, "key")
+        XCTAssertEqual(sent["session_id"] as? String, "session:s")
+        XCTAssertEqual(sent["args"] as? [String: String], ["direction": "left"])
+        let bare = try XCTUnwrap(JSONSerialization.jsonObject(with: request.payload(args: nil)) as? [String: Any])
+        XCTAssertNil(bare["args"])
+        let key = RexClientKey(sessionId: "session:s", blockId: "block:b", key: .named("key_h"), prefix: ["ctrl+s"])
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: Rex.encoder.encode(key)) as? [String: Any])
+        XCTAssertEqual(wire["prefix"] as? [String], ["ctrl+s"])
+    }
+
+    func testKeySpellingsAreReadAsTheServerWritesThem() {
+        XCTAssertEqual(RexKeyStroke("ctrl+h")?.key, .character(104))
+        XCTAssertEqual(RexKeyStroke("ctrl+alt+shift+cmd+a")?.mods, [.ctrl, .alt, .shift, .cmd])
+        XCTAssertEqual(RexKeyStroke("ctrl++")?.key, .character(43))
+        XCTAssertEqual(RexKeyStroke("ctrl++")?.mods, .ctrl)
+        XCTAssertEqual(RexKeyStroke("+")?.key, .character(43))
+        XCTAssertEqual(RexKeyStroke("esc")?.key, .physical("escape"))
+        XCTAssertEqual(RexKeyStroke("shift+pageup")?.key, .physical("page_up"))
+        XCTAssertEqual(RexKeyStroke("f5")?.key, .physical("f5"))
+        XCTAssertEqual(RexKeyStroke("f")?.key, .character(102))
+        XCTAssertEqual(RexKeyStroke("cmd+[KeyK]")?.key, .physical("key_k"))
+        XCTAssertEqual(RexKeyStroke("cmd+[Digit1]")?.key, .physical("digit_1"))
+        XCTAssertEqual(RexKeyStroke("[F13]")?.key, .physical("f13"))
+        XCTAssertEqual(RexKeyStroke("[NumpadEnter]")?.key, .physical("numpad_enter"))
+        XCTAssertEqual(RexKeyStroke("[BracketLeft]")?.key, .physical("bracket_left"))
+        // Spellings the server could not read come back as written.
+        XCTAssertNil(RexKeyStroke("hyper+a"))
+        XCTAssertNil(RexKeyStroke("pgup"))
+        XCTAssertNil(RexKeyStroke("ctrl+b>c"))
+    }
+
+    func testKeyPressesAreNamedForBindings() {
+        var typed = RexKey.named("key_h", mods: "shift+ctrl+super+caps_lock+ctrl_side")
+        typed.unshiftedCodepoint = 72
+        XCTAssertEqual(RexKeyPress(typed), RexKeyPress(key: "key_h", mods: [.shift, .ctrl, .cmd], codepoint: 104))
+        // Without a codepoint the key's US legend stands in.
+        XCTAssertEqual(RexKeyPress(.named("key_h", mods: "ctrl"))?.codepoint, 104)
+        XCTAssertEqual(RexKeyPress(.named("bracket_left"))?.codepoint, 91)
+        XCTAssertEqual(RexKeyPress(.named("arrow_up"))?.codepoint, 0)
+        XCTAssertEqual(RexKeyPress(.text("h")), RexKeyPress(key: "unidentified", mods: [], codepoint: 104))
+        XCTAssertEqual(RexKeyPress(.text("H")), RexKeyPress(key: "unidentified", mods: .shift, codepoint: 104))
+        XCTAssertEqual(RexKeyPress(.text("{")), RexKeyPress(key: "unidentified", mods: .shift, codepoint: 91))
+        XCTAssertNil(RexKeyPress(.text("ls")))
+        XCTAssertNil(RexKeyPress(.named("control_left", mods: "ctrl")))
+        typed.action = "release"
+        XCTAssertNil(RexKeyPress(typed))
+    }
+
+    func testBindingsRunInOrderAndSequencesWait() {
+        func binding(_ keys: [String], _ action: String, mode: String? = nil) -> RexBinding {
+            RexBinding(keys: keys, action: action, args: nil, mode: mode)
+        }
+        func press(_ key: String, _ mods: RexKeyStroke.Mods = [], _ codepoint: UInt32) -> RexKeyPress {
+            RexKeyPress(key: key, mods: mods, codepoint: codepoint)
+        }
+        var keymap = RexKeymap(bindings: [
+            binding(["ctrl+k"], "dev"),
+            binding(["ctrl+s", "h"], "pane.focus"),
+            binding(["ctrl+s", "ctrl+s"], "client.key.forward"),
+            binding(["ctrl+l"], "client.palette.toggle"),
+            binding(["ctrl+l"], "pane.focus.right"),
+            binding(["ctrl+h"], "pane.focus"),
+            binding(["x"], "pane.zoom", mode: "resize"),
+            binding(["cmd+[KeyD]"], "pane.split.down"),
+            binding(["pgup"], "pane.zoom"),
+            binding(["ctrl+o"], "client.url.open"),
+            binding(["ctrl+o"], "pane.focus.up"),
+        ])
+        // What reaches past the server's own windows waits for Remote
+        // Control, and until then leaves its key to the next binding.
+        for remoteControl in [false, true] {
+            let outcome = keymap.press(press("key_o", .ctrl, 111)) { remoteControl || !RexBoundAction.needsRemoteControl($0) }
+            XCTAssertEqual(outcome, .run(binding(["ctrl+o"], remoteControl ? "client.url.open" : "pane.focus.up"), prefix: []))
+        }
+        XCTAssertTrue(RexBoundAction.needsRemoteControl("client.browser.open"))
+        XCTAssertTrue(RexBoundAction.needsRemoteControl("client.screen_sharing.open"))
+        XCTAssertFalse(RexBoundAction.needsRemoteControl("pane.close"))
+        XCTAssertFalse(RexBoundAction.needsRemoteControl("client.tab.new"))
+        XCTAssertFalse(RexBoundAction.needsRemoteControl("dev"))
+        XCTAssertEqual(keymap.press(press("key_h", .ctrl, 104)), .run(binding(["ctrl+h"], "pane.focus"), prefix: []))
+        XCTAssertEqual(keymap.press(press("key_h", [], 104)), .unbound)
+        // A binding in a mode applies only inside it.
+        XCTAssertEqual(keymap.press(press("key_x", [], 120)), .unbound)
+        // The first binding this client can run has the key.
+        XCTAssertEqual(
+            keymap.press(press("key_l", .ctrl, 108)) { $0 != "client.palette.toggle" },
+            .run(binding(["ctrl+l"], "pane.focus.right"), prefix: []))
+        XCTAssertEqual(keymap.press(press("key_s", .ctrl, 115)), .swallowed)
+        XCTAssertTrue(keymap.isWaiting)
+        XCTAssertEqual(
+            keymap.press(press("key_h", [], 104)), .run(binding(["ctrl+s", "h"], "pane.focus"), prefix: ["ctrl+s"]))
+        XCTAssertFalse(keymap.isWaiting)
+        XCTAssertEqual(keymap.press(press("key_s", .ctrl, 115)), .swallowed)
+        XCTAssertEqual(
+            keymap.press(press("key_s", .ctrl, 115)),
+            .run(binding(["ctrl+s", "ctrl+s"], "client.key.forward"), prefix: ["ctrl+s"]))
+        // A key no sequence continues with ends the sequence and goes nowhere.
+        XCTAssertEqual(keymap.press(press("key_s", .ctrl, 115)), .swallowed)
+        XCTAssertEqual(keymap.press(press("key_q", [], 113)), .swallowed)
+        XCTAssertEqual(keymap.press(press("key_q", [], 113)), .unbound)
+        // A sequence given up, as when its pane loses the keyboard, starts over.
+        XCTAssertEqual(keymap.press(press("key_s", .ctrl, 115)), .swallowed)
+        keymap.cancel()
+        XCTAssertFalse(keymap.isWaiting)
+        XCTAssertEqual(keymap.press(press("key_h", [], 104)), .unbound)
+        // A key by position ignores what the layout types there.
+        XCTAssertEqual(
+            keymap.press(press("key_d", .cmd, 101)), .run(binding(["cmd+[KeyD]"], "pane.split.down"), prefix: []))
+        XCTAssertEqual(keymap.press(press("page_up", [], 0)), .unbound)
+
+        let focus = RexBoundAction.resolve(binding(["a"], "pane.focus.left"))
+        XCTAssertEqual(focus.action, "pane.focus")
+        XCTAssertEqual(focus.args.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }, ["direction": "left"])
+        XCTAssertEqual(RexBoundAction.resolve(binding(["a"], "pane.split.auto")).action, "pane.split")
+        XCTAssertEqual(RexBoundAction.resolve(binding(["a"], "pane.focus_next")).action, "pane.focus_next")
     }
 
     func testBrowserArgumentsRejectUnsafeURLsAndInvalidTargets() throws {

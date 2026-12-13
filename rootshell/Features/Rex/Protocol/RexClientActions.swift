@@ -52,6 +52,7 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     case split = "pane.split"
     case closePane = "pane.close"
     case zoomPane = "pane.zoom"
+    case focusPane = "pane.focus"
     case floatPane = "pane.float"
     case newFloatingPane = "pane.new_floating"
     case minimizeFloating = "pane.minimize_floating"
@@ -72,6 +73,7 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
         case .split: return "Split Pane"
         case .closePane: return "Close Pane"
         case .zoomPane: return "Zoom Pane"
+        case .focusPane: return "Focus Pane"
         case .floatPane: return "Float Pane"
         case .newFloatingPane: return "New Floating Pane"
         case .minimizeFloating: return "Minimize or Show Floating Pane"
@@ -84,6 +86,7 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
         case .openURL: return "Open a URL, or a file on the server, on this device. Takes url."
         case .gotoTab: return "Show the tab at index, counting from 1."
         case .split: return "Split the pane. Takes direction: right, left, down or up."
+        case .focusPane: return "Move to the next pane in a direction. Takes direction: right, left, down or up."
         default: return nil
         }
     }
@@ -305,13 +308,32 @@ nonisolated enum RexLocalPaneAction: String, CaseIterable, Sendable {
 
 nonisolated struct RexKeymapRequest: Encodable, Sendable {
     let actions = RexClientAction.allCases.map(\.info) + RexLocalPaneAction.allCases.map(\.info)
-    /// Only the configuration file's actions come back: block actions are
-    /// reached through the panes themselves.
-    var serverActions = "configured"
+    /// Block actions come back too: a key can be bound to one.
+    var serverActions = "all"
 }
 
-nonisolated struct RexKeymapResult: Decodable, Sendable {
-    let actions: [RexActionInfo]?
+nonisolated struct RexKeymapResult: Sendable {
+    /// The actions the server runs: the configuration file's, then each
+    /// block creator's.
+    let actions: [RexActionInfo]
+    /// The configuration file's bindings, in the order to try them.
+    let bindings: [RexBinding]
+
+    /// Read by hand: a binding's arguments are any JSON object, kept as written.
+    init(raw: Data) {
+        let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        let actions = object?["actions"] as? [[String: Any]] ?? []
+        self.actions = actions.compactMap { item in
+            guard let name = item["name"] as? String else { return nil }
+            return RexActionInfo(name: name, kind: item["kind"] as? String, title: item["title"] as? String)
+        }
+        let bindings = object?["bindings"] as? [[String: Any]] ?? []
+        self.bindings = bindings.compactMap { item in
+            guard let keys = item["keys"] as? [String], let action = item["action"] as? String else { return nil }
+            let args = item["args"].flatMap { $0 is NSNull ? nil : try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+            return RexBinding(keys: keys, action: action, args: args, mode: item["mode"] as? String)
+        }
+    }
 }
 
 /// `client.action`: runs one of the server's actions as this client.
@@ -325,6 +347,14 @@ nonisolated struct RexRunAction: Encodable, Sendable {
     var sessionId: String?
     var blockId: String?
     var servers: [Server]?
+
+    /// The request with a binding's arguments, which no fixed type describes.
+    func payload(args: Data?) throws -> Data {
+        let data = try Rex.encoder.encode(self)
+        guard let args, var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return data }
+        object["args"] = try JSONSerialization.jsonObject(with: args)
+        return try JSONSerialization.data(withJSONObject: object)
+    }
 }
 
 /// What `client.action` returns: the client actions the server action

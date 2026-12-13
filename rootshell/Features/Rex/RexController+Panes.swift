@@ -241,10 +241,12 @@ extension RexController {
     /// A key the surface was given. The surface does not write it: the
     /// server encodes it against its own terminal state. Typed while the
     /// connection is down, it goes once it is back.
-    func sendKey(_ key: RexKey, from session: RexPaneSession) {
+    func sendKey(_ key: RexKey, prefix: [String] = [], from session: RexPaneSession) {
         guard acceptsInput(for: session) else { return }
         takeOwnership(of: session)
-        input.enqueue([.key(key)], sessionID: session.sessionID, blockID: session.blockID)
+        input.enqueue(
+            [prefix.isEmpty ? .key(key) : .sequenceKey(key, prefix: prefix)],
+            sessionID: session.sessionID, blockID: session.blockID)
     }
 
     /// Bytes the app typed for the user.

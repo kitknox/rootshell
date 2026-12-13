@@ -199,6 +199,14 @@ final class RexController {
     /// The last request another client made of this one; the next waits for it.
     @ObservationIgnored var performing: Task<Void, Never>?
     @ObservationIgnored let input = RexInputQueue()
+    /// The configuration file's key bindings.
+    @ObservationIgnored var keymap = RexKeymap()
+    /// The server's own actions a key can be bound to.
+    @ObservationIgnored var bindableServerActions: Set<String> = []
+    /// The pane a key sequence was started in.
+    @ObservationIgnored var keySequencePane: String?
+    /// Keys a binding took going down: their releases go nowhere either.
+    @ObservationIgnored var boundKeysDown: Set<String> = []
     /// Questions the server's actions put to the user.
     @ObservationIgnored let prompts = RexPromptPresenter()
 
@@ -427,6 +435,7 @@ final class RexController {
         self.transport = nil
         eventTask?.cancel()
         input.channelClosed()
+        keymap.cancel()
         prompts.endAll()
         relayGrants.removeAll()
         channel?.close()
@@ -619,6 +628,7 @@ final class RexController {
         }
         channel = nil
         input.channelClosed()
+        keymap.cancel()
         prompts.endAll()
         relayGrants.removeAll()
         for stream in blockStreams.values { stream.stop(end: false) }
