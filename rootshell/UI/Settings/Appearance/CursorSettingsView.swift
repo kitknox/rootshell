@@ -9,7 +9,9 @@ import SwiftUI
 
 struct CursorSettingsView: View {
     @Bindable private var cursorManager = CursorManager.shared
-    @EnvironmentObject var ghosttyApp: Ghostty.App
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var stageClock = CursorStageClock()
     @State private var cursorSwiftColor: Color = .white
     @State private var cursorTextSwiftColor: Color = .black
     @State private var hasCursorColor = false
@@ -17,6 +19,18 @@ struct CursorSettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                CursorEffectStageCard(effect: cursorManager.cursorEffect, look: stageLook, clock: stageClock)
+                    .frame(height: 176)
+                    // The card stands on the page, like the theme room, not inside a row.
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            } footer: {
+                if !reduceMotion {
+                    Text("Tap the preview to move the cursor.")
+                }
+            }
+
             Section {
                 ForEach(CursorStyle.allCases, id: \.self) { style in
                     Button {
@@ -35,24 +49,18 @@ struct CursorSettingsView: View {
             }
 
             Section {
-                if cursorManager.cursorEffect != .none {
-                    CursorEffectPreviewContainer(effect: cursorManager.cursorEffect)
-                        .background {
-                            if let fill = GlyphOnlySurfaceFill.color { Color(uiColor: fill) }
-                        }
-                        .frame(height: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                        .themedRow()
-                }
-
-                Picker(selection: $cursorManager.cursorEffect) {
-                    ForEach(CursorEffect.allCases, id: \.self) { effect in
-                        Text(effect.displayName).tag(effect)
-                    }
+                NavigationLink {
+                    CursorEffectGalleryView()
                 } label: {
-                    Text("Cursor Effect")
-                        .settingRow(Settings.Cursor.effect)
+                    HStack(spacing: 10) {
+                        Text("Cursor Effect")
+                            .settingRow(Settings.Cursor.effect)
+                        Spacer(minLength: 8)
+                        CursorEffectSwatches(effect: cursorManager.cursorEffect, look: stageLook)
+                        Text(cursorManager.cursorEffect.displayName)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .themedRow()
             } header: {
@@ -193,6 +201,11 @@ struct CursorSettingsView: View {
                 cursorManager.cursorTextColor = nil
             }
         }
+    }
+
+    private var stageLook: CursorStageLook {
+        CursorStageLook(theme: sheetThemeColors?.terminal ?? ThemeManager.shared.currentThemeInfo?.colors ?? .default,
+                        cursor: cursorManager)
     }
 
     private var cursorThicknessLabel: String {

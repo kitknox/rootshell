@@ -387,7 +387,7 @@ class CursorManager {
     // MARK: - Aurora Shader Generation
 
     /// Picks two vibrant, hue-separated colors from the theme palette for the aurora effect
-    private func pickAuroraColors() -> (primary: Color, secondary: Color) {
+    func auroraColors() -> (primary: Color, secondary: Color) {
         let themeColors = ThemeManager.shared.currentThemeInfo?.colors
         let palette = themeColors?.palette ?? []
         let bgHex = themeColors?.background ?? "#1e1e2e"
@@ -463,7 +463,7 @@ class CursorManager {
         }
 
         // Pick colors from theme palette
-        let (primary, secondary) = pickAuroraColors()
+        let (primary, secondary) = auroraColors()
         let colorAStr = colorToGLSLVec4(primary)
         let colorBStr = colorToGLSLVec4(secondary)
 

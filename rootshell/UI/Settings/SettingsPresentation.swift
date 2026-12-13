@@ -201,8 +201,8 @@ struct SettingsSheetModifier: ViewModifier {
 
     // Re-injected into the iPad/Catalyst overlay below: SidePanelOverlay hosts
     // its content in a window-level UIHostingController that inherits none of
-    // MainView's environment, and cursor settings read this object
-    // (CursorEffectPreviewContainer). The sheet branches inherit it naturally.
+    // MainView's environment, so settings views that read this object would
+    // crash there. The sheet branches inherit it naturally.
     @EnvironmentObject private var ghosttyApp: Ghostty.App
 
     @Setting(Settings.Theme.themedUI) private var themedUIEnabled
