@@ -4,6 +4,30 @@ import SwiftUI
 import UIKit
 #endif
 
+struct ConnectionSectionRequest: Equatable {
+    enum Command: Equatable {
+        case previous, next, number(Int)
+    }
+
+    // Consecutive presses of the same shortcut must each trigger onChange.
+    private let id = UUID()
+    let command: Command
+
+    func destination<Section: Equatable>(in sections: [Section], current: Section) -> Section? {
+        switch command {
+        case .number(let number):
+            guard number > 0, number <= sections.count else { return nil }
+            return sections[number - 1]
+        case .previous:
+            guard let index = sections.firstIndex(of: current), index > 0 else { return sections.last }
+            return sections[index - 1]
+        case .next:
+            guard let index = sections.firstIndex(of: current), index + 1 < sections.count else { return sections.first }
+            return sections[index + 1]
+        }
+    }
+}
+
 /// View for creating a new SSH connection
 struct SSHConnectionView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -224,6 +248,8 @@ struct SSHConnectionView: View {
     /// Initial tab to show when the view appears (overrides persisted lastConnectionType)
     var initialTab: ConnectionSidebarTab? = nil
     
+    private let sectionRequest: ConnectionSectionRequest?
+
     /// Custom initializer with default values for optional callbacks
     init(
         initialConfig: SSHConfig? = nil,
@@ -241,7 +267,8 @@ struct SSHConnectionView: View {
         onFileManagerOpen: ((FileEndpoint, PanelPresentation?) -> Void)? = nil,
         preventDismissal: Bool = false,
         onClose: (() -> Void)? = nil,
-        initialTab: ConnectionSidebarTab? = nil
+        initialTab: ConnectionSidebarTab? = nil,
+        sectionRequest: ConnectionSectionRequest? = nil
     ) {
         self.initialConfig = initialConfig
         self.initialBrowseSelection = initialBrowseSelection
@@ -259,6 +286,7 @@ struct SSHConnectionView: View {
         self.preventDismissal = preventDismissal
         self.onClose = onClose
         self.initialTab = initialTab
+        self.sectionRequest = sectionRequest
         
         // Pre-initialize connectionType to match what onAppear would set.
         // This prevents .id(connectionType) from triggering a view recreation
@@ -478,6 +506,11 @@ struct SSHConnectionView: View {
     var body: some View {
         NavigationStack(path: $inlineProfilesPath) {
             navigationStackContent
+        }
+        .onChange(of: sectionRequest) { _, request in
+            if let type = request?.destination(in: visibleConnectionTypes, current: connectionType) {
+                selectConnectionType(type)
+            }
         }
         .profileShortcutEditorHost()
         .overlay {

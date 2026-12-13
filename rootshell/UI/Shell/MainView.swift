@@ -132,6 +132,7 @@ struct MainView: View {
     @State var toolbarSettingsSurface: ToolbarPreviewSurface?
     @State var settingsDestination: SettingsDestination?
     @State var showConnectionSidebar = false
+    @State var connectionSectionRequest: ConnectionSectionRequest?
     @State var connectionSidebarInitialTab: ConnectionSidebarTab = .lastUsed
     @State var showPasswordPromptSheet = false
     @State var passwordPromptProfile: ConnectionProfile?

@@ -373,6 +373,10 @@ extension MainView {
         observerBag.observeOnMainActorSync(.previousTab) { [self] notification in
             // Handle both UIKeyCommand (with terminal) and SwiftUI Commands (nil object)
             guard self.shouldHandleNotification(notification) else { return }
+            if self.showConnectionSidebar {
+                self.connectionSectionRequest = ConnectionSectionRequest(command: .previous)
+                return
+            }
             if self.routeReservedVNCKeyboardShortcut(from: notification) { return }
             self.previousTab(fromKeyboard: true)
         }
@@ -380,6 +384,10 @@ extension MainView {
         observerBag.observeOnMainActorSync(.nextTab) { [self] notification in
             // Handle both UIKeyCommand (with terminal) and SwiftUI Commands (nil object)
             guard self.shouldHandleNotification(notification) else { return }
+            if self.showConnectionSidebar {
+                self.connectionSectionRequest = ConnectionSectionRequest(command: .next)
+                return
+            }
             if self.routeReservedVNCKeyboardShortcut(from: notification) { return }
             self.nextTab(fromKeyboard: true)
         }
@@ -414,6 +422,10 @@ extension MainView {
             // Handle both UIKeyCommand (with terminal) and SwiftUI Commands (nil object)
             guard self.shouldHandleNotification(notification) else { return }
             guard let tabIndex = notification.userInfo?["tabIndex"] as? Int else { return }
+            if self.showConnectionSidebar {
+                self.connectionSectionRequest = ConnectionSectionRequest(command: .number(tabIndex))
+                return
+            }
             self.selectTab(at: tabIndex)
         }
 

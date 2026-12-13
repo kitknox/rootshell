@@ -70,7 +70,8 @@ extension MainView {
                 openFileManagerFromConnectionView(endpoint, presentation: presentation)
             },
             preventDismissal: terminals.isEmpty && tabBarHidden,
-            initialTab: connectionSidebarInitialTab
+            initialTab: connectionSidebarInitialTab,
+            sectionRequest: connectionSectionRequest
         )
     }
 
@@ -125,7 +126,8 @@ extension MainView {
             },
             preventDismissal: terminals.isEmpty && tabBarHidden,
             onClose: { showConnectionSidebar = false },
-            initialTab: connectionSidebarInitialTab
+            initialTab: connectionSidebarInitialTab,
+            sectionRequest: connectionSectionRequest
         )
     }
 
