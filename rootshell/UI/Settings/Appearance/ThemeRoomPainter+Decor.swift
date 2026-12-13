@@ -39,76 +39,90 @@ nonisolated extension ThemeRoomPainter {
         c.fill(rounded(CGRect(x: x - 13.9, y: 29.2, width: 27.8, height: 1.4), 0.7), with: vertical([metal.mix(.white, 0.12), metal.mix(.black, 0.42)], 29.2, 30.6))
         let glint = keyLight.x > x ? x + 8 : x - 9
         c.fill(rounded(CGRect(x: glint, y: 21, width: 1, height: 5.8), 0.5), with: .color(.white.opacity(night ? 0.16 : 0.4)))
+        // A pierced brass skirt. Light shines through the cutouts at night.
+        for i in -6...6 {
+            let at = pt(x + Double(i) * 1.8, 27.6)
+            c.fill(circle(at, 0.52), with: solid(night ? .white : brass.mix(.black, 0.3)))
+        }
+        c.stroke(rounded(CGRect(x: x - 13.8, y: 29.4, width: 27.6, height: 1), 0.5), with: solid(brass), lineWidth: 0.7)
+        c.fill(rounded(CGRect(x: x - 2, y: 12.6, width: 4, height: 3), 1.1), with: horizontal([brass, lampLight, brass], x - 2, x + 2))
+        var chain = Path()
+        chain.move(to: pt(x + 8, 31))
+        chain.addLine(to: pt(x + 8, 40))
+        c.stroke(chain, with: solid(brass), style: StrokeStyle(lineWidth: 0.7, dash: [0.8, 0.35]))
+        c.fill(circle(pt(x + 8, 40), 1.1), with: solid(brass.mix(.white, 0.28)))
         if night {
-            glow(&c, pt(x, 32.5), 17, lampLight, 0.38)
+            glow(&c, pt(x, 34), 18, lampLight, 0.27)
             glow(&c, pt(x, 32), 6, .white, 0.55)
         }
     }
 
     // MARK: Rug
 
+    /// A flatwoven kilim. Map both the border and its embroidery into the
+    /// floor's perspective so even the tassels follow the same vanishing point.
     func drawRug(_ c: inout GraphicsContext) {
-        let rug = CGRect(x: 92, y: 124, width: 172, height: 20)
-        let field = p.magenta.mix(p.background, 0.45)
-        let gold = p.yellow.mix(p.background, 0.3), teal = p.cyan.mix(p.background, 0.3)
-        softEllipse(&c, rug.insetBy(dx: -6, dy: -2.6).offsetBy(dx: 0, dy: 2), .black, 0.36, core: 0.8)
-        // The pile's thickness shows along the near edge.
-        c.fill(Path(ellipseIn: rug.offsetBy(dx: 0, dy: 1.5)), with: solid(field.mix(.black, 0.55)))
-        c.fill(Path(ellipseIn: rug.offsetBy(dx: 0, dy: 0.8)), with: solid(field.mix(.black, 0.32)))
-        c.fill(Path(ellipseIn: rug), with: vertical([field.mix(.black, 0.14), field.mix(.white, 0.05)], rug.minY, rug.maxY))
-
-        // The weave is drawn on a round rug laid flat, so its bands thin toward the far edge.
-        var weave = c
-        weave.translateBy(x: rug.midX, y: rug.midY)
-        weave.scaleBy(x: 1, y: rug.height / rug.width)
-        let radius = rug.width / 2
-        // A whipped edge, then the bands working inward.
-        weave.stroke(circle(.zero, radius - 0.9), with: solid(field.mix(.white, 0.42)), style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 1.7]))
-        weave.stroke(circle(.zero, radius - 3.2), with: solid(field.mix(.white, 0.3), 0.8), lineWidth: 1.2)
-        weave.stroke(circle(.zero, radius - 9), with: solid(gold, 0.9), lineWidth: 5)
-        weave.stroke(circle(.zero, radius - 14.5), with: solid(field.mix(.black, 0.35), 0.8), lineWidth: 1.6)
-        var lozenges = Path()
-        for index in 0..<24 {
-            let a = Double(index) / 24 * 2 * .pi
-            let reach = radius - 23
-            lozenges.addPath(poly([pt(cos(a) * (reach + 5), sin(a) * (reach + 5)), pt(cos(a) * reach - sin(a) * 5, sin(a) * reach + cos(a) * 5),
-                                   pt(cos(a) * (reach - 5), sin(a) * (reach - 5)), pt(cos(a) * reach + sin(a) * 5, sin(a) * reach - cos(a) * 5)]))
+        func point(_ x: Double, _ y: Double) -> CGPoint {
+            floorPoint(180 + x, 0.27 + y * 0.61)
         }
-        weave.fill(lozenges, with: solid(teal, 0.85))
-        weave.stroke(circle(.zero, radius - 32), with: solid(teal, 0.75), lineWidth: 2.6)
-        weave.stroke(circle(.zero, radius - 37), with: solid(gold, 0.65), lineWidth: 1.3)
-        if room.hashMark {
-            // The mark, stitched; flatter than the floor so it stays readable.
-            var stitch = c
-            stitch.translateBy(x: rug.midX, y: rug.midY)
-            stitch.scaleBy(x: 1.2, y: 0.5)
-            let style = StrokeStyle(lineWidth: 2.4, lineCap: .round)
-            stitch.stroke(hashPath(center: pt(0, 1), size: 18), with: solid(field.mix(.black, 0.55), 0.55), style: style)
-            stitch.stroke(hashPath(center: .zero, size: 18), with: solid(gold.mix(.white, 0.12), 0.92), style: style)
-        } else {
-            var star = Path()
-            for index in 0..<16 {
-                let a = Double(index) / 16 * 2 * .pi, reach = index.isMultiple(of: 2) ? 36.0 : 17.0
-                let point = pt(cos(a) * reach, sin(a) * reach)
-                if index == 0 { star.move(to: point) } else { star.addLine(to: point) }
+        func rim(_ inset: Double) -> Path {
+            let x = 79 - inset, y = inset / 60
+            return poly([point(-x, y), point(x, y), point(x, 1 - y), point(-x, 1 - y)])
+        }
+        let field = p.magenta.mix(p.background, night ? 0.25 : 0.14).mix(.black, 0.24)
+        let thread = p.yellow.mix(.white, 0.2).mix(field, 0.22)
+        let ink = p.blue.mix(p.background, 0.38).mix(.black, 0.44)
+        let teal = p.cyan.mix(field, 0.28)
+        let rug = rim(0)
+        softEllipse(&c, CGRect(x: 60, y: 119, width: 240, height: 34), .black, 0.55, core: 0.84)
+        var fringe = Path()
+        for i in 0..<25 {
+            let y = Double(i) / 24
+            for side in [-1.0, 1.0] {
+                fringe.move(to: point(side * 78, y))
+                fringe.addLine(to: point(side * (83 + 1.6 * hash(i, 6)), y + 0.02 * hash(i, 7)))
             }
-            star.closeSubpath()
-            weave.fill(star, with: solid(gold, 0.88))
-            weave.fill(circle(.zero, 10), with: solid(teal))
         }
-
-        // The nap, in rings; then the far side in shade and window light across the near side.
-        var lit = c
-        lit.clip(to: Path(ellipseIn: rug))
-        var nap = lit
-        nap.translateBy(x: rug.midX, y: rug.midY)
-        nap.scaleBy(x: 1, y: rug.height / rug.width)
-        var rings = Path()
-        for ring in stride(from: 6.0, to: radius, by: 3.2) { rings.addPath(circle(.zero, ring)) }
-        nap.stroke(rings, with: .color(.black.opacity(0.05)), style: StrokeStyle(lineWidth: 0.9, dash: [1, 1.3]))
-        lit.fill(Path(rug), with: verticalFade(.black, [0.24, 0], rug.minY, rug.midY + 2))
-        softEllipse(&lit, CGRect(x: keyLight.x - 60, y: rug.midY - 4, width: 120, height: 22), .white, night ? 0.04 : 0.09)
-        fillWindowLight(&lit, strength: 0.85)
+        c.stroke(fringe, with: solid(thread, 0.85), style: StrokeStyle(lineWidth: 0.58, lineCap: .round))
+        c.fill(rug.offsetBy(dx: 0, dy: 1.6), with: solid(ink))
+        c.fill(rug, with: vertical([field.mix(.black, 0.28), field], 123, 145))
+        for (inset, color, weight) in [(1.6, thread, 0.65), (5.0, ink, 1.1), (7.0, teal, 0.55)] {
+            c.stroke(rim(inset), with: solid(color, 0.9), lineWidth: weight)
+        }
+        var stitches = Path()
+        for i in -7...7 {
+            let x = Double(i) * 10
+            for y in [0.07, 0.93] {
+                stitches.addPath(poly([point(x - 2.5, y), point(x, y - 0.04), point(x + 2.5, y), point(x, y + 0.04)]))
+            }
+        }
+        c.fill(stitches, with: solid(thread, 0.8))
+        for i in -2...2 {
+            let x = Double(i) * 28
+            var rosette = Path()
+            for j in 0..<16 {
+                let a = Double(j) * .pi / 8
+                let r = j.isMultiple(of: 2) ? 1.0 : 0.55
+                let vertex = point(x + 11 * cos(a) * r, 0.5 + 0.33 * sin(a) * r)
+                if j == 0 { rosette.move(to: vertex) } else { rosette.addLine(to: vertex) }
+            }
+            rosette.closeSubpath()
+            c.fill(rosette, with: solid(i.isMultiple(of: 2) ? ink : teal))
+            c.stroke(rosette, with: solid(thread), lineWidth: 0.55)
+            if i == 0 && room.hashMark {
+                var mark = c
+                mark.translateBy(x: 180, y: 134)
+                mark.scaleBy(x: 1, y: 0.56)
+                mark.stroke(hashPath(center: .zero, size: 15), with: solid(thread), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+            } else {
+                c.fill(poly([point(x - 7, 0.5), point(x, 0.31), point(x + 7, 0.5), point(x, 0.69)]), with: solid(thread))
+            }
+        }
+        var nap = c
+        nap.clip(to: rug)
+        nap.fill(Path(rug.boundingRect), with: verticalFade(.black, [0.38, 0], 123, 133))
+        nap.stroke(Path(rug.boundingRect), with: solid(.white, 0.45), style: StrokeStyle(lineWidth: 1, dash: [1, 1.2]))
+        fillWindowLight(&nap, strength: 0.95)
     }
 
     // MARK: Corner
@@ -140,6 +154,13 @@ nonisolated extension ThemeRoomPainter {
         for y in [70.0, 96.0] {
             c.fill(rounded(CGRect(x: x - 1.5, y: y, width: 3, height: 1.8), 0.7), with: lit([brass.mix(.white, 0.4), brass.mix(.black, 0.3)], x - 1.5, x + 1.5))
         }
+        if isReflection { return }
+        for i in 0..<3 {
+            let at = pt(x, 62 + Double(i) * 5.8)
+            c.fill(circle(at, 3.2 - Double(i) * 0.5), with: .radialGradient(
+                Gradient(colors: [lampLight.color(), brass.color(), brass.mix(.black, 0.55).color()]),
+                center: pt(x - 1, at.y - 1), startRadius: 0, endRadius: 4))
+        }
         c.fill(Path(CGRect(x: x - 0.4, y: 26.2, width: 0.8, height: 3)), with: solid(brass.mix(.black, 0.1)))
         c.fill(circle(pt(x, 25.8), 1.1), with: solid(brass.mix(.white, 0.3)))
         c.fill(rounded(CGRect(x: x - 1.7, y: 47.6, width: 3.4, height: 2.6), 0.8), with: solid(brass.mix(.black, 0.15)))
@@ -168,6 +189,8 @@ nonisolated extension ThemeRoomPainter {
         c.fill(poly([pt(x - 8, 29), pt(x + 8, 29), pt(x + 8.45, 30.3), pt(x - 8.45, 30.3)]), with: .color(.black.opacity(0.14)))
         c.fill(poly([pt(x - 14.05, 46.7), pt(x + 14.05, 46.7), pt(x + 14.5, 48), pt(x - 14.5, 48)]), with: .color(.black.opacity(0.16)))
         if night {
+            let beam = poly([pt(x - 14, 48), pt(x + 14, 48), pt(x + 36, 113), pt(x - 36, 113)])
+            c.fill(beam, with: verticalFade(lampLight, [0.2, 0.04, 0], 48, 113))
             glow(&c, pt(x, 40), 27, lampLight, 0.3)
             var pool = c
             pool.blendMode = .plusLighter
@@ -181,10 +204,10 @@ nonisolated extension ThemeRoomPainter {
         if isReflection { return drawPot(&c, pot) }
         groundShadow(&c, x: 34, y: 119, width: 36, height: 6)
         wallShade(&c, CGRect(x: -2, y: 50, width: 64, height: 56), opacity: night ? 0.18 : 0.08)
-        let sway = reduceMotion ? 0 : sin(time * 0.8) * 2
+        let sway = reduceMotion ? 0 : sin(time * 0.8) * 2 + impulse(at: 34) * 5
         // Back to front: where each leaf sits from the pot, and how big it is.
         let leaves: [(angle: Double, reach: Double, size: Double)] = [
-            (-58, 31, 20), (50, 32, 20), (-22, 44, 23), (26, 43, 22), (-78, 20, 16), (74, 21, 16), (2, 30, 19),
+            (-55, 27, 19), (50, 29, 19), (-22, 44, 23), (26, 43, 22), (-78, 20, 16), (74, 21, 16), (2, 30, 19),
         ]
         let green = p.green.mix(PreviewRGB(0.2, 0.55, 0.3), 0.4)
         func place(_ index: Int) -> (center: CGPoint, turn: Double) {
@@ -205,7 +228,8 @@ nonisolated extension ThemeRoomPainter {
             var layer = c
             layer.translateBy(x: spot.center.x, y: spot.center.y)
             layer.rotate(by: .radians(spot.turn))
-            let tone = green.mix(.black, Double(index % 3) * 0.1)
+            let tone = green.mix(.black, Double(index % 3) * 0.17)
+            layer.fill(monsteraLeaf(size: size).offsetBy(dx: -1.4, dy: 2), with: solid(.black, 0.14), style: FillStyle(eoFill: true))
             let leaf = monsteraLeaf(size: size)
             layer.fill(leaf, with: horizontal([tone.mix(.white, 0.22), tone, tone.mix(.black, 0.2)], -size * 0.46, size * 0.46),
                        style: FillStyle(eoFill: true))
@@ -228,6 +252,13 @@ nonisolated extension ThemeRoomPainter {
             layer.stroke(midrib, with: solid(tone.mix(.white, 0.35), 0.7), style: StrokeStyle(lineWidth: 0.5, lineCap: .round))
         }
         drawPot(&c, pot)
+        var band = Path()
+        for i in 0...10 {
+            let at = pt(25.6 + Double(i) * 1.68, i.isMultiple(of: 2) ? 107 : 111)
+            if i == 0 { band.move(to: at) } else { band.addLine(to: at) }
+        }
+        c.stroke(band, with: solid(lampLight, 0.78), lineWidth: 0.85)
+        c.fill(rounded(CGRect(x: 23, y: 116, width: 22, height: 2.4), 1), with: horizontal([brass, lampLight, brass], 23, 45))
     }
 
     /// A heart-shaped leaf `size` tall, stalk at the bottom: slits cut in from the margin and
@@ -287,6 +318,7 @@ nonisolated extension ThemeRoomPainter {
         c.fill(Path(CGRect(x: 15.5, y: 99, width: 37, height: 2.6)), with: solid(wood.mix(.black, 0.26)))
         c.fill(rounded(CGRect(x: 13, y: 96, width: 42, height: 3.2), 1), with: vertical([wood.mix(.white, 0.2), wood.mix(.black, 0.05)], 96, 99.2))
         c.fill(Path(CGRect(x: 14, y: 96, width: 40, height: 0.5)), with: .color(.white.opacity(night ? 0.12 : 0.35)))
+        guard !isReflection else { return }
         // The glazed tray, moss, and a stone.
         let glaze = p.blue.mix(p.background, 0.2)
         let tray = CGRect(x: 19, y: 88.8, width: 30, height: 6.4)
@@ -329,6 +361,12 @@ nonisolated extension ThemeRoomPainter {
             clump.addEllipse(in: CGRect(x: pad.x - width * 0.34, y: pad.y - 6.8, width: width * 0.5, height: 6.6))
             clump.addEllipse(in: CGRect(x: pad.x + width * 0.02, y: pad.y - 5.8, width: width * 0.4, height: 5.6))
             c.fill(clump, with: vertical([green.mix(.white, 0.22), green, green.mix(.black, 0.32)], pad.y - 6.8, pad.y + 3.6))
+            var petals = Path()
+            for index in 0..<16 {
+                let pos = pt(pad.x + (hash(index, 21) - 0.5) * width * 0.84, pad.y + hash(index, 18) * 5 - 4)
+                petals.addPath(circle(pos, 0.4 + hash(index, 25) * 0.7))
+            }
+            c.fill(petals, with: solid(p.red.mix(.white, 0.58), 0.84))
             c.fill(Path(ellipseIn: CGRect(x: pad.x - width * 0.27, y: pad.y - 6, width: width * 0.3, height: 2)), with: .color(.white.opacity(night ? 0.08 : 0.2)))
         }
     }
@@ -349,7 +387,7 @@ nonisolated extension ThemeRoomPainter {
             return Double((seed >> 33) % range)
         }
         var bands = Path()
-        for row in 0..<3 {
+        for row in (isReflection ? 2 : 0)..<3 {
             let top = inside.minY + Double(row) * 26.3, base = top + 24
             var x = inside.minX + 1
             let stop = inside.maxX - [13.0, 6.5, 17.0][row]
@@ -395,11 +433,17 @@ nonisolated extension ThemeRoomPainter {
                        with: vertical([wood.mix(.white, 0.16), wood.mix(.black, 0.12)], base, base + 2.3))
             }
         }
-        c.fill(bands, with: .color(.white.opacity(0.3)))
+        c.fill(bands, with: solid(lampLight, 0.55))
+        for row in 0..<3 {
+            let y = inside.minY + Double(row) * 26.3
+            c.fill(rounded(CGRect(x: 14, y: y, width: 38, height: 0.8), 0.4), with: solid(lampLight, 0.9))
+            softEllipse(&c, CGRect(x: 10, y: y - 2, width: 46, height: 23), lampLight, night ? 0.28 : 0.1)
+        }
         c.fill(Path(CGRect(x: shelf.minX, y: shelf.maxY - 3, width: shelf.width, height: 3)), with: solid(wood.mix(.black, 0.32)))
         c.fill(rounded(CGRect(x: shelf.minX - 1.5, y: shelf.minY - 1.8, width: shelf.width + 3, height: 2.8), 0.8),
                with: vertical([wood.mix(.white, 0.22), wood.mix(.black, 0.05)], shelf.minY - 1.8, shelf.minY + 1))
 
+        guard !isReflection else { return }
         // On top: a globe, and ivy trailing down the side.
         let globe = pt(20, 26.4)
         c.fill(Path(CGRect(x: globe.x - 0.5, y: globe.y + 3.6, width: 1, height: 2.2)), with: solid(brass))
@@ -457,11 +501,16 @@ nonisolated extension ThemeRoomPainter {
         c.fill(Path(CGRect(x: body.minX, y: body.minY, width: 0.8, height: body.height)), with: .color(.white.opacity(0.18)))
         c.fill(Path(CGRect(x: body.maxX - 0.8, y: body.minY, width: 0.8, height: body.height)), with: .color(.black.opacity(0.25)))
 
+        let edge = rounded(body.insetBy(dx: 0.8, dy: 0.8), 1.8)
+        c.stroke(edge, with: vertical([p.magenta, p.cyan, p.blue], 34, 118), lineWidth: 1.3)
         // Marquee, lit from within.
         let marquee = CGRect(x: 15.6, y: 35.6, width: 36.8, height: 9)
         c.fill(rounded(marquee, 1.2), with: vertical([p.yellow.mix(.white, 0.5), p.yellow.mix(.white, 0.12)], marquee.minY, marquee.maxY))
         label(&c, "PLAY", at: pt(34, 40.2), size: 5.6, weight: .heavy, color: p.magenta.mix(.black, 0.3), design: .rounded)
 
+        for x in [21.0, 47.0] {
+            c.fill(spark(at: pt(x, 40), size: 3), with: solid(p.red))
+        }
         // The tube behind its bezel.
         c.fill(rounded(CGRect(x: 16, y: 46.4, width: 36, height: 30), 1.5), with: solid(dark))
         var tube = c
@@ -547,6 +596,20 @@ nonisolated extension ThemeRoomPainter {
                 screws.addPath(circle(pt(x, row.maxY - 2), 0.5))
             }
             switch unit {
+            case 0:
+                // The exhaust fans turn behind illuminated bezels.
+                for column in 0..<3 {
+                    var fan = c
+                    fan.translateBy(x: row.minX + 6 + Double(column) * 11, y: row.midY)
+                    let light = [p.cyan, p.magenta, p.green][column]
+                    fan.fill(circle(.zero, 4.3), with: solid(.black, 0.88))
+                    fan.stroke(circle(.zero, 3.9), with: solid(light, 0.88), lineWidth: 0.6)
+                    fan.rotate(by: .radians(reduceMotion ? 0 : time * 3))
+                    for _ in 0..<5 {
+                        fan.fill(Path(ellipseIn: CGRect(x: -0.5, y: -3.4, width: 1.6, height: 3.3)), with: solid(light, 0.46))
+                        fan.rotate(by: .degrees(72))
+                    }
+                }
             case 2:
                 // A switch: a run of ports, each with its link light.
                 var ports = Path()
@@ -603,6 +666,85 @@ nonisolated extension ThemeRoomPainter {
         }
         for x in [rack.minX + 4, rack.maxX - 8] {
             c.fill(rounded(CGRect(x: x, y: rack.maxY - 0.6, width: 4, height: 1.8), 0.6), with: solid(steel.mix(.black, 0.3)))
+        }
+    }
+}
+
+nonisolated extension ThemeRoomPainter {
+    func drawLibraryBay(_ c: inout GraphicsContext, at x: Double, seed: Int) {
+        let walnut = p.wood.mix(p.background, 0.32)
+        let wood = [walnut.mix(.white, 0.12), walnut, walnut.mix(.black, 0.42)]
+        let arch = rounded(CGRect(x: x - 39, y: 14, width: 78, height: 134), 39)
+        var alcove = c
+        alcove.clip(to: Path(CGRect(x: x - 43, y: 10, width: 86, height: 103)))
+        alcove.fill(arch, with: solid(walnut.mix(.black, 0.64)))
+        alcove.stroke(arch, with: solid(walnut), lineWidth: 5)
+        alcove.stroke(arch, with: solid(brass, 0.8), lineWidth: 0.8)
+        alcove.clip(to: arch)
+        var books = Array(repeating: Path(), count: 6)
+        for row in 0..<3 {
+            let base = 49.0 + Double(row) * 22
+            let start = row == 0 ? 20.0 : 34.0
+            var position = x - start
+            var i = row * 40 + seed
+            while position < x + start - 4 {
+                let h = 10 + hash(i, 71) * 9
+                let width = 2 + hash(i, 72) * 4
+                books[Int(hash(i, 73) * 6)].addRect(CGRect(x: position, y: base - h, width: width, height: h))
+                i += 1
+                position += width + 0.8
+            }
+            alcove.fill(Path(CGRect(x: x - 40, y: base, width: 80, height: 3)), with: vertical(wood, base, base + 3))
+        }
+        for (index, spines) in books.enumerated() {
+            alcove.fill(spines, with: solid(p.ansi[index + 1].mix(walnut, 0.3), 0.8))
+        }
+        for y in [49.0, 71.0, 93.0] {
+            alcove.fill(Path(CGRect(x: x - 40, y: y - 19, width: 80, height: 19)),
+                        with: verticalFade(.black, [0.3, 0, 0.45], y - 19, y))
+            alcove.fill(Path(CGRect(x: x - 40, y: y - 3, width: 80, height: 0.7)), with: solid(lampLight, 0.3))
+        }
+        alcove.fill(Path(CGRect(x: x - 40, y: 94, width: 80, height: 19)), with: vertical(wood, 94, 113))
+        for dx in [-19.0, 19.0] {
+            alcove.stroke(rounded(CGRect(x: x + dx - 16, y: 97, width: 32, height: 13), 2), with: solid(.black, 0.38), lineWidth: 1)
+            alcove.fill(circle(pt(x + dx, 101), 1.2), with: solid(brass))
+        }
+        alcove.fill(circle(pt(x, 22), 2.5), with: solid(lampLight))
+        if night { glow(&alcove, pt(x, 26), 26, lampLight, 0.42) }
+    }
+
+    /// A portable radio on two art books under the print.
+    func drawRadio(_ c: inout GraphicsContext) {
+        groundShadow(&c, x: 86, y: 120, width: 50)
+        for (index, tone) in [p.blue, p.red].enumerated() {
+            let y = 115.0 - Double(index) * 4.8
+            let rect = CGRect(x: 66 + Double(index) * 3, y: y, width: 39 - Double(index) * 3, height: 4.8)
+            c.fill(rounded(rect, 1), with: vertical([tone, tone.mix(.black, 0.45)], y, y + 5))
+            c.fill(Path(CGRect(x: rect.minX + 4, y: y, width: 1, height: 4.8)), with: solid(lampLight))
+            c.fill(rounded(CGRect(x: rect.midX - 6, y: y + 1.6, width: 13, height: 1), 0.5), with: solid(lampLight, 0.72))
+        }
+        guard !isReflection else { return }
+        let body = CGRect(x: 72, y: 91, width: 30, height: 19)
+        let enamel = p.cyan.mix(p.background, 0.29)
+        c.stroke(rounded(CGRect(x: 79, y: 86, width: 16, height: 9), 2), with: solid(brass), lineWidth: 1.6)
+        c.fill(rounded(body, 3), with: vertical([enamel.mix(.white, 0.36), enamel, enamel.mix(.black, 0.36)], 91, 110))
+        c.stroke(rounded(body.insetBy(dx: 1, dy: 1), 2), with: solid(.white, 0.33), lineWidth: 0.55)
+        let speaker = circle(pt(81, 100.5), 6.7)
+        c.fill(speaker, with: solid(p.wood.mix(.black, 0.68)))
+        c.stroke(speaker, with: solid(brass), lineWidth: 0.8)
+        var mesh = c
+        mesh.clip(to: speaker)
+        for i in 0..<9 {
+            mesh.fill(Path(CGRect(x: 74, y: 94 + Double(i) * 1.55, width: 14, height: 0.68)), with: solid(lampLight, 0.52))
+        }
+        c.fill(rounded(CGRect(x: 89, y: 95, width: 10, height: 4), 0.7), with: solid(.black, 0.8))
+        for i in 0..<5 {
+            let h = reduceMotion ? 2 : 1.8 + 1.2 * sin(time * 5 + Double(i) * 1.3)
+            c.fill(Path(CGRect(x: 90 + Double(i) * 1.8, y: 98.5 - h, width: 1.1, height: h)), with: solid(lampLight))
+        }
+        for x in [91.5, 97.0] {
+            c.fill(circle(pt(x, 103.5), 2.3), with: vertical([lampLight, brass], 101, 106))
+            c.fill(circle(pt(x, 102.4), 0.45), with: solid(.black))
         }
     }
 }

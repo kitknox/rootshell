@@ -44,6 +44,8 @@ nonisolated extension ThemeRoomPainter {
         c.fill(poly([o.bl, i.bl, i.br, o.br]), with: solid(molding.mix(.black, 0.26)))
         c.stroke(Path(outer), with: .color(.black.opacity(0.22)), lineWidth: 0.3)
 
+        c.stroke(Path(outer.insetBy(dx: 1.25, dy: 1.25)), with: solid(brass.mix(.white, 0.24)), lineWidth: 0.45)
+        c.stroke(Path(frame.insetBy(dx: -0.55, dy: -0.55)), with: solid(.black, 0.5), lineWidth: 0.8)
         var art = c
         art.clip(to: Path(frame))
         if [.abstract, .wave, .flower, .rainbow].contains(room.art) {
@@ -77,22 +79,41 @@ nonisolated extension ThemeRoomPainter {
         }
         c.fill(Path(CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 1.8)), with: verticalFade(.black, [0.3, 0], frame.minY, frame.minY + 1.8))
         c.stroke(Path(frame), with: .color(.black.opacity(0.3)), lineWidth: 0.4)
+        // A brass gallery light mounted just above the frame.
+        let bar = CGRect(x: frame.midX - 13, y: outer.minY - 2.6, width: 26, height: 3.6)
+        c.fill(rounded(bar, 1.4), with: vertical([brass.mix(.white, 0.45), brass, brass.mix(.black, 0.45)], bar.minY, bar.maxY))
+        if night {
+            let beam = poly([pt(bar.minX, bar.maxY), pt(bar.maxX, bar.maxY), pt(frame.maxX + 4, frame.maxY),
+                             pt(frame.minX - 4, frame.maxY)])
+            c.fill(beam, with: verticalFade(lampLight, [0.28, 0.05, 0], bar.maxY, frame.maxY))
+            c.fill(rounded(bar.insetBy(dx: 2, dy: 1.35).offsetBy(dx: 0, dy: 1.6), 0.45), with: solid(lampLight))
+            glow(&c, pt(frame.midX, bar.maxY), 13, lampLight, 0.14)
+        }
     }
 
+    /// Screen-printed sunset: concentric sun, cut paper hills, and gold contour lines.
     private func drawAbstract(_ art: inout GraphicsContext, _ frame: CGRect) {
-        art.fill(Path(frame), with: solid(PreviewRGB(0.95, 0.93, 0.88).mix(p.background, 0.1)))
-        let disc = CGPoint(x: frame.minX + 18, y: frame.midY + 2)
-        art.fill(circle(disc, 11), with: vertical([p.red.mix(p.yellow, 0.42), p.red.mix(p.yellow, 0.18)], disc.y - 11, disc.y + 11))
-        let slab = CGRect(x: frame.midX, y: frame.minY + 6, width: 16, height: 26)
-        art.fill(Path(slab), with: vertical([p.blue.mix(.white, 0.14), p.blue.mix(.black, 0.06)], slab.minY, slab.maxY))
-        var arc = Path()
-        arc.addArc(center: CGPoint(x: frame.maxX - 8, y: frame.maxY), radius: 12, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
-        art.fill(arc, with: solid(p.yellow))
-        let ink = PreviewRGB(0.15, 0.15, 0.18)
-        art.fill(Path(CGRect(x: frame.minX + 6, y: frame.maxY - 8, width: 30, height: 2)), with: solid(ink))
-        art.stroke(circle(CGPoint(x: frame.maxX - 8, y: frame.minY + 9), 4), with: solid(ink), lineWidth: 0.8)
-        for dot in 0..<3 {
-            art.fill(circle(CGPoint(x: frame.minX + 6 + Double(dot) * 3.4, y: frame.minY + 6), 0.9), with: solid(p.green.mix(ink, 0.2)))
+        let paper = PreviewRGB(0.98, 0.91, 0.78)
+        let ink = p.blue.mix(PreviewRGB(0.03, 0.11, 0.22), 0.65)
+        art.fill(Path(frame), with: vertical([paper, p.yellow], frame.minY, frame.maxY))
+        let sun = pt(frame.midX + 6, frame.minY + 16)
+        for i in 0..<4 {
+            art.stroke(circle(sun, 11.5 + Double(i) * 1.6), with: solid(p.red, 0.65), lineWidth: 0.45)
+        }
+        art.fill(circle(sun, 10), with: vertical([p.red, p.red.mix(p.yellow, 0.6)], sun.y - 10, sun.y + 10))
+        for (i, tone) in [p.magenta.mix(ink, 0.26), p.blue, p.cyan.mix(ink, 0.4), ink].enumerated() {
+            let hill = ridge(frame, height: 18 - Double(i) * 4, roll: 4.2, wave: 5, phase: Double(i) * 2.4)
+            art.fill(hill, with: solid(tone))
+            art.stroke(hill, with: solid(paper, 0.9), lineWidth: 0.6)
+            art.stroke(hill.offsetBy(dx: 0, dy: 1.8), with: solid(paper, 0.52), lineWidth: 0.4)
+        }
+        for (x, y) in [(6.0, 9.0), (13.0, 7.0), (11.0, 13.0)] {
+            let at = pt(frame.minX + x, frame.minY + y)
+            var bird = Path()
+            bird.move(to: pt(at.x - 2.5, at.y - 1))
+            bird.addQuadCurve(to: at, control: pt(at.x - 1, at.y - 1.4))
+            bird.addQuadCurve(to: pt(at.x + 2.5, at.y - 1), control: pt(at.x + 1, at.y - 1.4))
+            art.stroke(bird, with: solid(ink), lineWidth: 0.65)
         }
     }
 
@@ -141,9 +162,25 @@ nonisolated extension ThemeRoomPainter {
     }
 
     private func drawCodePoster(_ art: inout GraphicsContext, _ frame: CGRect) {
+        switch room.feature {
+        case .github, .gitlab: return drawGitPoster(&art, frame)
+        case .xcode: return drawBlueprint(&art, frame)
+        default: break
+        }
         let base = p.background.mix(.black, p.isLight ? 0.75 : 0.35)
         art.fill(Path(frame), with: vertical([base.mix(.white, 0.05), base], frame.minY, frame.maxY))
-        label(&art, "</>", at: CGPoint(x: frame.midX, y: frame.minY + 14), size: 14, weight: .heavy, color: p.cyan, design: .monospaced)
+        var grid = Path()
+        for i in 0..<10 {
+            let x = frame.minX + Double(i) * 6
+            grid.move(to: pt(x, frame.minY))
+            grid.addLine(to: pt(x, frame.maxY))
+            let y = frame.minY + Double(i) * 6
+            grid.move(to: pt(frame.minX, y))
+            grid.addLine(to: pt(frame.maxX, y))
+        }
+        art.stroke(grid, with: solid(p.cyan, 0.22), lineWidth: 0.35)
+        glow(&art, pt(frame.midX, frame.midY - 6), 18, p.blue, 0.28)
+        label(&art, "</>", at: CGPoint(x: frame.midX, y: frame.minY + 14), size: 16, weight: .heavy, color: p.cyan.mix(.white, 0.36), design: .monospaced)
         for (index, color) in [p.green, p.magenta, p.yellow].enumerated() {
             let y = frame.minY + 25 + Double(index) * 4.5
             art.fill(rounded(CGRect(x: frame.minX + 5, y: y, width: 2.4, height: 2), 1), with: solid(p.foreground, 0.3))
@@ -190,6 +227,10 @@ nonisolated extension ThemeRoomPainter {
     private func drawFlowers(_ art: inout GraphicsContext, _ frame: CGRect) {
         art.fill(Path(frame), with: solid(PreviewRGB(0.97, 0.94, 0.9)))
         art.fill(Path(CGRect(x: frame.minX, y: frame.maxY - 7, width: frame.width, height: 7)), with: solid(PreviewRGB(0.9, 0.84, 0.76)))
+        drawBouquet(&art, frame)
+    }
+
+    func drawBouquet(_ art: inout GraphicsContext, _ frame: CGRect) {
         let mouth = CGPoint(x: frame.midX, y: frame.maxY - 13)
         for (index, x) in [frame.minX + 15, frame.midX + 1, frame.maxX - 14].enumerated() {
             let top = CGPoint(x: x, y: frame.minY + 11 + Double(index % 2) * 5)
@@ -252,6 +293,10 @@ nonisolated extension ThemeRoomPainter {
 
     private func drawRainbow(_ art: inout GraphicsContext, _ frame: CGRect) {
         art.fill(Path(frame), with: vertical([PreviewRGB(0.93, 0.96, 0.99), PreviewRGB(0.99, 0.98, 0.95)], frame.minY, frame.maxY))
+        for i in 0..<12 {
+            let center = pt(frame.minX + hash(i, 1) * frame.width, frame.minY + hash(i, 2) * 13)
+            art.fill(spark(at: center, size: 1.2 + hash(i) * 1.6), with: solid(p.yellow))
+        }
         let foot = CGPoint(x: frame.midX, y: frame.maxY - 5)
         for (index, color) in [p.red, p.yellow, p.green, p.cyan, p.blue, p.magenta].enumerated() {
             var band = Path()
@@ -356,7 +401,7 @@ nonisolated extension ThemeRoomPainter {
         c.stroke(rounded(panel.insetBy(dx: 0.6, dy: 0.6), 2.6), with: solid(p.trim.mix(.white, 0.15), 0.6), lineWidth: 0.8)
         c.fill(rounded(CGRect(x: panel.minX + 3, y: panel.minY + 1.2, width: panel.width - 6, height: 0.5), 0.25), with: .color(.white.opacity(0.18)))
 
-        let now = Calendar.current.dateComponents([.hour, .minute, .second], from: Date())
+        let now = Calendar.current.dateComponents([.hour, .minute, .second], from: Date(timeIntervalSinceReferenceDate: time))
         let hour = now.hour ?? 0, minute = now.minute ?? 0, second = reduceMotion ? 0 : (now.second ?? 0)
         let digits = [hour / 10, hour % 10, minute / 10, minute % 10, second / 10, second % 10]
         let rows = [2, 4, 3, 4, 3, 4]
@@ -407,7 +452,7 @@ nonisolated extension ThemeRoomPainter {
         return path
     }
 
-    private func bat(_ c: inout GraphicsContext, _ center: CGPoint, _ size: Double) {
+    func bat(_ c: inout GraphicsContext, _ center: CGPoint, _ size: Double) {
         let flap = reduceMotion ? 0 : sin(time * 9 + center.x) * 0.35
         var wing = Path()
         wing.move(to: center)

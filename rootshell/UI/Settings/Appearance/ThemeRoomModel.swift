@@ -8,6 +8,10 @@
 
 import Foundation
 
+nonisolated enum RoomStyle: CaseIterable, Sendable {
+    case apartment, cafe, lodge, loft, arcade, station, garden, seaside, adobe, castle, machineRoom
+}
+
 nonisolated enum RoomView: Int, CaseIterable, Sendable {
     case sky, city, snow, forest, ocean, desert, space, rain
 }
@@ -32,7 +36,22 @@ nonisolated enum RoomTableItem: Int, CaseIterable, Sendable {
     case succulent, mug, candle, duck, teapot, fruit, books, keycap, floppy, alarmClock
 }
 
+/// Details that distinguish related themes in the same architectural style.
+nonisolated enum RoomFeature: Equatable, Sendable {
+    case standard, mocha, latte, frappe, macchiato, bakery
+    case circuits, spectrum, paper, damask
+    case mainframe, neonCity, pixelSun
+    case spiral, orbit, stargazing
+    case reef, abyss
+    case eclipse, oasis, vampire, stainedGlass(petals: Int)
+    case roses, bamboo, conservatory, surf
+    case lookout, vinyl, aurora
+    case tokyo, tokyoStorm, tokyoMoon, github, gitlab, xcode
+}
+
 nonisolated struct ThemeRoom: Equatable, Sendable {
+    var style: RoomStyle
+    var feature: RoomFeature = .standard
     var view: RoomView
     var art: RoomArt
     var corner: RoomCorner
@@ -41,6 +60,8 @@ nonisolated struct ThemeRoom: Equatable, Sendable {
     var table: RoomTableItem
     /// The rootshell hash mark, stitched into the rug and printed on the mug.
     var hashMark: Bool
+
+    var underwater: Bool { feature == .abyss || feature == .reef }
 
     /// Words in the name win; anything left is a stable mix seeded by the name.
     init(name: String, isLight: Bool) {
@@ -61,7 +82,114 @@ nonisolated struct ThemeRoom: Equatable, Sendable {
         companion = match(Self.companions) ?? pick([.none, .none, .cat, .dog, .fishbowl])
         table = match(Self.tables) ?? pick([.succulent, .books, .mug, .keycap, .floppy, .duck, .alarmClock])
         hashMark = Self.hashWords.contains { words.contains($0) } || pick([true, false, false])
+
+        // Resolve architecture last so it never changes the seeded furniture picks.
+        // Family cues take precedence over generic terms like "night" and "light".
+        if let family = match(Self.styles) {
+            style = family
+        } else {
+            switch view {
+            case .snow: style = .lodge
+            case .city: style = .loft
+            case .ocean: style = .seaside
+            case .forest: style = .garden
+            case .desert: style = .adobe
+            case .space: style = .station
+            case .sky, .rain: style = .apartment
+            }
+        }
+        switch style {
+        case .castle:
+            view = .sky
+            if words.contains("black metal") {
+                feature = .stainedGlass(petals: pick([6, 8, 10, 12]))
+            } else if words.contains("dracula") || words.contains("vampire") {
+                feature = .vampire
+            }
+        case .cafe:
+            if table != .fruit { table = .mug }
+            feature = match([
+                (.mocha, ["mocha"]), (.latte, ["latte"]), (.frappe, ["frappe"]),
+                (.macchiato, ["macchiato"]), (.bakery, ["berry", "cherry", "banana"]),
+            ]) ?? .standard
+            if words.contains("catppuccin") { center = .sofa }
+            switch feature {
+            case .mocha: view = .rain
+            case .latte: view = .sky
+            case .frappe: view = .snow
+            case .macchiato: view = .city
+            default: break
+            }
+        case .arcade:
+            corner = .arcade
+            feature = match([
+                (.neonCity, ["cyberpunk", "neon", "laser"]),
+                (.pixelSun, ["retro", "12-bit", "toy chest", "popping"]),
+            ]) ?? .standard
+        case .garden:
+            feature = match([
+                (.roses, ["rose pine"]), (.bamboo, ["zen", "japanesque"]),
+                (.surf, ["kanagawa"]), (.conservatory, ["forest", "forrest", "ever", "green", "grass", "moss", "earthsong"]),
+            ]) ?? .standard
+            if view != .ocean { view = .forest }
+        case .machineRoom:
+            corner = .server
+            feature = match([(.mainframe, ["ibm", "irix", "soft server", "encom", "cyberdyne"])]) ?? .standard
+            if center == .sofa { center = .retroDesk }
+        case .loft:
+            view = .city
+            if words.contains("tokyo") {
+                feature = words.contains("storm") ? .tokyoStorm : words.contains("moon") ? .tokyoMoon : .tokyo
+            } else {
+                feature = match([(.github, ["github"]), (.gitlab, ["gitlab"]), (.xcode, ["xcode"])]) ?? .standard
+            }
+        case .lodge:
+            feature = match([(.lookout, ["firewatch"]), (.vinyl, ["gruvbox"]), (.aurora, ["nord"])]) ?? .standard
+            switch feature {
+            case .lookout: view = .forest
+            case .vinyl: view = isLight ? .sky : .rain
+            default:
+                if words.contains("nord wave") { view = .ocean }
+                else if words.contains("treehouse") || words.contains("farmhouse") { view = .forest }
+                else { view = .snow }
+            }
+        case .station:
+            view = .space
+            feature = match([
+                (.aurora, ["aurora"]),
+                (.spiral, ["galaxy", "andromeda", "cosmic", "nebula"]),
+                (.stargazing, ["owl", "star", "moon", "twilight"]),
+                (.orbit, ["space", "horizon", "alien"]),
+            ]) ?? pick([.standard, .orbit, .stargazing])
+        case .adobe:
+            view = .desert
+            feature = match([(.eclipse, ["solarized"]), (.oasis, ["ayu", "mirage"])]) ?? .standard
+        case .seaside:
+            view = .ocean
+            feature = match([(.abyss, ["mariana", "deep"]), (.reef, ["under the sea", "fish", "dolphin"])]) ?? .standard
+        case .apartment:
+            switch art {
+            case .hashNeon, .binaryClock: feature = .circuits
+            case .code: feature = .spectrum
+            case .chalkboard: feature = .paper
+            case .flower: feature = .damask
+            default: break
+            }
+        }
     }
+
+    private static let styles: [(RoomStyle, [String])] = [
+        (.apartment, ["rootshell", "chalk", "alabaster", "man page", "novel", "pencil", "relaxed", "tomorrow", "purple rain"]),
+        (.adobe, ["solarized", "desert", "mojave", "ayu", "sands", "afterglow"]),
+        (.cafe, ["banana", "berry", "cherry", "catppuccin", "coffee", "mocha", "latte", "macchiato", "espresso", "frappe", "ristretto", "jackie brown"]),
+        (.castle, ["dracula", "vampire", "black metal", "gothic", "hollow", "hacktober", "darkside", "calamity"]),
+        (.machineRoom, ["matrix", "hax0r", "homebrew", "encom", "ibm", "irix", "powershell", "soft server", "cyberdyne"]),
+        (.arcade, ["synthwave", "cyberpunk", "arcade", "retro", "laser", "12-bit", "toy chest", "neon", "eighties"]),
+        (.garden, ["sakura", "kanagawa", "zen", "japanesque", "rose pine", "spring", "ryuuko", "blossom"]),
+        (.loft, ["tokyo", "osaka", "seoul", "urban", "github", "gitlab", "xcode", "raycast", "terminal", "vscode"]),
+        (.station, ["space", "galaxy", "andromeda", "aurora", "alien", "owl", "twilight", "cosmic", "star"]),
+        (.lodge, ["gruvbox", "firewatch", "treehouse", "farmhouse"]),
+    ]
 
     private static let hashWords = ["rootshell", "root", "hash", "shell", "hax0r", "hacker"]
 

@@ -9,7 +9,7 @@
 
 import SwiftUI
 
-/// Draws one room. `presence` gives each piece's pop, 0...1+, from the x of its center.
+/// Draws one room in design coordinates, including its reaction to a repaint.
 nonisolated struct ThemeRoomPainter {
     let state: ThemeRoomState
     let time: Double
@@ -19,7 +19,12 @@ nonisolated struct ThemeRoomPainter {
     let ceiling: Double
     /// Set while painting a piece's mirror image in the floor, which casts no shadows.
     var isReflection = false
-    let presence: (Double) -> Double
+    /// A collapsed band often ends above the floor and all of its reflections.
+    var showsFloor = true
+    /// Skip whole pieces on the far side of the roller, including their reflections.
+    var visible: ClosedRange<Double> = -.infinity ... .infinity
+    var progress = 1.0
+    var pulse: ThemeRoomPulse?
 
     var p: ThemeRoomPalette { state.palette }
     var room: ThemeRoom { state.room }
@@ -33,28 +38,70 @@ nonisolated struct ThemeRoomPainter {
     }
 
     func drawPieces(_ c: inout GraphicsContext) {
-        piece(&c, x: 248, anchor: CGPoint(x: 248, y: 50)) { drawWindow(&$0) }
-        piece(&c, x: 96, anchor: CGPoint(x: 96, y: 45)) { drawArt(&$0) }
-        piece(&c, x: 164, anchor: CGPoint(x: 164, y: 0)) { drawPendant(&$0) }
-        drawReflections(&c)
-        piece(&c, x: 178, anchor: CGPoint(x: 178, y: 134)) { drawRug(&$0) }
-        piece(&c, x: 34, anchor: CGPoint(x: 34, y: 120)) { drawCorner(&$0) }
-        piece(&c, x: 180, anchor: CGPoint(x: 180, y: 120)) { drawCenter(&$0) }
-        piece(&c, x: 320, anchor: CGPoint(x: 320, y: 122)) { drawSideTable(&$0) }
-        piece(&c, x: 270, anchor: CGPoint(x: 270, y: 122)) { drawCompanion(&$0) }
+        drawArchitecture(&c)
+        if room.style == .apartment, visible.overlaps(145...350) { drawWindow(&c) }
+        if let mount = artMount, visible.overlaps((mount.x - 64)...(mount.x + 64)) {
+            var art = c
+            art.translateBy(x: mount.x, y: mount.y)
+            art.scaleBy(x: mount.scale, y: mount.scale)
+            art.translateBy(x: -96, y: -44)
+            pivot(&art, at: pt(96, 9.4), degrees: -5 * impulse(at: mount.x))
+            drawArt(&art)
+        }
+        if let pendantX {
+            var lamp = c
+            lamp.translateBy(x: pendantX - 164, y: 0)
+            pivot(&lamp, at: pt(164, ceiling), degrees: pendantAngle)
+            drawPendant(&lamp)
+        }
+        if visible.overlaps(302...372), [.apartment, .cafe, .adobe].contains(room.style) { drawHangingPlant(&c) }
+        if showsFloor {
+            drawReflections(&c)
+            if visible.overlaps(58...302) { drawCarpet(&c) }
+        }
+        drawFurniture(&c)
     }
 
-    private func piece(_ c: inout GraphicsContext, x: Double, anchor: CGPoint, _ body: (inout GraphicsContext) -> Void) {
-        let amount = presence(x)
-        guard amount > 0.01 else { return }
-        var layer = c
-        if abs(amount - 1) > 0.001 {
-            layer.opacity = min(1, amount * 1.6)
-            layer.translateBy(x: anchor.x, y: anchor.y)
-            layer.scaleBy(x: amount, y: amount)
-            layer.translateBy(x: -anchor.x, y: -anchor.y)
+    private func drawFurniture(_ c: inout GraphicsContext) {
+        // The garden and the lodge have their view on the left, reversing
+        // the floor plan without mirroring lettering, clocks or the terminal.
+        let cornerX = reversedPlan ? 326.0 : 34.0
+        if room.style == .cafe {
+            if visible.overlaps(4...110) { drawCoffeeBar(&c) }
+        } else if visible.overlaps((cornerX - 56)...(cornerX + 56)) {
+            var corner = c
+            corner.translateBy(x: cornerX - 34, y: isReflection && room.corner != .lamp ? 3.2 : 0)
+            drawCorner(&corner)
         }
-        body(&layer)
+        if room.style != .cafe, !reversedPlan, visible.overlaps(57...119), room.corner == .lamp || room.corner == .bonsai {
+            drawRadio(&c)
+        }
+        if visible.overlaps(99...261) { drawCenter(&c) }
+        let tableX = reversedPlan ? 34.0 : 320.0
+        if visible.overlaps((tableX - 30)...(tableX + 30)) {
+            var table = c
+            table.translateBy(x: tableX - 320, y: 0)
+            drawSideTable(&table)
+        }
+        guard visible.overlaps((petX - 30)...(petX + 36)), room.companion != .none else { return }
+        var pet = c
+        pet.translateBy(x: petX - 270, y: 0)
+        let hop = room.companion == .dog ? 0 : impulse(at: petX)
+        pet.translateBy(x: 270, y: 120)
+        pet.scaleBy(x: 1 - 0.06 * hop, y: 1 + 0.12 * hop)
+        pet.translateBy(x: -270, y: -120)
+        drawCompanion(&pet)
+    }
+
+    func pivot(_ c: inout GraphicsContext, at point: CGPoint, degrees: Double) {
+        c.translateBy(x: point.x, y: point.y)
+        c.rotate(by: .degrees(degrees))
+        c.translateBy(x: -point.x, y: -point.y)
+    }
+
+    private var pendantAngle: Double {
+        let drift = reduceMotion ? 0 : 0.9 * sin(time * 1.36)
+        return (drift - 9 * impulse(at: pendantX ?? 164)) * 32 / (32 - ceiling)
     }
 
     /// Whatever stands on the floor, mirrored in its finish and fading with depth.
@@ -62,24 +109,14 @@ nonisolated struct ThemeRoomPainter {
         var mirror = self
         mirror.isReflection = true
         let top = 117.0, reach = 15.0
-        let cornerFoot = room.corner == .lamp ? 120.0 : 118.4
         c.drawLayer { layer in
             layer.clipToLayer { mask in
                 mask.fill(Path(CGRect(x: span.lowerBound, y: top, width: span.upperBound - span.lowerBound, height: reach)),
                           with: verticalFade(.black, [night ? 0.34 : 0.24, 0], top + 2, top + reach))
             }
-            for (x, foot) in [(34.0, cornerFoot), (180.0, 120.0), (320.0, 120.0), (270.0, 120.0)] {
-                mirror.piece(&layer, x: x, anchor: CGPoint(x: x, y: foot)) { flipped in
-                    flipped.translateBy(x: 0, y: foot * 2)
-                    flipped.scaleBy(x: 1, y: -1)
-                    switch x {
-                    case 34: mirror.drawCorner(&flipped)
-                    case 180: mirror.drawCenter(&flipped)
-                    case 320: mirror.drawSideTable(&flipped)
-                    default: mirror.drawCompanion(&flipped)
-                    }
-                }
-            }
+            layer.translateBy(x: 0, y: 240)
+            layer.scaleBy(x: 1, y: -1)
+            mirror.drawFurniture(&layer)
         }
     }
 
@@ -96,12 +133,14 @@ nonisolated struct ThemeRoomPainter {
 
     /// Where the room's strongest light sits: the window by day, the pendant at night.
     var keyLight: CGPoint {
-        night ? CGPoint(x: 164, y: 32) : CGPoint(x: ThemeRoomScene.windowGlass.midX, y: ThemeRoomScene.windowGlass.midY)
+        night ? pt(pendantX ?? 164, 32) : pt(reversedPlan ? 90 : 248, 51)
     }
 
     /// What comes in through the window: sun, sunset, overcast, aurora, or moon.
     var windowLight: PreviewRGB {
-        switch (room.view, night) {
+        if room.underwater { return p.cyan.mix(PreviewRGB(0.01, 0.77, 1), 0.54) }
+        if room.feature == .lookout { return PreviewRGB(1, 0.56, 0.29) }
+        return switch (room.view, night) {
         case (.rain, false): PreviewRGB(0.84, 0.88, 0.94)
         case (.rain, true): PreviewRGB(0.5, 0.58, 0.72)
         case (.desert, false): PreviewRGB(1, 0.83, 0.56)
@@ -164,11 +203,16 @@ nonisolated struct ThemeRoomPainter {
         let left = span.lowerBound, right = span.upperBound, width = right - left
         var lit = c
         lit.blendMode = .plusLighter
-        if night { drawPendantLight(&lit) }
-        drawWindowBeams(&lit)
+        if night, let pendantX {
+            var cone = lit
+            cone.translateBy(x: pendantX - 164, y: 0)
+            pivot(&cone, at: pt(164, ceiling), degrees: pendantAngle)
+            drawPendantLight(&cone)
+        }
+        if room.style == .apartment { drawWindowBeams(&lit) }
 
         // Vignette.
-        let edge = night ? 0.3 : 0.07
+        let edge = night ? 0.33 : 0.12
         let top = ceiling - 2, height = ThemeRoomScene.designHeight + 2 - top
         let frame = CGRect(x: left, y: top, width: width, height: height)
         c.fill(Path(frame), with: .linearGradient(
@@ -216,7 +260,7 @@ nonisolated struct ThemeRoomPainter {
         let reach = floorPoint(glass.maxX + skew * near, near)
         let hull = poly([pt(glass.minX, glass.minY), pt(glass.maxX, glass.minY), reach, floorPoint(glass.minX + skew * near, near),
                          floorPoint(glass.minX + skew * far, far), pt(glass.minX, glass.maxY)])
-        let peak = darkOutside ? 0.09 : 0.17
+        let peak = darkOutside ? 0.15 : 0.23
         let streaks = [(52.4, 0), (53.3, 1), (55.2, 0.7), (56, 0.25), (57, 0.9), (59, 0.6), (59.8, 0.2), (60.8, 0.85),
                        (63, 0.5), (63.8, 0.15), (64.8, 0.6), (66.5, 0.35), (67.4, 0)]
         // Faint across the glass itself, strongest just inside the room, thinning toward the floor.
@@ -224,7 +268,6 @@ nonisolated struct ThemeRoomPainter {
             fade: .linearGradient(Gradient(stops: [.init(color: .black.opacity(0.1), location: 0), .init(color: .black, location: 0.42),
                                                    .init(color: .black.opacity(0.4), location: 1)]),
                                   startPoint: pt(glass.midX - 12, glass.minY + 14), endPoint: reach))
-        guard !darkOutside else { return }
         for index in 0..<18 {
             let slope = tan((53.4 + 9.2 * hash(index, 71)) * .pi / 180)
             let fall = fract(hash(index, 73) + (reduceMotion ? 0 : time * (0.004 + 0.006 * hash(index, 72))))
@@ -241,8 +284,17 @@ nonisolated struct ThemeRoomPainter {
     static let wainscotTop = 90.0
 
     func drawShell(_ c: inout GraphicsContext) {
-        drawWall(&c)
-        drawFloor(&c)
+        if room.style == .apartment {
+            drawWall(&c)
+        } else {
+            drawBackdrop(&c)
+        }
+        guard showsFloor else { return }
+        if [.station, .machineRoom, .arcade, .castle, .adobe, .garden].contains(room.style) {
+            drawTileFloor(&c)
+        } else {
+            drawFloor(&c)
+        }
     }
 
     private func drawWall(_ c: inout GraphicsContext) {
@@ -251,20 +303,11 @@ nonisolated struct ThemeRoomPainter {
         let wall = CGRect(x: left, y: top, width: width, height: floorY - top)
         c.fill(Path(wall), with: vertical([p.background.mix(p.foreground, 0.035), p.background,
                                            p.background.mix(.black, night ? 0.12 : 0.03)], ceiling, floorY))
-        // Tone-on-tone wallpaper: a wide stripe and a pinstripe.
-        var stripes = Path(), pins = Path()
-        var x = (left / 14).rounded(.down) * 14
-        while x < right {
-            stripes.addRect(CGRect(x: x, y: ceiling, width: 6, height: Self.wainscotTop - ceiling))
-            pins.addRect(CGRect(x: x + 9.8, y: ceiling, width: 0.4, height: Self.wainscotTop - ceiling))
-            x += 14
-        }
-        c.fill(stripes, with: solid(p.foreground, p.isLight ? 0.035 : 0.028))
-        c.fill(pins, with: solid(p.foreground, p.isLight ? 0.05 : 0.04))
+        drawWallpaper(&c, wall)
 
         // Daylight falls off away from the window; at night the corners sink
         // and the pendant leaves a pool on the wall behind it.
-        let dim = night ? 0.3 : 0.085
+        let dim = night ? 0.34 : 0.13
         let fade = { (x: Double) in min(max((x - left) / width, 0), 1) }
         c.fill(Path(wall), with: .linearGradient(
             Gradient(stops: [.init(color: .black.opacity(dim), location: 0), .init(color: .black.opacity(0), location: fade(188)),
@@ -274,7 +317,9 @@ nonisolated struct ThemeRoomPainter {
         if night {
             var lit = c
             lit.clip(to: Path(wall))
-            glow(&lit, pt(164, 70), 92, lampLight, 0.075)
+            glow(&lit, pt(164, 59), 82, lampLight, 0.105)
+            glow(&lit, pt(253, 63), 95, p.blue.mix(windowLight, 0.45), 0.1)
+            softEllipse(&lit, CGRect(x: 24, y: -2, width: 140, height: 104), p.magenta, 0.085)
         }
 
         if ceiling < -4 {
@@ -290,6 +335,8 @@ nonisolated struct ThemeRoomPainter {
         c.fill(Path(CGRect(x: left, y: 9.6, width: width, height: 2.5)), with: verticalFade(.black, [night ? 0.2 : 0.1, 0], 9.6, 12.1))
 
         drawWainscot(&c)
+        drawSideBays(&c)
+        drawGarland(&c)
     }
 
     /// Recessed panels under a chair rail, over a stepped baseboard.
@@ -395,11 +442,20 @@ nonisolated struct ThemeRoomPainter {
         // The finish: the wall mirrored in it, the window as a long streak, then
         // the window's light, and shadow under the baseboard.
         f.fill(Path(floor), with: verticalFade(p.background, [night ? 0.3 : 0.2, 0], floorY, floorY + 15))
+        // Colored light pools on the boards, with a long, cool reflection under the glass.
+        if night {
+            f.fill(Path(floor), with: verticalFade(p.background, [0.52, 0.2, 0.5], floorY, bottom))
+            softEllipse(&f, CGRect(x: 59, y: 105, width: 206, height: 56), lampLight, 0.18)
+            softEllipse(&f, CGRect(x: 202, y: 86, width: 98, height: 116), p.cyan, 0.16)
+        }
+        if room.style == .lodge {
+            softEllipse(&f, CGRect(x: 209, y: 103, width: 102, height: 54), PreviewRGB(1, 0.45, 0.15), 0.3 + 0.03 * sin(time * 6))
+        }
         let sheen = (darkOutside ? 0.07 : 0.1) * (room.view == .rain ? 0.5 : 1)
         for (u0, u1) in glassColumns {
-            softEllipse(&f, CGRect(x: u0 - 6, y: floorY - 42, width: u1 - u0 + 12, height: 84), windowLight, sheen, core: 0.35)
+            softEllipse(&f, CGRect(x: u0 - 6 - (reversedPlan ? 150 : 0), y: floorY - 42, width: u1 - u0 + 12, height: 84), windowLight, sheen, core: 0.35)
         }
-        fillWindowLight(&f)
+        if room.style == .apartment { fillWindowLight(&f) }
         f.fill(Path(floor), with: verticalFade(.black, [0.36, 0.1, 0], floorY, floorY + 7))
     }
 
