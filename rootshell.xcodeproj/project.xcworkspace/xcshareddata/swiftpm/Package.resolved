@@ -132,8 +132,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/merry-rootshell.git",
       "state" : {
-        "revision" : "e05f95fbf21b41e57508c76b7ce57625681d8324",
-        "version" : "0.1.6"
+        "revision" : "7ddf2e6bdc717acd1e19b638773e9cc152562d57",
+        "version" : "0.1.7"
       }
     },
     {
