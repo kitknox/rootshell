@@ -506,22 +506,20 @@ extension MainView {
                 }
             }
             .sheet(isPresented: $showYubiKeyPINPrompt) {
-                if let request = yubiKeyConnectionManager.pendingPINRequest {
+                if let request = yubiKeyConnectionManager.pendingPINRequest(for: windowSceneSessionID) {
                     // Completions carry the displayed request's ID and the view is keyed
                     // by it, so a sheet left over from a withdrawn request can neither
                     // answer nor hide the prompt of the request that replaced it.
                     YubiKeyPINPromptView(request: request) { pin in
                         yubiKeyConnectionManager.completePINRequest(id: request.id, with: pin)
-                        showYubiKeyPINPrompt = yubiKeyConnectionManager.pendingPINRequest != nil
                     } onCancel: {
                         yubiKeyConnectionManager.completePINRequest(id: request.id, with: nil)
-                        showYubiKeyPINPrompt = yubiKeyConnectionManager.pendingPINRequest != nil
                     }
                     .id(request.id)
                     .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
                 }
             }
-            .onChange(of: yubiKeyConnectionManager.pendingPINRequest) { _, newValue in
+            .onChange(of: yubiKeyConnectionManager.pendingPINRequest(for: windowSceneSessionID)) { _, newValue in
                 showYubiKeyPINPrompt = newValue != nil
             }
     }

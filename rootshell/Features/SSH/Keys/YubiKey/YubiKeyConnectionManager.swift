@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import UIKit
 import Combine
 import os
 import YubiKit
@@ -46,7 +47,30 @@ final class YubiKeyConnectionManager {
     private(set) var availableTransports: Set<YubiKeyConnectionMethod> = []
 
     /// Pending PIN request for UI to display
-    var pendingPINRequest: YubiKeyPINRequest?
+    private var pendingPINRequest: YubiKeyPINRequest?
+
+    // A side panel shares MainView's scene. Give the last attached nested
+    // presenter priority, and freeze that choice when publishing the request.
+    @ObservationIgnored private var pinSubSheets: [(id: UUID, sceneID: String)] = []
+
+    func registerPINSubSheet(_ id: UUID, in sceneID: String?) {
+        pinSubSheets.removeAll { $0.id == id }
+        if let sceneID {
+            pinSubSheets.append((id, sceneID))
+            NotificationCenter.default.post(name: WindowFocusRegistry.pinPresenterAvailable, object: nil)
+        }
+    }
+
+    func pendingPINRequest(for sceneSessionID: String?) -> YubiKeyPINRequest? {
+        guard let request = pendingPINRequest, request.sceneSessionID == sceneSessionID,
+              request.subSheetID == nil else { return nil }
+        return request
+    }
+
+    func pendingPINRequest(forSubSheet id: UUID) -> YubiKeyPINRequest? {
+        guard let request = pendingPINRequest, request.subSheetID == id else { return nil }
+        return request
+    }
 
     // MARK: - Connection Storage (internal, not observed)
 
@@ -992,16 +1016,55 @@ final class YubiKeyConnectionManager {
 
     // MARK: - PIN Management
 
+    private func availablePINScene() -> UIWindowScene? {
+        guard pendingPINRequest == nil else { return nil }
+        let registry = WindowFocusRegistry.shared
+        // Unlike UIKit signing, PIV needs a SwiftUI presenter. Auxiliary
+        // windows such as AI Agent cannot consume the published request.
+        return registry.securityKeyPromptWindow { sceneID in
+            registry.hasMainView(in: sceneID) || pinSubSheets.contains { $0.sceneID == sceneID }
+        }?.windowScene
+    }
+
+    /// Activation, key-window assignment and SwiftUI attachment can occur in
+    /// any order. Subscribe synchronously before yielding the main actor.
+    private func waitForPINScene() async throws -> UIWindowScene {
+        if let scene = availablePINScene() { return scene }
+        let center = NotificationCenter.default
+        let (changes, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let observers = [UIScene.didActivateNotification, UIWindow.didBecomeKeyNotification,
+                         WindowFocusRegistry.pinPresenterAvailable].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in signal.yield(()) }
+        }
+        defer { observers.forEach { center.removeObserver($0) } }
+        for await _ in changes {
+            try Task.checkCancellation()
+            if let scene = availablePINScene() { return scene }
+        }
+        throw CancellationError()
+    }
+
     /// Request PIN from user via published pendingPINRequest. If the
     /// requesting task is cancelled, the prompt is taken down and this throws,
     /// so a request that has already failed doesn't keep collecting a PIN.
     func requestPIN(for keyName: String, attemptsRemaining: Int? = nil) async throws -> String {
         try Task.checkCancellation()
+        let scene = try await waitForPINScene()
+        let sceneSessionID = scene.session.persistentIdentifier
         let id = UUID()
+        // No other scene can answer this request if its window closes.
+        let observer = NotificationCenter.default.addObserver(
+            forName: UIScene.didDisconnectNotification, object: scene, queue: .main
+        ) { _ in
+            Task { @MainActor in self.completePINRequest(id: id, with: nil) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let request = YubiKeyPINRequest(
                     id: id,
+                    sceneSessionID: sceneSessionID,
+                    subSheetID: pinSubSheets.last { $0.sceneID == sceneSessionID }?.id,
                     keyName: keyName,
                     attemptsRemaining: attemptsRemaining
                 ) { pin in
@@ -1029,6 +1092,7 @@ final class YubiKeyConnectionManager {
         guard let request = pendingPINRequest, request.id == id else { return }
         pendingPINRequest = nil
         request.completion(pin)
+        NotificationCenter.default.post(name: WindowFocusRegistry.pinPresenterAvailable, object: nil)
     }
 
     // MARK: - State Helpers

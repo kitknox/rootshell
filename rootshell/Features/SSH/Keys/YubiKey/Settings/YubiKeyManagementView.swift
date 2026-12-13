@@ -20,7 +20,6 @@ struct YubiKeyManagementView: View {
     @State private var discoveredKeys: [DiscoveredYubiKeyKey] = []
     @State private var errorMessage: String?
     @State private var showingError = false
-    @State private var showingPINPrompt = false
     @State private var pinInput = ""
     @State private var selectedTransport: YubiKeyConnectionMethod?
     @State private var showingGenerateSheet = false
@@ -199,25 +198,7 @@ struct YubiKeyManagementView: View {
         } message: {
             Text(errorMessage ?? String(localized: "Unknown error", comment: "Generic error fallback message"))
         }
-        .sheet(isPresented: $showingPINPrompt) {
-            if let request = connectionManager.pendingPINRequest {
-                // Completions carry the displayed request's ID and the view is keyed
-                // by it, so a sheet left over from a withdrawn request can neither
-                // answer nor hide the prompt of the request that replaced it.
-                YubiKeyPINPromptView(request: request) { pin in
-                    connectionManager.completePINRequest(id: request.id, with: pin)
-                    showingPINPrompt = connectionManager.pendingPINRequest != nil
-                } onCancel: {
-                    connectionManager.completePINRequest(id: request.id, with: nil)
-                    showingPINPrompt = connectionManager.pendingPINRequest != nil
-                }
-                .id(request.id)
-                .themedSubSheet(sheetThemeColors)
-            }
-        }
-        .onChange(of: connectionManager.pendingPINRequest) { _, newValue in
-            showingPINPrompt = newValue != nil
-        }
+        .modifier(YubiKeyPINSubSheet())
         .sheet(isPresented: $showingGenerateSheet) {
             GenerateYubiKeyKeyView { generated, discovered in
                 generatedKey = generated

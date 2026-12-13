@@ -462,6 +462,8 @@ enum YubiKeyConnectionState: Equatable, Sendable {
 struct YubiKeyPINRequest: Identifiable, Equatable, Sendable {
     /// Names this request to the prompt that shows it; a completion must quote it.
     let id: UUID
+    let sceneSessionID: String
+    let subSheetID: UUID?
     let keyName: String
     let attemptsRemaining: Int?
     let completion: @Sendable (String?) -> Void  // nil = cancelled
@@ -469,11 +471,15 @@ struct YubiKeyPINRequest: Identifiable, Equatable, Sendable {
     // Sendable conformance requires nonisolated init
     nonisolated init(
         id: UUID = UUID(),
+        sceneSessionID: String,
+        subSheetID: UUID? = nil,
         keyName: String,
         attemptsRemaining: Int?,
         completion: @escaping @Sendable (String?) -> Void
     ) {
         self.id = id
+        self.sceneSessionID = sceneSessionID
+        self.subSheetID = subSheetID
         self.keyName = keyName
         self.attemptsRemaining = attemptsRemaining
         self.completion = completion

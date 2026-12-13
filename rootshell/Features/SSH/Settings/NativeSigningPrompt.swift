@@ -13,8 +13,7 @@ import UIKit
 
     func sign(key: NativeSecurityKey, data: Data) async throws -> Data {
         try Task.checkCancellation()
-        guard var presenter = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive && $0.keyWindow != nil })?.keyWindow?.rootViewController
+        guard var presenter = WindowFocusRegistry.shared.securityKeyPromptWindow()?.rootViewController
         else { throw SecurityKeyFailure.cancelled }
         while let next = presenter.presentedViewController { presenter = next }
         guard !(presenter is UIAlertController), !presenter.isBeingDismissed,

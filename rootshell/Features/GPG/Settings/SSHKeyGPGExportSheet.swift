@@ -41,21 +41,6 @@ struct SSHKeyGPGExportSheet: View {
     @State private var copied = false
     @State private var showingShareSheet = false
 
-    // YubiKey PIN prompt — when the export's self-signature triggers
-    // a PIV signing operation on a hardware key, YubiKeyConnectionManager
-    // publishes a `pendingPINRequest`. Every view that drives YubiKey
-    // signing has to present the prompt itself; without this the
-    // request fires but the prompt UI never appears, leaving the
-    // export's progress spinner hanging and an open NFC session
-    // dangling. Pattern mirrors YubiKeyManagementView.
-    @State private var showingPINPrompt = false
-    // YubiKeyConnectionManager uses the @Observable macro (not
-    // ObservableObject) so SwiftUI tracks property reads via the
-    // Observation framework — no property wrapper needed.
-    private var yubiKeyConnectionManager: YubiKeyConnectionManager {
-        YubiKeyConnectionManager.shared
-    }
-
     var body: some View {
         NavigationStack {
             List {
@@ -151,25 +136,7 @@ struct SSHKeyGPGExportSheet: View {
             .sheet(isPresented: $showingShareSheet) {
                 ActivityShareSheet(items: [armoredOutput])
             }
-            .sheet(isPresented: $showingPINPrompt) {
-                if let request = yubiKeyConnectionManager.pendingPINRequest {
-                    // Completions carry the displayed request's ID and the view is keyed
-                    // by it, so a sheet left over from a withdrawn request can neither
-                    // answer nor hide the prompt of the request that replaced it.
-                    YubiKeyPINPromptView(request: request) { pin in
-                        yubiKeyConnectionManager.completePINRequest(id: request.id, with: pin)
-                        showingPINPrompt = yubiKeyConnectionManager.pendingPINRequest != nil
-                    } onCancel: {
-                        yubiKeyConnectionManager.completePINRequest(id: request.id, with: nil)
-                        showingPINPrompt = yubiKeyConnectionManager.pendingPINRequest != nil
-                    }
-                    .id(request.id)
-                    .themedSubSheet(sheetThemeColors)
-                }
-            }
-            .onChange(of: yubiKeyConnectionManager.pendingPINRequest) { _, newValue in
-                showingPINPrompt = newValue != nil
-            }
+            .modifier(YubiKeyPINSubSheet())
             .onAppear {
                 if name.isEmpty {
                     name = key.name
