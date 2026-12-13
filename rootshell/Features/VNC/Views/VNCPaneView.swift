@@ -75,12 +75,52 @@ fileprivate enum VNCQuickMode: CaseIterable, Hashable {
     }
 }
 
+/// An existing HUD must also observe panes opened after its menu was built.
+@MainActor
+@Observable
+private final class VNCPaneRegistry {
+    private struct Entry {
+        weak var pane: VNCPaneView?
+    }
+
+    private var entries: [Entry] = []
+
+    var panes: [VNCPaneView] { entries.compactMap(\.pane) }
+
+    func add(_ pane: VNCPaneView) {
+        entries.append(Entry(pane: pane))
+    }
+
+    func remove(_ pane: VNCPaneView) {
+        entries.removeAll { $0.pane == nil || $0.pane === pane }
+    }
+}
+
 /// A split-tree pane rendering a VNC / Apple Screen Sharing session.
 /// Owns the session and keyboard-capture objects for its lifetime; each
 /// pane is an independent session (splits never share one).
 final class VNCPaneView: SplitPaneView, ObservableObject {
 
     private nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "VNCPaneView")
+
+    // Across windows, skip the extra handshake when another pane already
+    // owns this Mac's media ports. The server handles aliases and other devices.
+    private static let registry = VNCPaneRegistry()
+    @Published fileprivate var showStandardFallback = false
+
+    fileprivate var highPerformanceInUse: Bool {
+        guard config.remoteSystem != .linux else { return false }
+        return Self.registry.panes.contains { other in
+            other !== self && !other.isClosed
+                && other.config.port == config.port
+                && other.config.host.caseInsensitiveCompare(config.host) == .orderedSame
+                && other.session.connectionState.isConnected
+                && other.session.isHighPerformanceMode
+                // The handshake distinguishes wayshare from a Mac even
+                // when the remote system preference is Automatic.
+                && other.session.serverUsesAppleModifierConvention
+        }
+    }
 
     /// Restoration flow marker. Panes created from the connection UI are
     /// `.none`; window-state restore stamps `.pendingReconnect`, cleared on
@@ -230,9 +270,12 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// persisted config remains untouched; VNCSession retains the active
     /// credentials across this handshake-level reconnect.
     fileprivate func switchQuickMode(_ mode: VNCQuickMode) {
+        guard !mode.requiresHighPerformance || !highPerformanceInUse else { return }
         var configuration = session.configuration
         mode.apply(to: &configuration)
-        _ = session.reconnect(with: configuration)
+        if session.reconnect(with: configuration) {
+            showStandardFallback = false
+        }
     }
 
     /// A typed password for this pane's first attempt, used only if the
@@ -404,6 +447,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         self.displayTitle = config.displayName
         self.windowId = windowId
         super.init(uuid: uuid, frame: .zero)
+        Self.registry.add(self)
         refreshPanePresentationTitle()
 
         backgroundColor = .black
@@ -713,7 +757,13 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
 
             guard !self.isClosed else { return }
             self.isPreparingConnection = false
-            self.session.configuration = prepared.configuration
+            var configuration = prepared.configuration
+            if configuration.videoQualityMode == .adaptive, self.highPerformanceInUse {
+                configuration.videoQualityMode = .standard
+                self.showStandardFallback = true
+                Self.logger.info("Another pane is using High Performance on this Mac. Connecting in Standard.")
+            }
+            self.session.configuration = configuration
             do {
                 try await self.session.connect(credentials: prepared.credentials)
             } catch {
@@ -1361,6 +1411,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
+        Self.registry.remove(self)
         #if os(iOS) && !targetEnvironment(macCatalyst)
         VNCPictureInPicture.shared.invalidate(self)
         #endif
@@ -1742,6 +1793,9 @@ struct VNCPaneRootView: View {
                 #endif
 
                 VNCSessionOverlay(pane: pane)
+                    .onChange(of: pane.session.highPerformanceFallbackReason) { _, reason in
+                        pane.showStandardFallback = reason != nil
+                    }
             }
         }
         #if os(iOS) && !targetEnvironment(macCatalyst)
@@ -1767,6 +1821,23 @@ struct VNCPaneRootView: View {
                     VNCCurtainNotice(requesting: pane.automaticCurtain == .requesting)
                         .frame(maxWidth: .infinity)
                         .padding(proxy.safeAreaInsets)
+                }
+            } else if pane.showStandardFallback, pane.session.connectionState.isConnected,
+                      pane.session.configuration.videoQualityMode == .standard,
+                      pane.session.isPresentingPicture {
+                GeometryReader { proxy in
+                    Text("Connected in Standard because High Performance was unavailable.")
+                        .font(.subheadline)
+                        .padding(12)
+                        .bannerBackground()
+                        .padding()
+                        .frame(maxWidth: .infinity)
+                        .padding(proxy.safeAreaInsets)
+                }
+                .allowsHitTesting(false)
+                .task {
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                    pane.showStandardFallback = false
                 }
             }
         }
@@ -2487,6 +2558,8 @@ private struct VNCQuickModeMenu: View {
     }
 
     var body: some View {
+        let highPerformanceAvailable = session.configuration.availableVideoQualityModes.contains(.adaptive)
+            && !pane.highPerformanceInUse
         Picker(selection: Binding(
             get: { selectedMode },
             set: { mode in
@@ -2507,10 +2580,6 @@ private struct VNCQuickModeMenu: View {
 
     private var selectedMode: VNCQuickMode? {
         VNCQuickMode(configuration: session.configuration)
-    }
-
-    private var highPerformanceAvailable: Bool {
-        session.configuration.availableVideoQualityModes.contains(.adaptive)
     }
 }
 
