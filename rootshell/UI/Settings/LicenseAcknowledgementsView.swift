@@ -226,6 +226,17 @@ struct LicenseAcknowledgementsView: View {
             ),
         ]
         #endif
+        #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        entries.append(
+            LicenseEntry(
+                name: "Merry",
+                licenseType: "MIT / Apache 2.0",
+                copyright: "Copyright (c) 2026 Locez",
+                repositoryURL: "https://github.com/locez/merry",
+                licenseText: mitApache2LicenseText
+            )
+        )
+        #endif
         #if STANDALONE
         entries.append(
             LicenseEntry(
@@ -739,8 +750,8 @@ struct LicenseAcknowledgementsView: View {
         """
         Licensed under either of:
 
-        • Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
-        • MIT License (http://opensource.org/licenses/MIT)
+        • Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+        • MIT License (https://opensource.org/license/mit)
 
         at your option.
 

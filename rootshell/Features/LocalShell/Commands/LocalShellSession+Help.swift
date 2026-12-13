@@ -47,6 +47,12 @@ extension LocalShellSession {
         let jqDesc = String(localized: "JSON processor", comment: "Help: jq description")
         let gitDesc = String(localized: "Git operations (libgit2)", comment: "Help: git description")
         let rgDesc = String(localized: "Fast regex search (ripgrep)", comment: "Help: rg description")
+        #if canImport(Merry) && !CHINA_BUILD
+        let merryDesc = String(localized: "Launch the Merry coding agent", comment: "Help: merry description")
+        let merryEntry = "\n  merry     - \(merryDesc)"
+        #else
+        let merryEntry = ""
+        #endif
         // say command disabled - crashes app (ios_system AVSpeechSynthesizer issue)
         #if CHINA_BUILD
         let vpnEntry = ""
@@ -82,7 +88,7 @@ extension LocalShellSession {
   git       - \(gitDesc)
   bat       - \(batDesc)
   jq        - \(jqDesc)
-  rg        - \(rgDesc)
+  rg        - \(rgDesc)\(merryEntry)
 
 \(mediaHeader)
   imgcat    - \(imgcatDesc)

@@ -115,6 +115,11 @@ private enum SearchBuild {
     #else
     static let hasActivityKit = false
     #endif
+    #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+    static let hasMerry = true
+    #else
+    static let hasMerry = false
+    #endif
     static var hasBrightnessBoost: Bool {
         if #available(iOS 26.0, macOS 26.0, *) { return true }
         return false
@@ -393,7 +398,7 @@ extension SettingsSearchDestination {
                  keywords: ["redact", "privacy", "pii", "mask", "hide", "email", "name", "screenshot", "recording", "sensitive"])
         case .acknowledgements:
             Meta(section: .about, title: String(localized: "Acknowledgements"), systemImage: "doc.text",
-                 keywords: ["licenses", "credits"])
+                 keywords: ["licenses", "credits"] + (SearchBuild.hasMerry ? ["merry", "locez"] : []))
         case .openSSHImport:
             Meta(section: .general, title: String(localized: "Import from OpenSSH"), systemImage: "key.horizontal",
                  keywords: ["ssh config", "ssh_config", "import", "migrate", ".ssh", "identityfile", "openssh", "hosts"])

@@ -73,7 +73,8 @@ extension LocalShellSession {
 
 usage: merry [options]
 
-Merry coding agent. Uses the model selected in Settings > AI Assistant.
+Merry coding agent by Locez (https://github.com/locez/merry)
+Uses the model selected in Settings > AI Assistant.
 
 Options:
   -m, --model <id>   Use this model instead of the selected one

@@ -44,6 +44,9 @@ class CompletionProvider {
         #if !CHINA_BUILD
         commands.append("vpn")
         #endif
+        #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        commands.append("merry")
+        #endif
 
         return commands.sorted()
     }()
