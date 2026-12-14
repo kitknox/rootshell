@@ -22,7 +22,7 @@ enum UserDefaultsMigration {
     }
 
     static func migrateIfNeeded() {
-        migrateTextContrast()
+        undoTextContrastPin()
         migrateTouchScrollMode()
         migrateTouchKeyboardCompactHeight()
         // The migration may have written an explicit value to `scrollModeEnabled`.
@@ -31,15 +31,17 @@ enum UserDefaultsMigration {
         NotificationCenter.default.post(name: .touchModeChanged, object: nil)
     }
 
-    /// Before the new default, no stored value meant contrast correction was off.
-    /// Run once before settings bootstrap so a later reset can use the new default.
-    private static func migrateTextContrast() {
+    /// 1.0.20-193 pinned upgraders to off, writing past the store. Toggles get a sync
+    /// stamp, so an unstamped `false` behind that build's marker is the pin: clear it.
+    private static func undoTextContrastPin() {
         let defaults = UserDefaults.standard
-        let marker = "textContrastDefaultMigrated"
+        let marker = "textContrastPinUndone"
         guard !defaults.bool(forKey: marker), !SettingsStore.looksCorrupted() else { return }
         let key = Settings.Palette.improveTextContrast.name
-        if UserDefaultsBackup.hasBackup && !persistentDomainContains(key) {
-            defaults.set(false, forKey: key)
+        if defaults.bool(forKey: "textContrastDefaultMigrated"),
+           persistentDomainContains(key), !defaults.bool(forKey: key),
+           SettingsSyncCoordinator.shared.meta(for: key)?.modifiedAt == nil {
+            defaults.removeObject(forKey: key)
         }
         defaults.set(true, forKey: marker)
     }
