@@ -1,6 +1,7 @@
 // EffectShowcaseView.swift
 // rootshell
 
+import RootshellEffects
 import SwiftUI
 
 /// Presented by the settings page, independently of the lifetime of its rows.
@@ -23,7 +24,7 @@ struct EffectShowcaseView: View {
                 (Color(hex: effect.themeColors.background) ?? .black)
                 if let aquarium = effect.asEffect(AquariumEffect.self) {
                     AquariumView(effect: aquarium, showcase: true)
-                        .blendMode(aquarium.aquariumPalette.isLight ? .multiply : .plusLighter)
+                        .blendMode(aquarium.isLightBackground ? .multiply : .plusLighter)
                     Text("Showcase preview · terminal intensity is unchanged")
                         .font(.caption)
                         .padding(10)

@@ -5,6 +5,7 @@
 //  Photo background effect with opacity presets, CIFilter support, and Ken Burns animation
 //
 
+import RootshellEffects
 import UIKit
 import SwiftUI
 import Combine

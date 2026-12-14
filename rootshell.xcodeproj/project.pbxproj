@@ -284,8 +284,11 @@
 		47LA00092F360000AABB0009 /* SessionActivityWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47LA00022F360000AABB0002 /* SessionActivityWidgetExtension.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		47LG20012F680000AABB0001 /* libgit2 in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47B617122FF30000AABB0001 /* libgit2 */; };
 		47PKG0112F900000AABB0011 /* RootshellPushKit in Frameworks */ = {isa = PBXBuildFile; productRef = 47PKG0012F900000AABB0001 /* RootshellPushKit */; };
+		47EFF0112F900000AABB0011 /* RootshellEffects in Frameworks */ = {isa = PBXBuildFile; productRef = 47EFF0012F900000AABB0001 /* RootshellEffects */; };
 		47PKG0122F900000AABB0012 /* RootshellPushKit in Frameworks */ = {isa = PBXBuildFile; productRef = 47PKG0022F900000AABB0002 /* RootshellPushKit */; };
+		47EFF0122F900000AABB0012 /* RootshellEffects in Frameworks */ = {isa = PBXBuildFile; productRef = 47EFF0022F900000AABB0002 /* RootshellEffects */; };
 		47PKG0132F900000AABB0013 /* RootshellPushKit in Frameworks */ = {isa = PBXBuildFile; productRef = 47PKG0032F900000AABB0003 /* RootshellPushKit */; };
+		47EFF0132F900000AABB0013 /* RootshellEffects in Frameworks */ = {isa = PBXBuildFile; productRef = 47EFF0032F900000AABB0003 /* RootshellEffects */; };
 		47PKG0142F900000AABB0014 /* RootshellPushKit in Frameworks */ = {isa = PBXBuildFile; productRef = 47PKG0042F900000AABB0004 /* RootshellPushKit */; };
 		47PSH0092F900000AABB0009 /* PushNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47PSH0022F900000AABB0002 /* PushNotificationService.appex */; platformFilters = (ios, maccatalyst, xros, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		47PSH0192F900000AABB0019 /* PushNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47PSH0022F900000AABB0002 /* PushNotificationService.appex */; platformFilters = (ios, maccatalyst, xros, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -1148,6 +1151,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				47PKG0122F900000AABB0012 /* RootshellPushKit in Frameworks */,
+				47EFF0122F900000AABB0012 /* RootshellEffects in Frameworks */,
 				A9BBF874025632A0FE5F4495 /* SwiftkubeClient in Frameworks */,
 				206884FA83075DDFB6893CD2 /* jq_ios in Frameworks */,
 				9D2889305CBF0BECCF672E98 /* libc++.tbd in Frameworks */,
@@ -1233,6 +1237,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				47PKG0132F900000AABB0013 /* RootshellPushKit in Frameworks */,
+				47EFF0132F900000AABB0013 /* RootshellEffects in Frameworks */,
 				47CD00000E00000000000000 /* SwiftkubeClient in Frameworks */,
 				47CD00000F00000000000000 /* jq_ios in Frameworks */,
 				47CD00001000000000000000 /* libc++.tbd in Frameworks */,
@@ -1272,6 +1277,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				47PKG0112F900000AABB0011 /* RootshellPushKit in Frameworks */,
+				47EFF0112F900000AABB0011 /* RootshellEffects in Frameworks */,
 				477408A52ED5F6B60035CE92 /* SwiftkubeClient in Frameworks */,
 				47A85EE92EE639FB005A0B9C /* jq_ios in Frameworks */,
 				47D8B28B2ECAC24B00CA99EC /* libc++.tbd in Frameworks */,
@@ -1802,6 +1808,7 @@
 			name = "rootshell-china";
 			packageProductDependencies = (
 				47PKG0032F900000AABB0003 /* RootshellPushKit */,
+				47EFF0032F900000AABB0003 /* RootshellEffects */,
 				4739D0592ED3A4F4000EE57A /* Citadel */,
 				477408922ED51B9F0035CE92 /* Yams */,
 				477408A42ED5F6B60035CE92 /* SwiftkubeClient */,
@@ -1877,6 +1884,7 @@
 			name = rootshell;
 			packageProductDependencies = (
 				47PKG0012F900000AABB0001 /* RootshellPushKit */,
+				47EFF0012F900000AABB0001 /* RootshellEffects */,
 				4739D0592ED3A4F4000EE57A /* Citadel */,
 				477408922ED51B9F0035CE92 /* Yams */,
 				477408A42ED5F6B60035CE92 /* SwiftkubeClient */,
@@ -2003,6 +2011,7 @@
 			name = "rootshell-standalone";
 			packageProductDependencies = (
 				47PKG0022F900000AABB0002 /* RootshellPushKit */,
+				47EFF0022F900000AABB0002 /* RootshellEffects */,
 				4739D0592ED3A4F4000EE57A /* Citadel */,
 				477408922ED51B9F0035CE92 /* Yams */,
 				477408A42ED5F6B60035CE92 /* SwiftkubeClient */,
@@ -2154,6 +2163,7 @@
 				47FLA0002FFA0000AABB0000 /* XCRemoteSwiftPackageReference "fluidaudio-rootshell" */,
 				47AE22000000000000000001 /* XCRemoteSwiftPackageReference "merry-rootshell" */,
 				47PKG0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellPushKit" */,
+				47EFF0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellEffects" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 47D8B2432ECAAE7F00CA99EC /* Products */;
@@ -7258,6 +7268,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/RootshellPushKit;
 		};
+		47EFF0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellEffects" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/RootshellEffects;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -7584,15 +7598,30 @@
 			package = 47PKG0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellPushKit" */;
 			productName = RootshellPushKit;
 		};
+		47EFF0012F900000AABB0001 /* RootshellEffects */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47EFF0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellEffects" */;
+			productName = RootshellEffects;
+		};
 		47PKG0022F900000AABB0002 /* RootshellPushKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 47PKG0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellPushKit" */;
 			productName = RootshellPushKit;
 		};
+		47EFF0022F900000AABB0002 /* RootshellEffects */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47EFF0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellEffects" */;
+			productName = RootshellEffects;
+		};
 		47PKG0032F900000AABB0003 /* RootshellPushKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 47PKG0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellPushKit" */;
 			productName = RootshellPushKit;
+		};
+		47EFF0032F900000AABB0003 /* RootshellEffects */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47EFF0002F900000AABB0000 /* XCLocalSwiftPackageReference "Packages/RootshellEffects" */;
+			productName = RootshellEffects;
 		};
 		47PKG0042F900000AABB0004 /* RootshellPushKit */ = {
 			isa = XCSwiftPackageProductDependency;

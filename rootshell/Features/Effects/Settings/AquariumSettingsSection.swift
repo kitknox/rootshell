@@ -1,6 +1,7 @@
 // AquariumSettingsSection.swift
 // rootshell
 
+import RootshellEffects
 import SwiftUI
 import UIKit
 

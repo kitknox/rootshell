@@ -5,6 +5,7 @@
 //  SwiftUI view for video background effect
 //
 
+import RootshellEffects
 import SwiftUI
 
 /// SwiftUI view that renders a video background effect

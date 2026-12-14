@@ -6,6 +6,7 @@
 //  edited, and the effect's main controls. Everything else is on its page.
 //
 
+import RootshellEffects
 import Combine
 import SwiftUI
 import UIKit

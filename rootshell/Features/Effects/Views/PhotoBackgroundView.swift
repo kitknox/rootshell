@@ -5,6 +5,7 @@
 //  SwiftUI view for photo background effect with optional Ken Burns animation
 //
 
+import RootshellEffects
 import SwiftUI
 
 struct PhotoBackgroundView: View {

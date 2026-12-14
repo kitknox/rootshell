@@ -4,6 +4,7 @@
 // The stage at the top of Settings → Background Effect: the device with each
 // area's effect drawn in, beside a live close-up of the area being edited.
 
+import RootshellEffects
 import SwiftUI
 import UIKit
 

@@ -5,6 +5,7 @@
 //  Top-level Settings section views.
 //
 
+import RootshellEffects
 import SwiftUI
 
 struct SettingsAppearanceSection: View {

@@ -1,3 +1,4 @@
+import RootshellEffects
 import UIKit
 import Combine
 import os
@@ -6,7 +7,7 @@ import GhosttyKit
 /// Terminal scroll views moving under a finger or coasting. Ambient effects
 /// pause meanwhile; their frames make the coast stutter.
 enum TerminalScrollActivity {
-    static let didChange = Notification.Name("TerminalScrollActivityDidChange")
+    static let didChange = EffectEnvironment.scrollActivityChanged
     private static var scrolling: Set<ObjectIdentifier> = []
     static var isActive: Bool { !scrolling.isEmpty }
 

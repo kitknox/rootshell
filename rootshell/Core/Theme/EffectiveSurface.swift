@@ -7,6 +7,7 @@
 //  sheets and the color ghostty reports to programs all derive from it.
 //
 
+import RootshellEffects
 import SwiftUI
 import UIKit
 

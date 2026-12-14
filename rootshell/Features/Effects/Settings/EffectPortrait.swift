@@ -4,6 +4,7 @@
 // Flat illustrations of each background effect, drawn in the terminal theme,
 // for the effect tiles and the device overview on the Background Effect page.
 
+import RootshellEffects
 import SwiftUI
 
 nonisolated enum EffectPortraitKind: Equatable, Sendable {

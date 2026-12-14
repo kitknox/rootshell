@@ -5,6 +5,7 @@
 //  Video background effect implementation conforming to TerminalEffect protocol
 //
 
+import RootshellEffects
 import SwiftUI
 import Combine
 

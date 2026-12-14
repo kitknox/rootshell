@@ -2,6 +2,7 @@
 // rootshell
 
 #if !CHINA_BUILD
+import RootshellEffects
 import Foundation
 import CoreLocation
 

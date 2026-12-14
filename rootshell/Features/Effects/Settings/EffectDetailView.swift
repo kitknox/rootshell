@@ -3,6 +3,7 @@
 //
 // Every setting for one background effect, under a live preview of it.
 
+import RootshellEffects
 import SwiftUI
 import PhotosUI
 import UIKit

@@ -6,6 +6,7 @@
 //  theme's palette using RBF-weighted Gaussian blending (gowall-style).
 //
 
+import RootshellEffects
 import Foundation
 import CoreImage
 

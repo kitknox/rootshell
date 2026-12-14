@@ -5,6 +5,7 @@
 //  Created by Kit Knox / Rootshell LLC on 11/16/25.
 //
 
+import RootshellEffects
 import SwiftUI
 import Combine
 import GhosttyKit
@@ -49,6 +50,12 @@ struct RootShellApp: App {
     @MainActor private static var didRunAppStartupTasks = false
 
     init() {
+        EffectEnvironment.configure(
+            intervalScale: { PowerManager.shared.effectIntervalScale },
+            isScrolling: { TerminalScrollActivity.isActive },
+            makeTextTracker: { TextRegionTracker() }
+        )
+
         let appInit = LaunchSignposts.begin("launch.appInit")
         defer { LaunchSignposts.end("launch.appInit", appInit) }
 

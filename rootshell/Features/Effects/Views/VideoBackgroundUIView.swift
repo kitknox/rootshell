@@ -5,6 +5,7 @@
 //  UIKit view for video background playback with seamless looping
 //
 
+import RootshellEffects
 import UIKit
 import AVFoundation
 import CoreImage

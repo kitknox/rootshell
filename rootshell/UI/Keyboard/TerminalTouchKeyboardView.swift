@@ -1,4 +1,5 @@
 #if !os(visionOS) && !targetEnvironment(macCatalyst)
+import RootshellEffects
 import UIKit
 import Combine
 import SwiftUI

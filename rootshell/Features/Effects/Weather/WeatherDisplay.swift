@@ -3,6 +3,7 @@
 // Names, symbols, and units shared by Live Weather settings and the sidebar.
 
 #if !CHINA_BUILD
+import RootshellEffects
 import Foundation
 
 extension WeatherConditionKind {

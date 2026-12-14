@@ -5,6 +5,7 @@
 //  Theme, font, cursor, selection, transparency, palette, and effect keys.
 //
 
+import RootshellEffects
 import Foundation
 
 extension AppearanceManager.AppearanceMode: SettingValue {}

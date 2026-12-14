@@ -6,6 +6,7 @@
 //  Extracted for build parallelization.
 //
 
+import RootshellEffects
 import SwiftUI
 import GhosttyKit
 import os

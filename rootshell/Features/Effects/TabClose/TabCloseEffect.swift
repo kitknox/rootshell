@@ -1,24 +1,9 @@
+import RootshellEffects
 import MetalKit
 import SwiftUI
 import UIKit
 
-nonisolated enum TabCloseEffect: String, CaseIterable, SettingValue {
-    case off
-    case blackHole = "black-hole"
-    case glass = "shattered-glass"
-    case slime = "dripping-slime"
-    case crt = "crt-power-off"
-
-    var title: String {
-        switch self {
-        case .off: String(localized: "Off")
-        case .blackHole: String(localized: "Black Hole")
-        case .glass: String(localized: "Shattered Glass")
-        case .slime: String(localized: "Dripping Slime")
-        case .crt: String(localized: "CRT Power-Off")
-        }
-    }
-}
+extension TabCloseEffect: SettingValue {}
 
 extension TabModel {
     /// Called at the committed close, while the renderer still owns its last frame.
@@ -71,7 +56,7 @@ final class TabCloseEffectStage: UIView {
             let selected = effect
             Task { @MainActor [weak self] in
                 guard self?.effect == selected else { return }
-                TabCloseGPU.shared?.warm(selected)
+                TabCloseMetalView.warm(selected)
             }
         }
     }
@@ -96,7 +81,7 @@ final class TabCloseEffectStage: UIView {
         guard frame.width >= 1, frame.height >= 1 else { return }
         stop()
         guard let source = snapshot(host: host, frame: frame, fill: tab.focusedTerminal?.paneBackgroundColor),
-              let next = TabCloseMetalView(effect: effect, source: source) else { return }
+              let next = TabCloseMetalView(effect: effect, source: source, drawProhibited: { Ghostty.isSecureDrawProhibitedAtomic }) else { return }
         if effect == .blackHole || effect == .slime {
             // The hole lenses whatever is revealed behind it; thin slime refracts it.
             let outgoing = tab.id

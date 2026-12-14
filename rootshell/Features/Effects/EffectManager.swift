@@ -5,6 +5,7 @@
 //  Manages terminal visual effects across the app
 //
 
+import RootshellEffects
 import Foundation
 import Combine
 import SwiftUI

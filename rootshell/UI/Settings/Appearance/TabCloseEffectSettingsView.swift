@@ -1,3 +1,4 @@
+import RootshellEffects
 import SwiftUI
 
 struct TabCloseEffectSettingsView: View {
@@ -83,7 +84,7 @@ struct TabCloseEffectSettingsView: View {
         let finished: () -> Void
 
         func makeUIView(context: Context) -> UIView {
-            guard let player = TabCloseMetalView(effect: effect, source: image) else {
+            guard let player = TabCloseMetalView(effect: effect, source: image, drawProhibited: { Ghostty.isSecureDrawProhibitedAtomic }) else {
                 DispatchQueue.main.async { finished() }
                 return UIView()
             }
