@@ -86,7 +86,7 @@ struct SSHKeyGenerateView: View {
                             Text("Key Type")
                             Spacer()
                             Text(selectionShortLabel)
-                                .foregroundStyle(.secondary)
+                                .themedForeground(.secondary)
                                 .lineLimit(1)
                         }
                     }
@@ -113,7 +113,7 @@ struct SSHKeyGenerateView: View {
                                     }
                                 }
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                             }
                         }
                         .padding(.vertical, 2)
@@ -138,12 +138,12 @@ struct SSHKeyGenerateView: View {
                                         Label("This Device Only", systemImage: "iphone")
                                         Spacer()
                                         Image(systemName: "lock.fill")
-                                            .foregroundStyle(.secondary)
+                                            .themedForeground(.secondary)
                                             .font(.caption)
                                     }
                                     Text("Secure Enclave keys are bound to this device and cannot be backed up or synced.")
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .themedForeground(.secondary)
                                 } else {
                                     Picker("Key Storage", selection: $storageLevel) {
                                         ForEach(KeyStorageLevel.allCases, id: \.self) { level in
@@ -155,7 +155,7 @@ struct SSHKeyGenerateView: View {
 
                                     Text(storageLevel.description)
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .themedForeground(.secondary)
                                 }
                             }
                             .padding(.vertical, 4)
@@ -177,7 +177,7 @@ struct SSHKeyGenerateView: View {
 
                                 Text(authRequirement.description)
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .themedForeground(.secondary)
 
                                 if authRequirement != .none {
                                     HStack {
@@ -185,13 +185,13 @@ struct SSHKeyGenerateView: View {
                                             .foregroundStyle(.tint)
                                         Text("Uses \(SSHKeyAuthManager.shared.biometricTypeName) or device passcode")
                                             .font(.caption)
-                                            .foregroundColor(.secondary)
+                                            .themedForeground(.secondary)
                                     }
 
                                     if storageLevel == .iCloudSync {
                                         Text(KeyAuthRequirement.iCloudAuthenticationAdvisory)
                                             .font(.caption)
-                                            .foregroundColor(.secondary)
+                                            .themedForeground(.secondary)
                                     }
                                 }
                             }
@@ -210,10 +210,10 @@ struct SSHKeyGenerateView: View {
                     Section {
                         HStack {
                             Image(systemName: "lightbulb.fill")
-                                .foregroundColor(.yellow)
+                                .themedForeground(.yellow)
                             Text("Consider enabling authentication in Security Options for additional protection of your private key.")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                         .themedRow()
                     }
@@ -241,10 +241,10 @@ struct SSHKeyGenerateView: View {
                     Section {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "clock.fill")
-                                .foregroundColor(.orange)
+                                .themedForeground(.orange)
                             Text(generationTimeNote)
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                         .themedRow()
                     }
@@ -540,7 +540,7 @@ private struct SSHKeyTypeSelectionList: View {
                 if let iconColor {
                     Image(systemName: systemImage)
                         .font(.system(size: 17))
-                        .foregroundStyle(iconColor)
+                        .themedForeground(iconColor)
                         .frame(width: 28, height: 28)
                         .accessibilityHidden(true)
                 } else {
@@ -552,7 +552,7 @@ private struct SSHKeyTypeSelectionList: View {
                         .foregroundStyle(.primary)
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .themedForeground(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -604,6 +604,7 @@ private struct SSHKeyTypeSelectionList: View {
 /// (authorized_keys line) is the only exportable artifact — the private key
 /// can never be read.
 private struct GeneratedSecureEnclaveKeyResultView: View {
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
     let key: SSHKey
     let onDone: () -> Void
 
@@ -611,19 +612,20 @@ private struct GeneratedSecureEnclaveKeyResultView: View {
     @State private var copied = false
 
     var body: some View {
+        let copyTint: Color = copied ? .green : .blue
         NavigationStack {
             Form {
                 Section {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "checkmark.shield.fill")
-                            .foregroundStyle(.green)
+                            .themedForeground(.green)
                             .font(.title2)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Key created in the Secure Enclave")
                                 .font(.subheadline.bold())
                             Text("The private key never leaves this device. Install the public key below on your server to use it.")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                     }
                     .themedRow()
@@ -634,7 +636,7 @@ private struct GeneratedSecureEnclaveKeyResultView: View {
                         HStack {
                             Text("Public Key (authorized_keys)")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                             Spacer()
                             Button {
                                 UIPasteboard.general.string = publicKeyLine
@@ -647,7 +649,7 @@ private struct GeneratedSecureEnclaveKeyResultView: View {
                                 .font(.caption)
                             }
                             .buttonStyle(.bordered)
-                            .tint(copied ? .green : .blue)
+                            .tint(sheetThemeColors?.rowLabels?.adjusted(copyTint) ?? copyTint)
                             .disabled(publicKeyLine.isEmpty)
                         }
                         Text(publicKeyLine.isEmpty ? "…" : publicKeyLine)

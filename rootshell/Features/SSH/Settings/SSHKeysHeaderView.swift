@@ -49,6 +49,7 @@ struct SSHKeysHeaderView: View {
         let scale = min(max(bannerHeight / 100, 0.72), 1.16)
         let palette = palette
         label
+            .themedSurface(palette.waterBottom)
             .frame(maxWidth: width > 0 ? max(width * 0.48, 150) : 200, alignment: .trailing)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
             .padding(.vertical, 12)
@@ -104,7 +105,7 @@ struct SSHKeysHeaderView: View {
                  ? String(localized: "Tap + to generate or import one", comment: "SSH keys header, empty state")
                  : String(localized: "Stored in the Keychain", comment: "SSH keys header subtitle"))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .themedForeground(.secondary)
         }
         .multilineTextAlignment(.trailing)
         .lineLimit(3)

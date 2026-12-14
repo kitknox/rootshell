@@ -225,13 +225,13 @@ struct NativeSecurityKeyView: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(key.algorithm.label).font(.subheadline.weight(.medium))
-                            Text(key.application).font(.caption).foregroundStyle(.secondary)
+                            Text(key.application).font(.caption).themedForeground(.secondary)
                             Text("SHA256:\(key.fingerprint)").font(.caption.monospaced())
-                                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .themedForeground(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                         if exists {
-                            Text("Imported").font(.caption).foregroundStyle(.secondary)
+                            Text("Imported").font(.caption).themedForeground(.secondary)
                         } else {
                             Image(systemName: selected?.id == key.id ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(.tint)

@@ -57,10 +57,10 @@ struct SSHKeyDetailView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Unlock Required", systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.orange)
+                            .themedForeground(.orange)
                         Text("This key was imported with a passphrase on another device. Unlock it once to use it here.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                         Button {
                             unlockPassphrase = ""
                             showingUnlockAlert = true
@@ -83,7 +83,7 @@ struct SSHKeyDetailView: View {
                             .scaleEffect(0.8)
                         Text("Loading public key...")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .padding(.vertical, 4)
                     .themedRow()
@@ -100,7 +100,7 @@ struct SSHKeyDetailView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Run this on the server to append the key to ~/.ssh/authorized_keys with the permissions sshd expects.")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .themedForeground(.secondary)
                                 CopyableValueBlock(
                                     title: String(localized: "Shell Command", comment: "Manual key install: command to run on the server"),
                                     value: manualInstallCommand
@@ -148,7 +148,7 @@ struct SSHKeyDetailView: View {
                     LabeledRow(label: String(localized: "User Verification"), value: credential.requireVerification
                         ? String(localized: "Required") : String(localized: "Preferred")).themedRow()
                     Text("ECDSA P-256 uses classical signatures. A post-quantum SSH key exchange protects the connection separately.")
-                        .font(.caption).foregroundStyle(.secondary).themedRow()
+                        .font(.caption).themedForeground(.secondary).themedRow()
                 }
                 if currentKey.externalAgentInfo != nil || currentKey.nativeFIDO2Info != nil {
                     LabeledRow(label: "Algorithm", value: currentKey.effectiveSSHKeyTypeString)
@@ -181,7 +181,7 @@ struct SSHKeyDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(String(localized: "Socket", comment: "Agent key field: socket path"))
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                         Text(ExternalSSHAgentRegistry.shared.resolveSocketPath(for: agentInfo, publicKeyBlob: currentKey.publicKeyBlob))
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
@@ -210,7 +210,7 @@ struct SSHKeyDetailView: View {
                             } else if let agentAvailability {
                                 Text(agentAvailability.message)
                                     .font(.caption)
-                                    .foregroundColor(agentAvailability.ok ? .green : .red)
+                                    .themedForeground(agentAvailability.ok ? .green : .red)
                             }
                         }
                     }
@@ -253,11 +253,11 @@ struct SSHKeyDetailView: View {
                         HStack {
                             Text("Certificate Authority")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                             Spacer()
                             Text(cert.caKeyType)
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                             Button {
                                 UIPasteboard.general.string = cert.caFingerprint
                             } label: {
@@ -269,7 +269,7 @@ struct SSHKeyDetailView: View {
                         Text(cert.caFingerprint)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -331,7 +331,7 @@ struct SSHKeyDetailView: View {
                         Text("Priority")
                         Spacer()
                         Text("\(priority + 1) of \(sshKeyManager.defaultKeyIDs.count)")
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
 
@@ -343,7 +343,7 @@ struct SSHKeyDetailView: View {
             } footer: {
                 if defaultKeyAttemptCount > 6 {
                     Text("Warning: SSH servers typically allow only 6 authentication attempts, and a key with a certificate uses two (certificate, then plain key). Consider removing some default keys.")
-                        .foregroundColor(.orange)
+                        .themedForeground(.orange)
                 } else {
                     Text("Default keys are tried in order when connecting following the selected key")
                 }
@@ -357,7 +357,7 @@ struct SSHKeyDetailView: View {
                         Label("Storage", systemImage: "person.badge.key.fill")
                         Spacer()
                         Text("Passkey Provider")
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 } else {
@@ -365,7 +365,7 @@ struct SSHKeyDetailView: View {
                         Label("Storage", systemImage: currentKey.storageLevel.iconName)
                         Spacer()
                         Text(currentKey.storageLevel.displayName)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 }
@@ -387,7 +387,7 @@ struct SSHKeyDetailView: View {
                         }
                         Spacer()
                         Text(currentKey.authRequirement.displayName)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 }
@@ -398,7 +398,7 @@ struct SSHKeyDetailView: View {
                         Text("Last Modified")
                         Spacer()
                         Text(formatDate(modifiedDate))
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 }
@@ -411,15 +411,15 @@ struct SSHKeyDetailView: View {
                 if currentKey.isPasskey {
                     Text("The passkey and its per-use verification are managed by your passkey provider (iCloud Keychain or a third-party manager like 1Password). Its private key cannot be viewed, exported, or reconfigured by rootshell.")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                         .themedRow()
                 } else if currentKey.nativeFIDO2Info != nil {
                     Text("This resident OpenSSH key uses USB in rootshell Standalone on Mac or NFC on iPhone. Each signature requires verification. The reference stays on this device. Import it separately on compatible devices.")
-                        .font(.caption).foregroundStyle(.secondary).themedRow()
+                        .font(.caption).themedForeground(.secondary).themedRow()
                 } else if currentKey.externalAgentInfo != nil {
                     Text("This key is served by an SSH agent on this Mac. It stays on this device and its security is managed by the agent, so storage and authentication settings can't be changed here.")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                         .themedRow()
                 } else if currentKey.secureEnclaveInfo == nil {
                     Button(action: {
@@ -434,7 +434,7 @@ struct SSHKeyDetailView: View {
                 } else {
                     Text("This key is generated in and bound to this device's Secure Enclave. Its protection cannot be exported, backed up, synced, or changed after creation.")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                         .themedRow()
                 }
             }
@@ -580,7 +580,7 @@ struct SSHKeyDetailView: View {
                                 .multilineTextAlignment(.leading)
                             Image(systemName: "pencil")
                                 .font(.subheadline)
-                                .foregroundStyle(accentColor)
+                                .themedForeground(accentColor)
                         }
                     }
                     .buttonStyle(.plain)
@@ -588,24 +588,26 @@ struct SSHKeyDetailView: View {
 
                     Text(keySummary)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .themedForeground(.secondary)
                 }
             }
 
             FlowLayout(spacing: 6) {
                 ForEach(statusChips) { chip in
+                    let fill = chip.tint.opacity(0.15)
                     HStack(spacing: 4) {
                         Image(systemName: chip.systemImage)
                             .imageScale(.small)
                         Text(chip.title)
                     }
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(chip.tint)
+                    .themedForeground(chip.tint)
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(chip.tint.opacity(0.15), in: Capsule())
+                    .themedSurface(fill)
+                    .background(fill, in: Capsule())
                 }
             }
 
@@ -899,12 +901,14 @@ private struct KeyActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let fill = tint.opacity(configuration.isPressed ? 0.26 : 0.14)
+        return configuration.label
             .font(.caption.weight(.medium))
-            .foregroundStyle(tint)
+            .themedForeground(tint)
             .frame(maxWidth: .infinity, minHeight: 50)
             .padding(.vertical, 4)
-            .background(tint.opacity(configuration.isPressed ? 0.26 : 0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .themedSurface(fill)
+            .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
@@ -919,7 +923,7 @@ struct LabeledRow: View {
             Text(label)
             Spacer()
             Text(value)
-                .foregroundColor(.secondary)
+                .themedForeground(.secondary)
         }
     }
 }

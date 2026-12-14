@@ -51,7 +51,7 @@ struct YubiKeyPINChangeView: View {
 
                         Text("Enter your current PIN and choose a new one")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.top, 20)
@@ -62,7 +62,7 @@ struct YubiKeyPINChangeView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Current PIN")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .themedForeground(.secondary)
 
                             SecureField("Enter current PIN", text: $oldPIN)
                                 .textContentType(.password)
@@ -79,7 +79,7 @@ struct YubiKeyPINChangeView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("New PIN")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .themedForeground(.secondary)
 
                             SecureField("Enter new PIN", text: $newPIN)
                                 .textContentType(.newPassword)
@@ -100,7 +100,7 @@ struct YubiKeyPINChangeView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Confirm New PIN")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .themedForeground(.secondary)
 
                             SecureField("Re-enter new PIN", text: $confirmPIN)
                                 .textContentType(.newPassword)
@@ -120,30 +120,30 @@ struct YubiKeyPINChangeView: View {
                         if showMismatchError {
                             HStack(spacing: 6) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.red)
+                                    .themedForeground(.red)
                                 Text("New PINs do not match")
                                     .font(.caption)
-                                    .foregroundStyle(.red)
+                                    .themedForeground(.red)
                             }
                         }
 
                         if showLengthError {
                             HStack(spacing: 6) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.red)
+                                    .themedForeground(.red)
                                 Text("PIN must be 6-8 characters")
                                     .font(.caption)
-                                    .foregroundStyle(.red)
+                                    .themedForeground(.red)
                             }
                         }
 
                         if oldPIN == newPIN && !newPIN.isEmpty {
                             HStack(spacing: 6) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
+                                    .themedForeground(.orange)
                                 Text("New PIN must be different from current PIN")
                                     .font(.caption)
-                                    .foregroundStyle(.orange)
+                                    .themedForeground(.orange)
                             }
                         }
                     }
@@ -154,7 +154,7 @@ struct YubiKeyPINChangeView: View {
                         Text("PIN Requirements")
                             .font(.caption)
                             .fontWeight(.medium)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
 
                         VStack(alignment: .leading, spacing: 4) {
                             requirementRow("6-8 characters", met: newPIN.count >= 6 && newPIN.count <= 8)
@@ -164,6 +164,7 @@ struct YubiKeyPINChangeView: View {
                     .padding(.horizontal)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .themedSurface(Color(uiColor: .tertiarySystemBackground))
                     .background(Color(uiColor: .tertiarySystemBackground))
                     .cornerRadius(12)
                     .padding(.horizontal)
@@ -191,6 +192,7 @@ struct YubiKeyPINChangeView: View {
             #if !os(visionOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
+            .themedList()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -213,11 +215,11 @@ struct YubiKeyPINChangeView: View {
     private func requirementRow(_ text: String, met: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: met ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(met ? .green : .secondary)
+                .themedForeground(met ? .green : .secondary)
                 .font(.caption)
             Text(text)
                 .font(.caption)
-                .foregroundStyle(met ? .primary : .secondary)
+                .themedForeground(met ? .primary : .secondary)
         }
     }
 

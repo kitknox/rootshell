@@ -58,11 +58,11 @@ struct SSHKeyManagementView: View {
                     YubiKeyManagementView()
                 } label: {
                     HStack {
-                        Image(systemName: "key.viewfinder").foregroundStyle(.orange)
+                        Image(systemName: "key.viewfinder").themedForeground(.orange)
                         Text("YubiKey")
                         Spacer()
                         let yubiKeyCount = sshKeyManager.savedKeys.filter { $0.yubiKeyInfo != nil }.count
-                        if yubiKeyCount > 0 { Text("\(yubiKeyCount) keys").foregroundColor(.secondary).font(.subheadline) }
+                        if yubiKeyCount > 0 { Text("\(yubiKeyCount) keys").themedForeground(.secondary).font(.subheadline) }
                     }
                 }.themedRow()
             } header: {
@@ -210,37 +210,35 @@ struct SSHKeyRow: View {
                     if let priority = defaultPriority {
                         // Show priority badge for default keys
                         HStack(spacing: 2) {
-                            Image(systemName: "star.fill").font(.caption2)
+                            Image(systemName: "star.fill")
                             if priority > 0 { Text("\(priority + 1)").font(.caption2.bold()) }
-                        }.foregroundColor(.yellow).padding(.horizontal, 4).padding(.vertical, 2).background(Color.yellow.opacity(0.2)).cornerRadius(4)
+                        }
+                        .keyStatusBadge(.yellow)
                     }
 
                     if key.hasManagedCertificate, let expiry = key.managedCertificateExpiry {
                         // OpenPubkey / Smallstep badge: colored by how soon the app
                         // must renew (OpenPubkey: ID token expiry; step-ca: cert expiry).
                         let expired = expiry.timeIntervalSinceNow <= 0
-                        Image(systemName: expired ? "person.badge.key.fill" : "person.badge.key").font(.caption2).foregroundColor(
-                            managedCertificateBadgeColor(expiry)
-                        ).padding(.horizontal, 4).padding(.vertical, 2).background(managedCertificateBadgeColor(expiry).opacity(0.2)).cornerRadius(4)
+                        Image(systemName: expired ? "person.badge.key.fill" : "person.badge.key")
+                            .keyStatusBadge(managedCertificateBadgeColor(expiry))
                     } else if let cert = key.userCertificate {
                         // Certificate badge: green valid, orange expiring soon, red expired
-                        Image(systemName: cert.isExpired ? "xmark.seal.fill" : "checkmark.seal.fill").font(.caption2).foregroundColor(
-                            certificateBadgeColor(cert)
-                        ).padding(.horizontal, 4).padding(.vertical, 2).background(certificateBadgeColor(cert).opacity(0.2)).cornerRadius(4)
+                        Image(systemName: cert.isExpired ? "xmark.seal.fill" : "checkmark.seal.fill")
+                            .keyStatusBadge(certificateBadgeColor(cert))
                     }
 
                     if needsUnlock {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundColor(.orange).padding(
-                            .horizontal, 4
-                        ).padding(.vertical, 2).background(Color.orange.opacity(0.2)).cornerRadius(4)
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .keyStatusBadge(.orange)
                     }
                 }
 
                 // Fingerprint with middle truncation to show both ends
-                Text("SHA256:\(key.fingerprint)").font(.caption.monospaced()).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                Text("SHA256:\(key.fingerprint)").font(.caption.monospaced()).themedDetail().lineLimit(1).truncationMode(.middle)
 
                 // Created date
-                Text(key.createdDate, format: .dateTime.month(.abbreviated).day().year()).font(.caption2).foregroundStyle(.tertiary)
+                Text(key.createdDate, format: .dateTime.month(.abbreviated).day().year()).font(.caption2).themedDetail(tertiary: true)
             }
 
             Spacer()
@@ -258,6 +256,20 @@ struct SSHKeyRow: View {
         if remaining <= 0 { return .red }
         if remaining < 3600 { return .orange }
         return .green
+    }
+}
+
+private extension View {
+    func keyStatusBadge(_ tint: Color) -> some View {
+        let fill = tint.opacity(0.2)
+        return self
+            .font(.caption2)
+            .themedForeground(tint)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .themedSurface(fill)
+            .background(fill)
+            .cornerRadius(4)
     }
 }
 

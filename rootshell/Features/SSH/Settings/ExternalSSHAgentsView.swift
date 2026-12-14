@@ -48,7 +48,7 @@ struct ExternalSSHAgentsView: View {
         Section {
             if registry.agents.isEmpty {
                 Text(String(localized: "No agents configured.", comment: "External SSH agents empty list text"))
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .themedRow()
             } else {
                 ForEach(registry.agents) { agent in
@@ -78,20 +78,20 @@ struct ExternalSSHAgentsView: View {
     private func agentRow(_ agent: ExternalSSHAgent) -> some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(reachabilityColor(agent))
+                .themedForeground(reachabilityColor(agent), minimum: 3)
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(agent.name)
                 Text(registry.effectiveSocketPath(for: agent))
                     .font(.caption.monospaced())
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer()
             Text(agent.source.label)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .themedForeground(.secondary)
         }
     }
 
@@ -112,24 +112,24 @@ struct ExternalSSHAgentsView: View {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text(String(localized: "Looking for agents…", comment: "External SSH agents discovery in progress"))
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                 }
                 .themedRow()
             } else if discovered.isEmpty {
                 Text(String(localized: "No new agents found.", comment: "External SSH agents discovery empty text"))
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .themedRow()
             } else {
                 ForEach(discovered, id: \.agent.id) { candidate in
                     HStack(spacing: 10) {
                         Circle()
-                            .fill(candidate.reachable ? Color.green : Color.gray)
+                            .themedForeground(candidate.reachable ? Color.green : Color.gray, minimum: 3)
                             .frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(candidate.agent.name)
                             Text(candidate.agent.socketPath)
                                 .font(.caption.monospaced())
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -172,7 +172,7 @@ struct ExternalSSHAgentsView: View {
             if let manualPathError {
                 Text(manualPathError)
                     .font(.caption)
-                    .foregroundColor(.red)
+                    .themedForeground(.red)
                     .themedRow()
             }
 
@@ -256,16 +256,16 @@ struct ExternalAgentIdentitiesView: View {
                     HStack(spacing: 8) {
                         ProgressView()
                         Text(String(localized: "Asking the agent for identities…", comment: "External agent identities loading text"))
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 } else if let loadError {
                     Text(loadError)
-                        .foregroundColor(.red)
+                        .themedForeground(.red)
                         .themedRow()
                 } else if identities.isEmpty {
                     Text(String(localized: "The agent has no identities.", comment: "External agent identities empty text"))
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                         .themedRow()
                 } else {
                     ForEach(identities) { identity in
@@ -277,7 +277,7 @@ struct ExternalAgentIdentitiesView: View {
                 Text(agent.name)
             } footer: {
                 if let importError {
-                    Text(importError).foregroundColor(.red)
+                    Text(importError).themedForeground(.red)
                 }
             }
         }
@@ -315,23 +315,23 @@ struct ExternalAgentIdentitiesView: View {
                     : identity.comment)
                 Text(identity.algorithm)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                 Text("SHA256:\(fingerprintHex(identity.publicKeyBlob).prefix(16))…")
                     .font(.caption.monospaced())
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
             }
             Spacer()
             if let unsupportedReason {
                 Text(unsupportedReason)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
             } else if alreadyImported {
                 Label(
                     String(localized: "Imported", comment: "External agent identity already imported"),
                     systemImage: "checkmark.circle.fill"
                 )
                 .labelStyle(.iconOnly)
-                .foregroundColor(.green)
+                .themedForeground(.green)
             } else {
                 Button(String(localized: "Import", comment: "External agent identity import button")) {
                     importIdentity(identity)

@@ -28,7 +28,7 @@ struct SSHKeySecuritySettingsView: View {
                         Label("Storage", systemImage: key.storageLevel.iconName)
                         Spacer()
                         Text(key.storageLevel.displayName)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
 
@@ -36,7 +36,7 @@ struct SSHKeySecuritySettingsView: View {
                         Label("Authentication", systemImage: key.authRequirement.iconName)
                         Spacer()
                         Text(key.authRequirement.displayName)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 }
@@ -80,7 +80,7 @@ struct SSHKeySecuritySettingsView: View {
                         if selectedAuthRequirement != .none {
                             HStack {
                                 Image(systemName: SSHKeyAuthManager.shared.biometricIconName)
-                                    .foregroundColor(.blue)
+                                    .themedForeground(.blue)
                                 Text("Uses \(SSHKeyAuthManager.shared.biometricTypeName) or device passcode")
                             }
                             .padding(.top, 4)
@@ -98,13 +98,13 @@ struct SSHKeySecuritySettingsView: View {
                     Section {
                         HStack {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundColor(.orange)
+                                .themedForeground(.orange)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Security Downgrade")
                                     .font(.subheadline.bold())
                                 Text(downgradeWarningMessage)
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .themedForeground(.secondary)
                             }
                         }
                         .themedRow()
@@ -116,13 +116,13 @@ struct SSHKeySecuritySettingsView: View {
                     Section {
                         HStack {
                             Image(systemName: "icloud")
-                                .foregroundColor(.blue)
+                                .themedForeground(.blue)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("iCloud Sync")
                                     .font(.subheadline.bold())
                                 Text("This key will sync to all devices signed into your iCloud account. Make sure you trust all those devices.")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .themedForeground(.secondary)
                             }
                         }
                         .themedRow()

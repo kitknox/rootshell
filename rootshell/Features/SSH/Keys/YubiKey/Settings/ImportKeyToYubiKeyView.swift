@@ -54,7 +54,7 @@ struct ImportKeyToYubiKeyView: View {
                 Section {
                     if importableKeys.isEmpty {
                         Text("No software keys available for import")
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                             .themedRow()
                     } else {
                         Picker("Select Key", selection: $selectedKeyID) {
@@ -65,7 +65,7 @@ struct ImportKeyToYubiKeyView: View {
                                     Spacer()
                                     Text(key.badgeLabel)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .themedForeground(.secondary)
                                 }
                                 .tag(key.id as UUID?)
                             }
@@ -106,7 +106,7 @@ struct ImportKeyToYubiKeyView: View {
                             ForEach(validation.warnings, id: \.self) { warning in
                                 HStack(alignment: .top, spacing: 8) {
                                     Image(systemName: "exclamationmark.triangle.fill")
-                                        .foregroundStyle(.orange)
+                                        .themedForeground(.orange)
                                     Text(warning)
                                         .font(.subheadline)
                                 }
@@ -143,7 +143,7 @@ struct ImportKeyToYubiKeyView: View {
                 } footer: {
                     if deleteAfterImport {
                         Text("The software key will be permanently deleted from this device after successful import to YubiKey.")
-                            .foregroundStyle(.orange)
+                            .themedForeground(.orange)
                     } else {
                         Text("Keep a copy of the key in the iOS Keychain as backup.")
                     }
@@ -153,10 +153,10 @@ struct ImportKeyToYubiKeyView: View {
                 Section {
                     HStack {
                         Circle()
-                            .fill(connectionManager.connectionState.isConnected ? Color.green : Color.gray)
+                            .themedForeground(connectionManager.connectionState.isConnected ? Color.green : Color.gray, minimum: 3)
                             .frame(width: 12, height: 12)
                         Text(connectionStatusText)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 } header: {
@@ -175,28 +175,28 @@ struct ImportKeyToYubiKeyView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Image(systemName: "arrow.right.circle.fill")
-                                    .foregroundStyle(.blue)
+                                    .themedForeground(.blue)
                                 Text("Import \"\(selectedKey?.name ?? "")\"")
                             }
                             HStack {
                                 Image(systemName: "sdcard.fill")
-                                    .foregroundStyle(.orange)
+                                    .themedForeground(.orange)
                                 Text("To YubiKey slot \(selectedSlot.shortName)")
                             }
                             HStack {
                                 Image(systemName: "lock.fill")
-                                    .foregroundStyle(.secondary)
+                                    .themedForeground(.secondary)
                                 Text("PIN: \(pinPolicy.resolved(for: selectedSlot, onFIPSKey: connectionManager.lastReadDevice?.requiresPIVPIN == true).displayName)")
                             }
                             HStack {
                                 Image(systemName: "hand.tap.fill")
-                                    .foregroundStyle(.secondary)
+                                    .themedForeground(.secondary)
                                 Text("Touch: \(touchPolicy.resolved.displayName)")
                             }
                             if deleteAfterImport {
                                 HStack {
                                     Image(systemName: "trash.fill")
-                                        .foregroundStyle(.red)
+                                        .themedForeground(.red)
                                     Text("Delete software copy after import")
                                 }
                             }
@@ -253,7 +253,7 @@ struct ImportKeyToYubiKeyView: View {
                             .font(.headline)
                         Text("This may take a moment")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .padding(32)
                     .background(.regularMaterial)
@@ -389,14 +389,14 @@ struct ImportKeyResultView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 48))
-                            .foregroundStyle(.green)
+                            .themedForeground(.green)
 
                         Text("Key Imported Successfully")
                             .font(.headline)
 
                         Text("Your key is now stored on the YubiKey hardware. The private key cannot be extracted.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)

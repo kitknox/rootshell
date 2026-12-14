@@ -137,7 +137,7 @@ struct SSHCopyIDView: View {
                             Text("Saved for")
                             Spacer()
                             Text(verbatim: "\(effectiveUsername)@\(host)")
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                         .themedRow()
 
@@ -162,7 +162,7 @@ struct SSHCopyIDView: View {
                         Spacer()
                         Text(key.badgeLabel)
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .tertiarySystemGroupedBackground))
@@ -206,14 +206,14 @@ struct SSHCopyIDView: View {
                         if !result.installedKeys.isEmpty {
                             ForEach(result.installedKeys, id: \.self) { name in
                                 Label(name, systemImage: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
+                                    .themedForeground(.green)
                                     .themedRow()
                             }
                         }
                         if !result.skippedKeys.isEmpty {
                             ForEach(result.skippedKeys, id: \.self) { name in
                                 Label("\(name) (already installed)", systemImage: "minus.circle")
-                                    .foregroundColor(.secondary)
+                                    .themedForeground(.secondary)
                                     .themedRow()
                             }
                         }
@@ -224,7 +224,7 @@ struct SSHCopyIDView: View {
                 if let error {
                     Section {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundColor(.red)
+                            .themedForeground(.red)
                             .themedRow()
                     }
                 }
@@ -235,7 +235,7 @@ struct SSHCopyIDView: View {
                         ForEach(Array(logEntries.enumerated()), id: \.offset) { _, entry in
                             Text(entry)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                                 .themedRow()
                         }
                     }

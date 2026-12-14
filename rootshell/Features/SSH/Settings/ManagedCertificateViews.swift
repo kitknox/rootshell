@@ -54,7 +54,7 @@ struct ManagedKeyOptionsSections<ExtraOptions: View>: View {
                     .pickerStyle(.menu)
                     Text(storageLevel.description)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
 
                     extraOptions()
                 }
@@ -144,7 +144,7 @@ struct ManagedCertificateSection: View {
                             .frame(width: 20, height: 20)
                     }
                     Text(opk.provider.displayName)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                 }
                 .themedRow()
                 LabeledRow(label: String(localized: "Identity", comment: "Certificate identity field: signed-in account"), value: opk.identityDisplay)
@@ -163,10 +163,10 @@ struct ManagedCertificateSection: View {
                 Spacer()
                 if let expiry = key.managedCertificateExpiry {
                     Text(expiry, format: .relative(presentation: .named))
-                        .foregroundColor(expiryColor(expiry))
+                        .themedForeground(expiryColor(expiry))
                 } else {
                     Text("Unknown")
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                 }
             }
             .themedRow()

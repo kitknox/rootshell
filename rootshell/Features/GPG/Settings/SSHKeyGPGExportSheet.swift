@@ -42,6 +42,7 @@ struct SSHKeyGPGExportSheet: View {
     @State private var showingShareSheet = false
 
     var body: some View {
+        let copyTint: Color = copied ? .green : .blue
         NavigationStack {
             List {
                 Section {
@@ -80,7 +81,7 @@ struct SSHKeyGPGExportSheet: View {
                                 }
                             }
                             .buttonStyle(.bordered)
-                            .tint(copied ? .green : .blue)
+                            .tint(sheetThemeColors?.rowLabels?.adjusted(copyTint) ?? copyTint)
 
                             Button(action: { showingShareSheet = true }) {
                                 Label("Share", systemImage: "square.and.arrow.up")
@@ -98,7 +99,7 @@ struct SSHKeyGPGExportSheet: View {
                 if let errorMessage {
                     Section {
                         Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
+                            .themedForeground(.orange)
                             .themedRow()
                     }
                 }
@@ -106,7 +107,7 @@ struct SSHKeyGPGExportSheet: View {
                 Section {
                     Text("Generating the public key produces a self-signature, so the same authentication you use for signing with this key will be required (Face ID, passcode, or YubiKey tap/PIN).")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                         .themedRow()
                 }
             }

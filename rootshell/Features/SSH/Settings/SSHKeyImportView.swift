@@ -83,7 +83,7 @@ struct SSHKeyImportView: View {
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .themedForeground(.secondary)
                             }
                         }
                         .themedRow()
@@ -91,9 +91,9 @@ struct SSHKeyImportView: View {
                         if !pastedKeyText.isEmpty {
                             HStack {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
+                                    .themedForeground(.green)
                                 Text("File loaded")
-                                    .foregroundColor(.secondary)
+                                    .themedForeground(.secondary)
                             }
                             .themedRow()
                         }
@@ -137,7 +137,7 @@ struct SSHKeyImportView: View {
 
                             Text(storageLevel.description)
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                         .padding(.vertical, 4)
 
@@ -158,21 +158,21 @@ struct SSHKeyImportView: View {
 
                             Text(authRequirement.description)
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
 
                             if authRequirement != .none {
                                 HStack {
                                     Image(systemName: SSHKeyAuthManager.shared.biometricIconName)
-                                        .foregroundColor(.blue)
+                                        .themedForeground(.blue)
                                     Text("Uses \(SSHKeyAuthManager.shared.biometricTypeName) or device passcode")
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .themedForeground(.secondary)
                                 }
 
                                 if storageLevel == .iCloudSync {
                                     Text(KeyAuthRequirement.iCloudAuthenticationAdvisory)
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .themedForeground(.secondary)
                                 }
                             }
                         }
@@ -190,10 +190,10 @@ struct SSHKeyImportView: View {
                     Section {
                         HStack {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundColor(.orange)
+                                .themedForeground(.orange)
                             Text("This key has no passphrase. Consider enabling authentication in Security Options for additional protection.")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                         .themedRow()
                     }
@@ -230,14 +230,14 @@ struct SSHKeyImportView: View {
 
                         Text("\nEncrypted keys with passphrases are supported")
                             .font(.caption.bold())
-                            .foregroundColor(.green)
+                            .themedForeground(.green)
 
                         Text("The passphrase is used once to decrypt the key during import and is never stored; the imported key is protected by the Keychain")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .themedRow()
                 }
             }

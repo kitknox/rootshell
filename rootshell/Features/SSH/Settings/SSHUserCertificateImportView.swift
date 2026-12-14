@@ -94,7 +94,7 @@ struct SSHUserCertificateImportView: View {
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                     }
                     .themedRow()
@@ -102,9 +102,9 @@ struct SSHUserCertificateImportView: View {
                     if !pastedCertText.isEmpty {
                         HStack {
                             Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.green)
+                                .themedForeground(.green)
                             Text("File loaded")
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                         }
                         .themedRow()
                     }
@@ -120,10 +120,10 @@ struct SSHUserCertificateImportView: View {
                 Section {
                     HStack(alignment: .top) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
+                            .themedForeground(.orange)
                         Text(parseError)
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                 }
@@ -203,7 +203,7 @@ struct SSHUserCertificateImportView: View {
                     Label("Certifies Key", systemImage: "key.fill")
                     Spacer()
                     Text(resolvedKey.name)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                 }
                 .themedRow()
             }
@@ -231,16 +231,16 @@ struct SSHUserCertificateImportView: View {
                 HStack {
                     Text("Certificate Authority")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                     Spacer()
                     Text(parsed.info.caKeyType)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .themedForeground(.secondary)
                 }
                 Text(parsed.info.caFingerprint)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -400,16 +400,16 @@ func certificateStatusRow(for info: SSHUserCertificateInfo, autoRenewed: Bool = 
     HStack {
         if info.isExpired {
             Label(String(localized: "Expired", comment: "Cert status"), systemImage: "xmark.seal.fill")
-                .foregroundColor(.red)
+                .themedForeground(.red)
         } else if info.isNotYetValid {
             Label(String(localized: "Not Yet Valid", comment: "Cert status"), systemImage: "exclamationmark.triangle.fill")
-                .foregroundColor(.orange)
+                .themedForeground(.orange)
         } else if info.isExpiringSoon, !autoRenewed {
             Label(String(localized: "Expires in \(SSHUserCertificateFormatting.daysUntilExpiry(info)) days", comment: "Cert status"), systemImage: "exclamationmark.triangle.fill")
-                .foregroundColor(.orange)
+                .themedForeground(.orange)
         } else {
             Label(String(localized: "Valid", comment: "Cert status"), systemImage: "checkmark.seal.fill")
-                .foregroundColor(.green)
+                .themedForeground(.green)
         }
         Spacer()
     }

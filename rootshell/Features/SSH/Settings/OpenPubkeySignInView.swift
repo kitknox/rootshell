@@ -212,14 +212,14 @@ struct OpenPubkeySignInView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "key.horizontal")
-                                    .foregroundStyle(.secondary)
+                                    .themedForeground(.secondary)
                                     .frame(width: 22)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(verbatim: Self.host(of: provider))
                                         .foregroundStyle(.primary)
                                     Text(verbatim: provider.clientID)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .themedForeground(.secondary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                 }
@@ -285,7 +285,7 @@ struct OpenPubkeySignInView: View {
                     .padding(.top, 4)
                 Text("Include the OAuth access token in the certificate so the server can query the provider's userinfo endpoint. Leave off unless your server requires it.")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
             }
 
             ManagedSignInButtonSection(

@@ -169,18 +169,21 @@ struct SecurityKeyIntro: View {
             Image(systemName: symbol)
                 .font(.title2.weight(.medium))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(accent)
+                .themedForeground(accent)
                 .frame(minWidth: 48, minHeight: 48)
+                .themedSurface(accent.opacity(0.12))
                 .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                Text(detail).font(.subheadline).themedForeground(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
+        .themedSurface(accent.opacity(0.09))
+        .themedSurface(theme?.rowBackground ?? .clear)
         .listRowBackground(
             (theme?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
                 .overlay {

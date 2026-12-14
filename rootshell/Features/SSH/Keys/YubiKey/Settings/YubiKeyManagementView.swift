@@ -342,10 +342,10 @@ struct YubiKeyManagementView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Circle()
-                        .fill(Color.blue)
+                        .themedForeground(Color.blue, minimum: 3)
                         .frame(width: 12, height: 12)
                     Text("Read via NFC")
-                        .foregroundStyle(.secondary)
+                        .themedForeground(.secondary)
                     Spacer()
                     if isDiscovering {
                         ProgressView()
@@ -360,17 +360,17 @@ struct YubiKeyManagementView: View {
 
                 Text("Actions below ask you to hold the key to your iPhone again.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .themedForeground(.secondary)
             }
         } else if case .connected(let serial, let method) = connectionManager.connectionState {
             // Expanded status view when connected
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Circle()
-                        .fill(Color.green)
+                        .themedForeground(Color.green, minimum: 3)
                         .frame(width: 12, height: 12)
                     Text("Connected")
-                        .foregroundStyle(.secondary)
+                        .themedForeground(.secondary)
                     Spacer()
                     if isDiscovering {
                         ProgressView()
@@ -395,11 +395,11 @@ struct YubiKeyManagementView: View {
             // Simple status row when not connected
             HStack {
                 Circle()
-                    .fill(connectionManager.connectionState.statusColor)
+                    .themedForeground(connectionManager.connectionState.statusColor, minimum: 3)
                     .frame(width: 12, height: 12)
 
                 Text(connectionManager.connectionState.displayString)
-                    .foregroundStyle(.secondary)
+                    .themedForeground(.secondary)
 
                 Spacer()
 
@@ -625,17 +625,18 @@ struct DiscoveredKeyRow: View {
                         .font(.caption)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
+                        .themedSurface(Color.secondary.opacity(0.2))
                         .background(Color.secondary.opacity(0.2))
                         .cornerRadius(4)
                     if key.requiresPIN {
                         Image(systemName: "lock.fill")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                     if let touch = key.touchPolicy, touch != .never {
                         Image(systemName: "hand.tap.fill")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                 }
             }
@@ -723,7 +724,7 @@ struct YubiKeyKeyRow: View {
         HStack(spacing: 12) {
             Image(systemName: "key.viewfinder")
                 .font(.title2)
-                .foregroundStyle(.orange)
+                .themedForeground(.orange)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(key.name)
@@ -733,21 +734,21 @@ struct YubiKeyKeyRow: View {
                     if let info = key.yubiKeyInfo {
                         Text(info.algorithm.displayName)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
 
                         if let slot = info.pivSlot {
                             Text("•")
-                                .foregroundStyle(.secondary)
+                                .themedForeground(.secondary)
                             Text(slot.shortName)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .themedForeground(.secondary)
                         }
 
                         Text("•")
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                         Text("SN: \(info.serialNumber)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                 }
             }
@@ -819,11 +820,11 @@ struct GenerateYubiKeyKeyView: View {
                         }
                         if selectedAlgorithm == .ed25519 {
                             Text("Note: Ed25519 requires YubiKey firmware 5.7 or later.")
-                                .foregroundStyle(.orange)
+                                .themedForeground(.orange)
                         }
                         if selectedAlgorithm.isPostQuantum {
                             Text("Note: ML-DSA requires YubiKey firmware 6.0 or later, and the server must accept \(selectedAlgorithm.sshKeyTypeString) keys.")
-                                .foregroundStyle(.orange)
+                                .themedForeground(.orange)
                         }
                     }
                 }
@@ -844,14 +845,14 @@ struct GenerateYubiKeyKeyView: View {
                         Text("Slot")
                         Spacer()
                         Text(selectedSlot.shortName)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .themedRow()
                     HStack {
                         Text("Algorithm")
                         Spacer()
                         Text(selectedAlgorithm.sshKeyTypeString)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                             .font(.caption)
                     }
                     .themedRow()
@@ -907,7 +908,7 @@ struct GenerateYubiKeyKeyView: View {
                             .font(.headline)
                         Text("This may take a moment for RSA keys")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                     .padding(32)
                     .background(.regularMaterial)
@@ -1031,14 +1032,14 @@ struct GeneratedKeyResultView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 48))
-                            .foregroundStyle(.green)
+                            .themedForeground(.green)
 
                         Text("Key Generated Successfully")
                             .font(.headline)
 
                         Text("Add the public key below to your server's authorized_keys file.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)

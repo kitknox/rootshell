@@ -38,11 +38,11 @@ struct SecurityKeyPINEntry: View {
             switch purpose {
             case .piv(let slot, _):
                 Text("Unlock YubiKey").font(.headline)
-                Text(slot).font(.subheadline).foregroundStyle(.secondary)
+                Text(slot).font(.subheadline).themedForeground(.secondary)
             case .fido2(let fingerprint, _):
                 Text("Sign with Security Key").font(.headline)
                 Text("SHA256:\(fingerprint)")
-                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .font(.caption.monospaced()).themedForeground(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -63,7 +63,7 @@ struct SecurityKeyPINEntry: View {
                 if !isBlocked {
                     Text("PIN must be 6-8 characters")
                         .font(.caption)
-                        .foregroundStyle(pin.utf8.count > 8 ? Color.orange : .secondary)
+                        .themedForeground(pin.utf8.count > 8 ? Color.orange : .secondary)
                 }
             }
 
@@ -109,13 +109,13 @@ struct SecurityKeyPINEntry: View {
     private func attemptsWarning(_ attempts: Int) -> some View {
         if attempts <= 0 {
             Label("PIN is blocked. Use PUK to reset.", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
+                .themedForeground(.red)
         } else if attempts == 1 {
             Label("Last attempt! PIN will be blocked if incorrect.", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
+                .themedForeground(.red)
         } else {
             Label("\(attempts) attempts remaining", systemImage: attempts <= 3 ? "exclamationmark.circle.fill" : "info.circle.fill")
-                .foregroundStyle(attempts <= 3 ? Color.orange : .secondary)
+                .themedForeground(attempts <= 3 ? Color.orange : .secondary)
         }
     }
 
