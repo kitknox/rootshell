@@ -188,7 +188,10 @@ struct ThemePickerOverlay: View {
                 .frame(maxHeight: .infinity)
         }
         .frame(width: panelSize.width, height: panelSize.height)
-        .floatingHUDPanelBackground()
+        // Keep terminal text from showing through the theme names and swatches.
+        .background(sheetThemeColors?.background ?? .clear)
+        .background(Color(uiColor: .systemBackground))
+        .floatingPanelGlass()
         // Theme shortcut / Escape dismissal is handled by host-level UIKeyCommands in
         // DraggableHUDContainer — a SwiftUI .onKeyPress here is preempted on macOS by
         // the app's registered theme menu shortcut.

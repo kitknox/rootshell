@@ -79,6 +79,11 @@ extension View {
             .optionalColorSchemeEnvironment(theme.colorScheme)
     }
 
+    func floatingPanelGlass() -> some View {
+        clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .floatingHUDPanelBackground()
+    }
+
     /// A panel HUD's backdrop: glass when floating, the themed fill in the
     /// terminal card's shape when it covers the terminal.
     @ViewBuilder
@@ -109,8 +114,7 @@ extension View {
                 }
             }
         } else {
-            clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .floatingHUDPanelBackground()
+            floatingPanelGlass()
         }
     }
 }

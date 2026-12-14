@@ -75,6 +75,7 @@ extension MainView {
     @ViewBuilder
     func themePickerOverlayView(isPresented: Binding<Bool>) -> some View {
         if showThemePickerOverlay {
+            let theme = resolvedSheetTheme()
             // Hosted so glass + keyboard dismissal work on macOS (a plain SwiftUI
             // overlay let .onKeyPress steal the X-button click and got preempted by
             // the theme picker menu shortcut). Draggable by its chrome; the pan
@@ -123,6 +124,7 @@ extension MainView {
                                     panelSize: geometry.size,
                                     onThemeSelected: handleThemePickerSelection
                                 )
+                                .fileManagerTheme(theme)
                             }
                         }
                         .padding(.bottom, keyboardClearance)
