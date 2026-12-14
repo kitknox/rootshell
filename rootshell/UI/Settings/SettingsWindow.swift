@@ -254,7 +254,10 @@ struct SettingsWindowView: View {
     // MARK: Sidebar
 
     private var sidebar: some View {
-        Group {
+        VStack(spacing: 0) {
+            // Keep the first responder alive when the first or last character
+            // switches the content between sections and results.
+            searchField
             if isSearching {
                 SettingsSearchResultsList(searchText: searchText) { entry in
                     Button {
@@ -281,8 +284,6 @@ struct SettingsWindowView: View {
                 )
             }
         }
-        // Search sits right under the window buttons.
-        .safeAreaInset(edge: .top, spacing: 0) { searchField }
         .modifier(SettingsSidebarSurface())
         .background(WindowActiveReader(isActive: $isWindowActive))
     }

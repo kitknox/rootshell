@@ -79,9 +79,9 @@ struct SettingsAppearanceSection: View {
                         Text("Colors")
                         SettingPinTag(group: .palette)
                         Spacer()
-                        Text(PaletteManager.shared.paletteGenerateEnabled
-                            ? String(localized: "Harmonious", comment: "Palette status: generated palette active")
-                            : String(localized: "Standard", comment: "Palette status: default palette"))
+                        Text(PaletteManager.shared.improveTextContrast
+                            ? String(localized: "Contrast On", comment: "Colors summary when Improve Text Contrast is enabled")
+                            : String(localized: "Contrast Off", comment: "Colors summary when Improve Text Contrast is disabled"))
                             .themedForeground(.secondary)
                             .font(.subheadline)
                     }
