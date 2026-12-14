@@ -71,7 +71,8 @@ nonisolated enum SidebarTextSize {
 
 /// Preferred size of a top-row button in points.
 nonisolated enum SidebarButtonSize {
-    static let range: ClosedRange<Double> = 28...44
+    static let range: ClosedRange<Double> = 16...44
+    static let standard = 28.0
 }
 
 /// Vertical padding of the tab sidebar's rows.
@@ -233,7 +234,7 @@ nonisolated extension Settings {
             configKey: "tab-sidebar-text-size", range: SidebarTextSize.range,
             title: String(localized: "Sidebar Text Size", comment: "Setting title"))
         static let buttonSize = SettingKey(
-            "tabSidebarButtonSize", default: SettingsPlatform.isPhone ? SidebarButtonSize.range.upperBound : SidebarButtonSize.range.lowerBound,
+            "tabSidebarButtonSize", default: SettingsPlatform.isPhone ? SidebarButtonSize.range.upperBound : SidebarButtonSize.standard,
             group: .sidebar, policy: .localByDefault,
             configKey: "tab-sidebar-button-size", range: SidebarButtonSize.range,
             title: String(localized: "Sidebar Button Size", comment: "Setting title"))

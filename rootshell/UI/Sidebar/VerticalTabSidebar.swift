@@ -790,9 +790,9 @@ struct VerticalTabSidebar: View {
         let range = SidebarButtonSize.range
         let size = buttonSize.isFinite ? buttonSize : Settings.Sidebar.buttonSize.defaultValue
         let target = CGFloat(min(max(size, range.lowerBound), range.upperBound))
-        // Scale the symbols from 14 to 18 pt across the button range.
-        let fraction = (target - CGFloat(range.lowerBound)) / CGFloat(range.upperBound - range.lowerBound)
-        let iconSize = (14 + 4 * fraction).rounded()
+        // Below 28 pt, keep symbols at half the button size. Above it, grow to 18 pt.
+        let standard = CGFloat(SidebarButtonSize.standard)
+        let iconSize = (target <= standard ? target / 2 : 14 + (target - standard) / 4).rounded()
         let button = Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: .medium))
