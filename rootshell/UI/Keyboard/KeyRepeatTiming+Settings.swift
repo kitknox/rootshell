@@ -9,9 +9,32 @@
 import Foundation
 
 nonisolated extension KeyRepeatTiming {
+    static var usesSystemRepeat: Bool {
+        #if targetEnvironment(macCatalyst)
+        let store = SettingsStore.shared
+        return store.value(Settings.Keyboard.keyRepeat) && store.value(Settings.Keyboard.useSystemKeyRepeat)
+        #else
+        return false
+        #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+    // UIKit does not expose the Mac keyboard preferences. Read AppKit's
+    // resolved seconds for paths that never receive native repeats.
+    static var macSystem: KeyRepeatTiming? {
+        guard let event = NSClassFromString("NSEvent") as? NSObject.Type,
+              let delay = event.value(forKey: "keyRepeatDelay") as? Double,
+              let interval = event.value(forKey: "keyRepeatInterval") as? Double else { return nil }
+        return system(delay: delay, interval: interval)
+    }
+    #endif
+
     /// Hardware keys typed into the terminal.
     static var hardware: KeyRepeatTiming {
         let store = SettingsStore.shared
+        #if targetEnvironment(macCatalyst)
+        if usesSystemRepeat { return macSystem ?? .defaultHardware }
+        #endif
         return hardware(enabled: store.value(Settings.Keyboard.keyRepeat),
                         delayMilliseconds: store.value(Settings.Keyboard.keyRepeatDelay),
                         intervalMilliseconds: store.value(Settings.Keyboard.keyRepeatInterval))

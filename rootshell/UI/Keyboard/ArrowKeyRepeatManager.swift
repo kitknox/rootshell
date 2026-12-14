@@ -35,6 +35,7 @@ final class ArrowKeyRepeatManager {
             }
             self.repeatTimer = repeatTimer
             RunLoop.main.add(repeatTimer, forMode: .common)
+            action()
         }
 
         self.delayTimer = delayTimer

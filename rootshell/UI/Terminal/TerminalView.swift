@@ -4968,6 +4968,11 @@ extension Ghostty {
             lastSpaceInsertTime = (finalText == " ") ? Date() : nil
             #endif
 
+            #if targetEnvironment(macCatalyst)
+            if activeKeyboardModifiers.isEmpty, virtualModTapModifier == nil,
+               !acceptHardwareText(finalText) { return }
+            #endif
+
             // Track what iOS sent us for UITextInput position tracking.
             // Clear any active marked text since we're committing.
             if markedTextString != nil {
@@ -5147,6 +5152,7 @@ extension Ghostty {
                 return
             }
 
+            guard acceptHardwareText("\u{7f}", deleting: true) else { return }
             // Reset double-space tracking to avoid false triggers after backspace
             lastSpaceInsertTime = nil
 

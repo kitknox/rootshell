@@ -119,6 +119,9 @@ nonisolated extension Settings {
             "composeAutocorrectEnabled", default: false, group: .keyboard, configKey: "compose-autocorrect-enabled",
             title: String(localized: "Compose Autocorrect", comment: "Setting title"))
 
+        static let useSystemKeyRepeat = SettingKey(
+            "useSystemKeyRepeat", default: true, group: .keyboard, policy: .localByDefault,
+            configKey: "use-system-key-repeat", title: String(localized: "Use System Key Repeat", comment: "Setting title"))
         static let keyRepeat = SettingKey(
             "keyRepeatEnabled", default: true, group: .keyboard, configKey: "key-repeat",
             title: String(localized: "Key Repeat", comment: "Setting title"))
@@ -128,7 +131,7 @@ nonisolated extension Settings {
             title: String(localized: "Delay Until Repeat", comment: "Setting title"))
         /// Milliseconds between a held hardware key's repeats.
         static let keyRepeatInterval = SettingKey(
-            "keyRepeatInterval", default: 30, group: .keyboard, configKey: "key-repeat-interval", range: 10...500,
+            "keyRepeatInterval", default: 30, group: .keyboard, configKey: "key-repeat-interval", range: 10...2000,
             title: String(localized: "Repeat Rate", comment: "Setting title"))
         static let touchKeyRepeat = SettingKey(
             "touchKeyRepeatEnabled", default: true, group: .keyboard, policy: .localByDefault,
@@ -152,7 +155,7 @@ nonisolated extension Settings {
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchClickSound.erased,
             spaceCursorSpeed.erased, touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,
             touchChooserPresented.erased,
-            keyRepeat.erased, keyRepeatDelay.erased, keyRepeatInterval.erased,
+            useSystemKeyRepeat.erased, keyRepeat.erased, keyRepeatDelay.erased, keyRepeatInterval.erased,
             touchKeyRepeat.erased, touchKeyRepeatDelayScale.erased, touchKeyRepeatSpeed.erased,
         ]
     }

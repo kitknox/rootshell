@@ -50,4 +50,13 @@ final class KeyRepeatTimingTests: XCTestCase {
         XCTAssertEqual(clamped.interval, 0.4, accuracy: 1e-9)
         XCTAssertFalse(clamped.isEnabled)
     }
+
+    func testSystemTimingHandlesUnavailableValuesAndEitherOffSentinel() {
+        XCTAssertNil(KeyRepeatTiming.system(delay: 0, interval: 0))
+        XCTAssertNil(KeyRepeatTiming.system(delay: .nan, interval: 0.03))
+        XCTAssertEqual(KeyRepeatTiming.system(delay: 5000, interval: 0.03)?.isEnabled, false)
+        XCTAssertEqual(KeyRepeatTiming.system(delay: 0.25, interval: 5000)?.isEnabled, false)
+        XCTAssertEqual(KeyRepeatTiming.system(delay: 1.41, interval: 1.8),
+                       .hardware(enabled: true, delayMilliseconds: 1410, intervalMilliseconds: 1800))
+    }
 }

@@ -1060,6 +1060,7 @@ class KeyboardTracker {
                 }
                 RunLoop.main.add(repeatTimer, forMode: .common)
                 self.trackedRepeatTimer = repeatTimer
+                self.trackedRepeatAction?()
             }
         }
         RunLoop.main.add(delayTimer, forMode: .common)
@@ -1188,6 +1189,9 @@ class KeyboardTracker {
         updateHardwareModifierState(keyCode: keyCode, pressed: pressed)
 
         guard let terminalView = focusedTerminalView() else { return }
+        #if !targetEnvironment(macCatalyst) && !os(visionOS)
+        terminalView.keyRepeatManager.modifiersChanged(Self.livePhysicalModifierFlags(input: GCKeyboard.coalesced?.keyboardInput))
+        #endif
         terminalView.handleModifierKeyChange(keyCode: keyCode, pressed: pressed)
     }
 

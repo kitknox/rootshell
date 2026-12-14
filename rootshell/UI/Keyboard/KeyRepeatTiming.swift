@@ -20,6 +20,18 @@ nonisolated struct KeyRepeatTiming: Equatable, Sendable {
     /// Hardware keys before anyone changes them.
     static let defaultHardware = KeyRepeatTiming(delay: 0.225, interval: 0.03)
 
+    /// AppKit reports seconds. Treat an effectively infinite wait on either
+    /// axis as Off before scheduling even the first tick.
+    static func system(delay: TimeInterval, interval: TimeInterval) -> KeyRepeatTiming? {
+        guard delay.isFinite, interval.isFinite, delay > 0, interval > 0 else { return nil }
+        guard delay < 60, interval < 60 else {
+            var off = defaultHardware
+            off.isEnabled = false
+            return off
+        }
+        return KeyRepeatTiming(delay: delay, interval: interval)
+    }
+
     static func hardware(enabled: Bool, delayMilliseconds: Int, intervalMilliseconds: Int) -> KeyRepeatTiming {
         KeyRepeatTiming(isEnabled: enabled,
                         delay: Double(min(max(delayMilliseconds, 50), 5000)) / 1000,
