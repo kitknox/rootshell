@@ -163,6 +163,7 @@ final class FloatingTaskbarView: UIView {
             UIAction(title: String(localized: "Close", comment: "Rex: close a minimized floating pane"),
                      image: UIImage(systemName: "xmark"), attributes: .destructive) { [weak self] _ in self?.onClose?(id) },
         ]))
+        UIMenu.showContextMenuImages(in: actions)
         return actions
     }
 

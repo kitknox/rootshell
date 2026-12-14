@@ -1385,7 +1385,7 @@ extension BrowserPaneView: WKUIDelegate {
                                 image: UIImage(systemName: "link")) { _ in UIPasteboard.general.url = url }
             let share = UIAction(title: String(localized: "Share…", comment: "Browser link menu"),
                                  image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.share(url) }
-            return UIMenu(children: [opens, copy, share])
+            return UIMenu.contextMenuWithImages(children: [opens, copy, share])
         }
     }
 

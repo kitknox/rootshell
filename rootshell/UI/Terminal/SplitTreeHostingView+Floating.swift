@@ -712,7 +712,7 @@ extension FloatingPaneLayerView: UIContextMenuInteractionDelegate {
             self?.header.onClose()
         }
         return UIContextMenuConfiguration(actionProvider: { _ in
-            UIMenu(children: elements + [UIMenu(options: .displayInline, children: [close])])
+            UIMenu.contextMenuWithImages(children: elements + [UIMenu(options: .displayInline, children: [close])])
         })
     }
 }

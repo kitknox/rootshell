@@ -1352,7 +1352,7 @@ final class TabStyleContextMenuCoordinator: NSObject, UIContextMenuInteractionDe
                 self.action(for: .ledger, systemImage: "underline", selectedLayout: selectedLayout),
                 self.action(for: .trough, systemImage: "rectangle.split.3x1", selectedLayout: selectedLayout),
             ]
-            return UIMenu(children: [
+            return UIMenu.contextMenuWithImages(children: [
                 UIMenu(title: "", options: .displayInline, children: actions),
                 UIMenu(title: String(localized: "Tab Bar Position"), options: .displayInline,
                        children: TabBarPosition.allCases.map { self.positionAction(for: $0) }),

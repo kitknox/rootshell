@@ -3203,7 +3203,7 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
         let titleMenu = UIMenu(title: "", options: .displayInline, children: [changeTitle])
         menuItems.append(titleMenu)
 
-        return UIMenu(title: "", children: menuItems)
+        return UIMenu.contextMenuWithImages(children: menuItems)
     }
 
     /// tmux pane manipulation section of the context menu: zoom toggle, swap,

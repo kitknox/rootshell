@@ -892,7 +892,7 @@ extension ToolbarLayoutEditorController: UICollectionViewDelegate {
                     $0.remove(slot)
                 }
             }
-            return UIMenu(children: actions)
+            return UIMenu.contextMenuWithImages(children: actions)
         }
     }
 }
