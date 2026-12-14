@@ -246,6 +246,20 @@ final class DuoWorkspaceLayoutTests: XCTestCase {
         }
     }
 
+    func testShortTabRailFoldsItsButtonsIntoOneMenu() {
+        // Plus and Settings around eight tabs: three rows of tabs must fit.
+        XCTAssertFalse(DuoTabRailFit.collapsesButtons(height: 220, tabs: 8, buttons: 2))
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 219, tabs: 8, buttons: 2))
+        // A fold at 320 below status items ending at 170, with Tabletop Mode's menu.
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 150, tabs: 8, buttons: 3))
+        // Fewer tabs need fewer rows, and an empty list still keeps one.
+        XCTAssertFalse(DuoTabRailFit.collapsesButtons(height: 132, tabs: 1, buttons: 2))
+        XCTAssertFalse(DuoTabRailFit.collapsesButtons(height: 132, tabs: 0, buttons: 2))
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 131, tabs: 1, buttons: 2))
+        // The group menu counts as a button.
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 220, tabs: 8, buttons: 3))
+    }
+
     func testBehindCameraImmersionEndsWhenUnfoldedOrAnotherModeIsSelected() {
         for showsTabs in [false, true] {
             var context = front(.behindCamera, showsTabs: showsTabs)

@@ -36,6 +36,8 @@ extension MainView {
               aiAgentSidebarCurrentWidth() == 0,
               let tab = tabsModel.selectedTab, let pane = tab.focusedPane else { return nil }
         if duoLayout.wantsInnerRailHidden {
+            // The rail holds the only Tabletop Mode toggle.
+            guard !duoTabletopAvailable else { return nil }
             guard !fileManagerShowsSidebar, !fileManagerShowsOverlay,
                   !gitDiffShowsSidebar, !gitDiffShowsOverlay,
                   !agentInboxShowsSidebar, !agentInboxShowsOverlay else { return nil }
@@ -464,44 +466,123 @@ private struct DuoTabRail: View {
     let onSettings: () -> Void
     let onManage: () -> Void
     let onOpenInbox: () -> Void
+    @Setting(Settings.Tabs.showScopeMenu) private var showsScopeMenu
 
     var body: some View {
-        let selectedID = tabsModel.selectedTabID
-        VStack(spacing: 0) {
-            Button("Open Connections", systemImage: "plus", action: onNewTab)
-            ScrollViewReader { proxy in
-                ScrollView(.vertical) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(tabsModel.navigationTabs.enumerated()), id: \.element.id) { index, tab in
-                            DuoTabButton(
-                                terminal: tab.focusedTerminal, number: index + 1,
-                                isSelected: tab.id == selectedID,
-                                onSelect: { onSelect(tab.id) },
-                                onClose: { onClose(tab.id) },
-                                onManage: onManage, onOpenInbox: onOpenInbox
-                            )
-                            .id(tab.id)
+        let tabs = tabsModel.navigationTabs
+        let projection = tabsModel.orderProjection
+        // The top strip's group or project menu, which this rail replaces.
+        let scopeTitle = showsScopeMenu ? projection.activeScopeTitle : nil
+        let buttons = 2 + (scopeTitle == nil ? 0 : 1) + (tabletop == nil ? 0 : 1)
+        GeometryReader { geometry in
+            let collapsed = DuoTabRailFit.collapsesButtons(
+                height: geometry.size.height, tabs: tabs.count, buttons: buttons)
+            VStack(spacing: 0) {
+                if !collapsed {
+                    Button("Open Connections", systemImage: "plus", action: onNewTab)
+                    if let scopeTitle {
+                        let project = projection.mode == .projectGrouped
+                        Menu {
+                            scopePicker.labelStyle(.titleAndIcon)
+                        } label: {
+                            Label(scopeTitle, systemImage: project ? "folder" : "square.grid.2x2")
                         }
+                        .frame(width: 44, height: 44)
+                        .accessibilityLabel(project ? "Active project: \(scopeTitle)" : "Active tab group: \(scopeTitle)")
                     }
                 }
-                .scrollIndicators(.hidden)
-                .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: selectedID, initial: true) { _, id in
-                    if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                tabList(tabs, height: geometry.size.height)
+                if collapsed {
+                    Menu("More", systemImage: "ellipsis") {
+                        Group {
+                            Button("Open Connections", systemImage: "plus", action: onNewTab)
+                            Button("Manage Tabs", systemImage: "square.on.square", action: onManage)
+                            if scopeTitle != nil { scopePicker }
+                            if let tabletop { Toggle("Tabletop Mode", isOn: tabletop) }
+                            Button("Settings", systemImage: "gearshape", action: onSettings)
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
+                    .frame(width: 44, height: 44)
+                } else {
+                    if let tabletop {
+                        Menu("More", systemImage: "ellipsis") {
+                            Toggle("Tabletop Mode", isOn: tabletop)
+                        }
+                        .frame(width: 44, height: 44)
+                    }
+                    Button("Settings", systemImage: "gearshape", action: onSettings)
                 }
             }
-            if let tabletop {
-                Menu("More", systemImage: "ellipsis") {
-                    Toggle("Tabletop Mode", isOn: tabletop)
-                }
-                .frame(width: 44, height: 44)
-            }
-            Button("Settings", systemImage: "gearshape", action: onSettings)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(DuoRailButtonStyle())
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .contain)
+    }
+
+    private func tabList(_ tabs: [TabModel], height: CGFloat) -> some View {
+        let selectedID = tabsModel.selectedTabID
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                        DuoTabButton(
+                            terminal: tab.focusedTerminal, number: index + 1,
+                            isSelected: tab.id == selectedID,
+                            onSelect: { onSelect(tab.id) },
+                            onClose: { onClose(tab.id) },
+                            onManage: onManage, onOpenInbox: onOpenInbox
+                        )
+                        .id(tab.id)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: selectedID, initial: true) { _, id in
+                if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+            }
+            // A rising keyboard shrinks the list around the selected tab.
+            .onChange(of: height) { _, _ in
+                if let selectedID { proxy.scrollTo(selectedID, anchor: .center) }
+            }
+            // A list of another length starts over at the selected tab: the
+            // old offset can sit past its end, and scrolling there is ignored.
+            .id(tabs.count)
+        }
+    }
+
+    @ViewBuilder
+    private var scopePicker: some View {
+        switch tabsModel.orderProjection.mode {
+        case .flat:
+            EmptyView()
+        case .userGrouped:
+            let groups = tabsModel.orderedGroups
+            Picker("Tab Group", selection: Binding(
+                get: { tabsModel.activeGroupID },
+                set: { id in
+                    if let group = groups.first(where: { $0.id == id }),
+                       let tab = tabsModel.preferredTabID(inGroup: group) { onSelect(tab) }
+                }
+            )) {
+                ForEach(groups) { Text($0.title).tag(Optional($0.id)) }
+            }
+            .pickerStyle(.inline)
+        case .projectGrouped:
+            let sections = tabsModel.projectSections.filter { !$0.tabIDs.isEmpty }
+            Picker("Project", selection: Binding(
+                get: { tabsModel.orderProjection.activeProjectID },
+                set: { id in
+                    if let section = sections.first(where: { $0.id == id }),
+                       let tab = tabsModel.preferredTabID(inProjectSection: section) { onSelect(tab) }
+                }
+            )) {
+                ForEach(sections) { Text($0.title).tag(Optional($0.id)) }
+            }
+            .pickerStyle(.inline)
+        }
     }
 }
 #endif

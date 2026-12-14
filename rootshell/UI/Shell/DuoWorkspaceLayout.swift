@@ -284,6 +284,17 @@ struct DuoWorkspaceLayout: Equatable {
     }
 }
 
+/// A Live Activity above or a keyboard below can leave the app's tab rail too
+/// short for its buttons and a usable list. The buttons then fold into one menu.
+enum DuoTabRailFit {
+    static let rowHeight: CGFloat = 44
+
+    static func collapsesButtons(height: CGFloat, tabs: Int, buttons: Int) -> Bool {
+        let rows = min(max(tabs, 1), 3)
+        return height < CGFloat(buttons + rows) * rowHeight
+    }
+}
+
 /// Keep the compact group clear of the system items even if UIKit shifts it up.
 /// Both displays can reclaim the clock and Live Activity area on overflow.
 struct DuoRailFit: Equatable {
