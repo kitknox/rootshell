@@ -1745,6 +1745,8 @@ extension Ghostty.TerminalView {
     /// Local-shell Ctrl-C bypasses the terminal input path.
     func interruptLocalShell(_ session: LocalShellSession) {
         noteOneShotKeyboardInput()
+        // The shell drops the line being typed.
+        invalidateWritingAssistance(resetDocument: true)
         session.interrupt()
     }
     #endif
@@ -1772,6 +1774,7 @@ extension Ghostty.TerminalView {
                 // Unlike a UIKit source transition, this mutation accompanies
                 // real terminal bytes (for example an arrow/control sequence).
                 endDictationSession()
+                if unattributedInputLosesCaret { invalidateWritingAssistance(resetDocument: true) }
             }
             if case .correction(let replacement) = documentMutation {
                 guard replacement.generation == correctionContext.generation,
@@ -1788,9 +1791,15 @@ extension Ghostty.TerminalView {
             // Unattributed bytes moved the application's input; no rewrite
             // authority survives them.
             endDictationSession()
-            invalidateWritingAssistance()
+            invalidateWritingAssistance(resetDocument: unattributedInputLosesCaret)
         }
         emitAfterDictation { $0.forwardUserInput(data) }
+    }
+
+    /// Another input path moved the cursor, so a caret tracked mid-line no
+    /// longer matches the shell's. Forget the text instead of editing it wrong.
+    var unattributedInputLosesCaret: Bool {
+        correctionContext.textAfterCaretUTF16Count > 0 && !isSendingKeyboardExtensionCaretMove
     }
 
     private func forwardUserInput(_ data: Data) {
@@ -2658,6 +2667,8 @@ extension Ghostty.TerminalView {
     }
 
     func handleMouseDown(at point: CGPoint, isRightClick: Bool = false) {
+        // A click in a mouse-capturing app can move its cursor.
+        if isMouseCaptured, unattributedInputLosesCaret { invalidateWritingAssistance(resetDocument: true) }
         if let state = herdrEndpointPane { state.mouseDown(at: point, right: isRightClick); return }
         invalidateWritingAssistance()
         stopCaptureAutoScroll()

@@ -425,6 +425,21 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         )
     }
 
+    /// Prompts read one character at a time and take an arrow's bytes as text.
+    var isReadingPrompt: Bool {
+        switch sessionMode {
+        case .passwordPrompt, .scpPasswordPrompt, .sftpPasswordPrompt, .moshPasswordPrompt,
+             .trzszPasswordPrompt, .sshCopyIDPasswordPrompt, .gitPasswordPrompt, .aiCommitPrompt,
+             .hostKeyPrompt, .savePasswordPrompt, .scriptReadPrompt:
+            return true
+        // Listed out so a new prompt mode has to be sorted here.
+        case .localShell, .sshSession, .scpTransfer, .sftpSession, .moshSession, .trzszSession,
+             .pingRunning, .mtrRunning, .helixRunning, .merryRunning, .rfBrowserRunning, .gitRunning,
+             .crocRunning, .rexCopyRunning, .sshCopyIDTransfer, .scriptRunning, .wasmRunning, .vpnRunning:
+            return false
+        }
+    }
+
     /// Whether an embedded SSH, SFTP, Mosh, or Trzsz session is currently active
     /// Used by keyboard handlers to determine if Ctrl-C should be forwarded
     /// rather than triggering local shell interrupt

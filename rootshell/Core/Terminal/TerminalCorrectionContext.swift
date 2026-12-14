@@ -20,6 +20,8 @@ nonisolated struct TerminalCorrectionContext {
         /// Live dictation may deliver with no signal at all: a plain insert,
         /// then a replace of exactly that inserted range. Adopt it.
         case dictationAdopt(NSRange)
+        /// Offsets past either end step through shell text the document never saw.
+        case moveCaret(to: Int)
     }
 
     /// Dictation authority is a session id stamped into UIKit positions plus a
@@ -48,7 +50,27 @@ nonisolated struct TerminalCorrectionContext {
     private(set) var dictation: DictationSession?
     /// Range written by the latest append or correction; any other edit clears it.
     private(set) var recentEditRange: NSRange?
+    /// While text follows the caret, neither QuickType nor dictation owns a suffix.
+    private(set) var textAfterCaretUTF16Count = 0
     private var dictationCounter: UInt64 = 0
+
+    var caret: Int { document.utf16.count - textAfterCaretUTF16Count }
+    var textBeforeCaret: String { String(document[..<String.Index(utf16Offset: caret, in: document)]) }
+
+    // Bound the arrows a keyboard can send beyond known text in one move.
+    static let caretSlack = 256
+
+    static func inputOffsets(documentLength: Int, allowsCaretMoves: Bool) -> ClosedRange<Int> {
+        let slack = allowsCaretMoves ? caretSlack : 0
+        return -slack...(min(documentLength, Int.max - slack) + slack)
+    }
+
+    func needsRequery(after mutation: Mutation, generation previousGeneration: UInt64,
+                      documentGeneration previousDocumentGeneration: UInt64, clearedSelection: Bool) -> Bool {
+        // UIKit reads back its own caret moves, and a new document makes old positions stale.
+        if case .moveCaret = mutation { return documentGeneration != previousDocumentGeneration }
+        return generation != previousGeneration || documentGeneration != previousDocumentGeneration || clearedSelection
+    }
 
     var dictationRegion: NSRange? {
         dictation.map { NSRange(location: $0.regionStart, length: document.utf16.count - $0.regionStart) }
@@ -101,6 +123,37 @@ nonisolated struct TerminalCorrectionContext {
         return dictation.phase == .settling && text.count == 1
     }
 
+    /// Count Characters to the UTF-16 target, rounding away from the caret
+    /// inside a grapheme. Past the document, each unit is one step.
+    func caretSteps(to target: Int) -> Int { caretWalk(to: target).steps }
+
+    private func caretWalk(to target: Int) -> (steps: Int, caret: Int, uncertain: Bool) {
+        var offset = caret
+        var index = String.Index(utf16Offset: offset, in: document)
+        var steps = 0
+        var uncertain = false
+        let left = target < offset
+        let direction = left ? -1 : 1
+        let boundary = left ? document.startIndex : document.endIndex
+        while index != boundary && (left ? offset > target : offset < target) {
+            let next = left ? document.index(before: index) : document.index(after: index)
+            let character = document[left ? next : index]
+            let text = String(character)
+            // Some line editors move by scalar instead of grapheme.
+            if character.unicodeScalars.count != 1 || !Self.isPrintable(text) { uncertain = true }
+            offset += direction * text.utf16.count
+            index = next
+            steps += direction
+        }
+        let extra: Int
+        if target < 0 {
+            extra = max(target, -Self.caretSlack)
+        } else {
+            extra = min(max(target - document.utf16.count, 0), Self.caretSlack)
+        }
+        return (steps + extra, offset, uncertain || extra != 0)
+    }
+
     @discardableResult
     mutating func apply(_ mutation: Mutation) -> Bool {
         switch mutation {
@@ -110,15 +163,35 @@ nonisolated struct TerminalCorrectionContext {
             invalidate()
         case .reset:
             resetDocument()
+        case .moveCaret(let target):
+            let walk = caretWalk(to: target)
+            guard walk.steps != 0 else { return false }
+            if walk.uncertain {
+                // Keep empty positions valid while sliding through unseen text.
+                if !document.isEmpty || dictation != nil { resetDocument() }
+            } else {
+                endDictation()
+                recentEditRange = nil
+                textAfterCaretUTF16Count = document.utf16.count - walk.caret
+                invalidate()
+            }
         case .legacyDocument(let text):
             endDictation()
             recentEditRange = nil
+            textAfterCaretUTF16Count = 0
             document = text
             documentGeneration &+= 1
             invalidate()
         case .text(let text, let eligible):
             if text == "\r" || text == "\n" {
                 resetDocument()
+            } else if textAfterCaretUTF16Count > 0 {
+                // Tab or control bytes can rewrite the line around the caret.
+                if Self.isPrintable(text) {
+                    insertAtCaret(text)
+                } else {
+                    resetDocument()
+                }
             } else {
                 if plainTextClosesDictation(text) { endDictation() }
                 append(text, eligible: eligible && dictation == nil)
@@ -142,8 +215,15 @@ nonisolated struct TerminalCorrectionContext {
             beginDictation(regionStart: recent.location)
         case .backspace(let eligible):
             recentEditRange = nil
-            if let last = document.last {
-                let removed = String(last).utf16.count
+            if textAfterCaretUTF16Count > 0 {
+                deleteBeforeCaret()
+            } else if let last = document.last {
+                let text = String(last)
+                guard last.unicodeScalars.count == 1, Self.isPrintable(text) else {
+                    resetDocument()
+                    break
+                }
+                let removed = text.utf16.count
                 document.removeLast()
                 documentGeneration &+= 1
                 if let session = dictation, document.utf16.count < session.regionStart {
@@ -163,6 +243,36 @@ nonisolated struct TerminalCorrectionContext {
         return true
     }
 
+    private mutating func insertAtCaret(_ text: String) {
+        let index = String.Index(utf16Offset: caret, in: document)
+        document.insert(contentsOf: text, at: index)
+        // Offsets after the caret shifted.
+        documentGeneration &+= 1
+        recentEditRange = nil
+        invalidate()
+        resetIfCaretSplitsCharacter()
+    }
+
+    private mutating func deleteBeforeCaret() {
+        let index = String.Index(utf16Offset: caret, in: document)
+        guard index > document.startIndex else { invalidate(); return }
+        let previous = document.index(before: index)
+        let character = document[previous]
+        guard character.unicodeScalars.count == 1, Self.isPrintable(String(character)) else {
+            resetDocument()
+            return
+        }
+        document.remove(at: previous)
+        documentGeneration &+= 1
+        invalidate()
+        resetIfCaretSplitsCharacter()
+    }
+
+    private mutating func resetIfCaretSplitsCharacter() {
+        // Regional indicators or variation selectors can merge across the caret.
+        if Self.range(NSRange(location: caret, length: 0), in: document) == nil { resetDocument() }
+    }
+
     private mutating func append(_ text: String, eligible: Bool) {
         let previousCount = document.utf16.count
         document += text
@@ -179,6 +289,7 @@ nonisolated struct TerminalCorrectionContext {
         dictation = nil
         recentEditRange = nil
         document = ""
+        textAfterCaretUTF16Count = 0
         documentGeneration &+= 1
         invalidate()
     }
@@ -187,6 +298,11 @@ nonisolated struct TerminalCorrectionContext {
         if dictation != nil {
             dictation?.phase = .receiving
             return
+        }
+        if textAfterCaretUTF16Count > 0 {
+            document = textBeforeCaret
+            textAfterCaretUTF16Count = 0
+            documentGeneration &+= 1
         }
         dictationCounter &+= 1
         dictation = DictationSession(id: dictationCounter, phase: .receiving,
@@ -211,7 +327,12 @@ nonisolated struct TerminalCorrectionContext {
 
     private mutating func boundDocument() {
         if document.utf16.count > 4096 {
-            document = Self.suffix(document, maxUTF16: 2048)
+            let suffix = Self.suffix(document, maxUTF16: 2048)
+            guard textAfterCaretUTF16Count <= suffix.utf16.count else {
+                resetDocument()
+                return
+            }
+            document = suffix
             generation &+= 1
             documentGeneration &+= 1
             dictation = nil
@@ -236,7 +357,7 @@ nonisolated struct TerminalCorrectionContext {
     }
 
     func replacement(in range: NSRange, with text: String, generation expected: UInt64) -> Replacement? {
-        guard expected == generation, eligibleUTF16Count > 0,
+        guard textAfterCaretUTF16Count == 0, expected == generation, eligibleUTF16Count > 0,
               let indices = Self.range(range, in: document) else { return nil }
         let erased = String(document[indices.lowerBound...])
         let replay = text + document[indices.upperBound...]
@@ -258,7 +379,7 @@ nonisolated struct TerminalCorrectionContext {
 
     /// Dictation may only erase bytes it sent since the session opened.
     func dictationReplacement(in range: NSRange, with text: String, session id: UInt64) -> Replacement? {
-        guard let dictation, dictation.id == id,
+        guard textAfterCaretUTF16Count == 0, let dictation, dictation.id == id,
               range.location >= dictation.regionStart,
               let indices = Self.range(range, in: document) else { return nil }
         let erased = String(document[indices.lowerBound...])
@@ -278,6 +399,7 @@ nonisolated struct TerminalCorrectionContext {
               replacement.documentGeneration == documentGeneration,
               replacement.dictationID == nil || replacement.dictationID == dictation?.id else { return false }
         document = replacement.document
+        textAfterCaretUTF16Count = 0
         documentGeneration &+= 1
         eligibleUTF16Count = replacement.eligibleUTF16Count
         generation &+= 1
@@ -286,5 +408,16 @@ nonisolated struct TerminalCorrectionContext {
         if replacement.dictationID == nil { endDictation() }
         boundDocument()
         return true
+    }
+
+    static func keyboardExtensionInput(_ text: String, allowsText: Bool) -> (data: Data, mutation: Mutation)? {
+        // UIKit also sends LF for Return. Keep its usual newline handling.
+        if text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control && $0.value != 0x0A }) {
+            return (Data(text.utf8), .reset)
+        }
+        guard allowsText, text.count > 1 else { return nil }
+        let normalized = text.precomposedStringWithCanonicalMapping
+        let bytes = Data(normalized.replacingOccurrences(of: "\n", with: "\r").utf8)
+        return (bytes, isPrintable(normalized) ? .text(normalized, eligible: false) : .reset)
     }
 }

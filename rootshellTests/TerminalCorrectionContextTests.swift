@@ -316,4 +316,319 @@ final class TerminalCorrectionContextTests: XCTestCase {
         XCTAssertNil(context.dictation)
         XCTAssertEqual(context.document.utf16.count, 2048)
     }
+
+    func testCaretFollowsTypingAtEnd() {
+        var context = Context()
+        context.apply(.text("ls", eligible: true))
+        XCTAssertEqual(context.caret, 2)
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+        XCTAssertEqual(context.textBeforeCaret, "ls")
+    }
+
+    func testCaretStepsCountCharactersNotUTF16() {
+        var context = Context()
+        context.apply(.text("a👍b", eligible: true))
+        XCTAssertEqual(context.caretSteps(to: 1), -2)
+        context.apply(.moveCaret(to: 1))
+        XCTAssertEqual(context.textBeforeCaret, "a")
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 3)
+    }
+
+    func testCaretRoundsPartialGraphemeAwayFromCaret() {
+        var context = Context()
+        context.apply(.text("a👍", eligible: true))
+        XCTAssertEqual(context.caretSteps(to: 2), -1)
+        context.apply(.moveCaret(to: 2))
+        XCTAssertEqual(context.caret, 1)
+        XCTAssertEqual(context.caretSteps(to: 2), 1)
+        context.apply(.moveCaret(to: 2))
+        XCTAssertEqual(context.caret, 3)
+    }
+
+    func testOvershootForgetsKnownText() {
+        var context = Context()
+        context.apply(.text("ab", eligible: true))
+        let identity = context.documentGeneration
+        XCTAssertEqual(context.caretSteps(to: -3), -5)
+        context.apply(.moveCaret(to: -3))
+        XCTAssertEqual(context.document, "")
+        XCTAssertEqual(context.caret, 0)
+        XCTAssertNotEqual(context.documentGeneration, identity)
+
+        context.apply(.text("ab", eligible: true))
+        context.apply(.moveCaret(to: 0))
+        XCTAssertEqual(context.caretSteps(to: 5), 5)
+        context.apply(.moveCaret(to: 5))
+        XCTAssertEqual(context.document, "")
+    }
+
+    func testOvershootThenReverseStaysEmpty() {
+        var context = Context()
+        context.apply(.text("git ab", eligible: true))
+        context.apply(.moveCaret(to: -4))
+        XCTAssertEqual(context.caretSteps(to: 1), 1)
+        context.apply(.moveCaret(to: 1))
+        XCTAssertEqual(context.document, "")
+        XCTAssertEqual(context.caret, 0)
+    }
+
+    func testOvershootOnEmptyDocumentKeepsIdentity() {
+        var context = Context()
+        let identity = context.documentGeneration
+        let generation = context.generation
+        XCTAssertEqual(context.caretSteps(to: -1), -1)
+        XCTAssertEqual(context.caretSteps(to: 1), 1)
+        context.apply(.moveCaret(to: -1))
+        context.apply(.moveCaret(to: 1))
+        XCTAssertEqual(context.documentGeneration, identity)
+        XCTAssertEqual(context.generation, generation)
+    }
+
+    func testOvershootIsBounded() {
+        var context = Context()
+        context.apply(.text("ab", eligible: true))
+        XCTAssertEqual(context.caretSteps(to: -10_000), -(2 + Context.caretSlack))
+        XCTAssertEqual(context.caretSteps(to: Int.min), -(2 + Context.caretSlack))
+        XCTAssertEqual(context.caretSteps(to: Int.max), Context.caretSlack)
+    }
+
+    func testInputOffsetsOnlyAllowSlackForExtensionMoves() {
+        XCTAssertEqual(Context.inputOffsets(documentLength: 4, allowsCaretMoves: false), 0...4)
+        XCTAssertEqual(Context.inputOffsets(documentLength: 4, allowsCaretMoves: true), -256...260)
+    }
+
+    func testMoveToCaretIsNoOp() {
+        var context = Context()
+        context.apply(.text("ls", eligible: true))
+        let identity = context.documentGeneration
+        let generation = context.generation
+        let caret = context.caret
+        XCTAssertEqual(context.caretSteps(to: caret), 0)
+        XCTAssertFalse(context.apply(.moveCaret(to: caret)))
+        XCTAssertEqual(context.documentGeneration, identity)
+        XCTAssertEqual(context.generation, generation)
+    }
+
+    func testMoveRevokesCorrectionAuthority() {
+        var context = Context()
+        context.apply(.text("ls", eligible: true))
+        context.apply(.moveCaret(to: 1))
+        let range = NSRange(location: 0, length: 2)
+        XCTAssertEqual(context.eligibleUTF16Count, 0)
+        XCTAssertNil(context.replacement(in: range, with: "cd", generation: context.generation))
+        XCTAssertFalse(context.canAdoptDictation(in: range))
+
+        var dictation = Context()
+        dictation.apply(.dictationText("hi"))
+        dictation.apply(.moveCaret(to: 1))
+        XCTAssertNil(dictation.dictation)
+    }
+
+    func testMoveRequeriesOnlyWhenDocumentIdentityChanges() {
+        let move = Context.Mutation.moveCaret(to: 1)
+        for dictating in [false, true] {
+            var context = Context()
+            context.apply(dictating ? .dictationText("ab") : .text("ab", eligible: true))
+            if dictating { context.apply(.dictationSettling) }
+            let generation = context.generation
+            let documentGeneration = context.documentGeneration
+            context.apply(move)
+            XCTAssertEqual(context.needsRequery(after: move, generation: generation,
+                                               documentGeneration: documentGeneration, clearedSelection: false), dictating)
+        }
+    }
+
+    func testTypingAtCaretKeepsTextAfterCaret() {
+        var context = Context()
+        context.apply(.text("abc", eligible: true))
+        context.apply(.moveCaret(to: 1))
+        let identity = context.documentGeneration
+        context.apply(.text("X", eligible: true))
+        XCTAssertEqual(context.document, "aXbc")
+        XCTAssertEqual(context.caret, 2)
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 2)
+        XCTAssertEqual(context.eligibleUTF16Count, 0)
+        // A position cached past the caret would now point one character early.
+        XCTAssertNotEqual(context.documentGeneration, identity)
+    }
+
+    func testControlTextAtCaretResets() {
+        var context = Context()
+        context.apply(.text("abc", eligible: true))
+        context.apply(.moveCaret(to: 1))
+        context.apply(.text("\t", eligible: false))
+        XCTAssertEqual(context.document, "")
+    }
+
+    func testCaretWalkAcrossUncertainCharactersForgetsDocument() {
+        for character in ["👍🏽", "🇺🇸", "\t"] {
+            var context = Context()
+            context.apply(.legacyDocument("a" + character + "b"))
+            XCTAssertEqual(context.caretSteps(to: 1), -2)
+            context.apply(.moveCaret(to: 1))
+            XCTAssertEqual(context.document, "", character)
+        }
+    }
+
+    func testBackspaceAtCaretKeepsTextAfterCaret() {
+        var context = Context()
+        context.apply(.text("abc", eligible: true))
+        context.apply(.moveCaret(to: 2))
+        context.apply(.backspace(eligible: true))
+        XCTAssertEqual(context.document, "ac")
+        XCTAssertEqual(context.caret, 1)
+        context.apply(.moveCaret(to: 0))
+        context.apply(.backspace(eligible: true))
+        XCTAssertEqual(context.document, "ac")
+        XCTAssertEqual(context.caret, 0)
+    }
+
+    func testBackspaceOverUncertainCharactersForgetsDocument() {
+        for character in ["👍🏽", "\t"] {
+            for after in ["", "b"] {
+                var context = Context()
+                let before = "a" + character
+                context.apply(.legacyDocument(before + after))
+                context.apply(.moveCaret(to: before.utf16.count))
+                context.apply(.backspace(eligible: false))
+                XCTAssertEqual(context.document, "")
+                XCTAssertEqual(context.caret, 0)
+            }
+        }
+    }
+
+    func testMergedGraphemeAtCaretResets() {
+        var context = Context()
+        context.apply(.text("🇦", eligible: false))
+        context.apply(.moveCaret(to: 0))
+        context.apply(.text("🇺", eligible: false))
+        XCTAssertEqual(context.document, "")
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+
+        context.apply(.text("🇺x🇦", eligible: false))
+        context.apply(.moveCaret(to: 3))
+        context.apply(.backspace(eligible: false))
+        XCTAssertEqual(context.document, "")
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+    }
+
+    func testSuffixOwnersDropTextAfterCaret() {
+        var context = Context()
+        context.apply(.text("abc", eligible: true))
+        context.apply(.moveCaret(to: 1))
+        context.apply(.text("\r", eligible: false))
+        XCTAssertEqual(context.document, "")
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+
+        context.apply(.text("abc", eligible: true))
+        context.apply(.moveCaret(to: 1))
+        context.apply(.legacyDocument("a"))
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+
+        context.apply(.legacyDocument("abc"))
+        context.apply(.moveCaret(to: 1))
+        context.apply(.dictationBegan)
+        XCTAssertEqual(context.document, "a")
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+        XCTAssertEqual(context.dictation?.regionStart, 1)
+    }
+
+    func testBoundDocumentKeepsCaret() {
+        var context = Context()
+        context.apply(.text(String(repeating: "a", count: 4000), eligible: true))
+        context.apply(.moveCaret(to: 3990))
+        context.apply(.text(String(repeating: "b", count: 200), eligible: true))
+        XCTAssertEqual(context.document.utf16.count, 2048)
+        XCTAssertEqual(context.textAfterCaretUTF16Count, 10)
+        XCTAssertTrue(context.textBeforeCaret.hasSuffix("b"))
+    }
+
+    func testBoundDocumentResetsWhenCaretFallsOutsideSuffix() {
+        var context = Context()
+        context.apply(.text(String(repeating: "a", count: 4000), eligible: true))
+        context.apply(.moveCaret(to: 100))
+        context.apply(.text(String(repeating: "b", count: 200), eligible: false))
+        XCTAssertEqual(context.document, "")
+        XCTAssertEqual(context.caret, 0)
+    }
+
+    func testKeyboardExtensionInsertsLiteralText() throws {
+        for (before, insert, after) in [("ls -", "--all", ""), ("cd /tmp/x", "/tmp/xyz", "!")] {
+            var context = Context()
+            context.apply(.text(before + after, eligible: false))
+            context.apply(.moveCaret(to: before.utf16.count))
+            let input = try XCTUnwrap(Context.keyboardExtensionInput(insert, allowsText: true))
+            XCTAssertEqual(input.data, Data(insert.utf8))
+            context.apply(input.mutation)
+            XCTAssertEqual(context.document, before + insert + after)
+            XCTAssertEqual(context.textBeforeCaret, before + insert)
+        }
+    }
+
+    func testKeyboardExtensionNormalizesText() throws {
+        let input = try XCTUnwrap(Context.keyboardExtensionInput("cafe\u{301}", allowsText: true))
+        let expected = Array("café".utf8)
+        XCTAssertEqual(Array(input.data), expected)
+
+        var context = Context()
+        context.apply(input.mutation)
+        XCTAssertEqual(Array(context.document.utf8), expected)
+    }
+
+    func testKeyboardExtensionControlInputKeepsBytesAndResetsDocument() throws {
+        let keys: [(String, [UInt8])] = [
+            ("\u{1B}", [0x1B]), ("\t", [0x09]), ("\u{03}", [0x03]),
+            ("\u{00}", [0x00]), ("\u{7F}", [0x7F]),
+            ("\u{1B}[A", [0x1B, 0x5B, 0x41]), ("\u{1B}OB", [0x1B, 0x4F, 0x42]),
+            ("\u{1B}[A\n", [0x1B, 0x5B, 0x41, 0x0A]),
+            ("\u{1B}e\u{301}", [0x1B, 0x65, 0xCC, 0x81]),
+        ]
+        for (key, bytes) in keys {
+            let input = try XCTUnwrap(Context.keyboardExtensionInput(key, allowsText: false))
+            XCTAssertEqual(input.data, Data(bytes))
+            for offset in [2, 4] {
+                var context = Context()
+                context.apply(.text("echo", eligible: false))
+                context.apply(.moveCaret(to: offset))
+                context.apply(input.mutation)
+                XCTAssertEqual(context.document, "")
+                XCTAssertEqual(context.caret, 0)
+                XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+            }
+        }
+    }
+
+    func testKeyboardExtensionReplacesWholeDocumentFromMidLine() throws {
+        for moveToEnd in [false, true] {
+            var context = Context()
+            context.apply(.text("echo hello", eligible: false))
+            context.apply(.moveCaret(to: 5))
+            let beforeCount = context.textBeforeCaret.count
+            let afterCount = context.textAfterCaretUTF16Count
+            XCTAssertEqual(beforeCount, 5)
+            XCTAssertEqual(afterCount, 5)
+
+            if moveToEnd {
+                XCTAssertEqual(context.caretSteps(to: context.caret + afterCount), afterCount)
+                context.apply(.moveCaret(to: context.caret + afterCount))
+                for _ in 0..<(beforeCount + afterCount) { context.apply(.backspace(eligible: false)) }
+            } else {
+                for _ in 0..<beforeCount { context.apply(.backspace(eligible: false)) }
+                XCTAssertEqual(context.document, "hello")
+                XCTAssertEqual(context.caret, 0)
+                for _ in 0..<afterCount {
+                    context.apply(.moveCaret(to: context.caret + 1))
+                    context.apply(.backspace(eligible: false))
+                }
+            }
+            XCTAssertEqual(context.document, "")
+            XCTAssertEqual(context.caret, 0)
+
+            let replacement = try XCTUnwrap(Context.keyboardExtensionInput("echo HELLO", allowsText: true))
+            XCTAssertEqual(replacement.data, Data("echo HELLO".utf8))
+            context.apply(replacement.mutation)
+            XCTAssertEqual(context.textBeforeCaret, "echo HELLO")
+            XCTAssertEqual(context.textAfterCaretUTF16Count, 0)
+        }
+    }
 }

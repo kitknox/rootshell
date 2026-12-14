@@ -61,58 +61,53 @@ extension Ghostty.TerminalView {
         return className.localizedCaseInsensitiveContains("extension")
     }
 
-    private func commonPrefixLength(_ lhs: String, _ rhs: String) -> Int {
-        zip(lhs, rhs).prefix { $0 == $1 }.count
+    private var acceptsKeyboardExtensionCaretMoves: Bool {
+        #if targetEnvironment(macCatalyst)
+        return false
+        #else
+        return isLikelyThirdPartyKeyboard
+            && KeyboardTracker.shared.isSoftwareKeyboardVisible
+            && UITextInputContext.current()?.isHardwareKeyboardInputExpected != true
+            && markedTextString == nil
+            && !usesIsolatedKoreanTextInputDocument
+            && keyboardAccessoryController?.usesFullTouchKeyboard != true
+            && (session as? LocalShellSession)?.isReadingPrompt != true
+        #endif
     }
 
-    private func trailingTokenRange(in text: String) -> Range<String.Index> {
-        if let lastWhitespace = text.lastIndex(where: \.isWhitespace) {
-            return text.index(after: lastWhitespace)..<text.endIndex
-        }
-        return text.startIndex..<text.endIndex
+    private func inputOffsets(documentLength: Int) -> ClosedRange<Int> {
+        TerminalCorrectionContext.inputOffsets(documentLength: documentLength, allowsCaretMoves: acceptsKeyboardExtensionCaretMoves)
     }
 
-    private func splitTrailingDelimiter(in text: String) -> (token: String, delimiter: String) {
-        guard let lastWordScalar = text.unicodeScalars.lastIndex(where: CharacterSet.alphanumerics.contains) else {
-            return ("", text)
-        }
-        let tokenEnd = text.index(after: lastWordScalar)
-        return (String(text[..<tokenEnd]), String(text[tokenEnd...]))
+    func releaseKeyboardExtensionCaretIfInactive() {
+        guard correctionContext.textAfterCaretUTF16Count > 0, !acceptsKeyboardExtensionCaretMoves else { return }
+        mutateInputDocument(.legacyDocument(correctionContext.textBeforeCaret))
     }
 
-    func handleThirdPartyKeyboardInsert(_ incomingText: String) -> Bool {
-        guard isLikelyThirdPartyKeyboard,
-              markedTextString == nil,
-              incomingText.count > 1 else {
-            return false
+    func handleThirdPartyKeyboardInsert(_ text: String) -> Bool {
+        guard isLikelyThirdPartyKeyboard, dictationDeliveryDepth == 0,
+              activeKeyboardModifiers.isEmpty, virtualModTapModifier == nil,
+              text.count != 1 || !KeySequenceTracker.shared.isAwaitingSecondKey else { return false }
+        let allowsText = markedTextString == nil && !hasActiveKoreanComposition
+            && correctionContext.dictation == nil
+        guard let input = TerminalCorrectionContext.keyboardExtensionInput(text, allowsText: allowsText) else { return false }
+
+        KeySequenceTracker.shared.resetIfOwnedBy(self)
+        resetDoubleSpaceTracking()
+        if markedTextString != nil {
+            markedTextString = nil
+            markedTextSelectedRange = NSRange(location: NSNotFound, length: 0)
+            syncIMEPreedit(nil)
         }
-
-        let tokenRange = trailingTokenRange(in: documentBuffer)
-        let bufferPrefix = String(documentBuffer[..<tokenRange.lowerBound])
-        let currentToken = String(documentBuffer[tokenRange])
-
-        let (incomingToken, delimiter) = splitTrailingDelimiter(in: incomingText)
-        if incomingToken.contains(where: \.isWhitespace) {
-            return false
-        }
-
-        let prefixLength = commonPrefixLength(currentToken, incomingToken)
-        let deleteCount = currentToken.count - prefixLength
-        let replacementSuffix = String(incomingToken.dropFirst(prefixLength))
-        let emittedText = replacementSuffix + delimiter
-
-        guard deleteCount > 0 || !emittedText.isEmpty else { return false }
-
-        var payload = Data(repeating: 0x7F, count: deleteCount)
-        if let emittedData = emittedText.replacingOccurrences(of: "\n", with: "\r").data(using: .utf8) {
-            payload.append(emittedData)
-        }
-
+        commitKoreanCompositionIfNeeded(external: false)
         NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
-        if !payload.isEmpty {
-            sendUserInput(payload, documentMutation: .legacyDocument(bufferPrefix + incomingToken + delimiter))
+        #if !targetEnvironment(macCatalyst)
+        if text == "\u{03}", let localSession = session as? LocalShellSession, !localSession.hasActiveEmbeddedSession {
+            interruptLocalShell(localSession)
+            return true
         }
-
+        #endif
+        sendUserInput(input.data, documentMutation: input.mutation)
         return true
     }
 
@@ -210,6 +205,10 @@ extension Ghostty.TerminalView {
 
         clearKoreanCompositionIfNeeded(external: false)
         let normalized = markedText?.precomposedStringWithCanonicalMapping
+        if markedText?.isEmpty == false, correctionContext.textAfterCaretUTF16Count > 0 {
+            // UIKit already brackets the composition update.
+            mutateInputDocument(.legacyDocument(correctionContext.textBeforeCaret), requery: false)
+        }
         markedTextString = normalized
         markedTextSelectedRange = selectedRange
         syncIMEPreedit(normalized)
@@ -272,23 +271,23 @@ extension Ghostty.TerminalView {
 
     var selectedTextRange: UITextRange? {
         get {
-            if let selection = writingAssistanceSelection { return selection }
-            // Cursor is always at the end of committed + marked text
-            let committedCount = usesIsolatedKoreanTextInputDocument ? 0 : documentBuffer.utf16.count
+            if let selection = writingAssistanceSelection, !isLikelyThirdPartyKeyboard { return selection }
+            let committedCount = usesIsolatedKoreanTextInputDocument ? 0 : correctionContext.caret
             let pos = committedCount
                 + (markedTextString?.utf16.count ?? 0)
                 + (koreanPreeditTextForTextInput?.utf16.count ?? 0)
             return inputDocumentRange(location: pos, length: 0)
         }
         set {
-            // QuickType can use selection + insertText instead of replace.
-            // Remember the range with its original safety generation, without
-            // moving the remote cursor or granting any new rewrite authority.
             syncDictationSessionWithSignals()
             guard let newValue else {
                 writingAssistanceSelection = nil
                 return
             }
+            if moveCaretForKeyboardExtension(to: newValue) { return }
+            // QuickType can use selection + insertText instead of replace.
+            // Remember the range with its original safety generation, without
+            // moving the remote cursor or granting any new rewrite authority.
             guard let range = newValue as? TerminalTextRange,
                   let start = range.start as? TerminalTextPosition,
                   let end = range.end as? TerminalTextPosition,
@@ -313,6 +312,31 @@ extension Ghostty.TerminalView {
                 writingAssistanceSelection = nil
             }
         }
+    }
+
+    private func moveCaretForKeyboardExtension(to range: UITextRange) -> Bool {
+        guard acceptsKeyboardExtensionCaretMoves, let range = range as? TerminalTextRange, range.isEmpty,
+              let target = range.start as? TerminalTextPosition,
+              let end = range.end as? TerminalTextPosition, end.generation == target.generation,
+              target.generation == correctionContext.documentGeneration else { return false }
+        writingAssistanceSelection = nil
+        let steps = correctionContext.caretSteps(to: target.offset)
+        guard steps != 0 else { return true }
+        mutateInputDocument(.moveCaret(to: target.offset))
+        KeySequenceTracker.shared.resetIfOwnedBy(self)
+        // The space before the caret may no longer be the one just typed.
+        resetDoubleSpaceTracking()
+        isSendingKeyboardExtensionCaretMove = true
+        defer { isSendingKeyboardExtensionCaretMove = false }
+        let key: UIKeyboardHIDUsage = steps > 0 ? .keyboardRightArrow : .keyboardLeftArrow
+        if herdrEndpointPane != nil {
+            for _ in 0..<abs(steps) { sendKeyViaGhostty(keyCode: key, action: .press, mods: .none) }
+        } else {
+            // Keep moves on the same input path as the deletes that follow them.
+            let data = Data(arrowSequence(key).utf8)
+            for _ in 0..<abs(steps) { sendUserInput(data) }
+        }
+        return true
     }
 
     // MARK: Text reading / writing
@@ -351,12 +375,17 @@ extension Ghostty.TerminalView {
               let start = range.start as? TerminalTextPosition,
               let end = range.end as? TerminalTextPosition else { return nil }
         let doc = fullDocument
-        guard start.offset >= 0, end.offset <= doc.utf16.count, start.offset <= end.offset,
+        let count = doc.utf16.count
+        let offsets = inputOffsets(documentLength: count)
+        guard start.offset >= offsets.lowerBound, end.offset <= offsets.upperBound, start.offset <= end.offset,
               start.generation == correctionContext.documentGeneration,
-              end.generation == correctionContext.documentGeneration,
-              let indices = TerminalCorrectionContext.range(NSRange(location: start.offset, length: end.offset - start.offset), in: doc) else {
+              end.generation == correctionContext.documentGeneration else {
             return nil
         }
+        // Positions past the known text read as empty.
+        let lower = min(max(start.offset, 0), count)
+        let upper = min(max(end.offset, 0), count)
+        guard let indices = TerminalCorrectionContext.range(NSRange(location: lower, length: upper - lower), in: doc) else { return nil }
         return String(doc[indices])
     }
 
@@ -512,10 +541,11 @@ extension Ghostty.TerminalView {
     // MARK: Position / range arithmetic
 
     func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
+        let offsets = inputOffsets(documentLength: fullDocument.utf16.count)
         guard let from = fromPosition as? TerminalTextPosition,
               let to = toPosition as? TerminalTextPosition,
               from.generation == correctionContext.documentGeneration, to.generation == from.generation,
-              from.offset >= 0, to.offset >= from.offset, to.offset <= fullDocument.utf16.count else { return nil }
+              from.offset >= offsets.lowerBound, to.offset >= from.offset, to.offset <= offsets.upperBound else { return nil }
         return TerminalTextRange(start: from, end: to)
     }
 
@@ -523,7 +553,7 @@ extension Ghostty.TerminalView {
         guard let pos = position as? TerminalTextPosition else { return nil }
         let (newOffset, overflow) = pos.offset.addingReportingOverflow(offset)
         guard !overflow, pos.generation == correctionContext.documentGeneration,
-              newOffset >= 0, newOffset <= fullDocument.utf16.count else { return nil }
+              inputOffsets(documentLength: fullDocument.utf16.count).contains(newOffset) else { return nil }
         return TerminalTextPosition(newOffset, generation: pos.generation, assistanceGeneration: pos.assistanceGeneration,
                                     dictationSession: pos.dictationSession)
     }
