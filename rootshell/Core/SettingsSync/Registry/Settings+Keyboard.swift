@@ -119,6 +119,35 @@ nonisolated extension Settings {
             "composeAutocorrectEnabled", default: false, group: .keyboard, configKey: "compose-autocorrect-enabled",
             title: String(localized: "Compose Autocorrect", comment: "Setting title"))
 
+        static let useSystemKeyRepeat = SettingKey(
+            "useSystemKeyRepeat", default: true, group: .keyboard, policy: .localByDefault,
+            configKey: "use-system-key-repeat", title: String(localized: "Use System Key Repeat", comment: "Setting title"))
+        static let keyRepeat = SettingKey(
+            "keyRepeatEnabled", default: true, group: .keyboard, configKey: "key-repeat",
+            title: String(localized: "Key Repeat", comment: "Setting title"))
+        /// Milliseconds a hardware key is held before it repeats.
+        static let keyRepeatDelay = SettingKey(
+            "keyRepeatDelay", default: 225, group: .keyboard, configKey: "key-repeat-delay", range: 100...2000,
+            title: String(localized: "Delay Until Repeat", comment: "Setting title"))
+        /// Milliseconds between a held hardware key's repeats.
+        static let keyRepeatInterval = SettingKey(
+            "keyRepeatInterval", default: 30, group: .keyboard, configKey: "key-repeat-interval", range: 10...2000,
+            title: String(localized: "Repeat Rate", comment: "Setting title"))
+        static let touchKeyRepeat = SettingKey(
+            "touchKeyRepeatEnabled", default: true, group: .keyboard, policy: .localByDefault,
+            configKey: "touch-key-repeat",
+            title: String(localized: "On-Screen Key Repeat", comment: "Setting title"))
+        /// Multiplies each on-screen key's own hold time before it repeats.
+        static let touchKeyRepeatDelayScale = SettingKey(
+            "touchKeyRepeatDelayScale", default: 1.0, group: .keyboard, policy: .localByDefault,
+            configKey: "touch-key-repeat-delay", range: 0.5...3,
+            title: String(localized: "On-Screen Delay Until Repeat", comment: "Setting title"))
+        /// Multiplies each on-screen key's own repeat rate.
+        static let touchKeyRepeatSpeed = SettingKey(
+            "touchKeyRepeatSpeed", default: 1.0, group: .keyboard, policy: .localByDefault,
+            configKey: "touch-key-repeat-speed", range: 0.5...3,
+            title: String(localized: "On-Screen Repeat Rate", comment: "Setting title"))
+
         static let all: [AnySettingDefinition] = [
             optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
             writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
@@ -126,6 +155,8 @@ nonisolated extension Settings {
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchClickSound.erased,
             spaceCursorSpeed.erased, touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,
             touchChooserPresented.erased,
+            useSystemKeyRepeat.erased, keyRepeat.erased, keyRepeatDelay.erased, keyRepeatInterval.erased,
+            touchKeyRepeat.erased, touchKeyRepeatDelayScale.erased, touchKeyRepeatSpeed.erased,
         ]
     }
 

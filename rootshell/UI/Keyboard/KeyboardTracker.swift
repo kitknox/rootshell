@@ -886,10 +886,6 @@ class KeyboardTracker {
     @MainActor
     private var trackedRepeatAction: (() -> Void)?
 
-    /// Key repeat timing (matches macOS fastest settings)
-    private let keyRepeatDelay: TimeInterval = 0.225
-    private let keyRepeatInterval: TimeInterval = 0.03
-
     @MainActor
     private func setupKeyboardInputHandler() {
         #if !os(visionOS)
@@ -1035,12 +1031,14 @@ class KeyboardTracker {
         action: @escaping () -> Void
     ) {
         stopTrackedKeyRepeat()
+        let timing = KeyRepeatTiming.hardware
+        guard timing.isEnabled else { return }
         trackedRepeatKeyCode = keyCode
         trackedRepeatValidator = validator
         trackedRepeatAction = action
 
-        let delay = keyRepeatDelay
-        let interval = keyRepeatInterval
+        let delay = timing.delay
+        let interval = timing.interval
 
         let delayTimer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             DispatchQueue.main.async {
@@ -1062,6 +1060,7 @@ class KeyboardTracker {
                 }
                 RunLoop.main.add(repeatTimer, forMode: .common)
                 self.trackedRepeatTimer = repeatTimer
+                self.trackedRepeatAction?()
             }
         }
         RunLoop.main.add(delayTimer, forMode: .common)
@@ -1190,6 +1189,9 @@ class KeyboardTracker {
         updateHardwareModifierState(keyCode: keyCode, pressed: pressed)
 
         guard let terminalView = focusedTerminalView() else { return }
+        #if !targetEnvironment(macCatalyst) && !os(visionOS)
+        terminalView.keyRepeatManager.modifiersChanged(Self.livePhysicalModifierFlags(input: GCKeyboard.coalesced?.keyboardInput))
+        #endif
         terminalView.handleModifierKeyChange(keyCode: keyCode, pressed: pressed)
     }
 

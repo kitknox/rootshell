@@ -11,7 +11,7 @@ import GhosttyKit
 @MainActor
 final class TerminalInputController {
     /// Key repeat manager for physical and command-routed keys.
-    let keyRepeatManager = TerminalKeyRepeatManager()
+    let keyRepeatManager = TerminalKeyRepeatManager(timing: { .hardware })
 
     /// Mod-tap interceptor for dual-function keys (for example Caps Lock = Esc/Ctrl).
     let modTapInterceptor = Ghostty.ModTapInterceptor()
@@ -24,6 +24,7 @@ final class TerminalInputController {
 
     /// Cached key commands, rebuilt when keybinds or mod-tap source keys change.
     var cachedKeyCommands: [UIKeyCommand]?
+    private var cachedRepeatEnabled = true
 
     #if targetEnvironment(macCatalyst)
     /// Signature of mod-tap source keys used for the cached keyCommands array.
@@ -92,6 +93,15 @@ final class TerminalInputController {
         hasMarkedText: Bool,
         isPhysicalControlDownForSystemShortcutArbitration: Bool
     ) -> [UIKeyCommand]? {
+        // Some keyboards deliver commands with no GCKeyboard button. Off
+        // must disable UIKit repeat at the source for those keyboards too.
+        if #available(iOS 26.0, *) {
+            let enabled = SettingsStore.shared.value(Settings.Keyboard.keyRepeat)
+            if enabled != cachedRepeatEnabled {
+                invalidateKeyCommandCache()
+                cachedRepeatEnabled = enabled
+            }
+        }
         #if targetEnvironment(macCatalyst)
         let currentModTapSignature = ModTapManager.shared.activeRulesByKey.keys
             .map { String($0.rawValue) }
@@ -179,6 +189,15 @@ final class TerminalInputController {
             #endif
         }
 
+        if #available(iOS 26.0, *), !cachedRepeatEnabled {
+            // The generator shares its command objects across terminals.
+            commands = commands.map { command in
+                guard command.repeatBehavior == .repeatable,
+                      let copy = command.copy() as? UIKeyCommand else { return command }
+                copy.repeatBehavior = .nonRepeatable
+                return copy
+            }
+        }
         cachedKeyCommands = commands
         #if targetEnvironment(macCatalyst)
         cachedModTapKeyCommandSignature = currentModTapSignature

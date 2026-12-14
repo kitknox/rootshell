@@ -1083,6 +1083,51 @@ extension Ghostty.TerminalView {
         }
     }
 
+    /// Run the original handler once. Subsequent ticks replay just the
+    /// resolved output, never shortcut arbitration or one-shot UI actions.
+    private func acceptTerminalKey(_ usage: UIKeyboardHIDUsage?, modifiers: UIKeyModifierFlags = [],
+                                   text: String? = nil,
+                                   repeatAction: @escaping (Ghostty.TerminalView) -> Void) -> Bool {
+        guard isFirstResponder, markedTextString == nil, !KeyRepeatTiming.usesSystemRepeat else { return true }
+        let tick = { [weak self] in
+            guard let self else { return }
+            guard self.isFirstResponder, self.windowGenuineFocusSignal(),
+                  !self.shouldYieldHardwareInputToEmojiUI, self.markedTextString == nil,
+                  self.presentedOverlayKeyHandler == nil, !self.hasDiscoveredSessionRows else {
+                self.keyRepeatManager.stop()
+                return
+            }
+            repeatAction(self)
+        }
+        #if targetEnvironment(macCatalyst)
+        if let key = MacTerminalRepeat.currentKey(text: text) {
+            guard keyRepeatManager.acceptCommand(usage, modifiers: modifiers,
+                                                 nativeHold: MacTerminalRepeat.holdCheck(key), action: tick) else { return false }
+            MacTerminalRepeat.claim(key, for: keyRepeatManager)
+            return true
+        }
+        #endif
+        // A text callback alone is never evidence of a physical key.
+        // Only Backspace has a known HID usage on the text-input path.
+        guard usage != nil else { return true }
+        return keyRepeatManager.acceptCommand(usage, modifiers: modifiers,
+                                              requiresPhysicalDown: text != nil, action: tick)
+    }
+
+    func acceptHardwareText(_ text: String, deleting: Bool = false) -> Bool {
+        guard touchKeyboardInputDepth == 0, text.count == 1, dictationDeliveryDepth == 0, correctionContext.dictation == nil,
+              markedTextString == nil, !isCJKInputMethodActive,
+              deleting || TerminalCorrectionContext.isPrintable(text) else { return true }
+        return acceptTerminalKey(deleting ? .keyboardDeleteOrBackspace : nil, text: text) { terminal in
+            guard let timer = terminal.keyRepeatManager.timer else { return }
+            terminal.notifyInputDelegateOfExternalChange {
+                guard timer.isValid else { return }
+                terminal.sendUserInput(Data(text.utf8), documentMutation: deleting
+                    ? .backspace(eligible: false) : .text(text, eligible: false))
+            }
+        }
+    }
+
     func stopKeyRepeat() {
         keyRepeatManager.stop()
     }
@@ -1689,44 +1734,37 @@ extension Ghostty.TerminalView {
             KeyboardTracker.isCapsLockActive, to: command.modifierFlags
         ))
 
-        if isRexPane, let hidUsage = currentCatalystPressedPrintableHIDUsage() ?? Self.charToHIDUsage[char],
+        let usage = currentCatalystPressedPrintableHIDUsage() ?? Self.charToHIDUsage[char]
+        if isRexPane, let hidUsage = usage,
            takeRexBoundControlCommand(hidUsage: hidUsage, character: char, modifiers: modifiers) {
             return
         }
 
-        // When Shift is also held, route through Ghostty's encoder for correct
-        // CSI u / Kitty protocol encoding (Ctrl+Shift is distinct from Ctrl).
-        if modifiers.contains(.shift) {
-            let hidUsage = currentCatalystPressedPrintableHIDUsage() ?? Self.charToHIDUsage[char]
-            if let hidUsage {
-                let keyModifiers: UIKeyModifierFlags = modifiers.intersection([.control, .shift, .alphaShift])
-                let action: Ghostty.Input.Action = specialKeyPressModifiers[hidUsage] != nil ? .repeat : .press
-                if sendCatalystPrintableKeyViaGhostty(
-                    hidUsage: hidUsage,
-                    action: action,
-                    modifiers: keyModifiers,
-                    fallbackCharacter: char
-                ) {
-                    if action == .press {
-                        specialKeyPressModifiers[hidUsage] = keyModifiers
-                    }
-                    return
-                }
-            }
-        }
-
-        let controlByte: UInt8
+        let controlByte: UInt8?
         if let asciiValue = char.lowercased().first?.asciiValue,
            asciiValue >= 97, asciiValue <= 122 {
-            // Ctrl+A through Ctrl+Z map to ASCII 1-26
             controlByte = asciiValue - 96
-        } else if let ctrlCode = Self.controlCharacterMap[char] {
-            controlByte = ctrlCode
         } else {
-            return
+            controlByte = Self.controlCharacterMap[char]
         }
 
-        sendUserInput(Data([controlByte]))
+        guard controlByte != nil || (modifiers.contains(.shift) && usage != nil) else { return }
+
+        // Ctrl+Shift has a distinct Kitty encoding. Keep the byte fallback
+        // identical for both the first delivery and subsequent repeats.
+        let keyModifiers: UIKeyModifierFlags = modifiers.intersection([.control, .shift, .alphaShift])
+        func send(_ terminal: Ghostty.TerminalView, action: Ghostty.Input.Action) {
+            if modifiers.contains(.shift), let usage,
+               terminal.sendCatalystPrintableKeyViaGhostty(
+                   hidUsage: usage, action: action, modifiers: keyModifiers, fallbackCharacter: char) {
+                if action == .press { terminal.specialKeyPressModifiers[usage] = keyModifiers }
+            } else if let controlByte {
+                terminal.sendUserInput(Data([controlByte]))
+            }
+        }
+        guard acceptTerminalKey(usage, modifiers: command.modifierFlags, repeatAction: { send($0, action: .repeat) }) else { return }
+        let held = usage.flatMap { specialKeyPressModifiers[$0] } != nil
+        send(self, action: held ? .repeat : .press)
     }
     #endif
 
@@ -1782,6 +1820,11 @@ extension Ghostty.TerminalView {
             modifiers.remove(.alternate)
         }
 
+        let repeatModifiers = modifiers
+        guard acceptTerminalKey(hidUsage, modifiers: command.modifierFlags, repeatAction: { terminal in
+            terminal.sendKeyViaGhostty(keyCode: hidUsage, action: .repeat, modifiers: repeatModifiers)
+        }) else { return }
+
         // UIKeyCommand fires repeatedly for key repeat. Use specialKeyPressModifiers
         // to distinguish first press from repeat.
         let action: Ghostty.Input.Action
@@ -1814,6 +1857,13 @@ extension Ghostty.TerminalView {
             return
         }
 
+        guard acceptTerminalKey(.keyboardReturnOrEnter, modifiers: command.modifierFlags, repeatAction: { terminal in
+            guard let timer = terminal.keyRepeatManager.timer else { return }
+            terminal.notifyInputDelegateOfExternalChange {
+                guard timer.isValid else { return }
+                terminal.sendUserInput(Data([13]), documentMutation: .reset)
+            }
+        }) else { return }
         // Reset documentBuffer — TUI clears input on submission
         notifyInputDelegateOfExternalChange {
             mutateInputDocument(.reset)
@@ -1850,6 +1900,11 @@ extension Ghostty.TerminalView {
             manualReconnect()
             return
         }
+
+        let repeatModifiers = command.modifierFlags
+        guard acceptTerminalKey(.keyboardReturnOrEnter, modifiers: command.modifierFlags, repeatAction: { terminal in
+            terminal.sendKeyViaGhostty(keyCode: .keyboardReturnOrEnter, action: .repeat, modifiers: repeatModifiers)
+        }) else { return }
 
         notifyInputDelegateOfExternalChange {
             mutateInputDocument(.reset)
@@ -1941,6 +1996,7 @@ extension Ghostty.TerminalView {
             sequence = "\u{1B}" + sequence
         }
         if let data = sequence.data(using: .utf8) {
+            guard acceptTerminalKey(.keyboardEscape, modifiers: command.modifierFlags, repeatAction: { $0.sendUserInput(data) }) else { return }
             sendUserInput(data)
         }
     }
@@ -2029,6 +2085,7 @@ extension Ghostty.TerminalView {
             sequence = "\u{1B}" + sequence
         }
         if let data = sequence.data(using: .utf8) {
+            guard acceptTerminalKey(.keyboardTab, modifiers: command.modifierFlags, repeatAction: { $0.sendUserInput(data) }) else { return }
             sendUserInput(data)
         }
     }
@@ -2039,6 +2096,7 @@ extension Ghostty.TerminalView {
         if overlayConsumedKeyCommand(command) { return }
         // Send backtab escape sequence \e[Z to session
         if let data = "\u{1B}[Z".data(using: .utf8) {
+            guard acceptTerminalKey(.keyboardTab, modifiers: command.modifierFlags, repeatAction: { $0.sendUserInput(data) }) else { return }
             sendUserInput(data)
         }
     }

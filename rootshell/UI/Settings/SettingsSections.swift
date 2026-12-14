@@ -484,6 +484,14 @@ struct SettingsTerminalSection: View {
                 .themedRow()
                 .settingGroupContextMenu(.keybinds)
 
+                NavigationLink(value: SettingsSearchDestination.keyRepeat) {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "repeat")
+                        Text("Key Repeat")
+                    }
+                }
+                .themedRow()
+
                 NavigationLink(value: SettingsSearchDestination.modTap) {
                     ModTapSettingsLabel()
                 }

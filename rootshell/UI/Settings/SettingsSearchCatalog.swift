@@ -40,6 +40,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case newTabAction
     case multiplexerTabCloseAction
     case keyboardShortcuts
+    case keyRepeat
     case modTap
     case gestureHelp
     case swipeGestures
@@ -245,6 +246,9 @@ extension SettingsSearchDestination {
         case .keyboardShortcuts:
             Meta(section: .terminal, title: String(localized: "Keyboard Shortcuts"), systemImage: "command",
                  keywords: ["keybinds", "hotkeys", "category", "keybind editor", "reset"])
+        case .keyRepeat:
+            Meta(section: .terminal, title: String(localized: "Key Repeat"), systemImage: "repeat",
+                 keywords: ["repeat", "delay", "rate", "hold", "held key", "hardware keyboard", "autorepeat", "typematic", "speed"])
         case .modTap:
             Meta(section: .terminal, title: String(localized: "Mod-Tap Keys"), systemImage: "hand.tap",
                  keywords: ["caps lock", "modifier", "tap hold", "escape", "rules", "threshold", "input source", "hold"])
@@ -842,6 +846,12 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["toolbar", "keyboard dismissed", "keep visible"], available: isTouch),
             row("toolbar-hardware-keyboard", String(localized: "Show Toolbar with Hardware Keyboard"), in: .terminal, icon: "keyboard.badge.ellipsis",
                 keywords: ["toolbar", "hardware keyboard", "docked"], available: isTouch),
+            row("key-repeat-delay", String(localized: "Delay Until Repeat"), in: .keyRepeat, icon: "timer",
+                keywords: ["key repeat", "hold", "delay", "hardware keyboard", "milliseconds"]),
+            row("key-repeat-rate", String(localized: "Repeat Rate"), in: .keyRepeat,
+                keywords: ["key repeat", "speed", "rate", "per second", "hardware keyboard", "fast", "slow"]),
+            row("key-repeat-on-screen", String(localized: "Terminal Keyboard and Toolbar Key Repeat"), in: .keyRepeat, icon: "hand.tap",
+                keywords: ["on-screen", "toolbar keys", "arrow pad", "terminal keyboard", "delete", "hold", "repeat"], available: isTouch),
             row("option-key-as-alt", String(localized: "Option Key as Alt"), in: .terminal, icon: "option",
                 keywords: ["meta", "modifier", "keyboard"]),
 
@@ -1337,6 +1347,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         MultiplexerTabCloseActionPickerView()
     case .keyboardShortcuts:
         KeyboardShortcutsSettingsView()
+    case .keyRepeat:
+        KeyRepeatSettingsView()
     case .modTap:
         ModTapSettingsView()
     case .gestureHelp:
