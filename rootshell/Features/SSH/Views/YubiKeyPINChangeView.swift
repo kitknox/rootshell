@@ -66,7 +66,7 @@ struct YubiKeyPINChangeView: View {
 
                             SecureField("Enter current PIN", text: $oldPIN)
                                 .textContentType(.password)
-                                .keyboardType(.numberPad)
+                                .keyboardType(.asciiCapable)
                                 .focused($focusedField, equals: .oldPIN)
                                 .securityKeyPINStyle(focused: focusedField == .oldPIN)
                                 .submitLabel(.next)
@@ -83,7 +83,7 @@ struct YubiKeyPINChangeView: View {
 
                             SecureField("Enter new PIN", text: $newPIN)
                                 .textContentType(.newPassword)
-                                .keyboardType(.numberPad)
+                                .keyboardType(.asciiCapable)
                                 .focused($focusedField, equals: .newPIN)
                                 .securityKeyPINStyle(focused: focusedField == .newPIN)
                                 .submitLabel(.next)
@@ -104,7 +104,7 @@ struct YubiKeyPINChangeView: View {
 
                             SecureField("Re-enter new PIN", text: $confirmPIN)
                                 .textContentType(.newPassword)
-                                .keyboardType(.numberPad)
+                                .keyboardType(.asciiCapable)
                                 .focused($focusedField, equals: .confirmPIN)
                                 .securityKeyPINStyle(focused: focusedField == .confirmPIN)
                                 .submitLabel(.go)
@@ -131,7 +131,7 @@ struct YubiKeyPINChangeView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .foregroundStyle(.red)
-                                Text("PIN must be 6-8 digits")
+                                Text("PIN must be 6-8 characters")
                                     .font(.caption)
                                     .foregroundStyle(.red)
                             }
@@ -157,8 +157,7 @@ struct YubiKeyPINChangeView: View {
                             .foregroundStyle(.secondary)
 
                         VStack(alignment: .leading, spacing: 4) {
-                            requirementRow("6-8 digits", met: newPIN.count >= 6 && newPIN.count <= 8)
-                            requirementRow("Numbers only", met: newPIN.allSatisfy { $0.isNumber })
+                            requirementRow("6-8 characters", met: newPIN.count >= 6 && newPIN.count <= 8)
                             requirementRow("Different from current", met: !newPIN.isEmpty && oldPIN != newPIN)
                         }
                     }

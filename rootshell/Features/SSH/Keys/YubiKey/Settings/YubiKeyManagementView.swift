@@ -156,7 +156,7 @@ struct YubiKeyManagementView: View {
                 } header: {
                     Text("PIV Actions")
                 } footer: {
-                    Text("PIV keys use slots and require a 6-8 digit PIN.")
+                    Text("PIV keys use slots and require a 6-8 character PIN.")
                 }
             }
 

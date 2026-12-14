@@ -1170,7 +1170,7 @@ final class YubiKeySigner {
             cachedPINForSession = nil
             pinVerifiedForSession = false
             pinVerifiedNFCConnection = nil
-            throw YubiKeyError.yubiKitError("PIN must be 6-8 digits")
+            throw YubiKeyError.yubiKitError("PIN must be 6-8 characters")
         }
 
         do {

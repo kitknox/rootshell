@@ -61,7 +61,7 @@ struct SecurityKeyPINEntry: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !isBlocked {
-                    Text("PIN must be 6-8 digits")
+                    Text("PIN must be 6-8 characters")
                         .font(.caption)
                         .foregroundStyle(pin.utf8.count > 8 ? Color.orange : .secondary)
                 }
@@ -99,7 +99,7 @@ struct SecurityKeyPINEntry: View {
         if isPIV {
             SecureField("PIV PIN", text: $pin)
                 .textContentType(.password)
-                .keyboardType(.numberPad)
+                .keyboardType(.asciiCapable)
         } else {
             SecureField("FIDO2 PIN", text: $pin)
         }
