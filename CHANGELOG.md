@@ -3,6 +3,46 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-193 - December 13, 2026
+
+### Fonts, Contrast, and Cursor Effects
+
+- Added **Improve Text Contrast** (on by default), targeting 4.5:1+ (WCAG AA standard for legible text) across the terminal, tab bar, sidebar, File Manager, editor, HTTP Capture, AI Agent, Inbox, Clipboard Manager, keyboard/toolbar, and sheets—making light and dark themes far more usable daily. Toggle in Appearance > Font, Colors, or Quick Settings.
+- **Font Smoothing** now defaults to off on Mac for crisper text; re-enable it in Font or Quick Settings for the older thicker look. A live preview adds Text Blending (Native, Linear, Linear Corrected).
+- **Variable fonts** (including Ghostty Default) get a Weight slider; multi-weight static fonts get a Face picker in Font and Quick Settings.
+- **Appearance > Cursor** adds a live Metal gallery of all effects in your theme (tap to move, Slow Motion) plus Blaze Tapered, Blaze No Trail, Frozen, Gradient, and Rainbow.
+
+### Merry Coding Agent
+
+- On iPhone, iPad, and visionOS, type `merry` in a local shell (with Tab completion) to run Locez’s **Merry TUI coding agent** in your current folder. Runs local commands, supports `merry -r` and `merry -m`, and uses Settings > AI Assistant (ChatGPT sign-in or API keys).
+
+### Screen Sharing
+
+- On iPhone and iPad, **Picture in Picture** shows a live view-only preview (Standard/High Performance) via Display, a toolbar key, or auto-start in Settings > Connections > Screen Sharing.
+- Open **Displays** from Session or the toolbar to switch Mac displays in place with thumbnails, or All Displays (Combined) in Standard · Remote Display.
+- **Per-connection options**: Curtain Mode on Connect (needs Remote Management; warns until confirmed), Stream Resolution (100%, 50%, Auto), and Session Preference (Share Current Desktop or Log In as Configured User).
+- **Falls back to Standard** when High Performance is busy. Fixed saved password entry on the macOS lock screen.
+
+### Built-in Web Browser
+
+- Pick a **Tailscale exit node** per tab or Default Route without affecting other tabs; stops instead of falling back if unavailable.
+- Choose **Google (default), DuckDuckGo, ChatGPT, Claude, Bing, Kagi, or Startpage** in Browser settings, or prefix `@google`, `@claude`, etc. Live suggestions and autocomplete follow the tab’s route (local in private tabs) with arrow-key selection.
+- Import `.p12`/`.pfx` **client certificates** in Browser > Client Certificates; standalone Mac also uses Mac Keychain identities.
+- Set **Browser Appearance** to Light, Dark, System, or Theme in Browser or Quick Settings for chrome and websites.
+- **Reworked menus/sheets** add inline zoom, searchable day-grouped History (swipe to delete), and structured Always/Never Block rules with a host tester. Netflix plays, and tapping a collapsed address bar while scrolling keeps it expanded.
+
+### Rex
+
+- Manage **Rex sessions** with Join All, Always Join All, per-profile join overrides, Move Tab to Session, reordering, rename, collapse, and gateway keyboard navigation.
+- **Rex `init.lua` key bindings** run in rootshell. With Remote Control on (Settings > Connections > Multiplexers), scripts pick browser routes and open saved Screen Sharing panes.
+- Fixed **new Rex panes** stuck at the wrong size. Coding agent usage (Claude, Copilot, Antigravity) reads through Rex on a locked Mac.
+
+### External Displays, Duo, and Interface Fixes
+
+- **On external displays**, Screen Sharing/KVM toolbars stay full size below the preview; glass HUD controls sit inline beside the browser bar on wider screens.
+- **On iPhone Duo**, Use Wide View extends the terminal behind a dimmed rail for extra columns on both displays while keeping controls clear, persisting across tabs. Rail overflow protection now covers both displays, and Tab Exposé stays clear.
+- **Cmd+1–9 and Cmd+{/}** switch New Connection sections. Docked sidebar visibility restores per window, PIN/FIDO prompts target the focused window, iPad clipboard menus stay open, and the SSH key picker was refreshed.
+
 ## 1.0.20-192 - December 11, 2026
 
 ### Terminal Performance and Battery Life
