@@ -29,6 +29,9 @@ nonisolated struct AgentProjectIdentity: Equatable, Sendable {
         /// herdr's server reported this exact pane's foreground directory.
         /// Unlike a process-tree probe, this is tied to the pane's identity.
         case herdr = 4
+        /// A Rex server reported the block's foreground directory. Free and
+        /// pushed like OSC 7, but read from the process itself.
+        case rex = 5
 
         static func < (lhs: Source, rhs: Source) -> Bool {
             lhs.rawValue < rhs.rawValue

@@ -207,9 +207,29 @@ extension RexController {
             RexTerminalMethod.process,
             RexBlockCall(sessionId: binding.sessionID, blockId: binding.blockID, args: RexEmptyPayload()),
             as: RexProcessResult.self)
-        if let directory = reply?.value.workingDirectory { blockDirectories[binding.blockID] = directory }
+        if let directory = reply?.value.workingDirectory { noteDirectory(directory, ofBlock: binding.blockID) }
         refreshTitle(ofTabShowing: binding.blockID)
         return blockDirectories[binding.blockID]
+    }
+
+    /// Records where the server found a block's foreground program. The
+    /// pane's project follows it, as it follows a shell's own report.
+    private func noteDirectory(_ directory: String, ofBlock blockID: String) {
+        guard blockDirectories[blockID] != directory else { return }
+        blockDirectories[blockID] = directory
+        if let view = paneViews[blockID] { AgentAttentionCenter.shared.notePwdChanged(terminal: view) }
+    }
+
+    /// A pane's connection can run a command where this server's files are:
+    /// the server is on this machine, or a terminal's connection carries it.
+    var reachesHostThroughPane: Bool { endpoint.isLocal || gatewayTerminal != nil }
+
+    /// The machine the blocks' directories are on, as project lookups key
+    /// it. A server no pane reaches gets a key of its own, so its paths are
+    /// never taken for this device's.
+    var projectHostKey: String {
+        if let gatewayTerminal { return AgentAttentionCenter.hostKey(for: gatewayTerminal) }
+        return endpoint.isLocal ? AgentAttentionCenter.localHostKey : endpoint.storeKey
     }
 
     // MARK: - Titles
@@ -410,7 +430,7 @@ extension RexController {
         case "process_changed":
             guard let change = event.decode(RexProcessChanged.self) else { return }
             if let cwd = change.foreground?.cwd, cwd.hasPrefix("/") {
-                blockDirectories[event.blockID] = cwd
+                noteDirectory(cwd, ofBlock: event.blockID)
                 refreshTitle(ofTabShowing: event.blockID)
             }
             let program = change.foreground.flatMap { process in

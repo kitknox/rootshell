@@ -704,7 +704,7 @@ final class AgentAttentionCenter {
     @discardableResult
     private func hideRepositoryFacts(from monitor: AgentPaneMonitor) -> Bool {
         guard let project = monitor.project else { return false }
-        guard project.source == .osc7 || project.source == .herdr else {
+        guard project.source == .osc7 || project.source == .herdr || project.source == .rex else {
             // A tmux/direct probe supplied the directory itself, so it is
             // command-derived too. Drop it, then recover any free OSC 7 value
             // that may have arrived while the stronger answer was installed.
@@ -799,6 +799,23 @@ final class AgentAttentionCenter {
                     label: label,
                     branch: nil,
                     source: .herdr
+                )
+            )
+        }
+        if terminal.isRexPane {
+            // This surface is local too, whatever carries the server. The
+            // server knows the block's directory even when its shell reports
+            // none, and the host is the server's, not this pane's.
+            guard let controller = RexController.controller(for: terminal),
+                  let path = terminal.rexWorkingDirectory.map(AgentProjectPath.normalize),
+                  let label = AgentProjectPath.label(forPath: path) else { return false }
+            return monitor.noteProject(
+                AgentProjectIdentity(
+                    hostKey: controller.projectHostKey,
+                    path: path,
+                    label: label,
+                    branch: nil,
+                    source: .rex
                 )
             )
         }
@@ -964,7 +981,8 @@ final class AgentAttentionCenter {
         let paneToken: String? = {
             guard monitor.project == nil,
                   monitor.terminal?.tmuxPaneBinding == nil,
-                  monitor.terminal?.herdrPaneBinding == nil else { return nil }
+                  monitor.terminal?.herdrPaneBinding == nil,
+                  monitor.terminal?.rexPaneBinding == nil else { return nil }
             // Inside a raw multiplexer `noteProject` rejects every directory,
             // so whatever the token lookup finds (the multiplexer client's cwd)
             // would be discarded. Asking anyway is pure remote cost. (#565)
@@ -1242,6 +1260,9 @@ final class AgentAttentionCenter {
     /// tmux -CC or herdr pane rides its gateway's session.
     private func sessionOwner(for monitor: AgentPaneMonitor) -> Ghostty.TerminalView? {
         guard let terminal = monitor.terminal else { return nil }
+        // No pane is connected to a Rex server reached by tailnet or pairing:
+        // a command run for it would answer about this device instead.
+        if let rex = RexController.controller(for: terminal), !rex.reachesHostThroughPane { return nil }
         return TerminalConnectionOwner.resolve(for: terminal)
     }
 

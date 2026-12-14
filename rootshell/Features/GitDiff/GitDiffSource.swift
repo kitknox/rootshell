@@ -27,8 +27,7 @@ enum GitDiffSource {
         guard !terminal.isHerdrCoreMachinePane else { return false }
         // A Rex block's files are its server's; only a server on this
         // machine shares them with what runs git here.
-        if terminal.isRexPane, let controller = RexController.controller(for: terminal),
-           !controller.endpoint.isLocal, controller.gatewayTerminal == nil { return false }
+        if let controller = RexController.controller(for: terminal), !controller.reachesHostThroughPane { return false }
         guard let owner = TerminalConnectionOwner.resolve(for: terminal) else { return false }
         switch owner.connectionConfig {
         case .local, .ssh, .mosh, .trzsz, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz: return true
