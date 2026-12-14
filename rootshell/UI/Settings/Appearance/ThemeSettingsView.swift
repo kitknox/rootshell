@@ -249,7 +249,7 @@ struct ThemeSettingsView: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .themedDetail()
                 .multilineTextAlignment(.center)
             }
         }
@@ -284,9 +284,10 @@ struct ThemeSettingsView: View {
                             }
                         }
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(sheetThemeColors?.rowLabels?.primary ?? Color.primary)
                         Text(mode == .day ? dayNightManager.dayTheme : dayNightManager.nightTheme)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(sheetThemeColors?.rowLabels?.secondary ?? Color.secondary)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 10)
@@ -320,14 +321,18 @@ struct ThemeSettingsView: View {
                 // Search bar
                 HStack {
                     Image(systemName: "magnifyingglass")
-                        .foregroundColor(.secondary)
-                    TextField("Search themes", text: $searchText)
+                        .foregroundColor(sheetThemeColors?.rowLabels?.secondary ?? .secondary)
+                    TextField("Search themes", text: $searchText, prompt: sheetThemeColors?.rowLabels.map {
+                        Text("Search themes").foregroundStyle($0.secondary)
+                    })
+                        .foregroundColor(sheetThemeColors?.rowLabels?.primary)
+                        .tint(sheetThemeColors?.rowAccent)
                         .textFieldStyle(.plain)
                         .autocorrectionDisabled()
                     if !searchText.isEmpty {
                         Button { searchText = "" } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.secondary)
+                                .foregroundColor(sheetThemeColors?.rowLabels?.secondary ?? .secondary)
                                 .panelTouchTarget(PanelTouch.isTouchPlatform, minWidth: 32, minHeight: 32)
                         }
                         .buttonStyle(.plain)
@@ -351,7 +356,7 @@ struct ThemeSettingsView: View {
             if !isShort {
                 Text("\(filteredThemes.count) themes")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -420,7 +425,7 @@ struct ThemeSettingsView: View {
                         }
                     } header: {
                         Label("Favorites", systemImage: "star.fill")
-                            .foregroundColor(.yellow)
+                            .themedForeground(.yellow)
                     }
                 }
 
@@ -433,6 +438,7 @@ struct ThemeSettingsView: View {
                 } header: {
                     if showFavoritesSection {
                         Text("All Themes")
+                            .themedForeground(.secondary)
                     }
                 }
             }
@@ -573,7 +579,7 @@ struct ThemeSettingsView: View {
                             Label("Favorites", systemImage: "star.fill")
                                 .font(.subheadline)
                                 .fontWeight(.semibold)
-                                .foregroundColor(.yellow)
+                                .themedForeground(.yellow)
 
                             LazyVGrid(columns: gridColumns, spacing: 12) {
                                 ForEach(favoriteManager.favoriteThemes()) { theme in
@@ -588,7 +594,7 @@ struct ThemeSettingsView: View {
                         Text("All Themes")
                             .font(.subheadline)
                             .fontWeight(.semibold)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     }
 
                     // Main theme grid
@@ -693,8 +699,10 @@ struct ThemeSettingsView: View {
                         .themedRow()
                 } header: {
                     Text("Name")
+                        .themedForeground(.secondary)
                 } footer: {
                     Text("Give your imported theme a name.")
+                        .themedForeground(.secondary)
                 }
             }
             .themedList()
