@@ -12,7 +12,9 @@ can stop drawing when secure input is active.
 
 The app still compiles the Metal sources under `rootshell/Features/Effects`.
 SwiftUI shaders and Metal renderers use the app's default library. Keep the
-star catalog and localized strings in the app bundle as well.
+star catalog in the app bundle. Effect strings live in the package’s
+`Resources/Localizable.xcstrings`. Use `String(localized: ..., bundle: .module)`
+so lookups use the package bundle.
 
 Run the package tests from this directory on an Apple silicon Mac.
 

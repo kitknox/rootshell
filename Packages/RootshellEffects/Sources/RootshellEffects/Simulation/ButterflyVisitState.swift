@@ -339,17 +339,17 @@ public final class ButterflyVisitState: ObservableObject {
 
         public var displayName: String {
             switch self {
-            case .frequent: return String(localized: "Frequent", comment: "Butterfly visit frequency: every 1-2 minutes")
-            case .occasional: return String(localized: "Occasional", comment: "Butterfly visit frequency: every 3-6 minutes")
-            case .rare: return String(localized: "Rare", comment: "Butterfly visit frequency: every 10-20 minutes")
+            case .frequent: return String(localized: "Frequent", bundle: .module, comment: "Butterfly visit frequency: every 1-2 minutes")
+            case .occasional: return String(localized: "Occasional", bundle: .module, comment: "Butterfly visit frequency: every 3-6 minutes")
+            case .rare: return String(localized: "Rare", bundle: .module, comment: "Butterfly visit frequency: every 10-20 minutes")
             }
         }
 
         public var intervalDescription: String {
             switch self {
-            case .frequent: return String(localized: "About every 1–2 minutes", comment: "Caption for frequent butterfly visits")
-            case .occasional: return String(localized: "About every 3–6 minutes", comment: "Caption for occasional butterfly visits")
-            case .rare: return String(localized: "About every 10–20 minutes", comment: "Caption for rare butterfly visits")
+            case .frequent: return String(localized: "About every 1–2 minutes", bundle: .module, comment: "Caption for frequent butterfly visits")
+            case .occasional: return String(localized: "About every 3–6 minutes", bundle: .module, comment: "Caption for occasional butterfly visits")
+            case .rare: return String(localized: "About every 10–20 minutes", bundle: .module, comment: "Caption for rare butterfly visits")
             }
         }
 

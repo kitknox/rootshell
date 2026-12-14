@@ -9,11 +9,11 @@ public nonisolated enum TabCloseEffect: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .off: String(localized: "Off")
-        case .blackHole: String(localized: "Black Hole")
-        case .glass: String(localized: "Shattered Glass")
-        case .slime: String(localized: "Dripping Slime")
-        case .crt: String(localized: "CRT Power-Off")
+        case .off: String(localized: "Off", bundle: .module)
+        case .blackHole: String(localized: "Black Hole", bundle: .module)
+        case .glass: String(localized: "Shattered Glass", bundle: .module)
+        case .slime: String(localized: "Dripping Slime", bundle: .module)
+        case .crt: String(localized: "CRT Power-Off", bundle: .module)
         }
     }
 }

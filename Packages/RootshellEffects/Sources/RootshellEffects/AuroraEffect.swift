@@ -17,9 +17,9 @@ public final class AuroraEffect: TerminalEffect, ObservableObject {
     // MARK: - TerminalEffect Protocol
 
     public let id = "aurora"
-    public let displayName = String(localized: "Aurora", comment: "Background effect name: aurora borealis")
+    public let displayName = String(localized: "Aurora", bundle: .module, comment: "Background effect name: aurora borealis")
     public let previewIcon = "sparkles"
-    public let effectDescription = String(localized: "Northern lights with drifting curtains and shimmering rays", comment: "Background effect description for aurora")
+    public let effectDescription = String(localized: "Northern lights with drifting curtains and shimmering rays", bundle: .module, comment: "Background effect description for aurora")
 
     /// Color palette style for the aurora
     public enum ColorMode: String, CaseIterable {
@@ -30,11 +30,11 @@ public final class AuroraEffect: TerminalEffect, ObservableObject {
         public var displayName: String {
             switch self {
             case .theme:
-                return String(localized: "Theme", comment: "Aurora color mode: derived from terminal theme")
+                return String(localized: "Theme", bundle: .module, comment: "Aurora color mode: derived from terminal theme")
             case .polarGreen:
-                return String(localized: "Polar Green", comment: "Aurora color mode: classic green aurora")
+                return String(localized: "Polar Green", bundle: .module, comment: "Aurora color mode: classic green aurora")
             case .mysticPurple:
-                return String(localized: "Mystic Purple", comment: "Aurora color mode: violet and pink aurora")
+                return String(localized: "Mystic Purple", bundle: .module, comment: "Aurora color mode: violet and pink aurora")
             }
         }
     }

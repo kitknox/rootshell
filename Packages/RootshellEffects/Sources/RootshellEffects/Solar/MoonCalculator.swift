@@ -41,14 +41,14 @@ nonisolated enum MoonPhase: String, CaseIterable {
     /// Localized display name for UI
     var displayName: String {
         switch self {
-        case .newMoon: return String(localized: "New Moon", comment: "Moon phase: new moon")
-        case .waxingCrescent: return String(localized: "Waxing Crescent", comment: "Moon phase: waxing crescent")
-        case .firstQuarter: return String(localized: "First Quarter", comment: "Moon phase: first quarter")
-        case .waxingGibbous: return String(localized: "Waxing Gibbous", comment: "Moon phase: waxing gibbous")
-        case .fullMoon: return String(localized: "Full Moon", comment: "Moon phase: full moon")
-        case .waningGibbous: return String(localized: "Waning Gibbous", comment: "Moon phase: waning gibbous")
-        case .lastQuarter: return String(localized: "Last Quarter", comment: "Moon phase: last quarter")
-        case .waningCrescent: return String(localized: "Waning Crescent", comment: "Moon phase: waning crescent")
+        case .newMoon: return String(localized: "New Moon", bundle: .module, comment: "Moon phase: new moon")
+        case .waxingCrescent: return String(localized: "Waxing Crescent", bundle: .module, comment: "Moon phase: waxing crescent")
+        case .firstQuarter: return String(localized: "First Quarter", bundle: .module, comment: "Moon phase: first quarter")
+        case .waxingGibbous: return String(localized: "Waxing Gibbous", bundle: .module, comment: "Moon phase: waxing gibbous")
+        case .fullMoon: return String(localized: "Full Moon", bundle: .module, comment: "Moon phase: full moon")
+        case .waningGibbous: return String(localized: "Waning Gibbous", bundle: .module, comment: "Moon phase: waning gibbous")
+        case .lastQuarter: return String(localized: "Last Quarter", bundle: .module, comment: "Moon phase: last quarter")
+        case .waningCrescent: return String(localized: "Waning Crescent", bundle: .module, comment: "Moon phase: waning crescent")
         }
     }
 

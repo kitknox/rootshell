@@ -32,9 +32,9 @@ public final class ButterfliesEffect: TerminalEffect, ObservableObject {
     // MARK: - TerminalEffect Protocol
 
     public let id = "butterflies"
-    public let displayName = String(localized: "Butterflies", comment: "Background effect name: butterflies")
+    public let displayName = String(localized: "Butterflies", bundle: .module, comment: "Background effect name: butterflies")
     public let previewIcon = "camera.macro"
-    public let effectDescription = String(localized: "Whimsical visitors drift across occasionally", comment: "Background effect description for butterflies")
+    public let effectDescription = String(localized: "Whimsical visitors drift across occasionally", bundle: .module, comment: "Background effect description for butterflies")
 
     public var intensity: Double = 0.17 {
         didSet { objectWillChange.send(); configurationDidChange.send() }
@@ -88,11 +88,11 @@ public final class ButterfliesEffect: TerminalEffect, ObservableObject {
 
         public var displayName: String {
             switch self {
-            case .garden: return String(localized: "Garden", comment: "Butterfly color mode: multi-color from theme palette")
-            case .monarch: return String(localized: "Monarch", comment: "Butterfly color mode: warm orange")
-            case .morpho: return String(localized: "Morpho", comment: "Butterfly color mode: luminous blue")
-            case .themeAdaptive: return String(localized: "Theme Adaptive", comment: "Butterfly color mode: adapts to light/dark theme")
-            case .glasswing: return String(localized: "Glasswing", comment: "Butterfly color mode: translucent clearwing with amber borders")
+            case .garden: return String(localized: "Garden", bundle: .module, comment: "Butterfly color mode: multi-color from theme palette")
+            case .monarch: return String(localized: "Monarch", bundle: .module, comment: "Butterfly color mode: warm orange")
+            case .morpho: return String(localized: "Morpho", bundle: .module, comment: "Butterfly color mode: luminous blue")
+            case .themeAdaptive: return String(localized: "Theme Adaptive", bundle: .module, comment: "Butterfly color mode: adapts to light/dark theme")
+            case .glasswing: return String(localized: "Glasswing", bundle: .module, comment: "Butterfly color mode: translucent clearwing with amber borders")
             }
         }
     }

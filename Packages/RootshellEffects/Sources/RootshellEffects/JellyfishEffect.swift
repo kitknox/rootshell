@@ -38,9 +38,9 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
     // MARK: - TerminalEffect Protocol
 
     public let id = "jellyfish"
-    public let displayName = String(localized: "Jellyfish", comment: "Background effect name: jellyfish")
+    public let displayName = String(localized: "Jellyfish", bundle: .module, comment: "Background effect name: jellyfish")
     public let previewIcon = "water.waves"
-    public let effectDescription = String(localized: "Bioluminescent drifters pulse across occasionally", comment: "Background effect description for jellyfish")
+    public let effectDescription = String(localized: "Bioluminescent drifters pulse across occasionally", bundle: .module, comment: "Background effect description for jellyfish")
 
     public var intensity: Double = 0.20 {
         didSet { objectWillChange.send(); configurationDidChange.send() }
@@ -64,8 +64,8 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
 
         public var displayName: String {
             switch self {
-            case .original: return String(localized: "Original", comment: "Original jellyfish rendering style")
-            case .enhanced: return String(localized: "Enhanced", comment: "Detailed jellyfish rendering style")
+            case .original: return String(localized: "Original", bundle: .module, comment: "Original jellyfish rendering style")
+            case .enhanced: return String(localized: "Enhanced", bundle: .module, comment: "Detailed jellyfish rendering style")
             }
         }
     }
@@ -108,10 +108,10 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
 
         public var displayName: String {
             switch self {
-            case .moonJelly: return String(localized: "Moon Jelly", comment: "Jellyfish color mode: pale blue-white")
-            case .bioluminescent: return String(localized: "Bioluminescent", comment: "Jellyfish color mode: cyan-teal glow")
-            case .cosmic: return String(localized: "Cosmic", comment: "Jellyfish color mode: violet-magenta")
-            case .themeAdaptive: return String(localized: "Theme Adaptive", comment: "Jellyfish color mode: adapts to light/dark theme")
+            case .moonJelly: return String(localized: "Moon Jelly", bundle: .module, comment: "Jellyfish color mode: pale blue-white")
+            case .bioluminescent: return String(localized: "Bioluminescent", bundle: .module, comment: "Jellyfish color mode: cyan-teal glow")
+            case .cosmic: return String(localized: "Cosmic", bundle: .module, comment: "Jellyfish color mode: violet-magenta")
+            case .themeAdaptive: return String(localized: "Theme Adaptive", bundle: .module, comment: "Jellyfish color mode: adapts to light/dark theme")
             }
         }
     }

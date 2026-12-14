@@ -15,9 +15,9 @@ public final class ThemeGradientEffect: TerminalEffect, ObservableObject {
     // MARK: - TerminalEffect Protocol
 
     public let id: String
-    public let displayName = String(localized: "Theme Gradient", comment: "Background effect name: gradient from theme colors")
+    public let displayName = String(localized: "Theme Gradient", bundle: .module, comment: "Background effect name: gradient from theme colors")
     public let previewIcon = "paintpalette"
-    public let effectDescription = String(localized: "Soft drifting glow in the terminal theme's colors", comment: "Background effect description for theme gradient")
+    public let effectDescription = String(localized: "Soft drifting glow in the terminal theme's colors", bundle: .module, comment: "Background effect description for theme gradient")
 
     /// Opaque window backdrop instead of a tint blended over the terminal.
     public let isBackdrop: Bool

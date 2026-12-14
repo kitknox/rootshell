@@ -111,9 +111,9 @@ public final class FirefliesEffect: TerminalEffect, ObservableObject {
     // MARK: - TerminalEffect Protocol
 
     public let id = "fireflies"
-    public let displayName = String(localized: "Fireflies", comment: "Background effect name: fireflies")
+    public let displayName = String(localized: "Fireflies", bundle: .module, comment: "Background effect name: fireflies")
     public let previewIcon = "sparkle"
-    public let effectDescription = String(localized: "Glowing particles with organic flight", comment: "Background effect description for fireflies")
+    public let effectDescription = String(localized: "Glowing particles with organic flight", bundle: .module, comment: "Background effect description for fireflies")
 
     public var intensity: Double = 0.35 {
         didSet { objectWillChange.send(); configurationDidChange.send() }
@@ -150,10 +150,10 @@ public final class FirefliesEffect: TerminalEffect, ObservableObject {
 
         public var displayName: String {
             switch self {
-            case .fireflies: return String(localized: "Fireflies", comment: "Fireflies color mode: warm amber/yellow")
-            case .bioluminescence: return String(localized: "Bioluminescence", comment: "Fireflies color mode: cool cyan/blue")
-            case .fairyLights: return String(localized: "Fairy Lights", comment: "Fireflies color mode: multi-color from palette")
-            case .themeAdaptive: return String(localized: "Theme Adaptive", comment: "Fireflies color mode: adapts to light/dark theme")
+            case .fireflies: return String(localized: "Fireflies", bundle: .module, comment: "Fireflies color mode: warm amber/yellow")
+            case .bioluminescence: return String(localized: "Bioluminescence", bundle: .module, comment: "Fireflies color mode: cool cyan/blue")
+            case .fairyLights: return String(localized: "Fairy Lights", bundle: .module, comment: "Fireflies color mode: multi-color from palette")
+            case .themeAdaptive: return String(localized: "Theme Adaptive", bundle: .module, comment: "Fireflies color mode: adapts to light/dark theme")
             }
         }
     }

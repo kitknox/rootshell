@@ -17,9 +17,9 @@ public final class SolarGraphEffect: TerminalEffect, ObservableObject {
     // MARK: - TerminalEffect Protocol
 
     public let id = "solarGraph"
-    public let displayName = String(localized: "Solar", comment: "Background effect name: solar graph")
+    public let displayName = String(localized: "Solar", bundle: .module, comment: "Background effect name: solar graph")
     public let previewIcon = "sun.horizon"
-    public let effectDescription = String(localized: "Sun arc tracks time of day", comment: "Background effect description for solar graph")
+    public let effectDescription = String(localized: "Sun arc tracks time of day", bundle: .module, comment: "Background effect description for solar graph")
 
     public var intensity: Double = 0.35 {
         didSet { objectWillChange.send(); configurationDidChange.send() }

@@ -9,9 +9,9 @@ public final class AquariumEffect: TerminalEffect, ObservableObject {
     public init() {}
 
     public let id = "aquarium"
-    public let displayName = String(localized: "Aquarium", comment: "Background effect name")
+    public let displayName = String(localized: "Aquarium", bundle: .module, comment: "Background effect name")
     public let previewIcon = "fish.fill"
-    public let effectDescription = String(localized: "A living reef with schooling fish, swaying kelp, and underwater light", comment: "Aquarium effect description")
+    public let effectDescription = String(localized: "A living reef with schooling fish, swaying kelp, and underwater light", bundle: .module, comment: "Aquarium effect description")
     public let configurationDidChange = PassthroughSubject<Void, Never>()
     public let objectWillChange = ObservableObjectPublisher()
 
