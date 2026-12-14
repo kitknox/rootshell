@@ -433,13 +433,7 @@ extension RexController {
                 noteDirectory(cwd, ofBlock: event.blockID)
                 refreshTitle(ofTabShowing: event.blockID)
             }
-            let program = change.foreground.flatMap { process in
-                ForegroundProgram(
-                    rawName: process.script.map { ($0 as NSString).lastPathComponent } ?? process.name,
-                    source: .rex
-                )
-            }
-            view.setForegroundProgram(program, from: .rex)
+            view.setForegroundProgram(Self.foregroundProgram(of: change.foreground), from: .rex)
             applyOrHoldProgramStatus(event, seq: seq, to: view)
         default:
             // A pane with a live stream reads its title, directory, bell,
@@ -448,10 +442,20 @@ extension RexController {
         }
     }
 
+    private static func foregroundProgram(of process: RexProcessChanged.Process?) -> ForegroundProgram? {
+        process.flatMap { process in
+            ForegroundProgram(
+                rawName: process.script.map { ($0 as NSString).lastPathComponent } ?? process.name,
+                source: .rex
+            )
+        }
+    }
+
     // MARK: - Program status (OSC 7501)
 
-    /// Reads the block's OSC 7501 records, which no snapshot carries. The
-    /// server's events for the block wait until the answer is in.
+    /// Reads the block's OSC 7501 records and its foreground program, which
+    /// no snapshot carries. The server's events for the block wait until
+    /// the answer is in.
     func readProgramStatus(for binding: Ghostty.TerminalView.RexPaneBinding) {
         guard isActive, let channel else { return }
         let blockID = binding.blockID
@@ -463,10 +467,18 @@ extension RexController {
             async let status = channel.request(RexTerminalMethod.programStatus, call, as: RexProgramStatusResult.self)
             async let process = channel.request(RexTerminalMethod.process, call, as: RexProcessResult.self)
             let reply = try? await status
-            let foreground = (try? await process)?.value.foregroundChain ?? []
+            let processReply = try? await process
+            let foreground = processReply?.value.foregroundChain ?? []
             guard let self, self.generation == generation, self.programStatusReads[blockID]?.read == read,
                   let waiting = self.programStatusReads.removeValue(forKey: blockID)?.events,
                   let view = self.paneViews[blockID] else { return }
+            // `process_changed` only says what changed after the attach. An
+            // event newer than the answer has already set the program.
+            if let processReply, !waiting.contains(where: {
+                $0.event.name == "process_changed" && $0.seq > processReply.seq
+            }) {
+                view.setForegroundProgram(Self.foregroundProgram(of: processReply.value.foreground), from: .rex)
+            }
             if let reply {
                 // The server keeps a quit program's last report until
                 // something replaces it; it must not show as running here.
