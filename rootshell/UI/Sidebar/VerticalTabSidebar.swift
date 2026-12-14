@@ -346,6 +346,7 @@ struct VerticalTabSidebar: View {
     @Setting(Settings.Tabs.barAnimationsDisabled) private var tabAnimationsDisabled
 
     @Setting(Settings.Sidebar.textSize) private var textSize
+    @Setting(Settings.Sidebar.buttonSize) private var buttonSize
     @Setting(Settings.Sidebar.density) private var density
     @Setting(Settings.Sidebar.agentRowStyle) private var agentRowStyle
     @Setting(Settings.Sidebar.rowLines) private var titleLines
@@ -785,13 +786,20 @@ struct VerticalTabSidebar: View {
         help: LocalizedStringKey? = nil,
         action: @escaping () -> Void
     ) -> some View {
+        // The toolbar scales independently of the list and its accessories.
+        let range = SidebarButtonSize.range
+        let size = buttonSize.isFinite ? buttonSize : Settings.Sidebar.buttonSize.defaultValue
+        let target = CGFloat(min(max(size, range.lowerBound), range.upperBound))
+        // Scale the symbols from 14 to 18 pt across the button range.
+        let fraction = (target - CGFloat(range.lowerBound)) / CGFloat(range.upperBound - range.lowerBound)
+        let iconSize = (14 + 4 * fraction).rounded()
         let button = Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: metrics.headerIconSize, weight: .medium))
+                .font(.system(size: iconSize, weight: .medium))
                 .foregroundColor(accentTint)
                 // Narrows before the row can outgrow a slim docked column.
-                .frame(minWidth: metrics.headerIconSize + 2, maxWidth: metrics.headerButtonTarget)
-                .frame(height: metrics.headerButtonTarget)
+                .frame(minWidth: iconSize + 2, maxWidth: target)
+                .frame(height: target)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -810,7 +818,7 @@ struct VerticalTabSidebar: View {
                 NotificationCenter.default.post(name: .toggleTabBar, object: nil)
             }
 
-            headerButton("textformat.size", help: "Text size and row layout") {
+            headerButton("textformat.size", help: "Text size, button size and row layout") {
                 showingAppearance = true
             }
             // UIKit-presented for the reason `AnchoredUsagePopover` gives.

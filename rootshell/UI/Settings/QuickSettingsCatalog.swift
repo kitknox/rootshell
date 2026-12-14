@@ -299,6 +299,7 @@ enum QuickSettingsCatalog {
             toggle(Settings.Tabs.programIcons),
             toggle(Settings.Sidebar.autoHideOnSelect),
             number(Settings.Sidebar.textSize, SidebarTextSize.range),
+            number(Settings.Sidebar.buttonSize, SidebarButtonSize.range),
             choices(Settings.Sidebar.density, label: { $0.displayName }),
             choices(Settings.Sidebar.agentRowStyle, label: { $0.displayName }),
             integer(Settings.Sidebar.rowLines, 1...3),

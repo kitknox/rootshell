@@ -725,6 +725,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["title lines", "wrap"], available: !onPhone),
             row("window-sidebar-text-size", String(localized: "Sidebar Text Size"), in: .windowTabSwitcher,
                 keywords: ["sidebar", "switcher", "font size", "text size", "large controls"]),
+            row("window-sidebar-button-size", String(localized: "Sidebar Button Size"), in: .windowTabSwitcher,
+                keywords: ["sidebar", "switcher", "toolbar", "buttons", "tap targets"]),
             row("window-sidebar-density", String(localized: "Sidebar Row Density"), in: .windowTabSwitcher,
                 keywords: ["sidebar", "switcher", "density", "compact", "dense", "row height"]),
             row("window-sidebar-agent-rows", String(localized: "Sidebar Agent Rows"), in: .windowTabSwitcher,

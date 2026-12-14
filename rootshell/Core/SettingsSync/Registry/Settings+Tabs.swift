@@ -69,6 +69,11 @@ nonisolated enum SidebarTextSize {
     static let large = 17.0
 }
 
+/// Preferred size of a top-row button in points.
+nonisolated enum SidebarButtonSize {
+    static let range: ClosedRange<Double> = 28...44
+}
+
 /// Vertical padding of the tab sidebar's rows.
 nonisolated enum SidebarDensity: String, CaseIterable, Sendable {
     case dense
@@ -221,12 +226,17 @@ nonisolated extension Settings {
         static let rowLines = SettingKey(
             "tabSidebarRowLines", default: 1, group: .sidebar, configKey: "tab-sidebar-row-lines", range: 1...10,
             title: String(localized: "Sidebar Title Lines", comment: "Setting title"))
-        /// Title size in points; every other sidebar size follows it.
+        /// Title size in points, also used to scale the list and search field.
         static let textSize = SettingKey(
             "tabSidebarTextSize", default: SettingsPlatform.isPhone ? SidebarTextSize.large : SidebarTextSize.standard,
             group: .sidebar, policy: .localByDefault,
             configKey: "tab-sidebar-text-size", range: SidebarTextSize.range,
             title: String(localized: "Sidebar Text Size", comment: "Setting title"))
+        static let buttonSize = SettingKey(
+            "tabSidebarButtonSize", default: SettingsPlatform.isPhone ? SidebarButtonSize.range.upperBound : SidebarButtonSize.range.lowerBound,
+            group: .sidebar, policy: .localByDefault,
+            configKey: "tab-sidebar-button-size", range: SidebarButtonSize.range,
+            title: String(localized: "Sidebar Button Size", comment: "Setting title"))
         static let density = SettingKey(
             "tabSidebarDensity", default: SidebarDensity.comfortable, group: .sidebar, policy: .localByDefault,
             configKey: "tab-sidebar-density",
@@ -254,7 +264,7 @@ nonisolated extension Settings {
             title: String(localized: "Collapsed Tab Groups", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            autoHideOnSelect.erased, rowLines.erased, textSize.erased, density.erased, agentRowStyle.erased,
+            autoHideOnSelect.erased, rowLines.erased, textSize.erased, buttonSize.erased, density.erased, agentRowStyle.erased,
             pinned.erased, translucent.erased,
             dockedWidth.erased, collapsedGateways.erased, collapsedGroups.erased,
         ]
