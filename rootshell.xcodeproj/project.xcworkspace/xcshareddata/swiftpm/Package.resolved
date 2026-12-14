@@ -1,5 +1,5 @@
 {
-  "originHash" : "b2f9cb608abef78dcf1c63a2af662e3168598d8a04d517a795508d95de725148",
+  "originHash" : "fefffa4eb2594a757727d3aec29067319c76eae317ecb09081f982692ec2ddc1",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -159,8 +159,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/rootshell-vnc.git",
       "state" : {
-        "revision" : "582edaebe93d0d36735600db7b9f7ab28d79028f",
-        "version" : "0.1.60"
+        "revision" : "c05a8abdd1758eb1f6cc9620a22ae4811d2de9a4",
+        "version" : "0.1.61"
       }
     },
     {
