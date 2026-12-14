@@ -10,6 +10,7 @@ import SwiftUI
 
 struct SettingsAppearanceSection: View {
     var themeManager = ThemeManager.shared
+    @Setting(Settings.Theme.dayNightEnabled) private var dayNightEnabled
     @ObservedObject var fontManager = FontManager.shared
     @ObservedObject var appearanceManager = AppearanceManager.shared
     var transparencyManager = TransparencyManager.shared
@@ -56,11 +57,17 @@ struct SettingsAppearanceSection: View {
                                 Text("Theme")
                                 SettingPinTag(group: .theme)
                             }
-                            Text(themeManager.currentTheme)
-                                .themedForeground(.secondary)
-                                .font(.subheadline)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
+                            Group {
+                                if dayNightEnabled {
+                                    Text("Day & Night · \(themeManager.currentTheme)")
+                                } else {
+                                    Text("Static · \(themeManager.currentTheme)")
+                                }
+                            }
+                            .themedForeground(.secondary)
+                            .font(.subheadline)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                         }
                         .layoutPriority(1)
                         Spacer()

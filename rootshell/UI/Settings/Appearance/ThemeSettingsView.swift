@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 
 struct ThemeSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.sheetThemeColors) private var sheetThemeColors
@@ -31,6 +32,7 @@ struct ThemeSettingsView: View {
     @State private var themeToDelete: ThemeManager.ThemeInfo?
     @State private var uiOverridesEditTarget: ThemeManager.ThemeInfo?
     @State private var roomFold = ThemeRoomFold()
+    @State private var modeHeight: CGFloat = 0
     @State private var filterHeight: CGFloat = 0
     @State private var locateRequest = 0
 
@@ -121,10 +123,16 @@ struct ThemeSettingsView: View {
                         themeGrid
                     }
                 }
-                .themeRoomScrolling(roomFold, inset: roomMetrics.expanded + roomTopPadding + filterHeight,
+                .themeRoomScrolling(roomFold, inset: modeHeight + roomMetrics.expanded + roomTopPadding + filterHeight,
                                     range: roomMetrics.expanded - roomMetrics.collapsed)
 
                 VStack(spacing: 0) {
+                    themeMode
+                        .padding(.leading, 16)
+                        .padding(.trailing, inRail && horizontalSizeClass == .compact ? 0 : 16)
+                        .padding(.top, 8)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { modeHeight = $0 }
+
                     ThemeRoomHeader(
                         theme: displayedTheme,
                         fold: roomFold,
@@ -152,6 +160,11 @@ struct ThemeSettingsView: View {
         // normally it has already finished and this returns immediately.
         .task { await themeManager.ensureThemesLoaded() }
         .background((sheetThemeColors?.background ?? Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
+        .onChange(of: dayNightManager.enabled, initial: true) { _, enabled in
+            if enabled {
+                editingMode = dayNightManager.isCurrentlyLight ? .day : .night
+            }
+        }
         .navigationTitle("Theme")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -172,9 +185,6 @@ struct ThemeSettingsView: View {
                     Label("Add Theme", systemImage: "plus")
                 }
                 .labelStyle(.iconOnly)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                dayNightMenu
             }
             SettingsScreenPinMenu(groups: [.theme])
         }
@@ -220,96 +230,129 @@ struct ThemeSettingsView: View {
         }
     }
 
-    // MARK: - Day/Night Menu
+    // MARK: - Theme mode
 
-    private var dayNightMenu: some View {
-        Menu {
-            Toggle(isOn: $dayNightManager.enabled) {
-                Label("Match System Theme", systemImage: "circle.lefthalf.filled")
+    private var themeMode: some View {
+        VStack(spacing: 6) {
+            Picker("Theme Mode", selection: $dayNightManager.enabled) {
+                Text("Static").tag(false)
+                Text("Day & Night").tag(true)
             }
+            .pickerStyle(.segmented)
 
-            if dayNightManager.enabled {
-                Divider()
-
-                Label(
-                    dayNightManager.isCurrentlyLight ? "Currently: Light Mode" : "Currently: Dark Mode",
-                    systemImage: dayNightManager.isCurrentlyLight ? "sun.max" : "moon.stars"
-                )
+            if verticalSizeClass != .compact {
+                Group {
+                    if dayNightManager.enabled {
+                        Text("Use Day in Light Mode and Night in Dark Mode.")
+                    } else {
+                        Text("Use one theme in both Light and Dark Mode.")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             }
-        } label: {
-            Label("Theme Options", systemImage: "ellipsis.circle")
-                .symbolVariant(dayNightManager.enabled ? .fill : .none)
-                .foregroundStyle(dayNightManager.enabled ? .orange : .primary)
         }
-        .labelStyle(.iconOnly)
+    }
+
+    private var themeSlots: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            ForEach(ThemeEditingMode.allCases, id: \.self) { mode in
+                let selected = mode == editingMode
+                let active = (mode == .day) == dayNightManager.isCurrentlyLight
+                Button {
+                    editingMode = mode
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Image(systemName: mode.icon)
+                            Text(mode.localizedName)
+                            if active {
+                                Text("Active")
+                                    .font(.caption2.weight(.medium))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                            Spacer(minLength: 0)
+                            if selected {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(sheetThemeColors?.rowAccent ?? Color.accentColor)
+                            }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        Text(mode == .day ? dayNightManager.dayTheme : dayNightManager.nightTheme)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 12).strokeBorder(sheetThemeColors?.rowAccent ?? Color.accentColor, lineWidth: 2)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityHint("Choose a theme for this appearance from the list.")
+            }
+        }
     }
 
     // MARK: - Filter Header
 
     private func filterHeader(inRail: Bool) -> some View {
         let isShort = verticalSizeClass == .compact
-        return VStack(spacing: isShort ? 8 : 12) {
-            // Day/Night mode picker (when enabled)
+        let layout = isShort ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
+        return layout {
             if dayNightManager.enabled {
-                Picker("Editing", selection: $editingMode) {
-                    ForEach(ThemeEditingMode.allCases, id: \.self) { mode in
-                        Label(mode.localizedName, systemImage: mode.icon)
-                    }
-                }
-                .pickerStyle(.segmented)
+                themeSlots
+            }
 
-                // Show which theme is currently set
+            HStack {
+                // Search bar
                 HStack {
-                    Image(systemName: editingMode.icon)
-                        .foregroundColor(editingMode == .day ? .orange : .indigo)
-                    Text(editingMode == .day
-                        ? String(localized: "Setting day theme:")
-                        : String(localized: "Setting night theme:"))
-                        .font(.caption)
-                    Text(editingMode == .day ? dayNightManager.dayTheme : dayNightManager.nightTheme)
-                        .font(.caption)
-                        .fontWeight(.medium)
-                    Spacer()
-                }
-                .foregroundColor(.secondary)
-            }
-
-            // Search bar
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                TextField("Search themes", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                if !searchText.isEmpty {
-                    Button { searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
-                            .panelTouchTarget(PanelTouch.isTouchPlatform, minWidth: 32, minHeight: 32)
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField("Search themes", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .autocorrectionDisabled()
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
+                                .panelTouchTarget(PanelTouch.isTouchPlatform, minWidth: 32, minHeight: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Clear search"))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Clear search"))
                 }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, isShort ? 8 : 10)
-            .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .systemGray6))
-            .cornerRadius(10)
+                .padding(.horizontal, 10)
+                .padding(.vertical, isShort ? 8 : 10)
+                .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .systemGray6))
+                .cornerRadius(10)
 
-            // Light/Dark filter
-            Picker("Filter", selection: $filterMode) {
-                ForEach(ThemeManager.ThemeFilterMode.allCases, id: \.self) { mode in
-                    Label(mode.localizedName, systemImage: mode.icon)
+                Picker("Filter", selection: $filterMode) {
+                    ForEach(ThemeManager.ThemeFilterMode.allCases, id: \.self) { mode in
+                        Text(mode.localizedName).tag(mode)
+                    }
                 }
+                .pickerStyle(.menu)
+                .labelsHidden()
             }
-            .pickerStyle(.segmented)
 
-            // Theme count
-            HStack {
+            if !isShort {
                 Text("\(filteredThemes.count) themes")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.leading, 16)
@@ -398,9 +441,6 @@ struct ThemeSettingsView: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
             .themedList()
-            .onChange(of: editingMode) { _, _ in
-                scrollToSelectedTheme(proxy: proxy)
-            }
             .onChange(of: locateRequest) { _, _ in
                 scrollToSelectedTheme(proxy: proxy)
             }
@@ -565,9 +605,6 @@ struct ThemeSettingsView: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
             .id(searchText + filterMode.rawValue)
-            .onChange(of: editingMode) { _, _ in
-                scrollToSelectedTheme(proxy: proxy)
-            }
             .onChange(of: locateRequest) { _, _ in
                 scrollToSelectedTheme(proxy: proxy)
             }

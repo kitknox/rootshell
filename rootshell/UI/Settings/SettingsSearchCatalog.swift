@@ -148,7 +148,7 @@ extension SettingsSearchDestination {
                  keywords: ["icon", "alternate icon", "home screen", "colorway", "radical of the unknown"])
         case .theme:
             Meta(section: .appearance, title: String(localized: "Theme"), systemImage: "paintpalette",
-                 keywords: ["colors", "terminal theme", "day", "night", "light", "dark", "match system"])
+                 keywords: ["colors", "terminal theme", "static", "day", "night", "light", "dark", "match system"])
         case .font:
             Meta(section: .appearance, title: String(localized: "Font"), systemImage: "textformat",
                  keywords: ["typeface", "size", "ligatures", "smoothing", "blending"])
@@ -660,7 +660,7 @@ struct SettingsSearchEntry: Identifiable, Hashable {
         return [
             // MARK: Theme
             row("theme-match-system", String(localized: "Match System Theme"), in: .theme, icon: "circle.lefthalf.filled",
-                keywords: ["day night", "automatic", "system appearance", "light dark"]),
+                keywords: ["static", "day & night", "day night", "automatic", "system appearance", "light dark"]),
             row("theme-create", String(localized: "Create Theme"), in: .theme, icon: "paintbrush",
                 keywords: ["custom theme", "theme editor", "new theme"]),
             row("theme-import", String(localized: "Import Theme File"), in: .theme, icon: "square.and.arrow.down",

@@ -49,7 +49,7 @@ nonisolated extension Settings {
             "dayNightThemeEnabled", default: false, group: .theme, configKey: "day-night-theme-enabled",
             title: String(localized: "Match System Theme", comment: "Setting title"))
         static let dayNightDay = SettingKey(
-            "dayNightThemeDayTheme", default: "Solarized Light", group: .theme, configKey: "day-night-theme-day-theme",
+            "dayNightThemeDayTheme", default: "Builtin Solarized Light", group: .theme, configKey: "day-night-theme-day-theme",
             title: String(localized: "Day Theme", comment: "Setting title"))
         static let dayNightNight = SettingKey(
             "dayNightThemeNightTheme", default: "Catppuccin Mocha", group: .theme, configKey: "day-night-theme-night-theme",
