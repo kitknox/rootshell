@@ -138,6 +138,3 @@ Application Support, excluded from backup. They are separate from the
 encrypted scrollback and the window state JSON. On launch rootshell
 removes histories absent from saved windows. To remove all pane histories,
 turn the setting off and restart rootshell.
-
-Run `python3 scripts/tests/test_local_shell_history.py` on macOS to test
-the bundled hooks in interactive PTYs with temporary home directories.

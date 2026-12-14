@@ -107,8 +107,10 @@ __bp_adjust_histcontrol() {
 __bp_preexec_interactive_mode=""
 
 # These arrays are used to add functions to be run before, or after, prompts.
-declare -a precmd_functions
-declare -a preexec_functions
+# ROOTSHELL: A prompt function may source us on Apple Bash. "declare" would make
+# these arrays local to that function and discard the hooks on return.
+precmd_functions+=()
+preexec_functions+=()
 
 # Trims leading and trailing whitespace from $2 and writes it to the variable
 # name passed as $1

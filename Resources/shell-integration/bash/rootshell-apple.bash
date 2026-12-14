@@ -22,12 +22,25 @@ function __rootshell_read_apple_history() {
 # invocation with a no-op so command separators on either side stay valid.
 __rootshell_bootstrap='builtin source "$GHOSTTY_SHELL_INTEGRATION_DIR/bash/rootshell-apple.bash"'
 PROMPT_COMMAND=${PROMPT_COMMAND//"$__rootshell_bootstrap"/:}
+# Starship moves the original command here and evaluates it inside
+# starship_precmd. Remove our one-shot invocation from that copy too.
+if [[ ${STARSHIP_PROMPT_COMMAND-} == *"$__rootshell_bootstrap"* ]]; then
+  STARSHIP_PROMPT_COMMAND=${STARSHIP_PROMPT_COMMAND//"$__rootshell_bootstrap"/:}
+fi
 builtin unset __rootshell_bootstrap
 builtin export -n PROMPT_COMMAND
 builtin source "$GHOSTTY_SHELL_INTEGRATION_DIR/bash/ghostty.bash"
 if builtin declare -F __ghostty_hook >/dev/null; then
   # A login profile can exec Homebrew Bash with our bootstrap still exported.
   __ghostty_hook
+elif [[ ${FUNCNAME[*]-} == *starship_precmd* ]]; then
+  # Restore Up Arrow now. Leave bash-preexec's installer queued in
+  # PROMPT_COMMAND for the next top-level prompt. A DEBUG trap installed
+  # here sees Starship's own commands as input and dies on function return.
+  __ghostty_precmd
+  # The first command has no preexec (OSC 133 C). Don't report the
+  # installer's exit status as its result (OSC 133 D) at the next prompt.
+  _ghostty_executing=""
 elif [[ ${PROMPT_COMMAND-} == *'__bp_install'* ]]; then
   __bp_trap_string="$(trap -p DEBUG)"
   trap - DEBUG
