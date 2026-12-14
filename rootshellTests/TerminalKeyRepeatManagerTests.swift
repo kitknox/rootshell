@@ -233,4 +233,33 @@ final class TerminalKeyRepeatManagerTests: XCTestCase {
         manager.start(for: b) { XCTFail("B repeated after E") }
         XCTAssertNil(manager.timer)
     }
+
+    func testRepeatUsesTheTimingInEffectWhenItIsArmed() throws {
+        var timing = KeyRepeatTiming(delay: 0.5, interval: 0.08)
+        let manager = TerminalKeyRepeatManager(isPressed: { _ in true }, timing: { timing })
+        let b = Press(.keyboardB)
+        manager.begin(b)
+        manager.start(for: b) {}
+        XCTAssertEqual(try XCTUnwrap(manager.timer).fireDate.timeIntervalSinceNow, 0.5, accuracy: 0.05)
+        try XCTUnwrap(manager.timer).fire()
+        XCTAssertEqual(try XCTUnwrap(manager.timer).timeInterval, 0.08, accuracy: 0.0001)
+        manager.stop()
+
+        // A setting changed between presses applies to the next one.
+        timing = KeyRepeatTiming(delay: 0.2, interval: 0.02)
+        let e = Press(.keyboardE)
+        manager.begin(e)
+        manager.start(for: e) {}
+        XCTAssertEqual(try XCTUnwrap(manager.timer).fireDate.timeIntervalSinceNow, 0.2, accuracy: 0.05)
+        manager.stop()
+    }
+
+    func testRepeatTurnedOffNeverArms() {
+        let manager = TerminalKeyRepeatManager(isPressed: { _ in true },
+                                               timing: { KeyRepeatTiming(isEnabled: false, delay: 0.225, interval: 0.03) })
+        let b = Press(.keyboardB)
+        manager.begin(b)
+        manager.start(for: b) { XCTFail("B repeated with key repeat off") }
+        XCTAssertNil(manager.timer)
+    }
 }

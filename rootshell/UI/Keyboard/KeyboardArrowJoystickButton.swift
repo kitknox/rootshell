@@ -111,8 +111,7 @@ class KeyboardArrowJoystickButton: UIView {
     private let longPressDuration: TimeInterval = 1.5
     private let longPressCancelDistance: CGFloat = 8
     private let deadZone: CGFloat = 18
-    private let autoRepeatDelay: TimeInterval = 0.5
-    private let autoRepeatInterval: TimeInterval = 0.1
+    private var autoRepeatTiming = KeyRepeatTiming(delay: 0.5, interval: 0.1)
 
     // Visual
     private let iconView = UIImageView()
@@ -239,9 +238,11 @@ class KeyboardArrowJoystickButton: UIView {
                 sendKey(dir)
                 playInputClick()
 
-                // Start auto-repeat
-                autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatDelay, repeats: false) { [weak self] _ in
-                    self?.startAutoRepeat()
+                autoRepeatTiming = .toolbarJoystick
+                if autoRepeatTiming.isEnabled {
+                    autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatTiming.delay, repeats: false) { [weak self] _ in
+                        self?.startAutoRepeat()
+                    }
                 }
             }
         }
@@ -330,7 +331,7 @@ class KeyboardArrowJoystickButton: UIView {
         guard validateTouchInteraction(), let dir = currentDirection else { return }
 
         autoRepeatTimer?.invalidate()
-        autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatInterval, repeats: true) { [weak self] _ in
+        autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatTiming.interval, repeats: true) { [weak self] _ in
             guard let self, self.validateTouchInteraction(), let dir = self.currentDirection else { return }
             self.sendKey(dir)
         }

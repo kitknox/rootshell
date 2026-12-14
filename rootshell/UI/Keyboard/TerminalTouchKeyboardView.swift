@@ -80,7 +80,7 @@ private final class TerminalTouchMenuKeyButton: UIButton {
     }
 }
 
-class TerminalTouchRepeatingButton: UIButton {
+class TerminalTouchRepeatingButton: UIButton, UIGestureRecognizerDelegate {
     override var isHighlighted: Bool {
         didSet { updateContactAppearance() }
     }
@@ -90,6 +90,7 @@ class TerminalTouchRepeatingButton: UIButton {
 
     var repeatAction: (() -> Void)?
     private var repeatTask: Task<Void, Never>?
+    private var repeatTiming = KeyRepeatTiming(delay: 0.35, interval: 0.055)
     var interactionMode: KeyboardToolbarInteractionMode = .accessory
     /// A modifier's touch may leave its key sideways, to sweep onto its neighbors.
     var allowsHorizontalTravel = false
@@ -148,18 +149,27 @@ class TerminalTouchRepeatingButton: UIButton {
     func enableRepeat(_ action: @escaping () -> Void) {
         repeatAction = action
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(handleHold(_:)))
-        hold.minimumPressDuration = 0.35
+        hold.minimumPressDuration = repeatTiming.delay
+        hold.delegate = self
         repeatGesture = hold
         addGestureRecognizer(hold)
+    }
+    /// Reads the repeat settings before the recognizer starts timing the touch.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === repeatGesture, let repeatGesture else { return true }
+        repeatTiming = .touchKeyboardKey
+        repeatGesture.minimumPressDuration = repeatTiming.delay
+        return repeatTiming.isEnabled
     }
     @objc private func handleHold(_ gesture: UILongPressGestureRecognizer) {
         if gesture.state == .began, validTouch {
             repeatingContact = true
             updateContactAppearance()
             repeatAction?()
+            let interval = repeatTiming.interval
             repeatTask = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(55))
+                    try? await Task.sleep(for: .seconds(interval))
                     guard !Task.isCancelled, let self, self.validTouch else { return }
                     self.repeatAction?()
                 }
@@ -2144,19 +2154,23 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             }
         } else {
             showPreview(key)
+            let deleteRepeat = key.key.action == .key("\u{7f}")
+                ? KeyRepeatTiming.touchKeyboardDelete(delay: Double(holdDelay) / 1000) : nil
             contact.task = Task { @MainActor [weak self, weak contact, key] in
-                try? await Task.sleep(for: .milliseconds(holdDelay))
+                try? await Task.sleep(for: .seconds(deleteRepeat?.delay ?? Double(holdDelay) / 1000))
                 guard !Task.isCancelled, let self, let contact, self.contacts[id] === contact else { return }
                 // A slide held back during the merge window still disarms the hold.
                 if self.resolveDeferredMove(contact) { self.refreshContactFeedback() }
                 guard !Task.isCancelled, self.canSend, !contact.consumed, contact.current === contact.initial else { return }
                 switch key.key.action {
                 case .key("\u{7f}"):
+                    // With repeat off, the lift sends the one delete.
+                    guard let deleteRepeat, deleteRepeat.isEnabled else { break }
                     contact.consumed = true
                     while !Task.isCancelled, self.contacts[id] === contact, self.canSend {
                         self.perform(key.key)
                         self.feedback()
-                        try? await Task.sleep(for: .milliseconds(45))
+                        try? await Task.sleep(for: .seconds(deleteRepeat.interval))
                     }
                 case .text(" ") where !self.isToolbarOnly:
                     contact.trackpad = true
@@ -2323,11 +2337,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     /// Sends `direction` now, then repeats it while `holds` stays true.
     private func startJoystickArrow(_ direction: String, holds: @escaping @MainActor () -> Bool) -> Task<Void, Never> {
         keyPressed(direction, modifiers: [])
+        let timing = KeyRepeatTiming.touchKeyboardJoystick
         return Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(320))
+            guard timing.isEnabled else { return }
+            try? await Task.sleep(for: .seconds(timing.delay))
             while !Task.isCancelled, let self, holds(), self.canSend {
                 self.keyPressed(direction, modifiers: [])
-                try? await Task.sleep(for: .milliseconds(55))
+                try? await Task.sleep(for: .seconds(timing.interval))
             }
         }
     }

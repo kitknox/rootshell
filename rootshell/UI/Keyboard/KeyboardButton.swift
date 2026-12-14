@@ -147,8 +147,7 @@ class KeyboardButton: UIControl {
     var sizes: KeyboardSizes
 
     private var autoRepeatTimer: Timer?
-    private let autoRepeatDelay: TimeInterval = 0.225  // macOS fastest: 225ms
-    private let autoRepeatInterval: TimeInterval = 0.1  // Repeat interval
+    private var autoRepeatTiming = KeyRepeatTiming(delay: 0.225, interval: 0.1)
     private var defersCurrentTouchUntilRelease = false
     private var sentKeyDuringCurrentTouch = false
     private var currentTouch: UITouch?
@@ -322,9 +321,10 @@ class KeyboardButton: UIControl {
         }
 
         // Start auto-repeat timer if enabled
-        if shouldAutoRepeat {
+        autoRepeatTiming = .toolbarKey
+        if shouldAutoRepeat, autoRepeatTiming.isEnabled {
             autoRepeatTimer?.invalidate()
-            autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatDelay, repeats: false) { [weak self] _ in
+            autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatTiming.delay, repeats: false) { [weak self] _ in
                 guard let self, self.validateTouchInteraction() else { return }
                 if self.defersCurrentTouchUntilRelease {
                     self.sendKey()
@@ -371,7 +371,7 @@ class KeyboardButton: UIControl {
     private func startAutoRepeat() {
         guard validateTouchInteraction() else { return }
         autoRepeatTimer?.invalidate()
-        autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatInterval, repeats: true) { [weak self] _ in
+        autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatTiming.interval, repeats: true) { [weak self] _ in
             guard let self, self.validateTouchInteraction() else { return }
             self.sendKey()
             self.playHaptic()

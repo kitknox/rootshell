@@ -16,6 +16,7 @@ class KeyboardArrowCluster: UIView {
     private var currentPanDirection: ArrowDirection?
     private var lastFiredDirection: ArrowDirection?
     private var autoRepeatTimer: Timer?
+    private var autoRepeatTiming = KeyRepeatTiming(delay: 0.225, interval: 0.1)
 
     #if !os(visionOS)
     private let feedbackGenerator = UISelectionFeedbackGenerator()
@@ -164,9 +165,11 @@ class KeyboardArrowCluster: UIView {
                     // Show highlight
                     showHighlight(for: direction)
 
-                    // Start auto-repeat after delay (macOS fastest: 225ms)
-                    autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: 0.225, repeats: false) { [weak self] _ in
-                        self?.startAutoRepeat()
+                    autoRepeatTiming = .toolbarKey
+                    if autoRepeatTiming.isEnabled {
+                        autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatTiming.delay, repeats: false) { [weak self] _ in
+                            self?.startAutoRepeat()
+                        }
                     }
                 } else {
                     hideHighlight()
@@ -229,7 +232,7 @@ class KeyboardArrowCluster: UIView {
         guard currentPanDirection != nil else { return }
 
         autoRepeatTimer?.invalidate()
-        autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatTiming.interval, repeats: true) { [weak self] _ in
             guard let self = self, let dir = self.currentPanDirection else { return }
             self.sendKey(dir)
         }

@@ -8,9 +8,6 @@
 import Foundation
 
 final class ArrowKeyRepeatManager {
-    private static let initialDelay: TimeInterval = 0.275
-    private static let repeatInterval: TimeInterval = 0.045
-
     enum Direction {
         case up
         case down
@@ -27,11 +24,13 @@ final class ArrowKeyRepeatManager {
 
         stop()
         activeDirection = direction
+        let timing = KeyRepeatTiming.listNavigation
+        guard timing.isEnabled else { return }
 
-        let delayTimer = Timer(timeInterval: Self.initialDelay, repeats: false) { [weak self] _ in
+        let delayTimer = Timer(timeInterval: timing.delay, repeats: false) { [weak self] _ in
             guard let self else { return }
 
-            let repeatTimer = Timer(timeInterval: Self.repeatInterval, repeats: true) { _ in
+            let repeatTimer = Timer(timeInterval: timing.interval, repeats: true) { _ in
                 action()
             }
             self.repeatTimer = repeatTimer

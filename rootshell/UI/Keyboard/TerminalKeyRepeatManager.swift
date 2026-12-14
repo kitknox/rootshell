@@ -11,6 +11,8 @@ final class TerminalKeyRepeatManager {
     private var keyCode: UIKeyboardHIDUsage?
     private var sawPhysicalDown = false
     private let isPressed: (UIKeyboardHIDUsage) -> Bool?
+    /// Read as each repeat is armed, so a changed setting takes effect at the next press.
+    private let timing: () -> KeyRepeatTiming
     private(set) var timer: Timer?
 
     // UIPress.timestamp can change as the press moves through its phases.
@@ -33,8 +35,9 @@ final class TerminalKeyRepeatManager {
         let code = GCKeyCode(rawValue: Int(usage.rawValue))
         return GCKeyboard.coalesced?.keyboardInput?.button(forKeyCode: code)?.isPressed
         #endif
-    }) {
+    }, timing: @escaping () -> KeyRepeatTiming = { .defaultHardware }) {
         self.isPressed = isPressed
+        self.timing = timing
     }
 
     /// Claim the press before calling delegates. A nested release, cancellation
@@ -55,9 +58,11 @@ final class TerminalKeyRepeatManager {
             return
         }
         guard timer == nil else { return }
+        let timing = self.timing()
+        guard timing.isEnabled else { return }
         sawPhysicalDown = sawPhysicalDown || isPressed(keyCode) == true
-        schedule(after: 0.225, repeats: false) { [weak self] in
-            self?.schedule(after: 0.03, repeats: true, action: action)
+        schedule(after: timing.delay, repeats: false) { [weak self] in
+            self?.schedule(after: timing.interval, repeats: true, action: action)
         }
     }
 
