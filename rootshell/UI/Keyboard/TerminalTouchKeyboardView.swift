@@ -1506,7 +1506,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         backdrop.frame = bounds
         backdrop.layer.cornerRadius = isFloating ? 24 : 0
-        backdrop.configure(design: design, palette: palette, rows: styleBackdropBands,
+        // Typing keys light Neon Grid's floor; toolbar keys sit over its sky.
+        let lights = design == .neonGrid
+            ? rows.flatMap { $0 }.filter { !$0.isHidden }.compactMap { ($0 as? TerminalTouchRetroKeycap)?.floorLight } : []
+        backdrop.configure(design: design, palette: palette, rows: styleBackdropBands, keys: lights,
                            active: window != nil && !isHidden && !effectsSuspended)
         for case let cap as TerminalTouchRetroKeycap in allKeycaps {
             cap.backdrop = backdrop

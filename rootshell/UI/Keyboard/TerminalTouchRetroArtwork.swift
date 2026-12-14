@@ -46,12 +46,16 @@ enum TerminalTouchRetroArtwork {
         let detail: RGB
         let dark: Bool
         let highContrast: Bool
+        /// Reduce Transparency: Neon Grid's glass turns opaque.
+        let solid: Bool
+        let selected: Bool
         var key: String {
-            "\(design.rawValue)/\(face.cacheKey)/\(ink.cacheKey)/\(accent.cacheKey)/\(detail.cacheKey)/\(dark)/\(highContrast)"
+            "\(design.rawValue)/\(face.cacheKey)/\(ink.cacheKey)/\(accent.cacheKey)/\(detail.cacheKey)/\(dark)/\(highContrast)/\(solid)/\(selected)"
         }
 
         init(design: Design, palette: TerminalTouchKeyboardPalette?, traits: UITraitCollection,
-             phosphor: PhosphorColor, utility: Bool = false, selected: Bool = false, pressed: Bool = false) {
+             phosphor: PhosphorColor, utility: Bool = false, primary: Bool = false, selected: Bool = false,
+             pressed: Bool = false) {
             let highContrast = UIAccessibility.isDarkerSystemColorsEnabled || traits.accessibilityContrast == .high
             let theme = Theme(palette: palette, traits: traits)
             let dark = theme.dark
@@ -79,11 +83,17 @@ enum TerminalTouchRetroArtwork {
                 if pressed { face = face.mix(.black, 0.06) }
                 preferred = face.luminance < 0.3 ? RGB(0.93, 0.91, 0.85) : RGB(0.15, 0.14, 0.13)
             case .neonGrid:
-                accent = utility ? Neon.cyan(dark: dark) : Neon.pink(dark: dark)
-                let night = theme.base.mix(dark ? RGB(0.12, 0.04, 0.21) : RGB(1.0, 0.95, 1.0), 0.7)
-                face = selected ? accent : (pressed ? night.mix(accent, dark ? 0.22 : 0.14) : night)
-                preferred = selected ? (dark ? RGB(0.10, 0.02, 0.18) : .white)
-                    : (dark ? RGB(1.0, 0.90, 0.98) : RGB(0.28, 0.05, 0.36))
+                let tone: Neon.Tone = primary ? .primary : (utility ? .utility : .letter)
+                let tube = Neon.tube(tone, dark: dark)
+                accent = tube.top
+                detail = tube.bottom
+                let glass = Neon.glass(theme)
+                // A held modifier lights up whole, in the bright tube color on either theme.
+                let lit = Neon.tube(tone, dark: true).top
+                face = selected ? lit : (pressed ? glass.mix(accent, dark ? 0.24 : 0.16) : glass)
+                // Legends lean toward their tube's color: warm on pink keys, cool on cyan ones.
+                preferred = selected ? (dark ? RGB(0.07, 0.02, 0.14) : .white)
+                    : (dark ? RGB(1, 1, 1).mix(accent, 0.07) : glass.mix(.black, 0.9).mix(tube.bottom, 0.35))
             case .circuitBoard:
                 let board = Board(theme)
                 accent = board.silk
@@ -99,13 +109,32 @@ enum TerminalTouchRetroArtwork {
             self.detail = detail ?? accent
             self.dark = dark
             self.highContrast = highContrast
+            solid = UIAccessibility.isReduceTransparencyEnabled
+            self.selected = selected
         }
     }
 
     /// Synthwave pink and cyan, deepened on light themes to hold their color on a pale sky.
     enum Neon {
-        static func pink(dark: Bool) -> RGB { dark ? RGB(1.0, 0.22, 0.74) : RGB(0.86, 0.10, 0.58) }
-        static func cyan(dark: Bool) -> RGB { dark ? RGB(0.0, 0.88, 1.0) : RGB(0.0, 0.56, 0.72) }
+        /// Which tube a key is bent from. Return is the one warm key, lit like the sun.
+        enum Tone: Int { case letter, utility, primary }
+
+        static func pink(dark: Bool) -> RGB { dark ? RGB(1.0, 0.24, 0.72) : RGB(0.88, 0.10, 0.58) }
+        static func cyan(dark: Bool) -> RGB { dark ? RGB(0.10, 0.90, 1.0) : RGB(0.0, 0.56, 0.74) }
+
+        /// A tube shifts hue from the top of a key to the bottom.
+        static func tube(_ tone: Tone, dark: Bool) -> (top: RGB, bottom: RGB) {
+            switch tone {
+            case .letter: (pink(dark: dark), dark ? RGB(0.70, 0.30, 1.0) : RGB(0.56, 0.20, 0.90))
+            case .utility: (cyan(dark: dark), dark ? RGB(0.26, 0.50, 1.0) : RGB(0.16, 0.34, 0.90))
+            case .primary: dark ? (RGB(1.0, 0.76, 0.30), RGB(1.0, 0.26, 0.58)) : (RGB(0.94, 0.48, 0.08), RGB(0.88, 0.12, 0.50))
+            }
+        }
+
+        /// Smoked glass on dark themes, frosted on light ones.
+        static func glass(_ theme: Theme) -> RGB {
+            theme.base.mix(theme.dark ? RGB(0.065, 0.03, 0.13) : RGB(1.0, 0.975, 1.0), 0.78)
+        }
     }
 
     /// Solder mask derived from the theme: matte black on dark themes, white on
@@ -173,7 +202,7 @@ enum TerminalTouchRetroArtwork {
         return value
     }()
 
-    private static func image(_ key: String, size: CGSize, scale: CGFloat, draw: (CGContext) -> Void) -> UIImage? {
+    static func image(_ key: String, size: CGSize, scale: CGFloat, draw: (CGContext) -> Void) -> UIImage? {
         guard size.width.isFinite, size.height.isFinite, scale.isFinite, scale > 0,
               size.width > 1, size.height > 1, size.width * scale <= 8192, size.height * scale <= 8192,
               size.width * size.height * scale * scale <= 4_194_304 else { return nil }
@@ -201,7 +230,7 @@ enum TerminalTouchRetroArtwork {
             switch material.design {
             case .phosphor: phosphorCap(c, rect: rect, radius: r, material: material, pressed: pressed)
             case .beigeBox: beigeCap(c, rect: rect, radius: r, material: material, role: role, pressed: pressed)
-            case .neonGrid: neonCap(c, rect: rect, radius: r, material: material, pressed: pressed)
+            case .neonGrid: neonCap(c, rect: rect, radius: r, material: material, role: role, pressed: pressed)
             case .circuitBoard: circuitCap(c, rect: rect, radius: r, material: material, role: role, pressed: pressed)
             }
         }
@@ -254,24 +283,6 @@ enum TerminalTouchRetroArtwork {
                    color: UIColor.white.withAlphaComponent(0.45), width: 0.6)
         Brass.stroke(c, path: skirt, color: material.highContrast ? material.ink.ui : UIColor.black.withAlphaComponent(0.4),
                      width: material.highContrast ? 1 : 0.5)
-    }
-
-    private static func neonCap(_ c: CGContext, rect: CGRect, radius: CGFloat, material: Material, pressed: Bool) {
-        let outline = UIBezierPath(roundedRect: rect.insetBy(dx: 0.6, dy: 0.6), cornerRadius: radius)
-        if !material.highContrast {
-            c.saveGState()
-            c.setShadow(offset: .zero, blur: pressed ? 9 : 5,
-                        color: material.accent.ui.withAlphaComponent((pressed ? 0.95 : 0.6) * (material.dark ? 1 : 0.6)).cgColor)
-            Brass.stroke(c, path: outline, color: material.accent.ui, width: 1.3)
-            c.restoreGState()
-        }
-        c.saveGState(); outline.addClip()
-        let minimum = material.highContrast ? 7.0 : 4.5
-        vertical(c, colors: [material.face.lit(toward: .white, amount: 0.08, ink: material.ink, minimum: minimum).ui,
-                             material.face.ui, material.face.ui], rect: rect)
-        c.restoreGState()
-        Brass.stroke(c, path: outline, color: material.highContrast ? material.ink.ui : material.accent.ui.withAlphaComponent(0.9),
-                     width: material.highContrast ? 1.5 : 1)
     }
 
     private static func circuitCap(_ c: CGContext, rect: CGRect, radius: CGFloat, material: Material, role: Role, pressed: Bool) {
@@ -376,29 +387,7 @@ enum TerminalTouchRetroArtwork {
                                color: UIColor.black.withAlphaComponent(0.08), width: 1)
                 }
             case .neonGrid:
-                let horizon = neonHorizon(rows: rows, height: size.height)
-                c.saveGState(); c.clip(to: CGRect(x: 0, y: 0, width: size.width, height: horizon))
-                // Night synthwave on dark themes, a pastel vaporwave dusk on light ones.
-                let sky = dark ? [theme.base.mix(RGB(0.03, 0.01, 0.09), 0.8), RGB(0.24, 0.04, 0.32), RGB(0.55, 0.08, 0.42)]
-                    : [theme.base.mix(RGB(0.78, 0.86, 1.0), 0.7), RGB(1.0, 0.82, 0.92), RGB(1.0, 0.70, 0.80)]
-                vertical(c, colors: sky.map { $0.ui.withAlphaComponent(alpha) },
-                         rect: CGRect(x: 0, y: 0, width: size.width, height: horizon))
-                if !highContrast {
-                    neonSun(c, center: CGPoint(x: size.width / 2, y: horizon), radius: min(horizon * 0.9, size.width * 0.14),
-                            stripe: dark ? RGB(0.45, 0.07, 0.40) : RGB(1.0, 0.76, 0.86))
-                }
-                c.restoreGState()
-                let floor = theme.base.mix(dark ? RGB(0.05, 0.01, 0.10) : RGB(0.97, 0.92, 1.0), 0.7)
-                Brass.fill(c, rect: CGRect(x: 0, y: horizon, width: size.width, height: size.height - horizon), radius: 0,
-                           color: floor.ui.withAlphaComponent(alpha))
-                if !highContrast {
-                    let pink = Neon.pink(dark: dark)
-                    c.saveGState()
-                    c.setShadow(offset: .zero, blur: 4, color: pink.ui.withAlphaComponent(dark ? 1 : 0.5).cgColor)
-                    Brass.line(c, from: CGPoint(x: 0, y: horizon), to: CGPoint(x: size.width, y: horizon),
-                               color: dark ? RGB(1.0, 0.55, 0.9).ui : pink.ui, width: 1)
-                    c.restoreGState()
-                }
+                neonBed(c, size: size, scale: scale, rows: rows, theme: theme, alpha: alpha, highContrast: highContrast)
             case .circuitBoard:
                 let board = Board(theme)
                 Brass.fill(c, rect: bounds, radius: 0, color: board.mask.ui.withAlphaComponent(alpha))
@@ -411,22 +400,6 @@ enum TerminalTouchRetroArtwork {
     static func neonHorizon(rows: [CGRect], height: CGFloat) -> CGFloat {
         guard let toolbar = rows.first else { return height * 0.3 }
         return rows.count > 1 ? toolbar.maxY : max(1, toolbar.maxY * 0.8)
-    }
-
-    private static func neonSun(_ c: CGContext, center: CGPoint, radius: CGFloat, stripe: RGB) {
-        guard radius > 4 else { return }
-        let disc = UIBezierPath(arcCenter: center, radius: radius, startAngle: .pi, endAngle: 0, clockwise: true)
-        c.saveGState(); disc.addClip()
-        vertical(c, colors: [RGB(1.0, 0.85, 0.30).ui, RGB(1.0, 0.35, 0.55).ui],
-                 rect: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius))
-        // Stripes widen toward the horizon.
-        c.setFillColor(stripe.ui.cgColor)
-        var y = center.y - radius * 0.45, gap: CGFloat = 1
-        while y < center.y {
-            c.fill(CGRect(x: center.x - radius, y: y, width: radius * 2, height: gap))
-            y += gap + radius * 0.12; gap += 0.8
-        }
-        c.restoreGState()
     }
 
     /// Copper under the mask: differential-pair buses along each row gap, with
@@ -477,15 +450,15 @@ enum TerminalTouchRetroArtwork {
 
     // MARK: - Helpers
 
-    private static func vertical(_ c: CGContext, colors: [UIColor], rect: CGRect) {
-        let stops = colors.indices.map { CGFloat($0) / CGFloat(max(1, colors.count - 1)) }
+    static func vertical(_ c: CGContext, colors: [UIColor], stops: [CGFloat]? = nil, rect: CGRect) {
+        let stops = stops ?? colors.indices.map { CGFloat($0) / CGFloat(max(1, colors.count - 1)) }
         guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray,
                                         locations: stops) else { return }
         c.drawLinearGradient(gradient, start: CGPoint(x: rect.midX, y: rect.minY), end: CGPoint(x: rect.midX, y: rect.maxY),
                              options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
-    private static func radial(_ c: CGContext, center: CGPoint, radius: CGFloat, colors: [UIColor]) {
+    static func radial(_ c: CGContext, center: CGPoint, radius: CGFloat, colors: [UIColor]) {
         let stops = colors.indices.map { CGFloat($0) / CGFloat(max(1, colors.count - 1)) }
         guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray,
                                         locations: stops) else { return }

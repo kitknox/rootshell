@@ -33,8 +33,9 @@ private func applyRetroGlow(_ views: [UIView], material: TerminalTouchRetroArtwo
     for view in views {
         view.layer.shadowColor = material.accent.ui.cgColor
         view.layer.shadowOffset = .zero
-        view.layer.shadowRadius = material.design == .phosphor ? 3 : 2.5
-        view.layer.shadowOpacity = glows ? 0.9 : 0
+        // Neon legends keep a crisp edge inside a wider, fainter halo.
+        view.layer.shadowRadius = material.design == .phosphor ? 3 : 4.5
+        view.layer.shadowOpacity = glows ? (material.design == .phosphor ? 0.9 : 0.85) : 0
         view.layer.shouldRasterize = glows
         view.layer.rasterizationScale = scale
     }
@@ -56,6 +57,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         let palette: TerminalTouchKeyboardPalette?
         let style: UIUserInterfaceStyle
         let contrast: Bool
+        let solid: Bool
         let phosphor: TerminalTouchKeyboardModel.PhosphorColor
     }
     private var prepared: Prepared?
@@ -84,6 +86,15 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
     private var character: Bool { if case .text = key.action { return true }; return false }
     private var supportsSelection: Bool { switch key.action { case .modifier, .drawer: return true; default: return false } }
     private var role: Art.Role { small ? .toolbar : (character && !drawer ? .letter : .utility) }
+    /// Neon Grid bends Return from its one warm tube.
+    private var tone: Art.Neon.Tone {
+        if key.action == .key("\r"), !small, !drawer { return .primary }
+        return !character || small ? .utility : .letter
+    }
+    /// This key as a light on Neon Grid's floor, in its superview's coordinates.
+    var floorLight: TerminalTouchRetroArtwork.KeyLight {
+        .init(rect: frame.insetBy(dx: drawer ? 1 : 3, dy: drawer ? 1 : 5), tone: tone)
+    }
     private var motionAllowed: Bool { !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled }
     private var travel: CGFloat {
         let scale = max(1, traitCollection.displayScale)
@@ -172,14 +183,14 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         let next = Prepared(size: plate.bounds.size, scale: max(1, traitCollection.displayScale), palette: palette,
                             style: traitCollection.userInterfaceStyle,
                             contrast: UIAccessibility.isDarkerSystemColorsEnabled || traitCollection.accessibilityContrast == .high,
-                            phosphor: phosphor)
+                            solid: UIAccessibility.isReduceTransparencyEnabled, phosphor: phosphor)
         guard next != prepared else { applyState(); return }
         prepared = next
         let selections = supportsSelection ? [false, true] : [false]
         materials = selections.flatMap { selected in
             [false, true].map { pressed in
                 Art.Material(design: design, palette: palette, traits: traitCollection, phosphor: phosphor,
-                             utility: !character || small, selected: selected, pressed: pressed)
+                             utility: !character || small, primary: tone == .primary, selected: selected, pressed: pressed)
             }
         }
         images = materials.enumerated().map { index, material in
@@ -195,15 +206,34 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
     private func applyState() {
         let index = (supportsSelection && selected ? 2 : 0) + (pressed ? 1 : 0)
         guard materials.indices.contains(index), displayedIndex != index else { return }
+        // A neon tube doesn't go dark at once: a released key's light decays.
+        let afterglow = design == .neonGrid && displayedIndex == index + 1 && index % 2 == 0
+            && motionAllowed && window != nil && !isHidden
         displayedIndex = index
         let material = materials[index]
         CATransaction.begin(); CATransaction.setDisableActions(true)
         artwork.image = images.indices.contains(index) ? images[index] : nil
+        if afterglow {
+            let fade = CATransition()
+            fade.type = .fade; fade.duration = 0.24
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            artwork.layer.add(fade, forKey: "retro.afterglow")
+        } else {
+            artwork.layer.removeAnimation(forKey: "retro.afterglow")
+        }
         plate.backgroundColor = artwork.image == nil ? material.face.ui : .clear
         let ink = legendInk(material.ink.ui, selected: index >= 2, on: material.face.ui)
         label.textColor = ink; subtitleLabel.textColor = ink
         icon.tintColor = ink; lockIndicator.backgroundColor = ink
-        homeMark.strokeColor = ink.withAlphaComponent(material.highContrast ? 1 : 0.5).cgColor
+        // Neon Grid's home marks are short lengths of the key's own tube.
+        let tubeMark = design == .neonGrid && !material.highContrast && !material.selected
+        homeMark.strokeColor = tubeMark ? material.accent.mix(material.dark ? .white : material.detail, 0.3).ui.cgColor
+            : ink.withAlphaComponent(material.highContrast ? 1 : 0.5).cgColor
+        homeMark.lineWidth = tubeMark ? 1.3 : 1
+        homeMark.shadowColor = material.accent.ui.cgColor
+        homeMark.shadowOffset = .zero
+        homeMark.shadowRadius = 2
+        homeMark.shadowOpacity = tubeMark && material.dark ? 0.9 : 0
         applyRetroGlow([label, icon], material: material, scale: max(1, traitCollection.displayScale))
         CATransaction.commit()
         accessibilityTraits = selected ? [.keyboardKey, .selected] : [.keyboardKey]
@@ -230,6 +260,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
     }
     override func finishVisualTransition() {
         plate.layer.removeAnimation(forKey: "retro.contactTravel")
+        artwork.layer.removeAnimation(forKey: "retro.afterglow")
         CATransaction.begin(); CATransaction.setDisableActions(true)
         plate.layer.transform = CATransform3DMakeTranslation(0, pressed && motionAllowed ? travel : 0, 0)
         CATransaction.commit()
