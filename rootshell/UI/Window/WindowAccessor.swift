@@ -31,16 +31,7 @@ extension WindowAccessor {
     @MainActor
     static func keyState(forSceneSessionId sceneSessionId: String) -> Bool? {
         guard !sceneSessionId.isEmpty else { return nil }
-        guard let nsAppClass = NSClassFromString("NSApplication") as? NSObject.Type,
-              let sharedApp = nsAppClass.value(forKey: "sharedApplication") as? NSObject,
-              let windows = sharedApp.value(forKey: "windows") as? [NSObject] else {
-            return nil
-        }
-
-        guard let nsWindow = windows.first(where: { WindowAccessor.sceneSessionId(for: $0) == sceneSessionId }) else {
-            return nil
-        }
-
+        guard let nsWindow = nsWindow(forSceneSessionId: sceneSessionId) else { return nil }
         return (nsWindow.value(forKey: "isKeyWindow") as? Bool) == true
     }
 
@@ -55,6 +46,59 @@ extension WindowAccessor {
     /// re-claim their true windows.
     static func clearSceneSessionClaim(for nsWindow: NSObject) {
         objc_setAssociatedObject(nsWindow, &sceneSessionIdKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    /// Tags an NSWindow for a scene that has no `WindowAccessor` of its own
+    /// (the Settings window), so the lookups above resolve it and terminal
+    /// windows' accessors leave it alone.
+    static func setSceneSessionClaim(_ sceneSessionId: String, for nsWindow: NSObject) {
+        objc_setAssociatedObject(nsWindow, &sceneSessionIdKey, sceneSessionId, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    @MainActor
+    static func nsWindow(forSceneSessionId sceneSessionId: String) -> NSObject? {
+        guard !sceneSessionId.isEmpty else { return nil }
+        return applicationWindows().first { WindowAccessor.sceneSessionId(for: $0) == sceneSessionId }
+    }
+
+    @MainActor
+    static func applicationWindows() -> [NSObject] {
+        guard let nsAppClass = NSClassFromString("NSApplication") as? NSObject.Type,
+              let sharedApp = nsAppClass.value(forKey: "sharedApplication") as? NSObject,
+              let windows = sharedApp.value(forKey: "windows") as? [NSObject] else {
+            return []
+        }
+        return windows
+    }
+
+    /// Full-frame match (x, y, width, height) between an NSWindow and a
+    /// scene's `systemFrame`. x and size compare directly; y goes through the
+    /// bottom-left/top-left flip of the primary screen, and fails closed when
+    /// that screen can't be resolved so a same-sized window at another height
+    /// never matches.
+    static func frameMatches(_ window: NSObject, systemFrame: CGRect) -> Bool {
+        guard let frame = (window.value(forKey: "frame") as? NSValue)?.cgRectValue else {
+            return false
+        }
+        let tolerance: CGFloat = 1.5
+        guard abs(frame.width - systemFrame.width) <= tolerance,
+              abs(frame.height - systemFrame.height) <= tolerance,
+              abs(frame.origin.x - systemFrame.origin.x) <= tolerance,
+              let screenHeight = primaryScreenHeight() else {
+            return false
+        }
+        let expectedY = screenHeight - systemFrame.maxY
+        return abs(frame.origin.y - expectedY) <= tolerance
+    }
+
+    private static func primaryScreenHeight() -> CGFloat? {
+        guard let nsScreenClass = NSClassFromString("NSScreen") as? NSObject.Type,
+              let screens = nsScreenClass.value(forKey: "screens") as? [NSObject],
+              let primary = screens.first,
+              let frame = (primary.value(forKey: "frame") as? NSValue)?.cgRectValue else {
+            return nil
+        }
+        return frame.height
     }
 }
 
@@ -582,6 +626,10 @@ private class TransparentWindowView: UIView {
         // configuring that dead window left reopened windows opaque (#279).
         // Drop the claim from an invisible window and fall through to claim
         // the live one.
+        #if targetEnvironment(macCatalyst)
+        // Settings tags its own window first, so no path below takes it.
+        SettingsWindowController.shared.claimWindowIfNeeded()
+        #endif
         var claimedWindow = windows.first(where: { window in
             let storedId = objc_getAssociatedObject(window, &sceneSessionIdKey) as? String
             return storedId == sceneSessionId
@@ -608,6 +656,11 @@ private class TransparentWindowView: UIView {
                 Self.logger.debug("Only NSWindow is the visor's; waiting to claim")
                 return
             }
+            #endif
+            #if targetEnvironment(macCatalyst)
+            // Nor the Settings window, when it is the only one open as a
+            // terminal window connects.
+            if SettingsWindowController.shared.ownsWindow(candidate) { return }
             #endif
             nsWindow = candidate
             objc_setAssociatedObject(nsWindow, &sceneSessionIdKey, sceneSessionId, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)

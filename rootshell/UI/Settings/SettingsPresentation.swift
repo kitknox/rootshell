@@ -47,24 +47,7 @@ struct SettingsSplitView: View {
                             }
                         }
                     }
-                    .navigationDestination(for: SettingsSection.self) { section in
-                        sectionDetail(for: section)
-                    }
-                    .navigationDestination(for: SettingsDestination.self) { destination in
-                        switch destination {
-                        case .vpn:
-                            #if !CHINA_BUILD
-                            VPNSettingsView()
-                            #else
-                            EmptyView()
-                            #endif
-                        case .touchKeyboard:
-                            settingsSearchDestinationView(for: .touchKeyboard)
-                        }
-                    }
-                    .navigationDestination(for: SettingsSearchDestination.self) { destination in
-                        settingsSearchDestinationView(for: destination)
-                    }
+                    .settingsNavigationDestinations(showDebugSettings: $showDebugSettings)
                     .onAppear {
                         handleInitialDestination()
                     }
@@ -110,51 +93,16 @@ struct SettingsSplitView: View {
         }
     }
 
-    @ViewBuilder
-    private func sectionDetail(for section: SettingsSection) -> some View {
-        switch section {
-        case .appearance:
-            SettingsAppearanceSection()
-        case .terminal:
-            SettingsTerminalSection()
-        case .connections:
-            SettingsConnectionsSection()
-        case .aiAssistant:
-            SettingsAISection()
-        case .general:
-            SettingsGeneralSection()
-        case .vpn:
-            #if !CHINA_BUILD
-            VPNSettingsView()
-            #else
-            EmptyView()
-            #endif
-        case .about:
-            SettingsAboutSection(externalShowDebugSettings: $showDebugSettings)
-        }
-    }
-
     private func handleInitialDestination() {
         guard let initialDestination, !hasNavigatedToInitialDestination else { return }
         hasNavigatedToInitialDestination = true
         DispatchQueue.main.async {
-            switch initialDestination {
-            case .vpn:
-                navigationPath.append(SettingsSection.vpn)
-            case .touchKeyboard:
-                navigationPath.append(SettingsSection.terminal)
-                navigationPath.append(SettingsSearchDestination.touchKeyboard)
-            }
+            navigationPath.push(initialDestination)
         }
     }
 
     private func handleSearchSelection(_ entry: SettingsSearchEntry) {
-        switch entry.action {
-        case .section(let section):
-            navigationPath.append(section)
-        case .destination(let destination):
-            navigationPath.append(destination)
-        }
+        navigationPath.push(entry)
     }
 }
 
@@ -186,9 +134,11 @@ extension EnvironmentValues {
 /// Presents settings differently based on device:
 /// - iPhone: standard `.sheet()` with `SettingsView`
 /// - visionOS: standard `.sheet()` with `SettingsSplitView`
-/// - iPad/Catalyst: the shared deterministic `SidePanelOverlay` (trailing
-///   edge), the same binding-driven overlay the tab and connection sidebars
-///   use — so CMD-, toggles instantly and every dismiss animates identically.
+/// - iPad: the shared deterministic `SidePanelOverlay` (trailing edge), the
+///   same binding-driven overlay the tab and connection sidebars use — so
+///   CMD-, toggles instantly and every dismiss animates identically.
+/// - Mac: nothing here. Settings is its own window (`SettingsWindowController`),
+///   and `showSettings` never turns on.
 struct SettingsSheetModifier: ViewModifier {
     @Binding var showSettings: Bool
     var settingsDestination: SettingsDestination?
@@ -199,7 +149,7 @@ struct SettingsSheetModifier: ViewModifier {
     let accentColor: Color?
     let colorScheme: ColorScheme?
 
-    // Re-injected into the iPad/Catalyst overlay below: SidePanelOverlay hosts
+    // Re-injected into the iPad overlay below: SidePanelOverlay hosts
     // its content in a window-level UIHostingController that inherits none of
     // MainView's environment, so settings views that read this object would
     // crash there. The sheet branches inherit it naturally.
@@ -216,6 +166,9 @@ struct SettingsSheetModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+        #else
         if isPhone {
             content
                 .sheet(isPresented: $showSettings, onDismiss: { onDismiss?() }) {
@@ -232,7 +185,7 @@ struct SettingsSheetModifier: ViewModifier {
                         .themedSheet(themeColors: themeColors, accentColor: accentColor, colorScheme: colorScheme)
                 }
         #else
-            // iPad/Catalyst: the SAME deterministic, binding-driven overlay the
+            // iPad: the SAME deterministic, binding-driven overlay the
             // tab and connection sidebars use. Flipping `showSettings` animates
             // the slide-out directly (no deferred flip, no gate), so rapid
             // back-to-back CMD-, presses toggle reliably and every dismiss —
@@ -268,12 +221,14 @@ struct SettingsSheetModifier: ViewModifier {
                 }
         #endif
         }
+        #endif
     }
 }
 
 // MARK: - Settings Sidebar Panel
 
-/// Panel content hosted inside the shared `SidePanelOverlay` (iPad/Catalyst).
+#if !targetEnvironment(macCatalyst) && !os(visionOS)
+/// Panel content hosted inside the shared `SidePanelOverlay` (iPad).
 /// The overlay owns the backdrop and the slide transform; this view only
 /// supplies the panel chrome (rounded background, shadow, theming) plus the
 /// Escape catcher — mirroring `ConnectionSidebarPanelView`.
@@ -287,19 +242,6 @@ private struct SettingsSidebarPanelView: View {
     private let sidebarMaxWidth: CGFloat = 420
     private let sidebarCornerRadius: CGFloat = 20
     private let sidebarVerticalContentPadding: CGFloat = 6
-
-    @Setting(Settings.Window.hideTitleBar) private var hideWindowTitleBar
-
-    /// With the title bar hidden the OS may still report a top safe-area
-    /// inset for chrome that isn't there, leaving a gap above the panel;
-    /// extend to the top edge like the main content does.
-    private var hiddenTitlebarTopEdges: Edge.Set {
-        #if targetEnvironment(macCatalyst)
-        hideWindowTitleBar ? .top : []
-        #else
-        []
-        #endif
-    }
 
     private var sheetBackground: Color {
         themeColors?.background ?? Color(uiColor: .systemBackground)
@@ -346,12 +288,10 @@ private struct SettingsSidebarPanelView: View {
         .shadow(color: .black.opacity(0.3), radius: 20, x: -5)
         .tint(accentColor)
         .ignoresSafeArea(.keyboard)
-        .ignoresSafeArea(.container, edges: hiddenTitlebarTopEdges)
-        #if os(iOS)
         .onKeyPress(.escape) {
             onClose()
             return .handled
         }
-        #endif
     }
 }
+#endif

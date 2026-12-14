@@ -452,6 +452,7 @@ extension UIApplication {
 
     @objc func ghostty_close(_ sender: Any?) {
         logger.info("ghostty_close called")
+        if SettingsWindowController.shared.closeIfKey() { return }
         let handled = sendAction(
             #selector(Ghostty.TerminalView.closeSplit(_:)),
             to: nil,
@@ -909,6 +910,10 @@ class CatalystAppDelegate: AppDelegate {
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene,
                   !CatalystSceneDelegate.isVisorScene(scene) else { continue }
+            if SettingsWindowController.shared.owns(scene) {
+                SettingsWindowController.shared.saveFrame(of: windowScene)
+                continue
+            }
             let frame = windowScene.effectiveGeometry.systemFrame
             WindowSizeManager.shared.updateWindowFrame(frame)
         }
@@ -1859,8 +1864,18 @@ class CatalystAppDelegate: AppDelegate {
 
     // MARK: - Close and Quit Handling
 
+    /// Close names what it closes: the Settings window when that is in front.
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        guard command.action == #selector(handleClose(_:)) else { return }
+        command.title = SettingsWindowController.shared.isKey
+            ? String(localized: "Close Window")
+            : String(localized: "Close Tab")
+    }
+
     @objc private func handleClose(_ sender: Any?) {
         logger.info("CatalystAppDelegate.handleClose called")
+        if SettingsWindowController.shared.closeIfKey() { return }
         // Route to responder chain - TerminalView.closeSplit will handle it
         let handled = UIApplication.shared.sendAction(
             #selector(Ghostty.TerminalView.closeSplit(_:)),
@@ -1973,19 +1988,24 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// the same nil-session activation Cmd-N uses.
     static func openMainWindowIfNoneConnected() {
         let hasRegularScene = UIApplication.shared.connectedScenes.contains {
-            $0 is UIWindowScene && !isVisorScene($0)
+            $0 is UIWindowScene && !isAuxiliaryScene($0)
         }
         guard !hasRegularScene else { return }
         logger.info("[urlopen] no regular scene; requesting main window \(AppIntentCoordinator.sceneSnapshot(), privacy: .public)")
         UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil, errorHandler: nil)
     }
 
-    /// The regular (non-visor) scene an external request should land in:
-    /// key window first, then the active one, then any.
+    /// A scene that is not a terminal window: the visor or Settings.
+    static func isAuxiliaryScene(_ scene: UIScene) -> Bool {
+        isVisorScene(scene) || SettingsWindowController.shared.owns(scene)
+    }
+
+    /// The regular (terminal window) scene an external request should land
+    /// in: key window first, then the active one, then any.
     static func preferredRegularScene() -> UIWindowScene? {
         let regularScenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
-            .filter { !isVisorScene($0) }
+            .filter { !isAuxiliaryScene($0) }
         return regularScenes.first(where: { $0.keyWindow != nil })
             ?? regularScenes.first(where: { $0.activationState == .foregroundActive })
             ?? regularScenes.first
@@ -1999,7 +2019,7 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
         scene targetScene: UIWindowScene? = nil,
         uiKitActivationAlreadyRequested: Bool = false
     ) {
-        guard let scene = targetScene.flatMap({ isVisorScene($0) ? nil : $0 })
+        guard let scene = targetScene.flatMap({ isAuxiliaryScene($0) ? nil : $0 })
                 ?? preferredRegularScene() else {
             logger.info("External activation has no regular scene; opening a main window")
             UIApplication.shared.requestSceneSessionActivation(
@@ -2014,14 +2034,50 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
 
         logger.info("External activation surfacing regular scene")
+        bringToFront(scene, uiKitActivationAlreadyRequested: uiKitActivationAlreadyRequested)
+    }
+
+    /// Sets a window's frame. Catalyst skips the layout pass of every window
+    /// after the launch's first, drawing it blank or offset until it is
+    /// resized, so `forcingLayout` ends at the frame in two steps: one point
+    /// off, then the frame itself.
+    static func requestGeometry(
+        _ frame: CGRect,
+        for scene: UIWindowScene,
+        forcingLayout: Bool = false,
+        minimumHeight: CGFloat = minWindowSize.height
+    ) {
+        func request(_ frame: CGRect) {
+            scene.requestGeometryUpdate(UIWindowScene.GeometryPreferences.Mac(systemFrame: frame)) { error in
+                logger.warning("Window geometry update failed: \(error.localizedDescription)")
+            }
+        }
+        guard forcingLayout else {
+            request(frame)
+            return
+        }
+        // Prime one point away from the minimum: a height below it is
+        // rejected, the window never moves, and no layout pass follows.
+        var primed = frame
+        primed.size.height += frame.height - 1 >= minimumHeight ? -1 : 1
+        request(primed)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            request(frame)
+        }
+    }
+
+    /// Activates a connected scene and makes its window the key one.
+    static func bringToFront(_ scene: UIWindowScene, uiKitActivationAlreadyRequested: Bool = false) {
+        let window = WindowAccessor.nsWindow(forSceneSessionId: scene.session.persistentIdentifier)
+        // Without its NSWindow, UIKit activation is the only way to raise it.
         if !uiKitActivationAlreadyRequested
-            && scene.activationState != .foregroundActive {
+            && (scene.activationState != .foregroundActive || window == nil) {
             UIApplication.shared.requestSceneSessionActivation(
                 scene.session,
                 userActivity: nil,
                 options: nil,
                 errorHandler: { error in
-                    logger.error("External activation failed to activate scene: \(error.localizedDescription)")
+                    logger.error("Failed to activate scene: \(error.localizedDescription)")
                 }
             )
         }
@@ -2029,12 +2085,10 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
         // requestSceneSessionActivation alone can leave an AppKit window
         // miniaturized or hidden under Catalyst. Unhide the app and order the
         // NSWindow associated with this scene to the front as a backstop.
-        guard let nsApplicationClass = NSClassFromString("NSApplication") as? NSObject.Type,
-              let application = nsApplicationClass.value(forKey: "sharedApplication") as? NSObject,
-              let windows = application.value(forKey: "windows") as? [NSObject],
-              let window = windows.first(where: {
-                  WindowAccessor.sceneSessionId(for: $0) == scene.session.persistentIdentifier
-              }) else { return }
+        guard let window,
+              let nsApplicationClass = NSClassFromString("NSApplication") as? NSObject.Type,
+              let application = nsApplicationClass.value(forKey: "sharedApplication") as? NSObject
+        else { return }
 
         _ = application.perform(NSSelectorFromString("unhide:"), with: nil)
         if (window.value(forKey: "miniaturized") as? Bool) == true {
@@ -2093,6 +2147,11 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         #endif
+
+        if SettingsWindowController.shared.adopt(windowScene, options: connectionOptions) {
+            // Sized and placed by its controller; never a terminal window.
+            return
+        }
 
         if Self.isVisorScene(scene, connectionOptions: connectionOptions) {
             // Visor manages its own geometry via VisorController.animateIn.
@@ -2225,6 +2284,11 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
 
+        if SettingsWindowController.shared.owns(scene) {
+            SettingsWindowController.shared.sceneDidBecomeActive(windowScene)
+            return
+        }
+
         saveWindowGeometry(windowScene)
         // Reopened-window recovery (#279): let this scene's WindowAccessor
         // re-validate its claimed NSWindow now that the window is on screen,
@@ -2267,12 +2331,12 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
         // floating overlay), and treating it as "another window" made a
         // Dock-click reopen after a visor toggle lose the stored origin.
         let hasOtherWindow = UIApplication.shared.connectedScenes.contains { other in
-            other !== windowScene && other is UIWindowScene && !Self.isVisorScene(other)
+            other !== windowScene && other is UIWindowScene && !Self.isAuxiliaryScene(other)
         }
 
         let origin: CGPoint
         if let storedOrigin = stored.origin, !hasOtherWindow,
-           let visibleOrigin = clampToVisibleScreen(origin: storedOrigin, size: stored.size, scene: windowScene) {
+           let visibleOrigin = Self.clampToVisibleScreen(origin: storedOrigin, size: stored.size, scene: windowScene) {
             origin = visibleOrigin
         } else {
             origin = currentFrame.origin
@@ -2293,7 +2357,7 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// Returns an origin that keeps the window mostly on a visible screen, or nil if no
     /// screen contains a meaningful portion of the proposed frame (e.g. a saved position
     /// from a now-disconnected display).
-    private func clampToVisibleScreen(origin: CGPoint, size: CGSize, scene: UIWindowScene) -> CGPoint? {
+    static func clampToVisibleScreen(origin: CGPoint, size: CGSize, scene: UIWindowScene) -> CGPoint? {
         let proposed = CGRect(origin: origin, size: size)
         let screenBounds = scene.screen.bounds
         let intersection = proposed.intersection(screenBounds)
@@ -2304,6 +2368,11 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func saveWindowGeometry(_ windowScene: UIWindowScene) {
+        // Settings keeps its own frame; a terminal window must not inherit it.
+        if SettingsWindowController.shared.owns(windowScene) {
+            SettingsWindowController.shared.saveFrame(of: windowScene)
+            return
+        }
         let frame = windowScene.effectiveGeometry.systemFrame
         guard frame.size.width >= Self.minWindowSize.width,
               frame.size.height >= Self.minWindowSize.height else { return }

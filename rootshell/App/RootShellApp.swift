@@ -379,5 +379,18 @@ struct RootShellApp: App {
         .windowResizability(.contentSize)
         #endif
 
+        #if targetEnvironment(macCatalyst)
+        // The Mac Settings window. Only `SettingsWindowController` opens it,
+        // and it keeps to one instance.
+        WindowGroup(id: SettingsWindowController.sceneID) {
+            LaunchGate { ghosttyApp in
+                SettingsWindowView()
+                    .environmentObject(ghosttyApp)
+                    .modifier(AppearanceColorSchemeModifier())
+                    .modifier(SoftScrollEdgeEffectModifier())
+            }
+        }
+        .handlesExternalEvents(matching: [SettingsWindowController.eventIdentifier])
+        #endif
     }
 }

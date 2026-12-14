@@ -167,7 +167,7 @@ final class AppIntentCoordinator {
         // race on key state, and make sure it is actually on screen. With no
         // regular window, request one; the new window adopts the request.
         #if targetEnvironment(macCatalyst)
-        let target = deliveredTo.flatMap { CatalystSceneDelegate.isVisorScene($0) ? nil : $0 }
+        let target = deliveredTo.flatMap { CatalystSceneDelegate.isAuxiliaryScene($0) ? nil : $0 }
             ?? CatalystSceneDelegate.preferredRegularScene()
         logger.info("[urlopen] deposit source=\(source, privacy: .public) target=\(target?.session.persistentIdentifier ?? "-", privacy: .public) \(Self.sceneSnapshot(), privacy: .public)")
         deposit(request, targetSceneSessionID: target?.session.persistentIdentifier)

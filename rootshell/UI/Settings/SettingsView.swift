@@ -57,65 +57,20 @@ struct SettingsHomeList: View {
     @Binding var showDebugSettings: Bool
     @Setting(Settings.System.screenshotMode) private var screenshotMode
 
-    #if !CHINA_BUILD
-    /// "Active" while a VPN or in-app Tailscale runs; "On" while in-app
-    /// Tailscale waits to start on demand.
-    private var vpnRowState: String {
-        if VPNManager.shared.status.isActive || TailnetInAppEngine.shared.isStarted {
-            return String(localized: "Active", comment: "Settings VPN row: a VPN or Tailscale is running")
-        }
-        let mode = TailnetModeSettings.load()
-        if mode.effectiveMode == .rootshellOnly, mode.inAppEnabled {
-            return String(localized: "On", comment: "Settings VPN row: in-app Tailscale waits to start")
-        }
-        return String(localized: "Off", comment: "Settings VPN row: nothing running")
-    }
-    #endif
-
     var body: some View {
         List {
             Section {
                 ForEach(SettingsSection.allCases.filter { $0 != .about && $0.isAvailable }) { section in
                     NavigationLink(value: section) {
-                        HStack(spacing: 12) {
-                            SettingsIcon(systemName: section.icon)
-                            Text(section.title)
-                            #if !CHINA_BUILD
-                            if section == .vpn {
-                                Spacer()
-                                Text(vpnRowState)
-                                    .foregroundColor(.secondary)
-                                    .font(.subheadline)
-                            }
-                            #endif
-                        }
+                        SettingsSectionRow(section: section)
                     }
                     .themedRow()
                 }
             }
 
             Section {
-                VStack(spacing: 12) {
-                    AnimatedAboutIcon(
-                        onTap: {
-                            if let url = URL(string: "https://www.rootshell.com") {
-                                UIApplication.shared.open(url)
-                            }
-                        },
-                        onLongPress: {
-                            showDebugSettings = true
-                        }
-                    )
-
-                    Text("Rootshell")
-                        .font(.headline)
-
-                    Text("Written by Kit Knox")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
+                SettingsBrandBlock(onLongPress: { showDebugSettings = true })
+                    .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 8)
                 .themedRow()
 
@@ -431,7 +386,7 @@ private struct SettingsFloatingSearchBarHeightPreferenceKey: PreferenceKey {
     }
 }
 
-private struct SettingsSearchEntryLabel: View {
+struct SettingsSearchEntryLabel: View {
     let entry: SettingsSearchEntry
     var showsChevron = true
 
@@ -536,39 +491,52 @@ private struct SettingsRailSearchRoot: View {
     }
 
     private var results: some View {
-        let entries = SettingsSearchEntry.filtered(for: searchText)
-        let isQueryEmpty = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return List {
-            if entries.isEmpty {
-                ContentUnavailableView.search(text: searchText)
-                    .listRowBackground(Color.clear)
-            } else {
-                Section {
-                    // Push with search still active, like system Settings: a
-                    // push racing search's dismissal is dropped by the stack.
-                    ForEach(entries) { entry in
-                        switch entry.action {
-                        case .section(let section):
-                            NavigationLink(value: section) {
-                                SettingsSearchEntryLabel(entry: entry, showsChevron: false)
-                            }
-                            .themedRow()
-                        case .destination(let destination):
-                            NavigationLink(value: destination) {
-                                SettingsSearchEntryLabel(entry: entry, showsChevron: false)
-                            }
-                            .themedRow()
-                        }
-                    }
-                } header: {
-                    isQueryEmpty ? Text("Suggested") : Text("Results")
+        // Push with search still active, like system Settings: a push racing
+        // search's dismissal is dropped by the stack.
+        SettingsSearchResultsList(searchText: searchText) { entry in
+            switch entry.action {
+            case .section(let section):
+                NavigationLink(value: section) {
+                    SettingsSearchEntryLabel(entry: entry, showsChevron: false)
                 }
+                .themedRow()
+            case .destination(let destination):
+                NavigationLink(value: destination) {
+                    SettingsSearchEntryLabel(entry: entry, showsChevron: false)
+                }
+                .themedRow()
             }
         }
         .themedList()
     }
 }
 #endif
+
+/// Search results as list rows; the caller decides what a row does and how
+/// the list is themed.
+struct SettingsSearchResultsList<Row: View>: View {
+    let searchText: String
+    @ViewBuilder let row: (SettingsSearchEntry) -> Row
+
+    var body: some View {
+        let entries = SettingsSearchEntry.filtered(for: searchText)
+        let isQueryEmpty = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        List {
+            if entries.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+                    .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(entries) { entry in
+                        row(entry)
+                    }
+                } header: {
+                    isQueryEmpty ? Text("Suggested") : Text("Results")
+                }
+            }
+        }
+    }
+}
 
 struct SettingsView: View {
     var initialDestination: SettingsDestination? = nil
@@ -611,24 +579,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    .navigationDestination(for: SettingsSection.self) { section in
-                        sectionDetail(for: section)
-                    }
-                    .navigationDestination(for: SettingsDestination.self) { destination in
-                        switch destination {
-                        case .vpn:
-                            #if !CHINA_BUILD
-                            VPNSettingsView()
-                            #else
-                            EmptyView()
-                            #endif
-                        case .touchKeyboard:
-                            settingsSearchDestinationView(for: .touchKeyboard)
-                        }
-                    }
-                    .navigationDestination(for: SettingsSearchDestination.self) { destination in
-                        settingsSearchDestinationView(for: destination)
-                    }
+                    .settingsNavigationDestinations()
                     .onAppear {
                         handleInitialDestination()
                     }
@@ -645,53 +596,18 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private func sectionDetail(for section: SettingsSection) -> some View {
-        switch section {
-        case .appearance:
-            SettingsAppearanceSection()
-        case .terminal:
-            SettingsTerminalSection()
-        case .connections:
-            SettingsConnectionsSection()
-        case .aiAssistant:
-            SettingsAISection()
-        case .general:
-            SettingsGeneralSection()
-        case .vpn:
-            #if !CHINA_BUILD
-            VPNSettingsView()
-            #else
-            EmptyView()
-            #endif
-        case .about:
-            SettingsAboutSection()
-        }
-    }
-
     private func handleInitialDestination() {
         guard let initialDestination, !hasNavigatedToInitialDestination else { return }
         hasNavigatedToInitialDestination = true
         // Delay navigation by one run loop tick so the NavigationStack
         // finishes its initial layout.
         DispatchQueue.main.async {
-            switch initialDestination {
-            case .vpn:
-                navigationPath.append(SettingsSection.vpn)
-            case .touchKeyboard:
-                navigationPath.append(SettingsSection.terminal)
-                navigationPath.append(SettingsSearchDestination.touchKeyboard)
-            }
+            navigationPath.push(initialDestination)
         }
     }
 
     private func handleSearchSelection(_ entry: SettingsSearchEntry) {
-        switch entry.action {
-        case .section(let section):
-            navigationPath.append(section)
-        case .destination(let destination):
-            navigationPath.append(destination)
-        }
+        navigationPath.push(entry)
     }
 }
 

@@ -1738,8 +1738,10 @@ extension Ghostty {
         /// set on a valid window, so WindowAccessor can call this the moment
         /// it claims a freshly created NSWindow.
         func applyWindowBlur(to nsWindow: NSObject) {
-            // The NSApplication.windows sweep includes our own glass backdrops.
-            guard !isGlassBackdropWindow(nsWindow) else { return }
+            // The NSApplication.windows sweep includes our own glass backdrops,
+            // and the Settings window, which is opaque and shows no terminal.
+            guard !isGlassBackdropWindow(nsWindow),
+                  !SettingsWindowController.shared.ownsWindow(nsWindow) else { return }
             let manager = TransparencyManager.shared
             let opacity = manager.backgroundOpacity
             let style = manager.effectiveBlurStyle

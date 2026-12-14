@@ -1702,29 +1702,14 @@ struct SettingsAboutSection: View {
     var body: some View {
         List {
             Section {
-                VStack(spacing: 12) {
-                    AnimatedAboutIcon(
-                        onTap: {
-                            if let url = URL(string: "https://www.rootshell.com") {
-                                UIApplication.shared.open(url)
-                            }
-                        },
-                        onLongPress: {
-                            showDebugSettings.wrappedValue = true
-                        }
-                    )
-
-                    Text("Rootshell")
-                        .font(.headline)
-
-                    Text("Written by Kit Knox")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
+                // The Mac window keeps the logo and the project link in its
+                // sidebar, beside this screen.
+                if !SettingsPlatform.isCatalyst {
+                    SettingsBrandBlock(onLongPress: { showDebugSettings.wrappedValue = true })
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 8)
+                        .themedRow()
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 8)
-                .themedRow()
 
                 if !screenshotMode {
                     HStack(spacing: 12) {
@@ -1754,7 +1739,9 @@ struct SettingsAboutSection: View {
                 }
                 .themedRow()
             } footer: {
-                SettingsOpenSourceFooter()
+                if !SettingsPlatform.isCatalyst {
+                    SettingsOpenSourceFooter()
+                }
             }
         }
         .themedList()

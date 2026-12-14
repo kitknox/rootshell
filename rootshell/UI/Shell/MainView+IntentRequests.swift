@@ -41,7 +41,7 @@ extension MainView {
         let connected = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
         #if targetEnvironment(macCatalyst)
-        let windowScenes = connected.filter { !CatalystSceneDelegate.isVisorScene($0) }
+        let windowScenes = connected.filter { !CatalystSceneDelegate.isAuxiliaryScene($0) }
         #else
         let windowScenes = connected
         #endif
@@ -156,7 +156,7 @@ extension MainView {
         let connected = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
         #if targetEnvironment(macCatalyst)
-        return connected.filter { !CatalystSceneDelegate.isVisorScene($0) }
+        return connected.filter { !CatalystSceneDelegate.isAuxiliaryScene($0) }
         #else
         return connected
         #endif
