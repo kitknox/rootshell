@@ -880,7 +880,7 @@ struct VerticalTabSidebar: View {
     // MARK: Search
 
     private func searchField(rows: [SidebarRow], proxy: ScrollViewProxy) -> some View {
-        HStack(spacing: 6) {
+        let field = HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: metrics.searchFontSize - 1))
                 .themedDetail()
@@ -970,11 +970,14 @@ struct VerticalTabSidebar: View {
         .padding(.leading, 14)
         .padding(.trailing, 4)
         .frame(height: metrics.searchBarHeight)
-        .themedSurface(Color.primary.opacity(0.06))
-        .background(
-            Capsule()
-                .fill(Color.primary.opacity(0.06))
-        )
+
+        return Group {
+            if #available(iOS 26.0, macCatalyst 26.0, visionOS 26.0, *) {
+                field.glassEffect(.regular, in: Capsule())
+            } else {
+                field.background(.quaternary, in: Capsule())
+            }
+        }
         .padding(.horizontal, 12)
     }
 
