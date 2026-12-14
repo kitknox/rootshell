@@ -40,7 +40,7 @@
           "name" : "ground 3",
           "opacity" : 0.3,
           "position" : {
-            "scale" : 0.25,
+            "scale" : 1.041748046875,
             "translation-in-points" : [
               0,
               17.5
