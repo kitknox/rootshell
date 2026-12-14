@@ -10,6 +10,8 @@ struct DuoLayoutContext: Equatable {
     var tabletopDisabled = false
     enum WideView { case terminal, browser }
     var wideView: WideView?
+    var tabsInInnerRail = false
+    var innerRailHideRequested = false
 
     var usesFullWidth: Bool { isFrontDisplay && frontMode != .sideRail }
     var requiresImmersiveChrome: Bool {
@@ -19,6 +21,11 @@ struct DuoLayoutContext: Equatable {
     /// The inner display has room for top tabs beside its side rail; the rail
     /// keeps the new-tab and settings actions.
     var showsTabsBesideSideRail: Bool { hasHinge && !isFrontDisplay && usesSideRail }
+    var wantsInnerRailHidden: Bool { showsTabsBesideSideRail && innerRailHideRequested }
+    var hidesInnerRail: Bool { wantsInnerRailHidden && wideView == .terminal }
+    var showsTabRail: Bool { showsTabsBesideSideRail && tabsInInnerRail && !hidesInnerRail }
+    var replacesSystemRail: Bool { showsTabRail || hidesInnerRail }
+
     /// Both displays can widen a terminal. Browser sites opt in only on the front.
     func supportsWideView(_ content: WideView) -> Bool {
         hasHinge && usesSideRail && (isFrontDisplay || content == .terminal)
@@ -36,6 +43,8 @@ struct DuoLayoutContext: Equatable {
     }
 
     func workspaceIgnoredEdges(headerHeight: CGFloat) -> Edge.Set {
+        // The app rail draws in the reserved strip while terminalInsets keep the safe width.
+        if showsTabRail { return .horizontal }
         // The inner display keeps its normal vertical safe area and tab strip.
         if extendsUnderRail { return isFrontDisplay ? .all : .horizontal }
         if extendsTerminalToVerticalEdges { return .vertical }
@@ -50,7 +59,7 @@ struct DuoLayoutContext: Equatable {
         if usesFullWidth {
             return frontMode == .belowCamera || (behindCameraShowsTabs && !globallyHidden)
         }
-        return (!usesSideRail || showsTabsBesideSideRail) && !globallyHidden
+        return (!usesSideRail || showsTabsBesideSideRail) && !showsTabRail && !globallyHidden
     }
 }
 
@@ -99,6 +108,8 @@ struct DuoWorkspaceLayout: Equatable {
     var terminalControlInsets: EdgeInsets = .init()
     /// Physical edges of the system rail, independent of language direction.
     var railInsets: UIEdgeInsets = .zero
+    /// Logical insets that leave the app rail's strip below the status items.
+    var tabRailInsets: EdgeInsets?
     var cameraClearance: CGFloat = 0
     /// The header sits beside the camera/status regions rather than below them.
     var headerSharesTopBand = false
@@ -129,6 +140,37 @@ struct DuoWorkspaceLayout: Equatable {
         if context.extendsUnderRail {
             result.railInsets = UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
             if context.wideView == .terminal { result.terminalControlInsets = sideInsets }
+        }
+        if context.showsTabRail, let edge = context.verticalEdge {
+            result.terminalInsets = sideInsets
+            let onRight = (edge == .trailing) != rightToLeft
+            let inset = onRight ? right : left
+            let minimumWidth: CGFloat = 44
+            // If the system drops its strip, fit the buttons inside the safe area.
+            let usesSafeArea = inset < minimumWidth
+            let width = usesSafeArea ? minimumWidth : inset
+            if !usesSafeArea || safeFrame.width >= width {
+                let offset = usesSafeArea ? inset : 0
+                let stripX = onRight ? bounds.maxX - offset - width : bounds.minX + offset
+                let strip = CGRect(x: stripX, y: bounds.minY,
+                                   width: width, height: bounds.height)
+                // Use the status items' touch margins and skip regions lower down.
+                let statusBottom = occlusions
+                    .filter { !$0.isNull && !$0.isEmpty && $0.intersects(strip) && $0.midY < strip.midY }
+                    .map { $0.maxY - bounds.minY }.max() ?? 0
+                let oppositeInset = bounds.width - offset - width
+                result.tabRailInsets = EdgeInsets(
+                    top: statusBottom, leading: edge == .leading ? offset : oppositeInset,
+                    bottom: 0, trailing: edge == .trailing ? offset : oppositeInset
+                )
+                if usesSafeArea {
+                    if edge == .leading {
+                        result.terminalInsets.leading += width
+                    } else {
+                        result.terminalInsets.trailing += width
+                    }
+                }
+            }
         }
         let underlapsCamera = context.usesFullWidth && context.frontMode == .behindCamera
         // A top limit lets the header rise above the safe area, never below it.
@@ -237,7 +279,19 @@ struct DuoWorkspaceLayout: Equatable {
                 )
             }
         }
+        result.tabRailInsets?.bottom = result.lowerReservation
         return result
+    }
+}
+
+/// A Live Activity above or a keyboard below can leave the app's tab rail too
+/// short for its buttons and a usable list. The buttons then fold into one menu.
+enum DuoTabRailFit {
+    static let rowHeight: CGFloat = 44
+
+    static func collapsesButtons(height: CGFloat, tabs: Int, buttons: Int) -> Bool {
+        let rows = min(max(tabs, 1), 3)
+        return height < CGFloat(buttons + rows) * rowHeight
     }
 }
 

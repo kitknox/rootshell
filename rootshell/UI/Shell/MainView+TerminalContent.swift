@@ -1801,8 +1801,8 @@ extension MainView {
             isDragging: $aiAgentSidebarIsDragging,
             sidebarWidth: $aiAgentSidebarWidth,
             totalWidth: totalWidth,
-            // The rail itself, not its momentary visibility: switching would rebuild the chat.
-            actionsInRail: duoLayout.usesSideRail,
+            // Keep the chat mounted when the keyboard chooser hides the toolbar.
+            actionsInRail: duoSystemRailHostsActions,
             bottomClearance: bottomClearance
         )
         .frame(width: sidebarWidth)

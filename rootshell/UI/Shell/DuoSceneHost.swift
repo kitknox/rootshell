@@ -76,6 +76,9 @@ private struct DuoSceneContext<Content: View>: View {
     @Environment(\.toolbarVerticalEdge) private var verticalEdge
     @Setting(Settings.Tabs.duoFrontDisplayMode) private var mode
     @Setting(Settings.Tabs.duoBehindCameraShowsTabs) private var showsTabs
+    @Setting(Settings.Tabs.duoInnerTabsInRail) private var tabsInRail
+    @Setting(Settings.Tabs.duoInnerHidesRailInFullScreen) private var hidesRailInFullScreen
+    @Setting(Settings.Window.fullScreenMode) private var fullScreen
     @State private var hasHinge = false
     @State private var isClosed = false
     @State private var holdsImmersiveChrome = false
@@ -85,7 +88,8 @@ private struct DuoSceneContext<Content: View>: View {
         DuoLayoutContext(
             hasHinge: hasHinge, isFrontDisplay: isClosed,
             verticalEdge: verticalEdge, frontMode: mode,
-            behindCameraShowsTabs: showsTabs
+            behindCameraShowsTabs: showsTabs, tabsInInnerRail: tabsInRail,
+            innerRailHideRequested: hidesRailInFullScreen && fullScreen
         )
     }
 

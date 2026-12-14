@@ -51,6 +51,215 @@ final class DuoWorkspaceLayoutTests: XCTestCase {
         }
     }
 
+    func testInnerTabRailReplacesOnlyTheUnfoldedTopStrip() {
+        var context = front(.sideRail)
+        context.isFrontDisplay = false
+        context.tabsInInnerRail = true
+        XCTAssertTrue(context.showsTabRail)
+        XCTAssertTrue(context.replacesSystemRail)
+        XCTAssertFalse(context.showsHorizontalTabs(globallyHidden: false))
+        XCTAssertFalse(context.showsHorizontalTabs(globallyHidden: true))
+        XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 0), .horizontal)
+
+        for mode in DuoFrontDisplayMode.allCases {
+            let standard = front(mode)
+            var frontContext = standard
+            frontContext.tabsInInnerRail = true
+            XCTAssertFalse(frontContext.showsTabRail)
+            XCTAssertFalse(frontContext.replacesSystemRail)
+            for hidden in [false, true] {
+                XCTAssertEqual(frontContext.showsHorizontalTabs(globallyHidden: hidden),
+                               standard.showsHorizontalTabs(globallyHidden: hidden))
+            }
+            XCTAssertEqual(frontContext.workspaceIgnoredEdges(headerHeight: 44),
+                           standard.workspaceIgnoredEdges(headerHeight: 44))
+        }
+
+        context.innerRailHideRequested = true
+        context.hasHinge = false
+        XCTAssertFalse(context.wantsInnerRailHidden)
+        XCTAssertFalse(context.showsTabRail)
+        XCTAssertFalse(context.replacesSystemRail)
+
+        context.hasHinge = true
+        context.verticalEdge = nil
+        context.innerRailHideRequested = false
+        XCTAssertFalse(context.showsTabRail)
+        XCTAssertTrue(context.showsHorizontalTabs(globallyHidden: false))
+        XCTAssertFalse(context.showsHorizontalTabs(globallyHidden: true))
+    }
+
+    func testFullScreenHiddenRailWinsAndReusesWideViewGeometry() {
+        let display = CGRect(x: 0, y: 0, width: 960, height: 680)
+        let safe = CGRect(x: 0, y: 0, width: 876, height: 680)
+        var context = front(.sideRail)
+        context.isFrontDisplay = false
+        context.innerRailHideRequested = true
+        context.wideView = .terminal
+        for tabsInRail in [false, true] {
+            context.tabsInInnerRail = tabsInRail
+            XCTAssertTrue(context.hidesInnerRail)
+            XCTAssertTrue(context.replacesSystemRail)
+            XCTAssertFalse(context.showsTabRail)
+            XCTAssertTrue(context.showsHorizontalTabs(globallyHidden: false))
+            XCTAssertFalse(context.showsHorizontalTabs(globallyHidden: true))
+            XCTAssertTrue(context.extendsUnderRail)
+            XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 44), .horizontal)
+            for rtl in [false, true] {
+                let layout = DuoWorkspaceLayout.resolve(
+                    bounds: display, safeFrame: safe, occlusions: [], divisions: [],
+                    context: context, headerHeight: 44, rightToLeft: rtl
+                )
+                XCTAssertNil(layout.tabRailInsets)
+                XCTAssertEqual(layout.terminalInsets, EdgeInsets())
+                XCTAssertEqual(layout.terminalControlInsets,
+                               EdgeInsets(top: 0, leading: rtl ? 84 : 0, bottom: 0, trailing: rtl ? 0 : 84))
+                XCTAssertEqual(layout.railInsets, UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 84))
+            }
+        }
+
+        for mode in DuoFrontDisplayMode.allCases {
+            let standard = front(mode)
+            var frontContext = standard
+            frontContext.innerRailHideRequested = true
+            XCTAssertFalse(frontContext.wantsInnerRailHidden)
+            XCTAssertFalse(frontContext.extendsUnderRail)
+            XCTAssertFalse(frontContext.replacesSystemRail)
+            for hidden in [false, true] {
+                XCTAssertEqual(frontContext.showsHorizontalTabs(globallyHidden: hidden),
+                               standard.showsHorizontalTabs(globallyHidden: hidden))
+            }
+            XCTAssertEqual(frontContext.workspaceIgnoredEdges(headerHeight: 44),
+                           standard.workspaceIgnoredEdges(headerHeight: 44))
+        }
+    }
+
+    func testFullScreenKeepsRailWhenWideViewIsUnavailable() {
+        let display = CGRect(x: 0, y: 0, width: 960, height: 680)
+        let safe = CGRect(x: 0, y: 0, width: 876, height: 680)
+        var context = front(.sideRail)
+        context.isFrontDisplay = false
+        context.innerRailHideRequested = true
+        for tabsInRail in [false, true] {
+            context.tabsInInnerRail = tabsInRail
+            XCTAssertTrue(context.wantsInnerRailHidden)
+            XCTAssertFalse(context.hidesInnerRail)
+            XCTAssertFalse(context.extendsUnderRail)
+            XCTAssertEqual(context.showsTabRail, tabsInRail)
+            XCTAssertEqual(context.replacesSystemRail, tabsInRail)
+            XCTAssertEqual(context.showsHorizontalTabs(globallyHidden: false), !tabsInRail)
+            XCTAssertEqual(context.workspaceIgnoredEdges(headerHeight: 44), tabsInRail ? .horizontal : [])
+            let layout = DuoWorkspaceLayout.resolve(
+                bounds: display, safeFrame: safe, occlusions: [], divisions: [],
+                context: context, headerHeight: 44
+            )
+            XCTAssertEqual(layout.tabRailInsets, tabsInRail
+                           ? EdgeInsets(top: 0, leading: 876, bottom: 0, trailing: 0) : nil)
+        }
+    }
+
+    func testTabRailOccupiesStripBelowStatusItems() {
+        let display = CGRect(x: 0, y: 0, width: 960, height: 680)
+        var context = front(.sideRail)
+        context.isFrontDisplay = false
+        context.tabsInInnerRail = true
+        for rtl in [false, true] {
+            let safe = CGRect(x: rtl ? 84 : 0, y: 0, width: 876, height: 680)
+            let status = CGRect(x: rtl ? 0 : 876, y: 0, width: 84, height: 115)
+            let layout = DuoWorkspaceLayout.resolve(
+                bounds: display, safeFrame: safe, occlusions: [status], divisions: [],
+                context: context, headerHeight: 0, rightToLeft: rtl
+            )
+            XCTAssertEqual(layout.tabRailInsets, EdgeInsets(top: 115, leading: 876, bottom: 0, trailing: 0))
+            XCTAssertEqual(layout.terminalInsets, EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 84))
+            XCTAssertEqual(layout.terminalControlInsets, EdgeInsets())
+            XCTAssertEqual(layout.railInsets, .zero)
+        }
+
+        context.verticalEdge = .leading
+        let safe = CGRect(x: 0, y: 0, width: 876, height: 680)
+        let status = CGRect(x: 876, y: 0, width: 84, height: 115)
+        let layout = DuoWorkspaceLayout.resolve(
+            bounds: display, safeFrame: safe, occlusions: [status], divisions: [],
+            context: context, headerHeight: 0, rightToLeft: true
+        )
+        XCTAssertEqual(layout.tabRailInsets, EdgeInsets(top: 115, leading: 0, bottom: 0, trailing: 876))
+        XCTAssertEqual(layout.terminalInsets, EdgeInsets(top: 0, leading: 84, bottom: 0, trailing: 0))
+    }
+
+    func testTabRailFollowsToolbarEdgeAndIgnoresLowRegions() {
+        let display = CGRect(x: 0, y: 0, width: 960, height: 680)
+        let safe = CGRect(x: 84, y: 0, width: 792, height: 680)
+        let low = CGRect(x: 0, y: 360, width: 84, height: 70)
+        let outside = CGRect(x: 860, y: 0, width: 100, height: 115)
+        var context = front(.sideRail)
+        context.isFrontDisplay = false
+        context.tabsInInnerRail = true
+        for regions in [[], [low], [outside], [low, outside]] {
+            let layout = DuoWorkspaceLayout.resolve(
+                bounds: display, safeFrame: safe, occlusions: regions, divisions: [],
+                context: context, headerHeight: 0, rightToLeft: true
+            )
+            XCTAssertEqual(layout.tabRailInsets, EdgeInsets(top: 0, leading: 876, bottom: 0, trailing: 0))
+        }
+    }
+
+    func testTabRailReservesSpaceWhenSystemStripIsTooNarrow() {
+        let display = CGRect(x: 0, y: 0, width: 960, height: 680)
+        var context = front(.sideRail)
+        context.isFrontDisplay = false
+        context.tabsInInnerRail = true
+        for edge in [HorizontalEdge.leading, .trailing] {
+            context.verticalEdge = edge
+            for inset in [CGFloat.zero, 16] {
+                let leading = edge == .leading
+                let safe = display.inset(by: UIEdgeInsets(top: 0, left: leading ? inset : 0,
+                                                         bottom: 0, right: leading ? 0 : inset))
+                let layout = DuoWorkspaceLayout.resolve(
+                    bounds: display, safeFrame: safe, occlusions: [], divisions: [],
+                    context: context, headerHeight: 0
+                )
+                XCTAssertEqual(layout.tabRailInsets, EdgeInsets(top: 0, leading: leading ? inset : 916 - inset,
+                                                               bottom: 0, trailing: leading ? 916 - inset : inset))
+                XCTAssertEqual(layout.terminalInsets, EdgeInsets(top: 0, leading: leading ? inset + 44 : 0,
+                                                                 bottom: 0, trailing: leading ? 0 : inset + 44))
+            }
+        }
+    }
+
+    func testTabRailStopsAtTabletopFold() {
+        let display = CGRect(x: 0, y: 0, width: 960, height: 680)
+        let safe = CGRect(x: 0, y: 0, width: 876, height: 680)
+        let division = CGRect(x: 0, y: 320, width: 960, height: 20)
+        var context = front(.sideRail)
+        context.isFrontDisplay = false
+        context.tabsInInnerRail = true
+        for disabled in [false, true] {
+            context.tabletopDisabled = disabled
+            let layout = DuoWorkspaceLayout.resolve(
+                bounds: display, safeFrame: safe, occlusions: [], divisions: [division],
+                context: context, headerHeight: 0
+            )
+            XCTAssertTrue(layout.tabletopAvailable)
+            XCTAssertEqual(layout.lowerReservation, disabled ? 0 : display.maxY - division.minY)
+            XCTAssertEqual(layout.tabRailInsets?.bottom, layout.lowerReservation)
+        }
+    }
+
+    func testShortTabRailFoldsItsButtonsIntoOneMenu() {
+        // Plus and Settings around eight tabs: three rows of tabs must fit.
+        XCTAssertFalse(DuoTabRailFit.collapsesButtons(height: 220, tabs: 8, buttons: 2))
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 219, tabs: 8, buttons: 2))
+        // A fold at 320 below status items ending at 170, with Tabletop Mode's menu.
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 150, tabs: 8, buttons: 3))
+        // Fewer tabs need fewer rows, and an empty list still keeps one.
+        XCTAssertFalse(DuoTabRailFit.collapsesButtons(height: 132, tabs: 1, buttons: 2))
+        XCTAssertFalse(DuoTabRailFit.collapsesButtons(height: 132, tabs: 0, buttons: 2))
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 131, tabs: 1, buttons: 2))
+        // The group menu counts as a button.
+        XCTAssertTrue(DuoTabRailFit.collapsesButtons(height: 220, tabs: 8, buttons: 3))
+    }
+
     func testBehindCameraImmersionEndsWhenUnfoldedOrAnotherModeIsSelected() {
         for showsTabs in [false, true] {
             var context = front(.behindCamera, showsTabs: showsTabs)

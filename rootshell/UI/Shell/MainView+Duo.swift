@@ -8,7 +8,7 @@ extension MainView {
         let candidate = wideViewCandidate
         if let browser = candidate as? BrowserPaneView {
             context.wideView = browser.wideViewEnabled ? .browser : nil
-        } else if candidate is Ghostty.TerminalView, duoTerminalWideView {
+        } else if candidate is Ghostty.TerminalView, duoTerminalWideView || context.wantsInnerRailHidden {
             context.wideView = .terminal
         }
         return context
@@ -31,10 +31,20 @@ extension MainView {
     /// The whole workspace resizes. Terminal splits can share the extra
     /// columns, but never put a floating card or another pane type under the rail.
     private var wideViewCandidate: SplitPaneView? {
-        guard duoLayout.hasHinge, paneActionsInRail,
+        guard duoLayout.hasHinge, duoLayout.wantsInnerRailHidden || paneActionsInRail,
               !externalDisplay.isPresenting, !tabSidebarIsDocked,
               aiAgentSidebarCurrentWidth() == 0,
               let tab = tabsModel.selectedTab, let pane = tab.focusedPane else { return nil }
+        if duoLayout.wantsInnerRailHidden {
+            // The rail holds the only Tabletop Mode toggle.
+            guard !duoTabletopAvailable else { return nil }
+            guard !fileManagerShowsSidebar, !fileManagerShowsOverlay,
+                  !gitDiffShowsSidebar, !gitDiffShowsOverlay,
+                  !agentInboxShowsSidebar, !agentInboxShowsOverlay else { return nil }
+            #if !CHINA_BUILD
+            guard !httpCaptureShowsSidebar, !httpCaptureShowsOverlay else { return nil }
+            #endif
+        }
         let tree = tab.splitTree
         // Minimized groups still have a taskbar that needs the safe column.
         guard tree.floating.isEmpty, tree.minimized.isEmpty,
@@ -47,9 +57,14 @@ extension MainView {
         return pane
     }
 
+    private var duoRailLayout: DuoLayoutContext {
+        // A hide request bypasses paneActionsInRail when checking Wide View.
+        duoLayout.wantsInnerRailHidden ? effectiveDuoLayout : duoLayout
+    }
+
     /// A horizontal tab strip is on screen, above or below the terminal.
     var showsHorizontalTabs: Bool {
-        duoLayout.showsHorizontalTabs(globallyHidden: tabBarHidden)
+        duoRailLayout.showsHorizontalTabs(globallyHidden: tabBarHidden)
     }
 
     /// The strip sits above the terminal.
@@ -101,10 +116,15 @@ extension MainView {
         #endif
     }
 
+    var duoSystemRailHostsActions: Bool {
+        duoLayout.usesSideRail && !duoRailLayout.replacesSystemRail
+    }
+
     /// The inner display reserves the rail's column even when the rail is
     /// hidden, so only the top tab bar follows the global setting there.
     var showsDuoSideRail: Bool {
-        duoLayout.usesSideRail && (!tabBarHidden || duoLayout.showsTabsBesideSideRail) && !showKeyboardChooser
+        duoSystemRailHostsActions
+            && (!tabBarHidden || duoLayout.showsTabsBesideSideRail) && !showKeyboardChooser
     }
 
     @ViewBuilder
@@ -133,10 +153,7 @@ extension MainView {
                     }
                     if duoTabletopAvailable && showsDuoSideRail {
                         ToolbarOverflowMenu {
-                            Toggle("Tabletop Mode", isOn: Binding(
-                                get: { !duoTabletopDisabled },
-                                set: { duoTabletopDisabled = !$0 }
-                            ))
+                            Toggle("Tabletop Mode", isOn: duoTabletopBinding)
                         }
                     }
                     // The open panel's actions, in place of its own small header buttons.
@@ -188,6 +205,28 @@ extension MainView {
     }
 
     #if !targetEnvironment(macCatalyst) && !os(visionOS)
+    private var duoTabletopBinding: Binding<Bool> {
+        Binding(get: { !duoTabletopDisabled }, set: { duoTabletopDisabled = !$0 })
+    }
+
+    func duoTabRail(geometry: GeometryProxy, workspace: DuoWorkspaceLayout,
+                    colorScheme: ColorScheme) -> some View {
+        DuoTabRail(
+            tabsModel: tabsModel,
+            tabletop: duoTabletopAvailable ? duoTabletopBinding : nil,
+            onSelect: { selectTab(id: $0) },
+            onClose: { id in
+                if let position = tabsModel.index(of: id) { requestUserCloseTab(at: position) }
+            },
+            onNewTab: addNewTab,
+            onSettings: { requestSettingsPresentation() },
+            onManage: { showingTabSwitcher = true },
+            onOpenInbox: { openAgentInbox() }
+        )
+        .environment(\.colorScheme, colorScheme)
+        .padding(.bottom, bottomTabBarKeyboardLift(geometry: geometry, lowerReservation: workspace.lowerReservation))
+    }
+
     private var duoConnectionsButton: some View {
         Button("Open Connections", systemImage: "plus", action: addNewTab)
             .labelStyle(.iconOnly)
@@ -380,19 +419,21 @@ struct DuoWideViewButton: View {
 private struct DuoTabButton: View {
     let terminal: Ghostty.TerminalView?
     let number: Int
+    var isSelected = true
+    var onSelect: (() -> Void)? = nil
     let onClose: () -> Void
     let onManage: () -> Void
     let onOpenInbox: () -> Void
-    let onMountChange: (Bool) -> Void
+    var onMountChange: (Bool) -> Void = { _ in }
 
     var body: some View {
-        Button(action: onManage) {
+        Button(action: onSelect ?? onManage) {
             // Never supply a tab title to the native toolbar: it can choose
             // a Label's text even when the requested style is icon-only.
             Text(number.formatted())
                 .font(.system(.body, design: .monospaced, weight: .bold))
                 .frame(minWidth: 28, minHeight: 28)
-                .background(Color.accentColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+                .background(Color.accentColor.opacity(isSelected ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottom) {
                     if let terminal {
                         DuoTabProgress(state: terminal.state)
@@ -402,7 +443,8 @@ private struct DuoTabButton: View {
         .onAppear { onMountChange(true) }
         .onDisappear { onMountChange(false) }
         .accessibilityLabel("Tab \(number)")
-        .accessibilityHint("Show all tabs")
+        .accessibilityAddTraits(onSelect != nil && isSelected ? .isSelected : [])
+        .accessibilityHint(onSelect == nil ? Text("Show all tabs") : Text(verbatim: ""))
         .contextMenu {
             Button("Close Tab", systemImage: "xmark", action: onClose)
             Button("Manage Tabs", systemImage: "square.on.square", action: onManage)
@@ -413,6 +455,137 @@ private struct DuoTabButton: View {
         }
     }
 }
+
+#if !targetEnvironment(macCatalyst) && !os(visionOS)
+private struct DuoTabRail: View {
+    let tabsModel: TabsModel
+    let tabletop: Binding<Bool>?
+    let onSelect: (UUID) -> Void
+    let onClose: (UUID) -> Void
+    let onNewTab: () -> Void
+    let onSettings: () -> Void
+    let onManage: () -> Void
+    let onOpenInbox: () -> Void
+    @Setting(Settings.Tabs.showScopeMenu) private var showsScopeMenu
+
+    var body: some View {
+        let tabs = tabsModel.navigationTabs
+        let projection = tabsModel.orderProjection
+        // The top strip's group or project menu, which this rail replaces.
+        let scopeTitle = showsScopeMenu ? projection.activeScopeTitle : nil
+        let buttons = 2 + (scopeTitle == nil ? 0 : 1) + (tabletop == nil ? 0 : 1)
+        GeometryReader { geometry in
+            let collapsed = DuoTabRailFit.collapsesButtons(
+                height: geometry.size.height, tabs: tabs.count, buttons: buttons)
+            VStack(spacing: 0) {
+                if !collapsed {
+                    Button("Open Connections", systemImage: "plus", action: onNewTab)
+                    if let scopeTitle {
+                        let project = projection.mode == .projectGrouped
+                        Menu {
+                            scopePicker.labelStyle(.titleAndIcon)
+                        } label: {
+                            Label(scopeTitle, systemImage: project ? "folder" : "square.grid.2x2")
+                        }
+                        .frame(width: 44, height: 44)
+                        .accessibilityLabel(project ? "Active project: \(scopeTitle)" : "Active tab group: \(scopeTitle)")
+                    }
+                }
+                tabList(tabs, height: geometry.size.height)
+                if collapsed {
+                    Menu("More", systemImage: "ellipsis") {
+                        Group {
+                            Button("Open Connections", systemImage: "plus", action: onNewTab)
+                            Button("Manage Tabs", systemImage: "square.on.square", action: onManage)
+                            if scopeTitle != nil { scopePicker }
+                            if let tabletop { Toggle("Tabletop Mode", isOn: tabletop) }
+                            Button("Settings", systemImage: "gearshape", action: onSettings)
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
+                    .frame(width: 44, height: 44)
+                } else {
+                    if let tabletop {
+                        Menu("More", systemImage: "ellipsis") {
+                            Toggle("Tabletop Mode", isOn: tabletop)
+                        }
+                        .frame(width: 44, height: 44)
+                    }
+                    Button("Settings", systemImage: "gearshape", action: onSettings)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(DuoRailButtonStyle())
+        .accessibilityElement(children: .contain)
+    }
+
+    private func tabList(_ tabs: [TabModel], height: CGFloat) -> some View {
+        let selectedID = tabsModel.selectedTabID
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                        DuoTabButton(
+                            terminal: tab.focusedTerminal, number: index + 1,
+                            isSelected: tab.id == selectedID,
+                            onSelect: { onSelect(tab.id) },
+                            onClose: { onClose(tab.id) },
+                            onManage: onManage, onOpenInbox: onOpenInbox
+                        )
+                        .id(tab.id)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: selectedID, initial: true) { _, id in
+                if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+            }
+            // A rising keyboard shrinks the list around the selected tab.
+            .onChange(of: height) { _, _ in
+                if let selectedID { proxy.scrollTo(selectedID, anchor: .center) }
+            }
+            // A list of another length starts over at the selected tab: the
+            // old offset can sit past its end, and scrolling there is ignored.
+            .id(tabs.count)
+        }
+    }
+
+    @ViewBuilder
+    private var scopePicker: some View {
+        switch tabsModel.orderProjection.mode {
+        case .flat:
+            EmptyView()
+        case .userGrouped:
+            let groups = tabsModel.orderedGroups
+            Picker("Tab Group", selection: Binding(
+                get: { tabsModel.activeGroupID },
+                set: { id in
+                    if let group = groups.first(where: { $0.id == id }),
+                       let tab = tabsModel.preferredTabID(inGroup: group) { onSelect(tab) }
+                }
+            )) {
+                ForEach(groups) { Text($0.title).tag(Optional($0.id)) }
+            }
+            .pickerStyle(.inline)
+        case .projectGrouped:
+            let sections = tabsModel.projectSections.filter { !$0.tabIDs.isEmpty }
+            Picker("Project", selection: Binding(
+                get: { tabsModel.orderProjection.activeProjectID },
+                set: { id in
+                    if let section = sections.first(where: { $0.id == id }),
+                       let tab = tabsModel.preferredTabID(inProjectSection: section) { onSelect(tab) }
+                }
+            )) {
+                ForEach(sections) { Text($0.title).tag(Optional($0.id)) }
+            }
+            .pickerStyle(.inline)
+        }
+    }
+}
+#endif
 
 /// An item UIKit moves into the rail's "…" menu stays mounted in SwiftUI, but
 /// its UIKit host leaves the window. UIKit can also slide a compact group
