@@ -2047,6 +2047,17 @@ final class TerminalKeyboardAccessoryController: NSObject {
         leaveToolbarOnlyMode()
     }
 
+    /// Apple's keyboard hide key resigned the host. Recorded as the chevron's
+    /// hide, so regaining focus does not bring the keys back.
+    func recordSystemKeyboardDismissal() {
+        guard usesHideIntent else { return }
+        if hideIntent.isOneShot {
+            finishOneShotKeyboard(applying: false)
+        } else if hideIntent == .none {
+            setHideIntent(.hidden(pinned: false))
+        }
+    }
+
     /// Shows the keyboard without touching the window's hide intent.
     private func leaveToolbarOnlyMode() {
         touchKeyboardRequestedWithHardware = KeyboardTracker.shared.isHardwareKeyboard

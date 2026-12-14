@@ -2822,6 +2822,9 @@ extension Ghostty {
 
         private func setupKeyboard() {
             keyboardAccessoryController.setupKeyboard(delegate: self)
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            Self.observeSystemKeyboardDismissal()
+            #endif
             setupInputModeObserver()
             setupModTapInterceptorCallbacks()
         }
@@ -4516,6 +4519,12 @@ extension Ghostty {
                 #else
                 EffectManager.shared.scheduleCoalescedKeyboardToolbarLayoutChanged()
                 #endif
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                if isLogicallyFocused {
+                    Self.lastResignedTerminal = self
+                    Self.lastResignedAt = .now
+                }
+                #endif
             }
 
             // Sync Ghostty surface focus when UIKit resigns us
@@ -4537,6 +4546,41 @@ extension Ghostty {
 
             return result
         }
+
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        /// The focused terminal that last gave up first responder, and when.
+        /// Apple's keyboard hide key resigns the responder, then announces
+        /// the dismissal a few milliseconds later.
+        private static weak var lastResignedTerminal: TerminalView?
+        private static var lastResignedAt: ContinuousClock.Instant?
+
+        /// Posted by UIKit only for a dismissal the user asked the keyboard for.
+        private static let systemKeyboardDismissalObserver: NSObjectProtocol =
+            NotificationCenter.default.addObserver(
+                forName: Notification.Name("UIKeyboardPrivateDidRequestDismissalNotification"),
+                object: nil, queue: nil
+            ) { _ in
+                MainActor.assumeIsolated {
+                    guard let terminal = lastResignedTerminal,
+                          let resignedAt = lastResignedAt,
+                          resignedAt.duration(to: .now) < .milliseconds(500) else { return }
+                    lastResignedTerminal = nil
+                    terminal.keepKeyboardHiddenAfterSystemDismissal()
+                }
+            }
+
+        static func observeSystemKeyboardDismissal() {
+            _ = systemKeyboardDismissalObserver
+        }
+
+        /// Apple's hide key acts as the toolbar's: focus returns without the
+        /// keys, so the first touch of a scroll cannot bring them back.
+        private func keepKeyboardHiddenAfterSystemDismissal() {
+            guard lostFocusOutsideWindow else { return }
+            keyboardAccessoryController?.recordSystemKeyboardDismissal()
+            _ = becomeFirstResponder()
+        }
+        #endif
 
 #if !os(visionOS)
         override var inputAccessoryView: UIView? {
