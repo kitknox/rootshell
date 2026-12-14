@@ -345,28 +345,30 @@ struct FontSettingsView: View {
 
     // MARK: - Rendering
 
-    // A read-only terminal surface follows the same live config changes as
-    // open sessions. Keep the sample short enough for a narrow settings sheet.
-    private static let renderingSample = [
-        "\u{1b}[?25l\u{1b}[?7l\u{1b}[0m Aa 0O 1lI != ->",
-        " \u{1b}[1mBold\u{1b}[0m \u{1b}[3mItalic\u{1b}[0m \u{1b}[2mDim\u{1b}[0m",
-        " \u{1b}[36mlet\u{1b}[0m x = \u{1b}[32m42\u{1b}[0m  ┌─┐",
-        " \u{1b}[48;2;30;30;30;38;2;55;90;130m Night \u{1b}[48;2;240;240;240;38;2;166;112;142m Day \u{1b}[0m",
-    ].joined(separator: "\n")
-
+    @ViewBuilder
     private var renderingSection: some View {
         let spacing = fontManager.cellAdjustments(for: fontManager.currentFontFamily)
         let height = CGFloat(fontManager.currentFontSize) * (1 + CGFloat(spacing.heightPercent) / 100)
-        return Section {
-            if let app = Ghostty.App.shared {
-                TmuxPreviewContainer(content: Self.renderingSample, previewSize: .zero)
-                    .environmentObject(app)
-                    .frame(height: max(118, height * 8 + 20))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .allowsHitTesting(false)
-                    .accessibilityLabel("Terminal font and contrast preview")
-                    .themedRow()
-            }
+        if let app = Ghostty.App.shared {
+            FontRenderingPreview(
+                app: app,
+                lightTheme: ThemeManager.shared.currentThemeInfo?.isLight ?? false,
+                improveTextContrast: PaletteManager.shared.improveTextContrast
+            )
+                .frame(height: max(126, height * 9 + 20))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.12))
+                }
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel("Terminal font and contrast preview")
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+        }
+
+        Section {
             SettingToggle(Settings.Font.smoothing, isOn: $fontManager.fontSmoothing, title: "Font Smoothing")
                 .themedRow()
             Menu {
@@ -628,6 +630,77 @@ private struct InstalledFontPicker: UIViewControllerRepresentable {
 
         func fontPickerViewControllerDidCancel(_ picker: UIFontPickerViewController) {
             onFinish(nil)
+        }
+    }
+}
+
+/// Use Ghostty so the sample reflects the selected font, blending and contrast.
+/// Unlike a scaled-down pane thumbnail, this surface is displayed at full size.
+private struct FontRenderingPreview: UIViewRepresentable {
+    let app: Ghostty.App
+    let lightTheme: Bool
+    let improveTextContrast: Bool
+
+    func makeUIView(context: Context) -> Surface {
+        Surface(ghosttyApp: app)
+    }
+
+    func updateUIView(_ view: Surface, context: Context) {
+        view.backgroundColor = GlyphOnlySurfaceFill.color ?? .clear
+        view.lightTheme = lightTheme
+        view.improveTextContrast = improveTextContrast
+        view.setNeedsLayout()
+    }
+
+    static func dismantleUIView(_ view: Surface, coordinator: ()) {
+        view.cleanup()
+    }
+
+    final class Surface: Ghostty.TmuxPreviewView {
+        private var lastFrame: String?
+        var lightTheme = false
+        // Ghostty applies the live palette config. Repaint the same ANSI input
+        // on a toggle so this otherwise static preview gets a fresh draw.
+        var improveTextContrast = false {
+            didSet {
+                if oldValue != improveTextContrast { lastFrame = nil }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let grid = gridSize else { return }
+            let sample = Self.sample(columns: grid.columns, rows: grid.rows, lightTheme: lightTheme)
+            guard sample != lastFrame else { return }
+            lastFrame = sample
+            writeFrame(sample, cursor: nil)
+        }
+
+        static func sample(columns: Int, rows: Int, lightTheme: Bool) -> String {
+            let reset = "\u{1b}[0m"
+            let prompt = columns >= 34 ? "\u{1b}[1;36m~/rootshell \(reset)" : ""
+            let file = columns >= 24 ? " Auth.swift" : ""
+            // Muted diff colors on tinted backgrounds start below 4.5:1 in
+            // either theme. Only the terminal renderer adjusts their contrast.
+            let removed = lightTheme
+                ? "\u{1b}[48;2;255;235;235;38;2;204;119;119m"
+                : "\u{1b}[48;2;60;33;38;38;2;161;76;83m"
+            let added = lightTheme
+                ? "\u{1b}[48;2;226;248;233;38;2;84;163;111m"
+                : "\u{1b}[48;2;24;51;36;38;2;55;123;81m"
+            let compact = columns < 20
+            var lines = [
+                "\(prompt)\u{1b}[1;32m❯\(reset) git diff\(file)",
+                "\u{1b}[36m" + (compact ? "@@ -1 +1 @@" : "@@ -10,2 +10,2 @@") + reset,
+                removed + (compact ? "- id == 0" : "- if id == \"O0Il1\" {") + reset,
+                added + (compact ? "+ id != 0" : "+ if id != \"O0Il1\" {") + reset,
+            ]
+            if !compact { lines.append("      \u{1b}[3mreturn\(reset) false") }
+            let top = max(0, (rows - lines.count) / 2)
+            let inset = columns >= 21 ? " " : ""
+            // Disable wrapping so a large font never pushes the prompt offscreen.
+            return "\u{1b}[?7l" + String(repeating: "\n", count: top)
+                + lines.prefix(rows).map { inset + $0 }.joined(separator: "\n")
         }
     }
 }

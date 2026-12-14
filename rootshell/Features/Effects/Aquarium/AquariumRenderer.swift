@@ -163,7 +163,7 @@ final class AquariumRenderer: NSObject, MTKViewDelegate {
 
     func resize(_ view: MTKView) {
         guard view.bounds.width > 0, view.bounds.height > 0 else { return }
-        let scale = min(max(Double(view.contentScaleFactor), 1), 2)
+        let scale = min(max(Double(view.traitCollection.displayScale), 1), 2)
         let width = Double(view.bounds.width) * scale
         let height = Double(view.bounds.height) * scale
         let multiplier = min(1, sqrt(effectiveQuality.pixelBudget / max(width * height, 1)), 4096 / max(width, height))

@@ -287,9 +287,10 @@ private struct HerdrWorkspacePreview: View {
         Group {
             if let content {
                 GeometryReader { geometry in
-                    TmuxPreviewContainer(content: content, previewSize: .init(width: geometry.size.width / 0.5, height: 240))
-                        .frame(width: geometry.size.width / 0.5, height: 240)
-                        .scaleEffect(0.5, anchor: .topLeading)
+                    let previewScale: CGFloat = 0.5
+                    TmuxPreviewContainer(content: content, presentationScale: previewScale)
+                        .frame(width: geometry.size.width / previewScale, height: 120 / previewScale)
+                        .scaleEffect(previewScale, anchor: .topLeading)
                 }
                 .frame(height: 120).clipped().accessibilityLabel("Focused pane preview")
             } else if failed { Text("Preview unavailable").font(.caption).foregroundStyle(.secondary) }
