@@ -116,13 +116,14 @@ private struct TabGroupHeaderIcon: View {
     }
 }
 
-// MARK: - Control Density
+// MARK: - Sidebar Metrics
 
-/// All sidebar sizes. Equatable so a density change defeats the rows' `==`
+/// All sidebar sizes. Equatable so a size change defeats the rows' `==`
 /// short-circuit and repaints them.
 struct SidebarMetrics: Equatable {
     /// Uniform across rows; section headers ignore it.
     var titleLineLimit: Int = 1
+    var agentRowStyle: SidebarAgentRowStyle = .card
 
     let rowHeight: CGFloat
     let rowSpacing: CGFloat
@@ -138,41 +139,52 @@ struct SidebarMetrics: Equatable {
     let searchFieldHeight: CGFloat
     let searchFontSize: CGFloat
 
-    static let compact = SidebarMetrics(
-        rowHeight: 44,
-        rowSpacing: 2,
-        titleSize: 14,
-        subtitleSize: 11,
-        hintSize: 12,
-        headerButtonTarget: 28,
-        headerIconSize: 14,
-        rowButtonTarget: 24,
-        rowIconSize: 12,
-        closeIconSize: 10,
-        searchBarHeight: 32,
-        searchFieldHeight: 20,
-        searchFontSize: 14
-    )
+    /// Every size runs on the line through the two original presets
+    /// (`SidebarTextSize.standard` and `.large`), held to a legible range.
+    init(textSize: Double, density: SidebarDensity = .comfortable) {
+        let range = SidebarTextSize.range
+        let size = CGFloat(textSize.isFinite ? min(max(textSize, range.lowerBound), range.upperBound) : SidebarTextSize.standard)
+        let t = (size - CGFloat(SidebarTextSize.standard)) / CGFloat(SidebarTextSize.large - SidebarTextSize.standard)
+        func scaled(_ standard: CGFloat, _ large: CGFloat, _ limits: ClosedRange<CGFloat>) -> CGFloat {
+            min(max((standard + (large - standard) * t).rounded(), limits.lowerBound), limits.upperBound)
+        }
 
-    static let large = SidebarMetrics(
-        rowHeight: 56,
-        rowSpacing: 4,
-        titleSize: 17,
-        subtitleSize: 13,
-        hintSize: 14,
-        headerButtonTarget: 44,
-        headerIconSize: 17,
-        rowButtonTarget: 40,
-        rowIconSize: 15,
-        closeIconSize: 13,
-        searchBarHeight: 44,
-        searchFieldHeight: 24,
-        searchFontSize: 17
-    )
+        titleSize = size
+        subtitleSize = scaled(11, 13, 9...16)
+        hintSize = scaled(12, 14, 9...17)
+        headerButtonTarget = scaled(28, 44, 26...44)
+        headerIconSize = scaled(14, 17, 12...20)
+        rowIconSize = scaled(12, 15, 9...18)
+        closeIconSize = scaled(10, 13, 8...16)
+        searchBarHeight = scaled(32, 44, 26...48)
+        searchFieldHeight = scaled(20, 24, 16...28)
+        searchFontSize = size
+
+        // A row never gets tighter than its title line plus a little air.
+        let titleLine = ceil(UIFont.systemFont(ofSize: size).lineHeight)
+        let height: CGFloat
+        switch density {
+        case .comfortable:
+            height = scaled(44, 56, 0...80)
+            rowSpacing = scaled(2, 4, 1...6)
+        case .compact:
+            height = scaled(36, 46, 0...80)
+            rowSpacing = scaled(1, 2, 1...4)
+        case .dense:
+            height = scaled(28, 36, 0...80)
+            rowSpacing = 1
+        }
+        rowHeight = max(height, titleLine + 6)
+        rowButtonTarget = min(scaled(24, 40, 20...40), rowHeight)
+    }
+
+    private func lineHeight(_ size: CGFloat) -> CGFloat {
+        ceil(UIFont.systemFont(ofSize: size).lineHeight)
+    }
 
     /// Base height plus a line-height per extra title line.
     var tabRowHeight: CGFloat {
-        rowHeight + CGFloat(titleLineLimit - 1) * ceil(UIFont.systemFont(ofSize: titleSize).lineHeight)
+        rowHeight + CGFloat(titleLineLimit - 1) * lineHeight(titleSize)
     }
 
     /// Clamped so a stray UserDefaults value can't blow up the layout.
@@ -182,9 +194,31 @@ struct SidebarMetrics: Equatable {
         return copy
     }
 
-    /// Tab row plus a status line above and a context line below.
-    var agentCardRowHeight: CGFloat {
-        tabRowHeight + 2 * (ceil(UIFont.systemFont(ofSize: subtitleSize).lineHeight) + 2)
+    func withAgentRowStyle(_ style: SidebarAgentRowStyle) -> SidebarMetrics {
+        var copy = self
+        copy.agentRowStyle = style
+        return copy
+    }
+
+    /// Tab row plus the style's detail lines: a status line above and a
+    /// context line below for a card, one merged line for two lines.
+    var agentRowHeight: CGFloat {
+        let detailLines: CGFloat = switch agentRowStyle {
+        case .oneLine: 0
+        case .twoLines: 1
+        case .card: 2
+        }
+        return tabRowHeight + detailLines * (lineHeight(subtitleSize) + 2)
+    }
+
+    /// A gateway header stacks a detail line under its title.
+    var gatewayRowHeight: CGFloat {
+        max(tabRowHeight, CGFloat(titleLineLimit) * lineHeight(titleSize) + lineHeight(subtitleSize) + 7)
+    }
+
+    /// Section headers sit `inset` shorter than a row, while a row has that to give.
+    func sectionHeaderHeight(inset: CGFloat) -> CGFloat {
+        max(rowHeight - inset, lineHeight(subtitleSize + 2) + 8)
     }
 
     /// Shared trailing rail so every accessory centers on one line.
@@ -310,9 +344,12 @@ struct VerticalTabSidebar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Setting(Settings.Tabs.barAnimationsDisabled) private var tabAnimationsDisabled
 
-    @Setting(Settings.Sidebar.largeControls) private var largeControls
-
+    @Setting(Settings.Sidebar.textSize) private var textSize
+    @Setting(Settings.Sidebar.density) private var density
+    @Setting(Settings.Sidebar.agentRowStyle) private var agentRowStyle
     @Setting(Settings.Sidebar.rowLines) private var titleLines
+
+    @State private var showingAppearance = false
 
     /// Duplicates the top bar's actions only when it is hidden or obscured (iPhone).
     private var showsHeaderActionButtons: Bool {
@@ -352,8 +389,9 @@ struct VerticalTabSidebar: View {
     @State private var collapsedProjects: Set<String> = []
 
     private var metrics: SidebarMetrics {
-        let base: SidebarMetrics = largeControls ? .large : .compact
-        return base.withTitleLines(titleLines)
+        SidebarMetrics(textSize: textSize, density: density)
+            .withTitleLines(titleLines)
+            .withAgentRowStyle(agentRowStyle)
     }
 
     /// Explicit because `.tint` doesn't reach `Color.accentColor` in this
@@ -750,7 +788,9 @@ struct VerticalTabSidebar: View {
             Image(systemName: systemImage)
                 .font(.system(size: metrics.headerIconSize, weight: .medium))
                 .foregroundColor(accentTint)
-                .frame(width: metrics.headerButtonTarget, height: metrics.headerButtonTarget)
+                // Narrows before the row can outgrow a slim docked column.
+                .frame(minWidth: metrics.headerIconSize + 2, maxWidth: metrics.headerButtonTarget)
+                .frame(height: metrics.headerButtonTarget)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -769,11 +809,14 @@ struct VerticalTabSidebar: View {
                 NotificationCenter.default.post(name: .toggleTabBar, object: nil)
             }
 
-            headerButton("textformat.size", help: "Switch between compact and large controls") {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    largeControls.toggle()
-                }
+            headerButton("textformat.size", help: "Text size and row layout") {
+                showingAppearance = true
             }
+            // UIKit-presented for the reason `AnchoredUsagePopover` gives.
+            .background(AnchoredUsagePopover(isPresented: $showingAppearance) {
+                SidebarAppearancePopover(accentTint: accentTint)
+                    .themedSubSheet(sheetThemeColors)
+            })
 
             if canPin {
                 headerButton(
@@ -784,7 +827,9 @@ struct VerticalTabSidebar: View {
                 }
             }
 
-            Spacer()
+            // Lower priority, so the buttons keep their full targets while there is room.
+            Spacer(minLength: 0)
+                .layoutPriority(-1)
 
             if showsHeaderActionButtons {
                 headerButton("gearshape", action: onOpenSettings)
@@ -1794,7 +1839,7 @@ struct VerticalTabSidebar: View {
         // A Rex session's header sits under its server's.
         .padding(.leading, 10 + CGFloat(row.indentLevel) * 20)
         .padding(.trailing, 8)
-        .frame(height: max(34, metrics.rowHeight - 10))
+        .frame(height: metrics.sectionHeaderHeight(inset: 10))
         .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -2065,7 +2110,7 @@ struct VerticalTabSidebar: View {
         }
         .padding(.horizontal, 8)
         .padding(.leading, CGFloat(row.visualIndentLevel) * 20)
-        .frame(height: max(32, metrics.rowHeight - 12))
+        .frame(height: metrics.sectionHeaderHeight(inset: 12))
         .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -2110,7 +2155,7 @@ struct VerticalTabSidebar: View {
             .opacity(0.75)
             .padding(.horizontal, 8)
             .padding(.leading, CGFloat(row.visualIndentLevel) * 20)
-            .frame(minHeight: max(32, metrics.rowHeight - 12))
+            .frame(minHeight: metrics.sectionHeaderHeight(inset: 12))
             .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -2158,7 +2203,7 @@ struct VerticalTabSidebar: View {
         }
         .padding(.horizontal, 8)
         .padding(.leading, CGFloat(indentLevel) * 20)
-        .frame(height: max(32, metrics.rowHeight - 12))
+        .frame(height: metrics.sectionHeaderHeight(inset: 12))
         .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -2216,7 +2261,7 @@ struct VerticalTabSidebar: View {
                 .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
         }
         .padding(.horizontal, 8)
-        .frame(height: max(32, metrics.rowHeight - 12))
+        .frame(height: metrics.sectionHeaderHeight(inset: 12))
         .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -3826,7 +3871,7 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
         .opacity(isHidden ? 0.55 : 1)
         .padding(.horizontal, 8)
         .padding(.leading, CGFloat(indentLevel) * 20)
-        .frame(height: metrics.tabRowHeight)
+        .frame(height: detail.isEmpty ? metrics.tabRowHeight : metrics.gatewayRowHeight)
         .contentShape(Rectangle())
         .background(
             SidebarRowHoverBackground(
@@ -3884,11 +3929,11 @@ private struct SidebarTabRow: View {
     var roamProtocol: MainView.RoamProtocol = .none
     var tmuxBadge: TmuxTabBadge? = nil
     var tmuxBadgePalette: TmuxTabBadgePalette = .fallback
-    /// Non-nil makes a three-line card. (id=agent-attention)
+    /// Non-nil makes an agent row, laid out by `metrics.agentRowStyle`. (id=agent-attention)
     var agentRow: AgentRowState? = nil
-    /// Shell or program logo, shown only on plain rows; cards carry their own.
+    /// Shell or program logo, shown only on one-line rows; the others carry their own.
     var programMark: BrandMark? = nil
-    /// Dot shown only on plain rows; cards show status on line 1.
+    /// Dot shown only on one-line rows; the others show status on a detail line.
     var attentionBadge: AgentAttentionStatus? = nil
     var contextLine: AgentProjectIdentity? = nil
     let isSelected: Bool
@@ -3912,12 +3957,18 @@ private struct SidebarTabRow: View {
     var body: some View {
         let labels = labels
         return Group {
-            if let agentRow {
+            if let agentRow, metrics.agentRowStyle == .card {
                 VStack(alignment: .leading, spacing: 2) {
                     agentStatusLine(agentRow, labels)
                         .opacity(recedingOpacity)
                     mainLine(labels)
                     agentContextFooter(agentRow, labels)
+                        .opacity(recedingOpacity)
+                }
+            } else if let agentRow, metrics.agentRowStyle == .twoLines {
+                VStack(alignment: .leading, spacing: 2) {
+                    mainLine(labels)
+                    agentDetailLine(agentRow, labels)
                         .opacity(recedingOpacity)
                 }
             } else {
@@ -3928,7 +3979,7 @@ private struct SidebarTabRow: View {
         .padding(.trailing, 8)
         .padding(.leading, CGFloat(indentLevel) * 20)
         .environment(\.themeLabels, labels)
-        .frame(height: agentRow != nil ? metrics.agentCardRowHeight : metrics.tabRowHeight)
+        .frame(height: agentRow != nil ? metrics.agentRowHeight : metrics.tabRowHeight)
         .contentShape(Rectangle())
         .background(
             SidebarRowHoverBackground(
@@ -3969,29 +4020,59 @@ private struct SidebarTabRow: View {
     private func agentContextFooter(_ row: AgentRowState, _ labels: ThemeContrast.Labels?) -> some View {
         HStack(spacing: 5) {
             if let contextLine {
-                Text(contextLine.label)
-                    .font(.system(size: metrics.subtitleSize))
-                    .foregroundColor(labels?.detail ?? .secondary.opacity(0.8))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
-
-                if let branch = contextLine.branch, !branch.isEmpty {
-                    Text("·")
-                        .font(.system(size: metrics.subtitleSize))
-                        .foregroundColor(labels?.secondary ?? .secondary.opacity(0.5))
-                    Text(branch)
-                        .font(.system(size: metrics.subtitleSize))
-                        .foregroundColor(labels?.secondary ?? .secondary.opacity(0.6))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                agentContext(contextLine, labels)
             }
             Spacer(minLength: 4)
             // A logo needs a little more room than a glyph to stay legible.
             AgentBrandMark(agentID: row.agentID, size: metrics.subtitleSize + 1)
                 .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
         }
+    }
+
+    /// The card's two detail lines in one: the project stands in for the
+    /// agent's name, which the logo already gives.
+    private func agentDetailLine(_ row: AgentRowState, _ labels: ThemeContrast.Labels?) -> some View {
+        HStack(spacing: 5) {
+            AttentionStatusDotView(status: row.status, size: 7)
+            if let contextLine {
+                agentContext(contextLine, labels)
+            } else {
+                Text(row.agentDisplayName ?? row.agentID ?? "agent")
+                    .font(.system(size: metrics.subtitleSize, weight: .medium))
+                    .foregroundColor(labels?.detail ?? .secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            AgentStatusLabel(row: row, fontSize: metrics.subtitleSize)
+            AgentBrandMark(agentID: row.agentID, size: metrics.subtitleSize + 1)
+                .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
+        }
+    }
+
+    @ViewBuilder
+    private func agentContext(_ context: AgentProjectIdentity, _ labels: ThemeContrast.Labels?) -> some View {
+        Text(context.label)
+            .font(.system(size: metrics.subtitleSize))
+            .foregroundColor(labels?.detail ?? .secondary.opacity(0.8))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .layoutPriority(1)
+
+        if let branch = context.branch, !branch.isEmpty {
+            Text("·")
+                .font(.system(size: metrics.subtitleSize))
+                .foregroundColor(labels?.secondary ?? .secondary.opacity(0.5))
+            Text(branch)
+                .font(.system(size: metrics.subtitleSize))
+                .foregroundColor(labels?.secondary ?? .secondary.opacity(0.6))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    /// One-line agent rows carry their status and logo on the title line.
+    private var showsInlineAgentMarks: Bool {
+        agentRow == nil || metrics.agentRowStyle == .oneLine
     }
 
     private func mainLine(_ labels: ThemeContrast.Labels?) -> some View {
@@ -4001,8 +4082,8 @@ private struct SidebarTabRow: View {
                 .frame(width: 6, height: 6)
                 .opacity(recedingOpacity)
 
-            if agentRow == nil, let attentionBadge {
-                AttentionStatusDotView(status: attentionBadge, size: 7)
+            if showsInlineAgentMarks, let status = agentRow?.status ?? attentionBadge {
+                AttentionStatusDotView(status: status, size: 7)
                     .opacity(recedingOpacity)
             }
 
@@ -4014,8 +4095,12 @@ private struct SidebarTabRow: View {
                     .opacity(recedingOpacity)
             }
 
-            if agentRow == nil, let programMark {
-                AgentBrandMark(mark: programMark, size: metrics.subtitleSize + 1)
+            if showsInlineAgentMarks {
+                if let programMark {
+                    AgentBrandMark(mark: programMark, size: metrics.subtitleSize + 1)
+                } else if let agentRow {
+                    AgentBrandMark(agentID: agentRow.agentID, size: metrics.subtitleSize + 1)
+                }
             }
 
             // Titles never recede; only agent metadata does.
@@ -4115,7 +4200,7 @@ private struct SidebarRowCloseButton: View {
             ZStack {
                 Circle()
                     .fill(Color.primary.opacity(colorScheme == .light ? 0.10 : 0.14))
-                    .frame(width: 20, height: 20)
+                    .frame(width: min(20, target), height: min(20, target))
                     .opacity(isCloseHovered ? 1 : 0)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isCloseHovered)
 

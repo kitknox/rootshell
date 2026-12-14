@@ -659,6 +659,9 @@ struct WindowTabSwitcherSettingsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Setting(Settings.Sidebar.translucent) private var tabSidebarTranslucent
     @Setting(Settings.Sidebar.rowLines) private var tabSidebarRowLines
+    @Setting(Settings.Sidebar.textSize) private var tabSidebarTextSize
+    @Setting(Settings.Sidebar.density) private var tabSidebarDensity
+    @Setting(Settings.Sidebar.agentRowStyle) private var tabSidebarAgentRowStyle
     @Setting(Settings.Sidebar.autoHideOnSelect) private var autoHideOnSelect
 
     /// Compact layouts present tabs in a switcher; regular ones in a sidebar.
@@ -718,6 +721,56 @@ struct WindowTabSwitcherSettingsView: View {
                     }
                 }
                 .themedRow()
+            }
+
+            // The same controls as the sidebar's own text size button.
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Text Size")
+                            .settingRow(Settings.Sidebar.textSize)
+                        Spacer()
+                        Text("\(Int(tabSidebarTextSize.rounded())) pt")
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                    }
+                    HStack(spacing: 12) {
+                        Image(systemName: "textformat.size.smaller")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Slider(value: $tabSidebarTextSize, in: SidebarTextSize.range, step: 1)
+                            .accessibilityLabel(Text("Text Size"))
+                        Image(systemName: "textformat.size.larger")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.vertical, 4)
+                .themedRow()
+
+                Picker(selection: $tabSidebarDensity) {
+                    ForEach(SidebarDensity.allCases, id: \.self) { option in
+                        Text(option.displayName).tag(option)
+                    }
+                } label: {
+                    Text("Density")
+                        .settingRow(Settings.Sidebar.density)
+                }
+                .pickerStyle(.menu)
+                .themedRow()
+
+                Picker(selection: $tabSidebarAgentRowStyle) {
+                    ForEach(SidebarAgentRowStyle.allCases, id: \.self) { option in
+                        Text(option.displayName).tag(option)
+                    }
+                } label: {
+                    Text("Agent Rows")
+                        .settingRow(Settings.Sidebar.agentRowStyle)
+                }
+                .pickerStyle(.menu)
+                .themedRow()
+            } footer: {
+                Text("Agent rows show a coding agent's status, project and branch on up to two extra lines.")
             }
         }
         .themedList()

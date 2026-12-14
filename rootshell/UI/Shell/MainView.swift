@@ -396,10 +396,9 @@ struct MainView: View {
     /// No effect on phone/visionOS (those always dismiss) or in pinned/docked mode.
     @Setting(Settings.Sidebar.autoHideOnSelect) var tabSidebarAutoHideOnSelect
 
-    /// Mirror of the tab sidebar's control-density setting so the docked
-    /// column's resize floor (`TabSidebarLayout.dockedMinWidth`) widens when the
-    /// user switches to large controls (default: large on phone, compact else).
-    @Setting(Settings.Sidebar.largeControls) var tabSidebarLargeControls
+    /// Mirror of the tab sidebar's text size so the docked column's resize
+    /// floor (`TabSidebarLayout.dockedMinWidth`) widens as the text grows.
+    @Setting(Settings.Sidebar.textSize) var tabSidebarTextSize
 
     /// User-resizable width of the docked (pinned) tab sidebar column. Local
     /// `@State` drives layout live during a divider drag; the value is

@@ -61,9 +61,49 @@ nonisolated enum TabBarPosition: String, CaseIterable, Sendable {
     }
 }
 
+/// Anchors for the tab sidebar's text size, in points.
+nonisolated enum SidebarTextSize {
+    static let range: ClosedRange<Double> = 10...20
+    /// The former compact and large control presets.
+    static let standard = 14.0
+    static let large = 17.0
+}
+
+/// Vertical padding of the tab sidebar's rows.
+nonisolated enum SidebarDensity: String, CaseIterable, Sendable {
+    case dense
+    case compact
+    case comfortable
+
+    var displayName: String {
+        switch self {
+        case .dense: String(localized: "Dense", comment: "Sidebar row density")
+        case .compact: String(localized: "Compact", comment: "Sidebar row density")
+        case .comfortable: String(localized: "Comfortable", comment: "Sidebar row density")
+        }
+    }
+}
+
+/// How many lines a coding agent's row takes in the tab sidebar.
+nonisolated enum SidebarAgentRowStyle: String, CaseIterable, Sendable {
+    case oneLine
+    case twoLines
+    case card
+
+    var displayName: String {
+        switch self {
+        case .oneLine: String(localized: "One Line", comment: "Sidebar agent row style")
+        case .twoLines: String(localized: "Two Lines", comment: "Sidebar agent row style")
+        case .card: String(localized: "Card", comment: "Sidebar agent row style")
+        }
+    }
+}
+
 extension DuoFrontDisplayMode: SettingValue {}
 extension NewTabAction: SettingValue {}
 extension TabBarPosition: SettingValue {}
+extension SidebarDensity: SettingValue {}
+extension SidebarAgentRowStyle: SettingValue {}
 extension TabHoverPreviewActivation: SettingValue {}
 extension TabScopeMenuSize: SettingValue {}
 extension TopTabStyle: SettingValue {}
@@ -174,10 +214,20 @@ nonisolated extension Settings {
         static let rowLines = SettingKey(
             "tabSidebarRowLines", default: 1, group: .sidebar, configKey: "tab-sidebar-row-lines", range: 1...10,
             title: String(localized: "Sidebar Title Lines", comment: "Setting title"))
-        static let largeControls = SettingKey(
-            "tabSidebarLargeControls", default: SettingsPlatform.isPhone, group: .sidebar, policy: .localByDefault,
-            configKey: "tab-sidebar-large-controls",
-            title: String(localized: "Large Sidebar Controls", comment: "Setting title"))
+        /// Title size in points; every other sidebar size follows it.
+        static let textSize = SettingKey(
+            "tabSidebarTextSize", default: SettingsPlatform.isPhone ? SidebarTextSize.large : SidebarTextSize.standard,
+            group: .sidebar, policy: .localByDefault,
+            configKey: "tab-sidebar-text-size", range: SidebarTextSize.range,
+            title: String(localized: "Sidebar Text Size", comment: "Setting title"))
+        static let density = SettingKey(
+            "tabSidebarDensity", default: SidebarDensity.comfortable, group: .sidebar, policy: .localByDefault,
+            configKey: "tab-sidebar-density",
+            title: String(localized: "Sidebar Row Density", comment: "Setting title"))
+        static let agentRowStyle = SettingKey(
+            "tabSidebarAgentRowStyle", default: SidebarAgentRowStyle.card, group: .sidebar, policy: .localByDefault,
+            configKey: "tab-sidebar-agent-rows",
+            title: String(localized: "Sidebar Agent Rows", comment: "Setting title"))
         static let pinned = SettingKey(
             "tabSidebarPinned", default: false, group: .sidebar, policy: .localByDefault,
             configKey: "tab-sidebar-pinned",
@@ -197,7 +247,8 @@ nonisolated extension Settings {
             title: String(localized: "Collapsed Tab Groups", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            autoHideOnSelect.erased, rowLines.erased, largeControls.erased, pinned.erased, translucent.erased,
+            autoHideOnSelect.erased, rowLines.erased, textSize.erased, density.erased, agentRowStyle.erased,
+            pinned.erased, translucent.erased,
             dockedWidth.erased, collapsedGateways.erased, collapsedGroups.erased,
         ]
     }

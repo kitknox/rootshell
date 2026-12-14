@@ -298,7 +298,9 @@ enum QuickSettingsCatalog {
             toggle(Settings.Tabs.exposeShowsCaptions),
             toggle(Settings.Tabs.programIcons),
             toggle(Settings.Sidebar.autoHideOnSelect),
-            toggle(Settings.Sidebar.largeControls),
+            number(Settings.Sidebar.textSize, SidebarTextSize.range),
+            choices(Settings.Sidebar.density, label: { $0.displayName }),
+            choices(Settings.Sidebar.agentRowStyle, label: { $0.displayName }),
             integer(Settings.Sidebar.rowLines, 1...3),
         ]
         #if os(iOS) && !targetEnvironment(macCatalyst)

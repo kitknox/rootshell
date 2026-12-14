@@ -1300,7 +1300,7 @@ extension MainView {
     /// indicator HUD) that must center over the terminal, not the window.
     func dockedTabSidebarWidth(windowWidth: CGFloat) -> CGFloat {
         guard tabSidebarIsDocked else { return 0 }
-        let dockedMin = TabSidebarLayout.dockedMinWidth(largeControls: tabSidebarLargeControls)
+        let dockedMin = TabSidebarLayout.dockedMinWidth(textSize: tabSidebarTextSize)
         return min(max(tabSidebarDockedWidth, dockedMin), windowWidth * 0.5)
     }
 
@@ -1618,7 +1618,11 @@ extension MainView {
                 isDocked: true,
                 dockedBottomClearance: dockedSidebarBottomClearance()
             )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Zero minimum and a clip, so content wider than the column
+                // (a half-window cap can undercut the floor) is cut off at the
+                // divider and never pushes it under the terminal.
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .clipped()
                 .paneCardClip(roundedPanes)
 
             // Resize divider on the column's trailing edge (drag right widens).
@@ -1629,7 +1633,7 @@ extension MainView {
                 side: .left,
                 width: $tabSidebarDockedWidth,
                 isDragging: $tabSidebarIsDragging,
-                minWidth: TabSidebarLayout.dockedMinWidth(largeControls: tabSidebarLargeControls),
+                minWidth: TabSidebarLayout.dockedMinWidth(textSize: tabSidebarTextSize),
                 maxWidth: windowWidth * 0.5,
                 defaultWidth: TabSidebarLayout.defaultWidth,
                 cardGap: roundedPanes ? PaneCardStyle.gap : nil,
@@ -1816,20 +1820,22 @@ extension MainView {
 /// re-render `MainView` during a live drag — the live value lives in MainView's
 /// `tabSidebarDockedWidth` `@State` and is saved here only on drag end / reset.
 enum TabSidebarLayout {
-    /// Floor for the docked column in COMPACT control density (keeps the tab
+    /// Floor for the docked column up to the standard text size (keeps the tab
     /// list usable).
     static let minWidth: CGFloat = 240
-    /// Floor in LARGE control density. The header button row (eye / density /
-    /// pin … gear / + / xmark — six 44pt targets, 4pt spacing, 16pt side
-    /// padding ≈ 316pt) clips below this. See VerticalTabSidebar.headerRow and
-    /// SidebarMetrics.large.
-    static let minWidthLargeControls: CGFloat = 320
+    /// Floor from the large text size up, where rows and their 40pt accessory
+    /// targets need the room. The header row narrows its own buttons, so it
+    /// fits either floor.
+    static let minWidthLargeText: CGFloat = 320
     /// Default width + the divider's magnetic-snap / double-tap-reset target.
     static let defaultWidth: CGFloat = 420
 
-    /// The resize floor for the docked column at the current control density.
-    static func dockedMinWidth(largeControls: Bool) -> CGFloat {
-        largeControls ? minWidthLargeControls : minWidth
+    /// The resize floor for the docked column at the current text size,
+    /// sliding between the two floors as the text grows.
+    static func dockedMinWidth(textSize: Double) -> CGFloat {
+        let span = SidebarTextSize.large - SidebarTextSize.standard
+        let t = min(max((textSize - SidebarTextSize.standard) / span, 0), 1)
+        return (minWidth + (minWidthLargeText - minWidth) * CGFloat(t)).rounded()
     }
 
     static func loadDockedWidth() -> CGFloat {

@@ -25,6 +25,7 @@ enum UserDefaultsMigration {
         undoTextContrastPin()
         migrateTouchScrollMode()
         migrateTouchKeyboardCompactHeight()
+        migrateSidebarLargeControls()
         // The migration may have written an explicit value to `scrollModeEnabled`.
         // Notify any TerminalView constructed during the deferred-launch window so it
         // re-runs `applyTouchMode()` against the new value.
@@ -76,6 +77,19 @@ enum UserDefaultsMigration {
         guard defaults.object(forKey: legacyKey) != nil else { return }
         if !persistentDomainContains("terminalTouchKeyboardHeight"), !defaults.bool(forKey: legacyKey) {
             defaults.set(TerminalTouchKeyboardModel.Height.extraLarge.rawValue, forKey: "terminalTouchKeyboardHeight")
+        }
+        defaults.removeObject(forKey: legacyKey)
+    }
+
+    /// Fold the "tabSidebarLargeControls" toggle into "tabSidebarTextSize", so an
+    /// explicit choice survives where it differs from the platform default.
+    private static func migrateSidebarLargeControls() {
+        let defaults = UserDefaults.standard
+        let legacyKey = "tabSidebarLargeControls"
+        guard defaults.object(forKey: legacyKey) != nil else { return }
+        let key = Settings.Sidebar.textSize.name
+        if !persistentDomainContains(key) {
+            defaults.set(defaults.bool(forKey: legacyKey) ? SidebarTextSize.large : SidebarTextSize.standard, forKey: key)
         }
         defaults.removeObject(forKey: legacyKey)
     }

@@ -29,6 +29,7 @@ nonisolated extension Settings {
             "paneGlass",
             "restoration.consecutiveSkips",
             "singleFingerAction",
+            "tabSidebarLargeControls",
             "terminalTouchKeyboardCompactHeight",
             "trzszSafeDetachOnBackground",
         ]
