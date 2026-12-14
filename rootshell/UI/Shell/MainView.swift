@@ -558,6 +558,8 @@ struct MainView: View {
                                     ? max(windowSafeAreaInsets.top, workspace.safeAreaTop)
                                     : 0
                             )
+                        } else if restorationInFlight, terminals.isEmpty {
+                            RestoreStatus(title: nil, message: "Restoring tabs…") { EmptyView() }
                         } else if ghosttyApp.readiness == .ready, terminals.isEmpty, !windowClosingAfterTabTransfer {
                             // Empty state - shown when all tabs are closed
                             EmptyStateResponder(

@@ -413,3 +413,17 @@ nonisolated enum HerdrCore {
         case needsFramed = "needs_framed"
     }
 }
+
+/// A core may reuse addresses after a reset. Match the server and the
+/// terminal incarnation before reopening a live terminal.
+nonisolated struct SerializableHerdrCoreSelection: Codable, Equatable, Sendable {
+    let gatewayTerminalUUID: UUID
+    let coreID: String
+    let address: String
+    let createdMilliseconds: Int64
+
+    func matches(core: String, terminal: HerdrCore.Terminal?) -> Bool {
+        guard !coreID.isEmpty, coreID == core, let terminal, terminal.isLive else { return false }
+        return terminal.address == address && terminal.created_ms == createdMilliseconds
+    }
+}

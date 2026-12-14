@@ -64,15 +64,11 @@ extension Ghostty.TerminalView {
         restorationState = .none
         localMultiplexerAttachment = failed ? nil : restored
         if failed {
-            let wasSelected = TmuxWindowRegistry.selectedAwaitingWindow(ownerTerminalUUID: uuid) != nil
             if restored.isTmuxControl { removeAwaitingTmuxPlaceholders() }
             if restored.controlMode, let gateway = TmuxWindowRegistry.gatewayTab(ownerTerminalUUID: uuid) {
                 gateway.tab.isHiddenTmuxWindow = false
                 gateway.tab.pendingHiddenTmuxGatewayRestore = false
-                if gateway.model.pendingHerdrSelection?.gatewayTerminalUUID == uuid {
-                    gateway.model.pendingHerdrSelection = nil
-                }
-                if wasSelected { _ = TmuxWindowRegistry.selectGateway(ownerTerminalUUID: uuid, allowFocus: false) }
+                if restored.isHerdrControl { gateway.model.finishHerdrRestore(owner: uuid) }
             }
             writeToGhostty(string: "\r\n" + String(localized: "Could not restore the multiplexer session.") + "\r\n")
         }

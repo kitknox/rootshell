@@ -531,7 +531,10 @@ extension MainView {
     /// `TabBar`, so the indicator still animates without leaking a transaction
     /// into the rest of the view tree.
     func applyTabSwitch(toTabID id: UUID, fromKeyboard: Bool = false) {
-        guard tabsModel.selectedTabID != id else { return }
+        guard tabsModel.selectedTabID != id else {
+            tabsModel.userDidInteractWithGateway(tabID: id)
+            return
+        }
         if fromKeyboard {
             let isScrubbing = tabsModel.noteKeyboardTabSwitch(from: tabsModel.selectedTabID)
             if !isScrubbing {

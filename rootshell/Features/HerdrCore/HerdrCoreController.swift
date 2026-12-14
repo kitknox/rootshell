@@ -167,6 +167,7 @@ final class HerdrCoreController {
     func stop() {
         guard !didEnd else { return }
         didEnd = true
+        tabsModel?.finishProjectionRestore(owner: gatewayUUID)
         releaseKeepPendingInput()
         connectTask?.cancel()
         reconnectTask?.cancel()
@@ -311,6 +312,14 @@ final class HerdrCoreController {
             lastActionError = nil
             refreshRows()
             reattachOpenSessions()
+            if let tabsModel, case .core(let target) = tabsModel.pendingProjection,
+               target.gatewayTerminalUUID == gatewayUUID {
+                if tabsModel.selectedTabID == gatewayTabID,
+                   target.matches(core: hello.core.id, terminal: store.terminals[target.address]) {
+                    open(target.address)
+                }
+                tabsModel.finishProjectionRestore(owner: gatewayUUID)
+            }
             loadTemplates()
         } catch {
             if let opening { await opening.close() }
@@ -320,9 +329,11 @@ final class HerdrCoreController {
             switch error {
             case HerdrCoreError.missing:
                 phase = .missing
+                tabsModel?.finishProjectionRestore(owner: gatewayUUID)
                 releaseKeepPendingInput()
             case let error as HerdrCoreError where error.needsUpdate:
                 phase = .needsUpdate(error.localizedDescription)
+                tabsModel?.finishProjectionRestore(owner: gatewayUUID)
                 releaseKeepPendingInput()
             default:
                 scheduleReconnect(reason: error.localizedDescription)
@@ -373,6 +384,7 @@ final class HerdrCoreController {
     private func scheduleReconnect(reason: String) {
         guard !didEnd, reconnectTask == nil else { return }
         phase = .reconnecting(reason)
+        tabsModel?.revealRestoringGateway(owner: gatewayUUID)
         let delay = min(30.0, pow(2.0, Double(reconnectAttempt)))
         reconnectAttempt += 1
         reconnectTask = Task { [weak self] in

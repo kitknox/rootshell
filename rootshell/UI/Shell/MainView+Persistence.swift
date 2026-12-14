@@ -120,7 +120,6 @@ extension MainView {
                 )))
             }
         }
-        guard !persisted.isEmpty else { return nil }
 
         let serializedTabs = persisted.map { $0.serialized }
 
@@ -157,14 +156,29 @@ extension MainView {
             persisted.contains { $0.serialized.splitTree.allTerminalIds.contains(selection.gatewayTerminalUUID) }
                 ? selection : nil
         }
+        let coreSelection: SerializableHerdrCoreSelection? = {
+            if case .core(let pending) = tabsModel.pendingProjection {
+                return persisted.contains { $0.serialized.splitTree.allTerminalIds.contains(pending.gatewayTerminalUUID) }
+                    ? pending : nil
+            }
+            guard let tab = tabsModel.selectedTab, let address = tab.herdrCoreAddress,
+                  let controller = HerdrCoreController.controller(forTab: tab),
+                  let coreID = controller.hello?.core.id, !coreID.isEmpty,
+                  let terminal = controller.terminal(address), terminal.isLive,
+                  persisted.contains(where: { $0.serialized.splitTree.allTerminalIds.contains(controller.gatewayUUID) })
+            else { return nil }
+            return .init(gatewayTerminalUUID: controller.gatewayUUID, coreID: coreID,
+                         address: address, createdMilliseconds: terminal.created_ms)
+        }()
         // A Rex window is rebuilt by its server too. When a terminal pane
         // carries the connection, that pane's tab holds the selection until
         // the window is back.
         let rexGatewayTabID = tabsModel.selectedTabID
             .flatMap { tabsModel.tab(withID: $0) }
             .flatMap { $0.isRexWindow ? RexController.controller(forTab: $0)?.gatewayTerminal?.containingTabID : nil }
-        let selectedId = herdrSelection.flatMap { selection in
-            persisted.first { $0.serialized.splitTree.allTerminalIds.contains(selection.gatewayTerminalUUID) }?.tab.id
+        let herdrOwner = herdrSelection?.gatewayTerminalUUID ?? coreSelection?.gatewayTerminalUUID
+        let selectedId = herdrOwner.flatMap { owner in
+            persisted.first { $0.serialized.splitTree.allTerminalIds.contains(owner) }?.tab.id
         } ?? rexGatewayTabID ?? tabsModel.selectedTabID
         let remappedSelectedIndex = selectedId
             .flatMap { id in persisted.firstIndex(where: { $0.tab.id == id }) } ?? 0
@@ -203,15 +217,20 @@ extension MainView {
                    controller.tabsModel === tabsModel {
                     return controller.connectionForPersistence(selected: selectedTab)
                 }
-                return RexController.pendingRestore(forGateway: pane.uuid)
+                var pending = RexController.pendingRestore(forGateway: pane.uuid)
+                pending?.selectedWindowID = tabsModel.pendingRexWindow(for: pane.uuid)
+                return pending
             }
         }
 
+        // A window containing only Rex/Rootplex has no serialized terminal tabs.
+        guard !persisted.isEmpty || !rexConnections.isEmpty else { return nil }
         return SerializableWindow(
             id: windowId,
             tabs: serializedTabs,
             selectedTabIndex: remappedSelectedIndex,
             herdrSelection: herdrSelection,
+            herdrCoreSelection: coreSelection,
             themeOverride: windowTheme,
             tabThemeOverrides: tabThemes,
             dockedTabSidebarVisible: tabSidebarPinned ? dockedTabSidebarVisible : nil,
@@ -234,7 +253,7 @@ extension MainView {
 
     /// Restore window state from saved data
     func restoreWindowState(_ state: SerializableWindow) {
-        tabsModel.pendingHerdrSelection = nil
+        tabsModel.pendingProjection = nil
         // Restore theme overrides first
         if let windowTheme = state.themeOverride {
             themeOverrideManager.setWindowTheme(windowId: windowId, themeName: windowTheme)
@@ -263,7 +282,6 @@ extension MainView {
             tabsModel.tabGroupOverrides = [:]
         }
         tabsModel.activeGroupID = state.activeTabGroupID
-        tabsModel.isGroupedModeEnabled = state.tabGroupingEnabled ?? false
         tabsModel.sidebarGroupOrder = state.tabGroupOrder ?? []
         tabsModel.sidebarGroupTabOrders = remapOrderBuckets(
             state.tabGroupTabOrders ?? [:],
@@ -287,27 +305,39 @@ extension MainView {
 
         // Resolve the saved selection by identity after filtering skipped
         // tabs. The saved index indexes state.tabs, not the shorter live list.
-        if state.tabs.indices.contains(state.selectedTabIndex),
-           let restoredID = restoredTabIDsBySavedID[state.tabs[state.selectedTabIndex].id],
-           tabsModel.tab(withID: restoredID) != nil {
-            tabsModel.selectedTabID = restoredID
-        }
+        // Resolve the destination before enabling grouped navigation. Group
+        // normalization otherwise selects the first member of a temporary group.
+        let connections = state.rexConnections ?? []
         if let selection = state.herdrSelection,
-           let gatewayTab = terminals.first(where: { tab in
+           let gateway = terminals.first(where: { tab in
                tab.splitTree.terminalLeaves.contains { $0.uuid == selection.gatewayTerminalUUID }
            }) {
-            // Pending first: the selection's didSet keeps it (the gateway is in
-            // this tab) and holds the gateway off screen until its saved tab
-            // returns. Re-sync explicitly in case the saved index already
-            // chose the gateway and the didSet does not fire.
-            tabsModel.pendingHerdrSelection = selection
-            tabsModel.selectedTabID = gatewayTab.id
-            tabsModel.syncDisplayedTab()
+            tabsModel.pendingProjection = .herdr(selection)
+            tabsModel.selectedTabID = gateway.id
+        } else if !connections.contains(where: {
+            $0.gatewayTerminalUUID == nil && ($0.selectedWindowID != nil || $0.selectedGateway == true)
+        }),
+                  state.tabs.indices.contains(state.selectedTabIndex),
+                  let id = restoredTabIDsBySavedID[state.tabs[state.selectedTabIndex].id],
+                  let tab = tabsModel.tab(withID: id), !tab.isHiddenTmuxWindow {
+            if let core = state.herdrCoreSelection,
+               let view = tab.splitTree.terminalLeaves.first(where: { $0.uuid == core.gatewayTerminalUUID }),
+               !view.herdrCoreAutoAttachSuppressed, view.allowsHerdrControlDiscoveryAttach,
+               let config = view.connectionConfig.sshConfigForHistory, config.herdrCoreAutoEnable,
+               config.remoteCommand?.isEmpty != false {
+                tabsModel.pendingProjection = .core(core)
+            } else if let saved = connections.first(where: { saved in
+                guard let owner = saved.gatewayTerminalUUID, saved.selectedWindowID != nil else { return false }
+                return tab.splitTree.contains { $0.uuid == owner }
+            }), let owner = saved.gatewayTerminalUUID, let window = saved.selectedWindowID {
+                tabsModel.pendingProjection = .rex(owner, windowID: window)
+            }
+            tabsModel.selectedTabID = id
         }
 
         // Rex connections open again and rebuild their tabs from their
         // servers. One whose server this build cannot reach is left out.
-        for saved in state.rexConnections ?? [] {
+        for saved in connections {
             // One carried by a terminal pane opens when that pane's session
             // is ready again; its tab already holds the saved selection.
             if let gateway = saved.gatewayTerminalUUID {
@@ -321,9 +351,26 @@ extension MainView {
             connectRex(endpoint: endpoint, restoring: saved)
         }
 
+        // A Rex-only window can lose every endpoint or share its server
+        // with another scene. Use the normal first-window experience.
+        if terminals.isEmpty, state.tabs.isEmpty, !connections.isEmpty {
+            #if targetEnvironment(macCatalyst)
+            // The visor already awaited the helper and needs a synchronous
+            // result from ensureVisorHasTerminal.
+            if !isVisorWindow { checkHelperAndCreateInitialTab() }
+            #else
+            if UIDevice.current.userInterfaceIdiom == .pad, ghosttyApp.app != nil {
+                createLocalShellTabInternal()
+            } else if !deferConnectionSheetForKeyboardChooser() {
+                addNewTab()
+            }
+            #endif
+        }
+
         // The saved selected tab may no longer be restorable. Repair
         // so the displayed-tab reveal has a valid selection to follow
         // (a nil selection would keep every tab at opacity 0).
+        tabsModel.isGroupedModeEnabled = state.tabGroupingEnabled ?? false
         tabsModel.repairSelectionIfNeeded()
 
         // Restored pane views default to visible before their Ghostty surfaces
@@ -341,8 +388,7 @@ extension MainView {
         // Seed this before the restored views join the window: the selection
         // observer may not have run yet, and becomeFirstResponder() cannot
         // succeed until the view is attached.
-        if terminals.indices.contains(selectedTabIndex),
-           let focusedPane = terminals[selectedTabIndex].focusedPane {
+        if let focusedPane = tabsModel.selectedTab?.focusedPane {
             focusedPane.isLogicallyFocused = true
             Ghostty.logger.info("Set isLogicallyFocused=true on restored terminal \(focusedPane.uuid.uuidString.prefix(8))")
         }

@@ -151,6 +151,22 @@ final class HerdrCoreStoreTests: XCTestCase {
         try terminals.map { try HerdrCore.decoder.decode(HerdrCore.Terminal.self, from: Data($0.utf8)) }
     }
 
+    func testRestoreOnlyReopensTheSameLiveTerminal() throws {
+        let saved = SerializableHerdrCoreSelection(gatewayTerminalUUID: UUID(), coreID: "A",
+                                                   address: "box/t7", createdMilliseconds: 1)
+        let data = try JSONEncoder().encode(saved)
+        let target = try JSONDecoder().decode(SerializableHerdrCoreSelection.self, from: data)
+        XCTAssertEqual(target, saved)
+        let candidates = try snapshot([terminalJSON("box/t7"), terminalJSON("box/t7", created: 2),
+                                       terminalJSON("box/t7", state: "exited"), terminalJSON("t7")])
+        XCTAssertTrue(target.matches(core: "A", terminal: candidates[0]))
+        XCTAssertFalse(target.matches(core: "B", terminal: candidates[0]))
+        XCTAssertFalse(target.matches(core: "A", terminal: nil))
+        for other in candidates.dropFirst() {
+            XCTAssertFalse(target.matches(core: "A", terminal: other))
+        }
+    }
+
     func testTerminalRecordDecodes() throws {
         let terminal = try snapshot([terminalJSON("box/t7", parent: "t3")])[0]
         XCTAssertEqual(terminal.machine, "box")

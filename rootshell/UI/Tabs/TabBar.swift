@@ -1024,8 +1024,6 @@ struct TabBar: View {
             )
                 .modifier(ScrollingTabBarHandlersModifier(
                     proxy: scrollViewProxy,
-                    tabs: tabs,
-                    selectedTabIndex: selectedTabIndex,
                     renderedTabIDs: renderedTabIDs,
                     tabWidth: tabWidth,
                     viewportWidth: availableWidth,
@@ -1255,8 +1253,6 @@ private struct SingleTabWidthReader<Content: View>: View {
 /// error.
 private struct ScrollingTabBarHandlersModifier: ViewModifier {
     let proxy: ScrollViewProxy
-    let tabs: [TabModel]
-    let selectedTabIndex: Int
     let renderedTabIDs: [UUID]
     let tabWidth: CGFloat
     let viewportWidth: CGFloat
@@ -1283,10 +1279,10 @@ private struct ScrollingTabBarHandlersModifier: ViewModifier {
                     }
                 }
             }
-            .onChange(of: selectedTabIndex) { _, newValue in
-                guard tabs.indices.contains(newValue),
-                      renderedTabIDs.contains(tabs[newValue].id) else { return }
-                let targetID = tabs[newValue].id
+            // A server inserting tabs before the current one changes its
+            // index, not the selection. Only animate actual navigation.
+            .onChange(of: tabsModel.selectedTabID) { _, selected in
+                guard let targetID = selected, renderedTabIDs.contains(targetID) else { return }
                 if tabsModel.isRapidTabSwitching {
                     // During rapid key-repeat scrubbing, avoid stacking 33
                     // spring scroll animations per second; snap cleanly.
@@ -1301,14 +1297,11 @@ private struct ScrollingTabBarHandlersModifier: ViewModifier {
                     }
                 }
             }
-            .onChange(of: tabs.count) { _, _ in
+            .onChange(of: renderedTabIDs) { _, _ in
                 recenterIfPossible()
             }
-            .onChange(of: renderedTabIDs) { _, _ in
-                recenterIfPossible(animated: false)
-            }
             .onChange(of: tabWidth) { _, _ in
-                recenterIfPossible(animated: false)
+                recenterIfPossible()
             }
             // A sidebar opening narrows the viewport without changing tab
             // widths; bring the selected tab back only if it left the view.
@@ -1328,30 +1321,22 @@ private struct ScrollingTabBarHandlersModifier: ViewModifier {
     }
 
     private func revealSelectedTab() {
-        let fallbackID = tabs.indices.contains(selectedTabIndex) ? tabs[selectedTabIndex].id : nil
-        guard let targetID = tabsModel.selectedTabID ?? fallbackID, renderedTabIDs.contains(targetID) else { return }
+        guard let targetID = tabsModel.selectedTabID, renderedTabIDs.contains(targetID) else { return }
         DispatchQueue.main.async {
+            guard tabsModel.selectedTabID == targetID else { return }
             withAnimation(scrollAnimation) {
                 proxy.scrollTo(targetID)
             }
         }
     }
 
-    private func recenterIfPossible(animated: Bool = true) {
-        let fallbackID = tabs.indices.contains(selectedTabIndex) ? tabs[selectedTabIndex].id : nil
-        let targetID = tabsModel.selectedTabID ?? fallbackID
-        guard let targetID, renderedTabIDs.contains(targetID) else { return }
+    private func recenterIfPossible() {
+        guard let targetID = tabsModel.selectedTabID, renderedTabIDs.contains(targetID) else { return }
         DispatchQueue.main.async {
-            guard animated else {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    proxy.scrollTo(targetID, anchor: .center)
-                }
-                return
-            }
-
-            withAnimation(scrollAnimation) {
+            guard tabsModel.selectedTabID == targetID else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
                 proxy.scrollTo(targetID, anchor: .center)
             }
         }
@@ -1361,7 +1346,7 @@ private struct ScrollingTabBarHandlersModifier: ViewModifier {
         guard let targetID = tabsModel.pendingScrollToTabID else { return }
         // Re-assert the scroll across several runloop ticks. Holding
         // `pendingScrollToTabID` non-nil through the whole window means
-        // any `onChange(of: tabs.count)` re-center fired by the deferred
+        // any rendered-tab recenter fired by the deferred
         // foreground-resume replay (`scheduleDeferredForegroundReplay`) is
         // overwritten by the next iteration here. Six attempts × ~16ms ≈
         // ~100ms — long enough to outlast a typical restored-session replay

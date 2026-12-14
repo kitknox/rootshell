@@ -18,6 +18,10 @@ extension MainView {
         // One connection per server: a second one would compete with the
         // first for every block, and a paired device has one identity.
         if let existing = RexController.reusableController(for: endpoint) {
+            if let saved {
+                existing.adoptRestoreSelection(in: tabsModel, from: nil, window: saved.selectedWindowID,
+                                               status: saved.selectedGateway == true)
+            }
             existing.openRequestedSessions(restoring: saved)
             return
         }
@@ -28,7 +32,10 @@ extension MainView {
             pane.containingTabID = restored.id
             terminals.append(restored)
             setupTitleObservation(at: terminals.count - 1)
-            if saved.selectedWindowID != nil || tabsModel.selectedTabID == nil {
+            if tabsModel.selectedTabID == nil, saved.selectedWindowID != nil || saved.selectedGateway == true {
+                if let window = saved.selectedWindowID {
+                    tabsModel.pendingProjection = .rex(pane.uuid, windowID: window)
+                }
                 tabsModel.selectedTabID = restored.id
             }
         } else {

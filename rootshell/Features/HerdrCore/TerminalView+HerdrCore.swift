@@ -16,7 +16,7 @@ extension Ghostty.TerminalView {
     /// A gateway card (herdr or herdr-core) covers the shell: keys and
     /// gestures must not reach it.
     var coversGatewayShell: Bool {
-        herdrController?.showsGatewayStatus == true || herdrCoreController?.showsGatewayCard == true
+        waitingForGatewayReveal || herdrController?.showsGatewayStatus == true || herdrCoreController?.showsGatewayCard == true
             || showsRexGatewayCard
     }
 

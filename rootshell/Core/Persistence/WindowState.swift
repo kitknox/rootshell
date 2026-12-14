@@ -97,6 +97,8 @@ nonisolated struct SerializableRexConnection: Codable, Equatable, Sendable {
     var sessionIDs: [String]?
     /// The connection's window tab that was selected, if one was.
     var selectedWindowID: String?
+    /// Standalone status tabs have no entry in the saved terminal array.
+    var selectedGateway: Bool? = nil
     /// The terminal pane whose own connection carries this one. Such a
     /// connection waits for that pane to reconnect; one with none opens
     /// on its own.
@@ -119,6 +121,7 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
     /// The selected herdr tab, with selectedTabIndex pointing at its gateway
     /// until that tab is projected again. Optional for older saved state.
     var herdrSelection: SerializableHerdrSelection?
+    var herdrCoreSelection: SerializableHerdrCoreSelection?
 
     /// Rex connections open in this window. Optional for older saved state.
     var rexConnections: [SerializableRexConnection]?
@@ -167,6 +170,7 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
         tabs: [SerializableTab],
         selectedTabIndex: Int,
         herdrSelection: SerializableHerdrSelection? = nil,
+        herdrCoreSelection: SerializableHerdrCoreSelection? = nil,
         themeOverride: String? = nil,
         tabThemeOverrides: [UUID: String] = [:],
         dockedTabSidebarVisible: Bool? = nil,
@@ -187,6 +191,7 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
         self.tabs = tabs
         self.selectedTabIndex = selectedTabIndex
         self.herdrSelection = herdrSelection
+        self.herdrCoreSelection = herdrCoreSelection
         self.rexConnections = rexConnections
         self.themeOverride = themeOverride
         self.tabThemeOverrides = tabThemeOverrides

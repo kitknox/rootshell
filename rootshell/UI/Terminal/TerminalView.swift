@@ -278,8 +278,18 @@ extension Ghostty {
         /// cycle can never land first responder in the wrong place.
         private var sceneOverlayOwnsKeyboard = false
         private weak var paneZoomKeyboardOwner: AnyObject?
+        weak var revealedGatewayModel: TabsModel?
+        private(set) var waitingForGatewayReveal = false
         var overlayOwnsKeyboard: Bool {
-            sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil
+            sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil || waitingForGatewayReveal
+        }
+
+        /// A restored gateway can have logical focus before its controller
+        /// covers the shell. Keep the keyboard away from the unseen terminal.
+        func setWaitingForGatewayReveal(_ waiting: Bool, restoreFocus: Bool) {
+            let wasOwned = overlayOwnsKeyboard
+            waitingForGatewayReveal = waiting
+            updateOverlayKeyboardOwnership(wasOwned: wasOwned, restoreFocus: restoreFocus)
         }
 
         /// Pre-resign snapshot of `reservedKeyboardToolbarHeightAtBottom`,

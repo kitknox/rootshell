@@ -132,6 +132,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
     }
 
     func sessionDidBecomeReady() {
+        defer { TmuxWindowRegistry.tabsModel(for: windowId)?.gatewayStartupCompleted(owner: uuid) }
         startRemotePortMonitor()
         invalidateWritingAssistance(resetDocument: true)
         // Clear restoration state if we were reconnecting from restore
@@ -271,6 +272,7 @@ extension Ghostty.TerminalView {
     }
 
     func terminalHandleSessionError(_ error: Error, prefix: String?) {
+        TmuxWindowRegistry.tabsModel(for: windowId)?.revealRestoringGateway(owner: uuid)
         handleSessionError(error, prefix: prefix)
     }
 
@@ -279,10 +281,12 @@ extension Ghostty.TerminalView {
     }
 
     func terminalRequestAuthentication(_ config: SSHConfig) {
+        TmuxWindowRegistry.tabsModel(for: windowId)?.revealRestoringGateway(owner: uuid)
         onAuthenticationRequired?(config)
     }
 
     func terminalValidateHostKey(_ request: HostKeyValidationRequest) async -> HostKeyValidationResult {
+        TmuxWindowRegistry.tabsModel(for: windowId)?.revealRestoringGateway(owner: uuid)
         if let callback = onHostKeyValidationRequired {
             return await callback(request, self)
         }
@@ -291,6 +295,7 @@ extension Ghostty.TerminalView {
     }
 
     func terminalHandleKeyboardInteractive(_ challenge: KeyboardInteractiveChallenge) async -> [String]? {
+        TmuxWindowRegistry.tabsModel(for: windowId)?.revealRestoringGateway(owner: uuid)
         if let callback = onKeyboardInteractiveChallengeRequired {
             return await callback(challenge, self)
         }

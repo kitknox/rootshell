@@ -67,7 +67,7 @@ final class RexController {
     /// The window tab a relaunch found selected. It takes the selection
     /// back only from this connection's own gateway tab, so a tab the user
     /// has since moved to is left alone.
-    @ObservationIgnored var restoreSelectedWindowID: String?
+    var restoreSelectedWindowID: String? { tabsModel?.pendingRexWindow(for: gatewayUUID) }
     /// The first connect brings back what a relaunch saved, rather than
     /// opening sessions someone asked for: those come back as they were.
     @ObservationIgnored private var isRestoringSavedState = false
@@ -305,7 +305,6 @@ final class RexController {
         controllers[gatewayUUID] = controller
         controller.profileJoinMode = saved?.sessionJoinMode
         controller.restoreSessionIDs = saved?.sessionIDs
-        controller.restoreSelectedWindowID = saved?.selectedWindowID
         controller.isRestoringSavedState = saved?.sessionIDs != nil
         controller.installLifecycleObservers()
         controller.connect()
@@ -348,6 +347,10 @@ final class RexController {
         let endpoint = RexEndpoint.target(ssh: gateway.connectionConfig.underlyingSSHConfig, kind: kind, socketPath: socketPath)
         let current = controllers[gateway.uuid]
         if let open = reusableController(for: endpoint, on: current, instanceID: instanceID) {
+            if let saved {
+                open.adoptRestoreSelection(in: tabsModel, from: gateway.uuid,
+                                           window: saved.selectedWindowID, status: false)
+            }
             open.openRequestedSessions(sessionID: sessionID, label: sessionLabel, joinMode: joinMode, restoring: saved)
             return open
         }
@@ -374,7 +377,6 @@ final class RexController {
         if let saved {
             // What a relaunch found showing comes back as it was.
             controller.restoreSessionIDs = saved.sessionIDs
-            controller.restoreSelectedWindowID = saved.selectedWindowID
             controller.isRestoringSavedState = saved.sessionIDs != nil
             if saved.sessionIDs == nil { controller.wantedSessionLabel = sessionLabel }
         } else if let sessionID {
@@ -405,6 +407,7 @@ final class RexController {
     func stop() {
         guard !didEnd else { return }
         didEnd = true
+        tabsModel?.finishProjectionRestore(owner: gatewayUUID)
         generation = UUID()
         resetSessionRequests()
         connectTask?.cancel()
@@ -657,8 +660,14 @@ final class RexController {
             mayStartServer = false
             apply(boot.value, baseline: boot.seq, channel: channel, selectActive: !wasConnected && !restoring)
             declareClientActions(on: channel)
-            // A window saved as selected that is gone now is not waited for.
-            if !wasConnected { restoreSelectedWindowID = nil }
+            // A second route to this server can still have sessions queued
+            // for attachment. Its selection survives the first bootstrap.
+            if let target = restoreSelectedWindowID, !queuedOpens.contains(where: {
+                if case .restore(_, let window) = $0 { return window == target }
+                return false
+            }) {
+                tabsModel?.finishProjectionRestore(owner: gatewayUUID)
+            }
             reconnectAttempt = 0
             phase = .connected
             attachPendingPanes()
@@ -766,6 +775,7 @@ final class RexController {
             // No retry is coming: held input would land much later.
             input.reset()
             phase = .failed(message)
+            tabsModel?.finishProjectionRestore(owner: gatewayUUID)
             return
         }
         scheduleReconnect(reason: message)
@@ -782,6 +792,7 @@ final class RexController {
     private func scheduleReconnect(reason: String) {
         guard !didEnd else { return }
         phase = .reconnecting(reason)
+        tabsModel?.revealRestoringGateway(owner: gatewayUUID)
         reconnectAttempt += 1
         let delay = min(30.0, pow(2.0, Double(min(reconnectAttempt, 5)) - 1))
         reconnectTask?.cancel()
@@ -1005,6 +1016,24 @@ final class RexController {
         if case .failed = phase, !isConnecting { retryNow() }
     }
 
+    /// Transfer the pending destination before the old route closes. A
+    /// different scene or a user who has moved on keeps its own selection.
+    func adoptRestoreSelection(in model: TabsModel, from source: UUID?, window: String?, status: Bool) {
+        guard model === tabsModel, let gatewayTabID, model.tab(withID: gatewayTabID) != nil else { return }
+        if let source {
+            guard let window, model.pendingRexWindow(for: source) == window else { return }
+        } else {
+            guard model.selectedTabID == nil, window != nil || status else { return }
+        }
+        if let window, let tab = tabs[window], model.tab(withID: tab.id) === tab {
+            model.selectedTabID = tab.id
+            model.pendingScrollToTabID = tab.id
+            return
+        }
+        if let window { model.pendingProjection = .rex(gatewayUUID, windowID: window) }
+        model.selectedTabID = gatewayTabID
+    }
+
     /// Called only after both routes have reported the same instance.
     private func absorb(_ duplicate: RexController) {
         var requests: [OpenRequest] = []
@@ -1026,10 +1055,18 @@ final class RexController {
         // Leave a carrying terminal and its auto-attach preference intact.
         // A dedicated status pane has no shell to return to.
         let closeStatusPane = duplicate.closeGatewayTab
+        if let model = duplicate.tabsModel, model === tabsModel {
+            if let window = duplicate.restoreSelectedWindowID {
+                adoptRestoreSelection(in: model, from: duplicate.gatewayUUID, window: window, status: false)
+            } else if closeStatusPane != nil, model.selectedTabID == duplicate.gatewayTabID,
+                      let gatewayTabID {
+                model.selectedTabID = gatewayTabID
+            }
+        }
         duplicate.stop()
         closeStatusPane?()
         if isActive, channel != nil {
-            if requests.isEmpty { showStatusTab() }
+            if requests.isEmpty, !duplicate.isRestoringSavedState { showStatusTab() }
             for request in requests { handle(request) }
             if incomingProfile, alwaysJoinAllSessions { joinAllSessions() }
         } else {
@@ -1056,7 +1093,17 @@ final class RexController {
                 createSession(label: label)
             }
         case .restore(let ids, let selectedWindow):
-            for id in ids { attachSession(id, restoring: true, selectedWindow: selectedWindow) }
+            for id in ids { attachSession(id, restoring: true) }
+            guard let selectedWindow, restoreSelectedWindowID == selectedWindow else { return }
+            // New views select through apply(). Already attached sessions
+            // need no new view, and a missing window must release the hold.
+            let pending = ids.compactMap { attachments[$0] }
+            Task { @MainActor [weak self] in
+                for task in pending { _ = await task.result }
+                guard let self, self.restoreSelectedWindowID == selectedWindow else { return }
+                self.selectRestoredWindowIfReady()
+                self.tabsModel?.finishProjectionRestore(owner: self.gatewayUUID)
+            }
         }
     }
 
@@ -1103,10 +1150,10 @@ final class RexController {
     }
 
     /// Shows another of the server's sessions as its own tab group.
-    func attachSession(_ sessionID: String, restoring: Bool = false, selectedWindow: String? = nil) {
+    func attachSession(_ sessionID: String, restoring: Bool = false) {
         guard channel != nil, isActive else { return }
         if attachedSessionIDs.contains(sessionID) {
-            showAttachedSession(sessionID, restoring: restoring, selectedWindow: selectedWindow)
+            showAttachedSession(sessionID, restoring: restoring)
             return
         }
         let pending = attachment(to: sessionID)
@@ -1115,7 +1162,7 @@ final class RexController {
             do {
                 try await pending.value
                 guard let self, self.generation == generation else { return }
-                self.showAttachedSession(sessionID, restoring: restoring, selectedWindow: selectedWindow)
+                self.showAttachedSession(sessionID, restoring: restoring)
             } catch {
                 guard let self, self.generation == generation, !pending.isCancelled else { return }
                 self.lastActionError = Self.describe(error)
@@ -1124,14 +1171,10 @@ final class RexController {
         }
     }
 
-    private func showAttachedSession(_ id: String, restoring: Bool, selectedWindow: String?) {
-        if restoring {
-            // Restoring an empty session must not create a shell.
-            if let selectedWindow, let tab = tabs[selectedWindow], tab.rexSessionId == id {
-                tabsModel?.selectedTabID = tab.id
-                tabsModel?.pendingScrollToTabID = tab.id
-            }
-        } else if views[id]?.windows.isEmpty == true {
+    private func showAttachedSession(_ id: String, restoring: Bool) {
+        // Restoring an empty session must never create a shell.
+        guard !restoring else { return }
+        if views[id]?.windows.isEmpty == true {
             requestNewWindow(inSession: id)
         } else {
             selectFirstTab(of: id)
@@ -1152,7 +1195,7 @@ final class RexController {
             tabsModel?.selectedTabID = tab.id
             tabsModel?.pendingScrollToTabID = tab.id
         } else {
-            showAttachedSession(id, restoring: false, selectedWindow: nil)
+            showAttachedSession(id, restoring: false)
         }
     }
 
@@ -1333,10 +1376,13 @@ final class RexController {
         // Until the first connect finishes, what it was asked to show is
         // still what should come back.
         let connected = clientID != nil
+        let pending = restoreSelectedWindowID
+        let selectedGateway = gatewayTerminal == nil && selected != nil && selected?.id == gatewayTabID && pending == nil
         return SerializableRexConnection(
             endpointJSON: endpointJSON,
             sessionIDs: connected ? attachedSessionIDs : restoreSessionIDs,
-            selectedWindowID: connected ? mine?.rexWindowId : restoreSelectedWindowID,
+            selectedWindowID: mine?.rexWindowId ?? pending,
+            selectedGateway: selectedGateway ? true : nil,
             gatewayTerminalUUID: gatewayTerminal?.uuid,
             sessionJoinMode: profileJoinMode
         )

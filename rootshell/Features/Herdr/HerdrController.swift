@@ -919,6 +919,7 @@ final class HerdrController {
         guard !didEnd else { return }
         didEnd = true
         isActive = false
+        weakTabsModel?.finishHerdrRestore(owner: gatewayUUID)
         cancelNewTabRequests()
         healthTask?.cancel()
         connectTask?.cancel()

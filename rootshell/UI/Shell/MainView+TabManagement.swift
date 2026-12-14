@@ -31,7 +31,9 @@ extension MainView {
             RestorationHealthTracker.shared.markRestorationStarted()
             Ghostty.logger.info("Restoring visor window state: \(savedState.tabs.count) tabs")
             restoreWindowState(savedState)
-            return !terminals.isEmpty
+            if !terminals.isEmpty { return true }
+            // No usable saved endpoint. Fall through to the same synchronous
+            // first-summon path as a visor with no saved state.
         }
 
         if isAvailable {

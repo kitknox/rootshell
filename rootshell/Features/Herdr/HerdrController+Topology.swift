@@ -28,7 +28,15 @@ extension HerdrController {
         defer { AgentAttentionCenter.shared.endTopologyBatch() }
         let isInitialSnapshot = !hasProcessedInitialSnapshot
         let isLocalRecovery = gateway?.restoredLocalMultiplexerAttachment?.isHerdrControl == true
-        let maySelectInitialTab = tabsModel.maySelectInitialMultiplexerTab(gatewayTabID: gatewayTabID)
+        let declined = tabsModel.cancelledHerdrRestoreOwner == gatewayUUID
+        if declined { tabsModel.cancelledHerdrRestoreOwner = nil }
+        let keepGateway = (isLocalRecovery || declined) && gatewayTabID != nil
+            && tabsModel.selectedTabID == gatewayTabID && tabsModel.pendingHerdrSelection?.gatewayTerminalUUID != gatewayUUID
+        if keepGateway, let gatewayTabID {
+            didAutoHideGateway = true
+            tabsModel.tab(withID: gatewayTabID)?.pendingHiddenTmuxGatewayRestore = false
+        }
+        let maySelectInitialTab = !keepGateway && tabsModel.maySelectInitialMultiplexerTab(gatewayTabID: gatewayTabID)
         hasProcessedInitialSnapshot = true
         if !snapshot.tabs.isEmpty { newTabError = nil }
         workspaces = Dictionary(uniqueKeysWithValues: snapshot.workspaces.map { ($0.workspace_id, $0) })
@@ -858,7 +866,7 @@ extension HerdrController {
         let restored = tabsModel.pendingHerdrSelection.flatMap {
             $0.gatewayTerminalUUID == gatewayUUID ? $0 : nil
         }
-        if restored != nil { tabsModel.pendingHerdrSelection = nil }
+        if restored != nil { tabsModel.pendingProjection = nil }
         // The gateway tab was held off screen while its selection was pending.
         // Whatever gets selected below re-syncs; this covers staying put.
         defer { tabsModel.syncDisplayedTab() }

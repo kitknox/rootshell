@@ -1201,7 +1201,8 @@ final class TmuxController {
         guard treeChanged || layoutChanged else { return true }
 
         // Re-run reveal gating for a placeholder that was shown before its panes existed.
-        tabsModel.syncDisplayedTab()
+        let host = hostTabsModel(forWindowId: windowId)
+        if host.selectedTabID == tab.id { host.syncDisplayedTab() }
 
         // tmux reflowed these panes; force a size sync after layout, since a tiny
         // frame change would otherwise skip set_size and leave a stale frame.
@@ -1487,6 +1488,17 @@ final class TmuxController {
     /// Once per attachment, so a manual "Show Gateway Tab" isn't re-hidden.
     private var didAutoHideGatewayOnAttach = false
 
+    /// A resumed gateway already has a local selection, including an
+    /// explicitly opened Gateway during recovery. Only a fresh attach
+    /// should navigate to the server's current window.
+    func preserveRestoredSelection(gatewayTabID: UUID?) {
+        hasProcessedInitialFocus = true
+        if let gatewayTabID, tabsModel.selectedTabID == gatewayTabID {
+            didAutoHideGatewayOnAttach = true
+            tabsModel.tab(withID: gatewayTabID)?.pendingHiddenTmuxGatewayRestore = false
+        }
+    }
+
     /// Marks the tab control mode was launched from. Idempotent.
     func markGatewayTab(ownerView: Ghostty.TerminalView) {
         // (id=tmux-apply-tabsmodel-guard)
@@ -1749,16 +1761,9 @@ final class TmuxController {
         enforceGatewayVisibleWhenGroupHidden()
 
         // Placeholders still awaiting here are orphans; ensureWindow ran first.
-        let placeholderHostIds = hostIdsBeforePrune.union(windowHostIds.values)
-        for hostId in placeholderHostIds {
-            let model = TerminalWindowRegistry.tabsModel(for: hostId)
-                ?? TmuxWindowRegistry.tabsModel(for: hostId)
-            model?.tabs.removeAll { t in
-                t.awaitingTmuxReconcile &&
-                t.owningGatewayTerminalUUID == ownerTerminalUUID &&
-                !(t.pendingTmuxWindowId.map { windowIds.contains($0) } ?? false)
-            }
-        }
+        // Include secondary scenes whose only saved window vanished, so
+        // there is no longer a live window-to-host mapping for that scene.
+        TmuxWindowRegistry.removeAwaitingPlaceholders(ownerTerminalUUID: ownerTerminalUUID, keeping: windowIds)
 
         // All windows gone after having some: control mode ended (`%exit`).
         TmuxDebugLogger.shared.event("PRUNE", "removedPanes=\(priorPaneCount - paneViews.count) removedWindows=\(priorWindowCount - windowTabs.count) windowsRemaining=\(windowTabs.count)")
@@ -1795,7 +1800,8 @@ final class TmuxController {
                             NotificationCenter.default.post(name: .closeSplit, object: gatewayView)
                         }
                     }
-                } else {
+                } else if let model = modelContainingTab(id: gatewayTab.id),
+                          model.selectedTab == nil || model.selectedTabID == gatewayTab.id {
                     selectTab(gatewayTab.id)
                     // The tmux group dissolved; rescope to the gateway's new group.
                     // (id=tmux-detach-regroup)
@@ -1810,6 +1816,7 @@ final class TmuxController {
                 guard let selectedID = snapshot.selectedID,
                       let model = TerminalWindowRegistry.tabsModel(for: hostId)
                         ?? TmuxWindowRegistry.tabsModel(for: hostId),
+                      model.selectedTabID == selectedID,
                       !model.tabs.contains(where: { $0.id == selectedID }),
                       let neighborID = survivingGroupedOrNearestNeighbor(
                         in: model,
@@ -3088,16 +3095,32 @@ enum TmuxWindowRegistry {
     }
 
     @discardableResult
-    static func removeAwaitingPlaceholders(ownerTerminalUUID owner: UUID) -> Int {
+    static func removeAwaitingPlaceholders(ownerTerminalUUID owner: UUID, keeping live: Set<Int> = []) -> Int {
         var removed = 0
         for (windowId, model) in liveModels() {
-            let before = model.tabs.count
-            model.tabs.removeAll { tab in
-                tab.awaitingTmuxReconcile && tab.owningGatewayTerminalUUID == owner
+            let stale = Set(model.tabs.compactMap { tab -> UUID? in
+                guard tab.awaitingTmuxReconcile, tab.owningGatewayTerminalUUID == owner,
+                      tab.pendingTmuxWindowId.map(live.contains) != true else { return nil }
+                return tab.id
+            })
+            guard !stale.isEmpty else { continue }
+            let needsSelection = model.selectedTabID.map(stale.contains) == true
+            model.tabs.removeAll { stale.contains($0.id) }
+            removed += stale.count
+            guard needsSelection else { continue }
+
+            // Repair only the affected scene. Prefer a surviving sibling
+            // over the gateway, which may itself be about to auto-hide.
+            let sibling = model.tabs.first {
+                $0.owningGatewayTerminalUUID == owner && !$0.isHiddenTmuxWindow
+                    && $0.tmuxWindowId.map(live.contains) == true
             }
-            let delta = before - model.tabs.count
-            guard delta > 0 else { continue }
-            removed += delta
+            if let fallback = sibling ?? model.tabs.first(where: { $0.splitTree.contains { $0.uuid == owner } }) {
+                fallback.isHiddenTmuxWindow = false
+                fallback.pendingHiddenTmuxGatewayRestore = false
+                model.selectedTabID = fallback.id
+                model.pendingScrollToTabID = fallback.id
+            }
             model.repairSelectionIfNeeded()
             TerminalWindowRegistry.refreshSelectionAfterMutation(in: windowId, allowFocus: false)
         }
@@ -3147,6 +3170,9 @@ extension Ghostty.TerminalView {
                 windowId: windowId,
                 ownerTerminalUUID: uuid)
             tmuxController = controller
+            if restoredWasTmuxGateway || isRestoringLocalTmux {
+                controller.preserveRestoredSelection(gatewayTabID: containingTabID)
+            }
             // Flush session info that arrived before the controller existed.
             // ROOTSHELL-TMUX (id=tmux-session-info-stash)
             if let ssh = connectionConfig.underlyingSSHConfig {

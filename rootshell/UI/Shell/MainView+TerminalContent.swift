@@ -207,8 +207,7 @@ extension MainView {
             // Reconnection overlay for restored sessions
             reconnectionOverlay
 
-            // tmux -CC window placeholder restored from disk, awaiting reconcile
-            tmuxReconnectingOverlay
+            multiplexerRestoreOverlay
 
             // Detach banner lives on MainView’s content area (not here) so it
             // still shows after tmux -CC prune empties every tab.
@@ -321,35 +320,27 @@ extension MainView {
     }
     #endif
 
-    /// Overlay shown when the selected tab is a restored tmux -CC window
-    /// PLACEHOLDER still awaiting its reconcile (the gateway is reattaching the
-    /// live `tmux -CC` over tssh). Disappears automatically when the controller
-    /// adopts the placeholder (`awaitingTmuxReconcile` -> false, fills it with
-    /// live panes) or the resume watchdog removes the tab.
+    /// Keep the surrounding chrome interactive. Password and retry
+    /// prompts take precedence over passive progress for a carrying shell.
     @ViewBuilder
-    var tmuxReconnectingOverlay: some View {
-        if terminals.indices.contains(selectedTabIndex),
-           terminals[selectedTabIndex].awaitingTmuxReconcile {
-            let tab = terminals[selectedTabIndex]
-            if tab.splitTree.isEmpty {
-                tmuxReconnectRecoveryPanel(for: tab)
-            } else {
-                tmuxReconnectStatusPill
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // Purely informational — never swallow touches. Without this
-                    // the overlay blocks gestures over the terminal area while a
-                    // restored tmux -CC window reconnects.
+    var multiplexerRestoreOverlay: some View {
+        if let tab = tabsModel.selectedTab,
+           tab.focusedTerminal?.state.showsReconnectionOverlay != true {
+            if tab.awaitingTmuxReconcile {
+                RestoreStatus(title: tab.title, message: "Reconnecting tmux…") {
+                    if tab.splitTree.isEmpty {
+                        tmuxReconnectActionButtons(for: tab, gatewayAvailable: tmuxReconnectGatewayTab(for: tab) != nil)
+                    }
+                }
+                .id(tab.id)
+                .allowsHitTesting(tab.splitTree.isEmpty)
+            } else if tabsModel.displayedTabID == nil,
+                      tabsModel.pendingProjection != nil {
+                RestoreStatus(title: tab.title, message: "Restoring session…") { EmptyView() }
+                    .id(tab.id)
                     .allowsHitTesting(false)
             }
         }
-    }
-
-    private var tmuxReconnectStatusPill: some View {
-        tmuxReconnectStatusRow
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: 400)
-            .bannerBackground()
     }
 
     /// Post-detach / already-attached / missing-mux banner. Hosted above both
@@ -408,36 +399,6 @@ extension MainView {
             .transition(.move(edge: .top).combined(with: .opacity))
             .animation(.easeInOut(duration: 0.2), value: muxDetachBanner)
         }
-    }
-
-    private var tmuxReconnectStatusRow: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            Text("Reconnecting tmux…")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func tmuxReconnectRecoveryPanel(for tab: TabModel) -> some View {
-        let gatewayTab = tmuxReconnectGatewayTab(for: tab)
-        return ZStack {
-            Color.clear
-                .allowsHitTesting(false)
-            VStack(spacing: 12) {
-                tmuxReconnectStatusRow
-                    .frame(maxWidth: 360, maxHeight: nil)
-
-                tmuxReconnectActionButtons(for: tab, gatewayAvailable: gatewayTab != nil)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .bannerBackground()
-            .frame(maxWidth: 420)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func tmuxReconnectActionButtons(for tab: TabModel, gatewayAvailable: Bool) -> some View {
@@ -2310,6 +2271,58 @@ private struct TerminalSessionDiscoveryOverlayHost: View {
                     }
                 )
             }
+        }
+    }
+}
+
+/// Fast restores leave only the themed backdrop. A longer wait identifies
+/// the destination and then offers recovery without flashing destructive
+/// controls under a finger as the window opens.
+struct RestoreStatus<Actions: View>: View {
+    let title: String?
+    let message: LocalizedStringKey
+    @ViewBuilder let actions: () -> Actions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+    @State private var showActions = false
+
+    var body: some View {
+        ZStack {
+            if visible {
+                VStack(spacing: 14) {
+                    HStack(spacing: 12) {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            if let title, !title.isEmpty {
+                                Text(verbatim: title)
+                                    .font(.headline)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Text(message)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    if showActions { actions() }
+                }
+                .padding(16)
+                .bannerBackground()
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 12)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { visible = true }
+                try await Task.sleep(for: .milliseconds(1200))
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { showActions = true }
+            } catch { return }
         }
     }
 }

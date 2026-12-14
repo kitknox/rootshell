@@ -964,8 +964,97 @@ final class TabModel: Identifiable {
 final class TabsModel {
     @ObservationIgnored weak var tabCloseEffectStage: TabCloseEffectStage?
     @ObservationIgnored private(set) var selectionRevision: UInt64 = 0
-    /// Held until the herdr gateway's first snapshot; selecting another tab cancels it.
-    @ObservationIgnored var pendingHerdrSelection: SerializableHerdrSelection?
+    /// One projected destination per window. Its gateway occupies the
+    /// selection until the first snapshot or a newer local selection.
+    enum PendingProjection {
+        case herdr(SerializableHerdrSelection)
+        case core(SerializableHerdrCoreSelection)
+        case rex(UUID, windowID: String)
+
+        var owner: UUID {
+            switch self {
+            case .herdr(let target): target.gatewayTerminalUUID
+            case .core(let target): target.gatewayTerminalUUID
+            case .rex(let owner, _): owner
+            }
+        }
+    }
+
+    var pendingProjection: PendingProjection? {
+        didSet {
+            if oldValue?.owner != pendingProjection?.owner {
+                revealedProjectionOwner = nil
+            }
+        }
+    }
+
+    /// Visibility and navigation have separate lifetimes. An authentication
+    /// prompt, retry or deadline can expose the gateway while its destination
+    /// still needs to survive an autosave and the next successful snapshot.
+    @ObservationIgnored private var revealedProjectionOwner: UUID?
+    @ObservationIgnored var cancelledHerdrRestoreOwner: UUID?
+    @ObservationIgnored private var gatewayRevealTask: Task<Void, Never>?
+    @ObservationIgnored private var heldGatewayViews: [Ghostty.TerminalView] = []
+
+    private func releaseGatewayKeyboard(restoreFocus: Bool) {
+        guard !heldGatewayViews.isEmpty else { return }
+        for view in heldGatewayViews {
+            view.setWaitingForGatewayReveal(false, restoreFocus: restoreFocus)
+        }
+        heldGatewayViews.removeAll()
+    }
+
+    var pendingHerdrSelection: SerializableHerdrSelection? {
+        guard case .herdr(let target) = pendingProjection else { return nil }
+        return target
+    }
+
+    func pendingRexWindow(for gateway: UUID) -> String? {
+        guard case .rex(let owner, let windowID) = pendingProjection, owner == gateway else { return nil }
+        return windowID
+    }
+
+    /// A carrying shell is ready, so a missing controller now means
+    /// auto-attach was suppressed, unsupported or could not start.
+    func gatewayStartupCompleted(owner: UUID) {
+        if HerdrController.controller(forGateway: owner) == nil {
+            finishHerdrRestore(owner: owner)
+        }
+        guard let target = pendingProjection, target.owner == owner else { return }
+        switch target {
+        case .core where HerdrCoreController.controller(forGateway: owner) == nil,
+             .rex where RexController.controller(forGateway: owner) == nil:
+            finishProjectionRestore(owner: owner)
+        default: break
+        }
+    }
+
+    func revealRestoringGateway(owner: UUID) {
+        guard pendingProjection?.owner == owner, revealedProjectionOwner != owner else { return }
+        revealedProjectionOwner = owner
+        syncDisplayedTab()
+    }
+
+    func userDidInteractWithGateway(tabID: UUID?) {
+        guard let tabID, selectedTabID == tabID, displayedTabID == tabID,
+              let target = pendingProjection, target.owner == revealedProjectionOwner else { return }
+        cancelledHerdrRestoreOwner = pendingHerdrSelection?.gatewayTerminalUUID
+        pendingProjection = nil
+    }
+
+    func finishHerdrRestore(owner: UUID) {
+        // Cancellation already cleared the destination. Its one-shot focus
+        // decision must not survive a failed or stopped attachment.
+        if cancelledHerdrRestoreOwner == owner { cancelledHerdrRestoreOwner = nil }
+        if pendingHerdrSelection?.gatewayTerminalUUID == owner { finishProjectionRestore(owner: owner) }
+    }
+
+    func finishProjectionRestore(owner: UUID) {
+        guard pendingProjection?.owner == owner else { return }
+        pendingProjection = nil
+        syncDisplayedTab()
+    }
+
     var tabs: [TabModel] = [] {
         didSet {
             indexByIDCache = nil
@@ -1014,6 +1103,14 @@ final class TabsModel {
         didSet {
             guard oldValue != selectedTabID else { return }
             selectionRevision &+= 1
+            releaseGatewayKeyboard(restoreFocus: false)
+            gatewayRevealTask?.cancel()
+            gatewayRevealTask = nil
+            if let owner = pendingProjection?.owner,
+               selectedTab?.splitTree.contains(where: { $0.uuid == owner }) != true {
+                cancelledHerdrRestoreOwner = pendingHerdrSelection?.gatewayTerminalUUID
+                pendingProjection = nil
+            }
             if let oldValue, let oldTab = tab(withID: oldValue), oldTab.isSelectedInWindow {
                 oldTab.isSelectedInWindow = false
             }
@@ -1025,10 +1122,6 @@ final class TabsModel {
             }
             if let newValue = selectedTabID {
                 removeWarmTabTracking(newValue)
-            }
-            if let pending = pendingHerdrSelection,
-               selectedTab?.splitTree.terminalLeaves.contains(where: { $0.uuid == pending.gatewayTerminalUUID }) != true {
-                pendingHerdrSelection = nil
             }
             beginTabSwitchAnimationGate()
             let currentTab = selectedTab
@@ -1056,6 +1149,15 @@ final class TabsModel {
     var displayedTabID: UUID? {
         didSet {
             guard oldValue != displayedTabID else { return }
+            if displayedTabID == selectedTabID {
+                if let owner = pendingProjection?.owner {
+                    revealedProjectionOwner = owner
+                    for view in selectedTab?.splitTree.terminalLeaves ?? [] {
+                        view.revealedGatewayModel = self
+                    }
+                }
+                releaseGatewayKeyboard(restoreFocus: true)
+            }
             if let oldValue, let oldTab = tab(withID: oldValue), oldTab.isDisplayedInWindow {
                 oldTab.isDisplayedInWindow = false
             }
@@ -2611,32 +2713,46 @@ final class TabsModel {
     }
 
     /// A failed or ended controller lifts the hold so its error card shows.
-    private func isAwaitingHerdrRestoreReveal(for tab: TabModel) -> Bool {
-        guard let pending = pendingHerdrSelection,
-              tab.splitTree.terminalLeaves.contains(where: { $0.uuid == pending.gatewayTerminalUUID })
-        else { return false }
-        guard let controller = HerdrController.controller(forGateway: pending.gatewayTerminalUUID) else { return true }
-        // A transient connect failure with a retry queued is still "connecting".
-        return !controller.didEnd && (controller.connectionError == nil || controller.isReconnectPending)
+    private func isAwaitingGatewayReveal(for tab: TabModel) -> Bool {
+        guard let projection = pendingProjection, revealedProjectionOwner != projection.owner,
+              tab.splitTree.contains(where: { $0.uuid == projection.owner }) else { return false }
+        switch projection {
+        case .herdr:
+            guard let controller = HerdrController.controller(forGateway: projection.owner) else { return true }
+            return !controller.didEnd && (controller.connectionError == nil || controller.isReconnectPending)
+        case .core:
+            guard let controller = HerdrCoreController.controller(forGateway: projection.owner) else { return true }
+            return !controller.didEnd && controller.phase == .connecting
+        case .rex:
+            guard let controller = RexController.controller(forGateway: projection.owner) else { return true }
+            // Reused connections can be connected while attaching a saved session.
+            return !controller.didEnd && (controller.phase == .connecting || controller.phase == .connected)
+        }
     }
 
-    /// Honors the herdr restore hold.
+    /// Keep the gateway off screen while its projected tab returns.
     func displaySelectedTabImmediately() {
         guard let selectedTabID, let tab = selectedTab else { return }
-        if isAwaitingHerdrRestoreReveal(for: tab) {
-            scheduleHerdrRevealFailOpen(generation: displayRevealGeneration, targetID: tab.id)
+        if isAwaitingGatewayReveal(for: tab) {
+            scheduleGatewayReveal(targetID: tab.id)
             return
         }
         displayedTabID = selectedTabID
     }
 
-    /// Last resort for a host that neither answers nor errors.
-    private func scheduleHerdrRevealFailOpen(generation: Int, targetID: UUID) {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(10))
-            guard let self, self.displayRevealGeneration == generation else { return }
-            guard self.displayedTabID != targetID, self.selectedTabID == targetID else { return }
-            Ghostty.logger.warning("herdr gateway reveal timed out waiting for its snapshot; revealing anyway")
+    /// One deadline per selection. Background topology changes can call
+    /// syncDisplayedTab repeatedly and must never postpone access to recovery.
+    private func scheduleGatewayReveal(targetID: UUID) {
+        guard gatewayRevealTask == nil, displayedTabID != targetID else { return }
+        heldGatewayViews = selectedTab?.splitTree.terminalLeaves ?? []
+        for view in heldGatewayViews {
+            view.setWaitingForGatewayReveal(true, restoreFocus: false)
+        }
+        gatewayRevealTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            guard let self, self.selectedTabID == targetID else { return }
+            self.gatewayRevealTask = nil
+            guard self.displayedTabID != targetID else { return }
             self.displayedTabID = targetID
         }
     }
@@ -2691,10 +2807,12 @@ final class TabsModel {
             return
         }
         // Don't flash the gateway card before it selects its saved tab.
-        if isAwaitingHerdrRestoreReveal(for: target) {
-            scheduleHerdrRevealFailOpen(generation: generation, targetID: target.id)
+        if isAwaitingGatewayReveal(for: target) {
+            scheduleGatewayReveal(targetID: target.id)
             return
         }
+        gatewayRevealTask?.cancel()
+        gatewayRevealTask = nil
         if displayedTabID == target.id {
             // Settled, unless a placeholder just received its first panes.
             let isFirstContent = !target.splitTree.isEmpty

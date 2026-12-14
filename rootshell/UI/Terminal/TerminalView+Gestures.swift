@@ -1723,6 +1723,10 @@ extension Ghostty.TerminalView {
     /// A key release passes `endsOneShotKeyboard: false`: it may belong to a
     /// press made before the one-shot keyboard opened.
     func noteUserInput(endsOneShotKeyboard: Bool = true) {
+        if endsOneShotKeyboard, let model = revealedGatewayModel {
+            revealedGatewayModel = nil
+            model.userDidInteractWithGateway(tabID: containingTabID)
+        }
         guard !dictationDelivering else { return }
         userInputGeneration &+= 1
         if endsOneShotKeyboard {
