@@ -2155,6 +2155,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                     contact.consumed = true
                     while !Task.isCancelled, self.contacts[id] === contact, self.canSend {
                         self.perform(key.key)
+                        self.feedback()
                         try? await Task.sleep(for: .milliseconds(45))
                     }
                 case .text(" ") where !self.isToolbarOnly:
