@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  Presents the vertical tab sidebar:
-//  - iPhone: standard .sheet() (full screen, terminal not visible behind)
+//  - iPhone: bottom-up UIKit overlay, leaving the Duo side rail exposed
 //  - iPad/Catalyst: LEFT-side UIKit overlay, mirroring the connection
 //    sidebar's pattern (ConnectionSidebarModifier). Deliberately NOT a
 //    fullScreenCover: covers share UIKit's one-presentation slot with the
@@ -142,7 +142,7 @@ private struct TabSidebarUIKitOverlay<SidebarContent: View>: UIViewControllerRep
                 colorScheme: colorScheme,
                 onClose: onClose,
                 sidebarContent: sidebarContent
-            ))
+            ).environment(\.duoLayout, context.environment.duoLayout))
         )
         installer.installIfNeeded()
     }
@@ -487,6 +487,7 @@ private final class TabSidebarOverlayViewController: SidePanelOverlayViewControl
 // MARK: - Panel View
 
 private struct TabSidebarPanelView<SidebarContent: View>: View {
+    @Environment(\.duoLayout) private var duoLayout
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let themeColors: SheetThemeColors?
     let accentColor: Color?
@@ -510,14 +511,14 @@ private struct TabSidebarPanelView<SidebarContent: View>: View {
 
     @Setting(Settings.Window.hideTitleBar) private var hideWindowTitleBar
 
-    /// With the title bar hidden the OS may still report a top safe-area
-    /// inset for chrome that isn't there, leaving a gap above the panel;
-    /// extend to the top edge like the main content does.
-    private var hiddenTitlebarTopEdges: Edge.Set {
+    private var ignoredTopEdges: Edge.Set {
         #if targetEnvironment(macCatalyst)
+        // The OS may still reserve space for a hidden title bar.
         hideWindowTitleBar ? .top : []
         #else
-        []
+        // On the closed Duo the panel ends before the side rail, which
+        // already contains the camera and status items.
+        usesCompactLayout && duoLayout.extendsTerminalToVerticalEdges ? .top : []
         #endif
     }
 
@@ -597,7 +598,7 @@ private struct TabSidebarPanelView<SidebarContent: View>: View {
         .shadow(color: .black.opacity(0.3), radius: 20, x: usesCompactLayout ? 0 : 5, y: usesCompactLayout ? -5 : 0)
         .tint(accentColor)
         .ignoresSafeArea(.keyboard)
-        .ignoresSafeArea(.container, edges: hiddenTitlebarTopEdges)
+        .ignoresSafeArea(.container, edges: ignoredTopEdges)
         .onKeyPress(.escape) {
             onClose()
             return .handled

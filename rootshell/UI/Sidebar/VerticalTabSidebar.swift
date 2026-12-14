@@ -246,6 +246,7 @@ struct VerticalTabSidebar: View {
     #if !os(visionOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
+    @Environment(\.duoLayout) private var duoLayout
     @State private var panelHeight: CGFloat = 0
     @State private var scrollActivityBox = SidebarScrollActivityBox()
     let tabsModel: TabsModel
@@ -845,7 +846,8 @@ struct VerticalTabSidebar: View {
         .padding(.leading, 16)
         // List inset + row inset, to share the rows' trailing rail.
         .padding(.trailing, 16)
-        .padding(.top, 12)
+        // The grabber already separates the buttons from the display edge.
+        .padding(.top, usesCompactLayout && !isDocked && duoLayout.extendsTerminalToVerticalEdges ? 0 : 12)
         .padding(.bottom, 4)
     }
 
