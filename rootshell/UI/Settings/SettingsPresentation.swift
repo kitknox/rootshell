@@ -174,7 +174,13 @@ struct SettingsSheetModifier: ViewModifier {
                 .sheet(isPresented: $showSettings, onDismiss: { onDismiss?() }) {
                     SettingsView(initialDestination: settingsDestination)
                         .environment(\.openHTTPCapture, openHTTPCapture)
-                        .themedSheet(themeColors: themeColors, accentColor: accentColor, colorScheme: colorScheme)
+                        .sheetPalette(themeColors, accentColor: accentColor)
+                        // Keep the theme local to Settings. A light presentation
+                        // override flashes above the tabs as iOS scales down
+                        // the presenting view in a dark window.
+                        .transformEnvironment(\.colorScheme) { scheme in
+                            if let colorScheme { scheme = colorScheme }
+                        }
                 }
         } else {
         #if os(visionOS)

@@ -120,9 +120,7 @@ struct ThemedSheetContent: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.sheetThemeColors, themeColors)
-            .environment(\.themeLabels, themeColors?.labels)
-            .tint(accentColor)
+            .sheetPalette(themeColors, accentColor: accentColor)
             .optionalPreferredColorScheme(colorScheme)
             #if canImport(UIKit)
             .background {
@@ -177,6 +175,12 @@ private struct PresentationStyleOverrideReset: UIViewRepresentable {
 #endif
 
 extension View {
+    func sheetPalette(_ colors: SheetThemeColors?, accentColor: Color?) -> some View {
+        environment(\.sheetThemeColors, colors)
+            .environment(\.themeLabels, colors?.labels)
+            .tint(accentColor)
+    }
+
     func themedList() -> some View { modifier(ThemedListStyle()) }
     func themedRow() -> some View { modifier(ThemedRowBackground()) }
 

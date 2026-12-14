@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct SettingsSyncRows: View {
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
     @State private var syncManager = CloudKitSyncManager.shared
     @State private var coordinator = SettingsSyncCoordinator.shared
     @State private var isBusy = false
@@ -37,6 +38,7 @@ struct SettingsSyncRows: View {
         .themedRow()
         .sheet(item: $mergePreview) { preview in
             SettingsSyncMergeSheet(preview: preview) { mergePreview = nil }
+                .themedSubSheet(sheetThemeColors)
         }
 
         if isEnabled {

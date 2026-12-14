@@ -9,6 +9,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct FontSettingsView: View {
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
     @ObservedObject private var fontManager = FontManager.shared
     @State private var showingFileImporter = false
     @State private var importError: String?
@@ -330,6 +331,7 @@ struct FontSettingsView: View {
                     }
                 }
             }
+            .themedSubSheet(sheetThemeColors)
         }
         .alert("Not a Monospace Font", isPresented: $showingNotMonospace) {
             Button("OK") {}

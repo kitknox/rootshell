@@ -34,6 +34,7 @@ struct ConfigFileSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showEditor) {
             ConfigFileEditorSheet(url: manager.activeURL) { manager.reload() }
+                .themedSubSheet(sheetThemeColors)
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.plainText, .data, .item]) { result in
             if case .success(let url) = result { manager.setExternalFile(url) }
