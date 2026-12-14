@@ -12,10 +12,12 @@ struct RoamSettingsView: View {
     @Setting(Settings.Roam.predictionMode) private var defaultPredictionMode
     @Setting(Settings.Roam.trzszTransportMode) private var defaultTransportMode
     @Setting(Settings.Roam.trzszKeepPendingInput) private var keepPendingInput
+    @Setting(Settings.Roam.moshUDPPorts) private var moshPorts
+    @State private var moshPortsDraft: (original: String, text: String)?
     @State private var trzszPortMin: String = ""
     @State private var trzszPortMax: String = ""
 
-    private enum Field: Hashable { case portMin, portMax }
+    private enum Field: Hashable { case moshPorts, portMin, portMax }
     @FocusState private var focusedField: Field?
 
     var body: some View {
@@ -77,6 +79,18 @@ struct RoamSettingsView: View {
                     description: "Isolate Mosh rendering from the primary terminal screen."
                 )
                 .themedRow()
+
+                MoshPortField(text: Binding(
+                    get: { moshPortsDraft?.text ?? moshPorts },
+                    set: { moshPortsDraft = (moshPortsDraft?.original ?? moshPorts, $0) }
+                ), fallback: .standard, setting: Settings.Roam.moshUDPPorts)
+                .focused($focusedField, equals: .moshPorts)
+                .themedRow()
+                .onChange(of: moshPorts) { moshPortsDraft = nil }
+                .onChange(of: focusedField) { old, _ in
+                    if old == .moshPorts { saveMoshPorts() }
+                }
+                .onDisappear { saveMoshPorts() }
 
                 NavigationLink {
                     MoshHolePunchGuideView()
@@ -180,8 +194,8 @@ struct RoamSettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     portRangeRow(
                         protocol: "mosh-server",
-                        range: "60000–61000",
-                        note: "1,001 ports. The server picks one port per session from this range."
+                        range: (MoshPortRange(rawValue: moshPorts) ?? .standard).rawValue,
+                        note: "The server picks one port per session from this range."
                     )
 
                     Divider()
@@ -197,7 +211,7 @@ struct RoamSettingsView: View {
             } header: {
                 Text("UDP Port Requirements")
             } footer: {
-                Text("Open these UDP port ranges inbound on your server firewall. Each active session consumes one port. The ranges are non-overlapping by default so both protocols can run on the same host.")
+                Text("Open these UDP port ranges inbound on your server firewall. Each active session consumes one port.")
             }
         }
         .themedList()
@@ -276,6 +290,22 @@ struct RoamSettingsView: View {
         return ""
     }
 
+    private func saveMoshPorts() {
+        // Only commit complete edits. A partially typed range may look like a single port.
+        guard let draft = moshPortsDraft else { return }
+        // A sync or config reload can race the focus change, before onChange runs.
+        guard draft.original == moshPorts, !SettingFileLock.isReadOnly(Settings.Roam.moshUDPPorts.name) else {
+            moshPortsDraft = nil
+            return
+        }
+        switch MoshPortRange.Input(draft.text) {
+        case .inherit: _moshPorts.reset()
+        case .range(let range): moshPorts = range.rawValue
+        case .invalid: return
+        }
+        moshPortsDraft = nil
+    }
+
     private func syncPortToDefaults(key: SettingKey<Int>, value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         if let intValue = Int(trimmed), intValue >= 1024, intValue <= 65535 {
@@ -313,5 +343,33 @@ struct RoamSettingsView: View {
 #Preview {
     NavigationView {
         RoamSettingsView()
+    }
+}
+
+struct MoshPortField: View {
+    @Binding var text: String
+    let fallback: MoshPortRange
+    var setting: SettingKey<String>? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                if let setting {
+                    Text("UDP Port Range").settingRow(setting)
+                } else {
+                    Text("UDP Port Range")
+                }
+                Spacer()
+                TextField(fallback.rawValue, text: $text)
+                    .disabled(setting.map { SettingFileLock.isReadOnly($0.name) } ?? false)
+                    .keyboardType(.numbersAndPunctuation)
+                    .multilineTextAlignment(.trailing)
+            }
+            if MoshPortRange.Input(text) == .invalid {
+                Text("Enter a port or an ascending range from 1024 to 65535, such as 60060:60069.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
     }
 }

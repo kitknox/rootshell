@@ -410,11 +410,12 @@ usage: sftp [-P port] [-i identity] [-J jump_host] [-o option] [user@]host
         let examplesHeader = String(localized: "Examples:", comment: "Command help: examples section header")
 
         let helpText = """
-usage: roam [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--herdr|--zmx] [--predict mode] [--predict-overwrite] destination
-       mosh [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--herdr|--zmx] [--predict mode] [--predict-overwrite] destination
+usage: roam [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--herdr|--zmx] [--port N[:N]] [--predict mode] [--predict-overwrite] destination
+       mosh [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--herdr|--zmx] [--port N[:N]] [--predict mode] [--predict-overwrite] destination
 
 \(optionsHeader)
-  -p port         \(String(localized: "Connect to this port (default: 22)", comment: "Mosh help: -p option"))
+  -p port         \(String(localized: "SSH port (default: 22)", comment: "Mosh help: -p option"))
+  --port N[:N]    \(String(localized: "Mosh UDP port or inclusive range", comment: "Mosh help: --port option"))
   -l user         \(String(localized: "Log in as this user", comment: "Mosh help: -l option"))
   -i identity     \(String(localized: "Use this key (matches saved key names)", comment: "Mosh help: -i option"))
   -J jumphost     \(String(localized: "Connect via jump host (ProxyJump)", comment: "Mosh help: -J option"))
@@ -450,6 +451,7 @@ usage: roam [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--h
   mosh -p 2222 admin@server
   roam -i mykey user@host
   roam -AA user@host
+  mosh --port=60060:60069 user@host
   mosh --predict=adaptive user@host
   roam -J bastion user@internal
   mosh --tmux user@host

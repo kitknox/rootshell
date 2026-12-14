@@ -188,6 +188,7 @@
 		47AF04970000000000000C02 /* rootshell/Features/Multiplexer/PaneZoomSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF04970000000000000B02 /* rootshell/Features/Multiplexer/PaneZoomSelection.swift */; };
 		47AF04990000000000000A01 /* rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF04990000000000000B01 /* rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift */; };
 		47AF04A10000000000000A01 /* rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF04A10000000000000B01 /* rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift */; };
+		47AF08540000000000000A01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */; };
 		47AF05740000000000000A01 /* rootshell/Core/Terminal/TerminalURLRequestParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05740000000000000B01 /* rootshell/Core/Terminal/TerminalURLRequestParser.swift */; };
 		47AF05740000000000000A02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05740000000000000B02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift */; };
 		47AF05880000000000000A01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05880000000000000B01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift */; };
@@ -777,6 +778,7 @@
 		47AF04970000000000000B03 /* rootshell/UI/Terminal/PaneZoomPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Terminal/PaneZoomPickerView.swift; sourceTree = SOURCE_ROOT; };
 		47AF04990000000000000B01 /* rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift; sourceTree = SOURCE_ROOT; };
 		47AF04A10000000000000B01 /* rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift; sourceTree = SOURCE_ROOT; };
+		47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Config/MoshPortRange.swift; sourceTree = SOURCE_ROOT; };
 		47AF05740000000000000B01 /* rootshell/Core/Terminal/TerminalURLRequestParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalURLRequestParser.swift; sourceTree = SOURCE_ROOT; };
 		47AF05740000000000000B02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalClipboardURLRequest.swift; sourceTree = SOURCE_ROOT; };
 		47AF05880000000000000B01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Askpass/RemoteAskpassProtocol.swift; sourceTree = SOURCE_ROOT; };
@@ -1564,6 +1566,7 @@
 				47AF06510000000000000B01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift */,
 				47AF04990000000000000B01 /* rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift */,
 				47AF04A10000000000000B01 /* rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift */,
+				47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */,
 				47AF05740000000000000B01 /* rootshell/Core/Terminal/TerminalURLRequestParser.swift */,
 				47AF05740000000000000B02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift */,
 				47AF05880000000000000B01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift */,
@@ -2690,6 +2693,7 @@
 				47AF06510000000000000A01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift in Sources */,
 				47AF04990000000000000A01 /* rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift in Sources */,
 				47AF04A10000000000000A01 /* rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift in Sources */,
+				47AF08540000000000000A01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift in Sources */,
 				47AF05740000000000000A01 /* rootshell/Core/Terminal/TerminalURLRequestParser.swift in Sources */,
 				47AF05740000000000000A02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift in Sources */,
 				47AF05880000000000000A01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift in Sources */,

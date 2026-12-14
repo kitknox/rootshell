@@ -173,6 +173,15 @@ struct ConnectionProfile: Codable, Identifiable, Hashable, SyncableRecord {
     /// Empty envelopes are omitted so existing SSH profile JSON stays unchanged.
     var extensionPayload: ProfileExtensionPayload?
 
+    var moshUDPPorts: MoshPortRange? {
+        get { extensionPayload?.moshUDPPorts }
+        set {
+            var payload = extensionPayload ?? ProfileExtensionPayload()
+            payload.moshUDPPorts = newValue
+            extensionPayload = payload.isEmpty ? nil : payload
+        }
+    }
+
     /// Stored in the existing extensionData CloudKit envelope, not a new record field.
     var trzszConnectTimeoutSec: Int? {
         get { extensionPayload?.trzszConnectTimeoutSec.flatMap { (1...120).contains($0) ? $0 : nil } }

@@ -137,6 +137,7 @@ struct ProfileEditorSheet: View {
     @State private var trzszTransportMode: ProfileTransportMode = .default
     @State private var trzszMTU: String = ""
     @State private var trzszConnectTimeoutSec: String = ""
+    @State private var moshPorts = ""
     @State private var trzszPortMin: String = ""
     @State private var trzszPortMax: String = ""
     @State private var trzszServerPath: String = ""
@@ -643,6 +644,13 @@ struct ProfileEditorSheet: View {
             connectionSection
             if connectionProtocol == .trzsz {
                 advancedTSSHSection
+            } else if connectionProtocol == .mosh {
+                Section {
+                    MoshPortField(text: $moshPorts, fallback: MoshConfig.preferredUDPPorts)
+                        .id(Field.advanced)
+                } footer: {
+                    Text("Leave blank to use the UDP port range from Roam settings.")
+                }
             }
             deviceOverrideSection
         }
@@ -1711,6 +1719,10 @@ struct ProfileEditorSheet: View {
         Int(trzszConnectTimeoutSec.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    private var moshPortInput: MoshPortRange.Input {
+        connectionProtocol == .mosh ? MoshPortRange.Input(moshPorts) : .inherit
+    }
+
     private var firstInvalidField: Field? {
         if nameValidationMessage != nil { return .name }
         guard usesSSH else { return nil }
@@ -1718,6 +1730,7 @@ struct ProfileEditorSheet: View {
         if usernameValidationMessage != nil { return .username }
         if portValidationMessage != nil { return .port }
         if targetKeyValidationMessage != nil { return .authentication }
+        if moshPortInput == .invalid { return .advanced }
         if connectionProtocol == .trzsz && !isTrzszTimeoutValid { return .advanced }
         return nil
     }
@@ -1725,7 +1738,7 @@ struct ProfileEditorSheet: View {
     private func attemptSave(using proxy: ScrollViewProxy) {
         attemptedSave = true
         if let field = firstInvalidField {
-            if field == .advanced { showAdvancedTSSH = true }
+            if field == .advanced && connectionProtocol == .trzsz { showAdvancedTSSH = true }
             proxy.scrollTo(field, anchor: .center)
             focusedField = field == .authentication || field == .advanced ? nil : field
             return
@@ -1960,6 +1973,8 @@ struct ProfileEditorSheet: View {
                 return
             }
 
+            moshPorts = profile.moshUDPPorts?.rawValue ?? ""
+
             // Load TSSH advanced settings
             if let timeout = profile.trzszConnectTimeoutSec { trzszConnectTimeoutSec = "\(timeout)" }
             if let mtu = profile.trzszMTU { trzszMTU = "\(mtu)" }
@@ -2148,6 +2163,12 @@ struct ProfileEditorSheet: View {
     }
 
     private func saveProfile() {
+        let portOverride: MoshPortRange?
+        switch moshPortInput {
+        case .range(let range): portOverride = range
+        case .inherit: portOverride = nil
+        case .invalid: return
+        }
         guard connectionProtocol != .trzsz || isTrzszTimeoutValid else {
             errorMessage = trzszAdvancedWarning
             return
@@ -2338,6 +2359,7 @@ struct ProfileEditorSheet: View {
                 updated.trzszTransportMode = trzszTransportMode
                 updated.trzszMTU = Int(trzszMTU)
                 updated.trzszConnectTimeoutSec = parsedTrzszTimeout
+                updated.moshUDPPorts = portOverride
                 updated.trzszPortMin = Int(trzszPortMin)
                 updated.trzszPortMax = Int(trzszPortMax)
                 let trimmedServerPath = trzszServerPath.trimmingCharacters(in: .whitespaces)
@@ -2377,7 +2399,11 @@ struct ProfileEditorSheet: View {
                     vpnDNSServers: vpnDNSServers,
                     vpnExcludedRoutes: vpnExcludedRoutes,
                     vpnBlockQUIC: vpnBlockQUIC,
-                    extensionPayload: ProfileExtensionPayload(themeName: profileThemeName.isEmpty ? nil : profileThemeName, trzszConnectTimeoutSec: parsedTrzszTimeout)
+                    extensionPayload: ProfileExtensionPayload(
+                        themeName: profileThemeName.isEmpty ? nil : profileThemeName,
+                        trzszConnectTimeoutSec: parsedTrzszTimeout,
+                        moshUDPPorts: portOverride
+                    )
                 )
                 persistDraftShortcut(for: created.id)
             }
@@ -2443,6 +2469,7 @@ struct ProfileEditorSheet: View {
                 updated.folderPath = folderPath
                 updated.tags = tags
                 updated.connectionProtocol = .browser
+                updated.moshUDPPorts = nil
                 updated.browserConfig = config
                 updated.vncConfig = nil
                 updated.kvmConfig = nil
@@ -2515,6 +2542,7 @@ struct ProfileEditorSheet: View {
                 updated.folderPath = folderPath
                 updated.tags = tags
                 updated.connectionProtocol = .vnc
+                updated.moshUDPPorts = nil
                 updated.vncConfig = config
                 updated.kvmConfig = nil
                 updated.browserConfig = nil
@@ -2601,6 +2629,7 @@ struct ProfileEditorSheet: View {
                 updated.folderPath = folderPath
                 updated.tags = tags
                 updated.connectionProtocol = .kvm
+                updated.moshUDPPorts = nil
                 updated.kvmConfig = config
                 updated.vncConfig = nil
                 updated.browserConfig = nil

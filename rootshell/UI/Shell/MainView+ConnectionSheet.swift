@@ -509,7 +509,10 @@ extension MainView {
             }
         case .mosh:
             // Create Mosh connection
-            let moshConfig = MoshConfig(sshConfig: config)
+            let ports = sourceProfileID.flatMap {
+                ConnectionProfileManager.shared.profile(for: $0)?.moshUDPPorts
+            }
+            let moshConfig = MoshConfig(sshConfig: config, udpPorts: ports ?? MoshConfig.preferredUDPPorts)
             switch splitOption {
             case .newTab:
                 createMoshTab(with: moshConfig, sourceProfileID: sourceProfileID)

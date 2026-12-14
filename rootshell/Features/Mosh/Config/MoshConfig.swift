@@ -13,6 +13,10 @@ import Foundation
 struct MoshConfig: Codable, Hashable, Sendable {
     // MARK: - Settings
 
+    static var preferredUDPPorts: MoshPortRange {
+        MoshPortRange(rawValue: SettingsStore.shared.value(Settings.Roam.moshUDPPorts)) ?? .standard
+    }
+
     /// Reads the current alt-screen preference, defaulting to true when the
     /// key has never been written. Used by `VTDisplayRenderer` at session
     /// open and close so a toggle in Roam settings takes effect on the next
@@ -46,8 +50,8 @@ struct MoshConfig: Codable, Hashable, Sendable {
     var udpPortMax: Int
 
     /// UDP port range for mosh-server
-    var udpPortRange: ClosedRange<Int> {
-        udpPortMin...udpPortMax
+    var udpPorts: MoshPortRange {
+        MoshPortRange(low: udpPortMin, high: udpPortMax) ?? .standard
     }
 
     // MARK: - Prediction Settings
@@ -99,8 +103,7 @@ struct MoshConfig: Codable, Hashable, Sendable {
     /// Creates a new Mosh configuration
     /// - Parameters:
     ///   - sshConfig: SSH configuration for server spawn
-    ///   - udpPortMin: Minimum UDP port (default: 60000)
-    ///   - udpPortMax: Maximum UDP port (default: 61000)
+    ///   - udpPorts: Server ports, defaulting to the Roam preference
     ///   - predictionMode: Prediction mode (default: Roam setting)
     ///   - predictOverwrite: Whether predictions overwrite existing cells (default: Roam setting)
     ///   - colors: Number of colors (default: 256)
@@ -109,8 +112,7 @@ struct MoshConfig: Codable, Hashable, Sendable {
     ///   - holePunchConfig: Hole-punch configuration (default: reads from UserDefaults)
     init(
         sshConfig: SSHConfig,
-        udpPortMin: Int = 60000,
-        udpPortMax: Int = 61000,
+        udpPorts: MoshPortRange = Self.preferredUDPPorts,
         predictionMode: PredictionMode? = nil,
         predictOverwrite: Bool? = nil,
         colors: Int = 256,
@@ -119,8 +121,8 @@ struct MoshConfig: Codable, Hashable, Sendable {
         holePunchConfig: HolePunchConfig? = nil
     ) {
         self.sshConfig = sshConfig
-        self.udpPortMin = udpPortMin
-        self.udpPortMax = udpPortMax
+        self.udpPortMin = udpPorts.ports.lowerBound
+        self.udpPortMax = udpPorts.ports.upperBound
         self.predictionMode = predictionMode ?? Self.defaultPredictionMode
         self.predictOverwrite = predictOverwrite ?? Self.defaultPredictOverwrite
         self.colors = colors
@@ -209,7 +211,7 @@ struct MoshConfig: Codable, Hashable, Sendable {
         cmd += " -s"
 
         // Port range
-        cmd += " -p \(udpPortMin):\(udpPortMax)"
+        cmd += " -p \(udpPorts.rawValue)"
 
         // Colors
         cmd += " -c \(colors)"

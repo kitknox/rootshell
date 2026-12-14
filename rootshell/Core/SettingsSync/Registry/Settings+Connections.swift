@@ -348,6 +348,9 @@ nonisolated extension Settings {
             "trzszDefaultTransportMode", default: TrzszConfig.TransportMode.kcp, group: .roam,
             configKey: "trzsz-default-transport-mode",
             title: String(localized: "Default Transport", comment: "Setting title"))
+        static let moshUDPPorts = SettingKey(
+            "moshUDPPorts", default: "", group: .roam, configKey: "mosh-udp-ports",
+            title: String(localized: "Mosh UDP Port Range", comment: "Setting title"))
         static let trzszUDPPortMin = SettingKey(
             "trzszDefaultUDPPortMin", default: 61000, group: .roam, configKey: "trzsz-default-udp-port-min", range: 1...65535,
             title: String(localized: "UDP Port Range Min", comment: "Setting title"))
@@ -359,7 +362,7 @@ nonisolated extension Settings {
             title: String(localized: "Keep Input While Offline", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            predictionMode.erased, predictOverwrite.erased, holePunch.erased, moshAltScreen.erased, multipathTCP.erased,
+            predictionMode.erased, predictOverwrite.erased, holePunch.erased, moshAltScreen.erased, moshUDPPorts.erased, multipathTCP.erased,
             trzszTransportMode.erased, trzszUDPPortMin.erased, trzszUDPPortMax.erased, trzszKeepPendingInput.erased,
         ]
     }

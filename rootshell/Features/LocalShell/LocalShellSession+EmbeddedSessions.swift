@@ -147,6 +147,7 @@ extension LocalShellSession {
     private func makePartialMoshConfig(from config: MoshConfig) -> MoshCommandParser.PartialMoshConfig {
         MoshCommandParser.PartialMoshConfig(
             sshPartialConfig: makePartialSSHConfig(from: config.sshConfig),
+            udpPorts: config.udpPorts,
             predictionMode: config.predictionMode,
             predictOverwrite: config.predictOverwrite,
             serverPath: config.serverPath
@@ -1700,6 +1701,7 @@ extension LocalShellSession {
                 sshConfig.authMethod = .savedPassword
                 let moshConfig = MoshConfig(
                     sshConfig: sshConfig,
+                    udpPorts: partialConfig.udpPorts,
                     predictionMode: partialConfig.predictionMode,
                     predictOverwrite: partialConfig.predictOverwrite,
                     serverPath: partialConfig.serverPath
@@ -1740,6 +1742,7 @@ extension LocalShellSession {
             promptMode: { partialConfig in
                 let moshPartial = MoshCommandParser.PartialMoshConfig(
                     sshPartialConfig: partialConfig,
+                    udpPorts: config.udpPorts,
                     predictionMode: config.predictionMode,
                     predictOverwrite: config.predictOverwrite,
                     serverPath: config.serverPath
@@ -1753,8 +1756,7 @@ extension LocalShellSession {
         // Create resolved Mosh config
         let resolvedMoshConfig = MoshConfig(
             sshConfig: resolvedSSHConfig,
-            udpPortMin: config.udpPortMin,
-            udpPortMax: config.udpPortMax,
+            udpPorts: config.udpPorts,
             predictionMode: config.predictionMode,
             predictOverwrite: config.predictOverwrite,
             colors: config.colors,

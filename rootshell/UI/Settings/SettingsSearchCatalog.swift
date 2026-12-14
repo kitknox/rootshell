@@ -1068,6 +1068,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["mosh", "prediction"]),
             row("roam-alternate-screen", String(localized: "Use Alternate Screen"), in: .roam,
                 keywords: ["mosh", "alt screen", "alternate"]),
+            row("roam-mosh-ports", String(localized: "Mosh UDP Port Range"), in: .roam,
+                keywords: ["mosh", "udp", "port range", "60000"]),
             row("roam-transport", String(localized: "Default Transport"), in: .roam,
                 keywords: ["tssh", "transport", "udp", "tcp"]),
             row("roam-discard-offline", String(localized: "Discard Input While Offline"), in: .roam,
