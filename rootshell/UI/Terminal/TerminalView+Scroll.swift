@@ -148,6 +148,7 @@ extension Ghostty.TerminalView {
             return state == .began || state == .changed
         }()
         let platformScrollActive = iosScrollEndTimer != nil || twoFingerActive
+            || trackpadCursor?.isScrolling == true
         #endif
         let active = momentumDisplayLink != nil || capturePanActive || platformScrollActive
         TerminalScrollActivity.setScrolling(active, ObjectIdentifier(self))
@@ -209,7 +210,7 @@ extension Ghostty.TerminalView {
 
     /// Track velocity from scroll gesture translation
     /// Returns true if velocity is significant enough for momentum
-    func trackScrollVelocity(translation: CGPoint, gesture: UIPanGestureRecognizer) -> Bool {
+    func trackScrollVelocity(translation: CGPoint, gesture: UIPanGestureRecognizer? = nil) -> Bool {
         let now = CACurrentMediaTime()
         let dt = now - lastScrollTime
 
@@ -323,6 +324,36 @@ extension Ghostty.TerminalView {
         }
     }
 }
+
+// MARK: - Trackpad Cursor Scroll Strip
+
+#if !targetEnvironment(macCatalyst)
+extension Ghostty.TerminalView {
+    /// One-finger scroll from the trackpad cursor's edge strip (#846), aimed at
+    /// the pointer. Same gain and momentum as the two-finger scroll.
+    func beginScrollStripScroll(at pointer: CGPoint) {
+        interruptMomentumAnimation()
+        lastMousePosition = pointer
+        refreshNativeScrollActivity()
+    }
+
+    func continueScrollStripScroll(deltaY: CGFloat) {
+        let translation = CGPoint(x: 0, y: deltaY)
+        _ = trackScrollVelocity(translation: translation)
+        sendNativeScrollEvent(deltaX: 0, deltaY: deltaY * 2)
+    }
+
+    /// `momentum` is false when the finger rested before lifting, or was cancelled.
+    func endScrollStripScroll(momentum: Bool) {
+        if momentum {
+            startMomentumFromTrackedVelocity()
+        } else {
+            stopMomentumScrolling()
+        }
+        refreshNativeScrollActivity()
+    }
+}
+#endif
 
 // MARK: - Trackpad Tab Swipe (Shared)
 // Horizontal trackpad swipe gesture for tab switching via SwipeGestureManager.
@@ -940,6 +971,10 @@ extension Ghostty.TerminalView {
     private var iosScrollEndTimer: Timer? {
         get { objc_getAssociatedObject(self, &Self.iosScrollEndTimerKey) as? Timer }
         set { objc_setAssociatedObject(self, &Self.iosScrollEndTimerKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+
+    func isTwoFingerScrollGesture(_ recognizer: UIGestureRecognizer) -> Bool {
+        recognizer === twoFingerScrollGesture
     }
 
     // scrollPanGesture is no longer used - UIScrollView handles finger scrolling

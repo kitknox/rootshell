@@ -276,6 +276,7 @@ struct SettingsTerminalSection: View {
     #else
     @Setting(Settings.Gestures.scrollMode) private var scrollModeEnabled
     @Setting(Settings.Gestures.twoFingerLongPressDuration) private var twoFingerLongPressDuration
+    @Setting(Settings.Gestures.trackpadCursorScrollStripWidth) private var trackpadCursorScrollStripWidth
     #endif
 
     private var spaceCursorSpeedValue: Binding<Double> {
@@ -609,6 +610,31 @@ struct SettingsTerminalSection: View {
                 .themedRow()
 
                 Text("Two-finger long press opens the new connection sheet. Increase the duration to avoid accidental triggers, or turn it off.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .themedRow()
+
+                Picker(selection: Binding(
+                    get: { trackpadCursorScrollStripWidth },
+                    set: { newValue in
+                        trackpadCursorScrollStripWidth = newValue
+                        NotificationCenter.default.post(name: .touchModeChanged, object: nil)
+                    }
+                )) {
+                    ForEach(TrackpadCursorScrollStripSetting.options) { option in
+                        Text(option.label).tag(option.value)
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "arrow.up.and.down")
+                        Text("Trackpad Scroll Strip")
+                    }
+                    .settingRow(Settings.Gestures.trackpadCursorScrollStripWidth)
+                }
+                .pickerStyle(.menu)
+                .themedRow()
+
+                Text("While the trackpad cursor is on, slide one finger along the right edge of the terminal to scroll. A faint band marks the strip.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .themedRow()

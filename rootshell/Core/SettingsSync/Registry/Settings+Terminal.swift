@@ -86,6 +86,10 @@ nonisolated extension Settings {
             "mouseCaptureByDefault", default: true, group: .gestures, policy: .localByDefault,
             configKey: "mouse-capture-by-default",
             title: String(localized: "Let Apps Capture the Mouse", comment: "Setting title"))
+        static let trackpadCursorScrollStripWidth = SettingKey(
+            "trackpadCursorScrollStripWidth", default: 44.0, group: .gestures,
+            configKey: "trackpad-cursor-scroll-strip-width", range: 0...200,
+            title: String(localized: "Trackpad Scroll Strip", comment: "Setting title"))
         static let swipeBindings = SettingKey<Data?>(
             "swipeGestureBindings", default: nil, group: .gestures,
             title: String(localized: "Swipe Gestures", comment: "Setting title"))
@@ -96,7 +100,7 @@ nonisolated extension Settings {
         static let all: [AnySettingDefinition] = [
             scrollMode.erased, lineScrollback.erased, rubberBandScrollback.erased,
             twoFingerLongPressDuration.erased, tabExposeGesture.erased, mouseCaptureByDefault.erased,
-            swipeBindings.erased, touchScrollModeLegacy,
+            trackpadCursorScrollStripWidth.erased, swipeBindings.erased, touchScrollModeLegacy,
         ]
     }
 

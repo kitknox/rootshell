@@ -2530,6 +2530,9 @@ extension Ghostty {
             let twoFingerLongPressDuration = TwoFingerLongPressSetting.storedDuration()
             twoFingerLongPressGesture?.minimumPressDuration = max(twoFingerLongPressDuration, 0.1)
             twoFingerLongPressGesture?.isEnabled = scrollMode && twoFingerLongPressDuration > 0
+            #if !targetEnvironment(macCatalyst)
+            trackpadCursor?.layoutScrollStrip()
+            #endif
             applyTrackpadTabSwipeMode()
         }
 

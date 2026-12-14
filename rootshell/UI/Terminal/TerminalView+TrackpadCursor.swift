@@ -39,7 +39,8 @@ extension Ghostty.TerminalView {
 ///
 /// One finger moves the pointer; a tap clicks; a hold then move drags; a tap
 /// followed by touch-and-slide selects terminal text; two fingers tap for a
-/// right click, pan to scroll, and swipe for the swipe bindings.
+/// right click, pan to scroll, and swipe for the swipe bindings. A stroke that
+/// starts in the strip along the right edge scrolls with one finger (#846).
 final class TrackpadCursorController: NSObject {
     private enum Phase {
         /// Down, not yet moved: lifts as a click, or holds into a drag.
@@ -49,6 +50,8 @@ final class TrackpadCursorController: NSObject {
         case moving
         case dragging
         case selecting
+        /// Started in the scroll strip and moved: turns the wheel at the pointer.
+        case scrolling
     }
 
     private struct Stroke {
@@ -56,15 +59,20 @@ final class TrackpadCursorController: NSObject {
         let start: CGPoint
         var last: CGPoint
         var phase: Phase
+        var inScrollStrip = false
+        var lastMoveTime: TimeInterval = 0
     }
 
     private static let holdDuration: Duration = .milliseconds(300)
     private static let tapSlop: CGFloat = 8
     private static let followUpWindow: TimeInterval = 0.25
     private static let followUpRadius: CGFloat = 44
+    /// A finger that rests this long before lifting leaves no scroll momentum.
+    private static let scrollMomentumWindow: TimeInterval = 0.1
 
     private weak var terminal: Ghostty.TerminalView?
     private let pointerView = TrackpadCursorPointerView()
+    private let scrollStripView = TrackpadCursorScrollStripView()
     private let twoFingerTap = UITapGestureRecognizer()
     private let twoFingerSwipeLeft = UISwipeGestureRecognizer()
     private let twoFingerSwipeRight = UISwipeGestureRecognizer()
@@ -75,6 +83,7 @@ final class TrackpadCursorController: NSObject {
     private var placed = false
 
     private(set) var isShowing = false
+    var isScrolling: Bool { stroke?.phase == .scrolling }
     var pointerPosition: CGPoint { motion.position }
 
     init(terminal: Ghostty.TerminalView) {
@@ -147,6 +156,28 @@ final class TrackpadCursorController: NSObject {
             endStroke()
             pointerView.isHidden = true
         }
+        layoutScrollStrip()
+    }
+
+    /// Where a one-finger stroke scrolls instead of moving the pointer; nil when off.
+    private func scrollStripRect(in terminal: Ghostty.TerminalView) -> CGRect? {
+        let bounds = visibleBounds(of: terminal)
+        let width = TrackpadCursorScrollStripSetting.width(inPaneOfWidth: bounds.width)
+        guard width > 0, bounds.height > 0 else { return nil }
+        return bounds.divided(atDistance: width, from: .maxXEdge).slice
+    }
+
+    /// Places the strip's indicator; also follows a changed width setting.
+    func layoutScrollStrip() {
+        guard isShowing, let terminal, let rect = scrollStripRect(in: terminal) else {
+            scrollStripView.isHidden = true
+            return
+        }
+        if scrollStripView.superview !== terminal {
+            terminal.insertSubview(scrollStripView, belowSubview: pointerView)
+        }
+        scrollStripView.frame = rect
+        scrollStripView.isHidden = false
     }
 
     /// The pane minus the band drawn under the toolbar and keyboard.
@@ -161,6 +192,7 @@ final class TrackpadCursorController: NSObject {
         guard isShowing, let terminal else { return }
         motion.place(at: motion.position, within: visibleBounds(of: terminal))
         pointerView.center = motion.position
+        layoutScrollStrip()
     }
 
     func remove() {
@@ -169,6 +201,7 @@ final class TrackpadCursorController: NSObject {
             recognizer.view?.removeGestureRecognizer(recognizer)
         }
         pointerView.removeFromSuperview()
+        scrollStripView.removeFromSuperview()
         isShowing = false
     }
 
@@ -185,16 +218,18 @@ final class TrackpadCursorController: NSObject {
               let touch = touches.first(where: { $0.type == .direct }) else { return }
         _ = terminal.cancelMomentumScrolling()
         let point = touch.location(in: terminal)
+        let inScrollStrip = scrollStripRect(in: terminal)?.contains(point) == true
         var followUp = false
-        if let lastTap {
+        // The strip takes taps as clicks, but a slide there scrolls: no selection, no hold-drag.
+        if let lastTap, !inScrollStrip {
             followUp = touch.timestamp - lastTap.time <= Self.followUpWindow
                 && hypot(point.x - lastTap.point.x, point.y - lastTap.point.y) <= Self.followUpRadius
         }
         lastTap = nil
         stroke = Stroke(touch: ObjectIdentifier(touch), start: point, last: point,
-                        phase: followUp ? .followUp : .pending)
+                        phase: followUp ? .followUp : .pending, inScrollStrip: inScrollStrip)
         motion.beginStroke()
-        if !followUp { scheduleHold() }
+        if !followUp, !inScrollStrip { scheduleHold() }
     }
 
     func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -205,14 +240,27 @@ final class TrackpadCursorController: NSObject {
         case .pending, .followUp:
             guard hypot(point.x - current.start.x, point.y - current.start.y) > Self.tapSlop else { return }
             holdTask?.cancel()
-            current.phase = current.phase == .followUp ? .selecting : .moving
-            if current.phase == .selecting { press(selecting: true) }
-        case .moving, .dragging, .selecting:
+            if current.inScrollStrip {
+                current.phase = .scrolling
+                stroke = current
+                scrollStripView.isActive = true
+                terminal.beginScrollStripScroll(at: motion.position)
+            } else {
+                current.phase = current.phase == .followUp ? .selecting : .moving
+                if current.phase == .selecting { press(selecting: true) }
+            }
+        case .moving, .dragging, .selecting, .scrolling:
             break
         }
         let delta = CGPoint(x: point.x - current.last.x, y: point.y - current.last.y)
         current.last = point
+        // Sideways jitter from a resting finger must not keep scroll momentum alive.
+        if delta.y != 0 { current.lastMoveTime = touch.timestamp }
         stroke = current
+        if current.phase == .scrolling {
+            terminal.continueScrollStripScroll(deltaY: delta.y)
+            return
+        }
         motion.move(by: delta, at: touch.timestamp, within: visibleBounds(of: terminal))
         pointerView.center = motion.position
         if current.phase == .selecting {
@@ -243,6 +291,10 @@ final class TrackpadCursorController: NSObject {
             if terminal.hasTerminalTextSelection {
                 terminal.presentTransientEditMenu(at: point)
             }
+        case .scrolling:
+            scrollStripView.isActive = false
+            terminal.endScrollStripScroll(
+                momentum: touch.timestamp - current.lastMoveTime <= Self.scrollMomentumWindow)
         }
     }
 
@@ -261,6 +313,9 @@ final class TrackpadCursorController: NSObject {
         switch current.phase {
         case .dragging: terminal?.handleMouseUp(at: motion.position)
         case .selecting: release(selecting: true)
+        case .scrolling:
+            scrollStripView.isActive = false
+            terminal?.endScrollStripScroll(momentum: false)
         case .pending, .followUp, .moving: break
         }
     }
@@ -373,6 +428,47 @@ final class TrackpadCursorPointerView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+/// Marks the scroll strip's extent: a faint band with a hairline on its inner edge.
+final class TrackpadCursorScrollStripView: UIView {
+    // Mid gray reads on both light and dark themes.
+    private static let restingFill = UIColor(white: 0.5, alpha: 0.07)
+    private static let activeFill = UIColor(white: 0.5, alpha: 0.2)
+
+    private let edge = UIView()
+    private let glyph = UIImageView(image: UIImage(
+        systemName: "chevron.up.chevron.down",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+    ))
+
+    var isActive = false {
+        didSet {
+            guard isActive != oldValue else { return }
+            UIView.animate(withDuration: 0.15) {
+                self.backgroundColor = self.isActive ? Self.activeFill : Self.restingFill
+            }
+        }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        backgroundColor = Self.restingFill
+        edge.backgroundColor = UIColor(white: 0.5, alpha: 0.35)
+        addSubview(edge)
+        glyph.tintColor = UIColor(white: 0.5, alpha: 0.55)
+        addSubview(glyph)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        edge.frame = CGRect(x: 0, y: 0, width: 1 / max(traitCollection.displayScale, 1), height: bounds.height)
+        glyph.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
 }
 
 #endif

@@ -3364,6 +3364,16 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             return false
         }
 
+        // Trackpad cursor: whichever of two-finger scroll and pinch starts first
+        // fails the other, so fingers drifting apart mid-scroll leave the font alone.
+        #if !targetEnvironment(macCatalyst)
+        if trackpadCursor?.isShowing == true,
+           (gestureRecognizer === pinchZoomGesture && isTwoFingerScrollGesture(otherGestureRecognizer))
+            || (otherGestureRecognizer === pinchZoomGesture && isTwoFingerScrollGesture(gestureRecognizer)) {
+            return false
+        }
+        #endif
+
         // App-tab dragging owns the active one-finger horizontal gesture. If the
         // terminal scroll/capture pans also receive it, the tab slides sideways
         // while the terminal contents scroll or drag vertically underneath.
