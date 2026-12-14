@@ -448,7 +448,8 @@ final class TerminalCorrectionContextTests: XCTestCase {
         XCTAssertEqual(context.caret, 2)
         XCTAssertEqual(context.textAfterCaretUTF16Count, 2)
         XCTAssertEqual(context.eligibleUTF16Count, 0)
-        XCTAssertEqual(context.documentGeneration, identity)
+        // A position cached past the caret would now point one character early.
+        XCTAssertNotEqual(context.documentGeneration, identity)
     }
 
     func testControlTextAtCaretResets() {

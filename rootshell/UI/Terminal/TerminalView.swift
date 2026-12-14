@@ -927,6 +927,9 @@ extension Ghostty {
         /// Timestamp of last space insertion for double-space-for-period detection
         private var lastSpaceInsertTime: Date?
 
+        /// Arrows sent for a keyboard's own caret move, which the document already tracks.
+        var isSendingKeyboardExtensionCaretMove = false
+
         /// Last URL detected by Ghostty's mouse-over-link action (set synchronously by probe)
         var lastProbedLinkURL: String?
 
@@ -6659,7 +6662,7 @@ extension Ghostty.TerminalView {
     ) -> Bool {
         noteUserInput(endsOneShotKeyboard: action != .release)
         endDictationSession()
-        invalidateWritingAssistance()
+        invalidateWritingAssistance(resetDocument: unattributedInputLosesCaret)
         // Covered herdr gateway: Ghostty would encode straight into the hidden
         // shell. Escape already detached upstream; swallow the rest as handled.
         if coversGatewayShell { return true }
@@ -6924,7 +6927,7 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
         noteUserInput()
         endDictationSession()
-        invalidateWritingAssistance()
+        invalidateWritingAssistance(resetDocument: unattributedInputLosesCaret)
         if let state = herdrEndpointPane {
             emitAfterDictation { _ in state.sendText(String(decoding: data, as: UTF8.self)) }
             return

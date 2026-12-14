@@ -71,6 +71,7 @@ extension Ghostty.TerminalView {
             && markedTextString == nil
             && !usesIsolatedKoreanTextInputDocument
             && keyboardAccessoryController?.usesFullTouchKeyboard != true
+            && (session as? LocalShellSession)?.isReadingPrompt != true
         #endif
     }
 
@@ -98,11 +99,10 @@ extension Ghostty.TerminalView {
             markedTextSelectedRange = NSRange(location: NSNotFound, length: 0)
             syncIMEPreedit(nil)
         }
-        clearKoreanCompositionIfNeeded(external: false)
+        commitKoreanCompositionIfNeeded(external: false)
         NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
         #if !targetEnvironment(macCatalyst)
         if text == "\u{03}", let localSession = session as? LocalShellSession, !localSession.hasActiveEmbeddedSession {
-            mutateInputDocument(input.mutation)
             interruptLocalShell(localSession)
             return true
         }
@@ -324,6 +324,10 @@ extension Ghostty.TerminalView {
         guard steps != 0 else { return true }
         mutateInputDocument(.moveCaret(to: target.offset))
         KeySequenceTracker.shared.resetIfOwnedBy(self)
+        // The space before the caret may no longer be the one just typed.
+        resetDoubleSpaceTracking()
+        isSendingKeyboardExtensionCaretMove = true
+        defer { isSendingKeyboardExtensionCaretMove = false }
         let key: UIKeyboardHIDUsage = steps > 0 ? .keyboardRightArrow : .keyboardLeftArrow
         if herdrEndpointPane != nil {
             for _ in 0..<abs(steps) { sendKeyViaGhostty(keyCode: key, action: .press, mods: .none) }

@@ -246,6 +246,8 @@ nonisolated struct TerminalCorrectionContext {
     private mutating func insertAtCaret(_ text: String) {
         let index = String.Index(utf16Offset: caret, in: document)
         document.insert(contentsOf: text, at: index)
+        // Offsets after the caret shifted.
+        documentGeneration &+= 1
         recentEditRange = nil
         invalidate()
         resetIfCaretSplitsCharacter()
