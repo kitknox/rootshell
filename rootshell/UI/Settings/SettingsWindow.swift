@@ -258,6 +258,10 @@ struct SettingsWindowView: View {
             // Keep the first responder alive when the first or last character
             // switches the content between sections and results.
             searchField
+                .padding(.horizontal, 13)
+                .padding(.top, 4)
+                .padding(.bottom, 14)
+
             if isSearching {
                 SettingsSearchResultsList(searchText: searchText) { entry in
                     Button {
@@ -288,8 +292,9 @@ struct SettingsWindowView: View {
         .background(WindowActiveReader(isActive: $isWindowActive))
     }
 
+    @ViewBuilder
     private var searchField: some View {
-        HStack(spacing: 6) {
+        let field = HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             TextField("Search", text: $searchText)
@@ -309,10 +314,12 @@ struct SettingsWindowView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.quaternary, in: Capsule())
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+
+        if #available(macCatalyst 26.0, *) {
+            field.glassEffect(.regular, in: Capsule())
+        } else {
+            field.background(.quaternary, in: Capsule())
+        }
     }
 
     private func show(_ route: SettingsRoute) {
@@ -325,9 +332,8 @@ struct SettingsWindowView: View {
 
 /// The sections, selected the way a Mac sidebar selects: the whole row
 /// rounded, filled with the accent under light content while the window is
-/// active, and a neutral gray once it is not. The logo and the project link
-/// follow in the same scroll: at the bottom of a tall window, a scroll away
-/// in a short one.
+/// active, and a neutral gray once it is not. About shows the logo and
+/// project link in the detail pane instead of the sidebar.
 private struct SettingsSidebarSections: View {
     let selection: SettingsSection
     let isWindowActive: Bool
@@ -348,13 +354,15 @@ private struct SettingsSidebarSections: View {
                     ForEach(SettingsSection.allCases.filter(\.isAvailable)) { item in
                         row(for: item)
                     }
-                    Spacer(minLength: 28)
-                    SettingsBrandBlock(onTap: { select(.about) }, onLongPress: showDebugSettings)
-                    SettingsOpenSourceFooter()
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 18)
+                    if selection != .about {
+                        Spacer(minLength: 28)
+                        SettingsBrandBlock(onTap: { select(.about) }, onLongPress: showDebugSettings)
+                        SettingsOpenSourceFooter()
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 18)
+                    }
                 }
-                .frame(minHeight: proxy.size.height)
+                .frame(minHeight: proxy.size.height, alignment: .top)
             }
         }
     }

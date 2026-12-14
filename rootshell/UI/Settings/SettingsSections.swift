@@ -1702,14 +1702,10 @@ struct SettingsAboutSection: View {
     var body: some View {
         List {
             Section {
-                // The Mac window keeps the logo and the project link in its
-                // sidebar, beside this screen.
-                if !SettingsPlatform.isCatalyst {
-                    SettingsBrandBlock(onLongPress: { showDebugSettings.wrappedValue = true })
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 8)
-                        .themedRow()
-                }
+                SettingsBrandBlock(onLongPress: { showDebugSettings.wrappedValue = true })
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, SettingsPlatform.isCatalyst ? 24 : 8)
+                    .themedRow()
 
                 if !screenshotMode {
                     HStack(spacing: 12) {
@@ -1739,9 +1735,7 @@ struct SettingsAboutSection: View {
                 }
                 .themedRow()
             } footer: {
-                if !SettingsPlatform.isCatalyst {
-                    SettingsOpenSourceFooter()
-                }
+                SettingsOpenSourceFooter()
             }
         }
         .themedList()
