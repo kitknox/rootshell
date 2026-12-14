@@ -3,6 +3,40 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-194 - December 14, 2026
+
+### Keyboard and Cursor
+
+- **Key Repeat** in Settings > Terminal lets you adjust the delay and rate and try them in place. On Mac, follow the system settings, set a custom rate for rootshell, or turn repeat off.
+- **Toolbar, arrow pad, and Terminal Keyboard** Delete and navigation keys have repeat controls separate from your hardware keyboard. The system on-screen keyboard keeps its existing timing. With haptics enabled, holding Backspace gives a tap for each deletion.
+- **Trackpad Scroll Strip** lets you scroll with one finger along the right edge of the terminal when the trackpad cursor is on. It defaults to Medium. Choose Narrow, Wide, or Off in Settings.
+- **Third-party keyboards** can move the cursor and edit the middle of a command without scrambling the text that follows. The system keyboard stays hidden after you tap its hide key.
+- **Neon Grid**, a Terminal Keyboard style, adds glass keys over a sunset. Press a key to light up the grid beneath it. The glow fades when you release the key.
+
+### Tab Sidebar and Duo
+
+- **Vertical tab sidebar** text and button sizes are independently adjustable. Choose Dense, Compact, or Comfortable spacing, and choose One Line, Two Lines, or Card for coding agent status, project, and branch details.
+- **On iPhone Duo**, move tabs from the top bar to the side rail on the inner display or hide the rail in full screen. Rail buttons fold into a menu when the keyboard or a Live Activity limits space.
+
+### Rex and Session Restore
+
+- **Rex panes** show the coding agent’s project even when the shell does not report its directory, plus the Git branch when available. Program icons return on reattach.
+- **On relaunch**, each window keeps its selected tab while tmux, herdr, Herdr Core, Rex, and Rootplex reconnect. If you switch tabs while waiting, the returning session leaves focus on the tab you chose.
+
+### Connections and Shell
+
+- **Mosh** supports a single UDP port or range in Roam settings, with a per-connection override. In the local shell, try `mosh --port=60060:60069 user@host`. The `-p` flag still sets the SSH port. Each active session needs one UDP port.
+- **Screen Sharing** ends the session when someone at the remote Mac disconnects you.
+- **YubiKey PIV PINs** can include letters and numbers. Use the full keyboard to enter or change a 6–8 character PIN.
+- **Apple’s Bash history restoration** works with Starship on Mac. Press Up Arrow at the first prompt to recall history while Starship’s prompt hooks stay active.
+
+### Settings and Appearance
+
+- **Settings on Mac** opens in its own window. Search keeps focus as you type, and Cmd+W closes Settings when its window is in front.
+- **Appearance** offers Static for one theme and Day & Night to switch themes with Light and Dark Mode. The picker marks the active theme and keeps terminal text from showing through.
+- **Improve Text Contrast** defaults to on for upgrades and preserves your existing or synced choice. Contrast adjustments also cover SSH key badges, status indicators, and more settings.
+- **Display fixes** remove a white flash from the iPhone status bar when opening Settings. Terminal previews, Weather, and Aquarium scale correctly across displays with different pixel densities.
+
 ## 1.0.20-193 - December 13, 2026
 
 ### Fonts, Contrast, and Cursor Effects
