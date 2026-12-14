@@ -787,37 +787,14 @@ extension MainView {
             // restore size only if it differs (no nudge, no flash).
             guard !target.equalTo(current) else { return }
             Ghostty.logger.info("Restored window geometry: \(Int(target.width))x\(Int(target.height))")
-            requestWindowGeometry(scene, target)
+            CatalystSceneDelegate.requestGeometry(target, for: scene)
             return
         }
 
-        // Secondary window: guaranteed two-step ending at the target — restores
-        // size AND reliably triggers the skipped layout pass.
-        //
-        // Prime by nudging the height 1pt *away from the minimum*: shrink only
-        // when there's room below the target, otherwise grow. A naive `height-1`
-        // would drop below Catalyst's minimum (CatalystSceneDelegate.minWindowSize)
-        // for a window already at the minimum height — that request is rejected,
-        // the window never moves, and the final request equals the current frame,
-        // so no layout-triggering change occurs and the blank window stays blank.
-        let minHeight = CatalystSceneDelegate.minWindowSize.height
-        let primedHeight = target.height - 1 >= minHeight ? target.height - 1 : target.height + 1
-        let primed = CGRect(
-            x: target.origin.x, y: target.origin.y,
-            width: target.width, height: primedHeight
-        )
+        // Secondary window: the two-step request restores size AND reliably
+        // triggers the skipped layout pass.
         Ghostty.logger.info("Restored window geometry: \(Int(target.width))x\(Int(target.height))")
-        requestWindowGeometry(scene, primed)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            requestWindowGeometry(scene, target)
-        }
-    }
-
-    private static func requestWindowGeometry(_ scene: UIWindowScene, _ frame: CGRect) {
-        let prefs = UIWindowScene.GeometryPreferences.Mac(systemFrame: frame)
-        scene.requestGeometryUpdate(prefs) { error in
-            Ghostty.logger.warning("Window geometry update failed: \(error.localizedDescription)")
-        }
+        CatalystSceneDelegate.requestGeometry(target, for: scene, forcingLayout: true)
     }
     #endif
 

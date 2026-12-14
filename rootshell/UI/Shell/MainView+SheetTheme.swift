@@ -96,12 +96,24 @@ extension MainView {
     /// resolution, threaded through the modifier chain via
     /// `ResolvedSheetTheme`.
     func resolvedSheetTheme() -> ResolvedSheetTheme {
-        guard themedUIEnabled,
-              let themeColors = effectiveThemeColors,
+        guard themedUIEnabled else { return .none }
+        return .resolve(themeColors: effectiveThemeColors, themeName: effectiveThemeName)
+    }
+}
+
+extension ResolvedSheetTheme {
+    /// Sheet styling derived from a terminal theme and its per-theme UI
+    /// overrides; `.none` when the theme has no usable colors.
+    @MainActor
+    static func resolve(
+        themeColors: ThemeManager.ThemeInfo.ThemeColors?,
+        themeName: String?
+    ) -> ResolvedSheetTheme {
+        guard let themeColors,
               let derived = ThemeUIColorDerivation.derive(from: themeColors) else {
             return .none
         }
-        let overrides = effectiveThemeName.map { themeUIOverridesManager.overrides(for: $0) } ?? .empty
+        let overrides = themeName.map { ThemeUIOverridesManager.shared.overrides(for: $0) } ?? .empty
         let bg = overrides.sheetBackground.flatMap { Color(hex: $0) } ?? derived.sheetBackground
         let rowBase = overrides.sheetRowBackground.flatMap { Color(hex: $0) } ?? derived.sheetRowBackground
         let row = rowBase.opacity(0.92)

@@ -37,20 +37,39 @@ extension Ghostty {
 
         override class var layerClass: AnyClass { CAMetalLayer.self }
 
-        init(ghosttyApp: Ghostty.App) {
+        // SwiftUI thumbnails shrink a larger virtual terminal after rendering.
+        // Match the final pixel density, keeping at least one pixel per point
+        // so the font grid remains usable even on a non-Retina display.
+        private let presentationScale: CGFloat
+
+        init(ghosttyApp: Ghostty.App, presentationScale: CGFloat = 1) {
+            self.presentationScale = presentationScale
             self.ghosttyApp = ghosttyApp
             super.init(frame: .zero)
             isUserInteractionEnabled = false
             backgroundColor = .clear
             isOpaque = false
+            registerForTraitChanges([UITraitDisplayScale.self]) { (view: TmuxPreviewView, _: UITraitCollection) in
+                view.updateRenderScale()
+            }
             PreviewRenderingLifecycle.register(self)
         }
 
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
+        private func updateRenderScale() {
+            let scale = max(1, traitCollection.displayScale * presentationScale)
+            guard contentScaleFactor != scale else { return }
+            contentScaleFactor = scale
+            setNeedsLayout()
+        }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            // A Metal-backed UIView can still be at 1x when Ghostty reads
+            // its initial scale. Resolve it before creating the surface.
+            if window != nil { updateRenderScale() }
             if window != nil && surface == nil {
                 createSurface()
             } else if window != nil && needsRendererResume {
@@ -67,6 +86,9 @@ extension Ghostty {
                 for sublayer in sublayers {
                     if sublayer.frame != bounds {
                         sublayer.frame = bounds
+                    }
+                    if sublayer.contentsScale != contentScaleFactor {
+                        sublayer.contentsScale = contentScaleFactor
                     }
                     // Previews composite at ~0.25x; bilinear crawls on glyph stems.
                     if sublayer.minificationFilter != .trilinear {
@@ -343,11 +365,11 @@ extension Ghostty {
 
 struct TmuxPreviewContainer: UIViewRepresentable {
     let content: String
-    let previewSize: CGSize
+    let presentationScale: CGFloat
     @EnvironmentObject var ghosttyApp: Ghostty.App
 
     func makeUIView(context: Context) -> Ghostty.TmuxPreviewView {
-        Ghostty.TmuxPreviewView(ghosttyApp: ghosttyApp)
+        Ghostty.TmuxPreviewView(ghosttyApp: ghosttyApp, presentationScale: presentationScale)
     }
 
     func updateUIView(_ uiView: Ghostty.TmuxPreviewView, context: Context) {

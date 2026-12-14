@@ -79,9 +79,9 @@ struct SettingsAppearanceSection: View {
                         Text("Colors")
                         SettingPinTag(group: .palette)
                         Spacer()
-                        Text(PaletteManager.shared.paletteGenerateEnabled
-                            ? String(localized: "Harmonious", comment: "Palette status: generated palette active")
-                            : String(localized: "Standard", comment: "Palette status: default palette"))
+                        Text(PaletteManager.shared.improveTextContrast
+                            ? String(localized: "Contrast On", comment: "Colors summary when Improve Text Contrast is enabled")
+                            : String(localized: "Contrast Off", comment: "Colors summary when Improve Text Contrast is disabled"))
                             .themedForeground(.secondary)
                             .font(.subheadline)
                     }
@@ -1702,29 +1702,10 @@ struct SettingsAboutSection: View {
     var body: some View {
         List {
             Section {
-                VStack(spacing: 12) {
-                    AnimatedAboutIcon(
-                        onTap: {
-                            if let url = URL(string: "https://www.rootshell.com") {
-                                UIApplication.shared.open(url)
-                            }
-                        },
-                        onLongPress: {
-                            showDebugSettings.wrappedValue = true
-                        }
-                    )
-
-                    Text("Rootshell")
-                        .font(.headline)
-
-                    Text("Written by Kit Knox")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 8)
-                .themedRow()
+                SettingsBrandBlock(onLongPress: { showDebugSettings.wrappedValue = true })
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, SettingsPlatform.isCatalyst ? 24 : 8)
+                    .themedRow()
 
                 if !screenshotMode {
                     HStack(spacing: 12) {

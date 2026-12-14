@@ -651,6 +651,9 @@ final class WeatherSurfaceView: UIView {
         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         // The drawable is budget-sized; smooth the upscale.
         metalLayer.magnificationFilter = .linear
+        registerForTraitChanges([UITraitDisplayScale.self]) { (view: WeatherSurfaceView, _: UITraitCollection) in
+            view.setNeedsLayout()
+        }
         renderer = WeatherRenderer(context: context, layer: metalLayer)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: nil)
@@ -698,7 +701,7 @@ final class WeatherSurfaceView: UIView {
     @discardableResult
     private func resizeDrawable() -> Bool {
         guard renderer != nil else { return false }
-        let size = WeatherRenderer.drawableSize(bounds: bounds.size, scale: contentScaleFactor, input: input)
+        let size = WeatherRenderer.drawableSize(bounds: bounds.size, scale: traitCollection.displayScale, input: input)
         guard size.width >= 1, metalLayer.drawableSize != size else { return false }
         metalLayer.drawableSize = size
         return true

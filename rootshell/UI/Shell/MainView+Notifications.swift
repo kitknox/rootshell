@@ -113,6 +113,11 @@ extension MainView {
     /// drive the binding-based `SidePanelOverlay` directly, so there is no gate
     /// and no deferred flip — the toggle is instant, like the tab sidebar.
     func requestSettingsPresentation(destination: SettingsDestination? = nil) {
+        #if targetEnvironment(macCatalyst)
+        // The Mac has one Settings window of its own; nothing in this window
+        // is covered, so nothing here needs to yield.
+        SettingsWindowController.shared.show(destination)
+        #else
         if showConnectionSidebar {
             showConnectionSidebar = false
         }
@@ -129,6 +134,7 @@ extension MainView {
             showingTabSwitcher = false
         }
         showSettings = true
+        #endif
     }
 
     func setupNotificationObservers() {
@@ -543,7 +549,8 @@ extension MainView {
             if self.routeReservedVNCKeyboardShortcut(from: notification) { return }
             // Immediate toggle (open AND close), mirroring the tab sidebar's
             // CMD-shift-\: the binding-driven SidePanelOverlay animates either
-            // way, so flip it directly.
+            // way, so flip it directly. The Mac's Settings window never sets
+            // `showSettings`, so there the chord opens it or brings it forward.
             if self.showSettings {
                 self.showSettings = false
             } else {
@@ -714,6 +721,7 @@ extension MainView {
         observerBag.observeOnMainActor(.toggleHTTPCapture) { [self] notification in
             guard self.shouldHandleNotification(notification) else { return }
             if !self.showHTTPCapture, self.isSheetPresentedBesidesFloatingTabSidebar { return }
+            if self.showHTTPCapture, notification.userInfo?[GhosttyCommandRouting.opensOnlyKey] as? Bool == true { return }
             self.toggleHTTPCapture()
         }
         #endif

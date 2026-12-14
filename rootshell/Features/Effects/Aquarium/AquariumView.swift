@@ -108,6 +108,9 @@ final class AquariumMTKView: MTKView {
     }
     override init(frame: CGRect, device: MTLDevice?) {
         super.init(frame: frame, device: device)
+        registerForTraitChanges([UITraitDisplayScale.self]) { (view: AquariumMTKView, _: UITraitCollection) in
+            view.setNeedsLayout()
+        }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: nil)
         center.addObserver(self, selector: #selector(sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil)

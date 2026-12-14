@@ -481,7 +481,7 @@ struct SessionPickerOverlay: View {
 
                     TmuxPreviewContainer(
                         content: content,
-                        previewSize: CGSize(width: virtualWidth, height: virtualHeight)
+                        presentationScale: previewScale
                     )
                     .id(session.id)
                     .frame(width: virtualWidth, height: virtualHeight)

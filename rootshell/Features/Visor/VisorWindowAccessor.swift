@@ -480,7 +480,7 @@ private final class VisorWindowAccessorView: UIView {
         guard let systemFrame = uiWindow.windowScene?.effectiveGeometry.systemFrame else {
             return nil
         }
-        let matches = windows.filter { Self.frameMatches($0, systemFrame: systemFrame) }
+        let matches = windows.filter { WindowAccessor.frameMatches($0, systemFrame: systemFrame) }
         guard matches.count == 1, let stolen = matches.first else {
             if matches.count > 1 {
                 let count = matches.count
@@ -498,37 +498,6 @@ private final class VisorWindowAccessorView: UIView {
         WindowAccessor.clearSceneSessionClaim(for: stolen)
         objc_setAssociatedObject(stolen, &visorClaimKey, sessionId, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return stolen
-    }
-
-    private static func frameMatches(_ window: NSObject, systemFrame: CGRect) -> Bool {
-        guard let frame = (window.value(forKey: "frame") as? NSValue)?.cgRectValue else {
-            return false
-        }
-        let tolerance: CGFloat = 1.5
-        guard abs(frame.width - systemFrame.width) <= tolerance,
-              abs(frame.height - systemFrame.height) <= tolerance,
-              abs(frame.origin.x - systemFrame.origin.x) <= tolerance else {
-            return false
-        }
-        // systemFrame is top-left-origin; the AppKit frame is bottom-left.
-        // Flip through the primary screen height (the screen that defines
-        // AppKit's global origin). Without all four coordinates verified, a
-        // same-sized main window at a different vertical position would
-        // "match" and recovery would clear a LIVE main-window claim, so
-        // fail closed when the screen can't be resolved.
-        guard let screenHeight = primaryScreenHeight() else { return false }
-        let expectedY = screenHeight - systemFrame.maxY
-        return abs(frame.origin.y - expectedY) <= tolerance
-    }
-
-    private static func primaryScreenHeight() -> CGFloat? {
-        guard let nsScreenClass = NSClassFromString("NSScreen") as? NSObject.Type,
-              let screens = nsScreenClass.value(forKey: "screens") as? [NSObject],
-              let primary = screens.first,
-              let frame = (primary.value(forKey: "frame") as? NSValue)?.cgRectValue else {
-            return nil
-        }
-        return frame.height
     }
 }
 

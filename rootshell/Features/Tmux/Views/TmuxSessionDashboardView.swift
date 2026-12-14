@@ -883,7 +883,7 @@ struct TmuxSessionDashboardView: View {
 
             TmuxPreviewContainer(
                 content: content,
-                previewSize: CGSize(width: virtualWidth, height: virtualHeight)
+                presentationScale: previewScale
             )
             .frame(width: virtualWidth, height: virtualHeight)
             .scaleEffect(previewScale, anchor: .topLeading)
