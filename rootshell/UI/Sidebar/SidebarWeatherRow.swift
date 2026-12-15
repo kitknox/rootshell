@@ -14,7 +14,6 @@ import SwiftUI
 struct SidebarWeatherRow: View {
     let metrics: SidebarMetrics
 
-    @Environment(\.sheetThemeColors) private var sheetThemeColors
     @State private var showsDetail = false
 
     var body: some View {
@@ -30,7 +29,6 @@ struct SidebarWeatherRow: View {
             }
             .background(AnchoredUsagePopover(isPresented: $showsDetail) {
                 WeatherDetailPopover()
-                    .themedSubSheet(sheetThemeColors)
             })
         }
     }

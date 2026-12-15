@@ -60,8 +60,7 @@ struct SidebarAgentUsageFooter: View {
                             set: { if !$0 { popoverRowID = nil } }
                         )
                     ) {
-                        AgentUsageDetailPopover(row: row, colors: colors)
-                            .themedSubSheet(sheetThemeColors)
+                        AgentUsageDetailPopover(row: row, colors: UsageColors(popoverAccent: accentTint))
                     })
                 }
                 #if !CHINA_BUILD
@@ -222,41 +221,40 @@ private struct UsageMiniBar: View {
     }
 }
 
-/// Shared by the sidebar and the separately hosted detail. Resolve against
-/// the track and plan badge as drawn, including their translucent fills.
+/// The sidebar has a known theme background. The detail sits on native
+/// popover glass, so its labels and translucent fills follow the material.
 @MainActor
 private struct UsageColors {
     let labels: ThemeContrast.Labels?
-    let accent: Color
+    private let healthyBar: Color
     let secondary: Color
-    let badgeText: Color
     let track: Color
-    let badge: Color
+
+    init(popoverAccent: Color) {
+        labels = nil
+        healthyBar = popoverAccent
+        secondary = .primary.opacity(0.8)
+        track = .primary.opacity(0.12)
+    }
 
     init(labels: ThemeContrast.Labels?, accent: Color) {
         self.labels = labels
-        self.accent = accent
+        healthyBar = accent.opacity(0.55)
         guard let labels else {
             secondary = .secondary
-            badgeText = .secondary
             track = .primary.opacity(0.09)
-            badge = .primary.opacity(0.08)
             return
         }
         let bg = labels.background
-        // The reset and update labels are only 10pt. Give them more margin
-        // than normal body text where the surface allows it.
+        // Give the compact footer's small type extra contrast.
         secondary = ThemeContrast.ink(labels.secondary, on: bg, minimum: 7)
         track = bg.blended(toward: labels.primary, amount: 0.12)
-        let pill = bg.blended(toward: labels.primary, amount: 0.08)
-        badge = pill
-        badgeText = ThemeContrast.ink(labels.secondary, on: pill, minimum: 7)
     }
 
     func bar(for usedPercent: Double) -> Color {
         let color: Color
         switch AgentUsageBand.band(usedPercent: usedPercent) {
-        case .healthy: color = accent.opacity(0.55)
+        case .healthy: color = healthyBar
         case .warning: color = .orange.opacity(0.8)
         case .critical: color = .red.opacity(0.85)
         case .depleted: color = .red
@@ -329,11 +327,6 @@ private struct AgentUsageDetailPopover: View {
         }
         .padding(14)
         .frame(width: 300)
-        .foregroundColor(colors.labels?.primary)
-        // The UIKit popover has its own clear hosting view. Back the text
-        // with the same surface the sidebar used to choose its colors.
-        .background(colors.labels?.background ?? .clear)
-        .optionalColorSchemeEnvironment(colors.labels?.scheme)
     }
 
     /// The unavailable reason from the footer row, when that is what the
@@ -354,7 +347,7 @@ private struct AgentUsageDetailPopover: View {
 /// the content can reach that root. Here we own the UIHostingController,
 /// remove `.keyboard` from its safe-area regions, and let
 /// `preferredContentSize` track the content's real ideal size.
-/// Also hosts the Live Weather detail, so both footer popovers match.
+/// Also hosts sidebar appearance and Live Weather.
 struct AnchoredUsagePopover<Content: View>: UIViewRepresentable {
     @Binding var isPresented: Bool
     @ViewBuilder let content: () -> Content
@@ -373,10 +366,16 @@ struct AnchoredUsagePopover<Content: View>: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) {
         let coordinator = context.coordinator
         let content = self.content
-        coordinator.makeContent = { AnyView(content()) }
+        // Carry the sidebar's resolved appearance and tint into the separate
+        // presentation. UIKit owns the entire glass surface, including its arrow.
+        let theme = context.environment.sheetThemeColors
+        let tint = theme?.accentColor
+        coordinator.scheme = theme == nil ? nil : context.environment.colorScheme
+        coordinator.makeContent = { AnyView(content().tint(tint)) }
         coordinator.isPresented = $isPresented
         if isPresented {
             if let presented = coordinator.presented {
+                coordinator.applyAppearance(to: presented)
                 presented.rootView = coordinator.makeContent()
             } else {
                 // Presenting during a SwiftUI update is unsafe; defer a turn.
@@ -406,6 +405,21 @@ final class AnchoredUsagePopoverCoordinator: NSObject, UIPopoverPresentationCont
     var isPresented: Binding<Bool> = .constant(false)
     var makeContent: () -> AnyView = { AnyView(EmptyView()) }
     var presented: UIHostingController<AnyView>?
+    var scheme: ColorScheme?
+
+    func applyAppearance(to host: UIViewController) {
+        // The host styles controls and text. The presentation controller
+        // styles the glass, which otherwise follows the presenting window.
+        let style = scheme.map { UIUserInterfaceStyle($0) } ?? .unspecified
+        guard host.overrideUserInterfaceStyle != style else { return }
+        host.overrideUserInterfaceStyle = style
+        let popover = host.popoverPresentationController
+        if style == .unspecified {
+            popover?.traitOverrides.remove(UITraitUserInterfaceStyle.self)
+        } else {
+            popover?.traitOverrides.userInterfaceStyle = style
+        }
+    }
 
     func presentIfNeeded(from anchor: UIView, attempt: Int = 0) {
         guard isPresented.wrappedValue,
@@ -430,6 +444,7 @@ final class AnchoredUsagePopoverCoordinator: NSObject, UIPopoverPresentationCont
 
         let host = UIHostingController(rootView: makeContent())
         host.modalPresentationStyle = .popover
+        applyAppearance(to: host)
         host.view.backgroundColor = .clear
         // The whole point of this type: content sized without keyboard
         // avoidance, and kept in sync with the content's ideal size.
@@ -559,8 +574,8 @@ private struct AccountUsageSection: View {
                         .font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(colors.badge))
-                        .foregroundColor(colors.badgeText)
+                        .background(Capsule().fill(.primary.opacity(0.08)))
+                        .foregroundColor(colors.secondary)
                 }
                 Spacer()
                 Text(verbatim: AgentUsageFormat.updatedAgo(

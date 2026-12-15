@@ -8,10 +8,6 @@
 import SwiftUI
 
 struct SidebarAppearancePopover: View {
-    let accentTint: Color
-
-    @Environment(\.themeLabels) private var labels
-
     @Setting(Settings.Sidebar.textSize) private var textSize
     @Setting(Settings.Sidebar.buttonSize) private var buttonSize
     @Setting(Settings.Sidebar.density) private var density
@@ -35,15 +31,15 @@ struct SidebarAppearancePopover: View {
                     Text("\(Int(textSize.rounded())) pt")
                         .font(.system(size: 13))
                         .monospacedDigit()
-                        .foregroundColor(labels?.detail ?? .secondary)
+                        .foregroundStyle(.primary.opacity(0.8))
                 }
                 HStack(spacing: 10) {
                     Image(systemName: "textformat.size.smaller")
-                        .foregroundColor(labels?.detail ?? .secondary)
+                        .foregroundStyle(.secondary)
                     Slider(value: $textSize, in: SidebarTextSize.range, step: 1)
                         .accessibilityLabel("Text Size")
                     Image(systemName: "textformat.size.larger")
-                        .foregroundColor(labels?.detail ?? .secondary)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -54,10 +50,10 @@ struct SidebarAppearancePopover: View {
                     Text("\(Int(buttonSize.rounded())) pt")
                         .font(.system(size: 13))
                         .monospacedDigit()
-                        .foregroundColor(labels?.detail ?? .secondary)
+                        .foregroundStyle(.primary.opacity(0.8))
                 }
                 SidebarButtonSizeSlider(size: $buttonSize)
-                    .foregroundColor(labels?.detail ?? .secondary)
+                    .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -89,7 +85,7 @@ struct SidebarAppearancePopover: View {
                     Text("\(titleLines)")
                         .font(.system(size: 13))
                         .monospacedDigit()
-                        .foregroundColor(labels?.detail ?? .secondary)
+                        .foregroundStyle(.primary.opacity(0.8))
                 }
             }
 
@@ -107,11 +103,6 @@ struct SidebarAppearancePopover: View {
         }
         .padding(14)
         .frame(width: 300)
-        .tint(accentTint)
-        .foregroundColor(labels?.primary)
-        // The UIKit popover has its own clear hosting view.
-        .background(labels?.background ?? .clear)
-        .optionalColorSchemeEnvironment(labels?.scheme)
     }
 
     private func title(_ key: LocalizedStringKey) -> some View {

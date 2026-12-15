@@ -823,8 +823,7 @@ struct VerticalTabSidebar: View {
             }
             // UIKit-presented for the reason `AnchoredUsagePopover` gives.
             .background(AnchoredUsagePopover(isPresented: $showingAppearance) {
-                SidebarAppearancePopover(accentTint: accentTint)
-                    .themedSubSheet(sheetThemeColors)
+                SidebarAppearancePopover()
             })
 
             if canPin {
