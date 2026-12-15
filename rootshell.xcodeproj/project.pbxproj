@@ -396,6 +396,7 @@
 		F210A5E40000000000000002 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F210A5E40000000000000012 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift */; };
 		F210A5E40000000000000003 /* rootshell/Features/Herdr/HerdrControlChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F210A5E40000000000000013 /* rootshell/Features/Herdr/HerdrControlChannel.swift */; };
 		F21C4D500000000000000001 /* rootshell/Core/Networking/Ping/ICMPProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F21C4D500000000000000002 /* rootshell/Core/Networking/Ping/ICMPProbe.swift */; };
+		F21C4D510000000000000001 /* rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = F21C4D510000000000000002 /* rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift */; };
 		F95F66F45A2A58F968B83428 /* VimRuntime.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 47A51A922EEDC704000D76E0 /* VimRuntime.bundle */; platformFilters = (ios, xros, ); };
 		F9641A2175775B2B2284EFF2 /* AppIconRadicalDracula.icon in Resources */ = {isa = PBXBuildFile; fileRef = 478D16DE2F9FC42B007B574B /* AppIconRadicalDracula.icon */; };
 		FA804455DA96B007ACED884C /* network_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47NWPKG12FF10000AABB0001 /* network_ios */; };
@@ -884,6 +885,7 @@
 		F210A5E40000000000000012 /* rootshell/Core/Helper/FileDescriptorBytePipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Helper/FileDescriptorBytePipe.swift; sourceTree = SOURCE_ROOT; };
 		F210A5E40000000000000013 /* rootshell/Features/Herdr/HerdrControlChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Herdr/HerdrControlChannel.swift; sourceTree = SOURCE_ROOT; };
 		F21C4D500000000000000002 /* rootshell/Core/Networking/Ping/ICMPProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/Ping/ICMPProbe.swift; sourceTree = SOURCE_ROOT; };
+		F21C4D510000000000000002 /* rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -1627,6 +1629,7 @@
 				47AEC0010000000000000015 /* rootshell-helper/Sources/LocaleHelper.swift */,
 				47AEC0010000000000000014 /* rootshell-helper/Sources/EnvironmentBuilder.swift */,
 				F21C4D500000000000000002 /* rootshell/Core/Networking/Ping/ICMPProbe.swift */,
+				F21C4D510000000000000002 /* rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -2592,6 +2595,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F21C4D500000000000000001 /* rootshell/Core/Networking/Ping/ICMPProbe.swift in Sources */,
+				F21C4D510000000000000001 /* rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift in Sources */,
 				F210A5E20000000000000001 /* rootshell/Core/Persistence/TerminalAlternateScreenSnapshot.swift in Sources */,
 				F210A5E30000000000000001 /* rootshell/Core/Persistence/TerminalRestorationSnapshot.swift in Sources */,
 				F210A5E10000000000000001 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift in Sources */,

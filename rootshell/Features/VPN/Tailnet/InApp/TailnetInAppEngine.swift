@@ -66,6 +66,7 @@ final class TailnetInAppEngine {
             MainActor.assumeIsolated {
                 let engine = TailnetInAppEngine.shared
                 engine.backgroundedAt = .now
+                TailnetRouting.shared.update { $0.shellProxy.invalidate() }
                 if engine.isStarted { Self.debugLog("entered background") }
             }
         }
@@ -81,7 +82,10 @@ final class TailnetInAppEngine {
         #if !targetEnvironment(macCatalyst)
         let away = backgroundedAt.map { ContinuousClock.now - $0 }
         backgroundedAt = nil
-        if away != nil { refreshShellProxy() }
+        if TailnetRouting.shared.state.shellProxy.enabled {
+            TailnetRouting.shared.update { $0.shellProxy.invalidate() }
+            Task { await updateShellProxy() }
+        }
         #endif
         guard isStarted else { return }
         #if targetEnvironment(macCatalyst)
@@ -543,34 +547,8 @@ final class TailnetInAppEngine {
 
     /// Starts the loopback proxy local-shell tools use, or stops it.
     func updateShellProxy() async {
-        let mode = TailnetModeSettings.load()
-        let wanted = mode.effectiveMode == .rootshellOnly && mode.inAppEnabled && mode.useInLocalShell
-        guard wanted, TailnetGo.isSupported else {
-            await TailnetGo.stopProxy()
-            TailnetRouting.shared.update { $0.shellProxyEnvironment = nil }
-            return
-        }
-        do {
-            let info = try await TailnetGo.startProxy()
-            let env = [
-                "ALL_PROXY": "socks5h://\(info.user):\(info.pass)@127.0.0.1:\(info.port)",
-                "NO_PROXY": "localhost,127.0.0.1,::1",
-            ]
-            TailnetRouting.shared.update { $0.shellProxyEnvironment = env }
-        } catch {
-            Self.logger.error("Tailscale shell proxy failed: \(error.localizedDescription, privacy: .public)")
-            TailnetRouting.shared.update { $0.shellProxyEnvironment = nil }
-        }
+        await TailnetGo.updateShellProxy()
     }
-
-    #if !targetEnvironment(macCatalyst)
-    /// iOS may reclaim the proxy's listener while suspended; Go then rebinds on
-    /// a new port, which the shell picks up from the refreshed environment.
-    private func refreshShellProxy() {
-        guard TailnetRouting.shared.state.shellProxyEnvironment != nil else { return }
-        Task { await updateShellProxy() }
-    }
-    #endif
 
     // MARK: - Peer cache
 

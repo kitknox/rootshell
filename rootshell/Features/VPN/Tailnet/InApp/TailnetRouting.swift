@@ -30,8 +30,7 @@ nonisolated final class TailnetRouting: Sendable {
         var peerNames: Set<String> = []
         /// Hosts recently dialed over the tailnet, for Connection Info.
         var routedHosts: Set<String> = []
-        /// ALL_PROXY / NO_PROXY for the local shell, nil when unused.
-        var shellProxyEnvironment: [String: String]?
+        var shellProxy = TailnetShellProxy()
     }
 
     /// Seeded from saved settings, so connections restored at launch route
@@ -52,6 +51,7 @@ nonisolated final class TailnetRouting: Sendable {
     static func apply(_ mode: TailnetModeSettings, to state: inout State) {
         state.rootshellOnly = mode.effectiveMode == .rootshellOnly
         state.enabled = state.rootshellOnly && mode.inAppEnabled
+        state.shellProxy.enabled = state.enabled && mode.useInLocalShell
         state.onDemand = mode.connectOnDemand
         state.exitNode = mode.exitNodeID?.isEmpty == false
         state.exitNodeAllowLAN = mode.exitNodeAllowLAN

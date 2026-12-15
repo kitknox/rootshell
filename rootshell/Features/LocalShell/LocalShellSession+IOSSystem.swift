@@ -821,12 +821,14 @@ extension LocalShellSession {
     /// Points curl at in-app Tailscale's loopback proxy (ALL_PROXY), or clears
     /// it. The environment is process-wide; this runs before each command.
     nonisolated static func refreshTailnetProxyEnvironment() {
-        let wanted = TailnetRouting.shared.state.shellProxyEnvironment ?? [:]
+        TailnetGo.prepareShellProxy()
         tailnetProxyOwned.withLock { owned in
+            // Another pane may have replaced the listener while we waited.
+            let wanted = TailnetRouting.shared.state.shellProxy.environment
             for name in ["ALL_PROXY", "NO_PROXY"] {
                 let current = ios_getenv(name).map { String(cString: $0) }
                 guard current == nil || current == owned[name] else { continue }
-                if let value = wanted[name] {
+                if let value = wanted?[name] {
                     if current != value { ios_setenv(name, value, 1) }
                     owned[name] = value
                 } else if owned[name] != nil {

@@ -639,6 +639,9 @@ extension LocalShellSession {
 
         let sessionPtr = IOSSystemSessionKey.key(for: self.sessionID)
         ios_switchSession(sessionPtr)
+        #if !CHINA_BUILD
+        Self.refreshTailnetProxyEnvironment()
+        #endif
 
         // Create pipes for output capture
         var stdoutPipe: [Int32] = [-1, -1]
@@ -836,6 +839,9 @@ extension LocalShellSession {
 
         let sessionPtr = IOSSystemSessionKey.key(for: self.sessionID)
         ios_switchSession(sessionPtr)
+        #if !CHINA_BUILD
+        Self.refreshTailnetProxyEnvironment()
+        #endif
 
         // Create pipes
         var stdoutPipe: [Int32] = [-1, -1]

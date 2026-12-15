@@ -25,12 +25,6 @@ nonisolated enum TailnetGo {
         var isResetStuck: Bool { message == IosbridgeTailnetResetStuck }
     }
 
-    struct ProxyInfo: Decodable, Sendable, Equatable {
-        let port: Int
-        let user: String
-        let pass: String
-    }
-
     struct PingResult: Decodable, Sendable {
         var ip: String?
         var nodeName: String?
@@ -55,7 +49,7 @@ nonisolated enum TailnetGo {
         attributes: .concurrent
     )
 
-    private static func run<T: Sendable>(_ work: @Sendable @escaping () throws -> T) async throws -> T {
+    private static func run<T: Sendable>(on queue: DispatchQueue = Self.queue, _ work: @Sendable @escaping () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result { try work() }) }
         }
@@ -192,18 +186,67 @@ nonisolated enum TailnetGo {
     }
     #endif
 
-    static func startProxy() async throws -> ProxyInfo {
-        let json: String = try await run {
+    // Serialize the entire check/rebind/publish sequence across shell workers,
+    // foreground recovery and Rex, including when Go returns a cached port.
+    private static let proxyQueue = DispatchQueue(label: "com.rootshell.tailnet.proxy", qos: .userInitiated)
+
+    private static func checkedProxy() throws -> TailnetProxyListener {
+        // A failed Rex check must also leave the next command due for a retry.
+        TailnetRouting.shared.update { $0.shellProxy.invalidate() }
+        let generation = TailnetRouting.shared.state.shellProxy.generation
+        let listener = try TailnetProxyListener.ensureRunning {
             var error: NSError?
             let json = IosbridgeTailnetProxyStart(&error)
             if let error { throw GoError(message: error.localizedDescription) }
-            return json
+            return try JSONDecoder().decode(TailnetProxyListener.self, from: Data(json.utf8))
+        } stop: {
+            TailnetInAppEngine.debugLog("loopback proxy unreachable, replacing listener")
+            IosbridgeTailnetProxyStop()
         }
-        return try JSONDecoder().decode(ProxyInfo.self, from: Data(json.utf8))
+        // Rex and the shell share one listener, including after a rebind.
+        TailnetRouting.shared.update { $0.shellProxy.publish(listener, generation: generation) }
+        return listener
     }
 
-    static func stopProxy() async {
-        _ = try? await run { IosbridgeTailnetProxyStop() }
+    static func startProxy() async throws -> TailnetProxyListener {
+        try await run(on: proxyQueue) { try checkedProxy() }
+    }
+
+    static func updateShellProxy() async {
+        await withCheckedContinuation { continuation in
+            proxyQueue.async {
+                let proxy = TailnetRouting.shared.state.shellProxy
+                if proxy.enabled && isSupported {
+                    if proxy.needsCheck() { refreshShellProxy() }
+                } else {
+                    IosbridgeTailnetProxyStop()
+                }
+                continuation.resume()
+            }
+        }
+    }
+
+    /// Called on the command worker before ios_system reads the environment.
+    /// A fresh shell can be the first user of the listener after suspension.
+    static func prepareShellProxy() {
+        guard TailnetRouting.shared.state.shellProxy.enabled else { return }
+        proxyQueue.sync {
+            guard TailnetRouting.shared.state.shellProxy.needsCheck(), isSupported else { return }
+            refreshShellProxy()
+        }
+    }
+
+    private static let proxyLogger = Logger(subsystem: "com.rootshell", category: "TailnetInApp")
+
+    private static func refreshShellProxy() {
+        do {
+            _ = try checkedProxy()
+        } catch {
+            // Retain the previous proxy on transient failure instead of silently
+            // sending traffic directly. The next command retries the check.
+            proxyLogger.error("Tailscale shell proxy failed: \(error.localizedDescription, privacy: .public)")
+            TailnetInAppEngine.debugLog("shell proxy failed: \(error.localizedDescription)")
+        }
     }
 
     /// The physical interface carrying the network, "" when offline. Cheap.
