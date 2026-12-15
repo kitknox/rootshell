@@ -15,7 +15,6 @@ struct VPNStatusRow: View {
     var onRequestDisconnect: (() -> Void)? = nil
 
     @Environment(\.sheetThemeColors) private var sheetThemeColors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if !CHINA_BUILD
     @Environment(\.openHTTPCapture) private var openHTTPCapture
     #endif
@@ -24,7 +23,6 @@ struct VPNStatusRow: View {
     @State private var engine = TailnetInAppEngine.shared
     #endif
     @State private var profileManager = ConnectionProfileManager.shared
-    @State private var pulseActive = false
 
     var body: some View {
         if showsHeroCard {
@@ -37,205 +35,112 @@ struct VPNStatusRow: View {
     // MARK: - Hero Card (Active / Disconnecting)
 
     private var heroCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                heroIconTile
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(heroTitle)
-                            .font(.headline)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        statusPill
-                    }
-
-                    if let subtitle = heroSubtitle {
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    if hasMetadataChips {
-                        metadataStrip
-                            .padding(.top, 2)
-                    }
-                }
-            }
-            .hostAddressCopyMenu(
-                name: copyMenuName,
-                hostname: copyMenuHostname,
-                ipAddress: copyMenuIPAddress
-            )
-
-            heroActions
-        }
-        .padding(.vertical, 6)
-        .onAppear {
-            if !reduceMotion {
-                pulseActive = true
-            }
-        }
-        .onChange(of: isConnected) { _, connected in
-            if connected && !reduceMotion {
-                pulseActive = true
-            }
-        }
+        VPNConnectedHero(
+            mark: heroMark,
+            title: heroTitle,
+            subtitle: heroSubtitle,
+            statusText: heroStatusText,
+            statusColor: dotColor,
+            isBusy: isBusy,
+            isDisconnecting: vpnManager.status == .disconnecting,
+            connectedSince: activeConnectedSince,
+            specs: heroSpecs,
+            copyName: copyMenuName,
+            copyHostname: copyMenuHostname,
+            copyIPAddress: copyMenuIPAddress,
+            onDisconnect: onRequestDisconnect,
+            onOpenCapture: openCaptureAction
+        )
+        .listRowInsets(EdgeInsets())
     }
 
-    private var heroIconTile: some View {
-        ZStack {
-            #if !CHINA_BUILD
-            if isTailnet || showsInAppTailnet {
-                Image("TailscaleLogo")
-                    .renderingMode(.original)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 24, height: 24)
-            } else {
-                Image(systemName: heroSymbolName)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(tileTint)
-            }
-            #else
-            Image(systemName: heroSymbolName)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(tileTint)
-            #endif
+    private var heroMark: VPNConnectedHero.Mark {
+        #if !CHINA_BUILD
+        if isTailnet || showsInAppTailnet {
+            return .asset("TailscaleLogo")
         }
-        .frame(width: 44, height: 44)
-        .background(tileTint.opacity(0.15), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(alignment: .bottomTrailing) {
-            statusBadgeDot
-                .offset(x: 3, y: 3)
-        }
-        .accessibilityHidden(true)
+        #endif
+        return .symbol(heroSymbolName)
     }
 
-    private var statusBadgeDot: some View {
+    private var openCaptureAction: (() -> Void)? {
+        #if !CHINA_BUILD
+        if isLocalCapture, onRequestDisconnect != nil, let openHTTPCapture {
+            return { openHTTPCapture() }
+        }
+        #endif
+        return nil
+    }
+
+    private var heroStatusText: String {
+        #if !CHINA_BUILD
+        if !vpnManager.status.isActive && vpnManager.status != .disconnecting && showsInAppTailnet {
+            if engine.status?.needsLogin == true {
+                return String(localized: "Needs Sign-In", comment: "VPN hero status: in-app Tailscale needs login")
+            }
+            return isBusy
+                ? String(localized: "Connecting", comment: "VPN status: establishing connection")
+                : String(localized: "Connected", comment: "VPN status: active connection")
+        }
+        #endif
+        return vpnManager.status.displayString
+    }
+
+    private var heroSpecs: [VPNConnectedHero.Spec] {
+        var specs: [VPNConnectedHero.Spec] = []
+        if let since = activeConnectedSince {
+            let value = Calendar.current.isDateInToday(since)
+                ? since.formatted(date: .omitted, time: .shortened)
+                : since.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+            specs.append(.init(label: String(localized: "Since", comment: "VPN hero spec: time the connection started"), value: value))
+        }
+        #if !CHINA_BUILD
+        if isTailnet {
+            specs.append(.init(
+                label: String(localized: "Mode", comment: "VPN Tailscale detail row"),
+                value: String(localized: "Whole Device", comment: "Tailscale whole-device mode")
+            ))
+        } else if showsInAppTailnet {
+            if TailnetPlatform.supportsWholeDevice {
+                specs.append(.init(
+                    label: String(localized: "Mode", comment: "VPN Tailscale detail row"),
+                    value: String(localized: "rootshell Only", comment: "Tailscale in-app mode")
+                ))
+            }
+        } else if let transport = transportChipText {
+            specs.append(.init(label: String(localized: "Transport", comment: "VPN detail row"), value: transport))
+        }
+        if let ip = tailnetSelfIP {
+            specs.append(.init(label: String(localized: "Address", comment: "VPN hero spec: this device's tunnel address"), value: ip, monospaced: true))
+        }
+        #else
+        if let transport = transportChipText {
+            specs.append(.init(label: String(localized: "Transport", comment: "VPN detail row"), value: transport))
+        }
+        #endif
+        return specs
+    }
+
+    #if !CHINA_BUILD
+    private var compactTailnetTile: some View {
         let strokeColor = sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
-        return ZStack {
-            if isConnected && !reduceMotion {
-                Circle()
-                    .fill(dotColor.opacity(0.35))
-                    .frame(width: 14, height: 14)
-                    .scaleEffect(pulseActive ? 1.55 : 0.95)
-                    .opacity(pulseActive ? 0.0 : 0.7)
-                    .animation(.easeOut(duration: 2.0).repeatForever(autoreverses: false), value: pulseActive)
-            }
-            Circle()
-                .fill(dotColor)
-                .frame(width: 12, height: 12)
-                .overlay(Circle().stroke(strokeColor, lineWidth: 2))
-        }
-    }
-
-    private var statusPill: some View {
-        HStack(spacing: 4) {
-            if isBusy {
-                Image(systemName: "arrow.trianglehead.2.clockwise")
-                    .font(.caption2.weight(.semibold))
-                    .symbolEffect(.rotate, isActive: true)
-            } else {
+        return Image("TailscaleLogo")
+            .renderingMode(.original)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .frame(width: 24, height: 24)
+            .frame(width: 44, height: 44)
+            .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(alignment: .bottomTrailing) {
                 Circle()
                     .fill(dotColor)
-                    .frame(width: 6, height: 6)
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().stroke(strokeColor, lineWidth: 2))
+                    .offset(x: 3, y: 3)
             }
-            Text(statusPillLabel)
-                .font(.caption2.weight(.semibold))
-                .lineLimit(1)
-        }
-        .foregroundStyle(dotColor)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(dotColor.opacity(0.14), in: Capsule())
+            .accessibilityHidden(true)
     }
-
-    @ViewBuilder
-    private var metadataStrip: some View {
-        HStack(spacing: 6) {
-            if let since = activeConnectedSince {
-                HStack(spacing: 4) {
-                    Image(systemName: "clock")
-                    Text(since, style: .timer)
-                        .monospacedDigit()
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            }
-
-            if let badge = transportChipText {
-                if activeConnectedSince != nil {
-                    Text("·")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(badge)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            #if !CHINA_BUILD
-            if let ip = tailnetSelfIP {
-                if activeConnectedSince != nil || transportChipText != nil {
-                    Text("·")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(ip)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            #endif
-        }
-    }
-
-    @ViewBuilder
-    private var heroActions: some View {
-        if let onRequestDisconnect {
-            HStack(spacing: 10) {
-                #if !CHINA_BUILD
-                if isLocalCapture, let openHTTPCapture {
-                    Button {
-                        openHTTPCapture()
-                    } label: {
-                        Label(
-                            String(localized: "Open Capture", comment: "VPN active card quick action for Local Capture"),
-                            systemImage: "waveform.path.ecg"
-                        )
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                }
-                #endif
-
-                Button(role: .destructive, action: onRequestDisconnect) {
-                    HStack(spacing: 6) {
-                        if vpnManager.status == .disconnecting {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "power")
-                        }
-                        Text(vpnManager.status == .disconnecting
-                             ? String(localized: "Disconnecting…", comment: "VPN hero button while disconnecting")
-                             : String(localized: "Disconnect", comment: "VPN hero disconnect button"))
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(.red)
-                .controlSize(.regular)
-                .disabled(vpnManager.status == .disconnecting)
-            }
-        }
-    }
+    #endif
 
     // MARK: - Compact Status Row (Disconnected / Waiting)
 
@@ -243,7 +148,7 @@ struct VPNStatusRow: View {
         HStack(spacing: 12) {
             #if !CHINA_BUILD
             if showsInAppTailnet {
-                heroIconTile
+                compactTailnetTile
             } else {
                 statusDot
             }
@@ -286,18 +191,6 @@ struct VPNStatusRow: View {
         #if !CHINA_BUILD
         if showsInAppTailnet && engine.isRunning {
             return true
-        }
-        #endif
-        return false
-    }
-
-    private var isConnected: Bool {
-        if vpnManager.status.isActive {
-            return vpnManager.status == .connected
-        }
-        #if !CHINA_BUILD
-        if showsInAppTailnet {
-            return engine.isRunning
         }
         #endif
         return false
@@ -401,14 +294,6 @@ struct VPNStatusRow: View {
         return nil
     }
 
-    private var hasMetadataChips: Bool {
-        if activeConnectedSince != nil || transportChipText != nil { return true }
-        #if !CHINA_BUILD
-        if tailnetSelfIP != nil { return true }
-        #endif
-        return false
-    }
-
     #if !CHINA_BUILD
     private var effectiveTailnetStatus: TailnetStatus? {
         if !vpnManager.status.isActive && vpnManager.status != .disconnecting && showsInAppTailnet {
@@ -452,15 +337,6 @@ struct VPNStatusRow: View {
         return nil
     }
 
-    private var statusPillLabel: String {
-        #if !CHINA_BUILD
-        if !vpnManager.status.isActive && vpnManager.status != .disconnecting && showsInAppTailnet {
-            return String(localized: "rootshell Only", comment: "VPN hero badge when Tailscale runs in-app")
-        }
-        #endif
-        return vpnManager.status.displayString
-    }
-
     private var heroSymbolName: String {
         if isLocalCapture {
             return "waveform.path.ecg"
@@ -469,24 +345,6 @@ struct VPNStatusRow: View {
             return profile.connectionProtocol.iconName
         }
         return "lock.shield.fill"
-    }
-
-    private var tileTint: Color {
-        #if !CHINA_BUILD
-        if isTailnet || showsInAppTailnet {
-            return Color.accentColor
-        }
-        #endif
-        switch vpnManager.status {
-        case .connected:
-            return .green
-        case .connecting, .reasserting:
-            return .orange
-        case .disconnecting:
-            return .yellow
-        default:
-            return Color.accentColor
-        }
     }
 
     private var compactTitle: String {

@@ -17,6 +17,7 @@ struct VPNTrafficChart: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
     @State private var window: TimeWindow = .oneMinute
     @State private var selectedDate: Date?
+    @Namespace private var pickerNamespace
 
     enum TimeWindow: String, CaseIterable, Identifiable {
         case oneMinute = "1m"
@@ -73,20 +74,12 @@ struct VPNTrafficChart: View {
         let peakDown = visibleRates.map(\.downloadMbps).max() ?? 0
         let peakUp = visibleRates.map(\.uploadMbps).max() ?? 0
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
             throughputCards(
                 downloadMbps: displayedRate?.downloadMbps,
                 uploadMbps: displayedRate?.uploadMbps,
                 isInspecting: inspectedRate != nil,
                 isStale: isStale && inspectedRate == nil
-            )
-
-            chartHeader(
-                inspectedRate: inspectedRate,
-                windowEnd: windowEnd,
-                peakDown: peakDown,
-                peakUp: peakUp,
-                staleAge: isStale ? sampleAge : nil
             )
 
             if visibleRates.isEmpty {
@@ -101,13 +94,26 @@ struct VPNTrafficChart: View {
                     peakMbps: max(peakDown, peakUp),
                     showLiveEndpoint: !isStale
                 )
-                .frame(height: 136)
+                .frame(height: 128)
             }
+
+            chartFooter(
+                inspectedRate: inspectedRate,
+                windowEnd: windowEnd,
+                peakDown: peakDown,
+                peakUp: peakUp,
+                staleAge: isStale ? sampleAge : nil
+            )
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
-    // MARK: - Throughput KPI Cards
+    /// Download and upload hues: cool and warm-violet, distinct without the
+    /// stock blue/orange pairing.
+    static let downloadColor = Color(red: 0.24, green: 0.66, blue: 1.0)
+    static let uploadColor = Color(red: 0.72, green: 0.48, blue: 1.0)
+
+    // MARK: - Throughput Readouts
 
     private func throughputCards(
         downloadMbps: Double?,
@@ -115,80 +121,84 @@ struct VPNTrafficChart: View {
         isInspecting: Bool,
         isStale: Bool
     ) -> some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 0) {
             throughputTile(
                 title: String(localized: "Download", comment: "VPN throughput card title"),
-                systemImage: "arrow.down.circle.fill",
-                rate: isStale ? "—" : Self.formatRate(downloadMbps ?? 0),
+                systemImage: "arrow.down",
+                mbps: isStale ? nil : (downloadMbps ?? 0),
                 total: totalBytesIn.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .binary) },
-                color: .blue,
-                isHighlighted: isInspecting,
-                isStale: isStale
+                totalCaption: { String(localized: "\($0) received", comment: "VPN cumulative downloaded bytes caption") },
+                color: Self.downloadColor,
+                isHighlighted: isInspecting
             )
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.10))
+                .frame(width: 0.5)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 2)
+
             throughputTile(
                 title: String(localized: "Upload", comment: "VPN throughput card title"),
-                systemImage: "arrow.up.circle.fill",
-                rate: isStale ? "—" : Self.formatRate(uploadMbps ?? 0),
+                systemImage: "arrow.up",
+                mbps: isStale ? nil : (uploadMbps ?? 0),
                 total: totalBytesOut.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .binary) },
-                color: .orange,
-                isHighlighted: isInspecting,
-                isStale: isStale
+                totalCaption: { String(localized: "\($0) sent", comment: "VPN cumulative uploaded bytes caption") },
+                color: Self.uploadColor,
+                isHighlighted: isInspecting
             )
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func throughputTile(
         title: String,
         systemImage: String,
-        rate: String,
+        mbps: Double?,
         total: String?,
+        totalCaption: (String) -> String,
         color: Color,
-        isHighlighted: Bool,
-        isStale: Bool
+        isHighlighted: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let parts = mbps.map(Self.rateParts)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(color.opacity(isStale ? 0.5 : 1.0))
-                Text(title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(color)
+                VPNEyebrowLabel(text: title)
             }
 
-            Text(rate)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(isStale ? .secondary : .primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .contentTransition(.numericText())
-                .animation(.snappy(duration: 0.2), value: rate)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(parts?.value ?? "—")
+                    .font(.system(size: 30, weight: .regular, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(mbps == nil ? .secondary : .primary)
+                    .contentTransition(.numericText())
+                    .animation(.snappy(duration: 0.25), value: parts?.value)
+                if let unit = parts?.unit {
+                    Text(unit)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(isHighlighted ? color : .secondary)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
 
             if let total {
-                Text(String(localized: "\(total) total", comment: "VPN cumulative transferred bytes caption"))
-                    .font(.caption2.monospacedDigit())
+                Text(totalCaption(total))
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(color.opacity(isHighlighted ? 0.14 : (isStale ? 0.04 : 0.08)))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(color.opacity(isHighlighted ? 0.45 : 0.15), lineWidth: 1)
-        )
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Chart Header
+    // MARK: - Chart Footer
 
-    private func chartHeader(
+    private func chartFooter(
         inspectedRate: TrafficRate?,
         windowEnd: Date,
         peakDown: Double,
@@ -198,51 +208,31 @@ struct VPNTrafficChart: View {
         HStack(spacing: 8) {
             if let inspectedRate {
                 let ago = max(0, Int(windowEnd.timeIntervalSince(inspectedRate.date).rounded()))
-                HStack(spacing: 4) {
-                    Image(systemName: "clock")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 5) {
                     Text(inspectedRate.date, format: .dateTime.hour().minute().second())
                         .font(.caption.weight(.medium).monospacedDigit())
                     if ago > 0 {
-                        Text("(\(Self.formatAge(TimeInterval(ago))) ago)")
-                            .font(.caption2.monospacedDigit())
+                        Text("\(Self.formatAge(TimeInterval(ago))) ago")
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
             } else if let staleAge {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Image(systemName: "clock.badge.exclamationmark")
                         .font(.caption2)
-                        .foregroundStyle(.orange)
                     Text(String(
                         localized: "Stale · \(Self.formatAge(staleAge)) ago",
                         comment: "VPN traffic chart header when sample updates have stalled"
                     ))
-                    .font(.caption2.weight(.medium).monospacedDigit())
-                    .foregroundStyle(.orange)
+                    .font(.caption.weight(.medium).monospacedDigit())
                 }
+                .foregroundStyle(.orange)
             } else {
-                HStack(spacing: 6) {
-                    Text(String(localized: "Peak", comment: "VPN chart peak throughput prefix"))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 2) {
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.blue)
-                        Text(Self.formatRate(peakDown))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 2) {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.orange)
-                        Text(Self.formatRate(peakUp))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+                HStack(spacing: 10) {
+                    VPNEyebrowLabel(text: String(localized: "Peak", comment: "VPN chart peak throughput prefix"))
+                    peakValue(Self.formatRate(peakDown), color: Self.downloadColor, systemImage: "arrow.down")
+                    peakValue(Self.formatRate(peakUp), color: Self.uploadColor, systemImage: "arrow.up")
                 }
             }
 
@@ -252,33 +242,48 @@ struct VPNTrafficChart: View {
         }
     }
 
+    private func peakValue(_ text: String, color: Color, systemImage: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: systemImage)
+                .font(.system(size: 8, weight: .heavy))
+                .foregroundStyle(color)
+            Text(text)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var windowPicker: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(TimeWindow.allCases) { option in
                 let isSelected = window == option
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
+                    withAnimation(.snappy(duration: 0.22)) {
                         window = option
                         selectedDate = nil
                     }
                 } label: {
                     Text(option.rawValue)
-                        .font(.caption2.weight(isSelected ? .semibold : .medium))
+                        .font(.caption2.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(isSelected ? .primary : .secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? Color.primary.opacity(0.12) : Color.clear)
-                        )
+                        .frame(minWidth: 30)
+                        .padding(.vertical, 4)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.10))
+                                    .matchedGeometryEffect(id: "window", in: pickerNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(2)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5))
     }
 
     // MARK: - Chart
@@ -292,23 +297,24 @@ struct VPNTrafficChart: View {
         peakMbps: Double,
         showLiveEndpoint: Bool
     ) -> some View {
-        let yMax = max(peakMbps * 1.18, 0.1)
+        let yMax = max(peakMbps * 1.22, 0.1)
         let latestRate = rates.last
         let pointStrokeColor = sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
+        let down = Self.downloadColor
+        let up = Self.uploadColor
 
         let downGradient = LinearGradient(
-            colors: [Color.blue.opacity(0.28), Color.blue.opacity(0.02)],
+            colors: [down.opacity(0.34), down.opacity(0.10), down.opacity(0.0)],
             startPoint: .top,
             endPoint: .bottom
         )
         let upGradient = LinearGradient(
-            colors: [Color.orange.opacity(0.22), Color.orange.opacity(0.02)],
+            colors: [up.opacity(0.26), up.opacity(0.06), up.opacity(0.0)],
             startPoint: .top,
             endPoint: .bottom
         )
 
         return Chart {
-            // Download area + line
             ForEach(rates) { rate in
                 AreaMark(
                     x: .value("Time", rate.date),
@@ -324,12 +330,11 @@ struct VPNTrafficChart: View {
                     y: .value("Mbps", rate.downloadMbps),
                     series: .value("Direction", "Down")
                 )
-                .foregroundStyle(Color.blue)
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .foregroundStyle(down)
+                .lineStyle(StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
                 .interpolationMethod(.monotone)
             }
 
-            // Upload area + line
             ForEach(rates) { rate in
                 AreaMark(
                     x: .value("Time", rate.date),
@@ -345,64 +350,21 @@ struct VPNTrafficChart: View {
                     y: .value("Mbps", rate.uploadMbps),
                     series: .value("Direction", "Up")
                 )
-                .foregroundStyle(Color.orange)
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .foregroundStyle(up)
+                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                 .interpolationMethod(.monotone)
             }
 
-            // Interactive scrub cursor or live trailing marker
             if let inspectedRate {
                 RuleMark(x: .value("Selected", inspectedRate.date))
-                    .foregroundStyle(Color.secondary.opacity(0.45))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(Color.primary.opacity(0.25))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
 
-                PointMark(
-                    x: .value("Time", inspectedRate.date),
-                    y: .value("Mbps", inspectedRate.downloadMbps)
-                )
-                .foregroundStyle(Color.blue)
-                .symbolSize(56)
-                .symbol {
-                    Circle()
-                        .fill(Color.blue)
-                        .frame(width: 8, height: 8)
-                        .overlay(Circle().stroke(pointStrokeColor, lineWidth: 2))
-                }
-
-                PointMark(
-                    x: .value("Time", inspectedRate.date),
-                    y: .value("Mbps", inspectedRate.uploadMbps)
-                )
-                .foregroundStyle(Color.orange)
-                .symbolSize(56)
-                .symbol {
-                    Circle()
-                        .fill(Color.orange)
-                        .frame(width: 8, height: 8)
-                        .overlay(Circle().stroke(pointStrokeColor, lineWidth: 2))
-                }
+                endpoint(inspectedRate, value: inspectedRate.downloadMbps, color: down, ring: pointStrokeColor, size: 9)
+                endpoint(inspectedRate, value: inspectedRate.uploadMbps, color: up, ring: pointStrokeColor, size: 9)
             } else if showLiveEndpoint, let latestRate {
-                PointMark(
-                    x: .value("Time", latestRate.date),
-                    y: .value("Mbps", latestRate.downloadMbps)
-                )
-                .foregroundStyle(Color.blue)
-                .symbol {
-                    Circle()
-                        .fill(Color.blue)
-                        .frame(width: 6, height: 6)
-                }
-
-                PointMark(
-                    x: .value("Time", latestRate.date),
-                    y: .value("Mbps", latestRate.uploadMbps)
-                )
-                .foregroundStyle(Color.orange)
-                .symbol {
-                    Circle()
-                        .fill(Color.orange)
-                        .frame(width: 6, height: 6)
-                }
+                endpoint(latestRate, value: latestRate.downloadMbps, color: down, ring: pointStrokeColor, size: 7, halo: true)
+                endpoint(latestRate, value: latestRate.uploadMbps, color: up, ring: pointStrokeColor, size: 7, halo: true)
             }
         }
         .chartLegend(.hidden)
@@ -411,12 +373,12 @@ struct VPNTrafficChart: View {
         .chartXSelection(value: $selectedDate)
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
-                    .foregroundStyle(Color.secondary.opacity(0.25))
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                    .foregroundStyle(Color.primary.opacity(value.index == 0 ? 0.16 : 0.07))
                 AxisValueLabel {
-                    if let v = value.as(Double.self) {
+                    if let v = value.as(Double.self), v > 0 {
                         Text(Self.formatAxisRate(v))
-                            .font(.caption2.monospacedDigit())
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -426,9 +388,36 @@ struct VPNTrafficChart: View {
             AxisMarks(values: [windowStart, windowMid, windowEnd]) { value in
                 AxisValueLabel(anchor: xAxisAnchor(for: value.index)) {
                     Text(xAxisLabel(for: value.index))
-                        .font(.caption2.monospacedDigit())
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
+            }
+        }
+    }
+
+    private func endpoint(
+        _ rate: TrafficRate,
+        value: Double,
+        color: Color,
+        ring: Color,
+        size: CGFloat,
+        halo: Bool = false
+    ) -> some ChartContent {
+        PointMark(
+            x: .value("Time", rate.date),
+            y: .value("Mbps", value)
+        )
+        .symbol {
+            ZStack {
+                if halo {
+                    Circle()
+                        .fill(color.opacity(0.25))
+                        .frame(width: size * 2.6, height: size * 2.6)
+                }
+                Circle()
+                    .fill(color)
+                    .frame(width: size, height: size)
+                    .overlay(Circle().stroke(ring, lineWidth: 1.5))
             }
         }
     }
@@ -456,15 +445,15 @@ struct VPNTrafficChart: View {
             VStack(spacing: 0) {
                 Spacer()
                 Rectangle()
-                    .fill(Color.secondary.opacity(0.2))
+                    .fill(Color.primary.opacity(0.07))
                     .frame(height: 0.5)
                 Spacer()
                 Rectangle()
-                    .fill(Color.secondary.opacity(0.2))
+                    .fill(Color.primary.opacity(0.07))
                     .frame(height: 0.5)
                 Spacer()
                 Rectangle()
-                    .fill(Color.secondary.opacity(0.3))
+                    .fill(Color.primary.opacity(0.16))
                     .frame(height: 1)
             }
             .padding(.bottom, 16)
@@ -490,9 +479,9 @@ struct VPNTrafficChart: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(Capsule().fill(Color.primary.opacity(0.06)))
         }
-        .frame(height: 136)
+        .frame(height: 128)
     }
 
     // MARK: - Rate Computation
@@ -531,16 +520,21 @@ struct VPNTrafficChart: View {
     // MARK: - Formatting
 
     static func formatRate(_ mbps: Double) -> String {
+        let parts = rateParts(mbps)
+        return "\(parts.value) \(parts.unit)"
+    }
+
+    static func rateParts(_ mbps: Double) -> (value: String, unit: String) {
         if mbps < 0.001 {
-            return "0 Kbps"
+            return ("0", "Kbps")
         } else if mbps < 1 {
-            return String(format: "%.0f Kbps", mbps * 1000)
+            return (String(format: "%.0f", mbps * 1000), "Kbps")
         } else if mbps < 10 {
-            return String(format: "%.1f Mbps", mbps)
+            return (String(format: "%.1f", mbps), "Mbps")
         } else if mbps < 1000 {
-            return String(format: "%.0f Mbps", mbps)
+            return (String(format: "%.0f", mbps), "Mbps")
         } else {
-            return String(format: "%.2f Gbps", mbps / 1000)
+            return (String(format: "%.2f", mbps / 1000), "Gbps")
         }
     }
 
