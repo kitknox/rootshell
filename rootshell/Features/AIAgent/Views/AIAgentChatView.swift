@@ -387,7 +387,7 @@ struct MessageBubbleView: View, Equatable {
             Spacer(minLength: 40)
         }
         .padding(.vertical, 4)
-        .contextMenu {
+        .contextMenuWithIcons {
             Button(action: { UIPasteboard.general.string = fullMessageText }) {
                 Label("Copy Message", systemImage: "doc.on.doc")
             }
@@ -621,7 +621,7 @@ struct ToolCallBubble: View {
                 .padding(8)
                 .background(Color(uiColor: .tertiarySystemBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .contextMenu {
+                .contextMenuWithIcons {
                     Button(action: { UIPasteboard.general.string = command }) {
                         Label("Copy Command", systemImage: "doc.on.doc")
                     }
@@ -679,7 +679,7 @@ struct ToolResultBubble: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(uiColor: .tertiarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            .contextMenu {
+            .contextMenuWithIcons {
                 Button(action: { UIPasteboard.general.string = output }) {
                     Label("Copy Output", systemImage: "doc.on.doc")
                 }
@@ -997,7 +997,7 @@ struct ThinkingContentView: View {
         .padding(8)
         .background(Color.purple.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .contextMenu {
+        .contextMenuWithIcons {
             Button(action: { UIPasteboard.general.string = content }) {
                 Label("Copy Reasoning", systemImage: "doc.on.doc")
             }
@@ -1042,7 +1042,7 @@ struct ThinkingDisclosureView: View {
         .padding(8)
         .background(Color.purple.opacity(0.05))
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .contextMenu {
+        .contextMenuWithIcons {
             Button(action: { UIPasteboard.general.string = content }) {
                 Label("Copy Reasoning", systemImage: "doc.on.doc")
             }

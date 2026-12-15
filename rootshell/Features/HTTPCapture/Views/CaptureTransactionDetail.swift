@@ -110,7 +110,7 @@ private struct CaptureTransactionActionsMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             CaptureTransactionActionsMenuItems(model: model, document: document, transactionID: transactionID)
         } label: {
             Image(systemName: "ellipsis.circle")

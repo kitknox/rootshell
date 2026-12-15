@@ -75,7 +75,7 @@ struct SSHKeyManagementView: View {
             headerPuff += 1
         }.navigationTitle("SSH Keys").navigationBarTitleDisplayMode(.inline).toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Menu {
+                MenuWithIcons {
                     Button(action: { showingGenerate = true }) { Label("Generate New Key", systemImage: "wand.and.stars") }
 
                     Button(action: { showingImport = true }) { Label("Import Existing Key", systemImage: "square.and.arrow.down") }

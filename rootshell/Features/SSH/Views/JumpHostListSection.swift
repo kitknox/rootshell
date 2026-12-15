@@ -245,7 +245,7 @@ struct JumpHostListSection: View {
                 row(index: index, hop: hop)
             }
             .foregroundStyle(.primary)
-            .contextMenu {
+            .contextMenuWithIcons {
                 Button("Move Up", systemImage: "arrow.up") { move(index, by: -1) }
                     .disabled(index == 0)
                 Button("Move Down", systemImage: "arrow.down") { move(index, by: 1) }

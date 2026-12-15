@@ -104,7 +104,7 @@ struct ScreenSharingDownloadsView: View {
                     .foregroundColor(.secondary)
             }
             Spacer(minLength: 8)
-            Menu {
+            MenuWithIcons {
                 actions(download)
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -113,7 +113,7 @@ struct ScreenSharingDownloadsView: View {
             .accessibilityLabel("Actions")
         }
         .themedRow()
-        .contextMenu { actions(download) }
+        .contextMenuWithIcons { actions(download) }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 Task { await store.delete(download) }

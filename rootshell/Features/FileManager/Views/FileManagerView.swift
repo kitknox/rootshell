@@ -566,7 +566,7 @@ struct FileManagerMoreMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             FileManagerMoreMenuItems(manager: manager)
         } label: {
             // Titled, so the rail's overflow can name it.

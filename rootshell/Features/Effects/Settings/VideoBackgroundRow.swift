@@ -146,7 +146,7 @@ struct VideoBackgroundRow: View {
                     .font(.body.weight(.semibold))
                     .foregroundColor(.blue)
             } else {
-                Menu {
+                MenuWithIcons {
                     Button(action: onSelect) {
                         Label("Select", systemImage: "checkmark.circle")
                     }

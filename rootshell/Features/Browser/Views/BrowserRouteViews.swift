@@ -403,7 +403,7 @@ struct BrowserConnectionLogView: View {
                         Spacer()
                         Text(event.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
                     }
-                    .contextMenu {
+                    .contextMenuWithIcons {
                         Button(String(localized: "Block \(event.host)", comment: "Browser button"), systemImage: "hand.raised") { catalog.addRule(event.host, allow: false) }
                         Button(String(localized: "Always Allow \(event.host)", comment: "Browser button"), systemImage: "checkmark.shield") { catalog.addRule(event.host, allow: true) }
                         Button(String(localized: "Copy Host", comment: "Browser button"), systemImage: "doc.on.doc") { UIPasteboard.general.string = event.host }
@@ -555,7 +555,7 @@ struct BrowserLibraryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .contextMenu {
+        .contextMenuWithIcons {
             Button(String(localized: "Copy Link", comment: "Browser menu"), systemImage: "link") { UIPasteboard.general.url = url }
         }
     }

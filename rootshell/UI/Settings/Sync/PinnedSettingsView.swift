@@ -130,7 +130,7 @@ struct PinnedSettingsView: View {
         .toolbar {
             if !pinnedByGroup.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    MenuWithIcons {
                         Button {
                             for def in coordinator.pinnedDefinitions() where coordinator.pinState(for: def.name) != .configFile {
                                 coordinator.setPinned(def.name, false, resolution: .adoptCloud)

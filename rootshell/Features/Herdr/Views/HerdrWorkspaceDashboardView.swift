@@ -194,7 +194,7 @@ struct HerdrWorkspaceDashboardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.borderless)
-            Menu {
+            MenuWithIcons {
                 HerdrWorkspaceMenuItems(controller: controller, workspaceID: workspace.workspace_id,
                     onAction: { action = $0 })
             } label: { Image(systemName: "ellipsis.circle").frame(width: 36, height: 36) }

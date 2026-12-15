@@ -291,7 +291,7 @@ private struct BrowserBlockRulesSection: View {
                         Label(String(localized: "Remove", comment: "Button"), systemImage: "trash")
                     }
                 }
-                .contextMenu {
+                .contextMenuWithIcons {
                     Button(moveTitle, systemImage: allow ? "hand.raised" : "checkmark.shield") { catalog.addRule(rule, allow: !allow) }
                     Button(String(localized: "Copy", comment: "Button"), systemImage: "doc.on.doc") { UIPasteboard.general.string = rule }
                     Button(String(localized: "Remove", comment: "Button"), systemImage: "trash", role: .destructive) { remove(rule) }

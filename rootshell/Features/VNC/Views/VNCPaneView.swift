@@ -1747,8 +1747,8 @@ struct VNCPaneRootView: View {
                     brightnessGain: brightnessManager.effectiveGain,
                     hudMenuExtras: VNCHUDMenuExtras(
                         display: {
-                            VNCQuickModeMenu(pane: pane)
-                            VNCHDRMenuToggle(pane: pane)
+                            VNCQuickModeMenu(pane: pane).showMenuItemIcons()
+                            VNCHDRMenuToggle(pane: pane).showMenuItemIcons()
                             #if os(iOS) && !targetEnvironment(macCatalyst)
                             if VNCPictureInPicture.isSupported {
                                 Button(action: pane.togglePictureInPicture) {
@@ -1760,13 +1760,13 @@ struct VNCPaneRootView: View {
                         },
                         keyboard: {
                             #if !os(visionOS)
-                            VNCKeyboardToolbarMenuToggle(pane: pane)
+                            VNCKeyboardToolbarMenuToggle(pane: pane).showMenuItemIcons()
                             if let coordinator = pane.keyboardCoordinator {
-                                RemoteScreenFloatingToolbarMenuToggle(coordinator: coordinator)
+                                RemoteScreenFloatingToolbarMenuToggle(coordinator: coordinator).showMenuItemIcons()
                             }
                             #endif
                         },
-                        session: { VNCSessionMenuItems(pane: pane) })
+                        session: { VNCSessionMenuItems(pane: pane).showMenuItemIcons() })
                 )
                 .screenPlaceholder {
                     RemoteScreenLastSeenPlaceholder(recorder: pane.snapshots)

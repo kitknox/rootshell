@@ -32,7 +32,7 @@ struct CaptureSessionsView: View {
                     row(meta)
                 }
                 .buttonStyle(.plain)
-                .contextMenu { actions(meta) }
+                .contextMenuWithIcons { actions(meta) }
                 .swipeActions {
                     if !meta.isRecording {
                         Button(role: .destructive) {
@@ -51,7 +51,7 @@ struct CaptureSessionsView: View {
                 Button(String(localized: "Done", comment: "Done button")) { dismiss() }
             }
             ToolbarItem(placement: .primaryAction) {
-                Menu {
+                MenuWithIcons {
                     Button(role: .destructive) { confirmDeleteAll = true } label: {
                         Label(String(localized: "Delete All Sessions", comment: "HTTP capture action"), systemImage: "trash")
                     }

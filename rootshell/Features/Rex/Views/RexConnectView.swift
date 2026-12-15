@@ -66,7 +66,7 @@ struct RexConnectView: View {
                             .swipeActions {
                                 Button("Forget", role: .destructive) { forgetTailnet(url) }
                             }
-                            .contextMenu {
+                            .contextMenuWithIcons {
                                 Button("Forget", systemImage: "trash", role: .destructive) { forgetTailnet(url) }
                             }
                         }
@@ -81,7 +81,7 @@ struct RexConnectView: View {
                             .swipeActions {
                                 Button("Forget", role: .destructive) { forgetCandidate = server }
                             }
-                            .contextMenu {
+                            .contextMenuWithIcons {
                                 Button("Forget", systemImage: "trash", role: .destructive) { forgetCandidate = server }
                             }
                         }

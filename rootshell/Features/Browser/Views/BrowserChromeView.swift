@@ -574,7 +574,7 @@ private struct BrowserPageMenu<Label: View>: View {
                     .presentationDragIndicator(.visible)
                 }
         } else {
-            Menu {
+            MenuWithIcons {
                 BrowserPageMenuItems(pane: pane, model: pane.model, session: pane.session,
                                      layout: layout, offersWideView: offersWideView)
             } label: { label() }

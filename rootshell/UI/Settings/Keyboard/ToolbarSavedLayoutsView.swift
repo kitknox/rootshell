@@ -137,7 +137,7 @@ struct ToolbarSavedLayoutsView: View {
                     }
                     Button("Rename", systemImage: "pencil") { beginRenaming(saved) }
                 }
-                .contextMenu {
+                .contextMenuWithIcons {
                     Button("Restore", systemImage: "arrow.uturn.backward") { replacement = .restore(saved) }
                     Button("Rename", systemImage: "pencil") { beginRenaming(saved) }
                     Button("Delete", systemImage: "trash", role: .destructive) {

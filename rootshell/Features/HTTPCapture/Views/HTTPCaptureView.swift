@@ -249,7 +249,7 @@ private struct CaptureSessionMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             CaptureSessionMenuItems(model: model)
         } label: {
             HStack(spacing: 4) {
@@ -298,7 +298,7 @@ struct CaptureMoreMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             CaptureMoreMenuItems(model: model)
         } label: {
             // Titled, so a side rail's overflow can name it.

@@ -67,7 +67,7 @@ struct DictationModelsView: View {
         .accessibilityAddTraits(selected == model ? [.isButton, .isSelected] : .isButton)
         .themedRow()
         .swipeActions { deleteAction(.speech(model), state: state) }
-        .contextMenu { deleteAction(.speech(model), state: state) }
+        .contextMenuWithIcons { deleteAction(.speech(model), state: state) }
     }
 
     private func assetRow(_ asset: DictationAsset, title: String, detail: String) -> some View {
@@ -82,7 +82,7 @@ struct DictationModelsView: View {
         }
         .themedRow()
         .swipeActions { deleteAction(asset, state: state) }
-        .contextMenu { deleteAction(asset, state: state) }
+        .contextMenuWithIcons { deleteAction(asset, state: state) }
     }
 
     @ViewBuilder

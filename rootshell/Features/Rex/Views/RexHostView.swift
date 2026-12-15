@@ -338,7 +338,7 @@ struct RexHostView: View {
             Button("Join All", systemImage: "rectangle.stack.badge.plus") { controller.joinAllSessions() }
                 .buttonStyle(.bordered)
                 .disabled(!controller.canJoinAll)
-            Menu {
+            MenuWithIcons {
                 Button("New Session on Host…", systemImage: "desktopcomputer") { controller.choosingSessionHost = true }
                 Button("Reopen Closed", systemImage: "arrow.uturn.backward") { controller.reopenClosed() }
                 Button("Refresh Sessions", systemImage: "arrow.clockwise") { controller.refreshSessions() }
@@ -407,7 +407,7 @@ private struct RexSessionRow: View {
             Spacer(minLength: 8)
             Button(primaryTitle, action: open)
                 .buttonStyle(.bordered)
-            Menu {
+            MenuWithIcons {
                 if isOpen {
                     Button("New Tab", systemImage: "plus.rectangle.on.rectangle") {
                         controller.requestNewWindow(inSession: sessionID)

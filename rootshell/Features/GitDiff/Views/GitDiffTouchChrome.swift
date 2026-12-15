@@ -191,7 +191,7 @@ private struct GitDiffMoreMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             Button(action: onToggleAll) {
                 Label(allCollapsed
                     ? String(localized: "Expand All Files", comment: "Git diff toolbar button")

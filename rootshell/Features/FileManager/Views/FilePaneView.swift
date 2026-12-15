@@ -46,7 +46,7 @@ struct FilePaneView: View {
             content
                 .contentShape(Rectangle())
                 // Rows keep their own menus; empty space gets the ⋯ menu for this pane.
-                .contextMenu { FileManagerMoreMenuItems(manager: manager, side: pane.id) }
+                .contextMenuWithIcons { FileManagerMoreMenuItems(manager: manager, side: pane.id) }
             if pane.showsPaginationBar {
                 Divider()
                 paginationBar
@@ -793,7 +793,7 @@ private struct FileRowContextMenuRow<MenuContent: View>: View, Equatable {
     }
 
     var body: some View {
-        row.contextMenu {
+        row.contextMenuWithIcons {
             FileRowContextMenuContents(build: menu)
         }
     }

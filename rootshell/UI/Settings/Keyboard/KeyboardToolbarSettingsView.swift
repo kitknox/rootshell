@@ -389,6 +389,7 @@ struct KeyboardToolbarSettingsView: View {
                     }
                 } label: {
                     Label(section.title(drawerRows: drawerRows), systemImage: section.symbolName)
+                        .showMenuItemIcons()
                 }
             }
         }
@@ -409,7 +410,7 @@ struct KeyboardToolbarSettingsView: View {
     private var moreMenu: some View {
         // Read here so the Undo and Redo rows are redrawn when the history changes.
         let _ = manager.historyRevision
-        return Menu {
+        return MenuWithIcons {
             // The navigation bar can scroll away on a small display; this menu stays.
             Button {
                 setSelecting(!isSelecting)

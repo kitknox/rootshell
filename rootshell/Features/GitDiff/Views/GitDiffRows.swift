@@ -330,7 +330,7 @@ struct GitDiffFileHeader: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu {
+        .contextMenuWithIcons {
             Button {
                 UIPasteboard.general.string = file.path
             } label: {

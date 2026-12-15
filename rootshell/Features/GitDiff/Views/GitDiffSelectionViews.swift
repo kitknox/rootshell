@@ -101,7 +101,7 @@ final class GitDiffSelectionAnchorView: UIView, PanelKeyboardClaiming, UIEditMen
             return button
         }()
         button.frame = CGRect(x: rect.midX, y: rect.maxY, width: 1, height: 1)
-        button.menu = UIMenu(children: controller.menuElements())
+        button.menu = UIMenu.contextMenuWithImages(children: controller.menuElements())
         button.performPrimaryAction()
         #else
         dismissMenu()

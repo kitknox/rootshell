@@ -4138,7 +4138,7 @@ extension SSHConnectionView {
                     }
                 }
 
-                Menu {
+                MenuWithIcons {
                     Picker("Sort By", selection: $sortOrder) {
                         ForEach(ProfileSortOrder.allCases, id: \.rawValue) { order in
                             Text(order.displayName).tag(order)
@@ -4247,7 +4247,7 @@ extension SSHConnectionView {
                             .onTapGesture {
                                 selectProfile(profile)
                             }
-                            .contextMenu {
+                            .contextMenuWithIcons {
                                 profileContextMenu(profile)
                             }
                             .id("profile:\(profile.id.uuidString)")

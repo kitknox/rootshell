@@ -521,7 +521,7 @@ private struct RemoteFileEditorMenu: View {
     let touchSized: Bool
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             RemoteFileEditorMenuItems(document: document, manager: manager)
         } label: {
             Image(systemName: "ellipsis.circle")

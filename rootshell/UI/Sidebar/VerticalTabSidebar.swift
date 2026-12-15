@@ -2174,7 +2174,7 @@ struct VerticalTabSidebar: View {
                 highlightedRowID = row.id
                 activateRow(row)
             }
-            .contextMenu {
+            .contextMenuWithIcons {
                 Button("Open", systemImage: "rectangle.portrait.and.arrow.right") { activateRow(row) }
                 Button(terminal.keep == true ? "Don’t Keep" : "Keep After Loss",
                        systemImage: terminal.keep == true ? "pin.slash" : "pin") {
@@ -3485,7 +3485,7 @@ private struct SidebarContextMenuRow<Identity: Equatable, RowContent: View, Menu
     }
 
     var body: some View {
-        content.contextMenu {
+        content.contextMenuWithIcons {
             SidebarContextMenuContents(build: menu)
         }
     }

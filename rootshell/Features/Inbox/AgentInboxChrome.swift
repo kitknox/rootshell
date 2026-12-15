@@ -155,7 +155,7 @@ struct AgentInboxMoreMenu: View {
         let store = AgentInboxStore.shared
         let unread = store.rows.contains { !$0.isRead && !$0.isArchived && $0.status != .other }
         let archivable = store.rows.filter(\.canArchive)
-        Menu {
+        MenuWithIcons {
             Section {
                 Button {
                     store.markAllRead()

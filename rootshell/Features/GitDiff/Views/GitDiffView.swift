@@ -380,7 +380,7 @@ private struct GitDiffScopeMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             Picker(
                 String(localized: "Compare", comment: "Git diff comparison menu section title"),
                 selection: Binding(get: { scope }, set: { onSelect($0) })
@@ -433,7 +433,7 @@ struct GitDiffOptionsMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             Toggle(isOn: Binding(get: { wrapLines }, set: { onWrap($0) })) {
                 Label(String(localized: "Wrap Lines", comment: "Git diff option"), systemImage: "text.word.spacing")
             }

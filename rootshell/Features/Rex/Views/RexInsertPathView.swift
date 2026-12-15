@@ -81,7 +81,7 @@ struct RexInsertPathView: View {
                     Button("Cancel", action: onCancel)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu {
+                    MenuWithIcons {
                         Toggle("Show Files", isOn: $showsFiles)
                         if let home = listing?.home, !home.isEmpty {
                             Button { open(home) } label: { Label("Home", systemImage: "house") }

@@ -539,7 +539,7 @@ struct TmuxSessionDashboardView: View {
                 Label("Kill", systemImage: "trash")
             }
         }
-        .contextMenu {
+        .contextMenuWithIcons {
             if !isCurrent {
                 Button {
                     requestSwitch(to: session)
@@ -729,7 +729,7 @@ struct TmuxSessionDashboardView: View {
             guard !controller.didEnd, pendingWindowSelectionId == nil else { return }
             selectWindow(window, in: session)
         }
-        .contextMenu {
+        .contextMenuWithIcons {
             windowContextMenu(window, in: session)
         }
         .accessibilityLabel("Open tmux window \(window.index), \(window.name.isEmpty ? "Untitled" : window.name)")

@@ -109,7 +109,7 @@ struct PushNotificationSettingsView: View {
                                 Label("Revoke", systemImage: "trash")
                             }
                         }
-                        .contextMenu {
+                        .contextMenuWithIcons {
                             Button(role: .destructive) { senderToRevoke = sender } label: {
                                 Label("Revoke", systemImage: "trash")
                             }

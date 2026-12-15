@@ -162,6 +162,7 @@ struct HerdrCoreGatewayView: View {
             } else {
                 Menu {
                     Button("Shell", systemImage: "terminal") { controller.newTerminal() }
+                        .showMenuItemIcons()
                     Section("Templates") {
                         ForEach(controller.templates) { template in
                             Button(template.name) { controller.runTemplate(template) }
@@ -267,7 +268,7 @@ private struct HerdrCoreTerminalRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!terminal.isLive)
-        .contextMenu {
+        .contextMenuWithIcons {
             if terminal.isLive {
                 Button(isOpen ? "Show" : "Open", systemImage: "rectangle.portrait.and.arrow.right", action: open)
                 Button(terminal.keep == true ? "Don’t Keep" : "Keep After Loss",

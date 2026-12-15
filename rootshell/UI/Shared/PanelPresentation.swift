@@ -54,7 +54,7 @@ struct PanelPresentationMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             Picker(
                 String(localized: "Show As", comment: "Panel presentation menu section title"),
                 selection: Binding(get: { current }, set: { onSwitch($0) })

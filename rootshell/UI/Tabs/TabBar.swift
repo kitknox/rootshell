@@ -1648,7 +1648,7 @@ private struct TabContextMenuRow<RowContent: View, MenuContent: View>: View, Equ
     }
 
     var body: some View {
-        content.contextMenu {
+        content.contextMenuWithIcons {
             TabContextMenuContents(build: menu)
         }
     }

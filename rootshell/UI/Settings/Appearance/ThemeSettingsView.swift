@@ -174,7 +174,7 @@ struct ThemeSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                MenuWithIcons {
                     Button {
                         activeEditorMode = .new()
                     } label: {
@@ -532,7 +532,7 @@ struct ThemeSettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu { themeContextMenu(theme) }
+        .contextMenuWithIcons { themeContextMenu(theme) }
         .swipeActions(edge: .trailing) {
             if theme.isCustom {
                 Button(role: .destructive) {
@@ -690,7 +690,7 @@ struct ThemeSettingsView: View {
             )
         }
         .buttonStyle(.plain)
-        .contextMenu { themeContextMenu(theme) }
+        .contextMenuWithIcons { themeContextMenu(theme) }
     }
 
     // MARK: - Theme Import

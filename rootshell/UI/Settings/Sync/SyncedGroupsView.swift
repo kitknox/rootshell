@@ -72,7 +72,7 @@ struct SyncedGroupsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                MenuWithIcons {
                     Menu {
                         Button {
                             syncAll(resolution: .adoptCloud)

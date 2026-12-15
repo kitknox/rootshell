@@ -132,10 +132,10 @@ private struct KVMScreenContent: View {
                 }
             },
             hudMenuExtras: VNCHUDMenuExtras(
-                actions: { KVMHUDMenuExtras(pane: pane, slot: .actions) },
-                display: { KVMHUDMenuExtras(pane: pane, slot: .display) },
-                keyboard: { KVMHUDMenuExtras(pane: pane, slot: .keyboard) },
-                session: { KVMHUDMenuExtras(pane: pane, slot: .session) }))
+                actions: { KVMHUDMenuExtras(pane: pane, slot: .actions).showMenuItemIcons() },
+                display: { KVMHUDMenuExtras(pane: pane, slot: .display).showMenuItemIcons() },
+                keyboard: { KVMHUDMenuExtras(pane: pane, slot: .keyboard).showMenuItemIcons() },
+                session: { KVMHUDMenuExtras(pane: pane, slot: .session).showMenuItemIcons() }))
         .screenPlaceholder {
             RemoteScreenLastSeenPlaceholder(recorder: pane.snapshots)
         }

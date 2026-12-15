@@ -698,7 +698,7 @@ private struct PhotoBackgroundRow: View {
                     .foregroundColor(.blue)
             }
 
-            Menu {
+            MenuWithIcons {
                 if !isSelected {
                     Button {
                         onSelect()

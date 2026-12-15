@@ -158,7 +158,7 @@ private struct SettingContextMenuModifier: ViewModifier {
         let fileBound = coordinator.pinState(for: definition.name) == .configFile
         let fileAvailable = definition.configKey != nil && overlay.fileExists
         if definition.isSyncable, syncOn || fileBound || fileAvailable {
-            content.contextMenu { SettingPinActions(definition: definition) }
+            content.contextMenuWithIcons { SettingPinActions(definition: definition) }
         } else {
             content
         }
@@ -172,7 +172,7 @@ private struct SettingGroupContextMenuModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if syncManager.isAppSettingsSyncEnabled, SettingGroupPinActions.hasActions(for: group) {
-            content.contextMenu { SettingGroupPinActions(group: group) }
+            content.contextMenuWithIcons { SettingGroupPinActions(group: group) }
         } else {
             content
         }

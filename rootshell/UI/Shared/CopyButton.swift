@@ -151,7 +151,7 @@ struct CopyableValueBlock<Accessory: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .contextMenu {
+                .contextMenuWithIcons {
                     if !isCopyDisabled {
                         Button {
                             UIPasteboard.general.string = clipboardText

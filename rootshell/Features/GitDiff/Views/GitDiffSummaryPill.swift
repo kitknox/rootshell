@@ -55,7 +55,7 @@ struct GitDiffSummaryPill: View {
         .clipShape(Capsule())
         .gitDiffPillBackground()
         .environment(\.colorScheme, surfaceScheme)
-        .contextMenu {
+        .contextMenuWithIcons {
             Button(action: onExpand) {
                 Label(String(localized: "Show Diff", comment: "Git diff summary pill action"),
                       systemImage: "arrow.up.left.and.arrow.down.right")

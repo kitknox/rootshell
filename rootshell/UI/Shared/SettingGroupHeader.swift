@@ -26,7 +26,7 @@ struct SettingGroupHeader: View {
             SettingPinTag(group: group)
             Spacer()
             if syncManager.isAppSettingsSyncEnabled, SettingGroupPinActions.hasActions(for: group) {
-                Menu {
+                MenuWithIcons {
                     SettingGroupPinActions(group: group)
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -48,7 +48,7 @@ struct SettingsScreenPinMenu: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             if syncManager.isAppSettingsSyncEnabled, groups.contains(where: { SettingGroupPinActions.hasActions(for: $0) }) {
-                Menu {
+                MenuWithIcons {
                     ForEach(groups, id: \.self) { group in
                         if groups.count > 1 {
                             Section(group.title) { SettingGroupPinActions(group: group) }

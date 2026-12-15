@@ -409,7 +409,7 @@ struct AgentInboxView: View {
                 .tint(.indigo)
             }
         }
-        .contextMenu { rowMenu(row) }
+        .contextMenuWithIcons { rowMenu(row) }
     }
 
     @ViewBuilder

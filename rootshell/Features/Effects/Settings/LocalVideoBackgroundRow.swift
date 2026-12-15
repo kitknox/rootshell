@@ -67,7 +67,7 @@ struct LocalVideoBackgroundRow: View {
                     .font(.body.weight(.semibold))
                     .foregroundColor(.blue)
             }
-            Menu {
+            MenuWithIcons {
                 if !isActive {
                     Button {
                         onSelect()

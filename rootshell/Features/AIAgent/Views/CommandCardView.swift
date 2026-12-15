@@ -150,7 +150,7 @@ struct CommandCardView: View {
         }
         .background(Color(uiColor: .secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .contextMenu {
+        .contextMenuWithIcons {
             Button(action: { UIPasteboard.general.string = command.command }) {
                 Label("Copy Command", systemImage: "doc.on.doc")
             }

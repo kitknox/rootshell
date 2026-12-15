@@ -310,7 +310,7 @@ struct SSHHostBrowseListContent: View {
                             isItemHighlighted(rowID)
                                 ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                         )
-                        .contextMenu {
+                        .contextMenuWithIcons {
                             HostAddressCopyActions(hostname: entry.host)
 
                             Divider()

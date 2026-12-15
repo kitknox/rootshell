@@ -66,7 +66,7 @@ private struct HostAddressCopyMenuModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if HostAddressCopyActions.hasActions(name: name, hostname: hostname, ipAddress: ipAddress) {
-            content.contextMenu {
+            content.contextMenuWithIcons {
                 HostAddressCopyActions(name: name, hostname: hostname, ipAddress: ipAddress)
             }
         } else {

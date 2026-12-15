@@ -194,7 +194,7 @@ struct ListeningPortsPill: View {
         .buttonStyle(.plain)
         .disabled(busyPort != nil)
         .accessibilityLabel(port.address)
-        .contextMenu {
+        .contextMenuWithIcons {
             Button {
                 copyLocalURL(port)
             } label: {

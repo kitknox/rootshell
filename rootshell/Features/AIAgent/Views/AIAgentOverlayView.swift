@@ -859,7 +859,7 @@ private struct AIAgentModelPickerToolbar: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             menuItems
         } label: {
             label
@@ -1242,7 +1242,7 @@ private struct AIAgentOverflowMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             menuItems
         } label: {
             Image(systemName: "ellipsis.circle")

@@ -231,7 +231,7 @@ private struct PreservedUnsyncedEditRow: View {
                             .help(String(localized: "Share Preserved Copy", comment: "Preserved edit action"))
                             .accessibilityLabel(String(localized: "Share Preserved Copy", comment: "Preserved edit action"))
                         } else {
-                            Menu {
+                            MenuWithIcons {
                                 Button {
                                     manager.activityShareRequest = FileManagerModel.ActivityShareRequest(url: edit.folderURL)
                                 } label: {

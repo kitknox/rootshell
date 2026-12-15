@@ -64,7 +64,7 @@ struct CaptureRequestList: View {
                     chip(scope.title, selected: model.scope == scope) { model.scope = scope }
                 }
                 Divider().frame(height: 16)
-                Menu {
+                MenuWithIcons {
                     Button(String(localized: "Any Type", comment: "HTTP capture filter")) { model.kindFilter = nil }
                     ForEach([CaptureContentKind.json, .html, .javascript, .css, .image, .xml, .plist, .text, .form, .font, .media, .binary], id: \.self) { kind in
                         Button { model.kindFilter = kind } label: { Label(kind.title, systemImage: kind.systemImage) }
@@ -165,7 +165,7 @@ private struct CaptureRequestRows: View {
                             }
                         }
                         .tag(tx.id)
-                        .contextMenu { CaptureTransactionMenu(model: model, document: document, tx: tx) }
+                        .contextMenuWithIcons { CaptureTransactionMenu(model: model, document: document, tx: tx) }
                         .listRowInsets(EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10))
                         .themedSurface(fill)
                         .listRowBackground(fill)

@@ -1002,7 +1002,7 @@ private struct ClipboardContextMenuRow<Row: View, MenuContent: View>: View, Equa
     }
 
     var body: some View {
-        row().contextMenu(menuItems: menu)
+        row().contextMenuWithIcons(menuItems: menu)
     }
 }
 
@@ -1020,7 +1020,7 @@ private struct ClipboardTransformMenu: View, Equatable {
     }
 
     var body: some View {
-        Menu {
+        MenuWithIcons {
             ForEach(ClipboardTransform.Category.allCases) { category in
                 let transforms = ClipboardTransformCatalog.transforms(in: category)
                 if !transforms.isEmpty {
