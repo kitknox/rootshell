@@ -97,6 +97,7 @@ nonisolated final class NotificationService: UNNotificationServiceExtension {
         content.title = header.title
         content.body = header.body ?? ""
         content.subtitle = header.statusSubtitle ?? ""
+        content.sound = policy.notificationSound.unNotificationSound
         content.threadIdentifier = "push-\(header.thread ?? envelope.eid)"
         content.categoryIdentifier = PushConfiguration.categoryIdentifier
         content.relevanceScore = header.status == "blocked" ? 1 : 0.5

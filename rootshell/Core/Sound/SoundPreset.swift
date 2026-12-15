@@ -90,11 +90,11 @@ enum NotificationSoundPreset: String, CaseIterable, Identifiable {
     var filename: String? {
         switch self {
         case .systemDefault, .none: return nil
-        case .crystalChime: return "notif_crystal_chime.caf"
-        case .gentlePing: return "notif_gentle_ping.caf"
-        case .warmTone: return "notif_warm_tone.caf"
-        case .brightAlert: return "notif_bright_alert.caf"
-        case .softMarimba: return "notif_soft_marimba.caf"
+        case .crystalChime: return "notif_crystal_chime.wav"
+        case .gentlePing: return "notif_gentle_ping.wav"
+        case .warmTone: return "notif_warm_tone.wav"
+        case .brightAlert: return "notif_bright_alert.wav"
+        case .softMarimba: return "notif_soft_marimba.wav"
         }
     }
 

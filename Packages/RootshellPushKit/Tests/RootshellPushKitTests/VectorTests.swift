@@ -103,6 +103,7 @@ final class VectorTests: XCTestCase {
         XCTAssertEqual(policy.deviceID, "dev_1")
         XCTAssertEqual(policy.revokedSenderIDs, ["snd_9"])
         XCTAssertTrue(policy.showsAgentLogos)
+        XCTAssertEqual(policy.notificationSound, .systemDefault)
     }
 
     func testPolicyPersistsDisabledAgentLogos() throws {
@@ -110,6 +111,18 @@ final class VectorTests: XCTestCase {
         let decoded = try JSONDecoder().decode(PushAcceptancePolicy.self, from: JSONEncoder().encode(original))
         XCTAssertEqual(decoded, original)
         XCTAssertFalse(decoded.showsAgentLogos)
+    }
+
+    func testPolicyPersistsNotificationSound() throws {
+        for sound in [PushNotificationSound.systemDefault, .none, .named("notif_crystal_chime.wav")] {
+            let original = PushAcceptancePolicy(deviceID: "dev_1", notificationSound: sound)
+            let decoded = try JSONDecoder().decode(PushAcceptancePolicy.self, from: JSONEncoder().encode(original))
+            XCTAssertEqual(decoded, original)
+            XCTAssertEqual(decoded.notificationSound, sound)
+        }
+        XCTAssertEqual(PushNotificationSound.systemDefault.unNotificationSound, .default)
+        XCTAssertNil(PushNotificationSound.none.unNotificationSound)
+        XCTAssertNotNil(PushNotificationSound.named("notif_crystal_chime.wav").unNotificationSound)
     }
 
     func testSwiftSealRoundTrip() throws {

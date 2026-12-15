@@ -44,6 +44,7 @@ class SoundManager: ObservableObject {
     @Published var notificationPreset: NotificationSoundPreset {
         didSet {
             if !isReloading { SettingsStore.shared.set(Settings.Sounds.notificationPreset, notificationPreset) }
+            PushRegistrationManager.shared.publishPolicy()
         }
     }
 

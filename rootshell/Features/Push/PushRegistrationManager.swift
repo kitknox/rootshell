@@ -78,7 +78,9 @@ final class PushRegistrationManager {
         if isEnabled { state = credentials == nil ? .waitingForToken : .registered }
         publishPolicy()
         SettingsRefreshHub.shared.register(keys: [
-            Settings.Notifications.pushAgentBackgroundOnly.name, Settings.Notifications.pushAgentLogos.name,
+            Settings.Notifications.pushAgentBackgroundOnly.name,
+            Settings.Notifications.pushAgentLogos.name,
+            Settings.Sounds.notificationPreset.name,
         ]) { [weak self] keys in self?.reload(keys: keys) }
     }
 
@@ -90,6 +92,9 @@ final class PushRegistrationManager {
         }
         if keys.contains(Settings.Notifications.pushAgentLogos.name) {
             agentLogosEnabled = SettingsStore.shared.get(Settings.Notifications.pushAgentLogos)
+        }
+        if keys.contains(Settings.Sounds.notificationPreset.name) {
+            publishPolicy()
         }
     }
 
@@ -173,12 +178,61 @@ final class PushRegistrationManager {
         publishPolicy()
     }
 
+    private var notificationSound: PushNotificationSound {
+        let preset = SettingsStore.shared.get(Settings.Sounds.notificationPreset)
+        switch preset {
+        case .systemDefault: return .systemDefault
+        case .none: return .none
+        case .crystalChime, .gentlePing, .warmTone, .brightAlert, .softMarimba:
+            guard let name = preset.filename else { return .systemDefault }
+            return .named(name)
+        }
+    }
+
+    /// Copies the selected notification sound from the main bundle into
+    /// `Library/Sounds` (App Group container for sandboxed/iOS extensions and
+    /// the user/app `Library/Sounds` directory for macOS NotificationCenter)
+    /// on demand, without duplicating assets in the `.appex` bundle.
+    private func stageNotificationSoundIfNeeded(_ sound: PushNotificationSound) {
+        guard case .named(let filename) = sound else { return }
+        let name = (filename as NSString).deletingPathExtension
+        let ext = (filename as NSString).pathExtension
+        guard let sourceURL = Bundle.main.url(forResource: name, withExtension: ext) else { return }
+
+        var targetDirs: [URL] = []
+        if let containerURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: PushConfiguration.appGroup
+        ) {
+            targetDirs.append(containerURL.appendingPathComponent("Library/Sounds", isDirectory: true))
+        }
+        if let libraryURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first {
+            targetDirs.append(libraryURL.appendingPathComponent("Sounds", isDirectory: true))
+        }
+
+        for soundsDir in targetDirs {
+            let destURL = soundsDir.appendingPathComponent(filename)
+            do {
+                if !FileManager.default.fileExists(atPath: destURL.path) {
+                    try FileManager.default.createDirectory(at: soundsDir, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: sourceURL, to: destURL)
+                }
+                // Public bundled audio; ensure iOS can read it while the device is locked.
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: destURL.path)
+            } catch {
+                Self.logger.warning("Failed to stage push sound \(filename, privacy: .public) to \(soundsDir.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     /// Shares the acceptance policy with the notification extension.
     func publishPolicy() {
+        let sound = notificationSound
+        stageNotificationSoundIfNeeded(sound)
         PushSharedState().save(PushAcceptancePolicy(enabled: isEnabled,
                                                     deviceID: credentials?.deviceID,
                                                     revokedSenderIDs: revoked,
-                                                    showsAgentLogos: agentLogosEnabled))
+                                                    showsAgentLogos: agentLogosEnabled,
+                                                    notificationSound: sound))
     }
 
     // MARK: - APNs token

@@ -279,7 +279,7 @@ enum PushNotificationRouter {
         }
         if decryptedLocally {
             let eid = PushEnvelope(userInfo: content.userInfo)?.eid ?? UUID().uuidString
-            Task { await presentLocally(header, eid: eid, sound: content.sound) }
+            Task { await presentLocally(header, eid: eid, sound: SoundManager.shared.currentNotificationSound) }
             return []
         }
         let resolved = resolve(header.route)
@@ -753,7 +753,7 @@ enum PushNotificationRouter {
         guard header(from: userInfo) == nil,
               let key = try? PushConfiguration.keychain.loadPrivateKey(),
               let header = try? env.open(with: key) else { return }
-        await presentLocally(header, eid: env.eid, sound: .default)
+        await presentLocally(header, eid: env.eid, sound: SoundManager.shared.currentNotificationSound)
     }
 
     private static func rawDeliveredIdentifier(eid: String) async -> String? {
@@ -805,7 +805,7 @@ enum PushNotificationRouter {
                 // Delivered raw while the app was not running: replace it with the decrypted version.
                 let eid = PushEnvelope(userInfo: n.request.content.userInfo)?.eid ?? n.request.identifier
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [n.request.identifier])
-                await presentLocally(header, eid: eid, sound: n.request.content.sound)
+                await presentLocally(header, eid: eid, sound: SoundManager.shared.currentNotificationSound)
                 continue
             }
             deliveryReconciler.track(identifier: n.request.identifier,
