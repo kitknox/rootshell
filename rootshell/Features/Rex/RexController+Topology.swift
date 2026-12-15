@@ -289,12 +289,12 @@ extension RexController {
         guard !staleTabs.isEmpty else { return }
         let removed = Set(staleTabs.values.map(\.id))
         let selected = tabsModel.selectedTabID
-        let neighbor = selected.flatMap { removed.contains($0) ? tabsModel.groupedCloseNeighbor(for: $0) : nil }
+        let successorID = tabsModel.selectionAfterRemovingTabs(removed)
         tabsModel.tabs.removeAll { removed.contains($0.id) }
         for windowID in staleTabs.keys { tabs.removeValue(forKey: windowID) }
         if let selected, removed.contains(selected) {
             let visible = tabsModel.tabs.filter { !$0.isHiddenTmuxWindow }
-            tabsModel.selectedTabID = visible.first(where: { $0.id == neighbor })?.id
+            tabsModel.selectedTabID = visible.first(where: { $0.id == successorID })?.id
                 ?? visible.first(where: { $0.rexGatewayUUID == gatewayUUID && $0.isRexWindow })?.id
                 ?? gatewayTabID
                 ?? visible.first?.id

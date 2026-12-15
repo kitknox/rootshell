@@ -1014,12 +1014,9 @@ extension MainView {
     func holdCloseForSuccessor(ofTabAt index: Int, close: @escaping @MainActor () -> Void) -> Bool {
         guard terminals.indices.contains(index) else { return false }
         let closingID = terminals[index].id
-        // Mirrors closeTab's choice of the tab selected after closing this one.
-        var successorID: UUID?
-        if index == selectedTabIndex, terminals.count > 1 {
-            successorID = tabsModel.groupedCloseNeighbor(for: closingID)
-                ?? terminals[index + 1 < terminals.count ? index + 1 : index - 1].id
-        }
+        let successorID = closingID == tabsModel.selectedTabID
+            ? tabsModel.selectionAfterRemovingTabs([closingID])
+            : nil
         return tabsModel.holdClose(of: closingID, untilDrawn: successorID, close: close)
     }
 
@@ -1053,8 +1050,8 @@ extension MainView {
         // desync: the window survives on the server while the controller
         // keeps stale windowTabs/paneViews entries that every later reconcile
         // early-returns on (the tab would never come back while attached).
-        // The reconcile's prune removes the tab and selects its neighbor once
-        // tmux confirms. When the gateway is gone or detaching
+        // The controller selects a successor when it removes the tab and can
+        // restore the tab if tmux rejects the close. When the gateway is gone or detaching
         // (requestTmuxKillWindow returns false), fall through to a normal
         // local close so the user can still clear a frozen tab; ensureWindow
         // suppresses its self-heal while the controller is detaching/ended,
@@ -1146,31 +1143,7 @@ extension MainView {
             }
         }
 
-        // Track whether we're closing left of the active tab
-        let closingLeftOfActive = index < selectedTabIndex
-        let closingActiveTab = index == selectedTabIndex
-        // In grouped mode, neighbor selection must follow the sidebar's
-        // grouped display order — prefer a sibling in the closing tab's group,
-        // and only when that group empties fall to the nearest tab in the
-        // flattened display order. Computed before removal so the grouping
-        // snapshot still contains the closing tab. (id=grouped-close-neighbor)
-        let groupedCloseFallbackID: UUID? = closingActiveTab
-            ? tabsModel.groupedCloseNeighbor(for: tabId)
-            : nil
-
-        // Calculate new selection index AFTER removal
-        let newIndex: Int
-        if closingLeftOfActive {
-            // Tab closed to the left - adjust index to stay on same tab
-            newIndex = selectedTabIndex - 1
-        } else if closingActiveTab {
-            // Closing active tab - select the tab that will slide into this position
-            // or the previous one if we're at the end
-            newIndex = min(index, terminals.count - 2)  // -2 because we haven't removed yet
-        } else {
-            // Tab closed to the right - no change needed
-            newIndex = selectedTabIndex
-        }
+        let successorID = tabsModel.selectionAfterRemovingTabs([closingID])
 
         // Closing down to a single tab crosses equal-width/scrolling →
         // singleTab mode, which animates the lone remaining tab's Liquid Glass
@@ -1214,12 +1187,8 @@ extension MainView {
             return
         }
 
-        // Clamp newIndex to valid range
-        var clampedIndex = max(0, min(newIndex, terminals.count - 1))
-        if let groupedCloseFallbackID,
-           let fallbackIndex = terminals.firstIndex(where: { $0.id == groupedCloseFallbackID }) {
-            clampedIndex = fallbackIndex
-        }
+        let successorIndex = successorID.flatMap { tabsModel.index(of: $0) }
+            ?? min(index, terminals.count - 1)
 
         // The selectedTabID observer restores focus even when the replacement
         // tab occupies the same index. Closing another tab preserves focus.
@@ -1230,11 +1199,11 @@ extension MainView {
             var selectTxn = Transaction()
             selectTxn.disablesAnimations = true
             withTransaction(selectTxn) {
-                selectedTabIndex = clampedIndex
+                selectedTabIndex = successorIndex
             }
         } else {
             withAnimation(.easeInOut(duration: 0.2)) {
-                selectedTabIndex = clampedIndex
+                selectedTabIndex = successorIndex
             }
         }
     }

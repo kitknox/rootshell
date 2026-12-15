@@ -298,6 +298,25 @@ final class TabModel: Identifiable {
     }
     var herdrCoreAddress: String?
 
+    /// Window membership is independent of sidebar overrides. One Rex
+    /// connection can project windows from multiple sessions at once.
+    var multiplexerWindowGroupID: TabGroupID? {
+        if isRexWindow, let owner = rexGatewayUUID, let session = rexSessionId {
+            return .rex(ownerID: owner, sessionID: session)
+        }
+        guard let owner = owningGatewayTerminalUUID else { return nil }
+        if isTmuxWindow { return .tmux(ownerID: owner) }
+        if isHerdrWindow { return .herdr(ownerID: owner) }
+        if isHerdrCoreWindow { return .herdrCore(ownerID: owner) }
+        return nil
+    }
+
+    /// A shell carrying a Rex session also serves as its gateway for tab selection.
+    var isMultiplexerGateway: Bool {
+        isTmuxGateway || isHerdrGateway || isHerdrCoreGateway || isRexGateway
+            || (rexGatewayUUID != nil && !isRexWindow)
+    }
+
     /// Dedicated status pane. A carrying shell has a rexGatewayUUID too,
     /// but still persists and closes as a shell.
     var isRexGateway: Bool = false {
@@ -1075,6 +1094,7 @@ final class TabsModel {
             }
             let liveIDs = Set(tabs.map(\.id))
             primaryProjectAssignments = primaryProjectAssignments.filter { liveIDs.contains($0.key) }
+            selectionHistory.removeAll { !liveIDs.contains($0) }
             pruneWarmTabs(keeping: liveIDs)
             scheduleSelectedGroupRefresh()
             AgentAttentionCenter.shared.topologyDidChange()
@@ -1102,6 +1122,10 @@ final class TabsModel {
     var selectedTabID: UUID? {
         didSet {
             guard oldValue != selectedTabID else { return }
+            if let selectedTabID {
+                selectionHistory.removeAll { $0 == selectedTabID }
+                selectionHistory.append(selectedTabID)
+            }
             selectionRevision &+= 1
             releaseGatewayKeyboard(restoreFocus: false)
             gatewayRevealTask?.cancel()
@@ -1142,6 +1166,8 @@ final class TabsModel {
         }
     }
 
+    // Oldest first. Unlike warm tabs, visits survive long sessions and include non-terminal panes.
+    @ObservationIgnored private var selectionHistory: [UUID] = []
     @ObservationIgnored private var lastSelectedTabByScope: [ScopeKey: UUID] = [:]
 
     /// Lags `selectedTabID` until the target's terminals present a first frame,
@@ -2325,39 +2351,49 @@ final class TabsModel {
         return result
     }
 
-    /// Stays in the current scope unless its last tab is closing.
-    func groupedCloseNeighbor(for closingID: UUID) -> UUID? {
-        if isProjectGroupingActive {
-            let ids = orderProjection.navigationTabIDs
-            guard let index = ids.firstIndex(of: closingID) else { return nil }
-            if index + 1 < ids.count { return ids[index + 1] }
-            if index > 0 { return ids[index - 1] }
-
-            let flattened = projectSections.flatMap(\.tabIDs)
-            guard let flattenedIndex = flattened.firstIndex(of: closingID) else { return nil }
-            if flattenedIndex + 1 < flattened.count { return flattened[flattenedIndex + 1] }
-            if flattenedIndex > 0 { return flattened[flattenedIndex - 1] }
-            return nil
+    /// Resolve before removal, while the closing tab still belongs to its scope.
+    /// Server updates may remove several tabs in a single reconciliation.
+    func selectionAfterRemovingTabs(_ removedIDs: Set<UUID>) -> UUID? {
+        guard let closingID = selectedTabID, removedIDs.contains(closingID) else {
+            return selectedTabID
         }
 
-        guard isGroupedModeEnabled else { return nil }
-        let snapshot = groupingSnapshot()
-        guard let groupID = snapshot.effectiveIDs[closingID] else { return nil }
-        let visibleIDs = Set(snapshot.visibleTabs.map { $0.id })
+        // A gateway usually enters history when the session starts, before
+        // the user has even visited a second window. Prefer working tabs.
+        let closingTab = tab(withID: closingID)
+        func successor(in order: [UUID]) -> UUID? {
+            guard let index = order.firstIndex(of: closingID) else { return nil }
+            let members = Set(order)
+            func candidate(includingGateways: Bool) -> UUID? {
+                func available(_ id: UUID) -> Bool {
+                    guard members.contains(id), !removedIDs.contains(id),
+                          let tab = tab(withID: id), isUsableFallback(tab) else { return false }
+                    return includingGateways || !tab.isMultiplexerGateway
+                }
+                return selectionHistory.last(where: available)
+                    ?? order[(index + 1)...].first(where: available)
+                    ?? order[..<index].last(where: available)
+            }
 
-        // Same-group sibling (within-group order matches the sidebar).
-        let groupTabs = (snapshot.groupTabIDs[groupID] ?? []).filter { visibleIDs.contains($0) }
-        if let i = groupTabs.firstIndex(of: closingID) {
-            if i + 1 < groupTabs.count { return groupTabs[i + 1] }
-            if i > 0 { return groupTabs[i - 1] }
+            if closingTab?.isMultiplexerWindow == true, let workingTab = candidate(includingGateways: false) {
+                return workingTab
+            }
+            return candidate(includingGateways: true)
         }
 
-        // Group will be empty: nearest tab in flattened display order.
-        let flattened = orderedGroups.flatMap { $0.tabIDs }.filter { visibleIDs.contains($0) }
-        guard let f = flattened.firstIndex(of: closingID) else { return nil }
-        if f + 1 < flattened.count { return flattened[f + 1] }
-        if f > 0 { return flattened[f - 1] }
-        return nil
+        // Exhaust the closing tab's group or project before changing scope.
+        if let scopes = scopeList()?.scopes {
+            if let scope = scopes.first(where: { $0.tabIDs.contains(closingID) }),
+               let sibling = successor(in: scope.tabIDs) {
+                return sibling
+            }
+            if let next = successor(in: scopes.flatMap(\.tabIDs)) { return next }
+        } else if case .flat = orderProjection.mode, let session = closingTab?.multiplexerWindowGroupID {
+            // Keep flat tab order while preferring windows from this session.
+            let windows = tabs.compactMap { $0.multiplexerWindowGroupID == session ? $0.id : nil }
+            if let sibling = successor(in: windows) { return sibling }
+        }
+        return successor(in: tabs.map(\.id))
     }
 
     private func groupTitle(for id: TabGroupID, tabIDs: [UUID], byID: [UUID: TabModel]) -> String {
@@ -2474,12 +2510,12 @@ final class TabsModel {
         index(of: id).map { tabs[$0] }
     }
 
+    private func isUsableFallback(_ tab: TabModel) -> Bool {
+        !tab.isHiddenTmuxWindow && !(tab.awaitingTmuxReconcile && tab.splitTree.isEmpty)
+    }
+
     /// Repairs a missing or hidden selection. (id=tmux-hidden-windows)
     func repairSelectionIfNeeded() {
-        func isUsableFallback(_ tab: TabModel) -> Bool {
-            !tab.isHiddenTmuxWindow && !(tab.awaitingTmuxReconcile && tab.splitTree.isEmpty)
-        }
-
         if let id = selectedTabID,
            let current = tabs.first(where: { $0.id == id }),
            !current.isHiddenTmuxWindow { return }

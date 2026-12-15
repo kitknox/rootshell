@@ -1698,20 +1698,20 @@ final class TmuxController {
 
         windowCloseState.prune(keeping: windowIds)
 
-        // Snapshot order and selection so a closed selected tab lands on its
-        // neighbor. ROOTSHELL-TMUX (id=grouped-close-neighbor)
-        let hostSnapshots: [String: (order: [UUID], selectedID: UUID?, groupedNeighborID: UUID?)] =
+        let windowsToRemove = windowTabs.filter { !windowIds.contains($0.key) }
+        let removedIDs = Set(windowsToRemove.values.map(\.id))
+        // Resolve each host's successor before pruning its selection history.
+        let hostSnapshots: [String: (order: [UUID], selectedID: UUID?, successorID: UUID?)] =
             Dictionary(uniqueKeysWithValues: hostIdsBeforePrune.compactMap { hostId in
                 guard let model = TerminalWindowRegistry.tabsModel(for: hostId)
                     ?? TmuxWindowRegistry.tabsModel(for: hostId) else {
                     return nil
                 }
                 let selectedID = model.selectedTabID
-                let groupedNeighborID = selectedID.flatMap { model.groupedCloseNeighbor(for: $0) }
-                return (hostId, (model.tabs.map(\.id), selectedID, groupedNeighborID))
+                let successorID = model.selectionAfterRemovingTabs(removedIDs)
+                return (hostId, (model.tabs.map(\.id), selectedID, successorID))
             })
 
-        let windowsToRemove = windowTabs.filter { !windowIds.contains($0.key) }
         for tab in windowsToRemove.values {
             tab.playCloseEffect()
             tab.closeMultiplexerLocalPanes()
@@ -1818,9 +1818,9 @@ final class TmuxController {
                         ?? TmuxWindowRegistry.tabsModel(for: hostId),
                       model.selectedTabID == selectedID,
                       !model.tabs.contains(where: { $0.id == selectedID }),
-                      let neighborID = survivingGroupedOrNearestNeighbor(
+                      let neighborID = survivingSuccessor(
                         in: model,
-                        groupedCandidateID: snapshot.groupedNeighborID,
+                        candidateID: snapshot.successorID,
                         priorOrder: snapshot.order,
                         removedID: selectedID
                       ) else {
@@ -1845,20 +1845,20 @@ final class TmuxController {
         }
     }
 
-    private func survivingGroupedOrNearestNeighbor(
+    private func survivingSuccessor(
         in model: TabsModel,
-        groupedCandidateID: UUID?,
+        candidateID: UUID?,
         priorOrder: [UUID],
         removedID: UUID
     ) -> UUID? {
-        if let groupedCandidateID,
-           model.tabs.contains(where: { $0.id == groupedCandidateID && !$0.isHiddenTmuxWindow }) {
-            return groupedCandidateID
+        if let candidateID,
+           model.tabs.contains(where: { $0.id == candidateID && !$0.isHiddenTmuxWindow }) {
+            return candidateID
         }
         return nearestSurvivingTabID(in: model, priorOrder: priorOrder, removedID: removedID)
     }
 
-    /// Right neighbor first, then left; same rule as MainView.closeTab.
+    /// The original candidate may have disappeared during placeholder cleanup.
     private func nearestSurvivingTabID(in model: TabsModel, priorOrder: [UUID], removedID: UUID) -> UUID? {
         guard let idx = priorOrder.firstIndex(of: removedID) else { return nil }
         let surviving = Set(model.tabs.map(\.id))
@@ -2315,7 +2315,7 @@ final class TmuxController {
         let hostId = hostWindowId(forWindowId: windowId)
         let priorOrder = hostModel.tabs.map(\.id)
         let selectedID = hostModel.selectedTabID
-        let groupedNeighborID = selectedID.flatMap { hostModel.groupedCloseNeighbor(for: $0) }
+        let successorID = hostModel.selectionAfterRemovingTabs([tab.id])
         clearPendingSplitFocus(windowId: windowId)
         // Keep the panes alive for rollback, but release local keyboard
         // capture and suspend rendering immediately.
@@ -2330,8 +2330,8 @@ final class TmuxController {
         // the last window: prune must still run the control-mode end teardown.
         enforceGatewayVisibleWhenGroupHidden()
         if let selectedID, selectedID == tab.id,
-           let neighborID = survivingGroupedOrNearestNeighbor(
-                in: hostModel, groupedCandidateID: groupedNeighborID,
+           let neighborID = survivingSuccessor(
+                in: hostModel, candidateID: successorID,
                 priorOrder: priorOrder, removedID: tab.id) {
             hostModel.selectedTabID = neighborID
             hostModel.pendingScrollToTabID = neighborID

@@ -503,7 +503,7 @@ extension HerdrController {
         let selectedID = tabsModel.selectedTabID
         let followsPaneMove = paneMoveSelectionRevision == tabsModel.selectionRevision
         let removesSelection = selectedID.map { removedIDs.contains($0) } ?? false
-        let neighbor = removesSelection ? selectedID.flatMap { tabsModel.groupedCloseNeighbor(for: $0) } : nil
+        let successorID = tabsModel.selectionAfterRemovingTabs(removedIDs)
         for (paneId, _) in paneInfos where !paneIds.contains(paneId) {
             paneInfos.removeValue(forKey: paneId)
         }
@@ -536,12 +536,12 @@ extension HerdrController {
             let visible = tabsModel.tabs.filter { !$0.isHiddenTmuxWindow }
             let replacement = tabs.isEmpty ? gatewayTabID : nil
             tabsModel.selectedTabID = replacement
-                ?? visible.first(where: { $0.id == neighbor })?.id
+                ?? visible.first(where: { $0.id == successorID })?.id
                 ?? visible.first(where: { $0.owningGatewayTerminalUUID == gatewayUUID })?.id
                 ?? visible.first?.id
             tabsModel.pendingScrollToTabID = tabsModel.selectedTabID
             // Closing the emptied source tab is part of the move. Its
-            // automatic neighbor selection must not cancel following the
+            // automatic tab selection must not cancel following the
             // moved pane; an intervening user selection still does.
             if followsPaneMove { paneMoveSelectionRevision = tabsModel.selectionRevision }
         }
