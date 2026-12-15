@@ -1964,6 +1964,63 @@ class CatalystAppDelegate: AppDelegate {
 
 }
 
+// MARK: - Window notifications
+
+/// Waits for an AppKit window notification whose window passes `matches`,
+/// then runs `perform` once with that window, or with nil after `fallback`.
+@MainActor
+final class WindowNotificationWaiter {
+    /// Posted inside a new window's order-in, before anything draws, when it
+    /// opens as the key window.
+    static let orderedIn = ["NSWindowDidBecomeKeyNotification", "NSWindowDidBecomeMainNotification"]
+
+    private var observers: [NSObjectProtocol] = []
+    private let matches: (NSObject) -> Bool
+    private var perform: ((NSObject?) -> Void)?
+
+    init(
+        names: [String],
+        fallback: TimeInterval,
+        matches: @escaping (NSObject) -> Bool,
+        perform: @escaping (NSObject?) -> Void
+    ) {
+        self.matches = matches
+        self.perform = perform
+        for name in names {
+            let observer = NotificationCenter.default.addObserver(
+                forName: Notification.Name(name), object: nil, queue: nil
+            ) { [weak self] notification in
+                guard let window = notification.object as? NSObject else { return }
+                MainActor.assumeIsolated {
+                    guard let self, self.matches(window) else { return }
+                    self.fire(window)
+                }
+            }
+            observers.append(observer)
+        }
+        // Also keeps the waiter alive until it has run.
+        DispatchQueue.main.asyncAfter(deadline: .now() + fallback) { self.fire(nil) }
+    }
+
+    /// Stops waiting without running `perform`.
+    func cancel() {
+        perform = nil
+        removeObservers()
+    }
+
+    private func fire(_ window: NSObject?) {
+        removeObservers()
+        guard let perform else { return }
+        self.perform = nil
+        perform(window)
+    }
+
+    private func removeObservers() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
+    }
+}
+
 // MARK: - Scene Delegate
 
 /// Scene delegate for Catalyst windows. New (Cmd-N) windows are sized to the
@@ -2060,10 +2117,62 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
         // rejected, the window never moves, and no layout pass follows.
         var primed = frame
         primed.size.height += frame.height - 1 >= minimumHeight ? -1 : 1
-        request(primed)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            request(frame)
+        // The last step once AppKit has resized to the first, a turn later so
+        // the first's layout pass commits on its own. A window that does not
+        // exist yet posts nothing: the fixed wait stands in. Watching starts
+        // before the request, which AppKit may apply inside the call.
+        _ = WindowNotificationWaiter(
+            names: ["NSWindowDidResizeNotification"],
+            fallback: 0.05,
+            matches: { window in
+                // frameMatches allows 1.5 points, which takes the target, one
+                // point away, as well: the height must be the first step's.
+                guard mayBeWindow(window, of: scene),
+                      let height = (window.value(forKey: "frame") as? NSValue)?.cgRectValue.height
+                else { return false }
+                return abs(height - primed.height) < 0.5
+                    && WindowAccessor.frameMatches(window, systemFrame: primed)
+            }
+        ) { window in
+            if window != nil {
+                DispatchQueue.main.async { request(frame) }
+            } else {
+                request(frame)
+            }
         }
+        request(primed)
+    }
+
+    /// Runs `body` once the scene's NSWindow is on screen: now if it already
+    /// is, as it is ordered in if not, or after `fallback` if no order-in
+    /// matches.
+    static func whenWindowOnScreen(
+        _ scene: UIWindowScene,
+        fallback: TimeInterval,
+        perform body: @escaping () -> Void
+    ) {
+        let isScenesWindow: (NSObject) -> Bool = {
+            mayBeWindow($0, of: scene)
+                && WindowAccessor.frameMatches($0, systemFrame: scene.effectiveGeometry.systemFrame)
+        }
+        let onScreen = WindowAccessor.applicationWindows().contains {
+            ($0.value(forKey: "isVisible") as? Bool) == true && isScenesWindow($0)
+        }
+        if onScreen {
+            body()
+            return
+        }
+        _ = WindowNotificationWaiter(
+            names: WindowNotificationWaiter.orderedIn,
+            fallback: fallback,
+            matches: isScenesWindow
+        ) { _ in body() }
+    }
+
+    /// False when the window carries another scene's claim, so a window of the
+    /// same frame cannot stand in for this scene's.
+    static func mayBeWindow(_ window: NSObject, of scene: UIWindowScene) -> Bool {
+        WindowAccessor.sceneSessionId(for: window).map { $0 == scene.session.persistentIdentifier } ?? true
     }
 
     /// Activates a connected scene and makes its window the key one.

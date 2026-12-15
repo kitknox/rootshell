@@ -51,6 +51,25 @@ final class SettingsWindowController {
     /// over the user's.
     @ObservationIgnored
     private var pendingFrame: CGRect?
+    /// Catches the new NSWindow as it is ordered in.
+    @ObservationIgnored
+    private var newWindowWaiter: WindowNotificationWaiter?
+    /// Transparent from the moment it is ordered in until its frame has
+    /// settled, so the window never shows content laid out for another size.
+    @ObservationIgnored
+    private weak var hiddenWindow: NSObject?
+    /// The frame's last step has landed and been laid out.
+    @ObservationIgnored
+    private var isSettled = false
+    /// The scene has reported the first step's frame, so the next other
+    /// frame is the last step's and not the one it started at.
+    @ObservationIgnored
+    private var sawFirstStep = false
+    @ObservationIgnored
+    private var geometryObservation: NSKeyValueObservation?
+    /// Bumped per open, so a late callback from an earlier one does nothing.
+    @ObservationIgnored
+    private var opening = 0
 
     private init() {}
 
@@ -71,11 +90,18 @@ final class SettingsWindowController {
         }
         guard !isOpening else { return }
         isOpening = true
+        finishOpening()
+        opening &+= 1
+        isSettled = false
+        watchForNewWindow()
         let activity = NSUserActivity(activityType: Self.activityType)
         activity.targetContentIdentifier = Self.eventIdentifier
         UIApplication.shared.requestSceneSessionActivation(session, userActivity: activity, options: nil) { error in
             Self.logger.error("Failed to open the Settings window: \(error.localizedDescription)")
-            Task { @MainActor in SettingsWindowController.shared.isOpening = false }
+            Task { @MainActor in
+                SettingsWindowController.shared.isOpening = false
+                SettingsWindowController.shared.finishOpening()
+            }
         }
     }
 
@@ -132,6 +158,135 @@ final class SettingsWindowController {
         return true
     }
 
+    // MARK: - Hidden until settled
+
+    /// Catalyst creates the NSWindow only after the scene is active and
+    /// orders it in at once, so it is caught inside that order-in.
+    private func watchForNewWindow() {
+        newWindowWaiter?.cancel()
+        let before = Set(WindowAccessor.applicationWindows().map { ObjectIdentifier($0) })
+        newWindowWaiter = WindowNotificationWaiter(
+            names: WindowNotificationWaiter.orderedIn,
+            // Past this the scene has stopped short: the backstop takes over.
+            fallback: 2,
+            matches: { [weak self] window in
+                self?.isNewSettingsWindow(window, before: before) ?? false
+            }
+        ) { [weak self] window in
+            guard let self else { return }
+            newWindowWaiter = nil
+            if let window { hide(window) }
+        }
+    }
+
+    private func stopWatchingForNewWindow() {
+        newWindowWaiter?.cancel()
+        newWindowWaiter = nil
+    }
+
+    /// New since `show`, untagged or already Settings', and at the Settings
+    /// scene's frame.
+    private func isNewSettingsWindow(_ window: NSObject, before: Set<ObjectIdentifier>) -> Bool {
+        guard hiddenWindow == nil, let sessionID,
+              !before.contains(ObjectIdentifier(window)),
+              WindowAccessor.sceneSessionId(for: window).map({ $0 == sessionID }) ?? true,
+              let scene = session?.scene as? UIWindowScene
+        else { return false }
+        return WindowAccessor.frameMatches(window, systemFrame: scene.effectiveGeometry.systemFrame)
+    }
+
+    /// Makes the window transparent and tags it as Settings'.
+    private func hide(_ window: NSObject) {
+        guard let sessionID else { return }
+        WindowAccessor.setSceneSessionClaim(sessionID, for: window)
+        window.setValue(NSNumber(value: 0.0), forKey: "alphaValue")
+        hiddenWindow = window
+        if isSettled {
+            // Laid out at its frame already: show it once this turn has drawn.
+            later { self.revealWindow() }
+        }
+        scheduleOpeningBackstop()
+    }
+
+    /// Watches the forced layout from before its first step: settled at the
+    /// first frame other than the first step's once that has been seen. A
+    /// first step the system never reports leaves it to the backstop.
+    private func watchSettling(_ scene: UIWindowScene, at frame: CGRect) {
+        sawFirstStep = false
+        geometryObservation = scene.observe(\.effectiveGeometry, options: [.new]) { [weak self] scene, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if Self.isPrimed(scene.effectiveGeometry.systemFrame.size, target: frame) {
+                    self.sawFirstStep = true
+                } else if self.sawFirstStep {
+                    self.didSettle(scene)
+                }
+            }
+        }
+    }
+
+    /// At the first step: one point off in height. After it, any other size
+    /// is final, including one the system constrained the request to.
+    private static func isPrimed(_ size: CGSize, target: CGRect) -> Bool {
+        abs(size.width - target.width) < 0.5 && abs(abs(size.height - target.height) - 1) < 0.5
+    }
+
+    private func didSettle(_ scene: UIWindowScene) {
+        geometryObservation?.invalidate()
+        geometryObservation = nil
+        isSettled = true
+        for window in scene.windows where window.windowLevel == .normal {
+            window.layoutIfNeeded()
+        }
+        // Next turn, after this one's commit carries the settled layout.
+        later { self.revealWindow() }
+    }
+
+    /// Never left invisible or watching, whatever the scene does next. A
+    /// rejected last step lands here too.
+    private func scheduleOpeningBackstop() {
+        later(after: 1) {
+            self.finishOpening()
+        }
+    }
+
+    /// Stops watching and shows whatever is still hidden: at the backstop,
+    /// on a failed open, and before the next open starts.
+    private func finishOpening() {
+        stopWatchingForNewWindow()
+        geometryObservation?.invalidate()
+        geometryObservation = nil
+        revealWindow()
+    }
+
+    /// Runs `body` later, unless another open has started meanwhile.
+    private func later(after delay: TimeInterval = 0, _ body: @escaping () -> Void) {
+        let opening = opening
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard self?.opening == opening else { return }
+            body()
+        }
+    }
+
+    /// Fades the window in, standing in for the order-front fade it missed
+    /// while transparent.
+    private func revealWindow() {
+        guard let window = hiddenWindow else { return }
+        hiddenWindow = nil
+        guard let contextClass = NSClassFromString("NSAnimationContext") as? NSObject.Type,
+              let animator = window.perform(NSSelectorFromString("animator"))?.takeUnretainedValue()
+        else {
+            window.setValue(NSNumber(value: 1.0), forKey: "alphaValue")
+            return
+        }
+        _ = contextClass.perform(NSSelectorFromString("beginGrouping"))
+        (contextClass.value(forKey: "currentContext") as? NSObject)?.setValue(0.15, forKey: "duration")
+        // The animator can be a proxy rather than an NSObject: send it the
+        // message without casting.
+        animator.setValue(NSNumber(value: 1.0), forKey: "alphaValue")
+        _ = contextClass.perform(NSSelectorFromString("endGrouping"))
+    }
+
     /// Catalyst can expose the window backing before the navigation stack
     /// draws. Give it the detail pane's fill and lay out at the requested size.
     func prepareForDisplay(_ scene: UIWindowScene) {
@@ -161,7 +316,14 @@ final class SettingsWindowController {
     func sceneDidBecomeActive(_ scene: UIWindowScene) {
         guard let pendingFrame else { return }
         self.pendingFrame = nil
-        CatalystSceneDelegate.requestGeometry(pendingFrame, for: scene, forcingLayout: true, minimumHeight: 0)
+        scheduleOpeningBackstop()
+        watchSettling(scene, at: pendingFrame)
+        // The minimum in Mac points, from the fixed width's two measures. A
+        // point of margin for rounding: at the minimum the first step goes up,
+        // as a step below it is rejected and never reported.
+        let minimumHeight = Self.minimumHeight * pendingFrame.width / Self.width + 1
+        CatalystSceneDelegate.requestGeometry(
+            pendingFrame, for: scene, forcingLayout: true, minimumHeight: minimumHeight)
     }
 
     /// Remembers where the user left the window.

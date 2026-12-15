@@ -791,9 +791,10 @@ extension MainView {
         geometryRestorePending = false
         let savedFrame = pendingRestoreFrame
         let isFirst = isFirstRestoredWindow
-        // Small settle margin so the stale initial layout is in place before we
-        // drive the change that re-triggers layout.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        // Once the NSWindow is on screen, or as it is ordered in: the stale
+        // layout is in place, and the change lands before or as the window
+        // first shows instead of after. The fallback is the old settle margin.
+        CatalystSceneDelegate.whenWindowOnScreen(scene, fallback: 0.1) {
             Self.applyGeometry(
                 to: scene, savedFrame: savedFrame,
                 isFirstWindow: isFirst, windowId: capturedWindowId)
