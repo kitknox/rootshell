@@ -73,12 +73,6 @@ public struct ThemeGradientPalette: Equatable {
         var b: Double
     }
 
-    private struct Candidate {
-        var hsb: HSB
-        var order: Int
-        var score: Double = 0
-    }
-
     public init(themeColors: EffectThemeColors, look: ThemeGradientLook = ThemeGradientLook()) {
         let background = Self.rgb(hex: themeColors.background) ?? SIMD3(0.1, 0.1, 0.15)
         isLight = Self.isLight(background)
@@ -101,205 +95,135 @@ public struct ThemeGradientPalette: Equatable {
         mid = colors[2]
     }
 
+    // ANSI yellow and blue of equal HSB brightness have very different visual
+    // weights across a window. Choose the stops in OKLCH, then render in sRGB.
+    private struct Tone {
+        let lightness: Double
+        let chroma: Double
+        let hue: Double  // degrees
+
+        init(_ rgb: SIMD3<Double>) {
+            let lab = OklabColorSpace.sRGBToOklab(rgb.x, rgb.y, rgb.z)
+            lightness = lab.L
+            chroma = hypot(lab.a, lab.b)
+            hue = atan2(lab.b, lab.a) * 180 / .pi
+        }
+
+        func distance(to angle: Double) -> Double {
+            abs((hue - angle).remainder(dividingBy: 360))
+        }
+
+        static func rgb(hue: Double, lightness: Double, chroma: Double) -> SIMD3<Double> {
+            let angle = hue * .pi / 180
+            let rgb = OklabColorSpace.oklabToSRGB(lightness, chroma * cos(angle), chroma * sin(angle))
+            return SIMD3(rgb.r, rgb.g, rgb.b)
+        }
+    }
+
     /// A style's colors before the look's adjustments; custom starts from the theme style.
     public static func styleColors(themeColors: EffectThemeColors, style: ThemeGradientStyle) -> [SIMD3<Double>] {
-        let background = Self.rgb(hex: themeColors.background) ?? SIMD3(0.1, 0.1, 0.15)
-        let foreground = Self.rgb(hex: themeColors.foreground) ?? SIMD3(0.8, 0.8, 0.85)
-        let isLight = Self.isLight(background)
-        let style = style == .custom ? ThemeGradientStyle.theme : style
+        let background = rgb(hex: themeColors.background) ?? SIMD3(0.1, 0.1, 0.15)
+        let foreground = rgb(hex: themeColors.foreground) ?? SIMD3(0.8, 0.8, 0.85)
+        let paper = Tone(background), ink = Tone(foreground)
+        let light = isLight(background)
 
-        // ANSI 0, 7, 8 and 15 are the theme's grays
-        let indices = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]
-        var hexes = indices.filter { $0 < themeColors.palette.count }.map { themeColors.palette[$0] }
-        hexes.append(themeColors.cursor)
-        var candidates = hexes.enumerated().compactMap { order, hex -> Candidate? in
-            guard let rgb = Self.rgb(hex: hex) else { return nil }
-            let hsb = Self.hsb(rgb)
-            guard hsb.s >= 0.15, hsb.b >= 0.15 else { return nil }
-            return Candidate(hsb: hsb, order: order)
+        // Skip ANSI grays. On neutral backgrounds favor a colored cursor or
+        // foreground, then the theme's blue, before falling back to other hues.
+        let cursor = rgb(hex: themeColors.cursor).map(Tone.init)
+        let ansi = [4, 5, 6, 2, 1, 3, 12, 13, 14, 10, 9, 11].compactMap { index -> Tone? in
+            guard themeColors.palette.indices.contains(index) else { return nil }
+            return rgb(hex: themeColors.palette[index]).map(Tone.init)
+        }
+        let colors = ([cursor, ink].compactMap { $0 } + ansi).filter { $0.chroma > 0.035 }
+        let anchor = paper.chroma > 0.008 ? paper : colors.first ?? paper
+
+        // Snap to an actual theme hue when it fits the requested harmony.
+        func nearest(_ hue: Double, within radius: Double) -> Double {
+            guard let match = colors.min(by: { $0.distance(to: hue) < $1.distance(to: hue) }),
+                  match.distance(to: hue) <= radius else { return hue }
+            return match.hue
         }
 
-        if candidates.isEmpty {
-            if style == .theme || style == .tonal || style == .mist {
-                // Monochrome theme: a dim wash of the foreground with a lighter glow
-                let wash = foreground + (background - foreground) * 0.7
-                let faint = foreground + (background - foreground) * 0.45
-                return [wash, faint, (wash + faint) / 2]
-            }
-            // Other styles still need hues to work with
-            candidates = [0.62, 0.75, 0.5, 0.95, 0.08, 0.32].enumerated().map {
-                Candidate(hsb: HSB(h: $1, s: 0.5, b: 0.7), order: $0)
-            }
-        }
+        let strength = colors.map(\.chroma).max() ?? max(anchor.chroma, ink.chroma)
+        var chroma = strength < 0.008 ? 0 : min(0.082, strength * 0.53)
+        var base = anchor.chroma > 0.008 ? anchor.hue : 265
+        // Prefer an analogous accent about 50° away. Only Contrast and
+        // Spectrum deliberately cross to the opposite side of the wheel.
+        var glow = colors.filter { $0.distance(to: base) <= 75 }.min {
+            abs($0.distance(to: base) - 50) < abs($1.distance(to: base) - 50)
+        }?.hue ?? base
+        var depth = light ? 0.80 : min(0.39, max(0.27, paper.lightness + 0.085))
+        var peak = light ? 0.54 : depth + 0.24
 
-        // Hue prevalence stands in for the pixel share used on artwork
-        for i in candidates.indices {
-            let hsb = candidates[i].hsb
-            let neighbors = candidates.filter { Self.hueDistance($0.hsb.h, hsb.h) <= 0.08 }.count
-            let prevalence = Double(neighbors) / Double(candidates.count)
-            let brightness = 1 - abs(hsb.b - 0.5) * 2
-            candidates[i].score = hsb.s * 0.4 + brightness * 0.3 + prevalence * 0.3
-        }
-        candidates.sort { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
-        let ranked = candidates.map(\.hsb)
-
-        let tones: (HSB, HSB, HSB)
         switch style {
-        case .theme, .custom: tones = themeTones(ranked, isLight: isLight)
-        case .glow: tones = glowTones(ranked, background: Self.hsb(background), isLight: isLight)
-        case .contrast: tones = contrastTones(ranked, isLight: isLight)
-        case .spectrum: tones = spectrumTones(ranked, isLight: isLight)
-        case .tonal: tones = tonalTones(ranked, isLight: isLight)
-        case .warm: tones = temperatureTones(ranked, peak: 0.03, fallback: (0.97, 0.07), isLight: isLight)
-        case .cool: tones = temperatureTones(ranked, peak: 0.6, fallback: (0.62, 0.5), isLight: isLight)
-        case .mist: tones = mistTones(ranked, background: Self.hsb(background), isLight: isLight)
+        case .theme, .custom:
+            // Favor amber over lime next to a dark gold surface.
+            if !light && (55...110).contains(base) {
+                glow = nearest(base - 45, within: 30)
+                chroma *= 0.8
+            }
+        case .glow:
+            depth = light ? 0.92 : depth - 0.10
+            peak = light ? 0.38 : peak + 0.12
+            chroma *= 1.25
+        case .contrast:
+            glow = nearest(base + 180, within: 50)
+            chroma = max(chroma, 0.09)
+        case .spectrum:
+            glow = nearest(base + 120, within: 30)
+            chroma = max(chroma, 0.11)
+        case .tonal:
+            glow = base
+            chroma *= 0.75
+        case .warm, .cool:
+            let center = style == .warm ? 35.0 : 250.0
+            base = nearest(center + 25, within: 24)
+            glow = nearest(center - 25, within: 24)
+            chroma = max(chroma, 0.07)
+        case .mist:
+            depth = light ? 0.91 : min(0.37, max(0.2, paper.lightness + 0.04))
+            peak = light ? 0.78 : depth + 0.12
+            chroma *= 0.42
         }
-        return [Self.rgb(tones.0), Self.rgb(tones.1), Self.rgb(tones.2)]
+
+        let primary = Tone.rgb(hue: base, lightness: depth, chroma: chroma * 0.72)
+        let accent = Tone.rgb(hue: glow, lightness: peak, chroma: chroma * 1.65)
+        let mid = style == .spectrum
+            ? Tone.rgb(hue: nearest(base - 120, within: 30), lightness: (depth + peak) / 2, chroma: chroma * 1.45)
+            : (primary + accent) / 2
+        return readableStops([primary, accent, mid], background: background, foreground: foreground, light: light)
     }
 
-    // MARK: Styles
-
-    /// Ranked theme colors: a primary and the next distinct hue.
-    private static func themeTones(_ ranked: [HSB], isLight: Bool) -> (HSB, HSB, HSB) {
-        let primary = tonePrimary(ranked[0], isLight: isLight)
-        var accent: HSB
-        if let match = ranked.dropFirst().first(where: { hueDistance($0.h, primary.h) > 0.15 }) {
-            accent = match
-        } else {
-            let b = primary.b < 0.3 ? primary.b * 1.5 : primary.b * 0.8
-            accent = HSB(h: wrap(primary.h + 0.15), s: min(1, primary.s * 1.2), b: min(max(b, 0.4), 0.8))
+    /// Protect text under the glow before applying explicit user adjustments.
+    /// This runs on palette changes, never per pixel or frame.
+    private static func readableStops(_ stops: [SIMD3<Double>], background: SIMD3<Double>,
+                                      foreground: SIMD3<Double>, light: Bool) -> [SIMD3<Double>] {
+        func luminance(_ rgb: SIMD3<Double>) -> Double {
+            func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(rgb.x) + 0.7152 * linear(rgb.y) + 0.0722 * linear(rgb.z)
         }
-        accent = toneAccent(accent, isLight: isLight)
-        return (primary, accent, blend(primary, accent))
-    }
-
-    /// A deep base near the background under a bright theme glow.
-    private static func glowTones(_ ranked: [HSB], background: HSB, isLight: Bool) -> (HSB, HSB, HSB) {
-        let lead = ranked[0]
-        let second = ranked.dropFirst().first { (0.04...0.2).contains(hueDistance($0.h, lead.h)) }
-            ?? HSB(h: wrap(lead.h + 0.08), s: lead.s, b: lead.b)
-        if isLight {
-            let primary = HSB(h: lead.h, s: 0.1, b: 0.95)
-            let accent = HSB(h: lead.h, s: min(1, lead.s * 1.1), b: min(lead.b, 0.85))
-            return (primary, accent, HSB(h: second.h, s: second.s * 0.7, b: 0.9))
+        let ink = luminance(foreground) + 0.05
+        let paper = luminance(background) + 0.05
+        // Aim for 4.5 with a small rounding margin, or retain the original
+        // contrast when the theme itself is lower.
+        let target = min(4.56, light ? paper / ink : ink / paper)
+        func adjusted(_ c: SIMD3<Double>, _ amount: Double) -> SIMD3<Double> {
+            // Lift light stops together to keep the tint in the darker channels.
+            light ? (c + amount).clamped(lowerBound: .zero, upperBound: .one) : c * (1 - amount)
         }
-        let primary = HSB(h: lead.h, s: min(lead.s, 0.6), b: min(max(background.b * 1.3, 0.12), 0.22))
-        let accent = HSB(h: lead.h, s: min(1, lead.s * 1.05), b: 0.75)
-        let mid = HSB(h: second.h, s: second.s * 0.85, b: 0.45)
-        return (primary, accent, mid)
-    }
-
-    /// The primary against the theme's most opposite hue.
-    private static func contrastTones(_ ranked: [HSB], isLight: Bool) -> (HSB, HSB, HSB) {
-        var primary = tonePrimary(ranked[0], isLight: isLight)
-        if !isLight { primary.b *= 0.8 }
-        let far = ranked.dropFirst().filter { $0.s >= 0.25 }
-            .max { hueDistance($0.h, primary.h) < hueDistance($1.h, primary.h) }
-        var accent: HSB
-        if let far, hueDistance(far.h, primary.h) >= 0.3 {
-            accent = far
-        } else {
-            accent = HSB(h: wrap(primary.h + 0.5), s: max(primary.s, 0.5), b: 0.65)
+        func readable(_ amount: Double) -> Bool {
+            // Allow some overlap around the shader's 60% top-left glow.
+            let peak = adjusted(stops[0], amount) * 0.35 + adjusted(stops[1], amount) * 0.65
+            let surface = luminance(light ? 1 - (1 - peak) * 0.45 : peak) + 0.05
+            return (light ? surface / ink : ink / surface) >= target
         }
-        accent = toneAccent(accent, isLight: isLight)
-        // A muted primary bridges the poles; a hue mean would land on an unrelated color
-        let mid = HSB(h: primary.h, s: primary.s * 0.55, b: primary.b * 0.8)
-        return (primary, accent, mid)
-    }
-
-    /// Three distinct theme hues, based on the theme's second color.
-    private static func spectrumTones(_ ranked: [HSB], isLight: Bool) -> (HSB, HSB, HSB) {
-        let lead = ranked[0]
-        let second = ranked.dropFirst().first { hueDistance($0.h, lead.h) > 0.18 }
-            ?? HSB(h: wrap(lead.h + 1.0 / 3), s: lead.s, b: 0.65)
-        let primary = tonePrimary(second, isLight: isLight)
-        let accent = toneAccent(lead, isLight: isLight)
-        var mid = ranked.dropFirst().first {
-            hueDistance($0.h, lead.h) > 0.18 && hueDistance($0.h, second.h) > 0.18
-        } ?? HSB(h: wrap(lead.h + 2.0 / 3), s: lead.s, b: 0.6)
-        if !isLight { mid.b = min(mid.b, 0.6) }
-        return (primary, accent, mid)
-    }
-
-    /// One hue at several depths.
-    private static func tonalTones(_ ranked: [HSB], isLight: Bool) -> (HSB, HSB, HSB) {
-        let primary = tonePrimary(ranked[0], isLight: isLight)
-        let accent = toneAccent(HSB(h: primary.h, s: primary.s * 0.7, b: min(1, primary.b * 1.5 + 0.1)), isLight: isLight)
-        let mid = HSB(h: wrap(primary.h + 0.02), s: min(1, primary.s * 1.1), b: primary.b * 0.7)
-        return (primary, accent, mid)
-    }
-
-    /// The theme colors nearest a hue `peak`, or the fallback hues when the theme has none.
-    private static func temperatureTones(_ ranked: [HSB], peak: Double, fallback: (Double, Double),
-                                         isLight: Bool) -> (HSB, HSB, HSB) {
-        func closeness(_ h: Double) -> Double { cos(2 * .pi * (h - peak)) }
-        let near = ranked.filter { closeness($0.h) >= 0.7 }
-            .sorted { closeness($0.h) + $0.s > closeness($1.h) + $1.s }
-        let typical = ranked.map(\.s).reduce(0, +) / Double(ranked.count)
-        var primary = near.first ?? HSB(h: fallback.0, s: max(typical, 0.55), b: 0.6)
-        var accent: HSB
-        if let other = near.dropFirst().max(by: { hueDistance($0.h, primary.h) < hueDistance($1.h, primary.h) }),
-           hueDistance(other.h, primary.h) >= 0.04 {
-            accent = other
-        } else if near.isEmpty {
-            accent = HSB(h: fallback.1, s: primary.s, b: 0.65)
-        } else {
-            // Step toward the peak from whichever side the primary sits
-            let toward = signedHueDelta(from: primary.h, to: peak)
-            let step = abs(toward) < 0.02 ? 0.07 : 0.07 * (toward < 0 ? -1 : 1)
-            accent = HSB(h: wrap(primary.h + step), s: primary.s, b: primary.b)
+        if readable(0) { return stops }
+        var low = 0.0, high = 1.0
+        for _ in 0..<10 {
+            let step = (low + high) / 2
+            if readable(step) { high = step } else { low = step }
         }
-        // Saturated reds and blues turn loud as a full-window base
-        primary = tonePrimary(primary, isLight: isLight)
-        primary.s = min(primary.s, 0.7)
-        accent = toneAccent(accent, isLight: isLight)
-        accent.s = min(accent.s, 0.8)
-        return (primary, accent, blend(primary, accent))
-    }
-
-    /// Close to the background, with a faint theme accent.
-    private static func mistTones(_ ranked: [HSB], background: HSB, isLight: Bool) -> (HSB, HSB, HSB) {
-        let lead = ranked[0]
-        let hue = background.s > 0.1 ? background.h : lead.h
-        let primary: HSB
-        let accent: HSB
-        if isLight {
-            primary = HSB(h: hue, s: 0.16, b: 0.92)
-            accent = HSB(h: lead.h, s: min(lead.s * 0.35, 0.3), b: 0.88)
-        } else {
-            primary = HSB(h: hue, s: min(max(background.s, 0.2), 0.45), b: min(max(background.b * 1.4, background.b + 0.06), 0.3))
-            accent = HSB(h: lead.h, s: lead.s * 0.4, b: min(lead.b, 0.42))
-        }
-        return (primary, accent, blend(primary, accent))
-    }
-
-    // MARK: Tone
-
-    private static func tonePrimary(_ color: HSB, isLight: Bool) -> HSB {
-        var c = color
-        if c.b > 0.7 {
-            c.b *= 0.7
-            c.s = min(1, c.s * 1.1)
-        } else if c.b > 0.5 {
-            c.b *= 0.85
-        }
-        // Theme colors run brighter than artwork; keep dark themes rich, not pastel
-        if !isLight { c.b = min(c.b, 0.5) }
-        return c
-    }
-
-    private static func toneAccent(_ color: HSB, isLight: Bool) -> HSB {
-        var c = color
-        if !isLight { c.b = min(c.b, 0.7) }
-        return c
-    }
-
-    /// Circular hue mean so red/magenta pairs don't average to green.
-    private static func blend(_ a: HSB, _ b: HSB) -> HSB {
-        let angleA = a.h * 2 * .pi
-        let angleB = b.h * 2 * .pi
-        let h = wrap(atan2(sin(angleA) + sin(angleB), cos(angleA) + cos(angleB)) / (2 * .pi))
-        return HSB(h: h, s: max(a.s, b.s) * 0.8, b: (a.b + b.b) / 2)
+        return stops.map { adjusted($0, high) }
     }
 
     // MARK: Backdrop sample
@@ -344,7 +268,8 @@ public struct ThemeGradientPalette: Equatable {
         func stop(_ c: SIMD3<Double>, _ a: Double) -> SIMD4<Double> { SIMD4(c.x * a, c.y * a, c.z * a, a) }
         func mix(_ a: SIMD4<Double>, _ b: SIMD4<Double>, _ t: Double) -> SIMD4<Double> { a + (b - a) * t }
         func ramp(_ t: Double, _ c0: SIMD4<Double>, _ l1: Double, _ c1: SIMD4<Double>, _ l2: Double, _ c2: SIMD4<Double>) -> SIMD4<Double> {
-            let t = min(max(t, 0), 1)
+            let u = min(max(t, 0), 1)
+            let t = u * u * (3 - 2 * u)
             if t < l1 { return mix(c0, c1, t / l1) }
             if t < l2 { return mix(c1, c2, (t - l1) / (l2 - l1)) }
             return mix(c2, .zero, (t - l2) / (1 - l2))
@@ -357,42 +282,25 @@ public struct ThemeGradientPalette: Equatable {
 
         let s = min(size.x, size.y), h = size.y
         var col = SIMD4(primary.x, primary.y, primary.z, 1)
-        col = over(col, ramp(distance(to: SIMD2(0.10, 0.10)) / (0.9 * s),
+        col = over(col, ramp(distance(to: SIMD2(0.10, 0.10)) / (1.05 * s),
                              stop(accent, 0.6), 0.3, stop(accent, 0.3), 0.7, stop(mid, 0.15)))
         col = over(col, ramp((distance(to: SIMD2(0.70, 1.10)) - 0.2 * h) / (0.6 * h),
                              stop(primary, 0.4), 0.3, stop(primary, 0.2), 0.6, stop(mid, 0.1)))
-        col = over(col, ramp(distance(to: SIMD2(1.00, 0.60)) / (0.5 * s),
-                             stop(mid, 0.2), 0.5, stop(accent, 0.1), 0.75, stop(accent, 0.05)))
+        col = over(col, ramp(distance(to: SIMD2(1.00, 0.50)) / (0.65 * s),
+                             stop(mid, 0.4), 0.5, stop(accent, 0.1), 0.75, stop(accent, 0.05)))
         col = over(col, ramp(distance(to: SIMD2(0.35, 0.45)) / (0.35 * s),
                              stop(accent, 0.25), 0.4, stop(mid, 0.15), 0.7, stop(mid, 0.075)))
 
         let y = position.y / size.y
-        let shade: Double = y < 0.3 ? 0.1 * (y / 0.3)
-            : y < 0.7 ? 0.1 + 0.2 * ((y - 0.3) / 0.4)
-            : 0.3 + 0.2 * ((y - 0.7) / 0.3)
-        var rgb = SIMD3(col.x, col.y, col.z) * (1 - shade)
-        if isLight { rgb = 1 - (1 - rgb) * 0.45 }
-        return rgb
+        let shade = 0.42 * y * y * (3 - 2 * y)
+        let rgb = SIMD3(col.x, col.y, col.z)
+        return isLight ? 1 - (1 - rgb) * (0.45 * (1 - shade)) : rgb * (1 - shade)
     }
 
     // MARK: Color math
 
     private static func isLight(_ rgb: SIMD3<Double>) -> Bool {
         0.2126 * rgb.x + 0.7152 * rgb.y + 0.0722 * rgb.z > 0.5
-    }
-
-    private static func wrap(_ h: Double) -> Double {
-        h - floor(h)
-    }
-
-    private static func hueDistance(_ a: Double, _ b: Double) -> Double {
-        let d = abs(a - b)
-        return min(d, 1 - d)
-    }
-
-    /// Shortest hue step from `a` to `b`, in -0.5...0.5.
-    private static func signedHueDelta(from a: Double, to b: Double) -> Double {
-        wrap(b - a + 0.5) - 0.5
     }
 
     public static func rgb(hex: String) -> SIMD3<Double>? {

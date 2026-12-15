@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  Theme-colored gradient: a primary base under four soft radial gradients
-//  composited back to front, then darkened toward the bottom. Gradient
+//  composited back to front, then softened toward the bottom. Gradient
 //  centers drift slightly on the CPU. The window backdrop draws the same
 //  shading through its own low-rate Metal view.
 //
@@ -18,7 +18,7 @@ static float4 themeGradientStop(half4 c, float alpha) {
 
 /// Premultiplied ramp: c0 at 0, c1 at l1, c2 at l2, clear at 1
 static float4 themeGradientRamp(float t, float4 c0, float l1, float4 c1, float l2, float4 c2) {
-    t = saturate(t);
+    t = smoothstep(0.0, 1.0, t);
     if (t < l1) return mix(c0, c1, t / l1);
     if (t < l2) return mix(c1, c2, (t - l1) / (l2 - l1));
     return mix(c2, float4(0.0), (t - l2) / (1.0 - l2));
@@ -50,7 +50,7 @@ static half4 themeGradientShade(
 
     // Top-left: large and soft
     float2 c = (float2(0.10, 0.10) + offsetsA.xy) * size;
-    float t = distance(position, c) / (0.9 * s);
+    float t = distance(position, c) / (1.05 * s);
     col = themeGradientOver(col, themeGradientRamp(t,
         themeGradientStop(cAccent, 0.6), 0.3, themeGradientStop(cAccent, 0.3),
         0.7, themeGradientStop(cMid, 0.15)));
@@ -63,10 +63,10 @@ static half4 themeGradientShade(
         0.6, themeGradientStop(cMid, 0.1)));
 
     // Mid-right: softens the bottom corner
-    c = (float2(1.00, 0.60) + offsetsB.xy) * size;
-    t = distance(position, c) / (0.5 * s);
+    c = (float2(1.00, 0.50) + offsetsB.xy) * size;
+    t = distance(position, c) / (0.65 * s);
     col = themeGradientOver(col, themeGradientRamp(t,
-        themeGradientStop(cMid, 0.2), 0.5, themeGradientStop(cAccent, 0.1),
+        themeGradientStop(cMid, 0.4), 0.5, themeGradientStop(cAccent, 0.1),
         0.75, themeGradientStop(cAccent, 0.05)));
 
     // Center: smaller and focused
@@ -76,19 +76,15 @@ static half4 themeGradientShade(
         themeGradientStop(cAccent, 0.25), 0.4, themeGradientStop(cMid, 0.15),
         0.7, themeGradientStop(cMid, 0.075)));
 
-    // Depth: darker toward the bottom
-    float shade = uv.y < 0.3 ? mix(0.0, 0.1, uv.y / 0.3)
-        : uv.y < 0.7 ? mix(0.1, 0.3, (uv.y - 0.3) / 0.4)
-        : mix(0.3, 0.5, (uv.y - 0.7) / 0.3);
-    float3 rgb = col.rgb * (1.0 - shade);
+    // Fade toward the theme's pole so light panes don't sit on a gray band.
+    float shade = 0.42 * smoothstep(0.0, 1.0, uv.y);
+    float3 rgb = lightMode > 0.5
+        ? 1.0 - (1.0 - col.rgb) * (0.45 * (1.0 - shade))
+        : col.rgb * (1.0 - shade);
 
     // Interleaved gradient noise: breaks up 8-bit banding in slow gradients
     float dither = (fract(52.9829189 * fract(dot(position, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 
-    if (lightMode > 0.5) {
-        // Light themes: a pale wash of the same surface
-        rgb = 1.0 - (1.0 - rgb) * 0.45;
-    }
     if (backdrop > 0.5) {
         return half4(half3(rgb + dither), 1.0h);
     }
