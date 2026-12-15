@@ -81,12 +81,13 @@ struct ThemePickerOverlay: View {
         return maxPanelHeight < Self.compactChromeHeight + Self.minCompactListHeight
     }
 
-    /// The room keeps its 360 × 150 proportions within the list region, and
-    /// leaves the list most of a short region. Nil when it would not fit.
+    /// Allow the full scene and name chip to fit as the HUD widens, while
+    /// keeping most of the scroller available for results on short panels.
     private var roomMetrics: (expanded: CGFloat, collapsed: CGFloat)? {
-        guard !isUltraCompact, scrollerSize.width > 0, scrollerSize.height > 0 else { return nil }
-        let natural = (scrollerSize.width - 24) * 150 / 360
-        let expanded = min(natural, 200, scrollerSize.height * 0.45)
+        let width = scrollerSize.width - 24
+        guard !isUltraCompact, width > 0, scrollerSize.height > 0 else { return nil }
+        let natural = ThemeRoomScene.heightClearingChip(width: width)
+        let expanded = min(natural, scrollerSize.height * 0.45)
         guard expanded >= Self.minRoomHeight else { return nil }
         return (expanded, Self.roomCollapsedHeight)
     }
@@ -237,7 +238,6 @@ struct ThemePickerOverlay: View {
                                 .padding(.top, 8)
                         }
                         themeListContent(proxy: proxy)
-                            .id(searchText)
                     }
                 }
                 #if !os(visionOS)
@@ -251,9 +251,14 @@ struct ThemePickerOverlay: View {
                 .mask {
                     Rectangle().padding(.top, roomCoverHeight + (roomMetrics == nil ? 0 : 4))
                 }
+                // Reset the scroll offset even when narrowing the query keeps
+                // the same first match. The search field stays mounted.
+                .id(searchText)
                 .onChange(of: keyboardSelection) { _, target in
                     guard let target else { return }
-                    proxy.scrollTo(target, anchor: .center)
+                    // Centering a short result set leaves a gap below the room.
+                    // Only scroll far enough to reveal the highlighted row.
+                    proxy.scrollTo(target, anchor: selectionAnchor(for: target))
                 }
 
                 if let room = roomMetrics {
@@ -279,13 +284,19 @@ struct ThemePickerOverlay: View {
         .background(Color.primary.opacity(0.001))
     }
 
+    private func selectionAnchor(for target: ScrollTarget) -> UnitPoint? {
+        // Keep locate-in-catalog behavior when jumping past pinned sections.
+        if searchText.isEmpty, case .theme = target { return .center }
+        return nil
+    }
+
     private func locateRoomTheme(proxy: ScrollViewProxy) {
         guard let theme = roomTheme else { return }
         roomFold.setPeek(false, reduceMotion: reduceMotion)
         let target = ScrollTarget.theme(theme.id)
         if filteredThemes.contains(where: { $0.id == theme.id }) {
             keyboardSelection = target
-            withAnimation { proxy.scrollTo(target, anchor: .center) }
+            withAnimation { proxy.scrollTo(target, anchor: selectionAnchor(for: target)) }
         } else {
             pendingLocate = target
             searchText = ""
@@ -583,7 +594,7 @@ struct ThemePickerOverlay: View {
             if let onTap {
                 onTap()
             } else {
-                selectTheme(theme)
+                selectTheme(theme, target: target)
             }
         }) {
             HStack(spacing: 12) {
@@ -695,16 +706,20 @@ struct ThemePickerOverlay: View {
     private func activateKeyboardSelection() {
         let rows = navigationRows
         guard let row = rows.first(where: { $0.id == keyboardSelection }) ?? rows.first else { return }
-        arrowKeyRepeatManager.stop()
         if case .current = row.id {
+            arrowKeyRepeatManager.stop()
             keyboardSelection = .theme(row.theme.id)
         } else {
-            selectTheme(row.theme)
+            selectTheme(row.theme, target: row.id)
         }
     }
 
     /// Stays open so the room repaints and the next theme is a tap away.
-    private func selectTheme(_ theme: ThemeManager.ThemeInfo) {
+    private func selectTheme(_ theme: ThemeManager.ThemeInfo, target: ScrollTarget) {
+        arrowKeyRepeatManager.stop()
+        // A tap can leave search focused, so the room still follows the
+        // highlighted row. Keep it in sync with the theme we apply.
+        keyboardSelection = isSearchFocused ? target : nil
         onThemeSelected(theme.name, scope)
     }
 
