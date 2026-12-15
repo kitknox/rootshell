@@ -2262,6 +2262,12 @@ class CatalystSceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        guard let windowScene = scene as? UIWindowScene,
+              SettingsWindowController.shared.owns(scene) else { return }
+        SettingsWindowController.shared.prepareForDisplay(windowScene)
+    }
+
     func sceneDidBecomeActive(_ scene: UIScene) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let isFirstActivation = !Self.hasActivatedAnyScene

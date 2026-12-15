@@ -132,6 +132,30 @@ final class SettingsWindowController {
         return true
     }
 
+    /// Catalyst can expose the window backing before the navigation stack
+    /// draws. Give it the detail pane's fill and lay out at the requested size.
+    func prepareForDisplay(_ scene: UIWindowScene) {
+        guard pendingFrame != nil else { return }
+        for window in scene.windows where window.windowLevel == .normal {
+            // A restored scene can precede LaunchGate. Don't read settings yet.
+            if LaunchReadiness.shared.isReady {
+                window.overrideUserInterfaceStyle = AppearanceManager.shared.currentAppearanceMode.interfaceStyle
+                let theme = Self.theme(enabled: SettingsStore.shared.get(Settings.Theme.themedUI))
+                window.backgroundColor = UIColor(theme.settingsBackground)
+            } else {
+                window.backgroundColor = .systemBackground
+            }
+            window.layoutIfNeeded()
+        }
+    }
+
+    /// The global theme: this window follows no tab or window override.
+    static func theme(enabled: Bool) -> ResolvedSheetTheme {
+        guard enabled else { return .none }
+        let manager = ThemeManager.shared
+        return .resolve(themeColors: manager.currentThemeInfo?.colors, themeName: manager.currentTheme)
+    }
+
     /// On screen for the first time: the frame again, now forcing the layout
     /// pass a window placed while connecting does not get.
     func sceneDidBecomeActive(_ scene: UIWindowScene) {
@@ -203,9 +227,14 @@ final class SettingsWindowController {
 
 // MARK: - Window content
 
+private extension ResolvedSheetTheme {
+    var settingsBackground: Color {
+        themeColors?.background ?? Color(uiColor: .systemGroupedBackground)
+    }
+}
+
 struct SettingsWindowView: View {
     private let controller = SettingsWindowController.shared
-    private let themeManager = ThemeManager.shared
     @Setting(Settings.Theme.themedUI) private var themedUIEnabled
 
     @State private var section = SettingsSection.appearance
@@ -214,18 +243,12 @@ struct SettingsWindowView: View {
     @State private var showDebugSettings = false
     @State private var isWindowActive = true
 
-    /// The global theme: this window follows no tab or window override.
-    private var theme: ResolvedSheetTheme {
-        guard themedUIEnabled else { return .none }
-        return .resolve(themeColors: themeManager.currentThemeInfo?.colors, themeName: themeManager.currentTheme)
-    }
-
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        let theme = theme
+        let theme = SettingsWindowController.theme(enabled: themedUIEnabled)
         // Two fixed panes rather than a split view, which collapses its
         // sidebar at this width.
         HStack(spacing: 0) {
@@ -236,6 +259,7 @@ struct SettingsWindowView: View {
                     .settingsNavigationDestinations(showDebugSettings: $showDebugSettings)
             }
         }
+        .background(theme.settingsBackground.ignoresSafeArea())
         .themedSheet(themeColors: theme.themeColors, accentColor: theme.accentColor, colorScheme: theme.colorScheme)
         .environment(\.openHTTPCapture, controller.openHTTPCapture)
         // A second request for Settings lands here, and nothing else does:
