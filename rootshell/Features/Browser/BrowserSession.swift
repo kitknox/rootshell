@@ -793,6 +793,9 @@ enum BrowserSessions {
         let derived = owners.filter { $0.value == id.uuidString }.compactMap { UUID(uuidString: $0.key) }
         BrowserFaviconCache.removeData(for: [id] + derived)
         Task {
+            // The static remove doesn't initialize WebKit; called first in a launch,
+            // it crashes on a null main RunLoop. Any store instance does the setup.
+            _ = WKWebsiteDataStore.nonPersistent()
             for store in [id] + derived { try? await WKWebsiteDataStore.remove(forIdentifier: store) }
             var remaining = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
             for store in derived { remaining[store.uuidString] = nil }
