@@ -20,7 +20,8 @@ struct ThemeSettingsView: View {
     @ObservedObject private var customThemeManager = CustomThemeManager.shared
     @State private var searchText = ""
     @State private var filterMode: ThemeManager.ThemeFilterMode = .all
-    @State private var editingMode: ThemeEditingMode = .day
+    // The room animates slot changes, so its first frame needs the active slot.
+    @State private var editingMode: ThemeEditingMode = .active
     @State private var activeEditorMode: ThemeEditorView.EditorMode?
     @State private var showingFilePicker = false
     @State private var showingImportNameSheet = false
@@ -94,6 +95,10 @@ struct ThemeSettingsView: View {
         case day = "Day"
         case night = "Night"
 
+        @MainActor static var active: Self {
+            DayNightThemeManager.shared.isCurrentlyLight ? .day : .night
+        }
+
         var localizedName: String {
             switch self {
             case .day: return String(localized: "Day")
@@ -160,9 +165,9 @@ struct ThemeSettingsView: View {
         // normally it has already finished and this returns immediately.
         .task { await themeManager.ensureThemesLoaded() }
         .background((sheetThemeColors?.background ?? Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
-        .onChange(of: dayNightManager.enabled, initial: true) { _, enabled in
+        .onChange(of: dayNightManager.enabled) { _, enabled in
             if enabled {
-                editingMode = dayNightManager.isCurrentlyLight ? .day : .night
+                editingMode = .active
             }
         }
         .navigationTitle("Theme")
@@ -262,7 +267,7 @@ struct ThemeSettingsView: View {
         return layout {
             ForEach(ThemeEditingMode.allCases, id: \.self) { mode in
                 let selected = mode == editingMode
-                let active = (mode == .day) == dayNightManager.isCurrentlyLight
+                let active = mode == .active
                 Button {
                     editingMode = mode
                 } label: {
