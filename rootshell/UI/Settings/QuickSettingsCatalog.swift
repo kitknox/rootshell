@@ -315,6 +315,8 @@ enum QuickSettingsCatalog {
                             ? nil : String(localized: "Choose Behind Camera first.")
                     }
                     .annotated(String(localized: "Text behind the camera will be hidden.")),
+                toggle(Settings.Tabs.duoFullScreenOnRailOverflow)
+                    .annotated(String(localized: "Temporarily hides the clock and Live Activities when side rail buttons don’t fit. Turn this off to let buttons move into the overflow menu instead.")),
                 toggle(Settings.Tabs.duoInnerTabsInRail)
                     .annotated(String(localized: "Applies to Duo's inner display when open.")),
                 toggle(Settings.Tabs.duoInnerHidesRailInFullScreen)

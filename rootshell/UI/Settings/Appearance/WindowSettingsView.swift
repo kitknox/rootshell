@@ -262,6 +262,17 @@ struct WindowTabBarSettingsView: View {
                 } header: {
                     Text("Duo Inner Display")
                 }
+
+                Section {
+                    SettingDescribedToggle(
+                        Settings.Tabs.duoFullScreenOnRailOverflow,
+                        title: "Full Screen on Overflow",
+                        description: "Temporarily hides the clock and Live Activities when side rail buttons don’t fit. Turn this off to let buttons move into the overflow menu instead."
+                    )
+                    .themedRow()
+                } header: {
+                    Text("Duo Side Rail")
+                }
             }
             #endif
 

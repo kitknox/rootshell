@@ -346,6 +346,7 @@ extension MainView {
 /// The tab probe leaves the window when UIKit moves its item into "…".
 /// Reclaiming space brings it back, so its return alone must not undo the fit.
 private struct DuoRailOverflow: ViewModifier {
+    @Setting(Settings.Tabs.duoFullScreenOnRailOverflow) private var fullScreenOnOverflow
     @Binding var fit: DuoRailFit
     let front: Bool
     let terminalButtons: Bool
@@ -357,7 +358,8 @@ private struct DuoRailOverflow: ViewModifier {
         let watching = watches && scenePhase == .active
         let keyboardHeight = watching ? KeyboardTracker.shared.currentVisibleKeyboardHeight : 0
         let next = watching && !tabVisible
-            ? fit.nextIfOverflowing(terminalButtons: terminalButtons) : nil
+            ? fit.nextIfOverflowing(terminalButtons: terminalButtons, fullScreenOnOverflow: fullScreenOnOverflow)
+            : nil
         content
             .task(id: next) {
                 guard let next else { return }
@@ -369,6 +371,7 @@ private struct DuoRailOverflow: ViewModifier {
             .onChange(of: watching) { _, active in
                 if !active { apply(DuoRailFit()) }
             }
+            .onChange(of: fullScreenOnOverflow) { _, _ in apply(DuoRailFit()) }
             .onChange(of: front) { _, _ in apply(DuoRailFit()) }
             .onChange(of: terminalButtons) { _, _ in apply(DuoRailFit()) }
             .onChange(of: keyboardHeight) { oldHeight, newHeight in

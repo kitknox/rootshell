@@ -289,20 +289,29 @@ final class DuoWorkspaceLayoutTests: XCTestCase {
 
     func testCompactRailReclaimsSystemSpaceBeforeSeparatingButtonsOnEitherDisplay() throws {
         let initial = DuoRailFit()
-        let expanded = try XCTUnwrap(initial.nextIfOverflowing(terminalButtons: true))
+        let expanded = try XCTUnwrap(initial.nextIfOverflowing(terminalButtons: true, fullScreenOnOverflow: true))
         XCTAssertTrue(expanded.hidesSystemItems)
         XCTAssertFalse(expanded.separateButtons)
-        let fallback = try XCTUnwrap(expanded.nextIfOverflowing(terminalButtons: true))
+        let fallback = try XCTUnwrap(expanded.nextIfOverflowing(terminalButtons: true, fullScreenOnOverflow: true))
         XCTAssertTrue(fallback.hidesSystemItems)
         XCTAssertTrue(fallback.separateButtons)
-        XCTAssertNil(fallback.nextIfOverflowing(terminalButtons: true))
+        XCTAssertNil(fallback.nextIfOverflowing(terminalButtons: true, fullScreenOnOverflow: true))
     }
 
     func testIndividualRailItemsReclaimSystemSpaceOnceOnEitherDisplay() throws {
-        let expanded = try XCTUnwrap(DuoRailFit().nextIfOverflowing(terminalButtons: false))
+        let expanded = try XCTUnwrap(DuoRailFit().nextIfOverflowing(terminalButtons: false, fullScreenOnOverflow: true))
         XCTAssertTrue(expanded.hidesSystemItems)
         XCTAssertFalse(expanded.separateButtons)
-        XCTAssertNil(expanded.nextIfOverflowing(terminalButtons: false))
+        XCTAssertNil(expanded.nextIfOverflowing(terminalButtons: false, fullScreenOnOverflow: true))
+    }
+
+    func testOverflowWithoutFullScreenKeepsSystemItemsAndUsesNativeMenu() throws {
+        let initial = DuoRailFit()
+        XCTAssertNil(initial.nextIfOverflowing(terminalButtons: false, fullScreenOnOverflow: false))
+        let fallback = try XCTUnwrap(initial.nextIfOverflowing(terminalButtons: true, fullScreenOnOverflow: false))
+        XCTAssertFalse(fallback.hidesSystemItems)
+        XCTAssertTrue(fallback.separateButtons)
+        XCTAssertNil(fallback.nextIfOverflowing(terminalButtons: true, fullScreenOnOverflow: false))
     }
 
     @MainActor

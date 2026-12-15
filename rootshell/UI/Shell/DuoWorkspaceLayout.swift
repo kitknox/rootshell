@@ -305,8 +305,8 @@ struct DuoRailFit: Equatable {
         !occlusions.contains { !buttons.intersection($0).isEmpty }
     }
 
-    func nextIfOverflowing(terminalButtons: Bool) -> Self? {
-        if !hidesSystemItems {
+    func nextIfOverflowing(terminalButtons: Bool, fullScreenOnOverflow: Bool) -> Self? {
+        if fullScreenOnOverflow && !hidesSystemItems {
             return Self(hidesSystemItems: true)
         }
         // A stack can't become individual menu actions. Fall back to native
