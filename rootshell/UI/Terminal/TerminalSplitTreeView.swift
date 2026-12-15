@@ -69,6 +69,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
         uiView.onResize = onResize
         uiView.onMove = onMove
         uiView.allowsPaneRearrangement = allowsPaneRearrangement
+        let animateFocus = uiView.isActiveTab && isActive && !tracksSwipe
         uiView.isActiveTab = isActive
         uiView.terminalEffectsEnabled = terminalEffectsEnabled
         uiView.reservesTerminalBottomSafeArea = !duoLayout.extendsTerminalToVerticalEdges
@@ -77,7 +78,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
         uiView.routesFocusedProgressToIntegratedEdge = routesFocusedProgressToIntegratedEdge
         uiView.progressBarPosition = progressBarPosition
         uiView.paneUnderlay = paneUnderlay
-        uiView.update(tree: tree, focusedPane: focusedPane)
+        uiView.update(tree: tree, focusedPane: focusedPane, animateFocus: animateFocus)
     }
 
     static func dismantleUIView(_ uiView: SplitTreeHostingView, coordinator: ()) {
@@ -86,6 +87,14 @@ struct TerminalSplitTreeView: UIViewRepresentable {
         uiView.tracksSwipe = false
         uiView.integratedTabSurface = nil
         uiView.paneCardGaps = nil
+    }
+}
+
+private extension SplitTree where ViewType == SplitPaneView {
+    /// Focusing a floating group can bring it forward without moving a pane.
+    func hasSamePaneGeometry(as other: Self) -> Bool {
+        root == other.root && zoomed == other.zoomed && minimized == other.minimized
+            && floating.sorted { $0.id < $1.id } == other.floating.sorted { $0.id < $1.id }
     }
 }
 
@@ -559,6 +568,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         tree?.zoomed ?? nestedServerRoot ?? tree?.root
     }
     private(set) var focusedPane: SplitPaneView?
+    private let cursorTransition = PaneCursorTransition()
     /// Floating panes: one chrome view per group, their panes' containers,
     /// and where a group the user is dragging sits until the server agrees.
     var floatingHost: FloatingPaneHostView?
@@ -625,6 +635,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             MainActor.assumeIsolated {
                 guard let self, let scene = notification.object as? UIScene,
                       scene === self.window?.windowScene else { return }
+                self.cursorTransition.cancel()
                 self.dismissPaneZoomPicker(restoreFocus: false)
             }
         }
@@ -751,7 +762,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         hostTintTasks.forEach { $0.cancel() }
     }
 
-    func update(tree: SplitTree<SplitPaneView>, focusedPane: SplitPaneView?) {
+    func update(tree: SplitTree<SplitPaneView>, focusedPane: SplitPaneView?, animateFocus: Bool) {
         paneRearrangement.update(tree: tree, enabled: isActiveTab && allowsPaneRearrangement && onMove != nil)
         // SwiftUI calls this on every MainView body evaluation. Only a real
         // tree or focus change may relayout every attached pane.
@@ -763,6 +774,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             floatingTransitionPending = true
         }
         let focusChanged = self.focusedPane !== focusedPane
+        if !animateFocus || treeChanged || focusChanged { cursorTransition.cancel() }
+        if animateFocus, focusChanged, let old = self.focusedPane?.asTerminal, let new = focusedPane?.asTerminal,
+           !treeChanged || self.tree?.hasSamePaneGeometry(as: tree) == true {
+            animateCursor(from: old, to: new)
+        }
         if treeChanged || focusChanged { dismissPaneZoomPicker(restoreFocus: false) }
         if treeChanged {
             hasCompletedHerdrLayout = false
@@ -784,6 +800,57 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         refreshProgressBarRouting()
         setNeedsLayout()
         updateFocusAppearance()
+    }
+
+    /// Ghostty's movement history is per surface. Only the host can take a
+    /// single snapshot spanning the two surfaces, including the split gap.
+    private func animateCursor(from old: Ghostty.TerminalView, to new: Ghostty.TerminalView) {
+        let manager = CursorManager.shared
+        let effect = manager.cursorEffect
+        guard effect != .none, ShaderManager.shared.animationMode != .disabled,
+              !UIAccessibility.isReduceMotionEnabled, new.windowGenuineFocusSignal(),
+              !paneRearrangement.isDragging, dividerDrags.isEmpty, paneZoomPicker == nil,
+              let source = cursorCell(of: old), let destination = cursorCell(of: new),
+              source != destination else { return }
+
+        let name = ThemeOverrideManager.shared.resolveTheme(tabId: new.containingTabID, windowId: new.windowId).themeName
+        let theme = ThemeManager.shared.themeInfo(for: name)?.colors ?? .default
+        let look = CursorStageLook(theme: theme, cursor: manager)
+        let scale = max(1, traitCollection.displayScale)
+        let previous = look.cursorRect(in: source, fontSize: old.fontSizeOverride ?? FontManager.shared.currentFontSize,
+                                       displayScale: scale)
+        let current = look.cursorRect(in: destination, fontSize: new.fontSizeOverride ?? FontManager.shared.currentFontSize,
+                                      displayScale: scale)
+        let size = bounds.size
+        let cap = PowerManager.shared.coreFrameRange.max
+        let interval = cap == 0 ? nil : 1.0 / Double(cap)
+        let start = CACurrentMediaTime()
+        let phase = start.truncatingRemainder(dividingBy: 60)
+        let configuration = UIHostingConfiguration {
+            TimelineView(.animation(minimumInterval: interval)) { _ in
+                let elapsed = CACurrentMediaTime() - start
+                Rectangle().fill(CursorStageShader.trail(
+                    effect: effect, size: size, cellHeight: destination.height, scale: scale,
+                    time: phase + elapsed, change: phase, current: current, previous: previous,
+                    look: look, overlay: true))
+            }
+            .ignoresSafeArea()
+        }
+        .margins(.all, 0)
+        .minSize(width: 0, height: 0)
+        cursorTransition.show(configuration.makeContentView(), in: self, duration: effect.trailDuration)
+    }
+
+    private func cursorCell(of pane: Ghostty.TerminalView) -> CGRect? {
+        guard pane.isTabVisible, pane.markedTextString == nil, let surface = pane.surface,
+              let metrics = pane.surfaceSize else { return nil }
+        let inScrollback = pane.scrollbar.map { $0.offset + $0.len < $0.total } ?? false
+        var x = 0.0, y = 0.0, width = 0.0, height = 0.0
+        ghostty_surface_ime_point(surface, &x, &y, &width, &height)
+        return PaneCursorTransition.cell(
+            in: pane, host: self, imePoint: CGPoint(x: x, y: y), height: height,
+            widthPixels: CGFloat(metrics.cell_width_px), scale: pane.contentScaleFactor,
+            scrollOffsetPixels: pane.smoothScrollOffset, inScrollback: inScrollback)
     }
 
     /// Only panes on the bottom row sit over the toolbar and keyboard. Each draws
@@ -840,6 +907,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// dismantle runs before the new host adopts them, and a pane checked out for
     /// full screen lives under the takeover container.
     func detachAllPanes() {
+        cursorTransition.cancel()
         dismissPaneZoomPicker(restoreFocus: false)
         hasCompletedHerdrLayout = false
         herdrMetricsRefresh.cancel()
@@ -898,6 +966,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Dividers and floating cards promote themselves during layout.
+        defer { cursorTransition.layout(in: self) }
         hasCompletedHerdrLayout = false
         dividerReuseIndex = 0
 

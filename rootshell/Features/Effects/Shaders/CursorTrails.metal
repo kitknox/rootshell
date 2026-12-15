@@ -2,8 +2,8 @@
 //  CursorTrails.metal
 //  rootshell
 //
-//  Ports of Resources/shaders/cursor_*.glsl for the cursor effect gallery,
-//  run as a SwiftUI layer effect over a drawn terminal. Ghostty runs the GLSL
+//  Ports of Resources/shaders/cursor_*.glsl for the gallery and split-pane
+//  focus transitions. Ghostty runs the GLSL
 //  in the terminal itself; keep each port in step with its source file.
 //
 
@@ -708,25 +708,7 @@ static float4 swept(float2 fragCoord, float4 fragColor, Ctx c, int kind) {
 
 // MARK: - Entry point
 
-/// `effect` follows `CursorEffect.shaderIndex`. `frame` is (height px, px per point,
-/// iResolution.y, 0): a small stage passes a full terminal's height, so the
-/// shaders' screen-relative glows keep their size against a cell. `clock` is
-/// (iTime, iTimeCursorChange); cursor rects arrive in Ghostty's pixel convention.
-[[ stitchable ]] half4 cursorTrail(float2 position, SwiftUI::Layer layer, float effect, float4 frame, float2 clock,
-                                   float4 current, float4 previous,
-                                   float4 cursorColor, float4 colorA, float4 colorB) {
-    float4 base = float4(layer.sample(position));
-    CursorTrailContext c;
-    c.res = float2(frame.z);
-    c.time = clock.x;
-    c.change = clock.y;
-    c.cur = current;
-    c.prev = previous;
-    c.cursorColor = cursorColor;
-    c.colorA = colorA;
-    c.colorB = colorB;
-    float2 fragCoord = float2(position.x * frame.y, frame.x - position.y * frame.y);
-
+static float4 drawTrail(float2 fragCoord, float4 base, float effect, Ctx c) {
     float4 result;
     switch (int(effect + 0.5)) {
         case 1: result = warp(fragCoord, base, c); break;
@@ -744,5 +726,33 @@ static float4 swept(float2 fragCoord, float4 fragColor, Ctx c, int kind) {
         case 13: result = silk(fragCoord, base, c); break;
         default: result = base; break;
     }
-    return half4(result);
+    return result;
+}
+
+/// `effect` follows `CursorEffect.shaderIndex`. `frame` is (height px, px per point,
+/// iResolution.y, 0): a small stage passes a full terminal's height, so the
+/// shaders' screen-relative glows keep their size against a cell. `clock` is
+/// (iTime, iTimeCursorChange); cursor rects arrive in Ghostty's pixel convention.
+[[ stitchable ]] half4 cursorTrail(float2 position, SwiftUI::Layer layer, float effect, float4 frame, float2 clock,
+                                   float4 current, float4 previous,
+                                   float4 cursorColor, float4 colorA, float4 colorB) {
+    float4 base = float4(layer.sample(position));
+    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB};
+    float2 fragCoord = float2(position.x * frame.y, frame.x - position.y * frame.y);
+
+    return half4(drawTrail(fragCoord, base, effect, c));
+}
+
+// A focus change spans independent terminal surfaces. Recover the trail's
+// premultiplied color and coverage without sampling either surface. The RGB
+// difference over white and black is the fraction of background left visible.
+[[ stitchable ]] half4 paneCursorTrail(float2 position, float effect, float4 frame, float2 clock,
+                                       float4 current, float4 previous,
+                                       float4 cursorColor, float4 colorA, float4 colorB) {
+    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB};
+    float2 point = float2(position.x * frame.y, frame.x - position.y * frame.y);
+    float3 ink = saturate(drawTrail(point, float4(0, 0, 0, 1), effect, c).rgb);
+    float3 paper = saturate(drawTrail(point, float4(1), effect, c).rgb);
+    float alpha = saturate(1.0 - dot(paper - ink, float3(1.0 / 3.0)));
+    return half4(float4(min(ink, float3(alpha)), alpha));
 }

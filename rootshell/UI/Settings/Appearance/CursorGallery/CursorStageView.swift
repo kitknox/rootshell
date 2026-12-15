@@ -33,6 +33,20 @@ struct CursorStageLook: Equatable {
     var aurora: (PreviewRGB, PreviewRGB) { (auroraA, auroraB) }
     var isLight: Bool { background.luminance > 0.5 }
 
+    /// The drawn cursor, which is also the rect Ghostty hands its shaders.
+    func cursorRect(in cell: CGRect, fontSize: CGFloat, displayScale: CGFloat) -> CGRect {
+        var rect = cell
+        let pixel = 1 / max(displayScale, 1)
+        let stroke = max(pixel, (fontSize * 0.09 * displayScale).rounded() * pixel + CGFloat(thickness) * pixel)
+        let grow = CGFloat(height) * pixel
+        rect = CGRect(x: rect.minX, y: rect.minY - grow, width: rect.width, height: max(rect.height + grow, pixel))
+        switch style {
+        case .block, .blockHollow: return rect
+        case .bar: return CGRect(x: rect.minX, y: rect.minY, width: stroke, height: rect.height)
+        case .underline: return CGRect(x: rect.minX, y: rect.maxY - stroke, width: rect.width, height: stroke)
+        }
+    }
+
     func ink(_ ink: CursorStageInk) -> PreviewRGB {
         switch ink {
         case .foreground: foreground
@@ -235,18 +249,8 @@ struct CursorStageTerminal: View {
 
     // MARK: Cursor
 
-    /// The drawn cursor, which is also the rect Ghostty hands its shaders.
     private func cursorRect(_ cell: CursorStageCell, _ layout: CursorStageLayout) -> CGRect {
-        var rect = layout.rect(cell)
-        let pixel = 1 / max(displayScale, 1)
-        let stroke = max(pixel, (layout.fontSize * 0.09 * displayScale).rounded() * pixel + CGFloat(look.thickness) * pixel)
-        let grow = CGFloat(look.height) * pixel
-        rect = CGRect(x: rect.minX, y: rect.minY - grow, width: rect.width, height: max(rect.height + grow, pixel))
-        switch look.style {
-        case .block, .blockHollow: return rect
-        case .bar: return CGRect(x: rect.minX, y: rect.minY, width: stroke, height: rect.height)
-        case .underline: return CGRect(x: rect.minX, y: rect.maxY - stroke, width: rect.width, height: stroke)
-        }
+        look.cursorRect(in: layout.rect(cell), fontSize: layout.fontSize, displayScale: displayScale)
     }
 
     @ViewBuilder
@@ -283,16 +287,18 @@ enum CursorStageShader {
     static let terminalRows: CGFloat = 40
 
     static func trail(effect: CursorEffect, size: CGSize, cellHeight: CGFloat, scale: CGFloat, time: Double,
-                      change: Double, current: CGRect, previous: CGRect, look: CursorStageLook) -> Shader {
+                      change: Double, current: CGRect, previous: CGRect, look: CursorStageLook,
+                      overlay: Bool = false) -> Shader {
         func rect(_ r: CGRect) -> Shader.Argument {
             .float4(r.minX * scale, (size.height - r.minY) * scale, r.width * scale, r.height * scale)
         }
         func color(_ rgb: PreviewRGB, alpha: Double = 1) -> Shader.Argument {
             .float4(rgb.r, rgb.g, rgb.b, alpha)
         }
-        return library.cursorTrail(
+        let function = overlay ? library.paneCursorTrail : library.cursorTrail
+        return function(
             .float(effect.shaderIndex),
-            .float4(size.height * scale, scale, max(size.height, cellHeight * terminalRows) * scale, 0),
+            .float4(size.height * scale, scale, (overlay ? size.height : max(size.height, cellHeight * terminalRows)) * scale, 0),
             .float2(Float(time), Float(change)),
             rect(current),
             rect(previous),
