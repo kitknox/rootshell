@@ -13,20 +13,30 @@ import SwiftUI
 struct VPNConnectionHealthView: View {
     let stats: VPNStatistics
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            flowsSummary
+    private static let tcpColor = VPNTrafficChart.downloadColor
+    private static let udpColor = Color(red: 0.30, green: 0.82, blue: 0.78)
 
-            if stats.extensionMemoryBudgetBytes > 0 {
-                Divider()
-                memoryGauge
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 0) {
+                flowsSummary
+
+                if stats.extensionMemoryBudgetBytes > 0 {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.10))
+                        .frame(width: 0.5)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 2)
+                    memoryGauge
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             if stats.tcpCapacityDrops + stats.udpCapacityDrops > 0 {
                 dropsWarning
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     // MARK: - Active Flows
@@ -37,67 +47,70 @@ struct VPNConnectionHealthView: View {
         let splitTotal = tcp + udp
 
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Text(String(localized: "Active Flows", comment: "VPN active flows label"))
-                }
-                .font(.subheadline.weight(.medium))
+            VPNEyebrowLabel(text: String(localized: "Active Flows", comment: "VPN active flows label"))
 
-                Spacer()
-
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(stats.activeConnections)")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .font(.system(size: 26, weight: .regular, design: .rounded))
+                    .monospacedDigit()
                     .contentTransition(.numericText())
-            }
-
-            if splitTotal > 0 {
-                GeometryReader { proxy in
-                    let width = proxy.size.width
-                    let tcpRatio = CGFloat(tcp) / CGFloat(splitTotal)
-                    HStack(spacing: 2) {
-                        if tcp > 0 {
-                            Capsule()
-                                .fill(Color.blue)
-                                .frame(width: max(6, width * tcpRatio - (udp > 0 ? 1 : 0)))
-                        }
-                        if udp > 0 {
-                            Capsule()
-                                .fill(Color.teal)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
+                    .animation(.snappy(duration: 0.25), value: stats.activeConnections)
+                if stats.activeConnections == 0 {
+                    Text(String(localized: "Idle", comment: "VPN active flows when none are open"))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                } else if stats.totalConnections > 0 {
+                    Text(String(localized: "of \(stats.totalConnections)", comment: "VPN active flows out of total connections this session"))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
-                .frame(height: 5)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
 
-            if splitTotal > 0 || stats.activeConnections == 0 || stats.totalConnections > 0 {
-                HStack(spacing: 12) {
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                let tcpRatio = splitTotal > 0 ? CGFloat(tcp) / CGFloat(splitTotal) : 0
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.08))
                     if splitTotal > 0 {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.blue).frame(width: 6, height: 6)
-                            Text("TCP \(tcp)")
+                        HStack(spacing: 2) {
+                            if tcp > 0 {
+                                Capsule()
+                                    .fill(Self.tcpColor)
+                                    .frame(width: udp > 0 ? max(4, width * tcpRatio - 1) : width)
+                            }
+                            if udp > 0 {
+                                Capsule()
+                                    .fill(Self.udpColor)
+                                    .frame(maxWidth: .infinity)
+                            }
                         }
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.teal).frame(width: 6, height: 6)
-                            Text("UDP \(udp)")
-                        }
-                    } else if stats.activeConnections == 0 {
-                        Text(String(localized: "Idle", comment: "VPN active flows when none are open"))
-                    }
-
-                    Spacer()
-
-                    if stats.totalConnections > 0 {
-                        Text(String(localized: "\(stats.totalConnections) total", comment: "VPN total connections in current session"))
                     }
                 }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .animation(.snappy(duration: 0.3), value: tcpRatio)
+            }
+            .frame(height: 4)
+            .padding(.top, 2)
+
+            HStack(spacing: 12) {
+                legend("TCP", count: tcp, color: Self.tcpColor)
+                legend("UDP", count: udp, color: Self.udpColor)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func legend(_ name: String, count: Int, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text(name)
+                .foregroundStyle(.secondary)
+            Text("\(count)")
+                .monospacedDigit()
+        }
+        .font(.caption)
     }
 
     // MARK: - Extension Memory Gauge
@@ -105,52 +118,48 @@ struct VPNConnectionHealthView: View {
     private var memoryGauge: some View {
         let percent = stats.effectiveMemoryUsagePercent
         let clampedFraction = min(max(percent / 100.0, 0), 1)
-        let barColor: Color = percent >= 90 ? .red : (percent >= 75 ? .orange : .green)
+        let ringColor: Color = percent >= 90 ? .red : (percent >= 75 ? .orange : Color.primary.opacity(0.75))
 
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                HStack(spacing: 6) {
-                    Image(systemName: "memorychip")
-                        .font(.caption.weight(.medium))
+            VPNEyebrowLabel(text: String(localized: "Extension Memory", comment: "VPN extension memory budget label"))
+
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 4)
+                    Circle()
+                        .trim(from: 0, to: max(0.02, clampedFraction))
+                        .stroke(ringColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.snappy(duration: 0.4), value: clampedFraction)
+                    Text("\(Int(percent.rounded()))%")
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(percent >= 75 ? ringColor : .primary)
+                }
+                .frame(width: 48, height: 48)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stats.formattedExtensionMemory)
+                        .font(.subheadline.weight(.medium).monospacedDigit())
+                    Text(String(localized: "of \(stats.formattedMemoryBudget)", comment: "VPN extension memory budget caption"))
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                    Text(String(localized: "Extension Memory", comment: "VPN extension memory budget label"))
+                    if percent >= 90 {
+                        Text(String(localized: "High pressure", comment: "VPN memory pressure critical warning"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.red)
+                    } else if percent >= 75 {
+                        Text(String(localized: "Elevated", comment: "VPN memory pressure elevated warning"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.orange)
+                    }
                 }
-                .font(.subheadline.weight(.medium))
-
-                Spacer()
-
-                Text(stats.formattedMemoryBudgetUsage)
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(percent >= 75 ? barColor : .primary)
-            }
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.08))
-                    Capsule()
-                        .fill(barColor)
-                        .frame(width: max(6, proxy.size.width * clampedFraction))
-                }
-            }
-            .frame(height: 6)
-
-            HStack {
-                Text("\(stats.formattedExtensionMemory) / \(stats.formattedMemoryBudget)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if percent >= 90 {
-                    Text(String(localized: "High pressure", comment: "VPN memory pressure critical warning"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.red)
-                } else if percent >= 75 {
-                    Text(String(localized: "Elevated", comment: "VPN memory pressure elevated warning"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.orange)
-                }
+                .lineLimit(1)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Capacity Drops Banner
@@ -158,19 +167,18 @@ struct VPNConnectionHealthView: View {
     private var dropsWarning: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
                 .font(.caption)
             Text(String(
                 localized: "Flow capacity drops: TCP \(stats.tcpCapacityDrops), UDP \(stats.udpCapacityDrops)",
                 comment: "VPN warning when TCP or UDP flows were dropped"
             ))
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.orange)
+            .font(.caption.weight(.medium).monospacedDigit())
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .foregroundStyle(.orange)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.10), in: Capsule())
     }
 }
 

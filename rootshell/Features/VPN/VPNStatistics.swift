@@ -247,12 +247,6 @@ struct VPNStatistics: Codable, Sendable, Equatable {
         }
     }
 
-    var formattedMemoryBudgetUsage: String {
-        guard extensionMemoryBudgetBytes > 0 else { return "0%" }
-        let percent = effectiveMemoryUsagePercent
-        return String(format: "%.1f%%", percent)
-    }
-
     var effectiveMemoryUsagePercent: Double {
         if extensionMemoryUsagePercent > 0 {
             return extensionMemoryUsagePercent

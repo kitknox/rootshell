@@ -297,12 +297,13 @@ struct VPNSettingsView: View {
             totalBytesIn: stats?.bytesIn,
             totalBytesOut: stats?.bytesOut
         )
-        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 20))
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .themedRow()
 
         if let stats {
             VPNConnectionHealthView(stats: stats)
+                .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 .themedRow()
         }
