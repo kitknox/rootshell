@@ -30,8 +30,10 @@ struct ThemeRoomHeader: View {
     private var radius: CGFloat { 18 - 4 * collapse }
 
     var body: some View {
+        // The first layout can precede the initial onChange on Catalyst.
+        // Draw the supplied theme even before we have transition history.
         ZStack(alignment: .top) {
-            if let transition {
+            if let transition = transition ?? theme.map({ ThemeRoomTransition(Self.state($0)) }) {
                 ThemeRoomCanvas(transition: transition, touch: touch, reduceMotion: reduceMotion,
                                 expandedHeight: expandedHeight)
                     .frame(height: height)
@@ -85,7 +87,7 @@ struct ThemeRoomHeader: View {
     }
 
     private var roomScheme: ColorScheme {
-        (transition?.target.palette.isLight ?? false) ? .light : .dark
+        (transition?.target.palette.isLight ?? theme?.isLight ?? false) ? .light : .dark
     }
 
     private var nameChip: some View {
@@ -154,21 +156,33 @@ private struct ThemeRoomCanvas: View {
     @State private var isVisible = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || !isVisible || scenePhase != .active)) { timeline in
-            let frame = transition.frame(at: timeline.date)
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            let pulse = touch.flatMap { touch -> ThemeRoomPulse? in
-                let age = timeline.date.timeIntervalSince(touch.date)
-                return age < 1.4 ? ThemeRoomPulse(location: touch.location, age: max(0, age)) : nil
-            }
-            Canvas { context, size in
-                let roomSize = CGSize(width: size.width, height: expandedHeight)
-                ThemeRoomScene.draw(&context, size: roomSize, from: frame.from, to: frame.to, progress: frame.progress,
-                                    time: time, reduceMotion: reduceMotion, pulse: pulse, band: size.height)
+        ZStack {
+            // Keep a real frame on screen while the animation clock is stopped.
+            // On macOS 26 a timeline mounted paused can stay blank until a resize.
+            if isVisible && scenePhase == .active && !reduceMotion {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    canvas(at: timeline.date)
+                }
+            } else {
+                canvas(at: .now)
             }
         }
         .onAppear { isVisible = true }
         .onDisappear { isVisible = false }
+    }
+
+    private func canvas(at date: Date) -> some View {
+        let frame = transition.frame(at: date)
+        let pulse = touch.flatMap { touch -> ThemeRoomPulse? in
+            let age = date.timeIntervalSince(touch.date)
+            return age < 1.4 ? ThemeRoomPulse(location: touch.location, age: max(0, age)) : nil
+        }
+        return Canvas { context, size in
+            let roomSize = CGSize(width: size.width, height: expandedHeight)
+            ThemeRoomScene.draw(&context, size: roomSize, from: frame.from, to: frame.to, progress: frame.progress,
+                                time: date.timeIntervalSinceReferenceDate, reduceMotion: reduceMotion,
+                                pulse: pulse, band: size.height)
+        }
     }
 }
 
