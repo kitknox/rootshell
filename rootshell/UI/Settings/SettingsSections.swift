@@ -285,6 +285,7 @@ struct SettingsTerminalSection: View {
     @Setting(Settings.Gestures.scrollMode) private var scrollModeEnabled
     @Setting(Settings.Gestures.twoFingerLongPressDuration) private var twoFingerLongPressDuration
     @Setting(Settings.Gestures.trackpadCursorScrollStripWidth) private var trackpadCursorScrollStripWidth
+    @Setting(Settings.Gestures.touchScrollSpeed) private var touchScrollSpeed
     #endif
 
     private var spaceCursorSpeedValue: Binding<Double> {
@@ -651,6 +652,43 @@ struct SettingsTerminalSection: View {
                 .themedRow()
 
                 Text("While the trackpad cursor is on, slide one finger along the right edge of the terminal to scroll. A faint band marks the strip.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .themedRow()
+
+                if trackpadCursorScrollStripWidth > 0 {
+                    SettingDescribedToggle(
+                        Settings.Gestures.trackpadCursorScrollStripNatural,
+                        title: "Natural Strip Scrolling",
+                        description: "The content follows your finger. Turn off to scroll like older laptop trackpads: slide up to scroll up."
+                    )
+                    .themedRow()
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "gauge.with.dots.needle.67percent")
+                        Text("Scroll Speed")
+                        Spacer()
+                        Text(touchScrollSpeed.formatted(.number.precision(.fractionLength(0...2))) + "×")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    .settingRow(Settings.Gestures.touchScrollSpeed)
+                    Slider(value: $touchScrollSpeed, in: TouchScrollSpeedSetting.range, step: TouchScrollSpeedSetting.step) {
+                        Text("Scroll Speed")
+                    }
+                }
+                .themedRow()
+
+                SettingDescribedToggle(
+                    Settings.Gestures.touchScrollAcceleration,
+                    title: "Scroll Acceleration",
+                    description: "Fast swipes scroll farther than slow ones, up to four times as far."
+                )
+                .themedRow()
+
+                Text("Scroll Speed sets how far a touch scroll moves in apps that use the mouse, like tmux, vim, and less: Scroll Mode, two-finger scrolls, and the trackpad scroll strip. Shell scrollback still follows your finger.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .themedRow()

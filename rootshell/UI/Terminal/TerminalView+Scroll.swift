@@ -259,22 +259,30 @@ extension Ghostty.TerminalView {
     }
 
     /// Finalize velocity and start momentum if significant
-    func finalizeVelocityAndStartMomentum(gesture: UIPanGestureRecognizer) {
+    /// `touch` applies Scroll Speed and acceleration, as the finger's deltas had.
+    func finalizeVelocityAndStartMomentum(gesture: UIPanGestureRecognizer, touch: Bool = false) {
         // Use gesture's velocity for final momentum (more accurate than our tracking)
         let gestureVelocity = gesture.velocity(in: self)
         scrollVelocityX = gestureVelocity.x
         scrollVelocityY = gestureVelocity.y
+        startMomentumFromTrackedVelocity(touch: touch)
+    }
 
+    /// Start momentum using tracked velocity (for scroll wheel which doesn't have gesture velocity)
+    func startMomentumFromTrackedVelocity(touch: Bool = false) {
+        if touch {
+            let gain = touchScrollGain
+            scrollVelocityX *= gain
+            scrollVelocityY *= gain
+        }
         if abs(scrollVelocityX) > Self.minimumVelocity || abs(scrollVelocityY) > Self.minimumVelocity {
             startMomentumScrolling()
         }
     }
 
-    /// Start momentum using tracked velocity (for scroll wheel which doesn't have gesture velocity)
-    func startMomentumFromTrackedVelocity() {
-        if abs(scrollVelocityX) > Self.minimumVelocity || abs(scrollVelocityY) > Self.minimumVelocity {
-            startMomentumScrolling()
-        }
+    /// Scroll Speed, plus acceleration at the tracked finger speed.
+    private var touchScrollGain: CGFloat {
+        TouchScrollSpeedSetting.gain(forFingerSpeed: hypot(scrollVelocityX, scrollVelocityY))
     }
 }
 
@@ -308,11 +316,12 @@ extension Ghostty.TerminalView {
 
             _ = trackScrollVelocity(translation: translation, gesture: gesture)
 
-            sendNativeScrollEvent(deltaX: translation.x * 2, deltaY: translation.y * 2)
+            let gain = 2 * touchScrollGain
+            sendNativeScrollEvent(deltaX: translation.x * gain, deltaY: translation.y * gain)
             refreshNativeScrollActivity()
 
         case .ended:
-            finalizeVelocityAndStartMomentum(gesture: gesture)
+            finalizeVelocityAndStartMomentum(gesture: gesture, touch: true)
             refreshNativeScrollActivity()
 
         case .cancelled, .failed:
@@ -338,15 +347,15 @@ extension Ghostty.TerminalView {
     }
 
     func continueScrollStripScroll(deltaY: CGFloat) {
-        let translation = CGPoint(x: 0, y: deltaY)
-        _ = trackScrollVelocity(translation: translation)
-        sendNativeScrollEvent(deltaX: 0, deltaY: deltaY * 2)
-    }
+        // Traditional direction: the content moves against the finger.
+        let deltaY = TouchScrollSpeedSetting.stripScrollsNaturally ? deltaY : -deltaY
+        _ = trackScrollVelocity(translation: CGPoint(x: 0, y: deltaY))
+        sendNativeScrollEvent(deltaX: 0, deltaY: deltaY * 2 * touchScrollGain)    }
 
     /// `momentum` is false when the finger rested before lifting, or was cancelled.
     func endScrollStripScroll(momentum: Bool) {
         if momentum {
-            startMomentumFromTrackedVelocity()
+            startMomentumFromTrackedVelocity(touch: true)
         } else {
             stopMomentumScrolling()
         }
@@ -1176,11 +1185,12 @@ extension Ghostty.TerminalView {
             _ = trackScrollVelocity(translation: translation, gesture: gesture)
 
             // Send scroll event with 2x multiplier
-            sendNativeScrollEvent(deltaX: translation.x * 2, deltaY: translation.y * 2)
+            let gain = 2 * touchScrollGain
+            sendNativeScrollEvent(deltaX: translation.x * gain, deltaY: translation.y * gain)
             refreshNativeScrollActivity()
 
         case .ended:
-            finalizeVelocityAndStartMomentum(gesture: gesture)
+            finalizeVelocityAndStartMomentum(gesture: gesture, touch: true)
             refreshNativeScrollActivity()
 
         case .cancelled, .failed:

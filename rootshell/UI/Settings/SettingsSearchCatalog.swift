@@ -871,6 +871,12 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["gesture", "new connection", "duration", "long press"], available: !isCatalyst),
             row("trackpad-cursor-scroll-strip", String(localized: "Trackpad Scroll Strip"), in: .terminal, icon: "arrow.up.and.down",
                 keywords: ["trackpad", "cursor", "mouse", "scroll", "edge", "one finger", "one handed", "wheel"], available: !isCatalyst),
+            row("trackpad-cursor-scroll-strip-natural", String(localized: "Natural Strip Scrolling"), in: .terminal, icon: "arrow.up.arrow.down",
+                keywords: ["trackpad", "scroll strip", "reverse", "invert", "traditional", "natural", "direction"], available: !isCatalyst),
+            row("touch-scroll-speed", String(localized: "Scroll Speed"), in: .terminal, icon: "gauge.with.dots.needle.67percent",
+                keywords: ["scroll", "speed", "sensitivity", "mouse wheel", "tmux", "vim", "touch"], available: !isCatalyst),
+            row("touch-scroll-acceleration", String(localized: "Scroll Acceleration"), in: .terminal, icon: "hare",
+                keywords: ["scroll", "acceleration", "fast", "fling", "mouse wheel", "touch"], available: !isCatalyst),
 
             // MARK: Terminal › Tabs (inline)
             row("confirm-close-tab", String(localized: "Confirm Before Closing Tab"), in: .terminal, icon: "xmark.square",

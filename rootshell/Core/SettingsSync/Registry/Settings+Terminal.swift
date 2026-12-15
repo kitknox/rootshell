@@ -90,6 +90,18 @@ nonisolated extension Settings {
             "trackpadCursorScrollStripWidth", default: 44.0, group: .gestures,
             configKey: "trackpad-cursor-scroll-strip-width", range: 0...200,
             title: String(localized: "Trackpad Scroll Strip", comment: "Setting title"))
+        static let trackpadCursorScrollStripNatural = SettingKey(
+            "trackpadCursorScrollStripNatural", default: true, group: .gestures,
+            configKey: "trackpad-cursor-scroll-strip-natural",
+            title: String(localized: "Natural Strip Scrolling", comment: "Setting title"))
+        static let touchScrollSpeed = SettingKey(
+            "touchScrollSpeed", default: 1.0, group: .gestures, policy: .localByDefault,
+            configKey: "touch-scroll-speed", range: 0.25...3,
+            title: String(localized: "Scroll Speed", comment: "Setting title"))
+        static let touchScrollAcceleration = SettingKey(
+            "touchScrollAcceleration", default: false, group: .gestures, policy: .localByDefault,
+            configKey: "touch-scroll-acceleration",
+            title: String(localized: "Scroll Acceleration", comment: "Setting title"))
         static let swipeBindings = SettingKey<Data?>(
             "swipeGestureBindings", default: nil, group: .gestures,
             title: String(localized: "Swipe Gestures", comment: "Setting title"))
@@ -100,7 +112,9 @@ nonisolated extension Settings {
         static let all: [AnySettingDefinition] = [
             scrollMode.erased, lineScrollback.erased, rubberBandScrollback.erased,
             twoFingerLongPressDuration.erased, tabExposeGesture.erased, mouseCaptureByDefault.erased,
-            trackpadCursorScrollStripWidth.erased, swipeBindings.erased, touchScrollModeLegacy,
+            trackpadCursorScrollStripWidth.erased, trackpadCursorScrollStripNatural.erased,
+            touchScrollSpeed.erased, touchScrollAcceleration.erased,
+            swipeBindings.erased, touchScrollModeLegacy,
         ]
     }
 
