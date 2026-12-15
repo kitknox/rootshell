@@ -49,6 +49,11 @@ extension Ghostty {
             }
             if isLiveScrolling != oldValue {
                 TerminalScrollActivity.setScrolling(isLiveScrolling, ObjectIdentifier(self))
+                // A final row can still be partly under the glass during a
+                // drag. Check the actual offset once the gesture settles.
+                if !isLiveScrolling, isAtCurrentScrollRangeBottom() {
+                    terminalView.keyboardAccessory?.toolbarView.didReturnToLiveBottom()
+                }
             }
         }
     }
@@ -169,7 +174,14 @@ extension Ghostty {
     /// Last scrollbar sample seen by this wrapper. Used to decide whether the
     /// native scroll view was at the live bottom before output grew the scroll
     /// range, even if Catalyst has `isLiveScrolling` set from scroll callbacks.
-    private var lastObservedScrollbar: Ghostty.Action.Scrollbar?
+    private var lastObservedScrollbar: Ghostty.Action.Scrollbar? {
+        didSet {
+            guard !isLiveScrolling, let oldValue, oldValue.offset + oldValue.len < oldValue.total,
+                  !isScrollViewUserInteracting else { return }
+            if let current = lastObservedScrollbar, current.offset + current.len < current.total { return }
+            terminalView.keyboardAccessory?.toolbarView.didReturnToLiveBottom()
+        }
+    }
 
     /// Cached line-scroll setting used by the hot scroll path.
     private var useLineScrollback: Bool = SettingsStore.shared.value(Settings.Gestures.lineScrollback)
@@ -314,12 +326,12 @@ extension Ghostty {
     /// Cancellable for observing terminal session changes
     private var sessionObserverCancellable: AnyCancellable?
 
-    /// Streams that can change the pane background the scrollbar contrasts with.
-    private var indicatorStyleTasks: [Task<Void, Never>] = []
+    /// Streams that can change the pane background behind the scrollbar and Glass Bar.
+    private var paneContrastTasks: [Task<Void, Never>] = []
 
     /// False for overlays (the Visor) whose surface never shows the backdrop.
     var drawsOverBackdrop = true {
-        didSet { if drawsOverBackdrop != oldValue { updateScrollIndicatorStyle() } }
+        didSet { if drawsOverBackdrop != oldValue { updatePaneContrast() } }
     }
 
     /// Whether we're in a post-foreground grace period where the roam banner UI is suppressed
@@ -354,7 +366,7 @@ extension Ghostty {
         setupScrollView()
         setupDocumentView()
         setupTerminalView()
-        setupScrollIndicatorStyleObservers()
+        setupPaneContrastObservers()
         setupNotifications()
         setupProgressBar()
         setupCellSizeObserver()
@@ -377,7 +389,7 @@ extension Ghostty {
     deinit {
         foregroundBannerGraceTask?.cancel()
         authBannerObserveTask?.cancel()
-        indicatorStyleTasks.forEach { $0.cancel() }
+        paneContrastTasks.forEach { $0.cancel() }
         restoreNativeScrollIndicatorWorkItem?.cancel()
         selectionScrollIndicatorHoldWorkItem?.cancel()
         staleLiveScrollResetWorkItem?.cancel()
@@ -676,7 +688,7 @@ extension Ghostty {
 
         scrollView.showsVerticalScrollIndicator = true
         scrollView.showsHorizontalScrollIndicator = false
-        updateScrollIndicatorStyle()
+        updatePaneContrast()
         scrollView.bounces = false
         scrollView.alwaysBounceVertical = false
         scrollView.alwaysBounceHorizontal = false
@@ -722,39 +734,39 @@ extension Ghostty {
     }
     #endif
 
-    // MARK: - Scroll Indicator Style
+    // MARK: - Pane Contrast
 
     /// Everything `paneBackgroundColor` and `EffectiveSurface` read: theme and
     /// overrides, OSC 11, Host Tint, and a backdrop through a translucent terminal.
-    private func setupScrollIndicatorStyleObservers() {
-        armScrollIndicatorStyleObservation()
+    private func setupPaneContrastObservers() {
+        armPaneContrastObservation()
         let paneBackgroundChanges = NotificationCenter.default.notifications(
             named: .terminalPaneBackgroundDidChange, object: terminalView)
         let settingChanges = SettingsStore.shared.changes()
         let fingerprintChanges = HostFingerprintRegistry.shared.changes()
-        indicatorStyleTasks = [
+        paneContrastTasks = [
             Task { @MainActor [weak self] in
                 for await _ in paneBackgroundChanges {
-                    self?.updateScrollIndicatorStyle()
+                    self?.updatePaneContrast()
                 }
             },
             Task { @MainActor [weak self] in
                 for await change in settingChanges where change.contains(Settings.Theme.hostTint.name) {
-                    self?.updateScrollIndicatorStyle()
+                    self?.updatePaneContrast()
                 }
             },
             Task { @MainActor [weak self] in
                 for await _ in fingerprintChanges {
-                    self?.updateScrollIndicatorStyle()
+                    self?.updatePaneContrast()
                 }
             },
         ]
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: TerminalScrollView, _: UITraitCollection) in
-            self.updateScrollIndicatorStyle()
+            self.updatePaneContrast()
         }
     }
 
-    private func armScrollIndicatorStyleObservation() {
+    private func armPaneContrastObservation() {
         withObservationTracking {
             _ = ThemeManager.shared.currentTheme
             // Replaced when a custom theme is saved in place under the same name.
@@ -766,24 +778,25 @@ extension Ghostty {
             _ = EffectManager.shared.backdropLook
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
-                self?.updateScrollIndicatorStyle()
-                self?.armScrollIndicatorStyleObservation()
+                self?.updatePaneContrast()
+                self?.armPaneContrastObservation()
             }
         }
     }
 
-    /// Contrast the knob with the pane as drawn, not the system appearance.
-    private func updateScrollIndicatorStyle() {
+    /// Use the same surface for the scroll indicator and the toolbar floating over it.
+    private func updatePaneContrast() {
         let isLight = terminalView.paneSurfaceIsLight(overBackdrop: drawsOverBackdrop)
             ?? (traitCollection.userInterfaceStyle != .dark)
         let style: UIScrollView.IndicatorStyle = isLight ? .black : .white
         if scrollView.indicatorStyle != style { scrollView.indicatorStyle = style }
+        terminalView.keyboardAccessory?.toolbarView.paneInterfaceStyle = isLight ? .light : .dark
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         // A moved pane may fall under another tab or window override.
-        if window != nil { updateScrollIndicatorStyle() }
+        if window != nil { updatePaneContrast() }
     }
 
     private func setupDocumentView() {

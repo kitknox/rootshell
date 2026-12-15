@@ -722,7 +722,7 @@ class KeyboardToolbarView: UIView {
     private var leadingStackWidthConstraint: NSLayoutConstraint?
     private var trailingStackTrailingConstraint: NSLayoutConstraint?
     private var trailingStackWidthConstraint: NSLayoutConstraint?
-    private var sectionPlates: [ToolbarPlateView] = []
+    private var sectionPlates: [UIView: ToolbarPlateView] = [:]
     /// Space between two sections' keys. Each section's plate reaches
     /// `sectionOutset` into it, so keys sit clear of the rounded ends.
     private var sectionGap: CGFloat { Self.sectionGap(keycaps: showsKeycaps) }
@@ -1160,6 +1160,14 @@ class KeyboardToolbarView: UIView {
 
         NSLayoutConstraint.activate(constraints)
 
+        // Keys are siblings of the effect view. Follow the appearance UIKit
+        // chooses for content inside the glass, even as scrollback moves under it.
+        backgroundBlurView.contentView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+            [weak self] (content: UIView, _: UITraitCollection) in
+            guard let self, self.window != nil, self.usesClearGlass,
+                  !self.backgroundBlurView.isHidden, self.paneInterfaceStyle != .unspecified else { return }
+            self.glassInterfaceStyle = content.traitCollection.userInterfaceStyle
+        }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: KeyboardToolbarView, _: UITraitCollection) in
             self.updatePlateAppearance()
         }
@@ -1268,6 +1276,7 @@ class KeyboardToolbarView: UIView {
     /// Rebuild the entire toolbar from the manager's current effective layout.
     func rebuildForCurrentWidth() {
         extraKeysToggleButton?.cancelTouchInteraction()
+        if !usesClearGlass { resetGlassAppearance() }
         let width = bounds.width
         guard width > 0 else { return }
         lastBuiltWidth = width
@@ -1446,6 +1455,24 @@ class KeyboardToolbarView: UIView {
         }
     }
 
+    /// Sections can sit over different parts of the scrollback. Keep each
+    /// stack and its plate together even when another section disappears.
+    private func sectionPlate(for stack: UIView) -> ToolbarPlateView {
+        if let plate = sectionPlates[stack] { return plate }
+        let plate = ToolbarPlateView()
+        sectionPlates[stack] = plate
+        plate.contentView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+            [weak self, weak stack, weak plate] (content: UIView, _: UITraitCollection) in
+            guard let self, let stack, let plate, self.sectionPlates[stack] === plate,
+                  self.window != nil, self.usesClearGlass, self.paneInterfaceStyle != .unspecified else { return }
+            let style = content.traitCollection.userInterfaceStyle
+            if stack.overrideUserInterfaceStyle != style { stack.overrideUserInterfaceStyle = style }
+            if plate.overrideUserInterfaceStyle != style { plate.overrideUserInterfaceStyle = style }
+        }
+        mainToolbarContainer.insertSubview(plate, at: 0)
+        return plate
+    }
+
     /// Each section that has keys gets a plate of its own, in the toolbar's style.
     private func layoutSectionPlates() {
         // The view that frames each section with keys, in order.
@@ -1456,13 +1483,9 @@ class KeyboardToolbarView: UIView {
             trailingStackView.arrangedSubviews.isEmpty ? nil : trailingStackView,
         ]
         let stacks = usesSectionPlates ? sections.compactMap { $0 } : []
-        while sectionPlates.count < stacks.count {
-            let plate = ToolbarPlateView()
-            mainToolbarContainer.insertSubview(plate, at: 0)
-            sectionPlates.append(plate)
-        }
-        while sectionPlates.count > stacks.count {
-            sectionPlates.removeLast().removeFromSuperview()
+        for stack in sectionPlates.keys where !stacks.contains(stack) {
+            stack.overrideUserInterfaceStyle = .unspecified
+            sectionPlates.removeValue(forKey: stack)?.removeFromSuperview()
         }
         guard !stacks.isEmpty else { return }
         mainToolbarContainer.layoutIfNeeded()
@@ -1476,7 +1499,7 @@ class KeyboardToolbarView: UIView {
             let minX = index == 0 ? inset : stack.frame.minX - sectionOutset
             let maxX = index == stacks.count - 1
                 ? mainToolbarContainer.bounds.width - inset : stack.frame.maxX + sectionOutset
-            let plate = sectionPlates[index]
+            let plate = sectionPlate(for: stack)
             plate.frame = CGRect(x: minX, y: inset, width: max(0, maxX - minX), height: height)
             plate.configure(radius: radius,
                             corners: [.layerMinXMinYCorner, .layerMaxXMinYCorner,
@@ -2020,9 +2043,45 @@ class KeyboardToolbarView: UIView {
         selectedButton?.playHaptic()
     }
 
+    /// Before the glass has sampled its backdrop, start with the pane's
+    /// appearance so the keyboard's style doesn't flash on the first frame.
+    var paneInterfaceStyle: UIUserInterfaceStyle = .unspecified {
+        didSet {
+            if paneInterfaceStyle != oldValue { resetGlassAppearance() }
+        }
+    }
+
+    /// Keep UIKit's last choice across tab switches. A taller accessory may
+    /// never receive a second appearance update when it reattaches.
+    private var glassInterfaceStyle: UIUserInterfaceStyle = .unspecified {
+        didSet {
+            if glassInterfaceStyle != oldValue { updatePlateAppearance() }
+        }
+    }
+
+    private func resetGlassAppearance() {
+        glassInterfaceStyle = paneInterfaceStyle
+        for (stack, plate) in sectionPlates {
+            stack.overrideUserInterfaceStyle = .unspecified
+            plate.overrideUserInterfaceStyle = .unspecified
+        }
+    }
+
+    /// An expanded plate can retain the appearance of scrollback even after
+    /// the last line has moved out from behind it.
+    func didReturnToLiveBottom() {
+        if visibleDrawerRowCount > 0 { resetGlassAppearance() }
+    }
+
     /// One appearance path for both layouts, including changes to traits,
     /// sizing, and the home-indicator strip while a preview is active.
     private func updatePlateAppearance() {
+        let style = usesClearGlass ? glassInterfaceStyle : .unspecified
+        if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style }
+        if let drawerPreview, drawerPreview.overrideUserInterfaceStyle != style {
+            drawerPreview.overrideUserInterfaceStyle = style
+        }
+
         let corners = drawerPreviewOriginalCorners ?? layer.maskedCorners
         let hasPreviewRows = drawerPreview != nil && visibleDrawerRowCount > 0
         let mainCorners = hasPreviewRows
