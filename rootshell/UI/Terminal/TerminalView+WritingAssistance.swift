@@ -1,5 +1,6 @@
 import UIKit
 import Combine
+import GhosttyKit
 
 extension Ghostty.TerminalView {
     func setupWritingAssistance() {
@@ -108,8 +109,13 @@ extension Ghostty.TerminalView {
         }
         let customSource = source == "rootshell-touch:en"
         let mode = source == nil ? TerminalWritingAssistanceMode.off : (customSource ? .suggestions : writingAssistanceMode)
-        let spelling: UITextSpellCheckingType = mode == .off || customSource ? .no : .yes
-        let correction: UITextAutocorrectionType = mode == .autocorrect ? .yes : .no
+        // Third-party keyboards get no rewrite authority but may see what the user chose.
+        // Not in full-screen apps: their correction rewrites everything typed since the
+        // last reset, which there includes keys the app took as commands (vim's i).
+        let fullScreen = surface.map { ghostty_surface_is_alternate_active($0) } ?? false
+        let traitMode = source == nil && acceptsKeyboardExtensionCaretMoves && !fullScreen ? writingAssistanceMode : mode
+        let spelling: UITextSpellCheckingType = traitMode == .off || customSource ? .no : .yes
+        let correction: UITextAutocorrectionType = traitMode == .autocorrect ? .yes : .no
         if spellCheckingType != spelling || autocorrectionType != correction {
             spellCheckingType = spelling
             autocorrectionType = correction

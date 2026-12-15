@@ -527,7 +527,7 @@ struct SettingsTerminalSection: View {
                 .themedRow()
                 .settingContextMenu(Settings.Keyboard.writingAssistance)
 
-                Text("Assists direct typing with Apple's on-screen keyboard. Corrections are applied only while recent input can be safely tracked.")
+                Text("Assists direct typing with the on-screen keyboard. Corrections are applied only while recent input can be safely tracked.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .themedRow()

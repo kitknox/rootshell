@@ -61,7 +61,7 @@ extension Ghostty.TerminalView {
         return className.localizedCaseInsensitiveContains("extension")
     }
 
-    private var acceptsKeyboardExtensionCaretMoves: Bool {
+    var acceptsKeyboardExtensionCaretMoves: Bool {
         #if targetEnvironment(macCatalyst)
         return false
         #else
