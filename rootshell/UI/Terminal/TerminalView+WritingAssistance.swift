@@ -4,6 +4,7 @@ import Combine
 extension Ghostty.TerminalView {
     func setupWritingAssistance() {
         writingAssistanceMode = SettingsStore.shared.value(Settings.Keyboard.writingAssistance)
+        lastWritingAssistanceInputMode = textInputMode
         for name in [Notification.Name.settingsDidChange,
                      UITextInputMode.currentInputModeDidChangeNotification,
                      UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidHideNotification,
@@ -22,6 +23,14 @@ extension Ghostty.TerminalView {
                         self.invalidateWritingAssistance()
                         self.writingAssistanceSource = nil
                     } else if name == UITextInputMode.currentInputModeDidChangeNotification {
+                        let inputMode = self.textInputMode
+                        if inputMode != self.lastWritingAssistanceInputMode {
+                            self.lastWritingAssistanceInputMode = inputMode
+                            // Text tracked under another keyboard may be stale.
+                            if self.isLikelyThirdPartyKeyboard {
+                                self.invalidateWritingAssistance(resetDocument: true)
+                            }
+                        }
                         self.syncDictationSessionWithSignals()
                     } else if name == UIApplication.didBecomeActiveNotification,
                               self.writingAssistanceRequeryDeferred {
@@ -183,6 +192,7 @@ extension Ghostty.TerminalView {
         }
         if documentGeneration != correctionContext.documentGeneration {
             writingAssistanceSelection = nil
+            keyboardExtensionSelection = nil
         }
         guard requery else { return true }
         let needsRequery = correctionContext.needsRequery(after: mutation, generation: generation,

@@ -1589,9 +1589,12 @@ extension Ghostty {
         // UIKit may select a committed word before inserting its completion.
         // This is a local selection, never a remote cursor movement.
         var writingAssistanceSelection: TerminalTextRange?
+        /// A keyboard extension's selection ending at the caret, kept for the next delete or insert only.
+        var keyboardExtensionSelection: TerminalTextRange?
         var documentBuffer: String { correctionContext.document }
         var writingAssistanceMode = TerminalWritingAssistanceMode.off
         var writingAssistanceSource: String?
+        var lastWritingAssistanceInputMode: UITextInputMode?
         var writingAssistanceRequeryPending = false
         /// A document notification skipped under the secure-draw latch;
         /// replayed on didBecomeActive.
@@ -4817,6 +4820,8 @@ extension Ghostty {
             // window before any of the early returns below: a suppressed
             // duplicate or a sentinel key is still the user typing.
             noteAlwaysOnDisplayInteraction()
+            let extensionSelection = keyboardExtensionSelection
+            keyboardExtensionSelection = nil
 
             // Sentinel key names are not text. Drop before any flag is consumed.
             if let sentinel = KeyCode.sentinelKey(for: text) {
@@ -4885,6 +4890,11 @@ extension Ghostty {
             syncDictationSessionWithSignals()
             if dictationDeliveryDepth == 0, correctionContext.plainTextClosesDictation(text) {
                 endDictationSession()
+            }
+            // Typing over a selection replaces it. Return, Tab and control keys
+            // never delete it: in a terminal that would run a shortened line.
+            if TerminalCorrectionContext.isPrintable(text), let count = keyboardExtensionDeletionCount(extensionSelection) {
+                deleteBeforeCaretForKeyboardExtension(count)
             }
             if handleThirdPartyKeyboardInsert(text) { return }
             let assistanceEligible = refreshWritingAssistanceTraits()
@@ -5144,13 +5154,15 @@ extension Ghostty {
             // Backspace must always reach the application's input editor, even
             // after correction invalidation.
             writingAssistanceSelection = nil
+            let extensionSelection = keyboardExtensionSelection
+            keyboardExtensionSelection = nil
             syncDictationSessionWithSignals()
             let assistanceEligible = refreshWritingAssistanceTraits()
             if handleKoreanCompositionDeleteIfNeeded() {
                 return
             }
 
-            if handleThirdPartyKeyboardDelete() {
+            if handleThirdPartyKeyboardDelete(extensionSelection) {
                 return
             }
 
