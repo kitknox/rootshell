@@ -41,3 +41,43 @@ nonisolated enum TerminalKeyboardGeometry {
         return keyboard.union(accessory)
     }
 }
+
+/// Presentation evidence belongs to one terminal focus session.
+nonisolated struct TerminalKeyboardRecovery {
+    private(set) var pendingFrame: CGRect?
+    private var receivedShow = false
+    private(set) var isActive = false
+
+    mutating func observe(frame: CGRect, isShow: Bool) {
+        guard !isActive else { return }
+        if frame != pendingFrame { receivedShow = false }
+        pendingFrame = frame
+        receivedShow = receivedShow || isShow
+    }
+
+    /// Focus or overlay return can find keys already presented. Never replace
+    /// a fresh destination with the tracker's preserved (possibly old) frame.
+    mutating func considerVisibleFrame(_ frame: CGRect?) {
+        guard pendingFrame == nil, let frame else { return }
+        observe(frame: frame, isShow: false)
+    }
+
+    func canSchedule(preservingOverlay: Bool) -> Bool {
+        pendingFrame != nil && !preservingOverlay
+    }
+
+    mutating func cancelPending() {
+        pendingFrame = nil
+        receivedShow = false
+    }
+
+    /// A frame change alone can describe an accessory or an outgoing
+    /// responder. Require independent evidence from the window in that case.
+    mutating func confirm(frame: CGRect, layoutShowsKeys: Bool) -> Bool {
+        guard let pendingFrame else { return false }
+        defer { cancelPending() }
+        guard pendingFrame == frame, receivedShow || layoutShowsKeys else { return false }
+        isActive = true
+        return true
+    }
+}

@@ -157,9 +157,18 @@ final class TerminalKeyboardAccessoryController: NSObject {
             updateTouchKeyboardReturnButton()
         }
     }
+    // Explicit requests follow the shared window/tab state across panes.
+    // Automatic recovery belongs to this focus session. An incoming pane
+    // must independently verify that keys are still on screen.
+    private var recovery = TerminalKeyboardRecovery()
+    private var recoveryTask: Task<Void, Never>?
+
     private var touchKeyboardRequestedWithHardware: Bool {
-        get { currentTouchKeyboardState.requestedWithHardware }
-        set { currentTouchKeyboardState.requestedWithHardware = newValue }
+        get { recovery.isActive || currentTouchKeyboardState.requestedWithHardware }
+        set {
+            resetRecovery()
+            currentTouchKeyboardState.requestedWithHardware = newValue
+        }
     }
 
     /// Claim the window's keyboard for this host and reconcile it with
@@ -200,6 +209,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
             boundTouchKeyboardState = scope.activate(tabID: host.keyboardTabID, perTab: touchStatePerTab)
         }
         if ownerChanged || stateChanged {
+            resetRecovery()
             // Ends the outgoing terminal's touches and republishes latched
             // modifiers to this one without rebuilding keys or effects.
             scope.keyboard.cancelInteraction(preservingModifiers: true)
@@ -211,6 +221,15 @@ final class TerminalKeyboardAccessoryController: NSObject {
             // overlay teardown must not pull it back out of the input root.
             dismissFloatingTouchKeyboard()
             scope.input.attachKeyboard()
+        }
+        if ownerChanged || stateChanged {
+            // Install the guide before the first keyboard transition so it
+            // participates in layout before a frame-only confirmation.
+            if host.keyboardHostView.traitCollection.userInterfaceIdiom == .pad,
+               host.keyboardSoftwareKeyboardRequest == nil {
+                _ = window.keyboardLayoutGuide
+            }
+            resumeRecovery()
         }
     }
 
@@ -306,6 +325,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     /// Give up the window's keyboard. The presentation stays mounted so an
     /// incoming terminal can take it over without a blank frame.
     func releaseTouchKeyboardState() {
+        resetRecovery()
         boundTouchKeyboardState = nil
         // Focus can move between panes without the keyboard hiding. A repeat
         // claim by the focused terminal is not a focus loss.
@@ -452,34 +472,102 @@ final class TerminalKeyboardAccessoryController: NSObject {
             && KeyboardTracker.shared.isHardwareKeyboard && !touchKeyboardRequestedWithHardware
     }
 
-    /// UIKit shows Apple's keys although GameController reports a hardware
-    /// keyboard: a stale claim, or keys the system was asked for. iPad only,
-    /// where this terminal then supplies no input view of its own.
-    private var showsSystemKeysDespiteHardware: Bool {
-        guard hidesTouchKeyboardForHardware, !toolbarOnlyMode,
-              let host, host.keyboardIsFirstResponder, host.keyboardSoftwareKeyboardRequest == nil,
-              !host.keyboardAIAgentOverlayActive,
-              host.keyboardHostView.traitCollection.userInterfaceIdiom == .pad,
-              ownedTouchKeyboardScope != nil,
-              let window = host.keyboardHostView.window,
-              window.windowScene?.activationState == .foregroundActive,
-              // The frame is measured against the input owner; another
-              // foreground window can keep a first responder too.
-              window === KeyboardTracker.shared.inputOwnerWindow,
-              host.keyboardHostView.traitCollection.activeAppearance == .active,
-              !KeyboardTracker.shared.isPreservingSoftwareKeyboardLayout else { return false }
-        // Show Toolbar with Hardware Keyboard puts our toolbar above them.
-        let toolbar = usesTouchKeyboardToolbar ? touchKeyboardToolbarInputView?.bounds.height ?? 0 : 0
-        return KeyboardTracker.shared.currentVisibleKeyboardHeight - toolbar
-            > KeyboardTracker.softwareKeyboardHeightThreshold
+    private func resetRecovery(pendingOnly: Bool = false) {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        if pendingOnly { recovery.cancelPending() } else { recovery = TerminalKeyboardRecovery() }
     }
 
-    /// Those keys become the terminal keyboard, as if requested beside the
-    /// hardware keyboard. Dismissing them ends the request as usual.
-    private func adoptSystemKeysShownDespiteHardware() {
-        guard showsSystemKeysDespiteHardware else { return }
+    private var recoveryWindow: UIWindow? {
+        let tracker = KeyboardTracker.shared
+        guard ownedTouchKeyboardScope != nil, hidesTouchKeyboardForHardware, !toolbarOnlyMode,
+              let host, host.keyboardSoftwareKeyboardRequest == nil, !host.keyboardAIAgentOverlayActive,
+              host.keyboardHostView.traitCollection.userInterfaceIdiom == .pad,
+              let window = host.keyboardHostView.window,
+              window === tracker.inputOwnerWindow,
+              window.windowScene?.activationState == .foregroundActive,
+              host.keyboardHostView.traitCollection.activeAppearance == .active,
+              !tracker.isPreservingSoftwareKeyboardForAppTransition else { return nil }
+        return window
+    }
+
+    /// Capture the destination synchronously while this pane owns the input.
+    /// A stream's initial snapshot or the previous pane's didShow cannot arm it.
+    @objc private func observeRecoveryFrame(_ notification: Notification) {
+        guard ownedTouchKeyboardScope != nil, let window = host?.keyboardHostView.window,
+              notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false,
+              let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+        else { return }
+        if let screen = notification.object as? UIScreen, screen !== window.screen { return }
+        if notification.name == UIResponder.keyboardWillHideNotification {
+            resetRecovery(pendingOnly: true)
+            return
+        }
+        guard recoveryWindow === window else { return }
+        if notification.name == UIResponder.keyboardDidChangeFrameNotification {
+            // A frame-only transition has no animation-end event. Start the
+            // settling interval here only if this pane saw its destination.
+            if frame == recovery.pendingFrame { scheduleRecovery() }
+            return
+        }
+        let local = window.convert(frame, from: window.screen.coordinateSpace)
+        guard TerminalKeyboardGeometry.overlapHeight(keyboard: local, container: window.bounds, requireFullWidth: false)
+                > KeyboardTracker.softwareKeyboardHeightThreshold else {
+            resetRecovery(pendingOnly: true)
+            return
+        }
+        let isShow = notification.name == UIResponder.keyboardWillShowNotification
+        recoveryTask?.cancel()
+        recovery.observe(frame: frame, isShow: isShow)
+        if isShow { scheduleRecovery() }
+    }
+
+    /// On focus or overlay return UIKit can leave keys up without another
+    /// willShow. A cached frame alone still cannot confirm recovery.
+    private func resumeRecovery() {
+        let tracker = KeyboardTracker.shared
+        guard recoveryWindow != nil else { return }
+        recovery.considerVisibleFrame(tracker.isSoftwareKeyboardVisible ? tracker.keyboardFrame : nil)
+        scheduleRecovery()
+    }
+
+    private var overlayPreservesKeyboard: Bool {
+        KeyboardTracker.shared.isPreservingKeyboardForOverlay(in: host?.keyboardHostView.window)
+    }
+
+    private func scheduleRecovery() {
+        // Capture the returning presentation during the overlay's settle
+        // interval, but wait for release before starting the confirmation.
+        guard recovery.canSchedule(preservingOverlay: overlayPreservesKeyboard) else { return }
+        recoveryTask?.cancel()
+        recoveryTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.recoveryTask = nil
+            self.confirmRecovery()
+        }
+    }
+
+    private func confirmRecovery() {
+        let tracker = KeyboardTracker.shared
+        // Animation completion schedules another check, including the tracker's
+        // safety timeout if UIKit omits didShow.
+        guard !tracker.isKeyboardAnimating, !overlayPreservesKeyboard else { return }
+        guard let window = recoveryWindow, host?.keyboardIsFirstResponder == true,
+              !tracker.isAppTransitionKeyboardCommitPending else {
+            resetRecovery()
+            return
+        }
+        let toolbar = usesTouchKeyboardToolbar ? touchKeyboardToolbarInputView?.bounds.height ?? 0 : 0
+        let threshold = KeyboardTracker.softwareKeyboardHeightThreshold + toolbar
+        guard tracker.currentVisibleKeyboardHeight > threshold else {
+            resetRecovery()
+            return
+        }
+        let layoutShowsKeys = window.keyboardLayoutGuide.layoutFrame.height > threshold
+        guard recovery.confirm(frame: tracker.keyboardFrame, layoutShowsKeys: layoutShowsKeys) else { return }
+        Ghostty.logger.debug("Recovered terminal keyboard with hardware attached, height=\(tracker.currentVisibleKeyboardHeight)")
         host?.keyboardPrepareTouchKeyboardSwitch()
-        touchKeyboardRequestedWithHardware = true
         updateTouchKeyboardInputSuppression()
         if touchSystemFloating || touchKeyboardPlacement == .docked { touchKeyboardInputView?.attachKeyboard() }
         scheduleFloatingTouchKeyboardUpdate()
@@ -738,22 +826,27 @@ final class TerminalKeyboardAccessoryController: NSObject {
         }
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
         let inactive = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dismissFloatingTouchKeyboard() }
+            MainActor.assumeIsolated {
+                self?.resetRecovery(pendingOnly: true)
+                self?.dismissFloatingTouchKeyboard()
+            }
         }
         let active = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleFloatingTouchKeyboardUpdate() }
         }
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(inactive) })
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(active) })
-        // The overlay latch hides frames from the check; nothing replays them.
-        // A focus handoff releases it just before applying the incoming
-        // frame, so check one turn later.
-        let latchEnded = NotificationCenter.default.addObserver(forName: .overlayKeyboardPreservationEnded, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                DispatchQueue.main.async { self?.adoptSystemKeysShownDespiteHardware() }
-            }
+        let center = NotificationCenter.default
+        let released = center.addObserver(forName: .overlayKeyboardPreservationEnded, object: nil, queue: .main) { [weak self] _ in
+            // A focus handoff can release the latch just before applying the
+            // incoming frame. Let the tracker finish processing it first.
+            DispatchQueue.main.async { self?.resumeRecovery() }
         }
-        cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(latchEnded) })
+        cancellables.insert(AnyCancellable { center.removeObserver(released) })
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification,
+                     UIResponder.keyboardDidChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            center.addObserver(self, selector: #selector(observeRecoveryFrame(_:)), name: name, object: nil)
+        }
     }
 
     private func touchKeyboardSettingsDidChange() {
@@ -788,6 +881,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         cancelTouchKeyboardInteraction()
         activateTouchKeyboardState()
         host?.keyboardReloadInputViews()
+        resumeRecovery()
         scheduleFloatingTouchKeyboardUpdate()
         EffectManager.shared.notifyKeyboardToolbarLayoutChanged()
     }
@@ -1879,7 +1973,6 @@ final class TerminalKeyboardAccessoryController: NSObject {
                     self.touchKeyboardRequestedWithHardware = false
                     self.host?.keyboardReloadInputViews()
                 }
-                if visible { self.adoptSystemKeysShownDespiteHardware() }
                 #endif
                 previousVisibility = visible
                 self.scheduleKeyboardToolbarUpdate(reason: "softwareVisibility")
@@ -1896,8 +1989,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
                     self.host?.keyboardDidFinishAnimationLayout()
                     #if !os(visionOS) && !targetEnvironment(macCatalyst)
                     self.consumeHandoffRefreshIfReady()
-                    // Also covers keys already up when focus or settings change.
-                    self.adoptSystemKeysShownDespiteHardware()
+                    self.scheduleRecovery()
                     #endif
                 }
             }
@@ -1985,6 +2077,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         dismissFloatingTouchKeyboard()
         releaseTouchKeyboardState()
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        NotificationCenter.default.removeObserver(self)
         // An already queued update then finds no fold frame and only reclaims.
         foldToolbarRetired = true
         accessoryWithheldForFold = false
