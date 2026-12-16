@@ -1831,10 +1831,11 @@ extension Ghostty.TerminalView {
         emitAfterDictation { $0.forwardUserInput(data) }
     }
 
-    /// Another input path moved the cursor, so a caret tracked mid-line no
-    /// longer matches the shell's. Forget the text instead of editing it wrong.
+    /// Another input path moved the cursor or changed the line. A caret tracked
+    /// mid-line no longer matches the shell's, and a third-party keyboard deletes
+    /// by the text it reads back. Forget the text instead of editing it wrong.
     var unattributedInputLosesCaret: Bool {
-        correctionContext.textAfterCaretUTF16Count > 0 && !isSendingKeyboardExtensionCaretMove
+        (correctionContext.textAfterCaretUTF16Count > 0 || isLikelyThirdPartyKeyboard) && !isSendingKeyboardExtensionCaretMove
     }
 
     private func forwardUserInput(_ data: Data) {

@@ -61,7 +61,7 @@ extension Ghostty.TerminalView {
         return className.localizedCaseInsensitiveContains("extension")
     }
 
-    private var acceptsKeyboardExtensionCaretMoves: Bool {
+    var acceptsKeyboardExtensionCaretMoves: Bool {
         #if targetEnvironment(macCatalyst)
         return false
         #else
@@ -111,8 +111,28 @@ extension Ghostty.TerminalView {
         return true
     }
 
-    func handleThirdPartyKeyboardDelete() -> Bool {
-        return false
+    /// EFKey corrects by selecting the characters before the caret and deleting
+    /// them. One character is an ordinary backspace, shortcuts and all.
+    func handleThirdPartyKeyboardDelete(_ selection: TerminalTextRange?) -> Bool {
+        guard let count = keyboardExtensionDeletionCount(selection), count > 1 else { return false }
+        deleteBeforeCaretForKeyboardExtension(count)
+        return true
+    }
+
+    func deleteBeforeCaretForKeyboardExtension(_ count: Int) {
+        KeySequenceTracker.shared.resetIfOwnedBy(self)
+        resetDoubleSpaceTracking()
+        NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
+        for _ in 0..<count { sendUserInput(Data([0x7F]), documentMutation: .backspace(eligible: false)) }
+    }
+
+    func keyboardExtensionDeletionCount(_ selection: TerminalTextRange?) -> Int? {
+        guard let selection, acceptsKeyboardExtensionCaretMoves, dictationDeliveryDepth == 0,
+              correctionContext.dictation == nil, activeKeyboardModifiers.isEmpty, virtualModTapModifier == nil,
+              let start = selection.start as? TerminalTextPosition, let end = selection.end as? TerminalTextPosition,
+              start.generation == correctionContext.documentGeneration, end.generation == start.generation,
+              start.offset >= 0, end.offset >= start.offset else { return nil }
+        return correctionContext.keyboardExtensionDeletionCount(NSRange(location: start.offset, length: end.offset - start.offset))
     }
 
     // MARK: Dictation session
@@ -271,6 +291,7 @@ extension Ghostty.TerminalView {
 
     var selectedTextRange: UITextRange? {
         get {
+            if let selection = keyboardExtensionSelection { return selection }
             if let selection = writingAssistanceSelection, !isLikelyThirdPartyKeyboard { return selection }
             let committedCount = usesIsolatedKoreanTextInputDocument ? 0 : correctionContext.caret
             let pos = committedCount
@@ -280,11 +301,17 @@ extension Ghostty.TerminalView {
         }
         set {
             syncDictationSessionWithSignals()
+            keyboardExtensionSelection = nil
             guard let newValue else {
                 writingAssistanceSelection = nil
                 return
             }
             if moveCaretForKeyboardExtension(to: newValue) { return }
+            // Keyboards like EFKey select the characters before the caret, then delete them.
+            if let range = newValue as? TerminalTextRange, keyboardExtensionDeletionCount(range) != nil {
+                keyboardExtensionSelection = range
+                return
+            }
             // QuickType can use selection + insertText instead of replace.
             // Remember the range with its original safety generation, without
             // moving the remote cursor or granting any new rewrite authority.
@@ -550,10 +577,10 @@ extension Ghostty.TerminalView {
     }
 
     func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
-        guard let pos = position as? TerminalTextPosition else { return nil }
-        let (newOffset, overflow) = pos.offset.addingReportingOverflow(offset)
-        guard !overflow, pos.generation == correctionContext.documentGeneration,
-              inputOffsets(documentLength: fullDocument.utf16.count).contains(newOffset) else { return nil }
+        guard let pos = position as? TerminalTextPosition, pos.generation == correctionContext.documentGeneration,
+              let newOffset = TerminalCorrectionContext.inputOffset(from: pos.offset, by: offset,
+                  documentLength: fullDocument.utf16.count, caret: correctionContext.caret,
+                  allowsCaretMoves: acceptsKeyboardExtensionCaretMoves) else { return nil }
         return TerminalTextPosition(newOffset, generation: pos.generation, assistanceGeneration: pos.assistanceGeneration,
                                     dictationSession: pos.dictationSession)
     }

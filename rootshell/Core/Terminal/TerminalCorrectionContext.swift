@@ -65,6 +65,17 @@ nonisolated struct TerminalCorrectionContext {
         return -slack...(min(documentLength, Int.max - slack) + slack)
     }
 
+    /// Only a step from the caret may go before the known text: that moves the
+    /// caret into shell text the document never saw. Any other step stops at the
+    /// start, which is how EFKey finds where its correction ends.
+    static func inputOffset(from offset: Int, by delta: Int, documentLength: Int, caret: Int,
+                            allowsCaretMoves: Bool) -> Int? {
+        let (target, overflow) = offset.addingReportingOverflow(delta)
+        guard !overflow, inputOffsets(documentLength: documentLength, allowsCaretMoves: allowsCaretMoves).contains(target),
+              target >= 0 || offset == caret else { return nil }
+        return target
+    }
+
     func needsRequery(after mutation: Mutation, generation previousGeneration: UInt64,
                       documentGeneration previousDocumentGeneration: UInt64, clearedSelection: Bool) -> Bool {
         // UIKit reads back its own caret moves, and a new document makes old positions stale.
@@ -415,9 +426,23 @@ nonisolated struct TerminalCorrectionContext {
         if text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control && $0.value != 0x0A }) {
             return (Data(text.utf8), .reset)
         }
-        guard allowsText, text.count > 1 else { return nil }
+        guard allowsText, text.count > 1 || text.utf16.count > 1 else { return nil }
         let normalized = text.precomposedStringWithCanonicalMapping
         let bytes = Data(normalized.replacingOccurrences(of: "\n", with: "\r").utf8)
-        return (bytes, isPrintable(normalized) ? .text(normalized, eligible: false) : .reset)
+        // A keyboard's correction walk steps in UTF-16 units and would land inside
+        // wider characters, so forget the line and let the next walk stop after them.
+        guard isPrintable(normalized), normalized.allSatisfy({ $0.utf16.count == 1 }) else {
+            return (bytes, .reset)
+        }
+        return (bytes, .text(normalized, eligible: false))
+    }
+
+    /// A keyboard extension deletes a selection ending at the caret, as EFKey
+    /// does one or two characters at a time while correcting. That is the same
+    /// as one backspace per character.
+    func keyboardExtensionDeletionCount(_ range: NSRange) -> Int? {
+        guard range.length > 0, let indices = Self.range(range, in: document),
+              NSMaxRange(range) == caret else { return nil }
+        return document[indices].count
     }
 }
