@@ -7508,6 +7508,7 @@
       }
     },
     "(%@ ago)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -13289,6 +13290,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 7 天"
+          }
+        }
+      }
+    },
+    "%@ ago" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قبل %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fa %@"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "před %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ siden"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vor %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hace %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sitten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "il y a %@"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לפני %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ezelőtt"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ fa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 전"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ siden"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ geleden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ temu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ atrás"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "acum %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pred %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sedan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ тому"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ trước"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 前"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 前"
           }
         }
       }
@@ -20765,6 +20920,161 @@
         }
       }
     },
+    "%@ received" : {
+      "comment" : "VPN cumulative downloaded bytes caption",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم استلام %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ rebuts"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přijato %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ modtaget"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ empfangen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recibidos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vastaanotettu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ reçus"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "התקבלו %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ fogadva"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ricevuti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 受信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 수신됨"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ mottatt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ontvangen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odebrano %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recebidos"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recebidos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primit: %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ prejeto"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ mottaget"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отримано %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã nhận %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已接收 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已接收 %@"
+          }
+        }
+      }
+    },
     "%@ reported an error" : {
       "localizations" : {
         "ar" : {
@@ -21379,6 +21689,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 會看到你連線的主機名稱。"
+          }
+        }
+      }
+    },
+    "%@ sent" : {
+      "comment" : "VPN cumulative uploaded bytes caption",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم إرسال %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ enviats"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odesláno %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sendt"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ gesendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ enviados"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ lähetetty"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ envoyés"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "נשלחו %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ elküldve"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ inviati"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 전송됨"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sendt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verzonden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysłano %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ enviados"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ enviados"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trimis: %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ poslano"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ skickat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Надіслано %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã gửi %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发送 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已傳送 %@"
           }
         }
       }
@@ -22169,6 +22634,7 @@
     },
     "%@ total" : {
       "comment" : "VPN cumulative transferred bytes caption",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -38905,6 +39371,7 @@
     },
     "%lld total" : {
       "comment" : "VPN total connections in current session",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -41116,6 +41583,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld/%2$lld 個樣本"
+          }
+        }
+      }
+    },
+    "%lld%%" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %%"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%"
           }
         }
       }
@@ -48690,6 +49311,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "⌘%lld"
+          }
+        }
+      }
+    },
+    "⌘Tab and ⌘. stay on Command. Quit, Hide and Minimize lose their default keyboard shortcuts while the terminal is focused." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يبقى ⌘Tab و⌘. على Command. تفقد أوامر «إنهاء» و«إخفاء» و«تصغير» اختصارات لوحة المفاتيح الافتراضية أثناء التركيز على الطرفية."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab i ⌘. es mantenen a Ordre. Surt, Amaga i Minimitza perden les dreceres de teclat per defecte mentre el terminal té el focus."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab a ⌘. zůstávají na klávese Command. Ukončit, Skrýt a Minimalizovat přijdou o výchozí klávesové zkratky, když je terminál aktivní."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab og ⌘. forbliver på Command. Afslut, Skjul og Minimer mister deres standardtastaturgenveje, mens terminalen har fokus."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab und ⌘. bleiben auf der Befehlstaste. Beenden, Ausblenden und Minimieren verlieren ihre Standard-Tastaturkurzbefehle, solange das Terminal fokussiert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab y ⌘. siguen en Comando. Salir, Ocultar y Minimizar pierden sus atajos de teclado predeterminados mientras el terminal tiene el foco."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab ja ⌘. pysyvät Command-näppäimessä. Lopeta, Piilota ja Pienennä menettävät oletuspikanäppäimensä, kun pääte on aktiivisena."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab et ⌘. restent sur Commande. Quitter, Masquer et Réduire perdent leurs raccourcis clavier par défaut lorsque le terminal est actif."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab ו-⌘. נשארים על Command. כשהמיקוד בטרמינל, ״צא״, ״הסתר״ ו״מזער״ מאבדים את קיצורי המקלדת המוגדרים כברירת מחדל."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A ⌘Tab és a ⌘. a Command billentyűn marad. Ha a terminál van fókuszban, a Kilépés, az Elrejtés és a Minimalizálás elveszíti az alapértelmezett billentyűparancsát."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab e ⌘. restano su Comando. Esci, Nascondi e Riduci a icona perdono le scorciatoie da tastiera predefinite quando il terminale è attivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tabと⌘.はCommandのままです。ターミナルにフォーカスがあるときは、終了、非表示、最小化のデフォルトのキーボードショートカットが使えなくなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 및 ⌘.는 Command에 그대로 유지됩니다. 터미널에 포커스가 있을 때는 종료, 숨기기, 최소화의 기본 키보드 단축키를 사용할 수 없습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab og ⌘. forblir på Command. Avslutt, Skjul og Minimer mister standard tastatursnarveiene sine mens terminalen har fokus."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab en ⌘. blijven op Command. Stop, Verberg en Minimaliseer verliezen hun standaardsneltoetsen terwijl de terminal actief is."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab i ⌘. pozostają na klawiszu Command. Zakończ, Ukryj i Minimalizuj tracą domyślne skróty klawiszowe, gdy terminal jest aktywny."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab e ⌘. continuam no Comando. Encerrar, Ocultar e Minimizar perdem seus atalhos de teclado padrão enquanto o terminal estiver em foco."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab e ⌘. continuam no Comando. Sair, Ocultar e Minimizar perdem os atalhos de teclado predefinidos enquanto o terminal estiver em foco."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab și ⌘. rămân pe Comandă. Ieșire, Ascunde și Minimizează își pierd scurtăturile de tastatură implicite cât timp terminalul este activ."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab in ⌘. ostaneta na tipki Command. Ko je terminal v fokusu, Končaj, Skrij in Minimiraj izgubijo privzete bližnjice na tipkovnici."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab och ⌘. ligger kvar på Kommando. Avsluta, Dölj och Minimera förlorar sina standardgenvägar när terminalen är i fokus."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab і ⌘. залишаються на Command. Коли фокус у терміналі, «Завершити», «Сховати» і «Згорнути» втрачають типові клавіатурні скорочення."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab và ⌘. vẫn dùng Command. Thoát, Ẩn và Thu nhỏ mất phím tắt bàn phím mặc định khi terminal đang có tiêu điểm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 和 ⌘. 仍使用 Command。终端处于焦点时，退出、隐藏和最小化将失去其默认键盘快捷键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 和 ⌘. 仍使用 Command。終端機處於焦點時，結束、隱藏和縮到最小將失去其預設鍵盤快速鍵。"
           }
         }
       }
@@ -80513,7 +81288,7 @@
       }
     },
     "Address" : {
-      "comment" : "Browser address field placeholder",
+      "comment" : "Browser address field placeholder\nVPN hero spec: this device's tunnel address",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -120373,6 +121148,7 @@
       }
     },
     "Assists direct typing with Apple's on-screen keyboard. Corrections are applied only while recent input can be safely tracked." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -169073,6 +169849,160 @@
         }
       }
     },
+    "Change Security Key" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيير مفتاح الأمان"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvia la clau de seguretat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Změnit bezpečnostní klíč"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skift sikkerhedsnøgle"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherheitsschlüssel wechseln"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar clave de seguridad"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaihda turva-avain"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changer de clé de sécurité"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "שנה מפתח אבטחה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biztonsági kulcs módosítása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia chiave di sicurezza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セキュリティキーを変更"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키 변경"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bytt sikkerhetsnøkkel"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beveiligingssleutel wijzigen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmień klucz bezpieczeństwa"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar Chave de Segurança"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar chave de segurança"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schimbă cheia de securitate"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spremeni varnostni ključ"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Byt säkerhetsnyckel"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Змінити ключ безпеки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đổi khóa bảo mật"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更换安全密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更換安全金鑰"
+          }
+        }
+      }
+    },
     "Change Security Settings" : {
       "localizations" : {
         "ar" : {
@@ -184045,6 +184975,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇路由"
+          }
+        }
+      }
+    },
+    "Choose Security Key" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختيار مفتاح الأمان"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tria la clau de seguretat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrat bezpečnostní klíč"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vælg sikkerhedsnøgle"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherheitsschlüssel auswählen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir clave de seguridad"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valitse turva-avain"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une clé de sécurité"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "בחר מפתח אבטחה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biztonsági kulcs kiválasztása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli chiave di sicurezza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セキュリティキーを選択"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키 선택"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velg sikkerhetsnøkkel"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beveiligingssleutel kiezen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz klucz bezpieczeństwa"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolher Chave de Segurança"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolher chave de segurança"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alege cheia de securitate"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izberi varnostni ključ"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Välj säkerhetsnyckel"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вибрати ключ безпеки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn khóa bảo mật"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择安全密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇安全金鑰"
           }
         }
       }
@@ -221580,6 +222664,160 @@
         }
       }
     },
+    "Connect a USB security key on Mac or hold an NFC security key to your iPhone." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قم بتوصيل مفتاح أمان USB بجهاز Mac أو قرّب مفتاح أمان NFC من iPhone."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecteu una clau de seguretat USB al Mac o acosteu una clau de seguretat NFC a l'iPhone."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Připojte USB bezpečnostní klíč k Macu nebo přiložte bezpečnostní klíč NFC k iPhonu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tilslut en USB-sikkerhedsnøgle på Mac, eller hold en NFC-sikkerhedsnøgle mod din iPhone."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinden Sie einen USB-Sicherheitsschlüssel am Mac oder halten Sie einen NFC-Sicherheitsschlüssel an Ihr iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta una clave de seguridad USB en el Mac o acerca una clave de seguridad NFC al iPhone."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yhdistä USB-turva-avain Macissa tai pidä NFC-turva-avainta iPhonea vasten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez une clé de sécurité USB sur Mac ou approchez une clé de sécurité NFC de votre iPhone."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חבר מפתח אבטחה USB ל-Mac או קרב מפתח אבטחה NFC אל ה-iPhone."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Csatlakoztasson egy USB biztonsági kulcsot Macen, vagy tartson egy NFC biztonsági kulcsot az iPhone-hoz."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collega una chiave di sicurezza USB al Mac oppure avvicina una chiave di sicurezza NFC all'iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacにUSBセキュリティキーを接続するか、NFCセキュリティキーをiPhoneにかざしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac에서는 USB 보안 키를 연결하거나, iPhone에서는 NFC 보안 키를 가까이 대세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koble til en USB-sikkerhetsnøkkel på Mac, eller hold en NFC-sikkerhetsnøkkel mot iPhone."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sluit een USB-beveiligingssleutel aan op de Mac of houd een NFC-beveiligingssleutel tegen uw iPhone."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podłącz klucz bezpieczeństwa USB do Maca lub zbliż klucz bezpieczeństwa NFC do iPhone’a."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecte uma chave de segurança USB no Mac ou aproxime uma chave de segurança NFC do iPhone."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligue uma chave de segurança USB ao Mac ou aproxime uma chave de segurança NFC do iPhone."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectează o cheie de securitate USB pe Mac sau ține o cheie de securitate NFC lângă iPhone."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priključite varnostni ključ USB na Macu ali pridržite varnostni ključ NFC ob iPhonu."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anslut en USB-säkerhetsnyckel på Mac eller håll en NFC-säkerhetsnyckel mot iPhone."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підключіть USB-ключ безпеки на Mac або піднесіть NFC-ключ безпеки до iPhone."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối khóa bảo mật USB trên Mac hoặc áp khóa bảo mật NFC vào iPhone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Mac 上连接 USB 安全密钥，或将 NFC 安全密钥靠近 iPhone。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Mac 上連接 USB 安全金鑰，或將 NFC 安全金鑰靠近 iPhone。"
+          }
+        }
+      }
+    },
     "Connect Automatically" : {
       "comment" : "Tailscale in-app: start on demand",
       "localizations" : {
@@ -222200,6 +223438,7 @@
       }
     },
     "Connect one security key. You can import the same key on iPhone using NFC." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -222354,6 +223593,7 @@
       }
     },
     "Connect one USB security key on Mac or hold an NFC security key to your iPhone." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -224666,6 +225906,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連線 VPN"
+          }
+        }
+      }
+    },
+    "Connect your security key. If several are connected, choose one before entering its PIN." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قم بتوصيل مفتاح الأمان. إذا كانت هناك عدة مفاتيح متصلة، فاختر واحدًا قبل إدخال رمز PIN الخاص به."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecteu la vostra clau de seguretat. Si n'hi ha diverses de connectades, trieu-ne una abans d'introduir-ne el PIN."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Připojte svůj bezpečnostní klíč. Pokud je jich připojeno více, vyberte před zadáním PINu jeden z nich."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tilslut din sikkerhedsnøgle. Hvis flere er tilsluttet, skal du vælge én, før du indtaster dens PIN."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinden Sie Ihren Sicherheitsschlüssel. Wenn mehrere verbunden sind, wählen Sie einen aus, bevor Sie seine PIN eingeben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta tu clave de seguridad. Si hay varias conectadas, elige una antes de introducir su PIN."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yhdistä turva-avaimesi. Jos yhdistettynä on useita, valitse yksi ennen sen PIN-koodin syöttämistä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez votre clé de sécurité. Si plusieurs clés sont connectées, choisissez-en une avant de saisir son PIN."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חבר את מפתח האבטחה שלך. אם מחוברים כמה מפתחות, בחר אחד לפני הזנת ה-PIN שלו."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Csatlakoztassa a biztonsági kulcsát. Ha több is csatlakoztatva van, a PIN-kód megadása előtt válasszon ki egyet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collega la tua chiave di sicurezza. Se ne sono collegate più di una, scegline una prima di inserire il relativo PIN."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セキュリティキーを接続してください。複数接続されている場合は、PINを入力する前にいずれかを選択してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키를 연결하세요. 여러 개가 연결되어 있으면 PIN을 입력하기 전에 하나를 선택하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koble til sikkerhetsnøkkelen din. Hvis flere er koblet til, velger du én før du skriver inn PIN for den."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sluit uw beveiligingssleutel aan. Als er meerdere zijn aangesloten, kiest u er een voordat u de PIN ervan invoert."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podłącz klucz bezpieczeństwa. Jeśli podłączonych jest kilka, wybierz jeden przed wpisaniem jego PIN-u."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecte sua chave de segurança. Se houver várias conectadas, escolha uma antes de digitar o PIN dela."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligue a sua chave de segurança. Se estiverem várias ligadas, escolha uma antes de introduzir o respetivo PIN."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectează cheia de securitate. Dacă sunt conectate mai multe, alege una înainte de a introduce PIN-ul acesteia."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priključite svoj varnostni ključ. Če jih je priključenih več, pred vnosom kode PIN izberite enega."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anslut din säkerhetsnyckel. Om flera är anslutna väljer du en innan du anger dess PIN-kod."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підключіть ключ безпеки. Якщо підключено кілька, виберіть один перед введенням його PIN-коду."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối khóa bảo mật của bạn. Nếu có nhiều khóa được kết nối, hãy chọn một khóa trước khi nhập PIN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请连接你的安全密钥。如果连接了多个，请在输入 PIN 前选择其中一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請連接你的安全金鑰。如果連接了多個，請在輸入 PIN 前選擇其中一個。"
           }
         }
       }
@@ -386998,6 +388392,7 @@
       }
     },
     "Finish any pending requests and connect only the intended security key." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -387147,6 +388542,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請完成所有待處理的要求，並且只連接目標安全金鑰。"
+          }
+        }
+      }
+    },
+    "Finish the pending security key request, then try again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنهِ طلب مفتاح الأمان المعلّق، ثم حاول مرة أخرى."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acabeu la sol·licitud pendent de la clau de seguretat i torneu-ho a provar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokončete čekající požadavek bezpečnostního klíče a zkuste to znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afslut den ventende anmodning til sikkerhedsnøglen, og prøv igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen Sie die ausstehende Anfrage des Sicherheitsschlüssels ab und versuchen Sie es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termina la solicitud pendiente de la clave de seguridad e inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viimeistele odottava turva-avainpyyntö ja yritä sitten uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminez la demande de clé de sécurité en attente, puis réessayez."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "סיים את בקשת מפתח האבטחה הממתינה ונסה שוב."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fejezze be a biztonsági kulcs függőben lévő kérését, majd próbálja újra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completa la richiesta in sospeso della chiave di sicurezza, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留中のセキュリティキーのリクエストを完了してから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보류 중인 보안 키 요청을 완료한 후 다시 시도하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fullfør den ventende forespørselen for sikkerhetsnøkkelen, og prøv deretter igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rond het openstaande verzoek voor de beveiligingssleutel af en probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokończ oczekujące żądanie klucza bezpieczeństwa, a następnie spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conclua a solicitação pendente da chave de segurança e tente novamente."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conclua o pedido pendente da chave de segurança e tente novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finalizează solicitarea în așteptare pentru cheia de securitate, apoi încearcă din nou."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokončajte čakajočo zahtevo varnostnega ključa in poskusite znova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slutför den väntande förfrågan för säkerhetsnyckeln och försök sedan igen."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершіть запит ключа безпеки, що очікує, і спробуйте ще раз."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoàn tất yêu cầu khóa bảo mật đang chờ, sau đó thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请完成待处理的安全密钥请求，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請完成待處理的安全金鑰要求，然後再試一次。"
           }
         }
       }
@@ -409101,6 +410650,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全螢幕模式"
+          }
+        }
+      }
+    },
+    "Full Screen on Duo Side Rail Overflow" : {
+      "comment" : "Setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملء الشاشة عند امتلاء الشريط الجانبي الضيق لـ Duo"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pantalla completa quan el rail lateral del Duo es desborda"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Celá obrazovka při přetečení boční lišty Duo"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuld skærm ved overløb i Duo-sideskinne"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vollbild bei Überlauf der seitlichen Duo-Leiste"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pantalla completa al desbordarse el riel lateral del Duo"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koko näyttö Duon sivukiskon ylivuodossa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plein écran si le rail latéral du Duo déborde"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מסך מלא כשהמסילה הצדדית של Duo גולשת"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teljes képernyő a Duo oldalsín túlcsordulásakor"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schermo intero quando la colonna laterale Duo è piena"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duoのサイドレールがあふれたらフルスクリーン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duo 사이드 레일 넘침 시 전체 화면"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fullskjerm ved overflyt i Duo-sideskinne"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volledig scherm bij overloop van Duo-zijrail"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pełny ekran przy przepełnieniu szyny bocznej Duo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tela Cheia ao Transbordar o Trilho Lateral do Duo"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ecrã inteiro quando a calha lateral do Duo transbordar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ecran complet la depășirea șinei laterale Duo"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Celoten zaslon ob prepolni stranski letvi Duo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helskärm när Duo-sidoskenan är överfull"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На весь екран при переповненні бічної рейки Duo"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toàn màn hình khi thanh ray bên Duo bị tràn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duo 侧边导轨溢出时全屏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duo 側邊軌道溢出時全螢幕"
           }
         }
       }
@@ -457621,6 +459325,160 @@
         }
       }
     },
+    "If the server rejects this key, rootshell tries the remaining Default Keys in order." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا رفض الخادم هذا المفتاح، يجرّب rootshell باقي «المفاتيح الافتراضية» بالترتيب."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si el servidor rebutja aquesta clau, rootshell prova per ordre la resta de Claus per defecte."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokud server tento klíč odmítne, rootshell postupně vyzkouší zbývající výchozí klíče."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hvis serveren afviser denne nøgle, prøver rootshell de resterende standardnøgler i rækkefølge."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn der Server diesen Schlüssel ablehnt, probiert rootshell die übrigen Standardschlüssel der Reihe nach aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si el servidor rechaza esta clave, rootshell prueba en orden las demás Claves predeterminadas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jos palvelin hylkää tämän avaimen, rootshell kokeilee jäljellä olevia oletusavaimia järjestyksessä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si le serveur refuse cette clé, rootshell essaie les autres Clés par défaut dans l’ordre."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אם השרת דוחה את המפתח הזה, rootshell מנסה את שאר המפתחות ב״מפתחות ברירת מחדל״ לפי הסדר."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha a szerver elutasítja ezt a kulcsot, a rootshell sorban kipróbálja a többi Alapértelmezett kulcsot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se il server rifiuta questa chiave, rootshell prova in ordine le altre Chiavi predefinite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがこのキーを拒否した場合、rootshellは残りのデフォルトキーを順番に試します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 이 키를 거부하면 rootshell은 남은 기본 키를 순서대로 시도합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hvis tjeneren avviser denne nøkkelen, prøver rootshell de gjenværende standardnøklene i rekkefølge."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als de server deze sleutel weigert, probeert rootshell de overige standaardsleutels op volgorde."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeśli serwer odrzuci ten klucz, rootshell wypróbuje po kolei pozostałe klucze domyślne."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se o servidor rejeitar esta chave, o rootshell tentará as demais Chaves Padrão em ordem."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se o servidor rejeitar esta chave, o rootshell tenta as restantes Chaves Predefinidas por ordem."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dacă serverul respinge această cheie, rootshell încearcă în ordine celelalte chei implicite."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Če strežnik zavrne ta ključ, rootshell po vrsti poskusi preostale Privzete ključe."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Om servern avvisar den här nyckeln provar rootshell de återstående standardnycklarna i ordning."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Якщо сервер відхилить цей ключ, rootshell по черзі спробує інші ключі зі списку «Типові ключі»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu máy chủ từ chối khóa này, rootshell sẽ lần lượt thử các Khóa mặc định còn lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果服务器拒绝此密钥，rootshell 会按顺序尝试其余的默认密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果伺服器拒絕此金鑰，rootshell 會依序嘗試其餘的預設金鑰。"
+          }
+        }
+      }
+    },
     "If this keeps failing, the server may be off, or this device may have been removed there. Pair it again from New Connection." : {
       "localizations" : {
         "ar" : {
@@ -458079,6 +459937,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "如果您的 HSS 設定使用 external() 載入其他 YAML 檔案，請將這些檔案放在 App 的「文件」資料夾中。"
+          }
+        }
+      }
+    },
+    "If your key doesn’t respond to touch, select it below." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا لم يستجب مفتاحك للمس، فاختره أدناه."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si la clau no respon en tocar-la, seleccioneu-la a continuació."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokud váš klíč nereaguje na dotyk, vyberte ho níže."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hvis din nøgle ikke reagerer på berøring, skal du vælge den nedenfor."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn Ihr Schlüssel nicht auf Berührung reagiert, wählen Sie ihn unten aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si tu clave no responde al tocarla, selecciónala abajo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jos avaimesi ei reagoi kosketukseen, valitse se alta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si votre clé ne réagit pas au toucher, sélectionnez-la ci-dessous."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אם המפתח שלך לא מגיב למגע, בחר אותו למטה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha a kulcs nem reagál az érintésre, válassza ki alább."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se la chiave non risponde al tocco, selezionala qui sotto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーがタッチに反応しない場合は、下で選択してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키가 터치에 반응하지 않으면 아래에서 선택하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hvis nøkkelen ikke reagerer på berøring, velger du den nedenfor."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als uw sleutel niet reageert op aanraking, selecteert u deze hieronder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeśli klucz nie reaguje na dotyk, wybierz go poniżej."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se a sua chave não responder ao toque, selecione-a abaixo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se a sua chave não responder ao toque, selecione-a abaixo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dacă cheia nu răspunde la atingere, selecteaz-o mai jos."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Če se vaš ključ ne odziva na dotik, ga izberite spodaj."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Om nyckeln inte svarar på beröring väljer du den nedan."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Якщо ключ не реагує на дотик, виберіть його нижче."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu khóa của bạn không phản hồi khi chạm, hãy chọn khóa đó bên dưới."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果你的密钥对触摸没有响应，请在下方选择它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果你的金鑰對觸碰沒有回應，請在下方選擇它。"
           }
         }
       }
@@ -469352,6 +471364,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在本機 Shell 中，ping 可以連接 tailnet 裝置；mtr、traceroute 和 nc 則不行。"
+          }
+        }
+      }
+    },
+    "In the terminal, ⌘ sends Alt/Meta and ⌥ runs Command shortcuts, including ⌥C to copy a selection and ⌥V to paste. Mod-Tap uses the swapped keys." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في الطرفية، يرسل ⌘ مفتاح Alt/Meta ويشغّل ⌥ اختصارات Command، بما في ذلك ⌥C لنسخ التحديد و⌥V للصق. يستخدم Mod-Tap المفاتيح المبدّلة."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al terminal, ⌘ envia Alt/Meta i ⌥ executa les dreceres d'Ordre, incloses ⌥C per copiar una selecció i ⌥V per enganxar. Mod-Tap utilitza les tecles intercanviades."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V terminálu ⌘ odesílá Alt/Meta a ⌥ spouští zkratky Command, včetně ⌥C pro kopírování výběru a ⌥V pro vložení. Mod-Tap používá prohozené klávesy."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I terminalen sender ⌘ Alt/Meta, og ⌥ kører Command-genveje, herunder ⌥C til at kopiere en markering og ⌥V til at indsætte. Mod-Tap bruger de ombyttede taster."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Terminal sendet ⌘ Alt/Meta und ⌥ führt Kurzbefehle mit der Befehlstaste aus, etwa ⌥C zum Kopieren einer Auswahl und ⌥V zum Einsetzen. Mod-Tap verwendet die getauschten Tasten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el terminal, ⌘ envía Alt/Meta y ⌥ ejecuta los atajos de Comando, incluidos ⌥C para copiar una selección y ⌥V para pegar. Mod-Tap usa las teclas intercambiadas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päätteessä ⌘ lähettää Alt/Metan ja ⌥ suorittaa Command-pikanäppäimiä, mukaan lukien ⌥C valinnan kopioimiseen ja ⌥V liittämiseen. Mod-Tap käyttää vaihdettuja näppäimiä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le terminal, ⌘ envoie Alt/Meta et ⌥ exécute les raccourcis Commande, notamment ⌥C pour copier une sélection et ⌥V pour coller. Mod-Tap utilise les touches interverties."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "בטרמינל, ⌘ שולח Alt/Meta ו-⌥ מפעיל קיצורי Command, כולל ⌥C להעתקת הבחירה ו-⌥V להדבקה. Mod-Tap משתמש במקשים המוחלפים."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A terminálban a ⌘ Alt/Meta billentyűt küld, a ⌥ pedig Command billentyűparancsokat futtat, például a ⌥C a kijelölés másolásához és a ⌥V a beillesztéshez. A Mod-Tap a felcserélt billentyűket használja."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nel terminale, ⌘ invia Alt/Meta e ⌥ esegue le scorciatoie di Comando, inclusi ⌥C per copiare una selezione e ⌥V per incollare. Mod-Tap usa i tasti scambiati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルでは、⌘でAlt/Metaを送信し、⌥でCommandショートカットを実行します。⌥Cで選択範囲をコピー、⌥Vでペーストできます。Mod-Tapは入れ替え後のキーを使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에서 ⌘는 Alt/Meta를 보내고 ⌥는 Command 단축키를 실행합니다. ⌥C로 선택 영역을 복사하고 ⌥V로 붙여넣을 수 있습니다. Mod-Tap은 바뀐 키를 사용합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I terminalen sender ⌘ Alt/Meta, og ⌥ kjører Command-snarveier, inkludert ⌥C for å kopiere et utvalg og ⌥V for å lime inn. Mod-Tap bruker de ombyttede tastene."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In de terminal verstuurt ⌘ Alt/Meta en voert ⌥ Command-sneltoetsen uit, waaronder ⌥C om een selectie te kopiëren en ⌥V om te plakken. Mod-Tap gebruikt de verwisselde toetsen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W terminalu ⌘ wysyła Alt/Meta, a ⌥ uruchamia skróty Command, w tym ⌥C do kopiowania zaznaczenia i ⌥V do wklejania. Mod-Tap używa zamienionych klawiszy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No terminal, ⌘ envia Alt/Meta e ⌥ executa atalhos de Comando, incluindo ⌥C para copiar uma seleção e ⌥V para colar. O Mod-Tap usa as teclas trocadas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No terminal, ⌘ envia Alt/Meta e ⌥ executa atalhos de Comando, incluindo ⌥C para copiar uma seleção e ⌥V para colar. O Mod-Tap usa as teclas trocadas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În terminal, ⌘ trimite Alt/Meta, iar ⌥ rulează scurtăturile Comandă, inclusiv ⌥C pentru a copia o selecție și ⌥V pentru a lipi. Mod-Tap folosește tastele interschimbate."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V terminalu ⌘ pošilja Alt/Meta, ⌥ pa izvaja bližnjice Command, vključno z ⌥C za kopiranje izbire in ⌥V za lepljenje. Mod-Tap uporablja zamenjani tipki."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I terminalen skickar ⌘ Alt/Meta och ⌥ kör Kommando-genvägar, inklusive ⌥C för att kopiera en markering och ⌥V för att klistra in. Mod-Tap använder de bytta tangenterna."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У терміналі ⌘ надсилає Alt/Meta, а ⌥ виконує скорочення Command, зокрема ⌥C для копіювання виділеного та ⌥V для вставлення. Mod-Tap використовує поміняні місцями клавіші."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trong terminal, ⌘ gửi Alt/Meta và ⌥ chạy phím tắt Command, bao gồm ⌥C để sao chép vùng chọn và ⌥V để dán. Mod-Tap dùng các phím đã hoán đổi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在终端中，⌘ 发送 Alt/Meta，⌥ 执行 Command 快捷键，包括用 ⌥C 拷贝所选内容、用 ⌥V 粘贴。Mod-Tap 使用交换后的按键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在終端機中，⌘ 會傳送 Alt/Meta，⌥ 會執行 Command 快速鍵，包括用 ⌥C 拷貝所選內容、用 ⌥V 貼上。Mod-Tap 會使用交換後的按鍵。"
           }
         }
       }
@@ -552796,6 +554962,160 @@
         }
       }
     },
+    "macOS couldn’t verify rootshell’s association with %@. You don’t need to reset your key or PIN. For USB security keys, you can create or import a separate key with Native OpenSSH Security Key (Mac USB). The server must accept its public key." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر على macOS التحقق من ارتباط rootshell بـ %@. لا تحتاج إلى إعادة تعيين مفتاحك أو رمز PIN. بالنسبة لمفاتيح أمان USB، يمكنك إنشاء مفتاح منفصل أو استيراده باستخدام «مفتاح أمان OpenSSH أصلي (USB على Mac)». يجب أن يقبل الخادم مفتاحه العام."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS no ha pogut verificar l'associació de rootshell amb %@. No cal que restabliu la clau ni el PIN. Per a claus de seguretat USB, podeu crear o importar una clau independent amb «Clau de seguretat OpenSSH nativa (USB al Mac)». El servidor n'ha d'acceptar la clau pública."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS nemohl ověřit přidružení rootshell k %@. Klíč ani PIN nemusíte resetovat. Pro USB bezpečnostní klíče můžete vytvořit nebo importovat samostatný klíč pomocí Nativní bezpečnostní klíč OpenSSH (USB na Macu). Server musí přijmout jeho veřejný klíč."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS kunne ikke bekræfte rootshells tilknytning til %@. Du behøver ikke at nulstille din nøgle eller PIN. Til USB-sikkerhedsnøgler kan du oprette eller importere en separat nøgle med Indbygget OpenSSH-sikkerhedsnøgle (Mac USB). Serveren skal acceptere dens offentlige nøgle."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS konnte die Zuordnung von rootshell zu %@ nicht überprüfen. Sie müssen Ihren Schlüssel oder Ihre PIN nicht zurücksetzen. Für USB-Sicherheitsschlüssel können Sie mit „Nativer OpenSSH-Sicherheitsschlüssel (Mac-USB)“ einen separaten Schlüssel erstellen oder importieren. Der Server muss dessen öffentlichen Schlüssel akzeptieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS no pudo verificar la asociación de rootshell con %@. No necesitas restablecer la clave ni el PIN. Para claves de seguridad USB, puedes crear o importar una clave independiente con «Clave de seguridad OpenSSH nativa (USB en Mac)». El servidor debe aceptar su clave pública."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ei voinut vahvistaa rootshellin yhteyttä kohteeseen %@. Sinun ei tarvitse nollata avaintasi tai PIN-koodiasi. USB-turva-avaimille voit luoda tai tuoda erillisen avaimen kohdassa Natiivi OpenSSH-turva-avain (Macin USB). Palvelimen on hyväksyttävä sen julkinen avain."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS n’a pas pu vérifier l’association de rootshell avec %@. Vous n’avez pas besoin de réinitialiser votre clé ni son PIN. Pour les clés de sécurité USB, vous pouvez créer ou importer une clé distincte avec Clé de sécurité OpenSSH native (USB Mac). Le serveur doit accepter sa clé publique."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS לא הצליח לאמת את השיוך של rootshell ל-%@. אין צורך לאפס את המפתח או את ה-PIN. עבור מפתחות אבטחה USB, ניתן ליצור או לייבא מפתח נפרד באמצעות ״מפתח אבטחה מקורי של OpenSSH (USB ב-Mac)״. השרת חייב לקבל את המפתח הציבורי שלו."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A macOS nem tudta ellenőrizni a rootshell társítását a következővel: %@. Nem kell visszaállítania a kulcsot vagy a PIN-kódot. USB biztonsági kulcsok esetén a Natív OpenSSH biztonsági kulcs (Mac USB) segítségével külön kulcsot hozhat létre vagy importálhat. A szervernek el kell fogadnia annak nyilvános kulcsát."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS non è riuscito a verificare l'associazione di rootshell con %@. Non è necessario reimpostare la chiave o il PIN. Per le chiavi di sicurezza USB, puoi creare o importare una chiave separata con Chiave di sicurezza OpenSSH nativa (USB su Mac). Il server deve accettarne la chiave pubblica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOSはrootshellと%@の関連付けを確認できませんでした。キーやPINをリセットする必要はありません。USBセキュリティキーの場合は、「ネイティブOpenSSHセキュリティキー（Mac USB）」で別のキーを作成または読み込むことができます。サーバがその公開鍵を受け入れる必要があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS가 rootshell과 %@ 간의 연결을 확인하지 못했습니다. 키나 PIN을 재설정할 필요는 없습니다. USB 보안 키의 경우 기본 OpenSSH 보안 키 (Mac USB)에서 별도의 키를 생성하거나 가져올 수 있습니다. 서버가 해당 공개 키를 허용해야 합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS kunne ikke bekrefte rootshells tilknytning til %@. Du trenger ikke å tilbakestille nøkkelen eller PIN-koden. For USB-sikkerhetsnøkler kan du opprette eller importere en separat nøkkel med Innebygd OpenSSH-sikkerhetsnøkkel (Mac USB). Tjeneren må godta den offentlige nøkkelen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS kon de koppeling van rootshell met %@ niet verifiëren. U hoeft uw sleutel of PIN niet te resetten. Voor USB-beveiligingssleutels kunt u een aparte sleutel maken of importeren met Native OpenSSH-beveiligingssleutel (Mac USB). De server moet de openbare sleutel ervan accepteren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS nie mógł zweryfikować powiązania rootshell z %@. Nie musisz resetować klucza ani PIN-u. W przypadku kluczy bezpieczeństwa USB możesz utworzyć lub zaimportować osobny klucz za pomocą opcji Natywny klucz bezpieczeństwa OpenSSH (USB w Macu). Serwer musi akceptować jego klucz publiczny."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O macOS não conseguiu verificar a associação do rootshell com %@. Você não precisa redefinir sua chave nem o PIN. Para chaves de segurança USB, você pode criar ou importar uma chave separada com Chave de Segurança OpenSSH Nativa (USB no Mac). O servidor precisa aceitar a chave pública dela."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O macOS não conseguiu verificar a associação do rootshell a %@. Não precisa de repor a chave nem o PIN. Para chaves de segurança USB, pode criar ou importar uma chave separada com Chave de segurança OpenSSH nativa (USB no Mac). O servidor tem de aceitar a respetiva chave pública."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS nu a putut verifica asocierea rootshell cu %@. Nu trebuie să resetezi cheia sau PIN-ul. Pentru cheile de securitate USB, poți crea sau importa o cheie separată cu Cheie de securitate OpenSSH nativă (USB pe Mac). Serverul trebuie să accepte cheia sa publică."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ni mogel preveriti povezave aplikacije rootshell z %@. Ključa ali kode PIN vam ni treba ponastaviti. Za varnostne ključe USB lahko z možnostjo Izvorni varnostni ključ OpenSSH (USB na Macu) ustvarite ali uvozite ločen ključ. Strežnik mora sprejeti njegov javni ključ."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS kunde inte verifiera rootshells koppling till %@. Du behöver inte återställa nyckeln eller PIN-koden. För USB-säkerhetsnycklar kan du skapa eller importera en separat nyckel med Inbyggd OpenSSH-säkerhetsnyckel (Mac USB). Servern måste godkänna dess publika nyckel."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS не вдалося перевірити зв'язок rootshell із %@. Скидати ключ або PIN-код не потрібно. Для USB-ключів безпеки можна створити або імпортувати окремий ключ за допомогою «Власний ключ безпеки OpenSSH (USB на Mac)». Сервер має приймати його відкритий ключ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS không thể xác minh liên kết của rootshell với %@. Bạn không cần đặt lại khóa hoặc PIN. Đối với khóa bảo mật USB, bạn có thể tạo hoặc nhập một khóa riêng bằng Khóa bảo mật OpenSSH gốc (USB trên Mac). Máy chủ phải chấp nhận khóa công khai của khóa đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 无法验证 rootshell 与 %@ 的关联。你无需重置密钥或 PIN。对于 USB 安全密钥，你可以使用“原生 OpenSSH 安全密钥（Mac USB）”创建或导入单独的密钥。服务器必须接受其公钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 無法驗證 rootshell 與 %@ 的關聯。你不需要重置金鑰或 PIN。若是 USB 安全金鑰，你可以使用「原生 OpenSSH 安全金鑰（Mac USB）」建立或匯入另一把金鑰。伺服器必須接受其公鑰。"
+          }
+        }
+      }
+    },
     "macOS will not release Antigravity's saved sign-in to a shell it did not start, so this connection cannot read it. Start tmux on that Mac once from its own desktop session and usage is read through the tmux server." : {
       "comment" : "Agent usage help when a remote Mac will not release Antigravity credentials",
       "localizations" : {
@@ -587091,6 +589411,161 @@
         }
       }
     },
+    "Natural Strip Scrolling" : {
+      "comment" : "Setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمرير طبيعي في الشريط"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desplaçament natural a la franja"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přirozené posouvání pruhu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naturlig scrolling i strimlen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Natürliches Scrollen im Streifen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desplazamiento natural en la franja"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luonnollinen nauhan vieritys"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Défilement naturel de la bande"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "גלילה טבעית ברצועה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Természetes görgetés a sávon"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scorrimento naturale della striscia"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ストリップのナチュラルスクロール"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스트립 자연스러운 스크롤"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naturlig rulling i stripen"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Natuurlijk scrollen in strook"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naturalne przewijanie paska"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rolagem Natural da Faixa"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deslocamento natural da faixa"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Derulare naturală pe bandă"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naravno drsenje traku"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naturlig rullning i remsan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Природна прокрутка смуги"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuộn tự nhiên trên dải cuộn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动条带自然滚动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲動條帶自然捲動"
+          }
+        }
+      }
+    },
     "Nature & Weather" : {
       "localizations" : {
         "ar" : {
@@ -587865,7 +590340,7 @@
       }
     },
     "Needs Sign-In" : {
-      "comment" : "Tailscale state",
+      "comment" : "Tailscale state\nVPN hero status: in-app Tailscale needs login",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -637922,6 +640397,316 @@
         }
       }
     },
+    "of %@" : {
+      "comment" : "VPN extension memory budget caption",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %@"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "z %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "af %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "von %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sur %@"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מתוך %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "di %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %@"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "av %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "van %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "z %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %@"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "din %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "od %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "av %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "з %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trên %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %@"
+          }
+        }
+      }
+    },
+    "of %lld" : {
+      "comment" : "VPN active flows out of total connections this session",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من %lld"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %lld"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "z %lld"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "af %lld"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "von %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %lld"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sur %lld"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מתוך %lld"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %lld"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "di %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %lld"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %lld"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "av %lld"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "van %lld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "z %lld"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %lld"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de %lld"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "din %lld"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "od %lld"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "av %lld"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "з %lld"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trên %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ %lld"
+          }
+        }
+      }
+    },
     "Off" : {
       "comment" : "Agent notification policy: never notify\nKeyboard effect area: none\nMod-tap: no active rules\nSSHFP host key verification mode\nScreen Sharing clipboard sync default\nScreen Sharing three-finger swipe action\nSetting value display\nSettings VPN row: nothing running\nSettings status: disabled\nTailscale SSH egress state\nTailscale state\nTask notification policy: never notify\nToggle state: disabled\nTrackpad cursor scroll strip: disabled\nTwo-finger long press: gesture disabled\nVNC keyboard toolbar preference",
       "localizations" : {
@@ -643484,6 +646269,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "線上搜尋建議"
+          }
+        }
+      }
+    },
+    "Only a pair of key-remap entries swapping Command and Option is supported." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يُدعم إلا زوج واحد من إدخالات إعادة تعيين المفاتيح يبدّل بين Command وOption."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Només s'admet un parell d'entrades key-remap que intercanviïn Ordre i Option."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podporována je pouze dvojice položek přemapování kláves, která prohazuje Command a Option."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun et par key-remap-poster, der bytter om på Command og Option, understøttes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur ein Paar von key-remap-Einträgen, das Befehlstaste und Wahltaste tauscht, wird unterstützt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se admite un par de entradas key-remap que intercambien Comando y Option."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vain näppäinten uudelleenmäärityspari, joka vaihtaa Commandin ja Optionin keskenään, on tuettu."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seule une paire d’entrées key-remap intervertissant Commande et Option est prise en charge."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "נתמך רק זוג רשומות של מיפוי מקשים שמחליף בין Command ל-Option."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Csak a Command és az Option billentyűt felcserélő billentyű-újrakiosztási bejegyzéspár támogatott."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È supportata solo una coppia di voci key-remap che scambia Comando e Opzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CommandとOptionを入れ替えるキーリマップ項目のペアのみがサポートされています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command와 Option을 서로 바꾸는 키 리매핑 항목 한 쌍만 지원됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bare et par tastetilordninger som bytter Command og Option, støttes."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alleen een paar toetstoewijzingen dat Command en Option verwisselt, wordt ondersteund."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsługiwana jest tylko para wpisów mapowania klawiszy zamieniająca Command i Option."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Somente um par de entradas de remapeamento de teclas que troque Comando e Option é compatível."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só é suportado um par de entradas de remapeamento de teclas que troque Comando e Option."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este acceptată doar o pereche de intrări de reatribuire a tastelor care interschimbă Comandă și Option."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podprt je samo par vnosov za preslikavo tipk, ki zamenja Command in Option."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endast ett par tangentommappningar som byter Kommando och Option stöds."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підтримується лише пара записів перепризначення клавіш, що міняє місцями Command і Option."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ hỗ trợ một cặp mục ánh xạ lại phím hoán đổi Command và Option."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅支持一对交换 Command 与 Option 的按键重映射条目。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅支援一對交換 Command 與 Option 的按鍵重新對應項目。"
           }
         }
       }
@@ -768195,6 +771134,160 @@
         }
       }
     },
+    "Reset Command and Option" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة تعيين Command وOption"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restableix Ordre i Option"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovit Command a Option"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nulstil Command og Option"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Befehlstaste und Wahltaste zurücksetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer Comando y Option"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palauta Command ja Option"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser Commande et Option"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אפס את Command ו-Option"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command és Option visszaállítása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina Comando e Opzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CommandとOptionをリセット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command 및 Option 재설정"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tilbakestill Command og Option"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command en Option herstellen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resetuj Command i Option"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir Comando e Option"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repor Comando e Option"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resetează Comandă și Option"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponastavi Command in Option"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Återställ Kommando och Option"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скинути Command і Option"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đặt lại Command và Option"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置 Command 与 Option"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置 Command 與 Option"
+          }
+        }
+      }
+    },
     "Reset Connections" : {
       "comment" : "HTTP capture: close existing connections",
       "localizations" : {
@@ -788312,7 +791405,7 @@
       }
     },
     "rootshell Only" : {
-      "comment" : "Tailscale in-app mode\nTailscale mode: in-app networking\nVPN hero badge when Tailscale runs in-app",
+      "comment" : "Tailscale in-app mode\nTailscale mode: in-app networking",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -809933,6 +813026,161 @@
         }
       }
     },
+    "Scroll Acceleration" : {
+      "comment" : "Setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تسريع التمرير"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceleració del desplaçament"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zrychlení posouvání"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrollacceleration"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll-Beschleunigung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceleración del desplazamiento"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vierityksen kiihtyvyys"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accélération du défilement"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "האצת גלילה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görgetési gyorsítás"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accelerazione di scorrimento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクロールの加速"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크롤 가속"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rulleakselerasjon"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrollversnelling"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przyspieszenie przewijania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceleração da Rolagem"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceleração do deslocamento"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accelerare derulare"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pospešek drsenja"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rullningsacceleration"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прискорення прокрутки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gia tốc cuộn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动加速"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲動加速"
+          }
+        }
+      }
+    },
     "Scroll down over the tab bar for live previews." : {
       "localizations" : {
         "ar" : {
@@ -811318,6 +814566,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "向上翻頁"
+          }
+        }
+      }
+    },
+    "Scroll Speed" : {
+      "comment" : "Setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سرعة التمرير"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocitat de desplaçament"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rychlost posouvání"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrollhastighed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll-Geschwindigkeit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidad de desplazamiento"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vieritysnopeus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vitesse de défilement"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מהירות גלילה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görgetési sebesség"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocità di scorrimento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクロール速度"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크롤 속도"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rullehastighet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrollsnelheid"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szybkość przewijania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidade da Rolagem"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidade do deslocamento"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viteză derulare"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hitrost drsenja"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rullningshastighet"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Швидкість прокрутки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tốc độ cuộn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动速度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲動速度"
           }
         }
       }
@@ -839729,6 +843132,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作階段排序方式"
+          }
+        }
+      }
+    },
+    "Session time" : {
+      "comment" : "VPN hero accessibility label for the connected duration",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مدة الجلسة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temps de sessió"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doba relace"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessionstid"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sitzungsdauer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiempo de sesión"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Istunnon kesto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durée de la session"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "משך ההפעלה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Munkamenet időtartama"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durata della sessione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セッション時間"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 시간"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Økttid"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessieduur"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czas sesji"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tempo de sessão"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tempo de sessão"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durata sesiunii"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trajanje seje"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessionstid"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тривалість сеансу"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thời gian phiên"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话时长"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作階段時間"
           }
         }
       }
@@ -874990,6 +878548,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "絲綢"
+          }
+        }
+      }
+    },
+    "Since" : {
+      "comment" : "VPN hero spec: time the connection started",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "منذ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des de"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Od"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siden"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desde"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alkaen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depuis"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מאז"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kezdete"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Da"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始時刻"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작 시간"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siden"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sinds"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Od"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desde"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desde"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De la"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Od"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sedan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Від"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Từ lúc"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始于"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始於"
           }
         }
       }
@@ -918128,6 +921841,315 @@
         }
       }
     },
+    "Swap Command and Option" : {
+      "comment" : "Hardware keyboard setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبديل Command وOption"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intercanvia Ordre i Option"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prohodit Command a Option"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Byt om på Command og Option"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Befehlstaste und Wahltaste tauschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intercambiar Comando y Option"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaihda Command ja Option keskenään"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intervertir Commande et Option"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "החלף בין Command ל-Option"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command és Option felcserélése"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scambia Comando e Opzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CommandとOptionを入れ替える"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command와 Option 바꾸기"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bytt Command og Option"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command en Option verwisselen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamień Command i Option"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar Comando e Option"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar Comando e Option"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interschimbă Comandă și Option"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamenjaj Command in Option"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Byt Kommando och Option"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поміняти місцями Command і Option"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoán đổi Command và Option"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交换 Command 与 Option"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交換 Command 與 Option"
+          }
+        }
+      }
+    },
+    "Swap Command and Option → %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبديل Command وOption → %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intercanvia Ordre i Option → %@"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prohodit Command a Option → %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Byt om på Command og Option → %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Befehlstaste und Wahltaste tauschen → %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intercambiar Comando y Option → %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaihda Command ja Option keskenään → %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intervertir Commande et Option → %@"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "החלף בין Command ל-Option → %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command és Option felcserélése → %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scambia Comando e Opzione → %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CommandとOptionを入れ替える → %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command와 Option 바꾸기 → %@"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bytt Command og Option → %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command en Option verwisselen → %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamień Command i Option → %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar Comando e Option → %@"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar Comando e Option → %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interschimbă Comandă și Option → %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamenjaj Command in Option → %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Byt Kommando och Option → %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поміняти місцями Command і Option → %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoán đổi Command và Option → %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交换 Command 与 Option → %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交換 Command 與 Option → %@"
+          }
+        }
+      }
+    },
     "Swap left and right swipe bindings" : {
       "localizations" : {
         "ar" : {
@@ -932787,6 +936809,314 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "系統鍵盤工具列"
+          }
+        }
+      }
+    },
+    "System shortcuts such as ⌘Tab and ⌘. stay unchanged. Quit (⌘Q), Hide (⌘H) and Minimize (⌘M) keep their default shortcuts unless rebound." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبقى اختصارات النظام مثل ⌘Tab و⌘. دون تغيير. تحتفظ أوامر «إنهاء» (⌘Q) و«إخفاء» (⌘H) و«تصغير» (⌘M) باختصاراتها الافتراضية ما لم يُعَد تعيينها."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les dreceres del sistema com ara ⌘Tab i ⌘. no canvien. Surt (⌘Q), Amaga (⌘H) i Minimitza (⌘M) mantenen les dreceres per defecte tret que es reassignin."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systémové zkratky jako ⌘Tab a ⌘. zůstávají beze změny. Ukončit (⌘Q), Skrýt (⌘H) a Minimalizovat (⌘M) si ponechají výchozí zkratky, pokud je nepřiřadíte jinak."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemgenveje som ⌘Tab og ⌘. forbliver uændrede. Afslut (⌘Q), Skjul (⌘H) og Minimer (⌘M) beholder deres standardgenveje, medmindre de tildeles igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemkurzbefehle wie ⌘Tab und ⌘. bleiben unverändert. Beenden (⌘Q), Ausblenden (⌘H) und Minimieren (⌘M) behalten ihre Standardkurzbefehle, sofern sie nicht neu belegt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los atajos del sistema como ⌘Tab y ⌘. no cambian. Salir (⌘Q), Ocultar (⌘H) y Minimizar (⌘M) conservan sus atajos predeterminados salvo que se reasignen."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Järjestelmän pikanäppäimet, kuten ⌘Tab ja ⌘., pysyvät ennallaan. Lopeta (⌘Q), Piilota (⌘H) ja Pienennä (⌘M) säilyttävät oletuspikanäppäimensä, ellei niitä määritetä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les raccourcis système comme ⌘Tab et ⌘. restent inchangés. Quitter (⌘Q), Masquer (⌘H) et Réduire (⌘M) conservent leurs raccourcis par défaut, sauf s’ils sont réattribués."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "קיצורי מערכת כמו ⌘Tab ו-⌘. נשארים ללא שינוי. ״צא״ (⌘Q), ״הסתר״ (⌘H) ו״מזער״ (⌘M) שומרים על קיצורי ברירת המחדל שלהם, אלא אם הוקצו מחדש."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A rendszerszintű billentyűparancsok, például a ⌘Tab és a ⌘., nem változnak. A Kilépés (⌘Q), az Elrejtés (⌘H) és a Minimalizálás (⌘M) megtartja az alapértelmezett billentyűparancsát, hacsak át nem rendeli őket."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le scorciatoie di sistema come ⌘Tab e ⌘. restano invariate. Esci (⌘Q), Nascondi (⌘H) e Riduci a icona (⌘M) mantengono le scorciatoie predefinite, a meno che non vengano riassegnate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tabや⌘.などのシステムショートカットは変わりません。終了（⌘Q）、非表示（⌘H）、最小化（⌘M）は、割り当てを変更しない限りデフォルトのショートカットのままです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 및 ⌘. 같은 시스템 단축키는 변경되지 않습니다. 종료(⌘Q), 숨기기(⌘H), 최소화(⌘M)는 다시 지정하지 않는 한 기본 단축키를 유지합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemsnarveier som ⌘Tab og ⌘. forblir uendret. Avslutt (⌘Q), Skjul (⌘H) og Minimer (⌘M) beholder standardsnarveiene sine med mindre de tilordnes på nytt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systeemsneltoetsen zoals ⌘Tab en ⌘. blijven ongewijzigd. Stop (⌘Q), Verberg (⌘H) en Minimaliseer (⌘M) behouden hun standaardsneltoetsen, tenzij ze opnieuw zijn toegewezen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skróty systemowe, takie jak ⌘Tab i ⌘., pozostają bez zmian. Zakończ (⌘Q), Ukryj (⌘H) i Minimalizuj (⌘M) zachowują domyślne skróty, chyba że zostaną przypisane ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atalhos do sistema como ⌘Tab e ⌘. permanecem inalterados. Encerrar (⌘Q), Ocultar (⌘H) e Minimizar (⌘M) mantêm seus atalhos padrão, a menos que sejam reatribuídos."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os atalhos do sistema, como ⌘Tab e ⌘., mantêm-se inalterados. Sair (⌘Q), Ocultar (⌘H) e Minimizar (⌘M) mantêm os atalhos predefinidos, a menos que sejam reatribuídos."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scurtăturile de sistem precum ⌘Tab și ⌘. rămân neschimbate. Ieșire (⌘Q), Ascunde (⌘H) și Minimizează (⌘M) își păstrează scurtăturile implicite, dacă nu sunt reatribuite."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistemske bližnjice, kot sta ⌘Tab in ⌘., ostanejo nespremenjene. Končaj (⌘Q), Skrij (⌘H) in Minimiraj (⌘M) ohranijo privzete bližnjice, razen če jih dodelite drugače."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemgenvägar som ⌘Tab och ⌘. ändras inte. Avsluta (⌘Q), Dölj (⌘H) och Minimera (⌘M) behåller sina standardgenvägar om de inte tilldelas om."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Системні скорочення, як-от ⌘Tab і ⌘., не змінюються. «Завершити» (⌘Q), «Сховати» (⌘H) і «Згорнути» (⌘M) зберігають типові скорочення, якщо їх не перепризначено."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các phím tắt hệ thống như ⌘Tab và ⌘. không thay đổi. Thoát (⌘Q), Ẩn (⌘H) và Thu nhỏ (⌘M) giữ phím tắt mặc định trừ khi được gán lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 和 ⌘. 等系统快捷键保持不变。除非重新绑定，否则退出（⌘Q）、隐藏（⌘H）和最小化（⌘M）保留其默认快捷键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 和 ⌘. 等系統快速鍵維持不變。除非重新指定，否則結束（⌘Q）、隱藏（⌘H）和縮到最小（⌘M）會保留其預設快速鍵。"
+          }
+        }
+      }
+    },
+    "System shortcuts such as ⌘Tab and ⌘. stay unchanged. Use the menus to quit, hide or minimize while the terminal is focused." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبقى اختصارات النظام مثل ⌘Tab و⌘. دون تغيير. استخدم القوائم للإنهاء أو الإخفاء أو التصغير أثناء التركيز على الطرفية."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les dreceres del sistema com ara ⌘Tab i ⌘. no canvien. Feu servir els menús per sortir, amagar o minimitzar mentre el terminal té el focus."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systémové zkratky jako ⌘Tab a ⌘. zůstávají beze změny. Když je terminál aktivní, použijte k ukončení, skrytí nebo minimalizaci nabídky."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemgenveje som ⌘Tab og ⌘. forbliver uændrede. Brug menuerne til at afslutte, skjule eller minimere, mens terminalen har fokus."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemkurzbefehle wie ⌘Tab und ⌘. bleiben unverändert. Verwenden Sie die Menüs zum Beenden, Ausblenden oder Minimieren, solange das Terminal fokussiert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los atajos del sistema como ⌘Tab y ⌘. no cambian. Usa los menús para salir, ocultar o minimizar mientras el terminal tiene el foco."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Järjestelmän pikanäppäimet, kuten ⌘Tab ja ⌘., pysyvät ennallaan. Käytä valikoita lopettamiseen, piilottamiseen tai pienentämiseen, kun pääte on aktiivisena."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les raccourcis système comme ⌘Tab et ⌘. restent inchangés. Utilisez les menus pour quitter, masquer ou réduire lorsque le terminal est actif."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "קיצורי מערכת כמו ⌘Tab ו-⌘. נשארים ללא שינוי. כשהמיקוד בטרמינל, השתמש בתפריטים כדי לצאת, להסתיר או למזער."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A rendszerszintű billentyűparancsok, például a ⌘Tab és a ⌘., nem változnak. Ha a terminál van fókuszban, a kilépéshez, elrejtéshez vagy minimalizáláshoz használja a menüket."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le scorciatoie di sistema come ⌘Tab e ⌘. restano invariate. Usa i menu per uscire, nascondere o ridurre a icona quando il terminale è attivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tabや⌘.などのシステムショートカットは変わりません。ターミナルにフォーカスがあるときに終了、非表示、最小化するには、メニューを使用してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 및 ⌘. 같은 시스템 단축키는 변경되지 않습니다. 터미널에 포커스가 있을 때 종료, 숨기기 또는 최소화하려면 메뉴를 사용하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemsnarveier som ⌘Tab og ⌘. forblir uendret. Bruk menyene til å avslutte, skjule eller minimere mens terminalen har fokus."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systeemsneltoetsen zoals ⌘Tab en ⌘. blijven ongewijzigd. Gebruik de menu's om te stoppen, te verbergen of te minimaliseren terwijl de terminal actief is."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skróty systemowe, takie jak ⌘Tab i ⌘., pozostają bez zmian. Aby zakończyć, ukryć lub zminimalizować, gdy terminal jest aktywny, użyj menu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atalhos do sistema como ⌘Tab e ⌘. permanecem inalterados. Use os menus para encerrar, ocultar ou minimizar enquanto o terminal estiver em foco."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os atalhos do sistema, como ⌘Tab e ⌘., mantêm-se inalterados. Use os menus para sair, ocultar ou minimizar enquanto o terminal estiver em foco."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scurtăturile de sistem precum ⌘Tab și ⌘. rămân neschimbate. Folosește meniurile pentru a ieși, a ascunde sau a minimiza cât timp terminalul este activ."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistemske bližnjice, kot sta ⌘Tab in ⌘., ostanejo nespremenjene. Ko je terminal v fokusu, za končanje, skrivanje ali minimiranje uporabite menije."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemgenvägar som ⌘Tab och ⌘. ändras inte. Använd menyerna för att avsluta, gömma eller minimera när terminalen är i fokus."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Системні скорочення, як-от ⌘Tab і ⌘., не змінюються. Щоб завершити, сховати або згорнути програму, коли фокус у терміналі, скористайтеся меню."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các phím tắt hệ thống như ⌘Tab và ⌘. không thay đổi. Dùng menu để thoát, ẩn hoặc thu nhỏ khi terminal đang có tiêu điểm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 和 ⌘. 等系统快捷键保持不变。终端处于焦点时，请使用菜单来退出、隐藏或最小化。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘Tab 和 ⌘. 等系統快速鍵維持不變。終端機處於焦點時，請使用選單來結束、隱藏或縮到最小。"
           }
         }
       }
@@ -949933,6 +954263,7 @@
       }
     },
     "TCP %lld" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -971890,6 +976221,160 @@
         }
       }
     },
+    "The key name is also stored on your security key." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يُخزَّن اسم المفتاح أيضًا على مفتاح الأمان."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El nom de la clau també es desa a la vostra clau de seguretat."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Název klíče se uloží také do vašeho bezpečnostního klíče."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøglenavnet gemmes også på din sikkerhedsnøgle."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Schlüsselname wird auch auf Ihrem Sicherheitsschlüssel gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El nombre de la clave también se guarda en tu clave de seguridad."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaimen nimi tallennetaan myös turva-avaimeesi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom de la clé est aussi enregistré sur votre clé de sécurité."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "שם המפתח נשמר גם במפתח האבטחה שלך."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A kulcs neve a biztonsági kulcson is tárolódik."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il nome della chiave viene salvato anche sulla tua chiave di sicurezza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キー名はセキュリティキーにも保存されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 이름은 보안 키에도 저장됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøkkelnavnet lagres også på sikkerhetsnøkkelen din."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De sleutelnaam wordt ook op uw beveiligingssleutel opgeslagen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nazwa klucza jest też zapisywana na kluczu bezpieczeństwa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O nome da chave também é armazenado na sua chave de segurança."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O nome da chave também é guardado na sua chave de segurança."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numele cheii este stocat și pe cheia de securitate."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ime ključa je shranjeno tudi na vašem varnostnem ključu."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyckelnamnet lagras även på din säkerhetsnyckel."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Назва ключа також зберігається на вашому ключі безпеки."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tên khóa cũng được lưu trên khóa bảo mật của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥名称也会存储在你的安全密钥上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰名稱也會儲存在你的安全金鑰上。"
+          }
+        }
+      }
+    },
     "The key reference stays on this device and is excluded from backups." : {
       "localizations" : {
         "ar" : {
@@ -983152,6 +987637,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所選的 OpenAI 模型不支援調整 temperature"
+          }
+        }
+      }
+    },
+    "The selected security key was disconnected. Choose a key again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم فصل مفتاح الأمان المحدد. اختر مفتاحًا مرة أخرى."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clau de seguretat seleccionada s'ha desconnectat. Torneu a triar una clau."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybraný bezpečnostní klíč byl odpojen. Vyberte klíč znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den valgte sikkerhedsnøgle blev frakoblet. Vælg en nøgle igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der ausgewählte Sicherheitsschlüssel wurde getrennt. Wählen Sie erneut einen Schlüssel aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clave de seguridad seleccionada se ha desconectado. Elige una clave de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valittu turva-avain irrotettiin. Valitse avain uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé de sécurité sélectionnée a été déconnectée. Choisissez de nouveau une clé."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מפתח האבטחה שנבחר נותק. בחר מפתח שוב."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A kiválasztott biztonsági kulcs le lett választva. Válasszon újra kulcsot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La chiave di sicurezza selezionata è stata scollegata. Scegli di nuovo una chiave."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したセキュリティキーが取り外されました。もう一度キーを選択してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 보안 키의 연결이 끊어졌습니다. 키를 다시 선택하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den valgte sikkerhetsnøkkelen ble koblet fra. Velg en nøkkel på nytt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De geselecteerde beveiligingssleutel is losgekoppeld. Kies opnieuw een sleutel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybrany klucz bezpieczeństwa został odłączony. Wybierz klucz ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A chave de segurança selecionada foi desconectada. Escolha uma chave novamente."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A chave de segurança selecionada foi desligada. Escolha novamente uma chave."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheia de securitate selectată a fost deconectată. Alege din nou o cheie."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izbrani varnostni ključ je bil odklopljen. Znova izberite ključ."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den valda säkerhetsnyckeln kopplades från. Välj en nyckel igen."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вибраний ключ безпеки від'єднано. Виберіть ключ ще раз."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa bảo mật đã chọn đã bị ngắt kết nối. Hãy chọn lại khóa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选安全密钥已断开连接。请重新选择密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所選的安全金鑰已中斷連接。請重新選擇金鑰。"
           }
         }
       }
@@ -1014044,6 +1018683,160 @@
         }
       }
     },
+    "This rule takes priority over app shortcuts in the terminal. To keep Command shortcuts available, leave the other Command key unchanged or set another key to hold Command." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تأخذ هذه القاعدة الأولوية على اختصارات التطبيق في الطرفية. للإبقاء على اختصارات Command متاحة، اترك مفتاح Command الآخر دون تغيير أو عيّن مفتاحًا آخر ليعمل كمفتاح Command عند الاستمرار بالضغط عليه."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquesta regla té prioritat sobre les dreceres de les apps al terminal. Per mantenir disponibles les dreceres d'Ordre, deixeu sense canvis l'altra tecla Ordre o configureu una altra tecla perquè faci d'Ordre en mantenir-la premuda."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toto pravidlo má v terminálu přednost před zkratkami aplikace. Chcete-li zachovat dostupné zkratky Command, ponechte druhou klávesu Command beze změny nebo nastavte jinou klávesu, která bude držet Command."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne regel har forrang for appgenveje i terminalen. Hvis Command-genveje skal forblive tilgængelige, skal du lade den anden Command-tast være uændret eller indstille en anden tast til at holde Command."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Regel hat im Terminal Vorrang vor App-Kurzbefehlen. Damit Kurzbefehle mit der Befehlstaste verfügbar bleiben, lassen Sie die andere Befehlstaste unverändert oder legen Sie eine andere Taste fest, die beim Halten als Befehlstaste dient."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta regla tiene prioridad sobre los atajos de apps en el terminal. Para mantener disponibles los atajos de Comando, deja sin cambios la otra tecla Comando o configura otra tecla que actúe como Comando al mantenerla pulsada."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä sääntö on päätteessä etusijalla sovellusten pikanäppäimiin nähden. Jos haluat pitää Command-pikanäppäimet käytettävissä, jätä toinen Command-näppäin ennalleen tai aseta jokin toinen näppäin pitämään Commandia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette règle a priorité sur les raccourcis d’app dans le terminal. Pour garder les raccourcis Commande disponibles, laissez l’autre touche Commande inchangée ou configurez une autre touche pour maintenir Commande."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "כלל זה מקבל עדיפות על פני קיצורי האפליקציה בטרמינל. כדי שקיצורי Command יישארו זמינים, השאר את מקש ה-Command השני ללא שינוי או הגדר מקש אחר שיפעל כ-Command מוחזק."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a szabály a terminálban elsőbbséget élvez az alkalmazás billentyűparancsaival szemben. Ha a Command billentyűparancsokat elérhetően szeretné tartani, hagyja változatlanul a másik Command billentyűt, vagy állítson be egy másik billentyűt, amely lenyomva tartott Commandként működik."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa regola ha la precedenza sulle scorciatoie per app nel terminale. Per mantenere disponibili le scorciatoie di Comando, lascia invariato l'altro tasto Comando o imposta un altro tasto che funga da Comando quando è tenuto premuto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このルールはターミナル内でアプリのショートカットより優先されます。Commandショートカットを使えるようにするには、もう一方のCommandキーを変更しないでおくか、別のキーを長押しでCommandになるように設定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 규칙은 터미널에서 앱 단축키보다 우선합니다. Command 단축키를 계속 사용하려면 다른 쪽 Command 키를 변경하지 않고 두거나, 다른 키를 길게 누르면 Command가 되도록 설정하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne regelen har forrang foran snarveier for apper i terminalen. For å beholde Command-snarveier tilgjengelige lar du den andre Command-tasten være uendret eller angir en annen tast til å holde Command."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze regel heeft voorrang op app-sneltoetsen in de terminal. Om Command-sneltoetsen beschikbaar te houden, laat je de andere Command-toets ongewijzigd of stel je een andere toets in om Command vast te houden."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta reguła ma w terminalu pierwszeństwo przed skrótami aplikacji. Aby skróty Command pozostały dostępne, pozostaw drugi klawisz Command bez zmian lub ustaw inny klawisz do przytrzymywania Command."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta regra tem prioridade sobre os atalhos de apps no terminal. Para manter os atalhos de Comando disponíveis, deixe a outra tecla Comando inalterada ou defina outra tecla para manter Comando pressionado."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta regra tem prioridade sobre os atalhos das apps no terminal. Para manter os atalhos de Comando disponíveis, deixe a outra tecla Comando inalterada ou defina outra tecla para manter Comando premido."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Această regulă are prioritate față de scurtăturile aplicațiilor în terminal. Pentru a păstra disponibile scurtăturile Comandă, lasă cealaltă tastă Comandă neschimbată sau setează altă tastă să țină apăsat Comandă."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To pravilo ima v terminalu prednost pred bližnjicami aplikacije. Če želite ohraniti bližnjice Command, pustite drugo tipko Command nespremenjeno ali nastavite drugo tipko, ki deluje kot pridržana tipka Command."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här regeln har företräde framför appgenvägar i terminalen. Om du vill behålla Kommando-genvägar lämnar du den andra Kommando-tangenten oförändrad eller ställer in en annan tangent att hålla ned Kommando."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У терміналі це правило має пріоритет над скороченнями програми. Щоб скорочення Command залишалися доступними, не змінюйте іншу клавішу Command або призначте іншу клавішу, яка діятиме як утримувана Command."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quy tắc này được ưu tiên hơn phím tắt của ứng dụng trong terminal. Để vẫn dùng được phím tắt Command, hãy giữ nguyên phím Command còn lại hoặc đặt một phím khác để giữ làm Command."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在终端中，此规则优先于 App 快捷键。若要保留 Command 快捷键，请保持另一个 Command 键不变，或将另一个键设为按住时作为 Command。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在終端機中，此規則優先於 App 快速鍵。若要保留 Command 快速鍵，請保持另一個 Command 鍵不變，或將另一個鍵設為按住時作為 Command。"
+          }
+        }
+      }
+    },
     "This server is asking you to identify yourself. Only send a certificate if you recognize the address. The connection may be reused during this session." : {
       "localizations" : {
         "ar" : {
@@ -1040018,6 +1044811,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "觸控捲動模式（舊版）"
+          }
+        }
+      }
+    },
+    "Touch the security key you want to use" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المس مفتاح الأمان الذي تريد استخدامه"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toqueu la clau de seguretat que voleu utilitzar"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotkněte se bezpečnostního klíče, který chcete použít"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rør ved den sikkerhedsnøgle, du vil bruge"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berühren Sie den Sicherheitsschlüssel, den Sie verwenden möchten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la clave de seguridad que quieres usar"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kosketa turva-avainta, jota haluat käyttää"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez la clé de sécurité que vous voulez utiliser"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "גע במפתח האבטחה שבו ברצונך להשתמש"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Érintse meg a használni kívánt biztonsági kulcsot"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca la chiave di sicurezza che vuoi usare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用するセキュリティキーにタッチしてください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용할 보안 키를 터치하세요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berør sikkerhetsnøkkelen du vil bruke"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raak de beveiligingssleutel aan die u wilt gebruiken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij klucza bezpieczeństwa, którego chcesz użyć"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque na chave de segurança que deseja usar"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque na chave de segurança que pretende utilizar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atinge cheia de securitate pe care vrei să o folosești"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotaknite se varnostnega ključa, ki ga želite uporabiti"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rör vid den säkerhetsnyckel du vill använda"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Торкніться ключа безпеки, який хочете використати"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạm vào khóa bảo mật bạn muốn dùng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触摸你要使用的安全密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "觸碰你要使用的安全金鑰"
           }
         }
       }
@@ -1081292,6 +1086239,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac Standalone 上的 USB"
+          }
+        }
+      }
+    },
+    "USB Security Key" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مفتاح أمان USB"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clau de seguretat USB"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB bezpečnostní klíč"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-sikkerhedsnøgle"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-Sicherheitsschlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave de seguridad USB"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-turva-avain"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé de sécurité USB"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מפתח אבטחה USB"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB biztonsági kulcs"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiave di sicurezza USB"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USBセキュリティキー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 보안 키"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-sikkerhetsnøkkel"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-beveiligingssleutel"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klucz bezpieczeństwa USB"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chave de Segurança USB"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chave de segurança USB"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheie de securitate USB"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varnostni ključ USB"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-säkerhetsnyckel"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-ключ безпеки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa bảo mật USB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 安全密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 安全金鑰"
           }
         }
       }
@@ -1131197,6 +1136298,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "翅膀拍動"
+          }
+        }
+      }
+    },
+    "With Swap Command and Option on, press the physical %@ key to trigger this rule." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند تشغيل «تبديل Command وOption»، اضغط على مفتاح %@ الفعلي لتشغيل هذه القاعدة."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amb «Intercanvia Ordre i Option» activat, premeu la tecla física %@ per activar aquesta regla."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Když je zapnuto Prohodit Command a Option, aktivujte toto pravidlo stisknutím fyzické klávesy %@."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Når Byt om på Command og Option er slået til, skal du trykke på den fysiske %@-tast for at udløse denne regel."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn „Befehlstaste und Wahltaste tauschen“ aktiviert ist, drücken Sie die physische Taste %@, um diese Regel auszulösen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con «Intercambiar Comando y Option» activado, pulsa la tecla física %@ para activar esta regla."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun Vaihda Command ja Option keskenään on käytössä, käynnistä tämä sääntö painamalla fyysistä %@-näppäintä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Intervertir Commande et Option activé, appuyez sur la touche physique %@ pour déclencher cette règle."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "כאשר ״החלף בין Command ל-Option״ מופעל, לחץ על המקש הפיזי %@ כדי להפעיל כלל זה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha a Command és Option felcserélése be van kapcsolva, a szabály aktiválásához nyomja meg a fizikai %@ billentyűt."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Scambia Comando e Opzione attivo, premi il tasto fisico %@ per attivare questa regola."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「CommandとOptionを入れ替える」がオンのときは、物理的な%@キーを押してこのルールを実行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command와 Option 바꾸기가 켜져 있으면 실제 %@ 키를 눌러 이 규칙을 실행하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Når Bytt Command og Option er på, trykker du på den fysiske %@-tasten for å utløse denne regelen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk met Command en Option verwisselen ingeschakeld op de fysieke %@-toets om deze regel te activeren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy opcja Zamień Command i Option jest włączona, naciśnij fizyczny klawisz %@, aby wywołać tę regułę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com Trocar Comando e Option ativado, pressione a tecla física %@ para acionar esta regra."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com Trocar Comando e Option ativado, prima a tecla física %@ para acionar esta regra."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cu Interschimbă Comandă și Option activat, apasă tasta fizică %@ pentru a declanșa această regulă."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ko je vklopljena možnost Zamenjaj Command in Option, pritisnite fizično tipko %@, da sprožite to pravilo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Med Byt Kommando och Option på trycker du på den fysiska %@-tangenten för att utlösa den här regeln."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Коли ввімкнено «Поміняти місцями Command і Option», натисніть фізичну клавішу %@, щоб запустити це правило."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi Hoán đổi Command và Option đang bật, hãy nhấn phím %@ vật lý để kích hoạt quy tắc này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启“交换 Command 与 Option”后，按下实体 %@ 键以触发此规则。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟「交換 Command 與 Option」後，按下實體 %@ 鍵以觸發此規則。"
           }
         }
       }
