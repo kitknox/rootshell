@@ -171,7 +171,13 @@ final class RexController {
 
     var choosingSessionHost = false
     /// Sessions shown as tab groups here.
-    private(set) var attachedSessionIDs: [String] = []
+    private(set) var attachedSessionIDs: [String] = [] {
+        didSet {
+            if oldValue != attachedSessionIDs { pendingSessionOrder = nil }
+        }
+    }
+    /// Sidebar-only preview until the server publishes its order.
+    private(set) var pendingSessionOrder: (id: UUID, sessions: [String])?
     /// How many windows each attached session has, for the session list.
     var windowCounts: [String: Int] = [:]
     /// The version of Rex the server runs, once it has said.
@@ -504,6 +510,7 @@ final class RexController {
     }
 
     private func resetSessionRequests() {
+        pendingSessionOrder = nil
         for task in attachments.values { task.cancel() }
         attachments.removeAll()
         windowPlacements.reset()
@@ -1199,10 +1206,22 @@ final class RexController {
         }
     }
 
-    func moveSession(_ move: RexMoveSession) {
+    func moveSession(_ move: RexMoveSession, preview: [String]? = nil) {
         guard let channel, isActive else { return }
+        let requestID = UUID()
+        pendingSessionOrder = preview.map { (requestID, $0) }
         perform {
-            try await self.outcome(of: channel.send("session.move", move))
+            defer {
+                if self.pendingSessionOrder?.id == requestID {
+                    self.pendingSessionOrder = nil
+                }
+            }
+            _ = try await channel.request("session.move", move, as: RexEmptyPayload.self)
+            // The response can beat the event. Confirm the order before
+            // releasing the preview if the event hasn't already done so.
+            if self.channel === channel, self.pendingSessionOrder?.id == requestID {
+                try await self.readSessions()
+            }
         }
     }
 

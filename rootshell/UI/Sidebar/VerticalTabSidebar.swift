@@ -331,7 +331,14 @@ struct VerticalTabSidebar: View {
 
     // System drag and drop; a custom drag gesture blocked scrolling.
     @State private var draggingRowID: UUID? = nil
-    @State private var draggingSectionID: String? = nil
+    @State private var draggingSectionID: TabGroupID? = nil
+    private struct RexSessionDrag {
+        let owner: UUID
+        let source: String
+        let original: [String]
+        var preview: [String]
+    }
+    @State private var rexSessionDrag: RexSessionDrag?
     @State private var dragAssignedGroup = false
     @State private var dragStateGeneration = 0
     @State private var dragStateExpirationTask: Task<Void, Never>?
@@ -402,10 +409,18 @@ struct VerticalTabSidebar: View {
         sheetAccentColor ?? .accentColor
     }
 
+    // All sessions on a server share one top-level sidebar position.
+    private func sectionFamily(_ id: TabGroupID) -> String {
+        guard id.kind == .rex else { return id.rawValue }
+        return String(id.rawValue.prefix { $0 != "/" })
+    }
+
     private var canReorderSections: Bool {
-        tabsModel.isGroupedModeEnabled
-            && searchText.isEmpty
-            && tabsModel.availableGroups.count > 1
+        guard tabsModel.isGroupedModeEnabled, searchText.isEmpty else { return false }
+        let groups = tabsModel.availableGroups
+        guard let first = groups.first else { return false }
+        let family = sectionFamily(first.id)
+        return groups.dropFirst().contains { sectionFamily($0.id) != family }
     }
 
     // MARK: Row Model
@@ -502,13 +517,23 @@ struct VerticalTabSidebar: View {
 
         var isDraggable: Bool { dragClass != .none }
 
+        // A nested row's raw slot need not be near its visible gateway.
+        var isFlatReorderTarget: Bool {
+            guard indentLevel == 0 else { return false }
+            switch kind {
+            case .flat, .gatewayHeader: return true
+            default: return false
+            }
+        }
+
         var sectionID: TabGroupID? {
             switch kind {
             case .groupHeader(let groupID, _, _, _, _):
                 return groupID
             case .gatewayHeader(_, _, let ownerID):
-                // A Rex server's sessions are sections of their own.
-                if RexController.controller(forGateway: ownerID) != nil { return nil }
+                if RexController.controller(forGateway: ownerID) != nil {
+                    return .rex(ownerID: ownerID, sessionID: "")
+                }
                 return tab.isHerdrGateway ? .herdr(ownerID: ownerID) : .tmux(ownerID: ownerID)
             case .flat, .windowRow, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
                     .herdrWorkspaceHeader, .herdrCoreTerminal:
@@ -639,12 +664,13 @@ struct VerticalTabSidebar: View {
             saveCollapsedGroups(from: previous, to: current)
         }
         .onChange(of: tabsModel.groupingInputsRevision) { _, _ in
-            if !canReorderSections {
+            if !canReorderSections && draggingSectionID?.kind != .rex {
                 draggingSectionID = nil
             }
         }
         .onChange(of: searchText) { _, _ in
-            if !canReorderSections {
+            if !searchText.isEmpty {
+                rexSessionDrag = nil
                 draggingSectionID = nil
             }
         }
@@ -1303,7 +1329,7 @@ struct VerticalTabSidebar: View {
     @ViewBuilder
     private func rowView(row: SidebarRow, rows: [SidebarRow], gatewayOwnerIDs: [UUID]) -> some View {
         let isDraggingTab = draggingRowID == row.tab.id && row.isDraggable
-        let isDraggingSection = draggingSectionID != nil && row.sectionID?.rawValue == draggingSectionID
+        let isDraggingSection = draggingSectionID != nil && row.sectionID == draggingSectionID
         let isDragging = isDraggingTab || isDraggingSection
         let hidesSourceDuringDrag = usesHiddenSourceDragPreview
         // Only while the sidebar owns the keyboard, or docked shows two highlights.
@@ -1472,6 +1498,7 @@ struct VerticalTabSidebar: View {
             isDraggable: rowIsDraggable(row),
             usesCustomPreview: hidesSourceDuringDrag,
             onDragStarted: {
+                rexSessionDrag = nil
                 if let projectID = draggableProjectSectionID(for: row) {
                     tabsModel.draggingProjectGroupID = projectID
                     draggingSectionID = nil
@@ -1481,7 +1508,13 @@ struct VerticalTabSidebar: View {
                     return NSItemProvider(object: projectID.rawValue as NSString)
                 }
                 if let sectionID = draggableSectionID(for: row) {
-                    draggingSectionID = sectionID.rawValue
+                    if case .groupHeader = row.kind, sectionID.kind == .rex, let session = row.tab.rexSessionId,
+                       let controller = RexController.controller(forTab: row.tab) {
+                        let ids = rexSessionsWithTabs(controller)
+                        rexSessionDrag = RexSessionDrag(owner: controller.gatewayUUID, source: session,
+                                                        original: ids, preview: ids)
+                    }
+                    draggingSectionID = sectionID
                     draggingRowID = nil
                     dragAssignedGroup = false
                     scheduleDragStateExpiration(rowID: nil, sectionID: sectionID.rawValue)
@@ -1526,6 +1559,7 @@ struct VerticalTabSidebar: View {
 
     private func clearLocalDragState() {
         cancelDragStateExpiration()
+        rexSessionDrag = nil
         draggingRowID = nil
         draggingSectionID = nil
         tabsModel.draggingProjectGroupID = nil
@@ -1549,7 +1583,8 @@ struct VerticalTabSidebar: View {
                 draggingRowID = nil
                 dragAssignedGroup = false
             }
-            if let sectionID, draggingSectionID == sectionID {
+            if let sectionID, draggingSectionID?.rawValue == sectionID {
+                rexSessionDrag = nil
                 draggingSectionID = nil
                 dragAssignedGroup = false
             }
@@ -1646,8 +1681,18 @@ struct VerticalTabSidebar: View {
     }
 
     private func draggableSectionID(for row: SidebarRow) -> TabGroupID? {
-        guard canReorderSections else { return nil }
-        return row.sectionID
+        guard let section = row.sectionID else { return nil }
+        if section.kind == .rex {
+            if case .groupHeader = row.kind {
+                guard let controller = RexController.controller(forTab: row.tab),
+                      controller.isActive, controller.pendingSessionOrder == nil else { return nil }
+                return section
+            }
+            if !tabsModel.isGroupedModeEnabled {
+                return attentionSortActive && attentionBadgesEnabled ? nil : section
+            }
+        }
+        return canReorderSections ? section : nil
     }
 
     private func draggableProjectSectionID(for row: SidebarRow) -> ProjectGroupID? {
@@ -2298,6 +2343,17 @@ struct VerticalTabSidebar: View {
             return
         }
 
+        if let drag = rexSessionDrag {
+            guard let target = rows.first(where: { $0.id == targetRowID })?.tab,
+                  target.isRexWindow, target.rexGatewayUUID == drag.owner,
+                  let session = target.rexSessionId,
+                  let moved = TabOrderRules.moving(drag.source, to: session, in: drag.preview) else { return }
+            withAnimation(.snappy(duration: 0.22, extraBounce: 0.0)) {
+                rexSessionDrag?.preview = moved
+            }
+            return
+        }
+
         if let draggingSectionID {
             handleSectionDragEntered(
                 draggingSectionID: draggingSectionID,
@@ -2411,37 +2467,47 @@ struct VerticalTabSidebar: View {
                 return
             }
 
-            // Only top-level rows: nested rows' raw indices don't match their position.
-            switch target.kind {
-            case .flat, .gatewayHeader:
-                break
-            case .groupHeader, .windowRow, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
-                    .herdrWorkspaceHeader, .herdrCoreTerminal:
-                return
+            guard target.isFlatReorderTarget else { return }
+            if let gateway = rexController(owning: target.tab)?.gatewayTabID {
+                moveFlatFamily(draggingID, to: gateway)
+            } else {
+                moveDraggedTab(draggingID, near: target.tab.id)
             }
-            moveDraggedTab(draggingID, near: target.tab.id)
         }
     }
 
+    private func moveFlatFamily(_ source: UUID, to destination: UUID) {
+        guard let moved = TabOrderRules.movingFamily(source, to: destination, in: tabsModel.tabs, family: {
+            $0.rexGatewayUUID.flatMap { RexController.controller(forGateway: $0)?.gatewayTabID } ?? $0.id
+        }) else { return }
+        onReorderClass(moved.map(\.id), source)
+    }
+
     private func handleSectionDragEntered(
-        draggingSectionID: String,
+        draggingSectionID: TabGroupID,
         targetRowID: String,
         rows: [SidebarRow]
     ) {
-        guard tabsModel.isGroupedModeEnabled,
-              canReorderSections,
-              let target = rows.first(where: { $0.id == targetRowID }),
-              let targetSectionID = containingSectionID(for: target)?.rawValue,
-              targetSectionID != draggingSectionID else { return }
+        guard let target = rows.first(where: { $0.id == targetRowID }) else { return }
+        if !tabsModel.isGroupedModeEnabled {
+            guard target.isFlatReorderTarget, !(attentionSortActive && attentionBadgesEnabled),
+                  let source = rows.first(where: { $0.sectionID == draggingSectionID }),
+                  case .gatewayHeader(_, _, let owner) = source.kind,
+                  let controller = RexController.controller(forGateway: owner),
+                  let gateway = controller.gatewayTabID else { return }
+            let destination = rexController(owning: target.tab)?.gatewayTabID ?? target.tab.id
+            moveFlatFamily(gateway, to: destination)
+            return
+        }
 
-        let knownGroups = tabsModel.orderedGroups.map { $0.id.rawValue }
-        guard let from = knownGroups.firstIndex(of: draggingSectionID),
-              let to = knownGroups.firstIndex(of: targetSectionID),
-              from != to else { return }
-
-        var nextOrder = knownGroups
-        let moved = nextOrder.remove(at: from)
-        nextOrder.insert(moved, at: to)
+        guard canReorderSections,
+              let destination = containingSectionID(for: target),
+              let moved = TabOrderRules.movingFamily(
+                sectionFamily(draggingSectionID), to: sectionFamily(destination),
+                in: tabsModel.orderedGroups.map(\.id), family: sectionFamily
+              )
+        else { return }
+        let nextOrder = moved.map(\.rawValue)
 
         withAnimation(.snappy(duration: 0.22, extraBounce: 0.0)) {
             tabsModel.sidebarGroupOrder = nextOrder
@@ -2450,10 +2516,7 @@ struct VerticalTabSidebar: View {
     }
 
     private func containingSectionID(for row: SidebarRow) -> TabGroupID? {
-        if let sectionID = row.sectionID {
-            return sectionID
-        }
-        return tabsModel.effectiveGroupID(for: row.tab)
+        row.sectionID ?? tabsModel.effectiveGroupID(for: row.tab)
     }
 
     private func firstMoveTarget(inGroup groupID: TabGroupID, excluding draggingID: UUID) -> UUID? {
@@ -2508,6 +2571,14 @@ struct VerticalTabSidebar: View {
             return true
         }
         if draggingSectionID != nil {
+            if let drag = rexSessionDrag,
+               let controller = RexController.controller(forGateway: drag.owner),
+               rexSessionsWithTabs(controller) == drag.original,
+               let index = drag.preview.firstIndex(of: drag.source),
+               let move = controller.sessionList.move(drag.source, to: drag.original[index]) {
+                controller.moveSession(move, preview: drag.preview)
+            }
+            rexSessionDrag = nil
             draggingSectionID = nil
             draggingRowID = nil
             dragAssignedGroup = false
@@ -2915,8 +2986,15 @@ struct VerticalTabSidebar: View {
         guard !collapsed else { return rows }
 
         let shown = isFiltering ? (headerMatches ? windows : matching) : windows
-        let showsSessions = rexSessionsWithTabs(controller).count > 1
-        for sessionID in controller.attachedSessionIDs {
+        var sessionIDs = rexSessionsWithTabs(controller)
+        if let pending = controller.pendingSessionOrder?.sessions, Set(pending) == Set(sessionIDs) {
+            sessionIDs = pending
+        }
+        if let drag = rexSessionDrag, drag.owner == ownerID, drag.original == sessionIDs {
+            sessionIDs = drag.preview
+        }
+        let showsSessions = sessionIDs.count > 1
+        for sessionID in sessionIDs {
             let members = shown.filter { $0.rexSessionId == sessionID }
             guard let first = members.first else { continue }
             var indent = 1

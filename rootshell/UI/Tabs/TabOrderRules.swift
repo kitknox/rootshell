@@ -39,6 +39,18 @@ nonisolated enum TabOrderRules {
         return result
     }
 
+    /// Sidebar families appear at their first member even when their raw
+    /// slots are scattered. Move the entire family, preserving sibling order.
+    static func movingFamily<ID, Key: Hashable>(
+        _ source: Key, to target: Key, in order: [ID], family: (ID) -> Key
+    ) -> [ID]? {
+        var seen = Set<Key>()
+        let keys = order.map(family).filter { seen.insert($0).inserted }
+        guard let moved = moving(source, to: target, in: keys) else { return nil }
+        let members = Dictionary(grouping: order, by: family)
+        return moved.flatMap { members[$0] ?? [] }
+    }
+
     /// Replaces only the slots occupied by `orderedIDs`, preserving every
     /// unrelated identity's position.
     static func replacingSubsequence<ID: Hashable>(

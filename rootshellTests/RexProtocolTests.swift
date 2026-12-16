@@ -275,6 +275,19 @@ final class RexSessionManagementTests: XCTestCase {
         XCTAssertNil(group(nil, "a", ["a": 0]))
     }
 
+    func testSessionDragUsesServerOrder() throws {
+        var list = RexSessionList(sessions: summaries(["a", "b", "c", "hidden", "d"]))
+        XCTAssertNil(list.move("a", to: "a"))
+        XCTAssertNil(list.move("gone", to: "b"))
+        XCTAssertNil(list.move("a", to: "gone"))
+        let move = try XCTUnwrap(list.move("a", to: "c"))
+        XCTAssertEqual(move.beforeSessionId, "hidden")
+        XCTAssertTrue(list.moved(move.sessionId, before: move.beforeSessionId, at: 1))
+        XCTAssertEqual(list.ids, ["b", "c", "a", "hidden", "d"])
+        XCTAssertEqual(list.move("d", to: "b"), RexMoveSession(sessionId: "d", beforeSessionId: "b"))
+        XCTAssertEqual(list.move("b", to: "d"), RexMoveSession(sessionId: "b", beforeSessionId: nil))
+    }
+
     func testSessionNavigationAndServerMoves() throws {
         var list = RexSessionList(sessions: summaries(["a", "b", "c"]))
         XCTAssertEqual(list.neighbor(of: "a", forward: false, wrap: true), "c")

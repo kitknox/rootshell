@@ -116,7 +116,17 @@ nonisolated struct RexSessionList {
 
     func move(_ id: String, up: Bool) -> RexMoveSession? {
         guard let other = neighbor(of: id, forward: !up, wrap: false) else { return nil }
-        return RexMoveSession(sessionId: id, beforeSessionId: up ? other : neighbor(of: other, forward: true, wrap: false))
+        return move(id, to: other)
+    }
+
+    /// A downward drag lands after the target. Find its successor in the
+    /// full server list, including sessions hidden from the sidebar.
+    func move(_ id: String, to target: String) -> RexMoveSession? {
+        let order = ids
+        guard let from = order.firstIndex(of: id), let to = order.firstIndex(of: target),
+              from != to else { return nil }
+        let before = from < to ? neighbor(of: target, forward: true, wrap: false) : target
+        return RexMoveSession(sessionId: id, beforeSessionId: before)
     }
 }
 
