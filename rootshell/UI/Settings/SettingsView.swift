@@ -594,6 +594,7 @@ struct SettingsView: View {
                 )
             }
         }
+        .background { SettingsToggleShortcut { dismiss() } }
     }
 
     private func handleInitialDestination() {

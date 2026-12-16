@@ -32,6 +32,28 @@ final class TerminalKeyRepeatManager {
         lastRelease.withLock { $0[code.rawValue] = now }
     }
 
+    // A one-shot command can change first responder. Remember it across
+    // terminals until the physical key is released, even on pre-26 UIKit.
+    private static var oneShotReleases: [UIKeyboardHIDUsage: TimeInterval] = [:]
+
+    static func clearOneShots() { oneShotReleases.removeAll() }
+
+    func acceptOneShot(_ usage: UIKeyboardHIDUsage) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        if MacTerminalRepeat.isRepeat { return false }
+        #endif
+        let release = Self.lastRelease.withLock { $0[usage.rawValue] ?? 0 }
+        // A missing GC button is not evidence of release. On keyboards
+        // without GC reporting, rely on UIKit's release instead.
+        if isPressed(usage) == false {
+            Self.oneShotReleases.removeValue(forKey: usage)
+            return true
+        }
+        guard Self.oneShotReleases[usage] != release else { return false }
+        Self.oneShotReleases[usage] = release
+        return true
+    }
+
     init(isPressed: @escaping (UIKeyboardHIDUsage) -> Bool? = { usage in
         #if os(visionOS)
         return nil
@@ -169,7 +191,26 @@ final class TerminalKeyRepeatManager {
         return true
     }
 
+    /// Cancellation can arrive after focus moved or without a key. Drop
+    /// untracked holds, but preserve unrelated physically confirmed holds.
+    func cancelOneShots(for presses: Set<UIPress>) {
+        for press in presses {
+            if let key = press.key { Self.oneShotReleases.removeValue(forKey: key.keyCode) }
+        }
+        Self.oneShotReleases = Self.oneShotReleases.filter { isPressed($0.key) == true }
+    }
+
     func stopIfMatches(_ press: UIPress) {
+        if let usage = press.key?.keyCode {
+            Self.oneShotReleases.removeValue(forKey: usage)
+            // UIKit can omit the printable key-up during Command holds.
+            // A released source also ends the chord on untracked keyboards.
+            switch usage {
+            case .keyboardLeftGUI, .keyboardRightGUI, .keyboardLeftAlt, .keyboardRightAlt:
+                Self.oneShotReleases = Self.oneShotReleases.filter { isPressed($0.key) == true }
+            default: break
+            }
+        }
         // The same UIPress can arrive without a key on release.
         if currentPress === press || (keyCode != nil && press.key?.keyCode == keyCode) {
             stop()
@@ -232,6 +273,14 @@ enum MacTerminalRepeat {
     }
 
     private static let selector = NSSelectorFromString("addLocalMonitorForEventsMatchingMask:handler:")
+
+    static var isRepeat: Bool {
+        guard let appClass = NSClassFromString("NSApplication") as? NSObject.Type,
+              let app = appClass.value(forKey: "sharedApplication") as? NSObject,
+              let event = app.value(forKey: "currentEvent") as? NSObject,
+              event.value(forKey: "type") as? Int == 10 else { return false }
+        return event.value(forKey: "isARepeat") as? Bool == true
+    }
 
     static func currentKey(text: String? = nil) -> UInt? {
         guard let appClass = NSClassFromString("NSApplication") as? NSObject.Type,

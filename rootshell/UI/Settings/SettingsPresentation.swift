@@ -12,7 +12,6 @@ struct SettingsSplitView: View {
     var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) var dismiss
-    @ObservedObject private var menuShortcuts = MenuShortcutState.shared
     @State private var navigationPath = NavigationPath()
     @State private var hasNavigatedToInitialDestination = false
 
@@ -62,34 +61,10 @@ struct SettingsSplitView: View {
                 )
             }
         }
-        .background(toggleShortcutCatcher)
-    }
-
-    /// Catches the `open_settings` shortcut (CMD-, by default) while Settings
-    /// is presented so a second press closes it — mirrors the tab sidebar's
-    /// `toggleShortcutCatcher`. The terminal has resigned first responder
-    /// behind the cover, so its UIKeyCommand can't catch the second press.
-    /// Skipped where a menu bar exists: `.openSettings` toggles both ways from
-    /// the menu item, and a duplicate shortcut would blank that item's glyph.
-    /// Single-chord bindings only (sequence bindings keep working through the
-    /// normal KeySequenceTracker path).
-    @ViewBuilder
-    private var toggleShortcutCatcher: some View {
-        if !MenuShortcutState.menuRailOwnsShortcuts,
-           let binding = KeybindManager.shared.activeBindings
-            .first(where: { $0.action == .open_settings }),
-           !binding.sequence.isSequence,
-           let shortcut = menuShortcuts.shortcuts[.open_settings] {
-            Button("") {
-                if let onClose {
-                    onClose()
-                } else {
-                    dismiss()
-                }
+        .background {
+            SettingsToggleShortcut {
+                if let onClose { onClose() } else { dismiss() }
             }
-            .keyboardShortcut(shortcut)
-            .opacity(0)
-            .accessibilityHidden(true)
         }
     }
 
@@ -103,6 +78,37 @@ struct SettingsSplitView: View {
 
     private func handleSearchSelection(_ entry: SettingsSearchEntry) {
         navigationPath.push(entry)
+    }
+}
+
+/// Opening Settings resigns the terminal, restoring the menu's normal
+/// modifiers. Keep the terminal's physical toggle available in Settings
+/// without changing the shortcuts for text fields or other windows.
+struct SettingsToggleShortcut: View {
+    @ObservedObject private var menu = MenuShortcutState.shared
+    @Setting(Settings.Keyboard.swapCommandOption) private var swap
+    let close: () -> Void
+
+    private var shortcut: KeyboardShortcut? {
+        guard !menu.isRecordingCapture,
+              let binding = KeybindManager.shared.activeBindings.first(where: { $0.action == .open_settings }),
+              !binding.sequence.isSequence, let logical = binding.sequence.first else { return nil }
+        let physical = swap ? CommandOptionSwap.trigger(logical) : logical
+        if MenuShortcutState.menuRailOwnsShortcuts {
+            // Duplicating a menu equivalent hides its shortcut glyph.
+            guard physical != logical, !menu.swapsCommandOption else { return nil }
+        }
+        guard let key = physical.swiftUIKeyEquivalent else { return nil }
+        return KeyboardShortcut(key, modifiers: physical.swiftUIEventModifiers)
+    }
+
+    var body: some View {
+        if let shortcut {
+            Button("", action: close)
+                .keyboardShortcut(shortcut)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 }
 

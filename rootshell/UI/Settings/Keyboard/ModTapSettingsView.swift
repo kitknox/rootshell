@@ -210,6 +210,13 @@ struct ModTapRuleDetailView: View {
                 .themedRow()
             } header: {
                 Text("Source Key")
+            } footer: {
+                let usage = rule.sourceKey.hidUsage
+                if manager.swapsCommandOption,
+                   CommandOptionSwap.key(usage) != usage,
+                   let physical = ModTapSourceKey.allCases.first(where: { $0.hidUsage == CommandOptionSwap.key(usage) }) {
+                    Text("With Swap Command and Option on, press the physical \(physical.displayName) key to trigger this rule.")
+                }
             }
 
             Section {
@@ -238,6 +245,21 @@ struct ModTapRuleDetailView: View {
                 .themedRow()
             } header: {
                 Text("Hold Action")
+            } footer: {
+                if (rule.sourceKey == .leftCommand || rule.sourceKey == .rightCommand), rule.holdAction != .command {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("This rule takes priority over app shortcuts in the terminal. To keep Command shortcuts available, leave the other Command key unchanged or set another key to hold Command.")
+                        #if targetEnvironment(macCatalyst)
+                        if manager.swapsCommandOption {
+                            Text("System shortcuts such as ⌘Tab and ⌘. stay unchanged. Use the menus to quit, hide or minimize while the terminal is focused.")
+                        } else {
+                            Text("System shortcuts such as ⌘Tab and ⌘. stay unchanged. Quit (⌘Q), Hide (⌘H) and Minimize (⌘M) keep their default shortcuts unless rebound.")
+                        }
+                        #else
+                        Text("System shortcuts such as ⌘H and ⌘Tab on iPad can’t be remapped.")
+                        #endif
+                    }
+                }
             }
 
             Section {

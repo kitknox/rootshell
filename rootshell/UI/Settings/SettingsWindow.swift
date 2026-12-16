@@ -421,6 +421,7 @@ struct SettingsWindowView: View {
                     .settingsNavigationDestinations(showDebugSettings: $showDebugSettings)
             }
         }
+        .background { SettingsToggleShortcut { _ = controller.closeIfKey() } }
         .background(theme.settingsBackground.ignoresSafeArea())
         .themedSheet(themeColors: theme.themeColors, accentColor: theme.accentColor, colorScheme: theme.colorScheme)
         .environment(\.openHTTPCapture, controller.openHTTPCapture)

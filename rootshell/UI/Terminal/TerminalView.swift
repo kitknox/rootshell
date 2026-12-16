@@ -2625,7 +2625,8 @@ extension Ghostty {
             ) { [weak self] note in
                 let flags = note.userInfo?[ModifierFlagsMonitor.flagsKey] as? UInt ?? 0
                 MainActor.assumeIsolated {
-                    self?.syncLinkHoverCommandKey(mods: ModifierFlagsMonitor.ghosttyMods(flags))
+                    guard let self else { return }
+                    syncLinkHoverCommandKey(mods: logicalMouseModifiers(ModifierFlagsMonitor.ghosttyMods(flags)))
                 }
             }
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
@@ -4452,6 +4453,7 @@ extension Ghostty {
             if !result, aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
 
             if result {
+                MenuShortcutState.shared.setTerminalResponder(self, active: true)
                 // Consume the one-shot focus hint on EVERY successful
                 // acquisition, not just the syncFocusForWindowStateChange
                 // path. Bare becomeFirstResponder() callers (tab-close
@@ -4518,6 +4520,7 @@ extension Ghostty {
             keyboardAccessoryController?.cancelTouchKeyboardInteraction()
             let result = super.resignFirstResponder()
             if result {
+                MenuShortcutState.shared.setTerminalResponder(self, active: false)
                 if aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
                 // Ownership ends only on a real focus loss. An incoming
                 // terminal has usually claimed the keyboard already, in which
@@ -4857,7 +4860,7 @@ extension Ghostty {
             // Option normally composes characters instead of acting as Alt.
             if heldOptionSide != .none, text.count == 1,
                TerminalCorrectionContext.isPrintable(text),
-               !inputController.controlCharacterPresses.isEmpty {
+               ModTapManager.shared.swapsCommandOption || !inputController.controlCharacterPresses.isEmpty {
                 return
             }
             #endif

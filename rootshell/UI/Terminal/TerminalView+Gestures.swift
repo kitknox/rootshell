@@ -975,7 +975,19 @@ extension Ghostty.TerminalView {
         #endif
 
         // Update heldHardwareModifiers so subsequent hover events have correct state
-        heldHardwareModifiers = mods
+        heldHardwareModifiers = logicalMouseModifiers(mods)
+    }
+
+    func logicalMouseModifiers(_ physical: Ghostty.Input.Mods) -> Ghostty.Input.Mods {
+        guard ModTapManager.shared.swapsCommandOption else { return physical }
+        var logical = physical
+        if physical.contains(.cmdRight) != physical.contains(.altRight) {
+            logical.formSymmetricDifference([.cmdRight, .altRight])
+        }
+        if physical.contains(.cmd) != physical.contains(.alt) {
+            logical.formSymmetricDifference([.cmd, .alt])
+        }
+        return logical
     }
 
     // MARK: - Link Probing
@@ -991,7 +1003,7 @@ extension Ghostty.TerminalView {
             if flags.contains(.maskShift) { mods.insert(.shift) }
             if flags.contains(.maskAlternate) { mods.insert(.alt) }
         }
-        return mods.cMods
+        return logicalMouseModifiers(mods).cMods
         #else
         return heldHardwareModifiers.cMods
         #endif
@@ -1023,8 +1035,21 @@ extension Ghostty.TerminalView {
 
 extension Ghostty.TerminalView {
 
+    /// Rapid tab navigation defers first responder transfer. Resolve the
+    /// destination synchronously before consuming shortcuts or reading data.
+    /// A non-terminal destination must never fall back to the old session.
+    private func settledEditTarget() -> Ghostty.TerminalView? {
+        guard let tabs = TerminalWindowRegistry.tabsModel(for: windowId), tabs.isRapidTabSwitching else { return self }
+        tabs.flushRapidTabSwitchIfNeeded()
+        guard let target = tabs.selectedTab?.focusedTerminal,
+              !target.coversGatewayShell, !target.rexGatewayDialogOwnsKeyboard else { return nil }
+        return target
+    }
+
     override func copy(_ sender: Any?) {
-        noteModTapCommand(sender as? UIKeyCommand)
+        guard let target = settledEditTarget() else { return }
+        if target !== self { target.copy(sender); return }
+        if consumeEditShortcut(sender) { return }
         if let state = herdrEndpointPane { state.copy(); return }
         guard let surface = surface else { return }
 
@@ -1055,7 +1080,9 @@ extension Ghostty.TerminalView {
     }
 
     override func paste(_ sender: Any?) {
-        noteModTapCommand(sender as? UIKeyCommand)
+        guard let target = settledEditTarget() else { return }
+        if target !== self { target.paste(sender); return }
+        if consumeEditShortcut(sender) { return }
         // Keep the standard responder-chain paste synchronous. iOS recognizes
         // this direct read as part of the user-invoked paste action; asking the
         // pasteboard for item providers here can lose that association.
@@ -1130,6 +1157,8 @@ extension Ghostty.TerminalView {
     }
 
     override func paste(itemProviders: [NSItemProvider]) {
+        guard let target = settledEditTarget() else { return }
+        if target !== self { target.paste(itemProviders: itemProviders); return }
         guard canPaste(itemProviders) else { return }
 
         let typeSummary = itemProviders
@@ -1592,7 +1621,9 @@ extension Ghostty.TerminalView {
     }
 
     override func selectAll(_ sender: Any?) {
-        noteModTapCommand(sender as? UIKeyCommand)
+        guard let target = settledEditTarget() else { return }
+        if target !== self { target.selectAll(sender); return }
+        if consumeEditShortcut(sender) { return }
         // Use Ghostty's select_all binding action
         _ = performAction("select_all")
     }

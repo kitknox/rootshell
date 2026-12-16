@@ -17,6 +17,7 @@ extension Ghostty {
 
     /// Tracks a source press without replaying the other key: the caller keeps
     /// ownership of dispatch and can still forward unhandled presses to UIKit.
+    @MainActor
     class ModTapInterceptor {
         private(set) var state: ModTapState?
         private(set) var rule: ModTapRule?
@@ -33,7 +34,7 @@ extension Ghostty {
         func handlePressBegan(_ press: UIPress, rules: [UIKeyboardHIDUsage: ModTapRule]) -> Bool {
             guard let key = press.key else { return false }
             if let state {
-                if key.keyCode == state.sourceKey {
+                if ModTapManager.shared.logicalKey(key.keyCode) == state.sourceKey {
                     advanceThreshold()
                     return true
                 }
@@ -41,7 +42,7 @@ extension Ghostty {
                 return false
             }
             guard let rule = Self.rule(for: key, in: rules) else { return false }
-            startPending(for: rule, keyCode: key.keyCode)
+            startPending(for: rule, keyCode: ModTapManager.shared.logicalKey(key.keyCode))
             return true
         }
 
@@ -52,13 +53,13 @@ extension Ghostty {
                let rule = rules[ModTapSourceKey.section.hidUsage], rule.sourceKey == .section {
                 return rule
             }
-            guard let rule = rules[key.keyCode], rule.sourceKey != .section else { return nil }
+            guard let rule = rules[ModTapManager.shared.logicalKey(key.keyCode)], rule.sourceKey != .section else { return nil }
             return rule
         }
 
         func handlePressEnded(_ press: UIPress) -> Bool {
             guard let key = press.key else { return false }
-            return handleKeyReleased(keyCode: key.keyCode)
+            return handleKeyReleased(keyCode: ModTapManager.shared.logicalKey(key.keyCode))
         }
 
         var activeModifier: ModTapModifier? {
@@ -69,7 +70,7 @@ extension Ghostty {
             if state?.useInChord() == true { didResolveHold() }
         }
 
-        /// `keyCode` is the physical key whose release resolves the press.
+        /// `keyCode` is the logical key whose release resolves the press.
         func startPending(for rule: ModTapRule, keyCode: UIKeyboardHIDUsage? = nil) {
             let sourceKey = keyCode ?? rule.sourceKey.hidUsage
             if state?.sourceKey == sourceKey {
@@ -166,10 +167,35 @@ extension Ghostty.TerminalView {
         #else
         let shouldSuppressControlShortcuts = isPhysicalControlDownForSystemShortcutArbitration
         #endif
-        return inputController.keyCommands(
+        let remapping = commandHold(for: .command, requirePhysicalSide: true) != nil
+        let editCompletions = KeySequenceTracker.shared.editCompletions(for: self)
+        let commands = inputController.keyCommands(
+            editCompletions: editCompletions,
             hasMarkedText: markedTextString != nil || hasActiveKoreanComposition,
+            commandRemapActive: remapping,
             isPhysicalControlDownForSystemShortcutArbitration: shouldSuppressControlShortcuts
         )
+        #if targetEnvironment(macCatalyst)
+        let menu = MenuShortcutState.shared
+        if !remapping, menu.releasesCommandShortcuts, !menu.swapsCommandOption, let commands {
+            let stock = menu.releasedStockCommands.filter { command in
+                guard let trigger = KeyTrigger(uiKeyCommand: command) else { return true }
+                return !keybindClaimsTrigger(normalizedBindingTrigger(trigger))
+                    || (KeybindManager.shared.action(for: trigger) == .paste_from_clipboard
+                        && !KeybindManager.shared.isSequencePrefix(trigger)
+                        && !editCompletions.contains(trigger))
+            }
+            return commands + stock.map { command in
+                guard let input = command.input, let action = command.action,
+                      MenuKeyEquivalentPolicy.editItemActions[NSStringFromSelector(action)] == nil else { return command }
+                let routed = UIKeyCommand(input: input, modifierFlags: command.modifierFlags,
+                                          action: #selector(handleStockCommand(_:)))
+                if #available(macCatalyst 26.0, *) { routed.repeatBehavior = .nonRepeatable }
+                return routed
+            }
+        }
+        #endif
+        return commands
     }
 
     /// Invalidate the cached key commands, forcing rebuild on next access
@@ -217,7 +243,8 @@ extension Ghostty.TerminalView {
         // A configured Visor chord owns its physical key before Escape's
         // mod-tap, tmux-detach, or overlay-dismiss paths can consume it.
         for press in presses {
-            if let trigger = KeyTrigger(press: press), consumeVisorShortcut(trigger) {
+            if let physical = KeyTrigger(press: press),
+               consumeVisorShortcut(ModTapManager.shared.swapsCommandOption ? CommandOptionSwap.trigger(physical) : physical) {
                 remainingPresses.remove(press)
                 handled = true
             }
@@ -287,19 +314,31 @@ extension Ghostty.TerminalView {
         if !hardwareModifiers.isEmpty { isGCKeyboardModifierStateTrusted = true }
         // Recover the original chord before substituting mod-tap. Recovering
         // afterward would reintroduce the Command bit we just consumed.
-        let recoveredModifiers = mergeHardwareCommandChordFromGCKeyboard(
+        let physical = mergeHardwareCommandChordFromGCKeyboard(
             into: hardwareModifiers, hardwareModifiers: hardwareModifiers
         )
+        // Recover physical flags first. All shortcut lookup, Mod-Tap holds,
+        // encoding and repeat below this point use logical modifiers.
+        let swappedFlags = ModTapManager.shared.logicalFlags(physical)
+        let mappedCommand = commandHold(for: swappedFlags)
+        let recoveredModifiers: UIKeyModifierFlags
+        if mappedCommand == nil, ModTapManager.shared.swapsCommandOption,
+           KeyCode(uiKey: key, modifiers: physical) == .period {
+            recoveredModifiers = CommandOptionSwap.flags(physical, key: .period)
+        } else {
+            recoveredModifiers = swappedFlags
+        }
+        let state = mappedCommand?.state ?? modTapInterceptor.state
         let originalTrigger = KeyCode(uiKey: key, modifiers: recoveredModifiers).map {
             normalizedBindingTrigger(KeyTrigger(key: $0, modifiers: KeybindModifiers(uiModifierFlags: recoveredModifiers)))
         }
-        let originalShortcutIsBound = modTapInterceptor.state != nil
+        let originalShortcutIsBound = state?.remapsCommand == false
             && originalTrigger.map(keybindClaimsTrigger) == true
         // The rest of the input path must also know whether this particular
         // key uses the virtual modifier (Option/AltGr and Control fast paths).
-        let virtualModifier = originalShortcutIsBound ? nil : virtualModifier
+        let virtualModifier = originalShortcutIsBound ? nil : (mappedCommand?.modifier ?? virtualModifier)
         var effectiveModifiers: UIKeyModifierFlags
-        if let state = modTapInterceptor.state {
+        if let state {
             effectiveModifiers = state.modifiers(
                 hardware: recoveredModifiers,
                 originalShortcutIsBound: originalShortcutIsBound,
@@ -311,7 +350,7 @@ extension Ghostty.TerminalView {
         }
         effectiveModifiers = normalizedHardwareModifierFlags(effectiveModifiers, virtualModifier: virtualModifier)
 
-        let didSubstituteModifiers = modTapInterceptor.state != nil && effectiveModifiers != recoveredModifiers
+        let didSubstituteModifiers = effectiveModifiers != physical
         let consumedOption = didSubstituteModifiers && hardwareModifiers.contains(.alternate)
             && !effectiveModifiers.contains(.alternate)
         // UIKit translated characters using the physical chord. Both fallback
@@ -389,8 +428,8 @@ extension Ghostty.TerminalView {
         let isTranslatedCancelChord = key.keyCode != .keyboardEscape
             && KeyCode.sentinelKey(for: key.characters) == .escape
         if isTranslatedCancelChord
-            || (KeybindModifiers(uiModifierFlags: effectiveModifiers) == .command
-                && logicalKey == .period) {
+            || (KeybindModifiers(uiModifierFlags: physical) == .command
+                && KeyCode(uiKey: key, modifiers: physical) == .period) {
             // Translation only happens with Command physically down, so the
             // snapshot is live again.
             if isTranslatedCancelChord {
@@ -560,14 +599,17 @@ extension Ghostty.TerminalView {
             // chords still need local dispatch because UIKit never saw them.
             if let keybind = KeybindManager.shared.keybind(for: trigger),
                keybind.action == .previous_tab || keybind.action == .next_tab,
-               trigger.matchesHardwareChord(key) {
+               trigger.matchesHardwareChord(key, swappingCommandOption: ModTapManager.shared.swapsCommandOption) {
                 return (false, false)
             }
 
             // Preserve UIKit's paste intent for an original bound shortcut,
             // including custom Cmd+Shift+V, when it reaches the raw press path.
             // The source modifier was forwarded, so UIKit can match the chord.
-            if (originalShortcutIsBound || (trigger.key == .v && trigger.modifiers == .command)),
+            // If Option-V reached the raw path, UIKit did not match an
+            // Edit command. Forwarding it as native Command-V loses the key.
+            let nativePaste = trigger.key == .v && trigger.modifiers == .command && physical.contains(.command)
+            if (originalShortcutIsBound || nativePaste) && !consumedOption,
                let keybind = KeybindManager.shared.keybind(for: trigger),
                keybind.action == .paste_from_clipboard,
                !KeybindManager.shared.isSequencePrefix(trigger) {
@@ -637,6 +679,7 @@ extension Ghostty.TerminalView {
         // causing duplicate/wrong input.
         #if !os(visionOS)
         if (virtualModifier != .control || hardwareModifiers.contains(.control)),
+           !(ModTapManager.shared.swapsCommandOption && physical.contains(.alternate)),
            effectiveModifiers.contains(.control) && !effectiveModifiers.contains(.command) &&
             (key.keyCode == .keyboardUpArrow || key.keyCode == .keyboardDownArrow ||
              key.keyCode == .keyboardLeftArrow || key.keyCode == .keyboardRightArrow) {
@@ -776,9 +819,18 @@ extension Ghostty.TerminalView {
         if let trigger = bindingTrigger,
            let keybind = KeybindManager.shared.keybind(for: trigger) {
 
-            // Skip control characters - handled by the fast path or Catalyst UIKeyCommands.
+            // Swapped Meta printables arrive as raw presses. The Control
+            // fast path cannot supply the configured byte for e.g. alt+d=ctrl_a.
             if keybind.action.isControlCharacter {
-                return (false, false)
+                guard ModTapManager.shared.swapsCommandOption, trigger.modifiers.contains(.option) else {
+                    return (false, false)
+                }
+                if physical.contains(.alternate) { didHandleOptionKey = true }
+                executeKeybindAction(keybind.action)
+                keyRepeatManager.start(for: press) { [weak self] in
+                    self?.executeKeybindAction(keybind.action)
+                }
+                return (true, true)
             }
 
             // Suppress the composed-character insertText that follows an Option chord.
@@ -786,6 +838,13 @@ extension Ghostty.TerminalView {
             // Execute the action through the keybind system (with parameter if present)
             executeKeybindAction(keybind.action, parameter: keybind.actionParameter)
 
+            return (true, true)
+        }
+
+        // Physical Option now means Command. An unbound printable must
+        // never fall through to UIKit's composed Option text.
+        if consumedOption, effectiveModifiers.contains(.command), !Self.specialKeycodes.contains(key.keyCode) {
+            didHandleOptionKey = true
             return (true, true)
         }
 
@@ -808,7 +867,8 @@ extension Ghostty.TerminalView {
             let isSpecialKey = Self.specialKeycodes.contains(key.keyCode)
             let hasAlt = ghosttyMods.contains(.alternate)
             let hasCtrlShift = ghosttyMods.contains(.control) && ghosttyMods.contains(.shift)
-            let rightOptionActsAsAlt = hasAlt && (heldOptionSide == .right || heldOptionSide == .both)
+            let rightOptionActsAsAlt = hasAlt && physical.contains(.alternate)
+                && (heldOptionSide == .right || heldOptionSide == .both)
 
             if isSpecialKey || hasAlt || hasCtrlShift {
                 let mods = ghosttyInputMods(from: ghosttyMods, virtualModifier: virtualModifier)
@@ -1015,7 +1075,7 @@ extension Ghostty.TerminalView {
         if let allPresses = event?.allPresses {
             for p in allPresses where p.phase == .began || p.phase == .changed || p.phase == .stationary {
                 guard let k = p.key else { continue }
-                hwMods.formUnion(ghosttyInputMods(from: normalizedHardwareModifierFlags(k.modifierFlags)))
+                hwMods.formUnion(ghosttyInputMods(from: ModTapManager.shared.logicalFlags(normalizedHardwareModifierFlags(k.modifierFlags))))
             }
         }
         heldHardwareModifiers = hwMods
@@ -1025,6 +1085,7 @@ extension Ghostty.TerminalView {
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        keyRepeatManager.cancelOneShots(for: presses)
         resetKeyboardInteractionState(sendSyntheticKeyReleases: true)
         super.pressesCancelled(presses, with: event)
     }
@@ -1086,9 +1147,9 @@ extension Ghostty.TerminalView {
     /// Run the original handler once. Subsequent ticks replay just the
     /// resolved output, never shortcut arbitration or one-shot UI actions.
     private func acceptTerminalKey(_ usage: UIKeyboardHIDUsage?, modifiers: UIKeyModifierFlags = [],
-                                   text: String? = nil,
+                                   text: String? = nil, ownsRepeat: Bool = false,
                                    repeatAction: @escaping (Ghostty.TerminalView) -> Void) -> Bool {
-        guard isFirstResponder, markedTextString == nil, !KeyRepeatTiming.usesSystemRepeat else { return true }
+        guard isFirstResponder, markedTextString == nil, ownsRepeat || !KeyRepeatTiming.usesSystemRepeat else { return true }
         let tick = { [weak self] in
             guard let self else { return }
             guard self.isFirstResponder, self.windowGenuineFocusSignal(),
@@ -1173,10 +1234,9 @@ extension Ghostty.TerminalView {
         "`": .keyboardGraveAccentAndTilde, " ": .keyboardSpacebar,
     ]
 
-    #if targetEnvironment(macCatalyst)
-    /// Printable HID usages we can probe from GCKeyboard to recover the physical key
-    /// for UIKeyCommand-based Catalyst shortcuts.
-    static let catalystPrintableHIDUsages: [UIKeyboardHIDUsage] = {
+    #if !os(visionOS)
+    /// Printable usages for command deliveries with no UIPress.
+    static let printableHIDUsages: [UIKeyboardHIDUsage] = {
         var usages = Set(charToHIDUsage.values)
         usages.insert(.keyboardNonUSPound)
         usages.insert(.keyboardNonUSBackslash)
@@ -1275,7 +1335,7 @@ extension Ghostty.TerminalView {
         inputController.heldModifierKeys = Set(allPresses.compactMap { press in
             guard press.phase == .began || press.phase == .changed || press.phase == .stationary,
                   let key = press.key, ModTapState.modifierFlag(for: key.keyCode) != nil else { return nil }
-            return key.keyCode
+            return ModTapManager.shared.logicalKey(key.keyCode)
         })
 
         var leftAlt = false
@@ -1323,9 +1383,9 @@ extension Ghostty.TerminalView {
         if normalized.contains(.alphaShift) { mods.insert(.caps) }
         if normalized.contains(.alternate) {
             mods.insert(.alt)
-            if heldOptionSide == .right {
-                mods.insert(.altRight)
-            }
+            let rightAlt = ModTapManager.shared.swapsCommandOption
+                ? inputController.heldModifierKeys.contains(.keyboardRightAlt) : heldOptionSide == .right
+            if rightAlt { mods.insert(.altRight) }
         }
 
         return mods
@@ -1464,8 +1524,8 @@ extension Ghostty.TerminalView {
         virtualModifier: ModTapModifier? = nil,
         optionInEvent: Bool = false
     ) -> Bool {
-        // Virtual mod-tap Alt always acts as terminal Meta
-        if virtualModifier == .alt {
+        // Both an explicit Alt hold and swapped Command mean terminal Meta.
+        if virtualModifier == .alt || ModTapManager.shared.swapsCommandOption {
             return true
         }
 
@@ -1487,14 +1547,16 @@ extension Ghostty.TerminalView {
 
     #if targetEnvironment(macCatalyst)
     /// Returns the currently pressed printable HID usage on Catalyst, if one is active.
-    func currentCatalystPressedPrintableHIDUsage() -> UIKeyboardHIDUsage? {
+    func currentCatalystPressedPrintableHIDUsage(matching input: String? = nil) -> UIKeyboardHIDUsage? {
         guard let keyboardInput = GCKeyboard.coalesced?.keyboardInput else { return nil }
 
-        for hidUsage in Self.catalystPrintableHIDUsages {
+        for hidUsage in Self.printableHIDUsages {
             let gcKeyCode = GCKeyCode(rawValue: Int(hidUsage.rawValue))
-            if keyboardInput.button(forKeyCode: gcKeyCode)?.isPressed == true {
-                return hidUsage
+            guard keyboardInput.button(forKeyCode: gcKeyCode)?.isPressed == true else { continue }
+            if let input, printableTextForGhostty(hidUsage: hidUsage, shift: false)?.lowercased() != input.lowercased() {
+                continue
             }
+            return hidUsage
         }
 
         return nil
@@ -1548,7 +1610,7 @@ extension Ghostty.TerminalView {
     ) -> String? {
         HardwareKeyboardText.printableText(
             modifiers: modifiers,
-            fallbackCharacter: KeyCode(hidUsage: hidUsage)?.literalKeyInput?.first ?? fallbackCharacter
+            fallbackCharacter: fallbackCharacter ?? KeyCode(hidUsage: hidUsage)?.literalKeyInput?.first
         ) { layoutModifiers in
         #if targetEnvironment(macCatalyst)
             if let cgKeyCode = cgKeyCode(for: hidUsage) {
@@ -1643,7 +1705,7 @@ extension Ghostty.TerminalView {
             }
             return true
         }
-        let sent = sendCatalystPrintableKeyViaGhostty(hidUsage: hidUsage, action: action, modifiers: chord.modifiers)
+        let sent = sendPrintableKeyViaGhostty(hidUsage: hidUsage, action: action, modifiers: chord.modifiers)
         if sent && action != .release { didHandleOptionKey = true }
         return sent
     }
@@ -1656,9 +1718,11 @@ extension Ghostty.TerminalView {
             || printableTextForGhostty(hidUsage: hidUsage, shift: true) != nil
     }
 
-    /// Route a printable Catalyst key through Ghostty with physical HID usage.
+    #endif
+
+    /// Route a printable hardware chord through Ghostty with physical HID usage.
     @discardableResult
-    func sendCatalystPrintableKeyViaGhostty(
+    func sendPrintableKeyViaGhostty(
         hidUsage: UIKeyboardHIDUsage,
         action: Ghostty.Input.Action,
         modifiers: UIKeyModifierFlags,
@@ -1686,13 +1750,13 @@ extension Ghostty.TerminalView {
             mods: mods,
             consumedMods: consumed,
             text: keyText,
-            unshiftedCodepoint: unshiftedCodepoint(for: hidUsage)
+            unshiftedCodepoint: unshiftedCodepoint(for: hidUsage, commandCharacter: fallbackCharacter)
         )
     }
-    #endif
 
     /// Best-effort layout-correct unshifted codepoint for CSI u / Kitty encoding.
-    func unshiftedCodepoint(for hidUsage: UIKeyboardHIDUsage, key: UIKey? = nil) -> UInt32 {
+    func unshiftedCodepoint(for hidUsage: UIKeyboardHIDUsage, key: UIKey? = nil,
+                             commandCharacter: Character? = nil) -> UInt32 {
         #if targetEnvironment(macCatalyst)
         if let translated = printableTextForGhostty(hidUsage: hidUsage, shift: false),
            let scalar = translated.unicodeScalars.first {
@@ -1708,6 +1772,7 @@ extension Ghostty.TerminalView {
             }
         }
 
+        if let scalar = commandCharacter?.unicodeScalars.first { return scalar.value }
         // Sentinel-backed keys have no unshifted codepoint; 0 is correct.
         if let kc = KeyCode(hidUsage: hidUsage),
            let scalar = kc.literalKeyInput?.unicodeScalars.first {
@@ -1755,7 +1820,7 @@ extension Ghostty.TerminalView {
         let keyModifiers: UIKeyModifierFlags = modifiers.intersection([.control, .shift, .alphaShift])
         func send(_ terminal: Ghostty.TerminalView, action: Ghostty.Input.Action) {
             if modifiers.contains(.shift), let usage,
-               terminal.sendCatalystPrintableKeyViaGhostty(
+               terminal.sendPrintableKeyViaGhostty(
                    hidUsage: usage, action: action, modifiers: keyModifiers, fallbackCharacter: char) {
                 if action == .press { terminal.specialKeyPressModifiers[usage] = keyModifiers }
             } else if let controlByte {
@@ -2693,6 +2758,135 @@ extension Ghostty.TerminalView {
 
 extension Ghostty.TerminalView {
 
+    /// UIKit sometimes delivers only the chord, especially after focus
+    /// changes. Recover a hold for this event only, never a pending tap.
+    private func commandHold(
+        for flags: UIKeyModifierFlags, requirePhysicalSide: Bool = false
+    ) -> (state: ModTapState, modifier: ModTapModifier)? {
+        guard flags.contains(.command), ModTapManager.shared.remapsCommand else { return nil }
+        if let state = modTapInterceptor.state, state.remapsCommand, let rule = modTapInterceptor.rule {
+            return (state, rule.holdAction)
+        }
+        var sides = inputController.heldModifierKeys.filter { ModTapState.modifierFlag(for: $0) == .command }
+        #if !os(visionOS)
+        if sides.isEmpty, window?.windowScene?.activationState == .foregroundActive {
+            // Only down edges observed in this activation qualify. GC button
+            // snapshots can retain a key released in another application.
+            for usage in KeyboardTracker.shared.shortcutRecoverySides {
+                let logical = ModTapManager.shared.logicalKey(usage)
+                if ModTapState.modifierFlag(for: logical) == .command { sides.insert(logical) }
+            }
+        }
+        #endif
+        // A keyCommands query alone is not evidence of Command being down.
+        if requirePhysicalSide && sides.isEmpty { return nil }
+        let rules = ModTapManager.shared.activeRulesByKey
+        guard let side = ModTapState.commandSource(
+            heldKeys: sides, left: rules[.keyboardLeftGUI]?.holdAction.uiKeyModifierFlag,
+            right: rules[.keyboardRightGUI]?.holdAction.uiKeyModifierFlag
+        ), let rule = rules[side], rule.holdAction != .command else { return nil }
+        var state = ModTapState(sourceKey: side, holdModifier: rule.holdAction.uiKeyModifierFlag,
+                                startedAt: 0, threshold: 0)
+        state.useInChord()
+        return (state, rule.holdAction)
+    }
+
+    #if targetEnvironment(macCatalyst)
+    // The menu may have been queried before a modifier went down.
+    @objc private func handleStockCommand(_ command: UIKeyCommand) {
+        guard !consumeRemappedCommand(command),
+              let original = MenuShortcutState.shared.releasedStockCommands.first(where: {
+                  $0.input == command.input && $0.modifierFlags == command.modifierFlags
+              }), let action = original.action else { return }
+        UIApplication.shared.sendAction(action, to: nil, from: original, for: nil)
+    }
+    #endif
+
+    @objc func handleModTapCommandChord(_ command: UIKeyCommand) {
+        if !consumeRemappedCommand(command) { handleKeybindCommand(command) }
+    }
+
+    /// A cached command can arrive after timeout or a focus change. Never
+    /// let it fall through to a programmatic paste on the new responder.
+    @objc func handlePendingEditCommand(_ command: UIKeyCommand) {
+        guard let physical = KeyTrigger(uiKeyCommand: command) else { return }
+        let logical = ModTapManager.shared.swapsCommandOption ? CommandOptionSwap.trigger(physical) : physical
+        guard KeySequenceTracker.shared.editCompletions(for: self).contains(logical) else { return }
+        handleKeybindCommand(command)
+    }
+
+    /// Edit menu items may be UIKeyCommands even for clicks. Sequence
+    /// completions are registered separately on handlePendingEditCommand.
+    func consumeEditShortcut(_ sender: Any?) -> Bool {
+        guard let command = sender as? UIKeyCommand, !KeySequenceTracker.shared.isAwaitingSecondKey else { return false }
+        if consumeRemappedCommand(command) { return true }
+        noteModTapCommand(command)
+        if command.modifierFlags.contains(.alternate) { didHandleOptionKey = true }
+        return false
+    }
+
+    /// Also check commands UIKit snapshotted before modifier-down. A menu
+    /// click (no physical Command key) must retain its original action.
+    func consumeRemappedCommand(_ command: UIKeyCommand) -> Bool {
+        let flags = ModTapManager.shared.logicalFlags(command.modifierFlags)
+        guard flags.contains(.command), let input = command.input, let char = input.first,
+              let fallback = Self.charToHIDUsage[char], let code = KeyCode(uiKeyInput: input),
+              KeyTrigger(uiKeyCommand: command) != .commandPeriod else { return false }
+        noteModTapCommand(command)
+        let keyboardDelivery = command.action == #selector(handleModTapCommandChord(_:))
+            || command.action == #selector(handleKeybindCommand(_:))
+        guard let state = commandHold(for: flags, requirePhysicalSide: !keyboardDelivery)?.state else { return false }
+        if overlayConsumedKeyCommand(command) { return true }
+        if command.modifierFlags.contains(.alternate) { didHandleOptionKey = true }
+        commitKoreanCompositionIfNeeded(external: true)
+        var modifiers = state.modifiers(hardware: flags, originalShortcutIsBound: false,
+                                        heldKeys: inputController.heldModifierKeys)
+        #if targetEnvironment(macCatalyst)
+        modifiers = HardwareKeyboardModifiers.applyingCapsLock(KeyboardTracker.isCapsLockActive, to: modifiers)
+        let usage = currentCatalystPressedPrintableHIDUsage(matching: input) ?? fallback
+        #elseif os(visionOS)
+        let usage = fallback
+        #else
+        // UIKit reports a layout character, not a physical key. A lone
+        // printable key identifies the repeat owner even on e.g. AZERTY.
+        let physical = GCKeyboard.coalesced?.keyboardInput
+        let held = Self.printableHIDUsages.filter {
+            physical?.button(forKeyCode: GCKeyCode(rawValue: $0.rawValue))?.isPressed == true
+        }
+        let usage = held.count == 1 ? held[0] : fallback
+        #endif
+        let effective = effectiveCapsLockModifiers(modifiers)
+        if isRexPane, effective.contains(.control),
+           takeRexBoundControlCommand(hidUsage: usage, character: char, modifiers: effective) {
+            releaseRexBoundKey(usage)
+            return true
+        }
+        let trigger = normalizedBindingTrigger(KeyTrigger(key: code, modifiers: KeybindModifiers(uiModifierFlags: effective)))
+        let manager = KeybindManager.shared
+        let action = manager.action(for: trigger)
+        let repeatsControl = action?.isControlCharacter == true && !manager.isSequencePrefix(trigger)
+            && !KeySequenceTracker.shared.isAwaitingSecondKey
+        if !repeatsControl {
+            if action != nil || manager.isSequencePrefix(trigger) || KeySequenceTracker.shared.isAwaitingSecondKey {
+                guard keyRepeatManager.acceptOneShot(usage) else { return true }
+            }
+            if dispatchKeybindTrigger(trigger) { return true }
+        }
+
+        // A command has no reliable physical key-up. Each delivery is a
+        // complete stroke, including for layouts whose HID differs from input.
+        func send(_ terminal: Ghostty.TerminalView) {
+            if repeatsControl, let action {
+                terminal.executeKeybindAction(action)
+            } else if terminal.sendPrintableKeyViaGhostty(hidUsage: usage, action: .press, modifiers: effective,
+                                                          fallbackCharacter: char) {
+                terminal.sendKeyViaGhostty(keyCode: usage, action: .release, modifiers: effective)
+            }
+        }
+        if acceptTerminalKey(usage, modifiers: command.modifierFlags, ownsRepeat: true, repeatAction: send) { send(self) }
+        return true
+    }
+
     /// UIKit can dispatch an action without a raw key-down. Mark the chord
     /// before the action can move focus or its source can be released.
     func noteModTapCommand(_ command: UIKeyCommand? = nil) {
@@ -2730,16 +2924,19 @@ extension Ghostty.TerminalView {
 
     /// Handler for dynamically bound keyboard shortcuts from KeybindCommandGenerator
     @objc func handleKeybindCommand(_ command: UIKeyCommand) {
+        if command.action != #selector(handleModTapCommandChord(_:)), consumeRemappedCommand(command) { return }
         noteModTapCommand(command)
         commitKoreanCompositionIfNeeded(external: true)
         // An Option chord (⌘⌥[) still reaches the text input system as its
         // composed character ("“"); insertText would turn that into ESC+[.
         if command.modifierFlags.contains(.alternate) { didHandleOptionKey = true }
-        guard let commandTrigger = KeyTrigger(uiKeyCommand: command) else {
+        guard let physicalTrigger = KeyTrigger(uiKeyCommand: command) else {
             Ghostty.logger.warning("handleKeybindCommand: Failed to parse trigger from command")
             return
         }
 
+        let commandTrigger = ModTapManager.shared.swapsCommandOption
+            ? CommandOptionSwap.trigger(physicalTrigger) : physicalTrigger
         if consumeVisorShortcut(commandTrigger) { return }
 
         // A custom plain-Escape binding may own the command that a translated
@@ -2750,7 +2947,7 @@ extension Ghostty.TerminalView {
            KeyboardTracker.isSystemCancelChordPhysicallyDown() {
             guard inputController.consumeSystemCancelChordDelivery() else { return }
             if dispatchKeybindTrigger(.commandPeriod) { return }
-        } else if commandTrigger == .commandPeriod {
+        } else if physicalTrigger == .commandPeriod {
             // Reject a twin of a chord delivery already handled on another rail.
             guard inputController.consumeSystemCancelChordDelivery() else { return }
         }
@@ -2761,7 +2958,9 @@ extension Ghostty.TerminalView {
         // into plain Escape, which must not cancel the overlay when it is bound.
         if overlayConsumedKeyCommand(command) { return }
 
-        guard dispatchKeybindTrigger(commandTrigger) else {
+        let trigger = ModTapManager.shared.swapsCommandOption || command.action == #selector(handleModTapCommandChord(_:))
+            ? normalizedBindingTrigger(commandTrigger) : commandTrigger
+        guard dispatchKeybindTrigger(trigger) else {
             let trigFormat = commandTrigger.ghosttyFormat
             Ghostty.logger.debug("handleKeybindCommand: No action for trigger \(trigFormat)")
             return

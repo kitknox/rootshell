@@ -32,6 +32,51 @@ final class TerminalKeyRepeatManagerTests: XCTestCase {
         override var timestamp: TimeInterval { eventTime }
     }
 
+    func testHeldOneShotCannotFireAgainInNextTerminal() {
+        TerminalKeyRepeatManager.clearOneShots()
+        defer { TerminalKeyRepeatManager.clearOneShots() }
+        let first = TerminalKeyRepeatManager { _ in true }
+        let second = TerminalKeyRepeatManager { _ in true }
+        XCTAssertTrue(first.acceptOneShot(.keyboardW))
+        XCTAssertFalse(first.acceptOneShot(.keyboardW))
+        XCTAssertFalse(second.acceptOneShot(.keyboardW))
+        TerminalKeyRepeatManager.notePhysicalRelease(.keyW)
+        XCTAssertTrue(second.acceptOneShot(.keyboardW))
+        XCTAssertTrue(second.acceptOneShot(.keyboardT))
+        TerminalKeyRepeatManager.clearOneShots()
+        XCTAssertTrue(first.acceptOneShot(.keyboardW))
+    }
+
+    func testOneShotWithoutGCWaitsForUIKitReleaseAcrossTerminalChanges() {
+        TerminalKeyRepeatManager.clearOneShots()
+        defer { TerminalKeyRepeatManager.clearOneShots() }
+        let first = TerminalKeyRepeatManager { _ in nil }
+        let second = TerminalKeyRepeatManager { _ in nil }
+        XCTAssertTrue(first.acceptOneShot(.keyboardW))
+        XCTAssertFalse(second.acceptOneShot(.keyboardW))
+        second.stopIfMatches(Press(.keyboardD))
+        XCTAssertFalse(second.acceptOneShot(.keyboardW))
+        second.stopIfMatches(Press(.keyboardW))
+        XCTAssertTrue(second.acceptOneShot(.keyboardW))
+        second.stopIfMatches(Press(.keyboardLeftGUI))
+        XCTAssertTrue(first.acceptOneShot(.keyboardW))
+    }
+
+    func testCancellationReleasesUnreportedOneShotsWithoutRearmingOtherHeldKeys() {
+        TerminalKeyRepeatManager.clearOneShots()
+        defer { TerminalKeyRepeatManager.clearOneShots() }
+        let manager = TerminalKeyRepeatManager { usage in usage == .keyboardT ? true : nil }
+        XCTAssertTrue(manager.acceptOneShot(.keyboardW))
+        XCTAssertTrue(manager.acceptOneShot(.keyboardT))
+        let cancelled = Press(.keyboardW)
+        cancelled.hardwareKey = nil
+        manager.cancelOneShots(for: [cancelled])
+        XCTAssertTrue(manager.acceptOneShot(.keyboardW))
+        XCTAssertFalse(manager.acceptOneShot(.keyboardT))
+        manager.cancelOneShots(for: [Press(.keyboardT)])
+        XCTAssertTrue(manager.acceptOneShot(.keyboardT))
+    }
+
     func testReleaseDuringTextDidChangeCannotRearmRepeat() {
         let manager = TerminalKeyRepeatManager { _ in nil }
         let b = Press(.keyboardB)

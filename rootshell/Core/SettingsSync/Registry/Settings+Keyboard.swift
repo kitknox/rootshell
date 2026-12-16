@@ -105,6 +105,9 @@ nonisolated extension Settings {
             "terminalWritingAssistanceMode", default: TerminalWritingAssistanceMode.off, group: .keyboard,
             configKey: "terminal-writing-assistance",
             title: String(localized: "Writing Assistance", comment: "Direct terminal typing setting"))
+        static let swapCommandOption = SettingKey(
+            "swapCommandOption", default: false, group: .keyboard, configKey: "swap-command-option",
+            title: String(localized: "Swap Command and Option", comment: "Hardware keyboard setting title"))
         static let optionKeyAsAlt = SettingKey(
             "optionKeyAsAlt", default: Ghostty.OptionKeyAsAlt.off, group: .keyboard,
             configKey: "macos-option-as-alt",
@@ -149,7 +152,7 @@ nonisolated extension Settings {
             title: String(localized: "On-Screen Repeat Rate", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
+            swapCommandOption.erased, optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
             writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
             touchHeight.erased, touchHeightDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchClickSound.erased,

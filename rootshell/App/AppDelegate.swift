@@ -15,14 +15,52 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     #if os(iOS) && !targetEnvironment(macCatalyst)
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
-        guard #available(iOS 26.0, *), builder.system == .main,
-              MenuShortcutState.shared.releasesSystemCloseShortcut else { return }
+        guard #available(iOS 26.0, *), builder.system == .main else { return }
+        let menu = MenuShortcutState.shared
+        menu.swappedEditKeys.removeAll()
+        if menu.swapsCommandOption || !menu.editSequenceCompletions.isEmpty {
+            // Keep the standard edit selectors, including when only one
+            // Command side has a hold rule. The responder resolves the side.
+            let manager = KeybindManager.shared
+            for name in MenuKeyEquivalentPolicy.editSelectors {
+                let selector = NSSelectorFromString(name)
+                guard let command = builder.command(for: selector) as? UIKeyCommand,
+                      command.modifierFlags.contains(.command) else { continue }
+                if let trigger = KeyTrigger(uiKeyCommand: command), menu.editSequenceCompletions.contains(trigger) {
+                    releaseShortcut(command, action: selector, in: builder)
+                    continue
+                }
+                guard menu.swapsCommandOption else { continue }
+                guard let trigger = KeyTrigger(uiKeyCommand: command), trigger.modifiers == .command,
+                      let edit = MenuKeyEquivalentPolicy.editItemActions[name],
+                      manager.action(for: trigger)?.rawValue == edit,
+                      !manager.isSequencePrefix(trigger) else {
+                    releaseShortcut(command, action: selector, in: builder)
+                    continue
+                }
+                let mapped = UIKeyCommand(title: command.title, image: command.image, action: selector,
+                                          input: trigger.uiKeyInput, modifierFlags: .alternate,
+                                          propertyList: command.propertyList, alternates: command.alternates,
+                                          discoverabilityTitle: command.discoverabilityTitle,
+                                          attributes: command.attributes, state: command.state)
+                mapped.wantsPriorityOverSystemBehavior = true
+                mapped.repeatBehavior = .nonRepeatable
+                builder.replace(command: selector, with: [mapped])
+                menu.swappedEditKeys.insert(trigger.key)
+            }
+        }
+        guard MenuShortcutState.shared.releasesSystemCloseShortcut else { return }
 
         // A click and a shortcut can both send the same UIKeyCommand. Remove
         // the shortcut at its source, keeping the menu action in the responder chain.
         let action = #selector(UIResponder.performClose(_:))
         guard let close = builder.command(for: action) as? UIKeyCommand,
               KeyTrigger(uiKeyCommand: close) == KeyTrigger(key: .w, modifiers: .command) else { return }
+        releaseShortcut(close, action: action, in: builder)
+    }
+
+    @available(iOS 26.0, *)
+    private func releaseShortcut(_ close: UIKeyCommand, action: Selector, in builder: UIMenuBuilder) {
         builder.replace(command: action, with: [
             UICommand(title: close.title, image: close.image, action: action,
                       propertyList: close.propertyList, alternates: close.alternates,

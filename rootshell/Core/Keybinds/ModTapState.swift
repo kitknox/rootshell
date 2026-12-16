@@ -38,14 +38,18 @@ struct ModTapState {
         return phase == .pending ? .tap : .hold
     }
 
-    /// Match the original shortcut first. An unbound chord substitutes the
-    /// source modifier instead of accumulating both source and hold modifiers.
+    /// A Command remap must precede app shortcuts, including menu equivalents.
+    /// Other sources retain the original shortcut-first behavior.
+    var remapsCommand: Bool {
+        Self.modifierFlag(for: sourceKey) == .command && holdModifier != .command
+    }
+
     func modifiers(
         hardware: UIKeyModifierFlags,
         originalShortcutIsBound: Bool,
         heldKeys: Set<UIKeyboardHIDUsage>
     ) -> UIKeyModifierFlags {
-        guard phase == .held, !originalShortcutIsBound else { return hardware }
+        guard phase == .held, remapsCommand || !originalShortcutIsBound else { return hardware }
         var result = hardware
         if let sourceModifier = Self.modifierFlag(for: sourceKey),
            !heldKeys.contains(where: { $0 != sourceKey && Self.modifierFlag(for: $0) == sourceModifier }) {
@@ -53,6 +57,24 @@ struct ModTapState {
         }
         result.formUnion(holdModifier)
         return result
+    }
+
+    static let commandChords: [UIKeyModifierFlags] = [
+        .command, [.command, .shift], [.command, .alternate], [.command, .alternate, .shift],
+        [.command, .control], [.command, .control, .shift], [.command, .control, .alternate],
+        [.command, .control, .alternate, .shift]
+    ]
+
+    /// If a responder missed Command-down, use a known side or a mapping
+    /// shared by both sides. Never guess which of two different rules to use.
+    static func commandSource(heldKeys: Set<UIKeyboardHIDUsage>, left: UIKeyModifierFlags?,
+                              right: UIKeyModifierFlags?) -> UIKeyboardHIDUsage? {
+        switch (heldKeys.contains(.keyboardLeftGUI), heldKeys.contains(.keyboardRightGUI)) {
+        case (true, false): return left == nil ? nil : .keyboardLeftGUI
+        case (false, true): return right == nil ? nil : .keyboardRightGUI
+        case (false, false): return left != nil && left == right ? .keyboardLeftGUI : nil
+        case (true, true): return nil
+        }
     }
 
     /// The physical key a character-matched § source command came from. A held

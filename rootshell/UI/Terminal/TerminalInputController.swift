@@ -24,6 +24,11 @@ final class TerminalInputController {
 
     /// Cached key commands, rebuilt when keybinds or mod-tap source keys change.
     var cachedKeyCommands: [UIKeyCommand]?
+    private var cachedCommandRemap = false
+    private var cachedSwap = false
+    private var cachedEditKeys: Set<KeyCode> = []
+    private var cachedEditCompletions: Set<KeyTrigger> = []
+    private var cachedRemappedCommands: [UIKeyCommand]?
     private var cachedRepeatEnabled = true
 
     #if targetEnvironment(macCatalyst)
@@ -84,15 +89,29 @@ final class TerminalInputController {
 
     func invalidateKeyCommandCache() {
         cachedKeyCommands = nil
+        cachedRemappedCommands = nil
         #if targetEnvironment(macCatalyst)
         cachedModTapKeyCommandSignature = nil
         #endif
     }
 
     func keyCommands(
+        editCompletions: Set<KeyTrigger>,
         hasMarkedText: Bool,
+        commandRemapActive: Bool,
         isPhysicalControlDownForSystemShortcutArbitration: Bool
     ) -> [UIKeyCommand]? {
+        let remapsCommand = ModTapManager.shared.remapsCommand
+        let swap = ModTapManager.shared.swapsCommandOption
+        let editKeys = swap ? MenuShortcutState.shared.swappedEditKeys : []
+        if remapsCommand != cachedCommandRemap || swap != cachedSwap || cachedEditKeys != editKeys
+            || cachedEditCompletions != editCompletions {
+            cachedEditCompletions = editCompletions
+            cachedEditKeys = editKeys
+            invalidateKeyCommandCache()
+            cachedSwap = swap
+            cachedCommandRemap = remapsCommand
+        }
         // Some keyboards deliver commands with no GCKeyboard button. Off
         // must disable UIKit repeat at the source for those keyboards too.
         if #available(iOS 26.0, *) {
@@ -107,7 +126,7 @@ final class TerminalInputController {
             .map { String($0.rawValue) }
             .sorted()
             .joined(separator: ",")
-        if let cached = cachedKeyCommands,
+        if let cached = commandRemapActive ? cachedRemappedCommands : cachedKeyCommands,
            cachedModTapKeyCommandSignature == currentModTapSignature {
             return Self.filterForIME(cached, hasMarkedText: hasMarkedText)
         }
@@ -116,11 +135,11 @@ final class TerminalInputController {
         // hardware key presses. While physical Control is down, keep the terminal
         // out of that shortcut-arbitration path so system Control+Space input
         // source switching is not delayed by terminal command matching.
-        if isPhysicalControlDownForSystemShortcutArbitration {
+        if isPhysicalControlDownForSystemShortcutArbitration && !commandRemapActive {
             return nil
         }
 
-        if let cached = cachedKeyCommands {
+        if let cached = commandRemapActive ? cachedRemappedCommands : cachedKeyCommands {
             return Self.filterForIME(cached, hasMarkedText: hasMarkedText)
         }
         #endif
@@ -175,7 +194,21 @@ final class TerminalInputController {
         // On iOS 26+, SwiftUI Commands handle menu shortcuts, so we only include
         // special key commands and actions not handled by menus.
         if #available(iOS 26, *) {
-            commands.append(contentsOf: KeybindCommandGenerator.shared.commandsForIOS26Plus)
+            let generator = KeybindCommandGenerator.shared
+            if swap {
+                // Include stock shortcuts too. Edit and Close no longer
+                // have native equivalents, and Catalyst doesn't deliver
+                // Option-printable presses to the raw key handler.
+                commands += generator.commandsForLegacyIOS
+            } else if remapsCommand {
+                // The menu released its Command equivalents. Keep the normal
+                // selectors and repeat policy on the unmodified side. This
+                // also preserves the generator's exclusion of system paste.
+                commands += generator.commandsForIOS26Plus.filter { !$0.modifierFlags.contains(.command) }
+                commands += generator.commandsForLegacyIOS.filter { $0.modifierFlags.contains(.command) }
+            } else {
+                commands += generator.commandsForIOS26Plus
+            }
         } else {
             commands.append(contentsOf: KeybindCommandGenerator.shared.commandsForLegacyIOS)
 
@@ -189,6 +222,130 @@ final class TerminalInputController {
             #endif
         }
 
+        // Only intercept the active prefix's edit keys. Idle Command-V
+        // must retain UIKit's paste intent even if a sequence ends in it.
+        let manager = KeybindManager.shared
+        let pendingEditSelector = #selector(Ghostty.TerminalView.handlePendingEditCommand(_:))
+        if !editCompletions.isEmpty {
+            commands.removeAll { command in
+                KeyTrigger(uiKeyCommand: command).map(editCompletions.contains) == true
+            }
+            for trigger in editCompletions {
+                let command = UIKeyCommand(input: trigger.uiKeyInput, modifierFlags: trigger.uiModifierFlags,
+                                           action: pendingEditSelector)
+                command.wantsPriorityOverSystemBehavior = true
+                if #available(iOS 26.0, *) { command.repeatBehavior = .nonRepeatable }
+                commands.append(command)
+            }
+        }
+
+        if commandRemapActive {
+            // Only publish the broad capture set while the configured side is
+            // down. The other side must leave unbound keys and Edit to UIKit.
+            commands.removeAll { command in
+                let trigger = KeyTrigger(uiKeyCommand: command)
+                if swap && trigger == .optionPeriod { return true }
+                return command.modifierFlags.contains(.command) && trigger != .commandPeriod
+            }
+            for char in Ghostty.TerminalView.charToHIDUsage.keys where char != " " {
+                for flags in ModTapState.commandChords {
+                    if !swap && flags == .command && char == "." { continue } // System Cancel
+                    if !swap && flags == .command {
+                        #if targetEnvironment(macCatalyst)
+                        if "qhm".contains(char), let key = KeyCode(uiKeyInput: String(char)),
+                           KeybindManager.shared.bindingsStartingWith(trigger: KeyTrigger(key: key, modifiers: .command)).isEmpty {
+                            continue
+                        }
+                        #elseif os(iOS)
+                        if char == "h" { continue } // Home
+                        #endif
+                    }
+                    let command = UIKeyCommand(input: String(char), modifierFlags: flags,
+                        action: #selector(Ghostty.TerminalView.handleModTapCommandChord(_:)))
+                    command.wantsPriorityOverSystemBehavior = true
+                    // Only resolved terminal output may repeat. Repeating
+                    // this selector could run Close Tab again after focus moves.
+                    if #available(iOS 26.0, *) { command.repeatBehavior = .nonRepeatable }
+                    commands.append(command)
+                }
+            }
+        }
+
+        if swap {
+            let bindingSelector = #selector(Ghostty.TerminalView.handleKeybindCommand(_:))
+            // Catalyst does not deliver physical Option printables as raw
+            // presses. Cover the control actions and second strokes omitted
+            // by the normal generator, without duplicating a sequence leader.
+            if !commandRemapActive {
+                var registered = Set(commands.compactMap { KeyTrigger(uiKeyCommand: $0) })
+                let paste = KeyTrigger(key: .v, modifiers: .command)
+                if manager.action(for: paste) == .paste_from_clipboard, !manager.isSequencePrefix(paste) {
+                    registered.insert(paste)
+                }
+                for binding in manager.activeBindings where binding.action.isAvailableForVisorDispatch
+                    && !binding.action.isBrowserPaneAction {
+                    guard binding.action.isControlCharacter || binding.sequence.isSequence else { continue }
+                    for trigger in binding.sequence.triggers where trigger.modifiers.contains(.command) || trigger == .optionPeriod {
+                        guard trigger != .commandPeriod, registered.insert(trigger).inserted else { continue }
+                        commands.append(UIKeyCommand(input: trigger.uiKeyInput, modifierFlags: trigger.uiModifierFlags,
+                                                     action: bindingSelector))
+                    }
+                }
+            }
+            // Preserve ordinary pressesBegan delivery (and its physical repeat
+            // owner) for Meta text, arrows and editing keys. Register only
+            // actual bindings on the opposite modifier, never every letter.
+            commands = commands.compactMap { command in
+                let logical = command.modifierFlags
+                guard let input = command.input, let action = command.action else { return command }
+                let isCapture = action == #selector(Ghostty.TerminalView.handleModTapCommandChord(_:))
+                let physical = CommandOptionSwap.flags(logical, key: isCapture ? nil : KeyCode(uiKeyInput: input))
+                if let trigger = KeyTrigger(uiKeyCommand: command) {
+                    if action == bindingSelector, trigger.modifiers == .command,
+                       !editCompletions.contains(trigger), !manager.isSequencePrefix(trigger), let bound = manager.action(for: trigger),
+                       bound == .copy_to_clipboard || bound == .select_all {
+                        if editKeys.contains(trigger.key) { return nil }
+                        let selector = bound == .copy_to_clipboard ? #selector(Ghostty.TerminalView.copy(_:))
+                            : #selector(Ghostty.TerminalView.selectAll(_:))
+                        let edit = UIKeyCommand(input: input, modifierFlags: physical, action: selector)
+                        edit.wantsPriorityOverSystemBehavior = true
+                        if #available(iOS 26.0, *) { edit.repeatBehavior = .nonRepeatable }
+                        return edit
+                    }
+                    if action == bindingSelector, trigger.modifiers.contains(.command),
+                       !manager.isSequencePrefix(trigger), let bound = manager.action(for: trigger),
+                       bound == .previous_tab || bound == .next_tab {
+                        return CommandOptionSwap.tabCommand(trigger, action: action) {
+                            manager.keybind(for: $0) != nil || manager.isSequencePrefix($0)
+                        }
+                    }
+                }
+                guard physical != logical else { return command }
+                if logical.contains(.alternate),
+                   action != bindingSelector, action != pendingEditSelector,
+                   action != #selector(Ghostty.TerminalView.paste(_:)) { return nil }
+                let mapped = UIKeyCommand(input: input, modifierFlags: physical, action: action)
+                mapped.wantsPriorityOverSystemBehavior = true
+                if #available(iOS 26.0, *) { mapped.repeatBehavior = command.repeatBehavior }
+                #if !os(visionOS)
+                mapped.discoverabilityTitle = command.discoverabilityTitle
+                #endif
+                return mapped
+            }
+            // The generator leaves Command-V to UIKit. Only add Option-V
+            // here if the Edit menu does not already own the swapped chord.
+            let paste = KeyTrigger(key: .v, modifiers: .command)
+            if !commandRemapActive, !editKeys.contains(.v), !editCompletions.contains(paste),
+               KeybindManager.shared.action(for: paste) == .paste_from_clipboard,
+               !KeybindManager.shared.isSequencePrefix(paste) {
+                let command = UIKeyCommand(input: "v", modifierFlags: .alternate,
+                                           action: #selector(Ghostty.TerminalView.paste(_:)))
+                command.wantsPriorityOverSystemBehavior = true
+                if #available(iOS 26.0, *) { command.repeatBehavior = .nonRepeatable }
+                commands.append(command)
+            }
+        }
+
         if #available(iOS 26.0, *), !cachedRepeatEnabled {
             // The generator shares its command objects across terminals.
             commands = commands.map { command in
@@ -198,10 +355,14 @@ final class TerminalInputController {
                 return copy
             }
         }
-        cachedKeyCommands = commands
         #if targetEnvironment(macCatalyst)
-        cachedModTapKeyCommandSignature = currentModTapSignature
+        if cachedModTapKeyCommandSignature != currentModTapSignature {
+            invalidateKeyCommandCache()
+            cachedModTapKeyCommandSignature = currentModTapSignature
+        }
         #endif
+        if commandRemapActive { cachedRemappedCommands = commands }
+        else { cachedKeyCommands = commands }
         return Self.filterForIME(commands, hasMarkedText: hasMarkedText)
     }
 

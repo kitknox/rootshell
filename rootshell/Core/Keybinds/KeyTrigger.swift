@@ -8,6 +8,74 @@
 import UIKit
 import SwiftUI
 
+/// The swap is its own inverse. Only convert at a hardware or shortcut
+/// registration boundary. Keybinds and software keyboard input stay logical.
+enum CommandOptionSwap {
+    static func flags(_ flags: UIKeyModifierFlags, key: KeyCode? = nil) -> UIKeyModifierFlags {
+        // System Cancel owns physical Command-Period. Keep both plain
+        // period chords physical so the swap remains one-to-one.
+        if key == .period {
+            let modifiers = KeybindModifiers(uiModifierFlags: flags)
+            if modifiers == .command || modifiers == .option { return flags }
+        }
+        guard flags.contains(.command) != flags.contains(.alternate) else { return flags }
+        return flags.symmetricDifference([.command, .alternate])
+    }
+
+    static func key(_ usage: UIKeyboardHIDUsage) -> UIKeyboardHIDUsage {
+        switch usage {
+        case .keyboardLeftGUI: return .keyboardLeftAlt
+        case .keyboardRightGUI: return .keyboardRightAlt
+        case .keyboardLeftAlt: return .keyboardLeftGUI
+        case .keyboardRightAlt: return .keyboardRightGUI
+        default: return usage
+        }
+    }
+
+    static func trigger(_ trigger: KeyTrigger) -> KeyTrigger {
+        KeyTrigger(key: trigger.key, modifiers: KeybindModifiers(uiModifierFlags: flags(trigger.uiModifierFlags, key: trigger.key)))
+    }
+
+    /// Option can compose a different character. Register the actual
+    /// bracket plus Shift so UIKit can repeat it across first responders.
+    static func tabShortcut(_ logical: KeyTrigger, isClaimed: (KeyTrigger) -> Bool) -> KeyTrigger {
+        let base: KeyCode
+        switch logical.key {
+        case .leftBrace: base = .leftBracket
+        case .rightBrace: base = .rightBracket
+        default: return trigger(logical)
+        }
+        let explicit = KeyTrigger(key: base, modifiers: logical.modifiers.union(.shift))
+        guard logical.modifiers.contains(.command), !logical.modifiers.contains(.shift),
+              !isClaimed(explicit) else { return trigger(logical) }
+        return trigger(explicit)
+    }
+
+    @MainActor
+    static func tabCommand(_ logical: KeyTrigger, action: Selector, isClaimed: (KeyTrigger) -> Bool) -> UIKeyCommand {
+        let chord = tabShortcut(logical, isClaimed: isClaimed)
+        let command = UIKeyCommand(input: chord.uiKeyInput, modifierFlags: chord.uiModifierFlags, action: action)
+        command.wantsPriorityOverSystemBehavior = true
+        if #available(iOS 26.0, *) { command.repeatBehavior = .repeatable }
+        return command
+    }
+
+    static func matchesGhosttyRemaps(_ values: [String]) -> Bool {
+        guard values.count == 2 else { return false }
+        let pairs = values.map { value in
+            value.lowercased().components(separatedBy: "=").map { part -> String in
+                let name = part.trimmingCharacters(in: .whitespaces)
+                switch name {
+                case "super", "cmd", "command": return "command"
+                case "alt", "opt", "option": return "option"
+                default: return name
+                }
+            }
+        }
+        return pairs.contains(["option", "command"]) && pairs.contains(["command", "option"])
+    }
+}
+
 // MARK: - Keybind Modifiers
 
 /// Modifier flags for keybind shortcuts (distinct from Keyboard/KeyModifiers)
@@ -314,6 +382,7 @@ enum KeyCode: String, Codable, CaseIterable, Hashable, Sendable {
             // fallback; do not guess a US key from a composed character.
             let characters = uiKey.characters
             if modifiers.intersection([.control, .alternate]).isEmpty,
+               uiKey.modifierFlags.intersection([.control, .alternate]).isEmpty,
                let characterKey = Self.printableKey(for: characters),
                !modifiers.contains(.shift) || characters.first?.isLetter == true {
                 logicalKey = characterKey
@@ -721,6 +790,7 @@ struct KeyTrigger: Codable, Hashable, CustomStringConvertible, Sendable {
 
     /// The chord Apple platforms reserve as the system Cancel/Escape shortcut.
     static let commandPeriod = KeyTrigger(key: .period, modifiers: .command)
+    static let optionPeriod = KeyTrigger(key: .period, modifiers: .option)
 
     init(key: KeyCode, modifiers: KeybindModifiers = []) {
         self.key = key
@@ -731,9 +801,10 @@ struct KeyTrigger: Codable, Hashable, CustomStringConvertible, Sendable {
     /// substituted modifiers can be dispatched locally, but cannot be handed
     /// back to UIKit to drive native shortcut repeat across responder changes.
     @MainActor
-    func matchesHardwareChord(_ hardwareKey: UIKey) -> Bool {
-        guard let code = KeyCode(uiKey: hardwareKey) else { return false }
-        let hardware = KeyTrigger(key: code, modifiers: KeybindModifiers(uiModifierFlags: hardwareKey.modifierFlags))
+    func matchesHardwareChord(_ hardwareKey: UIKey, swappingCommandOption: Bool = false) -> Bool {
+        let flags = swappingCommandOption ? CommandOptionSwap.flags(hardwareKey.modifierFlags, key: key) : hardwareKey.modifierFlags
+        guard let code = KeyCode(uiKey: hardwareKey, modifiers: flags) else { return false }
+        let hardware = KeyTrigger(key: code, modifiers: KeybindModifiers(uiModifierFlags: flags))
         return hardware == self
             || (hardware.modifiers.contains(.command) && hardware.shiftedSymbolEquivalent == self)
     }

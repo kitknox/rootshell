@@ -218,6 +218,7 @@ struct KeybindEditorView: View {
                 if isCapturing {
                     ShortcutCaptureView(
                         isSequenceMode: showSequenceCapture,
+                        swapsCommandOption: !currentAction.isBrowserPaneAction && ModTapManager.shared.swapsCommandOption,
                         themeColors: sheetThemeColors,
                         onCapture: handleCapture,
                         onCancel: {
@@ -411,12 +412,14 @@ struct KeybindEditorView: View {
 
 struct ShortcutCaptureView: UIViewRepresentable {
     let isSequenceMode: Bool
+    let swapsCommandOption: Bool
     let themeColors: SheetThemeColors?
     let onCapture: (KeySequence) -> Void
     let onCancel: () -> Void
 
     func makeUIView(context: Context) -> ShortcutCaptureUIView {
         let view = ShortcutCaptureUIView()
+        view.swapsCommandOption = swapsCommandOption
         view.configure(isSequenceMode: isSequenceMode, themeColors: themeColors)
         view.onCapture = onCapture
         view.onCancel = onCancel
@@ -424,6 +427,7 @@ struct ShortcutCaptureView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ShortcutCaptureUIView, context: Context) {
+        uiView.swapsCommandOption = swapsCommandOption
         uiView.configure(isSequenceMode: isSequenceMode, themeColors: themeColors)
         uiView.claimFirstResponder()
     }
@@ -432,6 +436,7 @@ struct ShortcutCaptureView: UIViewRepresentable {
 /// UIView that captures keyboard input for shortcut editing
 class ShortcutCaptureUIView: UIView {
     var isSequenceMode = false
+    var swapsCommandOption = false
     var onCapture: ((KeySequence) -> Void)?
     var onCancel: (() -> Void)?
 
@@ -661,6 +666,7 @@ class ShortcutCaptureUIView: UIView {
 
     private func processCapture(trigger: KeyTrigger) {
         guard !hasCompleted else { return }
+        let trigger = swapsCommandOption ? CommandOptionSwap.trigger(trigger) : trigger
         if isSequenceMode {
             if firstTrigger == nil {
                 // Capture first key

@@ -496,7 +496,22 @@ class ModTapManager {
     @ObservationIgnored private var isReloading = false
 
     var rules: [ModTapRule] {
-        didSet { if !isReloading { save() } }
+        didSet {
+            if !isReloading { save() }
+            MenuShortcutState.shared.refreshTerminalModifiers()
+        }
+    }
+
+    var swapsCommandOption: Bool {
+        SettingsStore.shared.value(Settings.Keyboard.swapCommandOption)
+    }
+
+    func logicalKey(_ physical: UIKeyboardHIDUsage) -> UIKeyboardHIDUsage {
+        swapsCommandOption ? CommandOptionSwap.key(physical) : physical
+    }
+
+    func logicalFlags(_ physical: UIKeyModifierFlags) -> UIKeyModifierFlags {
+        swapsCommandOption ? CommandOptionSwap.flags(physical) : physical
     }
 
     /// O(1) lookup of active rules by HID usage code
@@ -506,6 +521,11 @@ class ModTapManager {
             result[rule.sourceKey.hidUsage] = rule
         }
         return result
+    }
+
+    var remapsCommand: Bool {
+        rules.contains { $0.isEnabled && ($0.sourceKey == .leftCommand || $0.sourceKey == .rightCommand)
+            && $0.holdAction != .command }
     }
 
     /// Whether any rules are currently active

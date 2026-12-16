@@ -857,6 +857,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["key repeat", "speed", "rate", "per second", "hardware keyboard", "fast", "slow"]),
             row("key-repeat-on-screen", String(localized: "Terminal Keyboard and Toolbar Key Repeat"), in: .keyRepeat, icon: "hand.tap",
                 keywords: ["on-screen", "toolbar keys", "arrow pad", "terminal keyboard", "delete", "hold", "repeat"], available: isTouch),
+            row("swap-command-option", String(localized: "Swap Command and Option"), in: .terminal,
+                icon: "arrow.left.arrow.right", keywords: ["cmd", "alt", "meta", "modifier", "keyboard", "key-remap"]),
             row("option-key-as-alt", String(localized: "Option Key as Alt"), in: .terminal, icon: "option",
                 keywords: ["meta", "modifier", "keyboard"]),
 

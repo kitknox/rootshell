@@ -1061,6 +1061,7 @@ class CatalystAppDelegate: AppDelegate {
         // physical chord reaches that responder.
         let closeTitle = String(localized: "Close Tab")
         let suppressShortcuts = MenuShortcutState.shared.isRecordingCapture
+            || MenuShortcutState.shared.releasesCommandShortcuts
             || MenuShortcutState.shared.forwardsShortcutsToRemoteScreen
         let closeCommand = suppressShortcuts
             ? UICommand(title: closeTitle, action: closeSelector)
@@ -1141,7 +1142,10 @@ class CatalystAppDelegate: AppDelegate {
     /// equivalents before any responder UIKeyCommand, so an item keeping a
     /// rebound chord swallows the binding. Unclaimed chords are untouched.
     private func releaseClaimedSystemKeyEquivalents(_ builder: UIMenuBuilder) {
-        for identifier in Self.systemKeyEquivalentMenus {
+        MenuShortcutState.shared.releasedStockCommands.removeAll()
+        let identifiers = MenuShortcutState.shared.releasesCommandShortcuts
+            ? Self.remoteScreenReleasedMenus : Self.systemKeyEquivalentMenus
+        for identifier in identifiers {
             releaseClaimedKeyEquivalents(in: identifier, builder, onlyEditSelectors: false)
         }
         for identifier in Self.editKeyEquivalentMenus {
@@ -1164,15 +1168,25 @@ class CatalystAppDelegate: AppDelegate {
             if let submenu = element as? UIMenu {
                 return releasingClaimedKeyEquivalents(in: submenu, onlyEditSelectors: onlyEditSelectors)
             }
-            guard let command = element as? UIKeyCommand,
-                  let action = command.action,
-                  let trigger = KeyTrigger(uiKeyCommand: command) else {
-                return element
-            }
+            guard let command = element as? UIKeyCommand, let action = command.action else { return element }
             let selector = NSStringFromSelector(action)
             if onlyEditSelectors, !MenuKeyEquivalentPolicy.editSelectors.contains(selector) {
                 return element
             }
+            // System Cancel stays physical. When swapping, release even
+            // Quit/Hide/Minimize so Meta-Q/H/M reach the terminal.
+            let menuState = MenuShortcutState.shared
+            let reserved = command.modifierFlags == .command && (command.input == "." ||
+                (!menuState.swapsCommandOption && ["q", "h", "m"].contains(command.input ?? "")))
+            if menuState.releasesCommandShortcuts, command.modifierFlags.contains(.command), !reserved {
+                // AppKit restores the Minimize equivalent if its item remains.
+                if menuState.swapsCommandOption, MenuKeyEquivalentPolicy.appKitRekeyedSelectors.contains(selector) {
+                    return nil
+                }
+                menuState.releasedStockCommands.append(command)
+                return commandWithoutKeyEquivalent(command, action: action)
+            }
+            guard let trigger = KeyTrigger(uiKeyCommand: command) else { return element }
             // Menus spell Shift+symbol chords as the symbol (Help is Cmd+?),
             // while bindings may use either form (cmd+shift+slash).
             let owners = KeybindManager.shared.activeBindings.filter { binding in
@@ -1183,8 +1197,9 @@ class CatalystAppDelegate: AppDelegate {
             switch MenuKeyEquivalentPolicy.resolution(
                 selector: selector,
                 owners: owners.map { $0.action.rawValue },
-                leadsSequence: owners.contains { $0.sequence.isSequence },
-                isRecording: MenuShortcutState.shared.isRecordingCapture
+                leadsSequence: owners.contains { $0.sequence.isSequence }
+                    || menuState.editSequenceCompletions.contains(trigger),
+                isRecording: menuState.isRecordingCapture
             ) {
             case .keep:
                 return element
@@ -1232,22 +1247,27 @@ class CatalystAppDelegate: AppDelegate {
         guard MenuShortcutState.shared.forwardsShortcutsToRemoteScreen else { return }
         for identifier in Self.remoteScreenReleasedMenus {
             guard let menu = builder.menu(for: identifier) else { continue }
-            builder.replace(menu: identifier, with: releasingRemoteScreenKeyEquivalents(menu))
+            builder.replace(menu: identifier, with: releasingPaneKeyEquivalents(menu))
         }
     }
 
-    private func releasingRemoteScreenKeyEquivalents(_ menu: UIMenu) -> UIMenu {
-        menu.replacingChildren(releasingRemoteScreenKeyEquivalents(menu.children))
+    private func releasingPaneKeyEquivalents(_ menu: UIMenu) -> UIMenu {
+        menu.replacingChildren(releasingPaneKeyEquivalents(menu.children))
     }
 
-    private func releasingRemoteScreenKeyEquivalents(_ elements: [UIMenuElement]) -> [UIMenuElement] {
-        guard MenuShortcutState.shared.forwardsShortcutsToRemoteScreen else { return elements }
+    private func releasingPaneKeyEquivalents(_ elements: [UIMenuElement]) -> [UIMenuElement] {
+        let remote = MenuShortcutState.shared.forwardsShortcutsToRemoteScreen
+        guard remote || MenuShortcutState.shared.releasesCommandShortcuts else { return elements }
         return elements.map { element in
             if let menu = element as? UIMenu {
-                return releasingRemoteScreenKeyEquivalents(menu)
+                return releasingPaneKeyEquivalents(menu)
             }
-            guard let command = element as? UIKeyCommand, let action = command.action,
-                  !Self.remoteScreenKeptMenuActions.contains(action) else { return element }
+            guard let command = element as? UIKeyCommand, let action = command.action else { return element }
+            if remote {
+                if Self.remoteScreenKeptMenuActions.contains(action) { return element }
+            } else if !command.modifierFlags.contains(.command) || action == #selector(UIApplication.ghostty_systemCancel(_:)) {
+                return element
+            }
             return commandWithoutKeyEquivalent(command, action: action)
         }
     }
@@ -1318,7 +1338,7 @@ class CatalystAppDelegate: AppDelegate {
             action: #selector(UIApplication.menuToggleGitDiff(_:)),
             keybind: .toggle_git_diff
         ))
-        builder.replaceChildren(ofMenu: .newScene) { _ in releasingRemoteScreenKeyEquivalents(sceneItems) }
+        builder.replaceChildren(ofMenu: .newScene) { _ in releasingPaneKeyEquivalents(sceneItems) }
     }
 
     /// A menu item carrying the action's current single-chord binding, unless
@@ -1358,7 +1378,7 @@ class CatalystAppDelegate: AppDelegate {
         )
 
         let editMenu = UIMenu(title: "", options: .displayInline, children: [clearScreen, find, clipboardManager])
-        builder.insertChild(releasingRemoteScreenKeyEquivalents(editMenu), atEndOfMenu: .edit)
+        builder.insertChild(releasingPaneKeyEquivalents(editMenu), atEndOfMenu: .edit)
     }
 
     private func buildViewMenuItems(_ builder: UIMenuBuilder) {
@@ -1444,8 +1464,8 @@ class CatalystAppDelegate: AppDelegate {
             toggleTabBar, toggleGroupMode, toggleBackgroundEffect, toggleThemePicker, toggleTransparency, toggleTitleBar, toggleAutoRedact
         ])
 
-        builder.insertChild(releasingRemoteScreenKeyEquivalents(fontGroup), atEndOfMenu: .view)
-        builder.insertChild(releasingRemoteScreenKeyEquivalents(toggleGroup), atEndOfMenu: .view)
+        builder.insertChild(releasingPaneKeyEquivalents(fontGroup), atEndOfMenu: .view)
+        builder.insertChild(releasingPaneKeyEquivalents(toggleGroup), atEndOfMenu: .view)
     }
 
     private func buildTerminalMenu(_ builder: UIMenuBuilder) {
@@ -1623,7 +1643,7 @@ class CatalystAppDelegate: AppDelegate {
             children: [splitCreateGroup, focusSplitGroup, splitManageGroup, floatingGroup, scrollGroup, composeGroup, systemCancelGroup]
         )
 
-        builder.insertSibling(releasingRemoteScreenKeyEquivalents(terminalMenu), afterMenu: .view)
+        builder.insertSibling(releasingPaneKeyEquivalents(terminalMenu), afterMenu: .view)
     }
 
     private func buildShellMenu(_ builder: UIMenuBuilder) {
@@ -1699,7 +1719,7 @@ class CatalystAppDelegate: AppDelegate {
         )
         #endif
 
-        builder.insertSibling(releasingRemoteScreenKeyEquivalents(shellMenu), afterMenu: .view)
+        builder.insertSibling(releasingPaneKeyEquivalents(shellMenu), afterMenu: .view)
     }
 
     private func buildTabsMenu(_ builder: UIMenuBuilder) {
@@ -1805,7 +1825,7 @@ class CatalystAppDelegate: AppDelegate {
             children: [navGroup, tabSelectGroup]
         )
 
-        builder.insertSibling(releasingRemoteScreenKeyEquivalents(tabsMenu), afterMenu: .view)
+        builder.insertSibling(releasingPaneKeyEquivalents(tabsMenu), afterMenu: .view)
         // insertSibling reports nothing, and UIKit drops a whole menu whose key
         // equivalent a system menu owns. Without this the loss is invisible.
         if builder.menu(for: UIMenu.Identifier("com.rootshell.tabs")) == nil {

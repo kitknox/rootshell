@@ -29,7 +29,7 @@ final class ModTapShortcutTests: XCTestCase {
     /// Exercise the production key interpretation, binding alias lookup, and
     /// mod-tap policy together, using the original (unrecovered) UIKit flags.
     private func route(_ key: UIKey, bindings: [KeyTrigger: String], timedHold: Bool = false,
-                       source: UIKeyboardHIDUsage = .keyboardLeftGUI, hold: UIKeyModifierFlags = .control) throws
+                       source: UIKeyboardHIDUsage = .keyboardCapsLock, hold: UIKeyModifierFlags = .control) throws
         -> (action: String?, modifiers: UIKeyModifierFlags, text: String) {
         var state = ModTapState(sourceKey: source, holdModifier: hold, startedAt: 10, threshold: 0.2)
         if timedHold { state.advance(to: 11) } else { state.useInChord() }
@@ -40,7 +40,100 @@ final class ModTapShortcutTests: XCTestCase {
         let modifiers = state.modifiers(hardware: key.modifierFlags, originalShortcutIsBound: action != nil,
             heldKeys: [source])
         XCTAssertEqual(state.resolution(onRelease: source), .hold)
-        return (action, modifiers, HardwareKeyboardText.text(for: key, modifiers: modifiers))
+        let effective = KeyTrigger(key: code, modifiers: KeybindModifiers(uiModifierFlags: modifiers))
+        let effectiveAction = bindings[effective.resolvingShiftedSymbol { bindings[$0] != nil }]
+        return (effectiveAction, modifiers, HardwareKeyboardText.text(for: key, modifiers: modifiers))
+    }
+
+    func testSwapAppliesBeforeModTapOnBothSides() {
+        for (command, option): (UIKeyboardHIDUsage, UIKeyboardHIDUsage) in [
+            (.keyboardLeftGUI, .keyboardLeftAlt), (.keyboardRightGUI, .keyboardRightAlt)
+        ] {
+            XCTAssertEqual(CommandOptionSwap.key(command), option)
+            XCTAssertEqual(CommandOptionSwap.key(option), command)
+            var state = ModTapState(sourceKey: option, holdModifier: .control, startedAt: 0, threshold: 0.2)
+            XCTAssertEqual(state.resolution(onRelease: CommandOptionSwap.key(command)), .tap)
+            state.useInChord()
+            XCTAssertEqual(state.modifiers(hardware: CommandOptionSwap.flags([.command, .shift]),
+                originalShortcutIsBound: false, heldKeys: [CommandOptionSwap.key(command)]), [.control, .shift])
+            XCTAssertEqual(state.resolution(onRelease: CommandOptionSwap.key(command)), .hold)
+        }
+        XCTAssertEqual(CommandOptionSwap.key(.keyboardLeftControl), .keyboardLeftControl)
+    }
+
+    func testSwapRoundTripsFlagsAndShortcutRegistration() {
+        for extra: UIKeyModifierFlags in [[], .shift, .control, [.control, .shift, .alphaShift, .numericPad]] {
+            for source: UIKeyModifierFlags in [[], .command, .alternate, [.command, .alternate]] {
+                let physical = extra.union(source)
+                let logical = CommandOptionSwap.flags(physical)
+                XCTAssertEqual(logical.contains(.alternate), physical.contains(.command))
+                XCTAssertEqual(logical.contains(.command), physical.contains(.alternate))
+                XCTAssertEqual(logical.subtracting([.alternate, .command]), extra)
+                XCTAssertEqual(CommandOptionSwap.flags(logical), physical)
+            }
+        }
+        let shortcut = KeyTrigger(key: .t, modifiers: [.command, .shift])
+        XCTAssertEqual(CommandOptionSwap.trigger(shortcut), KeyTrigger(key: .t, modifiers: [.option, .shift]))
+        XCTAssertEqual(CommandOptionSwap.trigger(CommandOptionSwap.trigger(shortcut)), shortcut)
+    }
+
+    func testPeriodRecordingAndDeliveryKeepCancelAndOptionDistinct() throws {
+        for original in [KeyTrigger.commandPeriod, .optionPeriod] {
+            let recorded = CommandOptionSwap.trigger(original)
+            XCTAssertEqual(recorded, original)
+            let flags = CommandOptionSwap.flags(recorded.uiModifierFlags, key: .period)
+            let command = UIKeyCommand(input: ".", modifierFlags: flags, action: NSSelectorFromString("handleKeybindCommand:"))
+            let delivered = try XCTUnwrap(KeyTrigger(uiKeyCommand: command))
+            XCTAssertEqual(delivered, original)
+            XCTAssertEqual(CommandOptionSwap.trigger(delivered), recorded)
+        }
+        XCTAssertEqual(CommandOptionSwap.flags([.alternate, .alphaShift], key: .period), [.alternate, .alphaShift])
+        XCTAssertEqual(CommandOptionSwap.flags([.alternate, .shift], key: .period), [.command, .shift])
+    }
+
+    func testSwappedClipboardKeysUseLogicalCommandAndLeaveCommandAsMeta() throws {
+        for (letter, usage, composed, code): (String, UIKeyboardHIDUsage, String, KeyCode) in [
+            ("c", .keyboardC, "ç", .c), ("v", .keyboardV, "√", .v)
+        ] {
+            let original = KeyTrigger(key: code, modifiers: .command)
+            let command = UIKeyCommand(input: letter, modifierFlags: .alternate,
+                                       action: NSSelectorFromString(letter == "c" ? "copy:" : "paste:"))
+            XCTAssertEqual(CommandOptionSwap.trigger(try XCTUnwrap(KeyTrigger(uiKeyCommand: command))), original)
+            let key = HardwareKey(usage, base: letter, text: composed, modifiers: .alternate)
+            XCTAssertTrue(original.matchesHardwareChord(key, swappingCommandOption: true))
+            let meta = HardwareKey(usage, base: letter, text: letter, modifiers: .command)
+            XCTAssertFalse(original.matchesHardwareChord(meta, swappingCommandOption: true))
+        }
+    }
+
+    func testSwapDoesNotUseComposedOptionTextForShortcut() {
+        let key = HardwareKey(.keyboard5, base: "5", text: "[", modifiers: .alternate)
+        XCTAssertEqual(KeyCode(uiKey: key, modifiers: CommandOptionSwap.flags(key.modifierFlags)), .digit5)
+    }
+
+    func testImportOnlyCompleteCommandOptionSwap() {
+        XCTAssertTrue(CommandOptionSwap.matchesGhosttyRemaps(["super=alt", "alt=super"]))
+        XCTAssertTrue(CommandOptionSwap.matchesGhosttyRemaps(["Option = Cmd", "command = opt"]))
+        XCTAssertFalse(CommandOptionSwap.matchesGhosttyRemaps(["super=alt"]))
+        XCTAssertFalse(CommandOptionSwap.matchesGhosttyRemaps(["super=alt", "cmd=opt"]))
+        XCTAssertFalse(CommandOptionSwap.matchesGhosttyRemaps(["super=alt", "alt=super", "ctrl=shift"]))
+    }
+
+    func testCommandAndOptionSwapBrowserShortcut() throws {
+        let bindings = [KeyTrigger(key: .b, modifiers: .command): "new_browser"]
+        for side: UIKeyboardHIDUsage in [.keyboardLeftGUI, .keyboardRightGUI] {
+            for timed in [false, true] {
+                let meta = try route(HardwareKey(.keyboardB, base: "b", text: "b", modifiers: .command),
+                    bindings: bindings, timedHold: timed, source: side, hold: .alternate)
+                XCTAssertNil(meta.action)
+                XCTAssertEqual(meta.modifiers, .alternate)
+                XCTAssertEqual(meta.text, "b")
+            }
+        }
+        let browser = try route(HardwareKey(.keyboardB, base: "b", text: "∫", modifiers: .alternate),
+            bindings: bindings, source: .keyboardLeftAlt, hold: .command)
+        XCTAssertEqual(browser.action, "new_browser")
+        XCTAssertEqual(browser.modifiers, .command)
     }
 
     func testShiftBracketChordsFindDefaultTabBindingsBeforeModTap() throws {
@@ -79,6 +172,28 @@ final class ModTapShortcutTests: XCTestCase {
                     XCTAssertTrue(binding.matchesHardwareChord(key))
                 }
             }
+        }
+    }
+
+    @MainActor
+    func testSwappedTabShortcutsUseRepeatablePhysicalBrackets() throws {
+        for (usage, base, composed, symbol): (UIKeyboardHIDUsage, String, String, KeyCode) in [
+            (.keyboardOpenBracket, "[", "”", .leftBrace),
+            (.keyboardCloseBracket, "]", "’", .rightBrace)
+        ] {
+            let binding = KeyTrigger(key: symbol, modifiers: .command)
+            let key = HardwareKey(usage, base: base, text: composed, modifiers: [.alternate, .shift])
+            XCTAssertTrue(binding.matchesHardwareChord(key, swappingCommandOption: true))
+            XCTAssertFalse(binding.matchesHardwareChord(key))
+            let command = CommandOptionSwap.tabCommand(binding, action: NSSelectorFromString("handleKeybindCommand:")) { _ in false }
+            XCTAssertEqual(command.input, base)
+            XCTAssertEqual(command.modifierFlags, [.alternate, .shift])
+            XCTAssertTrue(command.wantsPriorityOverSystemBehavior)
+            if #available(iOS 26.0, *) { XCTAssertEqual(command.repeatBehavior, .repeatable) }
+            let physical = try XCTUnwrap(KeyTrigger(uiKeyCommand: command))
+            let logical = CommandOptionSwap.trigger(physical)
+            XCTAssertEqual(logical.resolvingShiftedSymbol { $0 == binding }, binding)
+            XCTAssertEqual(CommandOptionSwap.tabShortcut(binding) { $0 == logical }, CommandOptionSwap.trigger(binding))
         }
     }
 
@@ -283,7 +398,7 @@ final class ModTapShortcutTests: XCTestCase {
         for extra: UIKeyModifierFlags in [.alternate, .control, [.alternate, .control]] {
             let modifiers = extra.union([.command, .shift])
             let result = try route(HardwareKey(.keyboardOpenBracket, base: "[", text: "{", modifiers: modifiers),
-                bindings: [KeyTrigger(key: .leftBrace, modifiers: .command): "previous_tab"])
+                bindings: [KeyTrigger(key: .leftBrace, modifiers: .command): "previous_tab"], source: .keyboardLeftGUI)
             XCTAssertNil(result.action)
             XCTAssertEqual(result.modifiers, modifiers.subtracting(.command).union(.control))
         }
@@ -291,7 +406,7 @@ final class ModTapShortcutTests: XCTestCase {
 
     func testUnboundCombinedChordStillUsesHoldModifier() throws {
         let result = try route(HardwareKey(.keyboardCloseBracket, base: "]", text: "}", modifiers: [.command, .shift]),
-            bindings: [:])
+            bindings: [:], source: .keyboardLeftGUI)
         XCTAssertNil(result.action)
         XCTAssertEqual(result.modifiers, [.control, .shift])
     }

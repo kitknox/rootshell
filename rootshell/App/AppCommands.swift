@@ -112,10 +112,25 @@ final class MenuShortcutState: ObservableObject {
         LaunchReadiness.shared.whenReady { [weak self] in
             guard let self else { return }
             rebuildShortcuts()
+            NotificationCenter.default.publisher(for: .settingsDidChange)
+                .filter { ($0.userInfo?[SettingsChange.userInfoKeys] as? [String])?.contains(Settings.Keyboard.swapCommandOption.name) == true }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    for owner in terminalResponders.values {
+                        (owner.view as? Ghostty.TerminalView)?.resetKeyboardInteractionState(sendSyntheticKeyReleases: true)
+                    }
+                    refreshTerminalModifiers()
+                }
+                .store(in: &cancellables)
+            KeySequenceTracker.shared.editCompletionsDidChange
+                .sink { [weak self] in self?.refreshTerminalModifiers() }
+                .store(in: &cancellables)
             KeybindManager.shared.keybindsDidChange
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in
                     self?.rebuildShortcuts()
+                    if self?.swapsCommandOption == true { UIMenuSystem.main.setNeedsRebuild() }
                 }
                 .store(in: &cancellables)
         }
@@ -138,6 +153,51 @@ final class MenuShortcutState: ObservableObject {
         /// A focused web page: terminal-only chords (scrolling, clear, copy
         /// and paste) go to the page instead of the menu.
         case releaseTerminalOnly
+    }
+
+    // Menu equivalents match both Command keys. Let the focused terminal
+    // resolve the physical side before dispatching the logical shortcut.
+    private var terminalResponders: [ObjectIdentifier: WeakPane] = [:]
+    private(set) var releasesCommandShortcuts = false
+    private(set) var swapsCommandOption = false
+    private var commandHasHoldRule = false
+    private(set) var editSequenceCompletions = Set<KeyTrigger>()
+
+    // Only the commands UIKit actually supplied and we replaced can
+    // own the swapped shortcut. Some menu configurations omit Edit.
+    var swappedEditKeys: Set<KeyCode> = []
+    #if targetEnvironment(macCatalyst)
+    // The terminal offers these stock actions on the unchanged side only.
+    var releasedStockCommands: [UIKeyCommand] = []
+    #endif
+
+    func setTerminalResponder(_ view: UIView, active: Bool) {
+        terminalResponders[ObjectIdentifier(view)] = active ? WeakPane(view: view) : nil
+        refreshTerminalModifiers()
+    }
+
+    func refreshTerminalModifiers() {
+        terminalResponders = terminalResponders.filter { $0.value.view != nil }
+        let focused = !terminalResponders.isEmpty && hasFocusedOwner(terminalResponders)
+        let swap = focused && ModTapManager.shared.swapsCommandOption
+        let hasHoldRule = focused && ModTapManager.shared.remapsCommand
+        let completions = terminalResponders.values.compactMap { owner -> Set<KeyTrigger>? in
+            guard let view = owner.view else { return nil }
+            let edits = KeySequenceTracker.shared.editCompletions(for: view)
+            guard !edits.isEmpty, hasFocusedOwner([ObjectIdentifier(view): owner]) else { return nil }
+            return edits
+        }.first ?? []
+        if completions != editSequenceCompletions {
+            editSequenceCompletions = completions
+            UIMenuSystem.main.setNeedsRebuild()
+        }
+        guard hasHoldRule != commandHasHoldRule || swap != swapsCommandOption else { return }
+        commandHasHoldRule = hasHoldRule
+        releasesCommandShortcuts = swap || hasHoldRule
+        swapsCommandOption = swap
+        swappedEditKeys.removeAll()
+        rebuildShortcuts()
+        UIMenuSystem.main.setNeedsRebuild()
     }
 
     private var terminalReleasingPanes: [ObjectIdentifier: WeakPane] = [:]
@@ -191,6 +251,7 @@ final class MenuShortcutState: ObservableObject {
     }
 
     func refreshFocusedSceneShortcuts() {
+        refreshTerminalModifiers()
         refreshSaveChordRelease()
         refreshTerminalChordRelease()
     }
@@ -324,7 +385,7 @@ final class MenuShortcutState: ObservableObject {
             // File > Close is a UIKit command. Release its fixed ⌘W while
             // a browser is focused if another binding needs that chord.
             let trigger = KeyTrigger(key: .w, modifiers: .command)
-            let release = isRecordingCapture || (releasesTerminalChords &&
+            let release = isRecordingCapture || releasesCommandShortcuts || (releasesTerminalChords &&
                 (KeybindManager.shared.action(for: trigger) != .close_tab ||
                  KeybindManager.shared.isSequencePrefix(trigger)))
             if release != releasesSystemCloseShortcut {
@@ -351,6 +412,11 @@ final class MenuShortcutState: ObservableObject {
                   let keyEquivalent = firstTrigger.swiftUIKeyEquivalent else {
                 continue
             }
+            if commandHasHoldRule, firstTrigger.modifiers.contains(.command) { continue }
+            // The responder owns these repeatable chords. A menu equivalent
+            // would take them before the repeatable UIKeyCommand on Mac.
+            if swapsCommandOption, firstTrigger.modifiers.contains(.command),
+               binding.action == .previous_tab || binding.action == .next_tab { continue }
             if forwardsShortcutsToRemoteScreen, binding.action != .toggle_mouse_capture {
                 continue
             }
@@ -369,7 +435,9 @@ final class MenuShortcutState: ObservableObject {
             if firstTrigger == .commandPeriod { continue }
             #endif
 
-            let modifiers = firstTrigger.swiftUIEventModifiers
+            let physical = swapsCommandOption ? CommandOptionSwap.trigger(firstTrigger) : firstTrigger
+            if swapsCommandOption && physical == .commandPeriod { continue }
+            let modifiers = physical.swiftUIEventModifiers
             newShortcuts[binding.action] = KeyboardShortcut(keyEquivalent, modifiers: modifiers)
         }
 

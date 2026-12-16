@@ -261,6 +261,7 @@ struct SettingsAppearanceSection: View {
 
 /// Terminal section detail (Toolbar Keys, Keyboard Shortcuts, ModTap, Option Key, Session Restore, etc.)
 struct SettingsTerminalSection: View {
+    @Setting(Settings.Keyboard.swapCommandOption) private var swapCommandOption
     @Setting(Settings.Keyboard.writingAssistance) private var writingAssistance
     @Setting(Settings.Keyboard.spaceCursorSpeed) private var spaceCursorSpeed
     @Setting(Settings.Dictation.enabled) private var dictationEnabled
@@ -507,8 +508,25 @@ struct SettingsTerminalSection: View {
                 .themedRow()
                 .settingContextMenu(Settings.Keybinds.modTapRules)
 
-                OptionKeyAsAltPicker()
+                SettingToggle(Settings.Keyboard.swapCommandOption, title: "Swap Command and Option", icon: "arrow.left.arrow.right")
                     .themedRow()
+
+                if swapCommandOption {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("In the terminal, ⌘ sends Alt/Meta and ⌥ runs Command shortcuts, including ⌥C to copy a selection and ⌥V to paste. Mod-Tap uses the swapped keys.")
+                        #if targetEnvironment(macCatalyst)
+                        Text("⌘Tab and ⌘. stay on Command. Quit, Hide and Minimize lose their default keyboard shortcuts while the terminal is focused.")
+                        #else
+                        Text("System shortcuts such as ⌘Tab and ⌘H on iPad stay on Command.")
+                        #endif
+                    }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .themedRow()
+                } else {
+                    OptionKeyAsAltPicker()
+                        .themedRow()
+                }
 
                 #if !targetEnvironment(macCatalyst)
                 Picker(selection: $writingAssistance) {

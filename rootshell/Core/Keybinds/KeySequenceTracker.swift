@@ -59,6 +59,19 @@ final class KeySequenceTracker: ObservableObject {
     /// dropped so one terminal's Ctrl+A can't arm the next view.
     private weak var pendingOwner: AnyObject?
 
+    // Only the active prefix may borrow a native Edit shortcut. Publish
+    // after updating the owner so menu and responder queries agree.
+    let editCompletionsDidChange = PassthroughSubject<Void, Never>()
+    private var pendingEdits = Set<KeyTrigger>() {
+        didSet {
+            if pendingEdits != oldValue { editCompletionsDidChange.send() }
+        }
+    }
+
+    func editCompletions(for owner: AnyObject) -> Set<KeyTrigger> {
+        pendingOwner === owner ? pendingEdits : []
+    }
+
     /// Monotonic counter that timer tasks capture at arm-time. Checked inside
     /// the MainActor hop so a stale timer whose sleep completed just before
     /// `reset()` fired can't wipe a freshly-armed prefix and fire the previous
@@ -155,6 +168,12 @@ final class KeySequenceTracker: ObservableObject {
             // consume() calls from a different view trigger the cross-view
             // reset and so resetIfOwnedBy can clean up on focus loss.
             pendingOwner = owner
+            pendingEdits = Set(possibleBindings.compactMap { binding in
+                guard let second = binding.sequence.second,
+                      let direct = keybindManager.action(for: second),
+                      direct == .paste_from_clipboard || direct == .copy_to_clipboard || direct == .select_all else { return nil }
+                return second
+            })
             return (true, nil)
         case .passthrough:
             // Can happen when an invalid second key falls through processFirstKey
@@ -284,6 +303,7 @@ final class KeySequenceTracker: ObservableObject {
         isAwaitingSecondKey = false
         possibleBindings = []
         pendingOwner = nil
+        pendingEdits = []
     }
 
     /// Get display string for current pending state (for UI indicator)

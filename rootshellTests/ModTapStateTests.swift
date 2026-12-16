@@ -55,15 +55,13 @@ final class ModTapStateTests: XCTestCase {
         XCTAssertEqual(state.resolution(onRelease: .keyboardLeftGUI), .hold)
     }
 
-    func testOriginalBindingsWinBeforeAndAfterThreshold() {
+    func testCommandRemapOverridesBindingsBeforeAndAfterThreshold() {
         for useTimer in [false, true] {
             var state = commandControl()
             if useTimer { state.advance(to: 11) } else { state.useInChord() }
-            // Cmd+T, Cmd+1 and Cmd+C all remain Command shortcuts; selection
-            // availability never changes this decision. Cmd+Shift+V is intact.
             for hardware: UIKeyModifierFlags in [.command, [.command, .shift]] {
                 XCTAssertEqual(state.modifiers(hardware: hardware, originalShortcutIsBound: true,
-                    heldKeys: [.keyboardLeftGUI]), hardware)
+                    heldKeys: [.keyboardLeftGUI]), hardware.subtracting(.command).union(.control))
             }
             XCTAssertEqual(state.resolution(onRelease: .keyboardLeftGUI), .hold)
         }
@@ -78,24 +76,34 @@ final class ModTapStateTests: XCTestCase {
             heldKeys: [.keyboardLeftGUI, .keyboardLeftShift]), [.control, .shift])
     }
 
-    func testMovingCopyBindingOnlyChangesWhichChordWins() {
-        var state = commandControl()
-        state.useInChord()
-        // Test configuration only: Copy on Cmd+Shift+C, Cmd+C unbound.
-        XCTAssertEqual(state.modifiers(hardware: .command, originalShortcutIsBound: false,
-            heldKeys: [.keyboardLeftGUI]), .control)
-        XCTAssertEqual(state.modifiers(hardware: [.command, .shift], originalShortcutIsBound: true,
-            heldKeys: [.keyboardLeftGUI, .keyboardLeftShift]), [.command, .shift])
+    func testCommandCaptureIncludesEveryCombinationOfOtherModifiers() {
+        XCTAssertEqual(Set(ModTapState.commandChords.map(\.rawValue)).count, 8)
+        for flags in ModTapState.commandChords {
+            XCTAssertTrue(flags.contains(.command))
+            XCTAssertTrue(flags.subtracting([.command, .alternate, .control, .shift]).isEmpty)
+        }
     }
 
-    func testShortcutThenUnboundKeyDuringSameHold() {
-        var state = commandControl()
-        state.useInChord() // A UIKeyCommand/menu action without a raw key-down.
-        XCTAssertEqual(state.modifiers(hardware: .command, originalShortcutIsBound: true,
-            heldKeys: [.keyboardLeftGUI]), .command)
-        XCTAssertEqual(state.modifiers(hardware: .command, originalShortcutIsBound: false,
-            heldKeys: [.keyboardLeftGUI]), .control)
-        XCTAssertEqual(state.resolution(onRelease: .keyboardLeftGUI), .hold)
+    func testCommandRecoveryDoesNotGuessTheSide() {
+        func source(_ keys: Set<UIKeyboardHIDUsage>, right: UIKeyModifierFlags? = nil) -> UIKeyboardHIDUsage? {
+            ModTapState.commandSource(heldKeys: keys, left: .alternate, right: right)
+        }
+        XCTAssertEqual(source([.keyboardLeftGUI]), .keyboardLeftGUI)
+        XCTAssertNil(source([.keyboardRightGUI]))
+        XCTAssertEqual(source([.keyboardRightGUI], right: .control), .keyboardRightGUI)
+        XCTAssertNil(source([]))
+        XCTAssertNil(source([], right: .control))
+        XCTAssertEqual(source([], right: .alternate), .keyboardLeftGUI)
+        XCTAssertNil(source([.keyboardLeftGUI, .keyboardRightGUI], right: .alternate))
+    }
+
+    func testOtherSourcesStillRespectOriginalShortcuts() {
+        var state = ModTapState(sourceKey: .keyboardLeftShift, holdModifier: .control, startedAt: 0, threshold: 0.2)
+        state.useInChord()
+        XCTAssertEqual(state.modifiers(hardware: [.command, .shift], originalShortcutIsBound: true,
+            heldKeys: [.keyboardLeftShift]), [.command, .shift])
+        XCTAssertEqual(state.modifiers(hardware: [.command, .shift], originalShortcutIsBound: false,
+            heldKeys: [.keyboardLeftShift]), [.command, .control])
     }
 
     func testIndependentOppositeSideModifierIsPreserved() {

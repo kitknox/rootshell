@@ -241,6 +241,11 @@ class KeyboardTracker {
     private var shortcutRecoveryModifierKeys: Set<GCKeyCode> = []
 
     @MainActor
+    var shortcutRecoverySides: Set<UIKeyboardHIDUsage> {
+        Set(shortcutRecoveryModifierKeys.compactMap { UIKeyboardHIDUsage(rawValue: Int($0.rawValue)) })
+    }
+
+    @MainActor
     var shortcutRecoveryModifierFlags: UIKeyModifierFlags {
         Self.modifierFlags(for: shortcutRecoveryModifierKeys)
     }
@@ -539,6 +544,7 @@ class KeyboardTracker {
         guard let scene = notification.object as? UIWindowScene,
               scene === inputOwnerWindow?.windowScene else { return }
         shortcutRecoveryModifierKeys.removeAll()
+        TerminalKeyRepeatManager.clearOneShots()
         stopTrackedKeyRepeat()
         beginAppTransitionKeyboardPreservationIfNeeded(autoClearIfAppStaysActive: true)
     }
@@ -1002,6 +1008,10 @@ class KeyboardTracker {
         guard UIApplication.shared.applicationState == .active,
               let terminalView = focusedTerminalView(),
               !terminalView.shouldYieldHardwareInputToEmojiUI else { return }
+        #if !os(visionOS)
+        if ModTapManager.shared.swapsCommandOption,
+           Self.livePhysicalModifierFlags(input: GCKeyboard.coalesced?.keyboardInput).contains(.alternate) { return }
+        #endif
         sendCtrlArrowSequence(keyCode, to: terminalView)
 
         // Repeat only while the arrow and Control stay down and the terminal
@@ -1090,6 +1100,12 @@ class KeyboardTracker {
               let terminalView = focusedTerminalView(),
               !terminalView.shouldYieldHardwareInputToEmojiUI else { return }
         stopTrackedKeyRepeat()
+        // With the swap enabled physical Option belongs to the Command
+        // shortcut path. Physical Command uses the raw press repeat owner.
+        guard !ModTapManager.shared.swapsCommandOption else {
+            terminalView.didHandleOptionKey = true
+            return
+        }
         // Only the newest printable chord owns repeat/text suppression. An
         // older control-action key may still be physically down during rollover.
         terminalView.inputController.controlCharacterPresses.removeAll()
@@ -1173,7 +1189,7 @@ class KeyboardTracker {
         #if !os(visionOS)
         let held = Self.livePhysicalModifierFlags(input: GCKeyboard.coalesced?.keyboardInput)
         if held.contains(.shift) { modifierParam += 1 }
-        if held.contains(.alternate) { modifierParam += 2 }
+        if ModTapManager.shared.logicalFlags(held).contains(.alternate) { modifierParam += 2 }
         #endif
 
         // Send CSI 1;{modifier}{direction} sequence
@@ -1271,6 +1287,7 @@ class KeyboardTracker {
 
     @MainActor
     private func resetHardwareModifierState() {
+        TerminalKeyRepeatManager.clearOneShots()
         shortcutRecoveryModifierKeys.removeAll()
         pressedHardwareModifierKeys.removeAll()
         setHardwareModifierFlags([])

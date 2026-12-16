@@ -91,6 +91,7 @@ enum RecognizedPayload: Hashable {
     case copyOnSelect(Bool)
     /// Stored verbatim in UserDefaults; rootshell expects `on`/`off`/`left`/`right`.
     case optionAsAlt(String)
+    case swapCommandOption(Bool)
 
     case keybindCount(Int)
 }
