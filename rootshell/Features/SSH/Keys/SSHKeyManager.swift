@@ -871,7 +871,15 @@ class SSHKeyManager: ObservableObject {
                     throw LoadError.invalidKeyData
                 }
                 let access = try Self.secureEnclaveAccessControl(for: savedKey.authRequirement)
-                try await Self.evaluateAccessControl(access, on: fresh, reason: reason)
+                // This context belongs only to the in-flight unlock. Invalidate
+                // it on disconnect without affecting cached or shared contexts.
+                try await withTaskCancellationHandler {
+                    try Task.checkCancellation()
+                    try await Self.evaluateAccessControl(access, on: fresh, reason: reason)
+                } onCancel: {
+                    fresh.invalidate()
+                }
+                try Task.checkCancellation()
                 // Record the session only now that auth has succeeded.
                 if savedKey.authRequirement == .perSession {
                     authManager.recordAuthentication(for: savedKey.id)

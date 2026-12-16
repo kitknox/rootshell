@@ -2626,7 +2626,7 @@ extension Ghostty {
                 let flags = note.userInfo?[ModifierFlagsMonitor.flagsKey] as? UInt ?? 0
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    syncLinkHoverCommandKey(mods: logicalMouseModifiers(ModifierFlagsMonitor.ghosttyMods(flags)))
+                    self.syncLinkHoverCommandKey(mods: self.logicalMouseModifiers(ModifierFlagsMonitor.ghosttyMods(flags)))
                 }
             }
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })

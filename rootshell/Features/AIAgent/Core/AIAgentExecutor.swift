@@ -134,7 +134,7 @@ final class AIAgentExecutor {
                 var jumpSettings = SSHClientSettings(
                     host: jumpConnectHost,
                     port: jumpConfig.port,
-                    authenticationMethod: { jumpAuth },
+                    authenticationMethod: { jumpAuth.method },
                     hostKeyValidator: jumpHostKeyValidator
                 )
                 jumpSettings.algorithms = .all
@@ -142,7 +142,7 @@ final class AIAgentExecutor {
                 jumpSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: jumpConfig.host)
                 let jumpClientConnection: SSHClient
                 do {
-                    jumpClientConnection = try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                    jumpClientConnection = try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
                 } catch {
                     try? await jumpChannel.close()
                     throw error
@@ -162,14 +162,14 @@ final class AIAgentExecutor {
                 var targetSettings = SSHClientSettings(
                     host: resolvedConfig.host,
                     port: resolvedConfig.port,
-                    authenticationMethod: { targetAuth },
+                    authenticationMethod: { targetAuth.method },
                     hostKeyValidator: targetHostKeyValidator
                 )
                 targetSettings.algorithms = .all
                 targetSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
                 targetSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: resolvedConfig.host)
 
-                finalClient = try await lastHop.jump(to: targetSettings)
+                finalClient = try await targetAuth.jump(from: lastHop, settings: targetSettings)
 
             } else {
                 // Direct connection
@@ -193,14 +193,14 @@ final class AIAgentExecutor {
                 var settings = SSHClientSettings(
                     host: connectHost,
                     port: resolvedConfig.port,
-                    authenticationMethod: { auth },
+                    authenticationMethod: { auth.method },
                     hostKeyValidator: hostKeyValidator
                 )
                 settings.algorithms = .all
                 settings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
                 settings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: resolvedConfig.host)
                 do {
-                    finalClient = try await SSHClient.connect(on: directChannel, settings: settings)
+                    finalClient = try await auth.connect(on: directChannel, settings: settings)
                 } catch {
                     try? await directChannel.close()
                     throw error
@@ -437,11 +437,11 @@ final class AIAgentExecutor {
 
     // MARK: - Private Helpers
 
-    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthAttempt {
         try await SSHConnectionHelper.buildAuthMethod(for: config)
     }
 
-    private func buildAuthMethod(for config: SSHConfig.JumpHostConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for config: SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt {
         try await SSHConnectionHelper.buildAuthMethod(for: config)
     }
 

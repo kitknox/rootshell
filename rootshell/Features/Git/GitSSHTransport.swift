@@ -151,7 +151,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
                     )
                     var jumpSettings = SSHClientSettings(
                         host: jumpConnectHost, port: jumpConfig.port,
-                        authenticationMethod: { jumpAuth },
+                        authenticationMethod: { jumpAuth.method },
                         hostKeyValidator: jumpValidator
                     )
                     jumpSettings.algorithms = .all
@@ -160,7 +160,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
 
                     let jumpClient: SSHClient
                     do {
-                        jumpClient = try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                        jumpClient = try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
                     } catch {
                         try? await jumpChannel.close()
                         throw error
@@ -181,13 +181,13 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
                         )
                         var hopSettings = SSHClientSettings(
                             host: hop.host, port: hop.port,
-                            authenticationMethod: { hopAuth },
+                            authenticationMethod: { hopAuth.method },
                             hostKeyValidator: hopValidator
                         )
                         hopSettings.algorithms = .all
                         hopSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
                         hopSettings.protocolOptions = await SSHConnectionHelper.hostCertificateProtocolOptions(forHost: hop.host)
-                        lastHop = try await lastHop.jump(to: hopSettings)
+                        lastHop = try await hopAuth.jump(from: lastHop, settings: hopSettings)
                     }
 
                     var targetSettings = SSHClientSettings(

@@ -311,6 +311,7 @@ final class OpenPubkeyManager {
         // Share one browser sign-in across concurrent callers for the same key
         // (e.g. two tabs connecting with the same expired identity, or the
         // "Sign In Again" button racing a connection attempt).
+        try Task.checkCancellation()
         try await reauths.run(id) { [weak self] in
             try await self?.performReauthenticate(keyID: id)
         }

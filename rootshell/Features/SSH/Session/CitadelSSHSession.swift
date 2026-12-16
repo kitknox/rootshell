@@ -597,7 +597,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             var jumpSettings = SSHClientSettings(
                 host: jumpConnectHost,
                 port: jumpConfig.port,
-                authenticationMethod: { jumpAuth },
+                authenticationMethod: { jumpAuth.method },
                 hostKeyValidator: jumpHostKeyValidator
             )
             jumpSettings.algorithms = .all
@@ -612,7 +612,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             let jumpClientConnection: SSHClient
             do {
                 jumpClientConnection = try await withTaskCancellationHandler {
-                    try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                    try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
                 } onCancel: {
                     _ = jumpChannelBox.channel.close()
                 }
@@ -676,7 +676,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             var targetSettings = SSHClientSettings(
                 host: config.host,
                 port: config.port,
-                authenticationMethod: { targetAuth },
+                authenticationMethod: { targetAuth.method },
                 hostKeyValidator: targetHostKeyValidator
             )
             targetSettings.algorithms = .all
@@ -698,7 +698,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             let jumpClientBox = CancellationSSHClientBox(jumpClientConnection)
             do {
                 finalClient = try await withTaskCancellationHandler {
-                    try await lastHop.jump(to: targetSettings)
+                    try await targetAuth.jump(from: lastHop, settings: targetSettings)
                 } onCancel: {
                     Task { try? await jumpClientBox.client.close() }
                 }
@@ -768,7 +768,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             var settings = SSHClientSettings(
                 host: connectHost,
                 port: config.port,
-                authenticationMethod: { auth },
+                authenticationMethod: { auth.method },
                 hostKeyValidator: hostKeyValidator
             )
             settings.algorithms = .all
@@ -781,7 +781,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             let directChannelBox = CancellationChannelBox(directChannel)
             do {
                 finalClient = try await withTaskCancellationHandler {
-                    try await SSHClient.connect(on: directChannel, settings: settings)
+                    try await auth.connect(on: directChannel, settings: settings)
                 } onCancel: {
                     _ = directChannelBox.channel.close()
                 }
@@ -1638,7 +1638,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
 
     // MARK: - Authentication Helpers (delegated to SSHConnectionHelper)
 
-    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthAttempt {
         try await SSHConnectionHelper.buildAuthMethod(
             for: config,
             sessionName: config.displayName,
@@ -1646,7 +1646,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         )
     }
 
-    private func buildAuthMethod(for jumpConfig: SSHConfig.JumpHostConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for jumpConfig: SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt {
         try await SSHConnectionHelper.buildAuthMethod(
             for: jumpConfig,
             sessionName: "[Jump Host] \(jumpConfig.displayName)",
@@ -2319,7 +2319,9 @@ private final class MainChannelSwap {
 /// One key to try during authentication, with an optional OpenSSH user certificate.
 /// When a certificate is present, it is offered before the plain key (matching
 /// OpenSSH's order: a certificate rejection falls back to the bare public key).
-struct SSHAuthKeyCandidate {
+/// The key variant and NIO certificate are immutable once loaded and can
+/// be handed from the main actor to the SSH event loop.
+struct SSHAuthKeyCandidate: @unchecked Sendable {
     let variant: SSHPrivateKeyVariant
     let certifiedKey: NIOSSHCertifiedPublicKey?
 
@@ -2394,10 +2396,14 @@ struct SSHAuthKeyCandidate {
 /// Auth delegate that supports trying multiple SSH keys in order
 /// Used by Citadel for multi-key fallback authentication
 final class MultiKeyAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
+    typealias FallbackLoader = @MainActor @Sendable () async throws -> SSHAuthKeyCandidate?
+    let lifetime = FallbackAuthLifetime()
+
     private static let logger = Logger(subsystem: "com.rootshell", category: "MultiKeyAuth")
 
     private let username: String
-    private let candidates: [SSHAuthKeyCandidate]
+    private var candidates: [SSHAuthKeyCandidate]
+    private var fallbacks: ArraySlice<FallbackLoader>
     private let publicKeyAuthMode: NIOSSHUserAuthenticationOffer.Offer.PrivateKey.AuthenticationMode
     private var keyIndex = 0
     private var triedCertForCurrentKey = false
@@ -2408,13 +2414,15 @@ final class MultiKeyAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
     init(
         username: String,
         candidates: [SSHAuthKeyCandidate],
+        fallbacks: [FallbackLoader] = [],
         publicKeyAuthMode: NIOSSHUserAuthenticationOffer.Offer.PrivateKey.AuthenticationMode = .signedRequest
     ) {
         self.username = username
         self.candidates = candidates
+        self.fallbacks = fallbacks[...]
         self.publicKeyAuthMode = publicKeyAuthMode
         let certCount = candidates.filter { $0.certifiedKey != nil }.count
-        Self.logger.info("MultiKeyAuthDelegate initialized with \(candidates.count) keys (\(certCount) certified)")
+        Self.logger.info("MultiKeyAuthDelegate initialized with \(candidates.count) keys (\(certCount) certified), \(fallbacks.count) fallbacks")
     }
 
     convenience init(
@@ -2433,9 +2441,13 @@ final class MultiKeyAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
         availableMethods: NIOSSHAvailableUserAuthenticationMethods,
         nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>
     ) {
+        guard lifetime.isActive else {
+            nextChallengePromise.fail(CancellationError())
+            return
+        }
         while keyIndex < candidates.count && availableMethods.contains(.publicKey) {
             let candidate = candidates[keyIndex]
-            let position = "\(keyIndex + 1)/\(candidates.count)"
+            let position = "\(keyIndex + 1)/\(candidates.count + fallbacks.count)"
 
             // Certificate first, plain key on the next call (after USERAUTH_FAILURE).
             if let certifiedKey = candidate.certifiedKey, !triedCertForCurrentKey {
@@ -2490,8 +2502,23 @@ final class MultiKeyAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
             return
         }
 
-        // All keys exhausted
-        Self.logger.info("All \(self.candidates.count) keys exhausted")
+        if availableMethods.contains(.publicKey), let load = fallbacks.popFirst() {
+            // Keep the challenge pending during the unlock. Resume on the
+            // SSH event loop so only that loop advances the offer state.
+            let loop = nextChallengePromise.futureResult.eventLoop
+            lifetime.load(on: loop, load).whenComplete { [self] result in
+                switch result {
+                case .success(let candidate):
+                    if let candidate { candidates.append(candidate) }
+                    nextAuthenticationType(availableMethods: availableMethods, nextChallengePromise: nextChallengePromise)
+                case .failure(let error):
+                    nextChallengePromise.fail(error)
+                }
+            }
+            return
+        }
+
+        Self.logger.info("No more SSH keys to offer")
         nextChallengePromise.succeed(nil)
     }
 

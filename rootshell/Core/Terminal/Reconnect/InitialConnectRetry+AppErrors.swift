@@ -12,10 +12,33 @@ import Foundation
 
 extension InitialConnectRetry {
 
+    /// A fresh attempt can request another PIN, consume another retry on the
+    /// authenticator, or reopen a system sheet the user just cancelled.
+    static func isPermanentCredentialFailure(_ error: Error) -> Bool {
+        switch error {
+        case is CancellationError, is SecurityKeyFailure, is AppleFIDO2Error, is YubiKeyError:
+            return true
+        // A protected key may fail local authentication before the signer runs.
+        case KeychainManager.KeychainError.authenticationCancelled,
+             KeychainManager.KeychainError.authenticationFailed,
+             ManagedCertificateError.reauthenticationRequired,
+             SSHKeyManager.LoadError.authenticationCancelled,
+             SSHKeyManager.LoadError.authenticationFailed,
+             SSHKeyManager.LoadError.authenticationUnavailable,
+             SSHKeyManager.LoadError.nativeSecurityKeyUnavailable:
+            return true
+        case SSHJumpError.jumpConnectionFailed(_, let underlying),
+             SSHJumpError.targetConnectionFailed(_, let underlying):
+            return isPermanentCredentialFailure(underlying)
+        default:
+            return false
+        }
+    }
+
     /// App-side classifier: shared base + app-only error types.
     /// Use as `isPermanent: InitialConnectRetry.isPermanentConnectErrorApp`.
     static func isPermanentConnectErrorApp(_ error: Error) -> Bool {
-        if isPermanentConnectError(error) { return true }
+        if isPermanentConnectError(error) || isPermanentCredentialFailure(error) { return true }
 
         // App-side host-key-rejection error (separate from Citadel's InvalidHostKey)
         if error is HostKeyRejectedError { return true }
@@ -48,11 +71,6 @@ extension InitialConnectRetry {
            reason.localizedCaseInsensitiveContains("password not found") {
             return true
         }
-
-        // The user cancelled (or failed) the inline certificate sign-in that
-        // ensureFreshCertificate runs during auth-building. Retrying would just
-        // re-open the browser, so treat it as permanent.
-        if case ManagedCertificateError.reauthenticationRequired = error { return true }
 
         return false
     }

@@ -61,8 +61,8 @@ enum HeadlessSSHExecutor {
         }
     }
 
-    typealias TargetAuthBuilder = @MainActor (SSHConfig) async throws -> SSHAuthenticationMethod
-    typealias JumpAuthBuilder = @MainActor (SSHConfig.JumpHostConfig) async throws -> SSHAuthenticationMethod
+    typealias TargetAuthBuilder = @MainActor (SSHConfig) async throws -> SSHAuthAttempt
+    typealias JumpAuthBuilder = @MainActor (SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt
 
     /// Both live clients for a session; the jump client must outlive the
     /// target client and be closed with it.
@@ -334,7 +334,7 @@ enum HeadlessSSHExecutor {
         logLabel: String,
         buildTargetAuth: TargetAuthBuilder
     ) async throws -> SSHClient {
-        let authMethod: SSHAuthenticationMethod
+        let authMethod: SSHAuthAttempt
         do {
             authMethod = try await buildTargetAuth(config)
         } catch {
@@ -358,7 +358,7 @@ enum HeadlessSSHExecutor {
         var settings = SSHClientSettings(
             host: connectHost,
             port: config.port,
-            authenticationMethod: { authMethod },
+            authenticationMethod: { authMethod.method },
             // Headless strict: known/CA-signed keys pass, new or changed
             // keys reject. Keyed by the configured hostname, not the
             // resolved dial host.
@@ -381,7 +381,7 @@ enum HeadlessSSHExecutor {
             // Cancellation during the handshake closes the channel so a
             // cancelled Shortcut doesn't wait out the login timeout.
             return try await withTaskCancellationHandler {
-                try await SSHClient.connect(on: directChannel, settings: settings)
+                try await authMethod.connect(on: directChannel, settings: settings)
             } onCancel: {
                 _ = directChannelBox.channel.close()
             }
@@ -399,7 +399,7 @@ enum HeadlessSSHExecutor {
         buildTargetAuth: TargetAuthBuilder,
         buildJumpAuth: JumpAuthBuilder
     ) async throws -> Connection {
-        let jumpAuth: SSHAuthenticationMethod
+        let jumpAuth: SSHAuthAttempt
         do {
             jumpAuth = try await buildJumpAuth(jumpConfig)
         } catch {
@@ -421,7 +421,7 @@ enum HeadlessSSHExecutor {
         var jumpSettings = SSHClientSettings(
             host: jumpConnectHost,
             port: jumpConfig.port,
-            authenticationMethod: { jumpAuth },
+            authenticationMethod: { jumpAuth.method },
             hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
                 for: jumpConfig.host,
                 port: jumpConfig.port,
@@ -442,7 +442,7 @@ enum HeadlessSSHExecutor {
             // Cancellation during the handshake closes the channel so a
             // cancelled Shortcut doesn't wait out the login timeout.
             jumpClient = try await withTaskCancellationHandler {
-                try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
             } onCancel: {
                 _ = jumpChannelBox.channel.close()
             }
@@ -478,7 +478,7 @@ enum HeadlessSSHExecutor {
                 throw ExecError.hostKeyUntrusted(host: hop.host, port: hop.port)
             }
 
-            let targetAuth: SSHAuthenticationMethod
+            let targetAuth: SSHAuthAttempt
             do {
                 targetAuth = try await buildTargetAuth(config)
             } catch {
@@ -489,7 +489,7 @@ enum HeadlessSSHExecutor {
             var targetSettings = SSHClientSettings(
                 host: targetHost,
                 port: config.port,
-                authenticationMethod: { targetAuth },
+                authenticationMethod: { targetAuth.method },
                 hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
                     for: config.host,
                     port: config.port,
@@ -505,7 +505,7 @@ enum HeadlessSSHExecutor {
             // child channel carrying the target handshake.
             let jumpClientBox = CancellationSSHClientBox(jumpClient)
             let targetClient = try await withTaskCancellationHandler {
-                try await lastHop.jump(to: targetSettings)
+                try await targetAuth.jump(from: lastHop, settings: targetSettings)
             } onCancel: {
                 Task { try? await jumpClientBox.client.close() }
             }

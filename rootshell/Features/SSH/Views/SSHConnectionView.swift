@@ -862,6 +862,11 @@ struct SSHConnectionView: View {
                         )
                     } else {
                         sshKeyPicker(title: String(localized: "SSH Key"), selection: $selectedKeyID)
+                        if connectionProtocol == .ssh, let selectedKeyID, sshKeyManager.defaultKeyIDs.contains(where: { $0 != selectedKeyID }) {
+                            Text("If the server rejects this key, rootshell tries the remaining Default Keys in order.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
                     }
                 } else {
                     Text("No password or key required. Used for Tailscale SSH or other pre-authenticated connections.")

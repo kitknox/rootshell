@@ -813,7 +813,7 @@ final class UDPHolePuncher {
                     sshConfig.extraJumpHosts ?? [], from: jumpClient,
                     auth: { hop in
                         // Key hops go through the shared builder so their fallback keys are tried.
-                        guard case .key = hop.authMethod else { return try await self.buildAuthMethod(for: hop) }
+                        guard case .key = hop.authMethod else { return SSHAuthAttempt(try await self.buildAuthMethod(for: hop)) }
                         return try await SSHConnectionHelper.buildAuthMethod(for: hop)
                     },
                     hostKeyValidator: { hop, hopNumber in

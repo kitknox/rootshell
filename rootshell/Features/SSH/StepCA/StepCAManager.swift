@@ -274,6 +274,7 @@ final class StepCAManager {
     /// identity. Keeps the same key; the CA signs a new certificate. A JWK
     /// `password` replaces the remembered one once the CA accepts it.
     func reauthenticate(keyID id: UUID, password: String?) async throws {
+        try Task.checkCancellation()
         try await reauths.run(id) { [weak self] in
             try await self?.performReauthenticate(keyID: id, password: password)
         }

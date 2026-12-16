@@ -68,6 +68,10 @@ struct NativeSecurityKeyView: View {
     @ObservedObject private var manager = SSHKeyManager.shared
     @State private var mode: Mode = .create
     @State private var name = ""
+    #if targetEnvironment(macCatalyst)
+    @State private var chooser = USBKeyChooser()
+    @State private var device: NativeSecurityKey.Device?
+    #endif
     @State private var pin = ""
     @State private var biometric = false
     @State private var algorithm: NativeSecurityKey.Algorithm = .ed25519
@@ -89,7 +93,7 @@ struct NativeSecurityKeyView: View {
                     #if targetEnvironment(macCatalyst)
                     SecurityKeyIntro(
                         symbol: "cable.connector", title: "USB on Mac Standalone",
-                        detail: "Connect one security key. You can import the same key on iPhone using NFC."
+                        detail: "Connect your security key. If several are connected, choose one before entering its PIN."
                     )
                     #else
                     SecurityKeyIntro(
@@ -110,15 +114,41 @@ struct NativeSecurityKeyView: View {
                     residentList
                 } else {
                     if mode == .create { creationFields }
+                    #if targetEnvironment(macCatalyst)
+                    Section("USB Security Key") {
+                        if let device {
+                            Text(verbatim: device.label).themedRow()
+                        }
+                        Button(action: chooseDevice) {
+                            if device == nil { Text("Choose Security Key") }
+                            else { Text("Change Security Key") }
+                        }
+                        .themedRow()
+                    }
+                    if device != nil {
+                        verificationFields
+                        actionSection
+                    }
+                    #else
                     verificationFields
                     actionSection
+                    #endif
                 }
             }
             .themedList()
             #if targetEnvironment(macCatalyst)
+            .task {
+                // Keep the single-key form ready without starting a touch request.
+                if let devices = try? await SecurityKeyUSBConnection.devices(),
+                   !Task.isCancelled, device == nil, operation == nil, devices.count == 1 {
+                    device = devices[0]
+                }
+            }
             .disabled(operation != nil)
             .overlay {
-                if operation != nil {
+                if !chooser.choices.isEmpty {
+                    USBKeyPicker(chooser: chooser) { operation?.cancel() }
+                } else if operation != nil {
                     SecurityKeyProgressOverlay(phase: interaction) { operation?.cancel() }
                 }
             }
@@ -151,6 +181,7 @@ struct NativeSecurityKeyView: View {
         } header: {
             Text("New Resident Key")
         } footer: {
+            Text("The key name is also stored on your security key.")
             switch algorithm {
             case .p384: Text("Choose P-384 only if your security key and server support P-384-SK.")
             case .ed25519: Text("Requires Ed25519-SK on your key and server. For older hardware, try P-256.")
@@ -245,7 +276,12 @@ struct NativeSecurityKeyView: View {
                 .disabled(exists)
                 .themedRow()
             }
-            Button("Scan Another Key") { resetSearch() }.themedRow()
+            Button("Scan Another Key") {
+                resetSearch()
+                #if targetEnvironment(macCatalyst)
+                chooseDevice()
+                #endif
+            }.themedRow()
         } header: {
             Text("Resident SSH Keys")
         }
@@ -260,6 +296,28 @@ struct NativeSecurityKeyView: View {
             }
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    private func chooseDevice() {
+        guard operation == nil else { return }
+        focused = nil
+        pin = ""
+        device = nil
+        interaction = .working
+        operation = Task {
+            defer { operation = nil }
+            do {
+                device = try await NativeSecurityKey.perform { [chooser] in
+                    try await chooser.choose()
+                }
+            } catch {
+                if !Task.isCancelled, (error as? SecurityKeyFailure) != .cancelled {
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+    #endif
 
     private func resetSearch() {
         residents = []
@@ -295,20 +353,30 @@ struct NativeSecurityKeyView: View {
             if operation == nil { focused = mode == .create && !SecurityKeyNameField.isValid(name) ? .name : .pin }
             return
         }
+        #if targetEnvironment(macCatalyst)
+        guard let device else { return }
+        #else
+        let device = NativeSecurityKey.Device()
+        #endif
         focused = nil
         interaction = .working
         let update: NativeSecurityKey.Update = { interaction = $0 }
         let enroll = mode == .create
         let submittedPIN = biometric ? "" : pin
         let selectedAlgorithm = algorithm
+        let displayName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         pin = ""
         residents = []
         operation = Task {
             defer { operation = nil }
             let worker = Task.detached {
                 try await NativeSecurityKey.perform {
-                    if enroll { return [try await NativeSecurityKey.enroll(selectedAlgorithm, pin: submittedPIN, update: update)] }
-                    return try await NativeSecurityKey.discover(pin: submittedPIN, update: update)
+                    if enroll {
+                        return [try await NativeSecurityKey.enroll(
+                            selectedAlgorithm, displayName: displayName, device: device, pin: submittedPIN, update: update
+                        )]
+                    }
+                    return try await NativeSecurityKey.discover(device: device, pin: submittedPIN, update: update)
                 }
             }
             do {
@@ -325,6 +393,9 @@ struct NativeSecurityKeyView: View {
                 if residents.isEmpty { error = String(localized: "No supported resident SSH keys found.") }
             } catch {
                 let failure = error as? SecurityKeyFailure
+                #if targetEnvironment(macCatalyst)
+                if failure == .disconnected { self.device = nil }
+                #endif
                 if enroll && (failure == .cancelled || failure == .timeout || failure == .invalid || failure == .failed) {
                     self.error = error.localizedDescription + " " + String(localized: "If creation finished on the key, use Import before trying again.")
                 } else if failure != .cancelled {

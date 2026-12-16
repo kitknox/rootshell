@@ -378,7 +378,7 @@ final class MoshServerSpawner {
             var jumpSettings = SSHClientSettings(
                 host: jumpConnectHost,
                 port: jumpHost.port,
-                authenticationMethod: { jumpAuth },
+                authenticationMethod: { jumpAuth.method },
                 hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
                     for: jumpHost.host,
                     port: jumpHost.port,
@@ -394,7 +394,7 @@ final class MoshServerSpawner {
             }
             let jumpClientConnection: SSHClient
             do {
-                jumpClientConnection = try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                jumpClientConnection = try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
             } catch {
                 try? await jumpChannel.close()
                 throw error
@@ -497,7 +497,7 @@ final class MoshServerSpawner {
     }
 
     /// Builds authentication method for jump host config, resolving savedPassword inline from keychain
-    private func buildAuthMethod(for jumpHost: SSHConfig.JumpHostConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for jumpHost: SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt {
         var resolved = jumpHost
         if case .savedPassword = resolved.authMethod {
             let connectionKey = "\(jumpHost.host):\(jumpHost.port):\(jumpHost.username)"

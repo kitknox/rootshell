@@ -273,13 +273,9 @@ nonisolated final class KeyboardInteractiveAuthDelegate: NIOSSHClientUserAuthent
                     self.offerKeyboardInteractiveOrFinish(promise: nextChallengePromise, serverOffersIt: serverOffersIt)
                 }
             case .failure(let error):
-                // Inner delegate failed hard. Try keyboard-interactive once before
-                // giving up, then propagate the original error.
-                if !self.triedKeyboardInteractive {
-                    self.offerKeyboardInteractiveOrFinish(promise: nextChallengePromise, serverOffersIt: serverOffersIt)
-                } else {
-                    nextChallengePromise.fail(error)
-                }
+                // Only a successful nil offer means exhaustion. A failed unlock
+                // must reach the caller even when the server also offers OTP.
+                nextChallengePromise.fail(error)
             }
         }
         inner.nextAuthenticationType(availableMethods: availableMethods, nextChallengePromise: wrapper)

@@ -425,7 +425,7 @@ enum TrzszSpawnHelper {
             var jumpSettings = SSHClientSettings(
                 host: jumpConnectHost,
                 port: jumpHost.port,
-                authenticationMethod: { jumpAuth },
+                authenticationMethod: { jumpAuth.method },
                 hostKeyValidator: jumpHostKeyValidator
             )
             jumpSettings.algorithms = .all
@@ -438,7 +438,7 @@ enum TrzszSpawnHelper {
             }
             let jumpClient: SSHClient
             do {
-                jumpClient = try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                jumpClient = try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
             } catch {
                 try? await jumpChannel.close()
                 throw error
@@ -561,7 +561,7 @@ enum TrzszSpawnHelper {
     private static func buildAuthMethod(
         for jumpHost: SSHConfig.JumpHostConfig,
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)?
-    ) async throws -> SSHAuthenticationMethod {
+    ) async throws -> SSHAuthAttempt {
         var resolved = jumpHost
         if case .savedPassword = jumpHost.authMethod {
             let connectionKey = "\(jumpHost.host):\(jumpHost.port):\(jumpHost.username)"

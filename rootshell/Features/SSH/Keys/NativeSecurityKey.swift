@@ -17,18 +17,18 @@ import CoreNFC
 #endif
 #endif
 
-#if os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE) || os(macOS)
-
 nonisolated enum SecurityKeyFailure: LocalizedError, Equatable {
+    case disconnected
     case unavailable, invalid, timeout, cancelled, busy, unsupported, pinRequired, pinRejected(Int?), blocked, full, missing, failed
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: return String(localized: "Connect one USB security key on Mac or hold an NFC security key to your iPhone.")
+        case .unavailable: return String(localized: "Connect a USB security key on Mac or hold an NFC security key to your iPhone.")
         case .invalid: return String(localized: "The security key returned an invalid or unverified response.")
         case .timeout: return String(localized: "The security key operation timed out.")
         case .cancelled: return String(localized: "Security key request cancelled.")
-        case .busy: return String(localized: "Finish any pending requests and connect only the intended security key.")
+        case .disconnected: return String(localized: "The selected security key was disconnected. Choose a key again.")
+        case .busy: return String(localized: "Finish the pending security key request, then try again.")
         case .unsupported: return String(localized: "The security key doesn’t support this operation, algorithm, or required verification. No weaker option was substituted.")
         case .pinRequired: return String(localized: "Enter the FIDO2 PIN for this key. Set one with the manufacturer’s utility if needed.")
         case .pinRejected(let remaining):
@@ -41,6 +41,8 @@ nonisolated enum SecurityKeyFailure: LocalizedError, Equatable {
         }
     }
 }
+
+#if os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE) || os(macOS)
 
 nonisolated struct NativeSecurityKey: Sendable, Identifiable {
     enum Algorithm: String, CaseIterable, Sendable {
@@ -136,6 +138,13 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
         try self.init(publicKey: writer.data, info: NativeFIDO2Info(algorithm: algorithm.rawValue, handle: handle))
     }
 
+    #if targetEnvironment(macCatalyst)
+    typealias Device = SecurityKeyUSBConnection.Device
+    #else
+    // Core NFC selects the physical device when the user taps it.
+    struct Device: Sendable {}
+    #endif
+
     enum Interaction: Sendable {
         case working, biometric, touch
     }
@@ -184,12 +193,12 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
         }
     }
 
-    static func withSession<T: Sendable>(_ run: @Sendable (CTAP2.Session) async throws -> T) async throws -> T {
+    static func withSession<T: Sendable>(device: Device, _ run: @Sendable (CTAP2.Session) async throws -> T) async throws -> T {
         try Task.checkCancellation()
         guard isAvailable else { throw SecurityKeyFailure.unavailable }
         do {
             #if targetEnvironment(macCatalyst)
-            let connection = try await SecurityKeyUSBConnection()
+            let connection = try SecurityKeyUSBConnection(device: device)
             #else
             let connection = try await NFCSmartCardConnection(alertMessage: String(localized: "Hold your security key near the top of your iPhone until finished."))
             #endif
@@ -226,6 +235,7 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
         catch FIDOConnectionError.unsupported { throw SecurityKeyFailure.unsupported }
         catch FIDOConnectionError.cancelled { throw SecurityKeyFailure.cancelled }
         catch FIDOConnectionError.busy { throw SecurityKeyFailure.busy }
+        catch FIDOConnectionError.setupFailed(_, let failure as SecurityKeyFailure) { throw failure }
         catch FIDOConnectionError.noDevicesFound { throw SecurityKeyFailure.unavailable }
         catch SmartCardConnectionError.cancelled { throw SecurityKeyFailure.cancelled }
         catch let error as CTAP2.SessionError {
@@ -242,8 +252,8 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
         } catch { throw SecurityKeyFailure.failed }
     }
 
-    static func enroll(_ algorithm: Algorithm, pin: String, update: @escaping Update) async throws -> NativeSecurityKey {
-        try await withSession { session in
+    static func enroll(_ algorithm: Algorithm, displayName: String, device: Device, pin: String, update: @escaping Update) async throws -> NativeSecurityKey {
+        try await withSession(device: device) { session in
             let info = try await session.getInfo()
             guard info.options.residentKey, info.algorithms.isEmpty || info.algorithms.contains(algorithm.cose) else {
                 throw SecurityKeyFailure.unsupported
@@ -257,7 +267,7 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
             // above keeps distinct resident credentials from overwriting each other.
             let parameters = CTAP2.MakeCredential.Parameters(
                 clientDataHash: random, rp: .init(id: application, name: "SSH"),
-                user: .init(id: Data(repeating: 0, count: 32), name: "openssh", displayName: "OpenSSH"),
+                user: .init(id: Data(repeating: 0, count: 32), name: "openssh", displayName: displayName),
                 pubKeyCredParams: [algorithm.cose], extensions: [protect.input()], rk: true)
             try Task.checkCancellation()
             let response = try await Self.response(from: session.makeCredential(parameters: parameters, token: token), update: update)
@@ -271,8 +281,8 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
         }
     }
 
-    static func discover(pin: String, update: @escaping Update) async throws -> [NativeSecurityKey] {
-        try await withSession { session in
+    static func discover(device: Device, pin: String, update: @escaping Update) async throws -> [NativeSecurityKey] {
+        try await withSession(device: device) { session in
             let auth = try await token(session, pin: pin, permission: .credentialManagement, update: update)
             let manager = try await session.credentialManagement(token: auth)
             var result: [NativeSecurityKey] = []
@@ -295,8 +305,8 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
         }
     }
 
-    func sign(_ message: Data, pin: String, update: @escaping Update) async throws -> Data {
-        try await Self.withSession { session in
+    func sign(_ message: Data, device: Device, pin: String, update: @escaping Update) async throws -> Data {
+        try await Self.withSession(device: device) { session in
             let token = try await Self.token(session, pin: pin, permission: .getAssertion, rp: application, update: update)
             let parameters = CTAP2.GetAssertion.Parameters(
                 rpId: application, clientDataHash: Data(SHA256.hash(data: message)), allowList: [.init(id: handle)], up: true)

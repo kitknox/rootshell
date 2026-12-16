@@ -351,7 +351,11 @@ nonisolated enum AppleFIDO2Error: LocalizedError, Sendable {
                 comment: "WebAuthn SSH credential error: invalid relying party"
             )
         case .domainAssociation:
+            #if targetEnvironment(macCatalyst) && STANDALONE
+            return String(localized: "macOS couldn’t verify rootshell’s association with \(AppleFIDO2CredentialInfo.sshRpID). You don’t need to reset your key or PIN. For USB security keys, you can create or import a separate key with Native OpenSSH Security Key (Mac USB). The server must accept its public key.")
+            #else
             return String(localized: "The system couldn’t verify rootshell’s association with \(AppleFIDO2CredentialInfo.sshRpID). Check your internet connection and try again later. You don’t need to reset your security key or PIN.")
+            #endif
         case .authServicesError(let detail):
             return String(
                 localized: "Authentication error: \(detail)",

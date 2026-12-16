@@ -272,7 +272,7 @@ struct SSHExecuteTool: MCPTool {
     /// Build authentication method for MCP connections.
     /// MCP-specific: falls back to default key when password is empty or savedPassword.
     @MainActor
-    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthAttempt {
         switch config.authMethod {
         case .password(let password) where password.isEmpty:
             // No password - fall back to first available key
@@ -291,7 +291,7 @@ struct SSHExecuteTool: MCPTool {
 
     /// Build auth method for MCP context (falls back to default key for empty passwords)
     @MainActor
-    private func buildMCPAuthMethod(username: String, authMethod: SSHConfig.AuthMethod) async throws -> SSHAuthenticationMethod {
+    private func buildMCPAuthMethod(username: String, authMethod: SSHConfig.AuthMethod) async throws -> SSHAuthAttempt {
         switch authMethod {
         case .password(let password) where password.isEmpty:
             return try await mcpFallbackToDefaultKey(username: username,
@@ -302,16 +302,16 @@ struct SSHExecuteTool: MCPTool {
                 error: "Saved password auth requires interactive prompt. Configure key-based authentication for MCP access.")
 
         default:
-            return try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: authMethod)
+            return SSHAuthAttempt(try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: authMethod))
         }
     }
 
     /// MCP fallback: use first available saved key when password/savedPassword auth isn't possible
     @MainActor
-    private func mcpFallbackToDefaultKey(username: String, error: String) async throws -> SSHAuthenticationMethod {
+    private func mcpFallbackToDefaultKey(username: String, error: String) async throws -> SSHAuthAttempt {
         guard let defaultKey = SSHKeyManager.shared.savedKeys.first else {
             throw MCPError.authenticationFailed(error)
         }
-        return try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: .key(defaultKey.id))
+        return SSHAuthAttempt(try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: .key(defaultKey.id)))
     }
 }

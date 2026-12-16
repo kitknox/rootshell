@@ -236,17 +236,12 @@ enum SSHConnectionHelper {
         case .savedPassword, .unknown:
             return true
         case .key(let keyID):
-            // Only the primary fails the connect; a locked fallback is skipped.
-            if SSHKeyManager.shared.keysNeedingUnlock.contains(keyID) {
-                return true
-            }
-            let keyIDs = [keyID] + (config.fallbackKeyIDs ?? [])
-            return keyIDs.contains { id in
-                guard let key = SSHKeyManager.shared.savedKeys.first(where: { $0.id == id }) else { return true }
-                return key.authRequirement != .none || key.secureEnclaveInfo != nil
-                    || key.externalAgentInfo != nil || key.nativeFIDO2Info != nil
-                    || key.openPubkeyInfo != nil || key.stepCAInfo != nil
-            }
+            // Fallback keys are only loaded during the SSH handshake.
+            guard !SSHKeyManager.shared.keysNeedingUnlock.contains(keyID),
+                  let key = SSHKeyManager.shared.findKey(id: keyID) else { return true }
+            return key.authRequirement != .none || key.secureEnclaveInfo != nil
+                || key.externalAgentInfo != nil || key.nativeFIDO2Info != nil
+                || key.openPubkeyInfo != nil || key.stepCAInfo != nil
         }
     }
 
@@ -254,12 +249,12 @@ enum SSHConnectionHelper {
     /// both are done; Citadel takes the method when the SSH handshake starts. With
     /// `prepareAuthFirst` it is built before dialing instead: a prompt on an open connection
     /// would count against the server's LoginGraceTime.
-    static func dial<Dialed: Sendable>(
-        buildingAuth buildAuth: @escaping () async throws -> SSHAuthenticationMethod,
+    static func dial<Dialed: Sendable, Auth>(
+        buildingAuth buildAuth: @escaping () async throws -> Auth,
         prepareAuthFirst: Bool,
         dial: () async throws -> Dialed,
         discard: @escaping @Sendable (Dialed) async -> Void
-    ) async throws -> (dialed: Dialed, auth: SSHAuthenticationMethod) {
+    ) async throws -> (dialed: Dialed, auth: Auth) {
         if prepareAuthFirst {
             let auth = try await buildAuth()
             return (try await dial(), auth)
@@ -315,7 +310,7 @@ enum SSHConnectionHelper {
         for config: SSHConfig,
         sessionName: String? = nil,
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
-    ) async throws -> SSHAuthenticationMethod {
+    ) async throws -> SSHAuthAttempt {
         let label = sessionName ?? config.displayName
         if case .key(let keyID) = config.authMethod,
            let fallbackIDs = config.fallbackKeyIDs, !fallbackIDs.isEmpty {
@@ -327,12 +322,12 @@ enum SSHConnectionHelper {
                 onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
             )
         }
-        return try await buildAuthMethod(
+        return SSHAuthAttempt(try await buildAuthMethod(
             username: config.username,
             authMethod: config.authMethod,
             sessionName: label,
             onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
-        )
+        ))
     }
 
     /// Build auth method from JumpHostConfig, with multi-key fallback support
@@ -340,7 +335,7 @@ enum SSHConnectionHelper {
         for jumpConfig: SSHConfig.JumpHostConfig,
         sessionName: String? = nil,
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
-    ) async throws -> SSHAuthenticationMethod {
+    ) async throws -> SSHAuthAttempt {
         let label = sessionName ?? "[Jump Host] \(jumpConfig.displayName)"
         if case .key(let keyID) = jumpConfig.authMethod,
            let fallbackIDs = jumpConfig.fallbackKeyIDs, !fallbackIDs.isEmpty {
@@ -352,12 +347,12 @@ enum SSHConnectionHelper {
                 onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
             )
         }
-        return try await buildAuthMethod(
+        return SSHAuthAttempt(try await buildAuthMethod(
             username: jumpConfig.username,
             authMethod: jumpConfig.authMethod,
             sessionName: label,
             onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
-        )
+        ))
     }
 
     /// Build a multi-key auth method that tries primary key then fallbacks in order
@@ -367,43 +362,63 @@ enum SSHConnectionHelper {
         fallbackKeyIDs: [UUID],
         sessionName: String = "",
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
-    ) async throws -> SSHAuthenticationMethod {
-        var keysToTry: [SSHAuthKeyCandidate] = []
-
+    ) async throws -> SSHAuthAttempt {
         try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: primaryKeyID)
         let primaryKey = try await SSHKeyManager.shared.loadPrivateKey(id: primaryKeyID)
-        keysToTry.append(SSHAuthKeyCandidate(
+        let primary = SSHAuthKeyCandidate(
             variant: primaryKey,
             certifiedKey: SSHKeyManager.shared.usableCertifiedKey(forKeyID: primaryKeyID, username: username)
-        ))
+        )
 
-        for fallbackID in fallbackKeyIDs {
-            do {
-                // A stale managed-certificate fallback shouldn't kill the connection;
-                // it just offers the plain key (which the server may reject).
-                try? await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: fallbackID)
-                let fallbackKey = try await SSHKeyManager.shared.loadPrivateKey(id: fallbackID)
-                keysToTry.append(SSHAuthKeyCandidate(
-                    variant: fallbackKey,
-                    certifiedKey: SSHKeyManager.shared.usableCertifiedKey(forKeyID: fallbackID, username: username)
-                ))
-            } catch {
-                logger.warning("Failed to load fallback key \(fallbackID.uuidString): \(error.localizedDescription)")
+        // Loading can prompt for Touch ID or certificate sign-in. Wait until
+        // the server asks for another public key before doing either.
+        let fallbacks = fallbackKeyIDs.map { fallbackID -> MultiKeyAuthDelegate.FallbackLoader in
+            {
+                try await loadFallback(keyID: fallbackID) {
+                    try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: fallbackID)
+                    try Task.checkCancellation()
+                    let key = try await SSHKeyManager.shared.loadPrivateKey(id: fallbackID)
+                    try Task.checkCancellation()
+                    return SSHAuthKeyCandidate(
+                        variant: key,
+                        certifiedKey: SSHKeyManager.shared.usableCertifiedKey(forKeyID: fallbackID, username: username)
+                    )
+                }
             }
         }
-
-        let multiKey = MultiKeyAuthDelegate(username: username, candidates: keysToTry, publicKeyAuthMode: publicKeyAuthMode)
+        let multiKey = MultiKeyAuthDelegate(
+            username: username, candidates: [primary], fallbacks: fallbacks, publicKeyAuthMode: publicKeyAuthMode
+        )
         guard let onChallenge = onKeyboardInteractiveChallenge else {
-            return .custom(multiKey)
+            return SSHAuthAttempt(.custom(multiKey), lifetime: multiKey.lifetime)
         }
         // Wrap so the server can demand keyboard-interactive after the key (2FA).
-        return .custom(KeyboardInteractiveAuthDelegate(
+        let method = SSHAuthenticationMethod.custom(KeyboardInteractiveAuthDelegate(
             username: username,
             sessionName: sessionName,
             inner: multiKey,
             autoAnswerPassword: nil,
             onChallenge: onChallenge
         ))
+        return SSHAuthAttempt(method, lifetime: multiKey.lifetime)
+    }
+
+    /// Missing, locked legacy or unusable keys can be skipped. A cancelled
+    /// prompt or failed interactive sign-in ends this authentication attempt.
+    static func loadFallback(
+        keyID: UUID, load: () async throws -> SSHAuthKeyCandidate
+    ) async throws -> SSHAuthKeyCandidate? {
+        try Task.checkCancellation()
+        do {
+            return try await load()
+        } catch {
+            try Task.checkCancellation()
+            // A reference synced to an unsupported device cannot prompt here.
+            if case SSHKeyManager.LoadError.nativeSecurityKeyUnavailable = error { return nil }
+            if InitialConnectRetry.isPermanentCredentialFailure(error) { throw error }
+            logger.warning("Failed to load fallback key \(keyID.uuidString): \(error.localizedDescription)")
+            return nil
+        }
     }
 
     // MARK: - Host Key Validation
@@ -456,7 +471,7 @@ enum SSHConnectionHelper {
     static func jumpThrough(
         _ hops: [SSHConfig.JumpHostConfig],
         from first: SSHClient,
-        auth: (SSHConfig.JumpHostConfig) async throws -> SSHAuthenticationMethod,
+        auth: (SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt,
         hostKeyValidator: (SSHConfig.JumpHostConfig, _ hopNumber: Int) async -> SSHHostKeyValidator
     ) async throws -> [SSHClient] {
         var clients: [SSHClient] = []
@@ -468,7 +483,7 @@ enum SSHConnectionHelper {
             var settings = SSHClientSettings(
                 host: hop.host,
                 port: hop.port,
-                authenticationMethod: { hopAuth },
+                authenticationMethod: { hopAuth.method },
                 hostKeyValidator: await hostKeyValidator(hop, hopNumber)
             )
             settings.algorithms = .all
@@ -476,7 +491,7 @@ enum SSHConnectionHelper {
             settings.protocolOptions = hostCertificateProtocolOptions(forHost: hop.host)
             let current = clients.last ?? first
             let next = try await withTaskCancellationHandler {
-                try await current.jump(to: settings)
+                try await hopAuth.jump(from: current, settings: settings)
             } onCancel: {
                 Task { try? await firstBox.client.close() }
             }
@@ -560,7 +575,7 @@ enum SSHConnectionHelper {
             var jumpSettings = SSHClientSettings(
                 host: jumpConnectHost,
                 port: jumpConfig.port,
-                authenticationMethod: { jumpAuth },
+                authenticationMethod: { jumpAuth.method },
                 hostKeyValidator: jumpHostKeyValidator
             )
             jumpSettings.algorithms = .all
@@ -570,7 +585,7 @@ enum SSHConnectionHelper {
             let jumpClient: SSHClient
             do {
                 jumpClient = try await withTaskCancellationHandler {
-                    try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                    try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
                 } onCancel: {
                     _ = jumpChannelBox.channel.close()
                 }
@@ -622,7 +637,7 @@ enum SSHConnectionHelper {
             var targetSettings = SSHClientSettings(
                 host: config.host,
                 port: config.port,
-                authenticationMethod: { targetAuth },
+                authenticationMethod: { targetAuth.method },
                 hostKeyValidator: targetHostKeyValidator
             )
             targetSettings.algorithms = .all
@@ -638,7 +653,7 @@ enum SSHConnectionHelper {
             let finalClient: SSHClient
             do {
                 finalClient = try await withTaskCancellationHandler {
-                    try await lastHop.jump(to: targetSettings)
+                    try await targetAuth.jump(from: lastHop, settings: targetSettings)
                 } onCancel: {
                     Task { try? await jumpClientBox.client.close() }
                 }
@@ -703,7 +718,7 @@ enum SSHConnectionHelper {
             var settings = SSHClientSettings(
                 host: connectHost,
                 port: config.port,
-                authenticationMethod: { auth },
+                authenticationMethod: { auth.method },
                 hostKeyValidator: hostKeyValidator
             )
             settings.algorithms = .all
@@ -716,7 +731,7 @@ enum SSHConnectionHelper {
             let client: SSHClient
             do {
                 client = try await withTaskCancellationHandler {
-                    try await SSHClient.connect(on: directChannel, settings: settings)
+                    try await auth.connect(on: directChannel, settings: settings)
                 } onCancel: {
                     _ = directChannelBox.channel.close()
                 }

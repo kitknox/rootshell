@@ -533,6 +533,8 @@ public final class ReconnectionManager: ObservableObject {
     }
 
     static func isPermanentFailure(_ error: Error, treatAuthErrorsAsPermanent: Bool = true) -> Bool {
+        if InitialConnectRetry.isPermanentCredentialFailure(error) { return true }
+
         // Untrusted / changed host key always requires explicit user review
         if error is HostKeyRejectedError || error is InvalidHostKey { return true }
 
@@ -542,8 +544,6 @@ public final class ReconnectionManager: ObservableObject {
         // Explicit local credential prompt cancellation (Face ID / Touch ID / Keychain) —
         // stop retrying so we don't immediately re-prompt the user in a loop.
         if case SSHPasswordManager.PasswordError.authenticationCancelled = error { return true }
-        if case SSHKeyManager.LoadError.authenticationCancelled = error { return true }
-        if case KeychainManager.KeychainError.authenticationCancelled = error { return true }
 
         let errorDescription = error.localizedDescription.lowercased()
 

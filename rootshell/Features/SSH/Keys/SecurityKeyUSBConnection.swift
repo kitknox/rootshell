@@ -5,7 +5,7 @@ import YubiKit
 
 /// Standard USB FIDO usage page, independent of the manufacturer. The bundled
 /// CTAP implementation handles channel allocation, framing and PIN encryption.
-/// Require one unambiguous device before any PIN exchange or credential creation.
+/// Bind each interaction to one USB attachment, even across PIN entry.
 nonisolated final class SecurityKeyUSBConnection: FIDOConnection, @unchecked Sendable {
     let mtu = 64
     private let device: IOHIDDevice
@@ -21,25 +21,165 @@ nonisolated final class SecurityKeyUSBConnection: FIDOConnection, @unchecked Sen
 
     static func makeConnection() async throws(FIDOConnectionError) -> Self { try await Self() }
 
-    init() async throws(FIDOConnectionError) {
+    private static func openManager() throws(FIDOConnectionError) -> IOHIDManager {
         let manager = IOHIDManagerCreate(nil, IOHIDManagerOptions.independentDevices.rawValue)
         let filter: [String: Any] = [
             kIOHIDDeviceUsagePageKey: 0xf1d0, kIOHIDDeviceUsageKey: 1, kIOHIDTransportKey: "USB"
         ]
         IOHIDManagerSetDeviceMatching(manager, filter as CFDictionary)
         guard IOHIDManagerOpen(manager, 0) == kIOReturnSuccess else { throw .connectionLost }
-        defer { IOHIDManagerClose(manager, 0) }
-        guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>, let selected = devices.first else {
-            throw .noDevicesFound
+        return manager
+    }
+
+    /// A registry ID identifies this attachment only. Never persist it, and
+    /// never route by product name, serial number or the order of enumeration.
+    struct Device: Identifiable, Sendable, Equatable {
+        let id: UInt64
+        let label: String
+
+        func match<S: Sequence>(in devices: S, registryID: (S.Element) -> UInt64?) -> S.Element? {
+            devices.first { registryID($0) == id }
         }
-        guard devices.count == 1 else { throw .busy }
+    }
+
+    private static func registryID(_ device: IOHIDDevice) -> UInt64? {
+        var id: UInt64 = 0
+        guard IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(device), &id) == kIOReturnSuccess,
+              id != 0 else { return nil }
+        return id
+    }
+
+    @concurrent static func devices() async throws -> [Device] {
+        guard let manager = try? openManager() else { throw SecurityKeyFailure.failed }
+        defer { IOHIDManagerClose(manager, 0) }
+        let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
+        return try devices.map { device in
+            guard let id = registryID(device) else { throw SecurityKeyFailure.failed }
+            let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? ""
+            let name = product.components(separatedBy: .controlCharacters).joined().prefix(60)
+            let location = IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? UInt32
+            let port = location.map { String($0, radix: 16) } ?? String(id, radix: 16)
+            let title = name.isEmpty ? String(localized: "Security Key") : String(name)
+            return Device(id: id, label: "\(title) · USB \(port)")
+        }.sorted { $0.label < $1.label }
+    }
+
+    /// Race only PIN-free presence requests. Unsupported or unavailable
+    /// devices must not win by default, even if just one candidate remains.
+    static func choose(
+        from devices: [Device], manual: AsyncStream<Device>,
+        touch: @escaping @Sendable (Device) async -> Bool = waitForTouch
+    ) async throws -> Device {
+        try Task.checkCancellation()
+        guard let first = devices.first else { throw SecurityKeyFailure.unavailable }
+        if devices.count == 1 { return first }
+        let chosen = try await withThrowingTaskGroup(of: Device?.self) { group in
+            defer { group.cancelAll() }
+            group.addTask {
+                for await device in manual where devices.contains(device) { return device }
+                throw SecurityKeyFailure.cancelled
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(45))
+                throw SecurityKeyFailure.timeout
+            }
+            for device in devices {
+                group.addTask { await touch(device) ? device : nil }
+            }
+            for try await result in group {
+                if let result { return result }
+            }
+            throw SecurityKeyFailure.cancelled
+        }
+        try Task.checkCancellation()
+        return chosen
+    }
+
+    private static func waitForTouch(_ device: Device) async -> Bool {
+        guard !Task.isCancelled, let connection = try? Self(device: device) else { return false }
+        let selected: Bool
+        do {
+            let session = try await CTAP2.Session.makeSession(connection: connection)
+            try Task.checkCancellation()
+            selected = await drainSelection(await session.selection())
+        } catch {
+            selected = false
+        }
+        await connection.close(error: nil)
+        return selected && !Task.isCancelled
+    }
+
+    /// YubiKit supplies the CTAPHID_CANCEL callback only with the first
+    /// waiting-for-user keepalive. Keep the reader alive across cancellation:
+    /// ending the stream early can leave the next HID session busy.
+    static func drainSelection<Statuses: AsyncSequence & Sendable>(_ statuses: Statuses) async -> Bool
+    where Statuses.Element == CTAP2.Status<Void> {
+        let stop = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        // This task deliberately does not inherit the caller's cancellation.
+        // Both it and the cancel write are joined before we close the device.
+        let reader = Task {
+            var cancelWrite: Task<Void, Never>?
+            var selected = false
+            do {
+                for try await status in statuses {
+                    switch status {
+                    case .waitingForUser(let cancel):
+                        if cancelWrite == nil {
+                            cancelWrite = Task {
+                                for await _ in stop.stream {
+                                    await cancel()
+                                    break
+                                }
+                            }
+                        }
+                    case .processing: break
+                    case .finished: selected = true
+                    }
+                }
+            } catch {
+                // A cancelled command ends with an error. Older keys may
+                // also reject selection and remain available in the list.
+                selected = false
+            }
+            stop.continuation.finish()
+            await cancelWrite?.value
+            return selected
+        }
+        return await withTaskCancellationHandler {
+            let selected = await reader.value
+            return selected && !Task.isCancelled
+        } onCancel: {
+            stop.continuation.yield()
+        }
+    }
+
+    /// The protocol's parameterless initializer has no interactive selector.
+    convenience init() async throws(FIDOConnectionError) {
+        try self.init(device: nil)
+    }
+
+    init(device choice: Device?) throws(FIDOConnectionError) {
+        let manager = try Self.openManager()
+        defer { IOHIDManagerClose(manager, 0) }
+        let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
+        let selected: IOHIDDevice
+        if let choice {
+            guard let match = choice.match(in: devices, registryID: Self.registryID) else {
+                throw .setupFailed(nil, SecurityKeyFailure.disconnected)
+            }
+            selected = match
+        } else {
+            guard let only = devices.first else { throw .noDevicesFound }
+            guard devices.count == 1 else { throw .busy }
+            selected = only
+        }
         guard IOHIDDeviceGetProperty(selected, kIOHIDMaxInputReportSizeKey as CFString) as? Int == 64,
               IOHIDDeviceGetProperty(selected, kIOHIDMaxOutputReportSizeKey as CFString) as? Int == 64 else {
             throw .unsupported
         }
         guard IOHIDDeviceOpen(selected, 0) == kIOReturnSuccess else { throw .connectionLost }
         input = .allocate(capacity: 64)
-        device = selected
+        self.device = selected
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDDeviceRegisterInputReportCallback(device, input, mtu, { ctx, result, _, _, _, bytes, length in
             guard let ctx else { return }

@@ -3,10 +3,63 @@ import Combine
 import SwiftUI
 import UIKit
 
+#if targetEnvironment(macCatalyst)
+/// Each chooser owns one interaction. Both the touch and list paths return
+/// the exact attachment the user chose, before any PIN is requested.
+@MainActor @Observable final class USBKeyChooser {
+    private(set) var choices: [NativeSecurityKey.Device] = []
+    private var manual: AsyncStream<NativeSecurityKey.Device>.Continuation?
+
+    func choose() async throws -> NativeSecurityKey.Device {
+        let devices = try await SecurityKeyUSBConnection.devices()
+        try Task.checkCancellation()
+        let input = AsyncStream<NativeSecurityKey.Device>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        manual = input.continuation
+        if devices.count > 1 { choices = devices }
+        defer {
+            manual?.finish()
+            manual = nil
+            choices = []
+        }
+        return try await SecurityKeyUSBConnection.choose(from: devices, manual: input.stream)
+    }
+
+    func select(_ device: NativeSecurityKey.Device) {
+        manual?.yield(device)
+    }
+}
+
+struct USBKeyPicker: View {
+    let chooser: USBKeyChooser
+    let cancel: () -> Void
+
+    var body: some View {
+        SecurityKeyCard {
+            Image(systemName: "hand.tap").font(.largeTitle).foregroundStyle(.tint).accessibilityHidden(true)
+            Text("Touch the security key you want to use").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("If your key doesn’t respond to touch, select it below.")
+                .font(.subheadline).themedForeground(.secondary)
+            ForEach(chooser.choices) { device in
+                Button { chooser.select(device) } label: {
+                    Text(verbatim: device.label).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
+        }
+        .accessibilityAction(.escape, cancel)
+    }
+}
+#endif
+
 /// Present above the active sheet as well as the terminal. Keep one controller
 /// through PIN entry, verification and user presence so there's no modal handoff.
 @MainActor final class NativeSigningPrompt: ObservableObject {
     @Published private(set) var phase: NativeSecurityKey.Interaction?
+    #if targetEnvironment(macCatalyst)
+    let chooser = USBKeyChooser()
+    private(set) var device: NativeSecurityKey.Device?
+    #endif
     private weak var controller: UIViewController?
     private var continuation: CheckedContinuation<Data, Error>?
     private var worker: Task<Void, Never>?
@@ -33,8 +86,23 @@ import UIKit
             try await withCheckedThrowingContinuation { continuation in
                 self.continuation = continuation
                 guard !Task.isCancelled else { cancel(); return }
+                #if targetEnvironment(macCatalyst)
+                phase = .working
+                #endif
                 presenter.present(host, animated: false)
-                if host.presentingViewController == nil { finish(.failure(SecurityKeyFailure.busy)) }
+                guard host.presentingViewController != nil else { finish(.failure(SecurityKeyFailure.busy)); return }
+                #if targetEnvironment(macCatalyst)
+                worker = Task { [self] in
+                    do {
+                        device = try await chooser.choose()
+                        try Task.checkCancellation()
+                        worker = nil
+                        phase = nil
+                    } catch {
+                        finish(.failure(Task.isCancelled ? SecurityKeyFailure.cancelled : error))
+                    }
+                }
+                #endif
             }
         } onCancel: {
             Task { @MainActor in self.cancel() }
@@ -43,11 +111,16 @@ import UIKit
 
     private func submit(_ pin: String, key: NativeSecurityKey, data: Data) {
         guard continuation != nil, worker == nil else { return }
+        #if targetEnvironment(macCatalyst)
+        guard let device else { finish(.failure(SecurityKeyFailure.unavailable)); return }
+        #else
+        let device = NativeSecurityKey.Device()
+        #endif
         phase = .working
         worker = Task { [self] in
             do {
                 try Task.checkCancellation()
-                let signature = try await key.sign(data, pin: pin) { [weak self] phase in
+                let signature = try await key.sign(data, device: device, pin: pin) { [weak self] phase in
                     self?.phase = phase
                 }
                 try Task.checkCancellation()
@@ -81,9 +154,20 @@ private struct NativeSigningView: View {
     var body: some View {
         ZStack {
             if let phase = prompt.phase {
+                #if targetEnvironment(macCatalyst)
+                if !prompt.chooser.choices.isEmpty {
+                    USBKeyPicker(chooser: prompt.chooser, cancel: prompt.cancel)
+                } else {
+                    SecurityKeyProgressOverlay(phase: phase, cancel: prompt.cancel)
+                }
+                #else
                 SecurityKeyProgressOverlay(phase: phase, cancel: prompt.cancel)
+                #endif
             } else {
                 SecurityKeyCard {
+                    #if targetEnvironment(macCatalyst)
+                    if let device = prompt.device { Text(verbatim: device.label).font(.subheadline) }
+                    #endif
                     SecurityKeyPINEntry(
                         purpose: .fido2(fingerprint: fingerprint, useBiometrics: { submit("") }),
                         onSubmit: submit,
