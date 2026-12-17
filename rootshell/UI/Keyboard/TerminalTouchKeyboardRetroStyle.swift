@@ -169,7 +169,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
                             width: iconSize.width, height: iconSize.height)
         lockIndicator.frame = CGRect(x: (size.width - 14) / 2, y: size.height - 4.5 + lift, width: 14, height: 2.5)
         let mark = UIBezierPath()
-        if key.action == .text("f") || key.action == .text("j") {
+        if key.isHomeKey {
             mark.move(to: CGPoint(x: size.width / 2 - 2.5, y: size.height - 5 + lift))
             mark.addLine(to: CGPoint(x: size.width / 2 + 2.5, y: size.height - 5 + lift))
         }

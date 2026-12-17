@@ -1751,6 +1751,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             : Model.rows(page: page, floating: isFloating, layout: layout)
         // In the detached footer the switch key draws plain, like Apple's globe.
         rows = typingRows.map { $0.map { makeCap($0, small: isFloating && $0.action == .switchKeyboard) } }
+        // VoiceOver reads another script's letters in their language.
+        if page == .letters, let language = layout.accessibilityLanguage {
+            for cap in rows.prefix(3).joined() where cap.key.isText { cap.accessibilityLanguage = language }
+        }
         bringSubviewToFront(styleMenuButton)
         bringSubviewToFront(preview)
         bringSubviewToFront(accents)

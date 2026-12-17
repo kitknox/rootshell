@@ -480,6 +480,12 @@ nonisolated enum TerminalTouchKeyboardModel {
                   text.first?.isASCII == true, text.first?.isLetter == true else { return nil }
             return text.lowercased()
         }
+        /// F and J carry the homing ridges, or the letters a layout puts in their place.
+        var isHomeKey: Bool {
+            guard case .text(let text) = action else { return false }
+            let key = PositionalKeyMap.latinKey(for: text) ?? text
+            return key == "f" || key == "j"
+        }
     }
 
     struct HitTarget {

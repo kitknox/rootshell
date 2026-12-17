@@ -1,8 +1,11 @@
 import Foundation
 
 nonisolated extension TerminalTouchKeyboardModel {
-    /// Letter-page arrangements. Raw values are persisted. Every layout keeps all
-    /// 26 ASCII letters for shell commands; the number and symbol pages are shared.
+    /// Letter-page arrangements. Raw values are persisted. A Latin layout keeps
+    /// all 26 ASCII letters for shell commands. A layout in another script has
+    /// none of them: its chords reach their QWERTY keys through
+    /// `PositionalKeyMap`, and commands are typed on a Latin layout. The number
+    /// and symbol pages are shared.
     enum Layout: String, CaseIterable, Sendable {
         case us
         case englishQWERTZ = "english-qwertz"
@@ -55,6 +58,15 @@ nonisolated extension TerminalTouchKeyboardModel {
             case .turkish: ["qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"]
             }
         }
+
+        /// Whether the letter rows carry the ASCII alphabet.
+        var isLatin: Bool { Self.asciiLetters.isSubset(of: letterRows.joined()) }
+
+        private static let asciiLetters = Set("abcdefghijklmnopqrstuvwxyz")
+
+        /// The language VoiceOver reads the letters in. Latin letters are left
+        /// to the system voice.
+        var accessibilityLanguage: String? { isLatin ? nil : languageIdentifier }
 
         /// Letter prediction, suggestions, and writing assistance are English only.
         var usesEnglishTextModels: Bool { self == .us || self == .englishQWERTZ }

@@ -1535,9 +1535,21 @@ final class TerminalTouchKeyboardTests: XCTestCase {
             }
             XCTAssertEqual(rows[2].first?.action, .modifier(.shift), "\(layout)")
             XCTAssertEqual(rows[2].last?.action, .key("\u{7f}"), "\(layout)")
-            // Shell commands need every ASCII letter.
-            for letter in "abcdefghijklmnopqrstuvwxyz" {
-                XCTAssertTrue(titles.contains(String(letter)), "\(layout) is missing \(letter)")
+            if layout.isLatin {
+                // Shell commands need every ASCII letter.
+                for letter in "abcdefghijklmnopqrstuvwxyz" {
+                    XCTAssertTrue(titles.contains(String(letter)), "\(layout) is missing \(letter)")
+                }
+            } else {
+                // Another script has none of them, so every letter must reach
+                // a QWERTY key of its own in a chord, in either case.
+                var keys = Set<String>()
+                for title in titles {
+                    let key = PositionalKeyMap.latinKey(for: title)
+                    XCTAssertNotNil(key, "\(layout) cannot chord \(title)")
+                    XCTAssertEqual(PositionalKeyMap.latinKey(for: layout.shifted(title))?.lowercased(), key, "\(layout) \(title)")
+                    XCTAssertTrue(keys.insert(key ?? title).inserted, "\(layout) \(title) shares a key")
+                }
             }
             let widths = rowFrames(rows, width: 390, top: 0).prefix(3).enumerated().flatMap { index, frames in
                 zip(rows[index], frames).filter { $0.0.isText }.map(\.1.width)
@@ -1546,6 +1558,18 @@ final class TerminalTouchKeyboardTests: XCTestCase {
             let split = Model.splitRows(rows).prefix(3).flatMap { $0.left + $0.right }.filter(\.isText).map(\.title)
             XCTAssertEqual(Set(split), Set(titles), "\(layout) split drops a key")
         }
+    }
+
+    func testEveryLayoutSoFarIsLatin() {
+        XCTAssertTrue(Model.Layout.allCases.allSatisfy(\.isLatin))
+        XCTAssertNil(Model.Layout.turkish.accessibilityLanguage)
+    }
+
+    func testHomeKeysFollowTheirPosition() {
+        func isHome(_ text: String) -> Bool { Model.Key(title: text, action: .text(text)).isHomeKey }
+        XCTAssertEqual("abcdefghijklmnopqrstuvwxyz ".filter { isHome(String($0)) }, "fj")
+        XCTAssertEqual("йцукенгшщзхфівапролджєячсмитьбю".filter { isHome(String($0)) }, "ао")
+        XCTAssertFalse(Model.Key(title: "Shift", action: .modifier(.shift)).isHomeKey)
     }
 
     func testNationalLetterRows() {
