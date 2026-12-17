@@ -1520,6 +1520,30 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         }
     }
 
+    func testNoEditEmptiesAListThatNamedLayouts() {
+        typealias Layout = Model.Layout
+        for stored in [["us", "ukrainian"], ["us"], ["ukrainian"], ["us", "klingon", "ukrainian"], ["german", "us"]] {
+            for current in [Layout.us, .ukrainian, .german] {
+                for layout in Layout.allCases {
+                    var lists: [[String]?] = [current.choosing(layout, stored: stored).savedLayouts,
+                                 current.removing(layout, stored: stored)?.savedLayouts,
+                                 current.adding(layout, stored: stored)]
+                    // Down to one layout, by removing each of the rest in turn.
+                    var (left, list) = (current, stored)
+                    for other in left.enabledLayouts(list) {
+                        guard let choice = left.removing(other, stored: list) else { continue }
+                        left = choice.saved ?? left
+                        list = choice.savedLayouts ?? list
+                        lists.append(list)
+                    }
+                    for list in lists.compactMap({ $0 }) {
+                        XCTAssertTrue(list.contains { Layout(rawValue: $0) != nil }, "\(current), \(layout), \(stored)")
+                    }
+                }
+            }
+        }
+    }
+
     func testALockedListNeverLosesItsLayoutKey() {
         typealias Layout = Model.Layout
         typealias Choice = Model.Layout.Choice
@@ -1579,6 +1603,59 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         let choice = Layout.us.choosing(.ukrainian, stored: [], layoutsLocked: true)
         XCTAssertEqual(choice, Choice(layout: .ukrainian, saved: .ukrainian))
         XCTAssertEqual(Layout.ukrainian.enabledLayouts([]).last, .us)
+    }
+
+    func testLayoutsJoinAndLeaveTheOnesTheLayoutKeyStepsThrough() {
+        typealias Layout = Model.Layout
+        typealias Choice = Model.Layout.Choice
+        XCTAssertEqual(Layout.us.adding(.ukrainian, stored: []), ["us", "ukrainian"])
+        XCTAssertEqual(Layout.us.adding(.german, stored: ["us", "klingon", "ukrainian"]), ["us", "klingon", "ukrainian", "german"])
+        XCTAssertEqual(Layout.us.adding(.us, stored: []), [])
+        XCTAssertEqual(Layout.german.adding(.us, stored: ["us", "ukrainian"]), ["us", "ukrainian"])
+        // Back to one layout the list names the one that is left.
+        XCTAssertEqual(Layout.us.removing(.ukrainian, stored: ["us", "ukrainian"]), Choice(layout: .us, savedLayouts: ["us"]))
+        XCTAssertEqual(Layout.us.removing(.ukrainian, stored: ["us", "klingon", "ukrainian"]),
+                       Choice(layout: .us, savedLayouts: ["us", "klingon"]))
+        // A list that was never written stays unwritten.
+        XCTAssertEqual(Layout.ukrainian.removing(.ukrainian, stored: []), Choice(layout: .us, saved: .us))
+        // The layout that takes the current one's place becomes current.
+        XCTAssertEqual(Layout.ukrainian.removing(.ukrainian, stored: ["us", "ukrainian"]),
+                       Choice(layout: .us, saved: .us, savedLayouts: ["us"]))
+        XCTAssertEqual(Layout.us.removing(.us, stored: ["us", "german", "ukrainian"]),
+                       Choice(layout: .german, saved: .german, savedLayouts: ["german", "ukrainian"]))
+        XCTAssertEqual(Layout.german.removing(.german, stored: ["us", "ukrainian", "german"]),
+                       Choice(layout: .ukrainian, saved: .ukrainian, savedLayouts: ["us", "ukrainian"]))
+        XCTAssertNil(Layout.us.removing(.german, stored: ["us", "ukrainian"]))
+    }
+
+    func testTheLastLatinLayoutStays() {
+        typealias Layout = Model.Layout
+        let stored = ["us", "ukrainian"]
+        XCTAssertFalse(Layout.us.canRemove(.us, stored: stored))
+        XCTAssertFalse(Layout.ukrainian.canRemove(.us, stored: stored))
+        XCTAssertNil(Layout.ukrainian.removing(.us, stored: stored))
+        XCTAssertTrue(Layout.us.canRemove(.ukrainian, stored: stored))
+        // The one that came with a bare Ukrainian setting stays too.
+        XCTAssertFalse(Layout.ukrainian.canRemove(.us, stored: []))
+        XCTAssertTrue(Layout.ukrainian.canRemove(.ukrainian, stored: []))
+        // With two Latin layouts either can go, and then the other cannot.
+        let three = ["us", "german", "ukrainian"]
+        XCTAssertTrue(Layout.us.canRemove(.us, stored: three))
+        XCTAssertTrue(Layout.us.canRemove(.german, stored: three))
+        XCTAssertFalse(Layout.us.canRemove(.us, stored: Layout.us.removing(.german, stored: three)?.savedLayouts ?? three))
+        // A single layout is not a list to take from.
+        XCTAssertFalse(Layout.us.canRemove(.us, stored: []))
+        XCTAssertFalse(Layout.us.canRemove(.german, stored: []))
+        for layout in Layout.allCases {
+            for stored in [[], three, Layout.allCases.map(\.rawValue)] {
+                for removed in Layout.allCases {
+                    guard let choice = layout.removing(removed, stored: stored) else { continue }
+                    let left = choice.layout.enabledLayouts(choice.savedLayouts ?? stored)
+                    XCTAssertFalse(left.contains(removed))
+                    XCTAssertTrue(left.contains(where: \.isLatin))
+                }
+            }
+        }
     }
 
     func testSplitRowsKeepEveryKeyOnEveryPage() {

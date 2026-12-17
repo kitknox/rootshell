@@ -3055,6 +3055,14 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if clickSoundEnabled { TerminalTouchKeyClick.shared.play(keyboardStyle.clickProfile) }
     }
 
+    /// Back to the default layout: Settings just picked one for the window
+    /// this keyboard serves.
+    func resetLayoutChoice() {
+        guard chosenLayout != nil else { return }
+        chosenLayout = nil
+        refreshSettings()
+    }
+
     /// Shows one of the enabled layouts, from the layout key or either menu.
     /// That is this keyboard's state, per tab or per window like its page:
     /// Settings and the config file are not written.

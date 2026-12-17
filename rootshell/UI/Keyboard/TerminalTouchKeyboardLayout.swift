@@ -258,6 +258,34 @@ nonisolated extension TerminalTouchKeyboardModel {
             return Choice(layout: layout, savedLayouts: Self.storedLayouts(layouts + [layout], keeping: stored))
         }
 
+        /// The raw values to store with `layout` added to the layouts the layout
+        /// key steps through, after the rest.
+        func adding(_ layout: Layout, stored: [String]) -> [String] {
+            let layouts = enabledLayouts(stored)
+            return layouts.contains(layout) ? stored : Self.storedLayouts(layouts + [layout], keeping: stored)
+        }
+
+        /// Whether `layout` can leave them. One layout always stays, and so does
+        /// a Latin one.
+        func canRemove(_ layout: Layout, stored: [String]) -> Bool {
+            let layouts = enabledLayouts(stored)
+            guard layouts.count > 1, layouts.contains(layout) else { return false }
+            return !layout.isLatin || layouts.filter(\.isLatin).count > 1
+        }
+
+        /// Takes `layout` out of them; nil when it has to stay. Removing this
+        /// layout makes the one that takes its place current.
+        func removing(_ layout: Layout, stored: [String]) -> Choice? {
+            guard canRemove(layout, stored: stored) else { return nil }
+            var layouts = enabledLayouts(stored)
+            guard let index = layouts.firstIndex(of: layout) else { return nil }
+            layouts.remove(at: index)
+            let current = layout == self ? layouts[min(index, layouts.count - 1)] : self
+            let list = Self.storedLayouts(layouts, keeping: stored)
+            return Choice(layout: current, saved: current == self ? nil : current,
+                          savedLayouts: list == stored ? nil : list)
+        }
+
         // Transcribed from the iOS 26.5 keyboard data (Keyboard-default.plist and
         // each language's Keyboard-<lang>.plist). Capitals are listed only where
         // Apple's order differs from the lowercase list.

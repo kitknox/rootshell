@@ -109,6 +109,16 @@ final class TerminalTouchKeyboardWindowState {
         storedInput?.setNeedsLayout()
     }
 
+    /// Settings in `window` picked a default layout: the tab its keyboard
+    /// shows goes back to the default. Other tabs keep the layout they chose,
+    /// and so do other windows.
+    static func resetLayoutChoice(in window: UIWindow) {
+        // Without a displayed state there is no keyboard yet, and no choice.
+        guard let state = windows.object(forKey: window), let displayed = state.displayedState else { return }
+        displayed.presentation?.layout = nil
+        state.keyboard.resetLayoutChoice()
+    }
+
     func state(tabID: UUID?, perTab: Bool) -> TerminalFloatingKeyboardState {
         states.state(tabID: tabID, perTab: perTab) { TerminalFloatingKeyboardState() }
     }
