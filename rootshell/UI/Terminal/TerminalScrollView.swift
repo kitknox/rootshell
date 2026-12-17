@@ -1854,6 +1854,11 @@ extension Ghostty {
         // Update document view height based on total scrollback
         updateDocumentHeight(scrollbar: scrollbar)
 
+        if siblingReveal > 0 {
+            lastObservedScrollbar = scrollbar
+            followParkedBottom(scrollbar, distance: siblingReveal)
+            return
+        }
         if keyboardParked, !isLiveScrolling, !isScrollViewUserInteracting, !terminalView.isActivelySelecting,
            followingParkedBottom || scrollbar.offset + scrollbar.len >= scrollbar.total {
             lastObservedScrollbar = scrollbar
@@ -2494,19 +2499,46 @@ extension Ghostty {
         if let bar = terminalView.scrollbar { followParkedBottom(bar) }
     }
 
-    private func followParkedBottom(_ bar: Ghostty.Action.Scrollbar) {
+    func stopKeyboardParking() {
+        revealingKeyboardSpace = false
+        guard keyboardParked else { return }
+        let atPrompt = isAtCurrentScrollRangeBottom()
+        keyboardParked = false
+        if atPrompt { scrollToBottom() }
+    }
+
+    // A live sibling reveals its own history as the shared keyboard moves.
+    // Leave a pane that was already reading history at its chosen position.
+    private var siblingReveal: CGFloat = 0
+
+    func followSiblingKeyboard(_ depth: CGFloat) {
+        let next = min(depth, bottomUnderlap)
+        guard next != siblingReveal else { return }
+        guard let bar = terminalView.scrollbar, !keyboardParked, !isLiveScrolling,
+              !terminalView.isMouseCaptured, !terminalView.multiplexerScrollActive,
+              terminalView.herdrEndpointPane == nil, !terminalView.isActivelySelecting,
+              siblingReveal > 0 || isAtCurrentScrollRangeBottom() else {
+            siblingReveal = 0
+            return
+        }
+        siblingReveal = next
+        followParkedBottom(bar, distance: next)
+    }
+
+    private func followParkedBottom(_ bar: Ghostty.Action.Scrollbar, distance: CGFloat? = nil) {
         let cell = terminalView.cellSize.height
         guard cell > 0 else { return }
         let bottom = CGFloat(bar.total > bar.len ? bar.total - bar.len : 0) * cell
-        let pixels = max(0, bottom - bottomUnderlap * scrollCoordinateScale)
+        let pixels = max(0, bottom - (distance ?? bottomUnderlap) * scrollCoordinateScale)
         let row = Int(pixels / cell)
         let fraction = pixels - CGFloat(row) * cell
-        setContentOffsetFromTerminalSync(CGPoint(x: 0, y: scrollableOffsetRangeY().upperBound))
+        let y = contentOffsetY(forScrollModelOffsetY: pixels)
+        setContentOffsetFromTerminalSync(CGPoint(x: 0, y: y))
         updateTerminalPositionForCurrentOffset()
         lastSentRow = row
         lastSentSmoothScrollOffset = fraction
-        userParkedInSmoothScrollback = bottom > 0
-        if Int(bar.offset) != row || (bottom > 0 && !terminalView.smoothScrollActive)
+        userParkedInSmoothScrollback = pixels < bottom
+        if Int(bar.offset) != row || userParkedInSmoothScrollback != terminalView.smoothScrollActive
             || abs(terminalView.smoothScrollOffset - fraction) > 0.25 {
             terminalView.scrollToRowSmooth(row: row, offset: fraction)
         }
@@ -2621,6 +2653,7 @@ extension Ghostty {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        siblingReveal = 0
         returningFromScrollback = false
         revealingKeyboardSpace = canRevealKeyboardSpace &&
             scrollableOffsetRangeY().upperBound - self.scrollView.contentOffset.y <= bottomUnderlap + 1
@@ -3164,7 +3197,7 @@ extension Ghostty {
         let range = scrollableOffsetRangeY()
         let depth = keyboardParked
             ? bottomUnderlap - keyboardPull : (bottomUnderlap > 0 ? range.upperBound - clampedOffsetY : 0)
-        terminalView.keyboardAccessoryController?.setScrollbackDepth(depth)
+        terminalView.keyboardAccessoryController?.setScrollbackDepth(siblingReveal > 0 ? 0 : depth)
         if depth > 0, scrollbackGestures.superview != nil, !isProxyScrolling {
             syncScrollbackGestures(scrollbackGestures)
             syncScrollbackGestures(keyGestures)

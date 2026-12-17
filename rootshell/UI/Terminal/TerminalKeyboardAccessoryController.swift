@@ -107,6 +107,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     private var hideInScrollback = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
 
     var blocksOnscreenKeys: Bool { slidingKeyboard.view != nil }
+    var visibleUnderlap: CGFloat { blocksOnscreenKeys ? scrollbackDepth : 0 }
 
     /// Physical points from the live edge, including fractional rows. Apply
     /// synchronously with the scroll view so reversing a drag has no lag.
@@ -183,7 +184,16 @@ final class TerminalKeyboardAccessoryController: NSObject {
         }
         let footprint = keyboard.convert(keyboard.bounds, to: renderingWindow)
         if keys.frame != footprint { keys.frame = footprint }
-        slidingKeyboard.move(keyboard, down: scrollbackDepth)
+        // Rounded cards can stop above the home-indicator strip. The
+        // keyboard still has to travel all the way to the window edge.
+        let travel = host.keyboardHostBottomUnderlap
+        // Read the stationary wrapper. Its scroll view can be partway
+        // through a layout pass when a drag sample arrives.
+        let wrapper = (host.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView
+        let edge = wrapper.map { $0.convert($0.bounds, to: window).maxY + travel } ?? window.bounds.maxY
+        let extra = max(0, window.bounds.maxY - edge)
+        let shift = scrollbackDepth + extra * min(1, scrollbackDepth / travel)
+        slidingKeyboard.move(keyboard, down: shift)
         if startingSlide {
             // The shields stop new fingers. End any existing
             // contacts and repeats before their release can dispatch a key.
@@ -191,15 +201,24 @@ final class TerminalKeyboardAccessoryController: NSObject {
             keyboardAccessory?.toolbarView.cancelActiveKeyTouches()
         }
         if let bar {
-            slidingToolbar.move(bar, down: scrollbackDepth)
+            slidingToolbar.move(bar, down: shift)
         } else {
             slidingToolbar.restore()
         }
+        reportVisibleUnderlap(scrollbackDepth)
+    }
+
+    private func reportVisibleUnderlap(_ depth: CGFloat) {
+        guard let terminal = host?.keyboardHostView as? Ghostty.TerminalView,
+              let wrapper = terminal.enclosingTerminalScrollView,
+              let split = wrapper.superview as? SplitTreeHostingView else { return }
+        split.keyboardSlideChanged(in: wrapper, depth: depth)
     }
 
     private func restoreKeyboardPosition() {
         keyGestures?.removeFromSuperview()
         scrollbackGestures?.removeFromSuperview()
+        if blocksOnscreenKeys { reportVisibleUnderlap(0) }
         slidingKeyboard.restore()
         slidingToolbar.restore()
     }
@@ -1012,6 +1031,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
         let hide = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
         if hideInScrollback != hide {
             hideInScrollback = hide
+            if !hide {
+                (host?.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView?.stopKeyboardParking()
+            }
             updateScrollbackPosition()
             if prefersTouchKeyboard && host?.keyboardIsFirstResponder == true {
                 EffectManager.shared.scheduleCoalescedKeyboardToolbarLayoutChanged()

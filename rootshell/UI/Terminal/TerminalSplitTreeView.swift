@@ -790,6 +790,9 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             nestedServerRoot = mixed ? tree.root?.serverSubtree : nil
             serverFrame = nil
         }
+        if let slidingPane, slidingPane.terminalView !== focusedPane {
+            keyboardSlideChanged(in: slidingPane, depth: 0)
+        }
         self.tree = tree
         self.focusedPane = focusedPane
         guard treeChanged || focusChanged else { return }
@@ -853,6 +856,83 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             scrollOffsetPixels: pane.smoothScrollOffset, inScrollback: inScrollback)
     }
 
+    // Pane slots and the PTY grid stay fixed. Only the visible decoration
+    // follows the docked keyboard. Glass underlap alone must never move it.
+    private weak var slidingPane: Ghostty.TerminalScrollView?
+    private var visibleUnderlap: CGFloat = 0
+    private var extendedBorder: UIView?
+
+    private var decoratedBounds: CGRect {
+        var rect = bounds
+        rect.size.height += visibleUnderlap
+        return rect
+    }
+
+    private func decoratedFrame(_ container: UIView) -> CGRect {
+        var rect = container.frame
+        if let wrapper = container as? Ghostty.TerminalScrollView, wrapper.bottomUnderlap > 0 {
+            rect.size.height += min(visibleUnderlap, wrapper.bottomUnderlap)
+        }
+        return rect
+    }
+
+    func keyboardSlideChanged(in wrapper: Ghostty.TerminalScrollView, depth: CGFloat) {
+        if depth > 0 {
+            guard wrapper.superview === self, wrapper.terminalView === focusedPane else { return }
+            slidingPane = wrapper
+        } else {
+            guard slidingPane === wrapper else { return }
+            slidingPane = nil
+        }
+        let next = min(depth, terminalKeyboardUnderlap)
+        guard visibleUnderlap != next else { return }
+        visibleUnderlap = next
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for case let peer as Ghostty.TerminalScrollView in attachedContainers.values
+            where peer !== wrapper && peer.superview === self && !peer.isHidden {
+            peer.followSiblingKeyboard(next)
+        }
+        updateExtendedBorder()
+        updateDividerExtensions()
+        updateCardDepth()
+        updateCardBackdrop()
+        pushPaneUnderlay()
+        pushPaneCardGaps()
+    }
+
+    private func updateDividerExtensions() {
+        for divider in dividerViews where !divider.isHidden {
+            divider.extendLine(by: divider.parentBounds.maxY >= bounds.maxY - 1 ? visibleUnderlap : 0)
+        }
+    }
+
+    private func updateExtendedBorder() {
+        guard visibleUnderlap > 0, let pane = slidingPane, pane.superview === self,
+              pane.terminalView === focusedPane, pane.bottomUnderlap > 0 else {
+            if let border = extendedBorder, let pane = border.superview as? Ghostty.TerminalScrollView {
+                pane.layer.borderWidth = border.layer.borderWidth
+                pane.layer.borderColor = border.layer.borderColor
+            }
+            extendedBorder?.removeFromSuperview()
+            extendedBorder = nil
+            return
+        }
+        if extendedBorder?.superview !== pane {
+            extendedBorder?.removeFromSuperview()
+            let border = UIView()
+            border.isUserInteractionEnabled = false
+            border.layer.borderColor = pane.layer.borderColor
+            border.layer.borderWidth = pane.layer.borderWidth
+            pane.layer.borderWidth = 0
+            pane.addSubview(border)
+            extendedBorder = border
+        }
+        extendedBorder?.frame = CGRect(origin: .zero, size: decoratedFrame(pane).size)
+        extendedBorder?.applyPaneCorners(rounded: roundsPanes)
+    }
+
     /// Only panes on the bottom row sit over the toolbar and keyboard. Each draws
     /// on to the same edge: a herdr pane snapped to whole rows can end short of
     /// this view's bottom, or past it while another client's grid is taller.
@@ -868,6 +948,13 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             let onBottomRow = wrapper.superview === self && wrapper.frame.maxY >= bounds.maxY - rowSlack
             wrapper.bottomUnderlap = onBottomRow && terminalKeyboardUnderlap > 0
                 ? max(0, edge - wrapper.frame.maxY) : 0
+        }
+        // Focus can move before SwiftUI delivers the new focusedPane, and
+        // a newly adopted wrapper may already have a displaced keyboard.
+        if let terminal = focusedPane?.asTerminal,
+           let wrapper = terminal.enclosingTerminalScrollView, wrapper.superview === self {
+            let depth = terminal.keyboardAccessoryController?.visibleUnderlap ?? 0
+            keyboardSlideChanged(in: wrapper, depth: min(depth, wrapper.bottomUnderlap))
         }
         #endif
     }
@@ -907,6 +994,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// dismantle runs before the new host adopts them, and a pane checked out for
     /// full screen lives under the takeover container.
     func detachAllPanes() {
+        if let slidingPane { keyboardSlideChanged(in: slidingPane, depth: 0) }
         cursorTransition.cancel()
         dismissPaneZoomPicker(restoreFocus: false)
         hasCompletedHerdrLayout = false
@@ -1015,8 +1103,15 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         cleanupTerminalViews(keeping: usedTerminals)
         hideUnusedDividers(from: dividerReuseIndex)
         layoutFloatingLayers()
-        updateCardBackdrop()
         applyKeyboardUnderlap()
+        if visibleUnderlap > 0 {
+            if let slidingPane, slidingPane.bottomUnderlap == 0 || slidingPane.superview !== self {
+                keyboardSlideChanged(in: slidingPane, depth: 0)
+            }
+            updateExtendedBorder()
+            updateDividerExtensions()
+        }
+        updateCardBackdrop()
         updateCardDepth()
         pushPaneUnderlay()
         pushIntegratedTabSurface()
@@ -1770,6 +1865,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // Attach the container (for terminals, it contains the terminal view)
         let newlyAttached = container.superview !== self
         if newlyAttached {
+            if let previous = container.superview as? SplitTreeHostingView,
+               let wrapper = container as? Ghostty.TerminalScrollView {
+                previous.keyboardSlideChanged(in: wrapper, depth: 0)
+                wrapper.followSiblingKeyboard(0)
+            }
             container.removeFromSuperview()
 
             // A non-terminal pane may carry a live child view controller. Give
@@ -2051,12 +2151,18 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
 
         let style = SettingsStore.shared.value(Settings.Window.splitFocusBorderStyle)
 
-        if showBorder && isFocused && style != .none {
-            container.layer.borderWidth = style.borderWidth
-            container.layer.borderColor = resolvedBorderColor().withAlphaComponent(style.opacity).cgColor
+        let border: UIView
+        if let extendedBorder, extendedBorder.superview === container {
+            border = extendedBorder
         } else {
-            container.layer.borderWidth = 0
-            container.layer.borderColor = UIColor.clear.cgColor
+            border = container
+        }
+        if showBorder && isFocused && style != .none {
+            border.layer.borderWidth = style.borderWidth
+            border.layer.borderColor = resolvedBorderColor().withAlphaComponent(style.opacity).cgColor
+        } else {
+            border.layer.borderWidth = 0
+            border.layer.borderColor = UIColor.clear.cgColor
         }
     }
 
@@ -2125,7 +2231,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             addSubview(backdrop)
         }
         backdrop.isHidden = false
-        backdrop.frame = bounds
+        backdrop.frame = decoratedBounds
         sendSubviewToBack(backdrop)
         backdrop.shapeLayer.path = cardGapPath()
         backdrop.shapeLayer.fillColor = color.cgColor
@@ -2133,9 +2239,9 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
 
     /// The hosting bounds minus the pane cards, for an even-odd fill.
     private func cardGapPath() -> CGPath {
-        let path = UIBezierPath(rect: CGRect(origin: .zero, size: bounds.size))
+        let path = UIBezierPath(rect: CGRect(origin: .zero, size: decoratedBounds.size))
         for container in attachedContainers.values where container.superview === self {
-            path.append(UIBezierPath(roundedRect: container.frame, cornerRadius: PaneCardStyle.cornerRadius))
+            path.append(UIBezierPath(roundedRect: decoratedFrame(container), cornerRadius: PaneCardStyle.cornerRadius))
         }
         return path.cgPath
     }
@@ -2154,7 +2260,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                   container.superview === self, !container.isHidden else { continue }
             panes.append(.init(
                 // Not the layer's radius, which doesn't report a corner configuration.
-                frame: container.frame, cornerRadius: roundsPanes ? PaneCardStyle.cornerRadius : 0,
+                frame: decoratedFrame(container), cornerRadius: roundsPanes ? PaneCardStyle.cornerRadius : 0,
                 color: cardSurfaceColor(for: container.terminalView).withAlphaComponent(opacity)))
         }
         let gaps = roundsPanes ? cardBackdropColor.map { PaneUnderlayModel.Gaps(path: cardGapPath(), color: $0) } : nil
@@ -2197,7 +2303,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// window-wide effect leaves them to whatever lies behind the cards.
     private func pushPaneCardGaps() {
         guard let paneCardGaps, let surfaceTabID else { return }
-        let cards = roundsPanes ? cardDepthCards().map(\.container.frame) : []
+        let cards = roundsPanes ? cardDepthCards().map { decoratedFrame($0.container) } : []
         guard cards.count > 1, let window else {
             paneCardGaps.update(nil, for: surfaceTabID, from: self)
             return
@@ -2211,7 +2317,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             ? (layer.presentation() ?? layer).convert(CGPoint.zero, to: window.layer.presentation() ?? window.layer)
             : convert(CGPoint.zero, to: nil)
         var transform = CGAffineTransform(translationX: origin.x, y: origin.y)
-        let gaps = CGPath(rect: bounds, transform: nil).subtracting(panes)
+        let gaps = CGPath(rect: decoratedBounds, transform: nil).subtracting(panes)
         paneCardGaps.update(gaps.copy(using: &transform), for: surfaceTabID, from: self)
     }
 
@@ -2294,7 +2400,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             cardRimView = rim
         }
         rim.isHidden = false
-        rim.frame = bounds
+        rim.frame = decoratedBounds
         let containers = Set(attachedContainers.values.map { ObjectIdentifier($0) })
         if let topCard = subviews.last(where: { containers.contains(ObjectIdentifier($0)) }) {
             insertSubview(rim, aboveSubview: topCard)
@@ -2314,7 +2420,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             .resolvedColor(with: traitCollection)
         let position = integratedTabJoin?.position ?? .top
         rim.update(
-            cards: cards.filter(\.showsRim).map(\.container.frame),
+            cards: cards.filter(\.showsRim).map { decoratedFrame($0.container) },
             color: keyline,
             lineWidth: 1 / max(1, traitCollection.displayScale),
             opening: opening,
@@ -2615,6 +2721,11 @@ private final class SplitDividerHandleView: UIView {
         frame = handleFrame.integral
         updateVisibleLine(color: color)
         isHidden = false
+    }
+
+    func extendLine(by distance: CGFloat) {
+        guard direction == .horizontal else { return }
+        visibleLine.frame.size.height = bounds.height + distance
     }
 
     private func updateVisibleLine(color: UIColor) {
