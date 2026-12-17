@@ -1085,7 +1085,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
                 (host?.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView?.stopKeyboardParking()
             }
             updateScrollbackPosition()
-            if prefersTouchKeyboard && host?.keyboardIsFirstResponder == true {
+            if host?.keyboardIsFirstResponder == true {
                 EffectManager.shared.scheduleCoalescedKeyboardToolbarLayoutChanged()
             }
         }
@@ -1391,12 +1391,14 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     /// Keep the grid above the keyboard but let scrollback fill the area
-    /// beneath glass or exposed by sliding the docked terminal keyboard.
+    /// beneath glass or exposed by sliding either docked keyboard.
     var allowsKeyboardUnderlap: Bool {
         #if os(visionOS) || targetEnvironment(macCatalyst)
         return false
         #else
-        if prefersTouchKeyboard && hideInScrollback && touchKeyboardPlacement == .docked { return true }
+        // Flat is the default before iOS 26. It needs the same space as
+        // Glass Bar for sliding, even though the resting toolbar is opaque.
+        if hideInScrollback && (!prefersTouchKeyboard || touchKeyboardPlacement == .docked) { return true }
         let manager = KeyboardToolbarManager.shared
         guard manager.toolbarStyle == .glassBar else { return false }
         // Settings and other overlays release the shared keyboard while the

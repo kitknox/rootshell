@@ -102,7 +102,7 @@ struct ToolbarAppearanceSettingsView: View {
                     .disabled(manager.toolbarStyle.resolved == .glassBar)
                     .themedRow()
 
-                    if context == .terminal && manager.toolbarStyle.resolved == .glassBar {
+                    if context == .terminal {
                         KeyboardScrollbackSettings()
                     }
                     if manager.toolbarStyle.resolved == .glassBar && terminalKeyboard {
