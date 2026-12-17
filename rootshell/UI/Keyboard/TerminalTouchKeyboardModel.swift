@@ -438,6 +438,9 @@ nonisolated enum TerminalTouchKeyboardModel {
     struct PresentationState {
         var modifiers = Modifiers()
         var page = Page.letters
+        /// The layout the layout key chose here; nil shows the default one.
+        /// Settings holds the default and the enabled layouts, never this.
+        var layout: Layout?
         var preset = Preset.shell
         var toolPage = ToolPage.typing
         var toolbarDrawer = ToolbarDrawerState.closed
@@ -454,7 +457,7 @@ nonisolated enum TerminalTouchKeyboardModel {
     enum Page: CaseIterable { case letters, numbers, symbols }
     enum Action: Hashable {
         case text(String), key(String), modifier(Modifier)
-        case page, switchKeyboard, drawer, dismiss, joystick, compose, paste, tabs
+        case page, switchKeyboard, nextLayout, drawer, dismiss, joystick, compose, paste, tabs
         case toolbar(String), custom(UUID)
     }
 
@@ -985,7 +988,11 @@ nonisolated enum TerminalTouchKeyboardModel {
 
     /// A detached card moves the Apple Keyboard key to its footer, as Apple's
     /// floating keyboard does with its globe, so the row matches Apple's widths.
-    static func rows(page: Page, floating: Bool = false, layout: Layout = .us) -> [[Key]] {
+    /// `layoutKey` adds the key that steps through the enabled layouts, beside
+    /// the page key, where Apple's keyboards have their globe. It is on every
+    /// page, so Space stays where it is, and takes its width from Space; on a
+    /// detached card it goes to the footer too.
+    static func rows(page: Page, floating: Bool = false, layout: Layout = .us, layoutKey: Bool = false) -> [[Key]] {
         func text(_ string: String) -> [Key] { string.map { Key(title: String($0), action: .text(String($0))) } }
         let shift = Key(title: "Shift", action: .modifier(.shift), symbol: "shift", weight: 1.5)
         let delete = Key(title: "Delete", action: .key("\u{7f}"), symbol: "delete.left", weight: 1.5)
@@ -1010,13 +1017,21 @@ nonisolated enum TerminalTouchKeyboardModel {
             second = text("_\\|~<>€£¥•")
             third = [Key(title: "123", action: .page, weight: 1.5)] + text(".,?!'`;") + [delete]
         }
+        let layoutKeyWidth = layoutKey && !floating ? layoutKeyWeight : 0
+        let layoutKeys = layoutKey
+            ? [Key(title: "Next Layout", action: .nextLayout, symbol: "globe", weight: layoutKeyWidth)] : []
         return [first, second, third, [
-            Key(title: page == .letters ? "123" : layout.lettersKeyTitle, action: .page, weight: floating ? 2.5 : 1.25),
+            Key(title: page == .letters ? "123" : layout.lettersKeyTitle, action: .page, weight: floating ? 2.5 : 1.25)
+        ] + layoutKeys + [
             Key(title: "Apple Keyboard", action: .switchKeyboard, symbol: "keyboard", weight: floating ? 0 : 1.15),
-            Key(title: "space", action: .text(" "), weight: floating ? 5 : 5.8, accessibility: "Space. Hold and drag to move the terminal cursor."),
+            Key(title: "space", action: .text(" "), weight: (floating ? 5 : 5.8) - layoutKeyWidth, accessibility: "Space. Hold and drag to move the terminal cursor."),
             Key(title: "return", action: .key("\r"), symbol: "return", weight: floating ? 2.5 : 1.8)
         ]]
     }
+
+    /// With the keys on either side of it, this leaves a split bottom row no
+    /// wider than the US typing rows.
+    static let layoutKeyWeight = 1.1
 
     /// Letter units across the widest of the three typing rows.
     static func columns(_ rows: [[Key]]) -> Double { rows.prefix(3).map(weight).max() ?? 10 }

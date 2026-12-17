@@ -32,6 +32,12 @@ nonisolated extension Settings {
             "terminalTouchKeyboardLayout", default: TerminalTouchKeyboardModel.Layout.us,
             group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-layout", title: String(localized: "Keyboard Layout"))
+        /// `Layout` raw values the layout key steps through, in order. Empty
+        /// follows `touchLayout` alone. Values this build does not know are kept.
+        static let touchLayouts = SettingKey(
+            "terminalTouchKeyboardLayouts", default: [String](), group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-layouts",
+            title: String(localized: "Keyboard Layouts", comment: "Setting title"))
         static let touchStatePerTab = SettingKey(
             "terminalTouchKeyboardStatePerTab", default: false, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-state-per-tab", title: String(localized: "Separate Keyboard State per Tab"))
@@ -153,7 +159,7 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             swapCommandOption.erased, optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
-            writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
+            writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchLayouts.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
             touchHeight.erased, touchHeightDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchClickSound.erased,
             spaceCursorSpeed.erased, touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,

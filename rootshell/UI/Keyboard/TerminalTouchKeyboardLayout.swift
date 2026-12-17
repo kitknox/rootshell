@@ -155,6 +155,109 @@ nonisolated extension TerminalTouchKeyboardModel {
             return list.filter { seen.insert($0).inserted }
         }
 
+        /// The layouts the layout key steps through, in order, for the stored
+        /// raw values. This layout is always one of them, and so is a Latin
+        /// one, since another script cannot type a command. A raw value this
+        /// build does not know (a newer build's, arriving by sync) is skipped.
+        func enabledLayouts(_ stored: [String]) -> [Layout] {
+            var seen = Set<Layout>()
+            var layouts = stored.compactMap(Layout.init(rawValue:)).filter { seen.insert($0).inserted }
+            if !layouts.contains(self) { layouts.insert(self, at: 0) }
+            if !layouts.contains(where: \.isLatin) { layouts.append(.us) }
+            return layouts
+        }
+
+        /// The layout a keyboard shows when this one is the default and its tab
+        /// or window chose `choice` with the layout key. The choice holds while
+        /// it is one of the enabled layouts; without one, or once Settings
+        /// takes it out of them, the default shows.
+        func shown(choice: Layout?, stored: [String]) -> Layout {
+            guard let choice, enabledLayouts(stored).contains(choice) else { return self }
+            return choice
+        }
+
+        /// The layout after this one, wrapping.
+        func next(in layouts: [Layout]) -> Layout {
+            guard let index = layouts.firstIndex(of: self) else { return layouts.first ?? self }
+            return layouts[(index + 1) % layouts.count]
+        }
+
+        /// The raw values to store for `layouts`. Raw values this build does
+        /// not know keep their places, for the build that wrote them. One
+        /// layout stores as none while none is stored, so the list goes on
+        /// following the current layout. A list that named layouts keeps the
+        /// one that is left: emptied, it would lose its line in the config file.
+        static func storedLayouts(_ layouts: [Layout], keeping stored: [String]) -> [String] {
+            let namedLayouts = stored.contains { Layout(rawValue: $0) != nil }
+            var remaining = (layouts.count > 1 || namedLayouts ? layouts : [])[...]
+            var list: [String] = []
+            for value in stored {
+                if Layout(rawValue: value) == nil {
+                    list.append(value)
+                } else if let layout = remaining.popFirst() {
+                    list.append(layout.rawValue)
+                }
+            }
+            return list + remaining.map(\.rawValue)
+        }
+
+        /// What choosing a layout changes in Settings.
+        struct Choice: Equatable {
+            /// The layout the choice is about.
+            var layout: Layout
+            /// The default layout to save; nil leaves the setting as it is.
+            var saved: Layout?
+            /// The list to save; nil leaves the setting as it is.
+            var savedLayouts: [String]?
+        }
+
+        /// Makes `layout` the default in place of this one. Settings does this;
+        /// the layout key only changes what its own keyboard shows. The layout
+        /// joins the ones the layout key steps through when there are any, or
+        /// when it is in another script and needs this one to return to; one
+        /// Latin layout swapped for another stays a single layout. The list is
+        /// written only when the new default alone would not lead to the same
+        /// layouts. A setting the config file locks is not written: with the
+        /// default locked nothing is saved, and neither is a default a locked
+        /// list would not lead back from, so the layouts the key steps through
+        /// stay as they were, and the key with them.
+        func choosing(_ layout: Layout, stored: [String], layoutLocked: Bool = false,
+                      layoutsLocked: Bool = false) -> Choice {
+            var choice = Choice(layout: layout)
+            guard layout != self, !layoutLocked else { return choice }
+            var layouts = enabledLayouts(stored)
+            if !layouts.contains(layout) {
+                if layouts.count == 1, layout.isLatin { layouts = [layout] } else { layouts.append(layout) }
+            }
+            let alone = layout.enabledLayouts(stored)
+            if alone != layouts {
+                if !layoutsLocked {
+                    choice.savedLayouts = Self.storedLayouts(layouts, keeping: stored)
+                } else if !Set(layouts).isSubset(of: alone) {
+                    return choice
+                }
+            }
+            choice.saved = layout
+            return choice
+        }
+
+        /// Brings in a layout from outside the enabled ones, for the keyboard's
+        /// own list of every layout: what `choosing` does, or a place after the
+        /// enabled ones when the config file locks the default. Nil for a
+        /// layout that is enabled already, and when the file leaves no way to
+        /// enable it.
+        func enabling(_ layout: Layout, stored: [String], layoutLocked: Bool = false,
+                      layoutsLocked: Bool = false) -> Choice? {
+            let layouts = enabledLayouts(stored)
+            guard !layouts.contains(layout) else { return nil }
+            guard layoutLocked else {
+                let choice = choosing(layout, stored: stored, layoutsLocked: layoutsLocked)
+                return choice.saved == nil ? nil : choice
+            }
+            guard !layoutsLocked else { return nil }
+            return Choice(layout: layout, savedLayouts: Self.storedLayouts(layouts + [layout], keeping: stored))
+        }
+
         // Transcribed from the iOS 26.5 keyboard data (Keyboard-default.plist and
         // each language's Keyboard-<lang>.plist). Capitals are listed only where
         // Apple's order differs from the lowercase list.
