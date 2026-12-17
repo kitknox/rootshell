@@ -263,7 +263,7 @@ extension Ghostty {
             }
             scrollViewBottomConstraint?.constant = bottomUnderlap
             scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
-            terminalView.bottomUnderlap = bottomUnderlap
+            terminalView.setNeedsLayout()
             if keyboardParked, bottomUnderlap > 0 {
                 updateKeyboardScrollRange()
                 // The expanded grid can keep identical scroll geometry, so
@@ -900,6 +900,8 @@ extension Ghostty {
         // second one around the same terminal (both platforms — the Catalyst branch
         // below doesn't set enclosingScrollView).
         terminalView.enclosingTerminalScrollView = self
+        terminalView.suppressBottomInsetUpdatesForScrollRubberBand = false
+        terminalView.setNeedsLayout()
 
         #if targetEnvironment(macCatalyst)
         insertSubview(terminalView, belowSubview: scrollView)

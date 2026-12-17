@@ -224,12 +224,9 @@ extension Ghostty {
 
         /// Points this terminal draws below its pane, under a glass toolbar and
         /// the keyboard. Part of the bottom inset, so only scrollback is drawn there.
-        var bottomUnderlap: CGFloat = 0 {
-            didSet {
-                guard bottomUnderlap != oldValue else { return }
-                setNeedsLayout()
-            }
-        }
+        /// A split can replace the wrapper while retaining this terminal. Read
+        /// its current reservation even when the new top pane starts at zero.
+        var bottomUnderlap: CGFloat { enclosingTerminalScrollView?.bottomUnderlap ?? 0 }
 
         /// Window-space y of the safe-area top when the Duo inner side-rail
         /// layout extends the surface under it (0 otherwise). The grid starts
