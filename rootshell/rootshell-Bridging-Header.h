@@ -39,9 +39,7 @@
 #endif
 
 // DNS resolver for AS number lookups.
-// res_query is a macro in resolv.h and doesn't bridge to Swift properly,
-// so we declare res_9_query directly. Available on all Apple platforms via libresolv.
-int res_9_query(const char *, int, int, unsigned char *, int);
+#include <resolv.h>
 
 // Accessor for ios_system's thread-local FILE* streams.
 // Swift cannot access C __thread variables directly, so we provide inline wrappers.

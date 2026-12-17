@@ -46,9 +46,14 @@ enum ASNResolver {
     }
 
     private static func performTXTLookup(_ queryName: String) -> GeoInfo? {
+        // Concurrent lookups must not share the global resolver state.
+        var state = __res_9_state.init()
+        guard res_9_ninit(&state) == 0 else { return nil }
+        defer { res_9_ndestroy(&state) }
+
         var answer = [UInt8](repeating: 0, count: 1024)
         // ns_c_in = 1 (Internet class), ns_t_txt = 16 (TXT record type)
-        let len = res_9_query(queryName, 1, 16, &answer, Int32(answer.count))
+        let len = res_9_nquery(&state, queryName, 1, 16, &answer, Int32(answer.count))
         guard len > 0 else { return nil }
 
         let responseLen = Int(len)
