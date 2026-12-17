@@ -99,6 +99,103 @@ final class TerminalKeyboardAccessoryController: NSObject {
     private weak var host: TerminalKeyboardAccessoryHost?
 
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
+    weak var scrollbackGestures: UIScrollView?
+    private var scrollbackDepth: CGFloat = 0
+    private let slidingKeyboard = SlidingSurface()
+    private let slidingToolbar = SlidingSurface()
+    private var hideInScrollback = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
+
+    /// Physical points from the live edge, including fractional rows. Apply
+    /// synchronously with the scroll view so reversing a drag has no lag.
+    func setScrollbackDepth(_ depth: CGFloat) {
+        let depth = min(host?.keyboardHostBottomUnderlap ?? 0, max(0, depth))
+        guard depth != scrollbackDepth else { return }
+        scrollbackDepth = depth
+        updateScrollbackPosition(refreshHost: false)
+    }
+
+    func updateScrollbackPosition(refreshHost: Bool = true) {
+        guard hideInScrollback, scrollbackDepth > 0, let host, host.keyboardIsFirstResponder,
+              let window = host.keyboardHostView.window, host.keyboardHostBottomUnderlap > 0,
+              !prefersTouchKeyboard, !toolbarOnlyMode, !host.keyboardAIAgentOverlayActive,
+              KeyboardTracker.shared.inputOwnerWindow === window,
+              KeyboardTracker.shared.isSoftwareKeyboardVisible,
+              let gestures = scrollbackGestures, let bar = keyboardAccessory,
+              let parent = bar.superview, bar.window != nil else {
+            restoreKeyboardPosition()
+            return
+        }
+
+        // UIKit can replace the host on a keyboard swap without hiding the
+        // keyboard. Rediscover it after frame changes, not on each scroll tick.
+        var keyboard = slidingKeyboard.view
+        if refreshHost || keyboard?.window == nil {
+            keyboard = SystemShiftReader.shared.keyboardWindows(for: window, near: bar)
+                .filter { NSStringFromClass(type(of: $0)) == "UIRemoteKeyboardWindow" }
+                .flatMap { $0.subviews }.flatMap { $0.subviews }
+                .first { NSStringFromClass(type(of: $0)) == "UIInputSetHostView" && !$0.isHidden }
+        }
+        // Only move a pair we can track together. The touch surface must
+        // remain stationary in the accessory container.
+        guard let keyboard, !bar.isDescendant(of: keyboard) else {
+            restoreKeyboardPosition()
+            return
+        }
+
+        // The app receives touches over the remote keyboard placeholder in
+        // the accessory's window. Cover its original footprint throughout.
+        if gestures.superview !== parent { parent.addSubview(gestures) }
+        var frame = bar.frame
+        frame.size.height = max(frame.height, parent.bounds.maxY - frame.minY)
+        if gestures.frame != frame { gestures.frame = frame }
+        slidingKeyboard.move(keyboard, down: scrollbackDepth)
+        slidingToolbar.move(bar, down: scrollbackDepth)
+    }
+
+    private func restoreKeyboardPosition() {
+        scrollbackGestures?.removeFromSuperview()
+        slidingKeyboard.restore()
+        slidingToolbar.restore()
+    }
+
+    /// A constant additive translation changes only the presentation layer.
+    /// UIKit still reports the original keyboard frame and the terminal keeps
+    /// its grid and inset throughout the gesture. UIScrollView owns all timing.
+    @MainActor
+    private final class SlidingSurface {
+        private(set) weak var view: UIView?
+        private static let key = "rootshell.scrollbackTranslation"
+        private var wasInteractive = true
+
+        func move(_ next: UIView, down distance: CGFloat) {
+            if next !== view {
+                restore()
+                view = next
+                wasInteractive = next.isUserInteractionEnabled
+                next.isUserInteractionEnabled = false
+            }
+            let shift = CABasicAnimation(keyPath: "transform.translation.y")
+            shift.isAdditive = true
+            shift.fromValue = distance
+            shift.toValue = distance
+            shift.duration = 0
+            shift.fillMode = .both
+            shift.isRemovedOnCompletion = false
+            next.layer.add(shift, forKey: Self.key)
+        }
+
+        func restore() {
+            view?.layer.removeAnimation(forKey: Self.key)
+            view?.isUserInteractionEnabled = wasInteractive
+            view = nil
+        }
+    }
+
+    @objc private func keyboardPresentationChanged() {
+        guard scrollbackDepth > 0, host?.keyboardIsFirstResponder == true else { return }
+        DispatchQueue.main.async { [weak self] in self?.updateScrollbackPosition() }
+    }
+
     private weak var touchKeyboardDelegate: KeyboardButtonDelegate?
     /// The window's keyboard, remembered so ownership can be released after
     /// the host has already left its window.
@@ -332,7 +429,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
         // Focus can move between panes without the keyboard hiding. A repeat
         // claim by the focused terminal is not a focus loss.
         let keepsFocus = host?.keyboardIsFirstResponder == true && host?.keyboardHostView.window != nil
-        if !keepsFocus { reclaimFoldToolbar() }
+        if !keepsFocus {
+            restoreKeyboardPosition()
+            reclaimFoldToolbar()
+        }
         guard let scope = ownedTouchKeyboardScope else { return }
         scope.keyboard.cancelInteraction(preservingModifiers: true)
         scope.toolbarInput.isActive = false
@@ -803,6 +903,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         keyboardAccessory?.toolbarView.clearModifiers()
         dismissFloatingTouchKeyboard()
         temporarilyUseSystemKeyboard = value
+        if !value { restoreKeyboardPosition() }
         touchKeyboardRequestedWithHardware = !value && KeyboardTracker.shared.isHardwareKeyboard
         updateTouchKeyboardInputSuppression()
         if !value && (touchSystemFloating || touchKeyboardPlacement == .docked) { touchKeyboardInputView?.attachKeyboard() }
@@ -846,6 +947,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(inactive) })
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(active) })
         let center = NotificationCenter.default
+        for name in [UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidChangeFrameNotification] {
+            center.addObserver(self, selector: #selector(keyboardPresentationChanged), name: name, object: nil)
+        }
         let released = center.addObserver(forName: .overlayKeyboardPreservationEnded, object: nil, queue: .main) { [weak self] _ in
             // A focus handoff can release the latch just before applying the
             // incoming frame. Let the tracker finish processing it first.
@@ -859,6 +963,11 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     private func touchKeyboardSettingsDidChange() {
+        let hide = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
+        if hideInScrollback != hide {
+            hideInScrollback = hide
+            updateScrollbackPosition()
+        }
         let enabled = SettingsStore.shared.value(Settings.Keyboard.touchEnabled)
         let systemFloating = Self.systemFloatingSetting
         let perTab = SettingsStore.shared.value(Settings.Keyboard.touchStatePerTab)
@@ -2081,6 +2190,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
             for await visible in KeyboardTracker.shared.softwareKeyboardVisibilityDidChangeStream() {
                 guard let self else { break }
                 #if !os(visionOS) && !targetEnvironment(macCatalyst)
+                self.updateScrollbackPosition()
                 if previousVisibility && !visible && self.host?.keyboardIsFirstResponder == true
                     && self.touchKeyboardPlacement != .floating && KeyboardTracker.shared.isHardwareKeyboard && self.touchKeyboardRequestedWithHardware {
                     self.touchKeyboardRequestedWithHardware = false
@@ -2191,6 +2301,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         dismissFloatingTouchKeyboard()
         releaseTouchKeyboardState()
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        restoreKeyboardPosition()
         NotificationCenter.default.removeObserver(self)
         // An already queued update then finds no fold frame and only reclaims.
         foldToolbarRetired = true

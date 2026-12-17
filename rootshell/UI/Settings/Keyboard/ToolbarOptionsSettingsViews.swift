@@ -82,6 +82,14 @@ struct ToolbarAppearanceSettingsView: View {
                     .disabled(manager.toolbarStyle.resolved == .glassBar)
                     .themedRow()
 
+                    if context == .terminal && manager.toolbarStyle.resolved == .glassBar {
+                        SettingDescribedToggle(
+                            Settings.KeyboardToolbar.hideInScrollback,
+                            title: "Hide Keyboard in Scrollback",
+                            description: "Slide the system keyboard and toolbar down with the terminal as you scroll. Tap the terminal or keyboard area to return to the live prompt."
+                        )
+                        .themedRow()
+                    }
                     if manager.toolbarStyle.resolved == .glassBar && terminalKeyboard {
                         SettingToggle(
                             Settings.KeyboardToolbar.glassBarWithTerminalKeyboard,

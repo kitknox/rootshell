@@ -4457,6 +4457,9 @@ extension Ghostty {
 
             if result {
                 MenuShortcutState.shared.setTerminalResponder(self, active: true)
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                keyboardAccessoryController?.updateScrollbackPosition()
+                #endif
                 // Consume the one-shot focus hint on EVERY successful
                 // acquisition, not just the syncFocusForWindowStateChange
                 // path. Bare becomeFirstResponder() callers (tab-close

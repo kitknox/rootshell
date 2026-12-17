@@ -52,6 +52,13 @@ extension Ghostty.TerminalView {
             hideBrightnessHUD()
         }
 
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        // Reloading input views during the return can flash the keyboard.
+        // Consume the tap before it can also send a terminal click.
+        if lastContextMenuTriggerWasFinger, !lastContextMenuTriggerWasPencil,
+           enclosingTerminalScrollView?.returnIfKeyboardDisplaced() == true { return }
+        #endif
+
         // Notify MainView to update focused terminal
         // setFocusedTerminal() will handle UIKit focus via focusDidChange()
         NotificationCenter.default.post(name: .focusSplit, object: self)
