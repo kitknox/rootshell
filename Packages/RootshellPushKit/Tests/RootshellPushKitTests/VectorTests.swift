@@ -114,7 +114,7 @@ final class VectorTests: XCTestCase {
     }
 
     func testPolicyPersistsNotificationSound() throws {
-        for sound in [PushNotificationSound.systemDefault, .none, .named("notif_crystal_chime.wav")] {
+        for sound in [PushNotificationSound.systemDefault, .none, .named("notif_cascade.wav")] {
             let original = PushAcceptancePolicy(deviceID: "dev_1", notificationSound: sound)
             let decoded = try JSONDecoder().decode(PushAcceptancePolicy.self, from: JSONEncoder().encode(original))
             XCTAssertEqual(decoded, original)
@@ -122,7 +122,7 @@ final class VectorTests: XCTestCase {
         }
         XCTAssertEqual(PushNotificationSound.systemDefault.unNotificationSound, .default)
         XCTAssertNil(PushNotificationSound.none.unNotificationSound)
-        XCTAssertNotNil(PushNotificationSound.named("notif_crystal_chime.wav").unNotificationSound)
+        XCTAssertNotNil(PushNotificationSound.named("notif_cascade.wav").unNotificationSound)
     }
 
     func testSwiftSealRoundTrip() throws {

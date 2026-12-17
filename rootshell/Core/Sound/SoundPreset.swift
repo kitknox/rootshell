@@ -62,14 +62,16 @@ enum BellSoundPreset: String, CaseIterable, Identifiable {
 // MARK: - Notification Sound Preset
 
 /// Sound presets for OS notifications (OSC 9, SSH reminders, etc.).
-/// Notification sounds are longer (1–3s) and played by the system via UNNotificationSound.
+/// Keep existing raw values stable for synced settings, backups and config files.
 enum NotificationSoundPreset: String, CaseIterable, Identifiable {
     case systemDefault = "systemDefault"
-    case crystalChime = "crystalChime"
-    case gentlePing = "gentlePing"
-    case warmTone = "warmTone"
-    case brightAlert = "brightAlert"
-    case softMarimba = "softMarimba"
+    case keycap = "softMarimba"
+    case droplet = "gentlePing"
+    case relay = "relay"
+    case bloom = "warmTone"
+    case drift = "drift"
+    case cascade = "crystalChime"
+    case beacon = "brightAlert"
     case none = "none"
 
     var id: String { rawValue }
@@ -77,11 +79,13 @@ enum NotificationSoundPreset: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .systemDefault: return String(localized: "System Default", comment: "Notification sound: system default")
-        case .crystalChime: return String(localized: "Crystal Chime", comment: "Notification sound: ascending sparkly tones")
-        case .gentlePing: return String(localized: "Gentle Ping", comment: "Notification sound: soft single tone")
-        case .warmTone: return String(localized: "Warm Tone", comment: "Notification sound: rich mid-range")
-        case .brightAlert: return String(localized: "Bright Alert", comment: "Notification sound: two-tone ascending")
-        case .softMarimba: return String(localized: "Soft Marimba", comment: "Notification sound: wooden mallet")
+        case .keycap: return String(localized: "Keycap", comment: "Notification sound: short wooden click")
+        case .droplet: return String(localized: "Droplet", comment: "Notification sound: single rounded plink")
+        case .relay: return String(localized: "Relay", comment: "Notification sound: two quick electronic pulses")
+        case .bloom: return String(localized: "Bloom", comment: "Notification sound: soft expanding chord")
+        case .drift: return String(localized: "Drift", comment: "Notification sound: gentle falling tones")
+        case .cascade: return String(localized: "Cascade", comment: "Notification sound: three descending glass notes")
+        case .beacon: return String(localized: "Beacon", comment: "Notification sound: bright rising pair")
         case .none: return String(localized: "None", comment: "Notification sound: silent")
         }
     }
@@ -90,11 +94,13 @@ enum NotificationSoundPreset: String, CaseIterable, Identifiable {
     var filename: String? {
         switch self {
         case .systemDefault, .none: return nil
-        case .crystalChime: return "notif_crystal_chime.wav"
-        case .gentlePing: return "notif_gentle_ping.wav"
-        case .warmTone: return "notif_warm_tone.wav"
-        case .brightAlert: return "notif_bright_alert.wav"
-        case .softMarimba: return "notif_soft_marimba.wav"
+        case .keycap: return "notif_keycap.wav"
+        case .droplet: return "notif_droplet.wav"
+        case .relay: return "notif_relay.wav"
+        case .bloom: return "notif_bloom.wav"
+        case .drift: return "notif_drift.wav"
+        case .cascade: return "notif_cascade.wav"
+        case .beacon: return "notif_beacon.wav"
         }
     }
 
@@ -103,7 +109,7 @@ enum NotificationSoundPreset: String, CaseIterable, Identifiable {
         switch self {
         case .systemDefault: return .default
         case .none: return nil
-        case .crystalChime, .gentlePing, .warmTone, .brightAlert, .softMarimba:
+        case .keycap, .droplet, .relay, .bloom, .drift, .cascade, .beacon:
             guard let name = filename else { return .default }
             return UNNotificationSound(named: UNNotificationSoundName(name))
         }

@@ -14,7 +14,7 @@ import UserNotifications
 public enum PushNotificationSound: Codable, Sendable, Equatable {
     case systemDefault
     case none
-    /// Filename of a sound bundled in the host app (e.g. `"notif_crystal_chime.wav"`).
+    /// Filename of a sound bundled in the host app (e.g. `"notif_cascade.wav"`).
     case named(String)
 
     public var unNotificationSound: UNNotificationSound? {

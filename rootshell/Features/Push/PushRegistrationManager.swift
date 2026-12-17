@@ -183,7 +183,7 @@ final class PushRegistrationManager {
         switch preset {
         case .systemDefault: return .systemDefault
         case .none: return .none
-        case .crystalChime, .gentlePing, .warmTone, .brightAlert, .softMarimba:
+        case .keycap, .droplet, .relay, .bloom, .drift, .cascade, .beacon:
             guard let name = preset.filename else { return .systemDefault }
             return .named(name)
         }
