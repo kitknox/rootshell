@@ -2300,7 +2300,7 @@ extension Ghostty {
         // Update scroll view position (for scrollbar indicator display)
         setContentOffsetFromTerminalSync(CGPoint(x: 0, y: offsetY))
 
-        updateTerminalPositionForCurrentOffset()
+        updateTerminalPositionForCurrentOffset(explicitNavigation: explicitNavigation)
 
         // Update last sent row
         lastSentRow = Int(scrollbar.offset)
@@ -2776,7 +2776,7 @@ extension Ghostty {
 
     private var canRevealKeyboardSpace: Bool {
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        return bottomUnderlap > 0 && !keyboardParked
+        return bottomUnderlap > 0 && !keyboardParked && !terminalView.isActivelySelecting
             && terminalView.isFirstResponder && ownsKeyboardScroll
             && SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
         #else
@@ -3590,7 +3590,7 @@ extension Ghostty {
         return min(max(0, bottomUnderlap - (returning ? 0 : 1)), max(0, scrollView.contentOffset.y - edge))
     }
 
-    private func updateTerminalPositionForCurrentOffset() {
+    private func updateTerminalPositionForCurrentOffset(explicitNavigation: Bool = false) {
         let clampedOffsetY = clampedScrollModelOffsetY(scrollView.contentOffset.y)
         #if targetEnvironment(macCatalyst)
         if shouldUseRubberBandScrollback {
@@ -3606,7 +3606,13 @@ extension Ghostty {
         let range = scrollableOffsetRangeY()
         let depth = keyboardParked
             ? bottomUnderlap - keyboardPull : (bottomUnderlap > 0 ? range.upperBound - clampedOffsetY : 0)
-        terminalView.keyboardAccessoryController?.setScrollbackDepth(siblingReveal > 0 || !ownsKeyboardScroll ? 0 : depth)
+        let tracksSlide = TerminalScrollbarAvailabilityPolicy.tracksKeyboardSlide(
+            alreadyDisplaced: keyboardParked || keyboardSlideMounted,
+            directScroll: isLiveScrolling, explicitNavigation: explicitNavigation,
+            selecting: terminalView.isActivelySelecting
+        )
+        let slideDepth = tracksSlide && siblingReveal == 0 && ownsKeyboardScroll ? depth : 0
+        terminalView.keyboardAccessoryController?.setScrollbackDepth(slideDepth)
         if depth > 0, keyboardSlideMounted, !isProxyScrolling {
             syncScrollbackGestures(scrollbackGestures)
             syncScrollbackGestures(keyGestures)

@@ -27,6 +27,15 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
         return gridExpanded ? live : max(0, live - underlap * scale)
     }
 
+    /// Native selection autoscroll moves the PTY viewport without drawing
+    /// overscan. Its last scrollbar callback can arrive after finger-up, so
+    /// require an actual scroll or navigation command to start a slide.
+    static func tracksKeyboardSlide(
+        alreadyDisplaced: Bool, directScroll: Bool, explicitNavigation: Bool, selecting: Bool
+    ) -> Bool {
+        alreadyDisplaced || (!selecting && (directScroll || explicitNavigation))
+    }
+
     /// The top of short history can be reached before the keyboard has
     /// travelled its full height. Both pans and bindings settle there.
     static func revealLimit(range: ClosedRange<CGFloat>, underlap: CGFloat) -> CGFloat {

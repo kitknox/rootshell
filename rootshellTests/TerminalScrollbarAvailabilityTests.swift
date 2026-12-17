@@ -46,6 +46,23 @@ final class TerminalScrollbarAvailabilityTests: XCTestCase {
         XCTAssertFalse(grown.accepts(History(total: 110, parsedBytes: 940)) { false })
     }
 
+    func testSelectionAutoscrollKeepsKeyboardInItsStartingPosition() {
+        typealias Policy = TerminalScrollbarAvailabilityPolicy
+        for selecting in [true, false] {
+            // Include the final scrollbar update after the gesture ends.
+            XCTAssertFalse(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: false,
+                                                      explicitNavigation: false, selecting: selecting))
+            XCTAssertTrue(Policy.tracksKeyboardSlide(alreadyDisplaced: true, directScroll: false,
+                                                     explicitNavigation: false, selecting: selecting))
+        }
+        XCTAssertFalse(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: true,
+                                                  explicitNavigation: false, selecting: true))
+        XCTAssertTrue(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: true,
+                                                 explicitNavigation: false, selecting: false))
+        XCTAssertTrue(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: false,
+                                                 explicitNavigation: true, selecting: false))
+    }
+
     func testKeyboardRevealStopsAtAvailableHistory() {
         XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.revealLimit(range: 0...64, underlap: 300), 0)
         XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.revealLimit(range: -12...64, underlap: 300), -12)
