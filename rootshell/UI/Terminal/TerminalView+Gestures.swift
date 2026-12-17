@@ -59,6 +59,10 @@ extension Ghostty.TerminalView {
            enclosingTerminalScrollView?.returnIfKeyboardDisplaced(at: gesture.location(in: self)) == true { return }
         #endif
 
+        // A finger that moves focus here is shown the pane's handle.
+        if lastContextMenuTriggerWasFinger, let host = enclosingSplitHost, host.focusedPane !== self {
+            host.revealPaneHandle(for: self)
+        }
         // Notify MainView to update focused terminal
         // setFocusedTerminal() will handle UIKit focus via focusDidChange()
         NotificationCenter.default.post(name: .focusSplit, object: self)
@@ -3103,6 +3107,12 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
             splitRight, splitLeft, splitDown, splitUp
         ])
         menuItems.append(splitMenu)
+
+        // tmux and herdr panes list zoom in their own sections below.
+        if tmuxPaneBinding == nil, herdrPaneBinding == nil {
+            let zoom = zoomMenuElements()
+            if !zoom.isEmpty { menuItems.append(UIMenu(title: "", options: .displayInline, children: zoom)) }
+        }
 
         // Floating panes (Rex, tmux 3.8, local tabs): float, dock, minimize, and bring them back.
         menuItems.append(contentsOf: floatingMenuElements())
