@@ -1338,15 +1338,8 @@ extension Ghostty {
         #endif
         /// Long-press gesture for text selection in scroll mode
         var selectionLongPressGesture: UILongPressGestureRecognizer?
-        /// Two-finger tap gesture for context menu in scroll mode
-        var twoFingerTapGesture: UITapGestureRecognizer?
-        /// Swipe left gesture for next tab in scroll mode
-        var tabSwipeLeftGesture: UISwipeGestureRecognizer?
+        let navigationGestures = TerminalNavigationGestures()
         var swipeStartAreas: [ObjectIdentifier: TerminalSwipeArea] = [:]
-        /// Swipe right gesture for previous tab in scroll mode
-        var tabSwipeRightGesture: UISwipeGestureRecognizer?
-        /// Direct-finger pan gesture for interactive app-tab switching.
-        var appTabSwipePanGesture: UIPanGestureRecognizer?
         /// Physical direction chosen when the current app-tab pan began.
         var activeAppTabSwipeDirection: SwipeDirection?
         /// True when MainView accepted the current direct-finger app-tab pan.
@@ -1367,10 +1360,6 @@ extension Ghostty {
         var captureTapInvalidated = false
         /// Whether this tap candidate only exists to stop capture-mode momentum.
         var captureTapSuppressedForMomentum = false
-        /// Pinch gesture for font size adjustment in scroll mode
-        var pinchZoomGesture: UIPinchGestureRecognizer?
-        /// Two-finger long press to open new connection sheet
-        var twoFingerLongPressGesture: UILongPressGestureRecognizer?
         /// Weak reference to enclosing scroll view that owns native scrollback/scrollbar state.
         weak var enclosingScrollView: UIScrollView?
 
@@ -2323,47 +2312,7 @@ extension Ghostty {
             addGestureRecognizer(selectionLongPress)
             self.selectionLongPressGesture = selectionLongPress
 
-            // Two-finger tap for context menu in scroll mode (initially disabled)
-            let twoFingerTap = UITapGestureRecognizer(target: self, action: #selector(handleTwoFingerTap))
-            twoFingerTap.numberOfTouchesRequired = 2
-            twoFingerTap.isEnabled = false
-            addGestureRecognizer(twoFingerTap)
-            self.twoFingerTapGesture = twoFingerTap
-
-            // Horizontal swipe gestures for user-configurable bindings (SwipeGestureManager).
-            // Only enabled in Scroll Mode — outside scroll mode, single-finger pan is
-            // owned by selectionPanGesture (text selection) and immediate mouse forwarding
-            // in touchesBegan (capture-mode finger drags), and we keep the original mutual
-            // exclusion. gestureRecognizerShouldBegin gates the capture scroll pan by
-            // direction so vertical scroll starts immediately while horizontal swipes
-            // still route through the user's binding.
-            let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(handleTabSwipeLeft))
-            swipeLeft.direction = .left
-            swipeLeft.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            swipeLeft.isEnabled = false  // applyTouchMode() will gate on scrollMode
-            // Delegate so `shouldReceive` excludes touches inside the brightness
-            // HUD — otherwise a fast horizontal flick on the slider fires this
-            // discrete swipe → app-tab swipe → occlusion thrash → render freeze.
-            swipeLeft.delegate = self
-            addGestureRecognizer(swipeLeft)
-            self.tabSwipeLeftGesture = swipeLeft
-
-            let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(handleTabSwipeRight))
-            swipeRight.direction = .right
-            swipeRight.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            swipeRight.isEnabled = false  // applyTouchMode() will gate on scrollMode
-            swipeRight.delegate = self
-            addGestureRecognizer(swipeRight)
-            self.tabSwipeRightGesture = swipeRight
-
-            let appTabSwipePan = UIPanGestureRecognizer(target: self, action: #selector(handleAppTabSwipePan))
-            appTabSwipePan.minimumNumberOfTouches = 1
-            appTabSwipePan.maximumNumberOfTouches = 1
-            appTabSwipePan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            appTabSwipePan.isEnabled = false
-            appTabSwipePan.delegate = self
-            addGestureRecognizer(appTabSwipePan)
-            self.appTabSwipePanGesture = appTabSwipePan
+            navigationGestures.install(on: self, terminal: self)
 
             // Single-finger pan for scrolling during mouse capture + scroll mode (initially disabled)
             let captureScrollPan = UIPanGestureRecognizer(target: self, action: #selector(handleCaptureScrollPan))
@@ -2384,29 +2333,6 @@ extension Ghostty {
             captureLongPress.delegate = self
             addGestureRecognizer(captureLongPress)
             self.captureLongPressGesture = captureLongPress
-
-            // Pinch gesture for font size adjustment in scroll mode
-            let pinchZoom = UIPinchGestureRecognizer(target: self, action: #selector(handlePinchZoom))
-            pinchZoom.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            pinchZoom.isEnabled = false
-            pinchZoom.delegate = self
-            addGestureRecognizer(pinchZoom)
-            self.pinchZoomGesture = pinchZoom
-            #if targetEnvironment(macCatalyst)
-            // A small pinch also fits a two-finger tap, and its menu would
-            // open as the fingers lift.
-            twoFingerTap.require(toFail: pinchZoom)
-            #endif
-
-            // Two-finger long press to open new connection sheet.
-            // Duration and enablement are reconciled in applyTouchMode() based on
-            // TwoFingerLongPressSetting (user-configurable, defaults to 0.5s).
-            let twoFingerLongPress = UILongPressGestureRecognizer(target: self, action: #selector(handleTwoFingerLongPress))
-            twoFingerLongPress.numberOfTouchesRequired = 2
-            twoFingerLongPress.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            twoFingerLongPress.isEnabled = false
-            addGestureRecognizer(twoFingerLongPress)
-            self.twoFingerLongPressGesture = twoFingerLongPress
 
             // Apply initial touch mode and observe changes
             applyTouchMode()
@@ -2522,30 +2448,13 @@ extension Ghostty {
             let captured = isMouseCaptured
             selectionPanGesture?.isEnabled = !scrollMode
             selectionLongPressGesture?.isEnabled = scrollMode && !captured
-            twoFingerTapGesture?.isEnabled = scrollMode
-            // Swipe gestures are gated on Scroll Mode (matching the original mutual
-            // exclusion with selectionPanGesture and immediate-mouse-forward in
-            // touchesBegan) AND on whether the user has bound a non-disabled action
-            // to that direction. Within scroll mode, swipes work even in capture mode
-            // — the runtime guards and gesture-delegate filters that previously blocked
-            // them have been removed, and the capture scroll pan's direction gate
-            // keeps horizontal swipes from leaking as mouse-forward pans.
-            let bindings = SwipeGestureManager.shared.activeTouchBindings
-            tabSwipeLeftGesture?.isEnabled = scrollMode
-                && bindings.contains { !$0.isDisabled && !$0.isAppTabNavigation }
-            tabSwipeRightGesture?.isEnabled = scrollMode
-                && bindings.contains { !$0.isDisabled && !$0.isAppTabNavigation }
-            appTabSwipePanGesture?.isEnabled = scrollMode
-                && bindings.contains { $0.drivesAppTabSwipe }
+            navigationGestures.update(scrollMode: scrollMode)
+            enclosingTerminalScrollView?.updateKeyboardGestures(scrollMode: scrollMode)
             // Not gated on capture: the cached state can lag the C side, and a
             // recognizer enabled once it catches up misses the touch in progress.
             // gestureRecognizerShouldBegin checks the live state instead.
             captureScrollPanGesture?.isEnabled = scrollMode
             captureLongPressGesture?.isEnabled = scrollMode && captured
-            pinchZoomGesture?.isEnabled = scrollMode
-            let twoFingerLongPressDuration = TwoFingerLongPressSetting.storedDuration()
-            twoFingerLongPressGesture?.minimumPressDuration = max(twoFingerLongPressDuration, 0.1)
-            twoFingerLongPressGesture?.isEnabled = scrollMode && twoFingerLongPressDuration > 0
             #if !targetEnvironment(macCatalyst)
             trackpadCursor?.layoutScrollStrip()
             #endif

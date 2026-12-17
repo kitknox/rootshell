@@ -7,6 +7,7 @@
 
 import UIKit
 import Combine
+import Observation
 import os
 
 @MainActor
@@ -101,6 +102,13 @@ final class TerminalKeyboardAccessoryController: NSObject {
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
     weak var scrollbackGestures: UIScrollView?
     weak var keyGestures: UIScrollView?
+    // Observe only the visual displacement. Changing keyboard frame notifications
+    // during a drag would also resize the underlying terminal grid.
+    @Observable final class KeyboardSlide {
+        var reservedHeight: CGFloat = 0
+        var exposedHeight: CGFloat = 0
+    }
+    let keyboardSlide = KeyboardSlide()
     private var scrollbackDepth: CGFloat = 0
     private let slidingKeyboard = SlidingSurface()
     private let slidingToolbar = SlidingSurface()
@@ -206,6 +214,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         } else {
             slidingToolbar.restore()
         }
+        if keyboardSlide.exposedHeight != scrollbackDepth { keyboardSlide.exposedHeight = scrollbackDepth }
         reportVisibleUnderlap(scrollbackDepth)
     }
 
@@ -217,6 +226,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     private func restoreKeyboardPosition() {
+        if keyboardSlide.exposedHeight != 0 { keyboardSlide.exposedHeight = 0 }
         keyGestures?.removeFromSuperview()
         scrollbackGestures?.removeFromSuperview()
         if blocksOnscreenKeys { reportVisibleUnderlap(0) }

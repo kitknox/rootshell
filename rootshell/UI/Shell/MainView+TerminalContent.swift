@@ -1697,9 +1697,14 @@ extension MainView {
         // mechanism terminalTabsView uses for the terminal's own padding).
         let _ = effectManager.keyboardStateVersion
         // A bottom tab bar already lifts the column above both.
-        guard !showsBottomTabBar,
-              let pane = activeKeyboardToolbarPane,
-              let window = pane.window ?? overlayPreservationHostWindow else { return 0 }
+        guard !showsBottomTabBar, let pane = activeKeyboardToolbarPane else { return 0 }
+        // The system frame stays stationary during a scrollback slide. Use
+        // the same reservation as the terminal, already inside the card gap.
+        if let slide = pane.asTerminal?.keyboardAccessoryController?.keyboardSlide,
+           slide.reservedHeight > 0, !duoTabletopAvailable || duoTabletopDisabled {
+            return max(0, slide.reservedHeight - slide.exposedHeight)
+        }
+        guard let window = pane.window ?? overlayPreservationHostWindow else { return 0 }
         let touchKeyboardFrame = pane.dockedTouchKeyboardFrameInScreen
         let keyboardFrame = window.convert(touchKeyboardFrame ?? effectManager.keyboardFrame,
                                            from: window.screen.coordinateSpace)

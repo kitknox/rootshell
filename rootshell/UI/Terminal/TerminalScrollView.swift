@@ -18,6 +18,20 @@ enum TerminalScrollActivity {
     }
 }
 
+// Only the terminal column belongs to the keyboard touch shields. Leave
+// exposed pinned sidebars to their own controls and scroll views.
+final class KeyboardScrollProxy: UIScrollView {
+    let navigationGestures = TerminalNavigationGestures()
+    weak var pane: Ghostty.TerminalScrollView?
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard super.point(inside: point, with: event) else { return false }
+        guard let host = pane?.superview as? SplitTreeHostingView else { return true }
+        let location = convert(point, to: host)
+        return location.x >= host.bounds.minX && location.x <= host.bounds.maxX
+    }
+}
+
 extension Ghostty {
     /// A UIScrollView wrapper for TerminalView that provides native iOS scrollback functionality.
     /// Based on the macOS SurfaceScrollView implementation.
@@ -224,6 +238,9 @@ extension Ghostty {
             scrollViewBottomConstraint?.constant = bottomUnderlap
             scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
             terminalView.bottomUnderlap = bottomUnderlap
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            terminalView.keyboardAccessoryController?.keyboardSlide.reservedHeight = bottomUnderlap
+            #endif
             if keyboardParked { updateKeyboardScrollRange() }
             if bottomUnderlap <= 0 {
                 setKeyboardGridExpanded(false)
@@ -2397,8 +2414,20 @@ extension Ghostty {
     private lazy var scrollbackGestures = makeScrollbackGestures()
     private lazy var keyGestures = makeScrollbackGestures()
 
-    private func makeScrollbackGestures() -> UIScrollView {
-        let proxy = UIScrollView()
+    func updateKeyboardGestures(scrollMode: Bool) {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        scrollbackGestures.navigationGestures.update(scrollMode: scrollMode)
+        keyGestures.navigationGestures.update(scrollMode: scrollMode)
+        #endif
+    }
+
+    private func makeScrollbackGestures() -> KeyboardScrollProxy {
+        let proxy = KeyboardScrollProxy()
+        proxy.pane = self
+        let navigation = proxy.navigationGestures
+        navigation.install(on: proxy, terminal: terminalView)
+        navigation.update(scrollMode: terminalView.isTouchScrollMode)
+        proxy.panGestureRecognizer.maximumNumberOfTouches = 1
         proxy.contentInsetAdjustmentBehavior = .never
         proxy.showsVerticalScrollIndicator = false
         proxy.scrollsToTop = false
@@ -2411,10 +2440,16 @@ extension Ghostty {
         handle.delegate = self
         proxy.addGestureRecognizer(handle)
         proxy.panGestureRecognizer.require(toFail: handle)
+        navigation.tabPan.require(toFail: handle)
+        navigation.left.require(toFail: handle)
+        navigation.right.require(toFail: handle)
+        proxy.panGestureRecognizer.require(toFail: navigation.tabPan)
         let selection = UILongPressGestureRecognizer(target: self, action: #selector(selectExposedText(_:)))
         proxy.addGestureRecognizer(selection)
         proxy.panGestureRecognizer.require(toFail: selection)
-        proxy.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(returnFromScrollback)))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(returnFromScrollback))
+        tap.require(toFail: navigation.menu)
+        proxy.addGestureRecognizer(tap)
         return proxy
     }
 

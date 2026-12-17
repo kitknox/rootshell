@@ -233,12 +233,12 @@ extension Ghostty.TerminalView {
     /// rest would click, select, or scroll a shell the user cannot see.
     func herdrGatewayAllowsGesture(_ gesture: UIGestureRecognizer) -> Bool {
         if isTrackpadTabSwipeGesture(gesture) { return true }
-        return gesture === appTabSwipePanGesture
-            || gesture === tabSwipeLeftGesture
-            || gesture === tabSwipeRightGesture
-            || gesture === twoFingerTapGesture
-            || gesture === twoFingerLongPressGesture
-            || gesture === pinchZoomGesture
+        return gesture === navigationGestures.tabPan
+            || gesture === navigationGestures.left
+            || gesture === navigationGestures.right
+            || gesture === navigationGestures.menu
+            || gesture === navigationGestures.newTab
+            || gesture === navigationGestures.pinch
     }
 
     /// Fixed space outside the grid. TerminalScrollView pins the terminal to
