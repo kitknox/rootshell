@@ -9,6 +9,7 @@ final class TerminalTouchKeyboardInputView: UIInputView, UIGestureRecognizerDele
     var shouldHideAfterDocking: (() -> Bool)?
     var onDocked: (() -> Void)?
     var onHeightChanged: (() -> Void)?
+    var onWindowChanged: (() -> Void)?
     var onAppearanceChanged: (() -> Void)?
     var onNativePlacementChanged: ((TerminalTouchKeyboardModel.Placement) -> Void)?
     private(set) var isNativeFloating = false
@@ -264,6 +265,7 @@ final class TerminalTouchKeyboardInputView: UIInputView, UIGestureRecognizerDele
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        onWindowChanged?()
         if window == nil {
             removeHandleTapGuard()
             modeSwitcherMute.restore()

@@ -36,6 +36,17 @@ final class TerminalKeyboardGeometryTests: XCTestCase {
         XCTAssertEqual(TerminalKeyboardGeometry.overlapHeight(keyboard: keyboard, container: terminal), 170)
     }
 
+    func testDuoBarMustBeAboveKeysAndSpanCurrentDisplay() {
+        let bar = CGRect(x: 0, y: 403, width: 951, height: 44)
+        XCTAssertTrue(TerminalKeyboardGeometry.barIsPlaced(bar.offsetBy(dx: 0, dy: 1), expected: bar))
+        XCTAssertFalse(TerminalKeyboardGeometry.barIsPlaced(nil, expected: bar))
+        XCTAssertFalse(TerminalKeyboardGeometry.barIsPlaced(bar.offsetBy(dx: 0, dy: 44), expected: bar))
+        XCTAssertFalse(TerminalKeyboardGeometry.barIsPlaced(bar.insetBy(dx: 80, dy: 0), expected: bar))
+        let expanded = CGRect(x: 0, y: 359, width: 951, height: 88)
+        XCTAssertFalse(TerminalKeyboardGeometry.barIsPlaced(bar, expected: expanded))
+        XCTAssertTrue(TerminalKeyboardGeometry.barIsPlaced(expanded, expected: expanded))
+    }
+
     func testAccessoryHeightIncludedExactlyOnce() {
         let window = CGRect(x: 0, y: 0, width: 800, height: 900)
         let keyboard = CGRect(x: 0, y: 600, width: 800, height: 300)

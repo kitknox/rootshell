@@ -26,6 +26,14 @@ nonisolated enum TerminalKeyboardGeometry {
         return intersection.isNull || intersection.isEmpty ? .zero : intersection
     }
 
+    /// Both frames are in screen coordinates. Allow rounding at the input
+    /// window boundary, but reject bars under the keys or on the old display.
+    static func barIsPlaced(_ actual: CGRect?, expected: CGRect) -> Bool {
+        guard let actual, !actual.isEmpty, !expected.isEmpty else { return false }
+        return abs(actual.minX - expected.minX) <= 2 && abs(actual.maxX - expected.maxX) <= 2
+            && abs(actual.minY - expected.minY) <= 2 && abs(actual.maxY - expected.maxY) <= 2
+    }
+
     static func includingAccessory(keyboard: CGRect, accessory: CGRect?, container: CGRect) -> CGRect {
         guard let accessory,
               !keyboard.isNull, !keyboard.isEmpty,

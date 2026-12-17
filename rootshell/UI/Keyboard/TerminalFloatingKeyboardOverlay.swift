@@ -188,6 +188,7 @@ final class TerminalTouchKeyboardWindowState {
             guard let self, let window = self.window else { return .zero }
             return TerminalKeyboardGeometry.inputRegion(self.inputRegion, in: window.bounds).size
         }
+        input.onWindowChanged = { [weak self] in self?.owner?.touchInputWindowDidChange() }
         input.onHeightChanged = { [weak self] in
             self?.toolbarInput.updateHeight()
             self?.owner?.handleTouchKeyboardEvent(.heightChanged)

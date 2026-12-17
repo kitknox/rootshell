@@ -222,6 +222,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
             dismissFloatingTouchKeyboard()
             scope.input.attachKeyboard()
         }
+        checkDuoGlassBarPlacement()
         if ownerChanged || stateChanged {
             // Install the guide before the first keyboard transition so it
             // participates in layout before a frame-only confirmation.
@@ -245,11 +246,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     /// slot, which gets no keyboard backdrop of its own.
     var glassBarCarriesTouchToolbar: Bool {
         let manager = KeyboardToolbarManager.shared
-        // On the Duo inner display UIKit can restore the keys without their
-        // accessory after a locked install. Use the keyboard's built-in glass
-        // row there, just as in laptop pose. The row and keys then share one
-        // input view and one intrinsic height, even before a fold region exists.
-        if DuoHingeEvents.hasHinge && !DuoHingeEvents.isFrontDisplay { return false }
+        // UIKit lifts any accessory above the Duo's fold, away from the keys.
         return usesFullTouchKeyboard && host?.keyboardSoftwareKeyboardRequest == nil
             && touchKeyboardPlacement == .docked && !foldDocksTouchKeyboard
             && manager.toolbarStyle.resolved == .glassBar
@@ -288,7 +285,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
             guard let self else { return }
             self.carriedToolbarReload = nil
             self.carriedToolbarReloadForced = false
-            guard self.glassBarCarriesTouchToolbar, !self.pendingHandoffRefresh else { return }
+            guard self.glassBarCarriesTouchToolbar, !self.windowHostsGlassBar, !self.pendingHandoffRefresh else { return }
             // Still moving: look again once it stops rather than drop the reload.
             guard !KeyboardTracker.shared.isKeyboardAnimating else {
                 self.scheduleCarriedToolbarReload(force: forced)
@@ -329,6 +326,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     /// Give up the window's keyboard. The presentation stays mounted so an
     /// incoming terminal can take it over without a blank frame.
     func releaseTouchKeyboardState() {
+        resetDuoGlassBarPlacement()
         resetRecovery()
         boundTouchKeyboardState = nil
         // Focus can move between panes without the keyboard hiding. A repeat
@@ -432,7 +430,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
             EffectManager.shared.notifyKeyboardToolbarLayoutChanged()
             // UIKit resizes the self-sizing keys but leaves an accessory above them
             // where it was. Keys-only has no drawer, so one reload once settled is safe.
-            if glassBarCarriesTouchToolbar { scheduleCarriedToolbarReload() }
+            if glassBarCarriesTouchToolbar {
+                if windowHostsGlassBar { scheduleFoldToolbarUpdate() }
+                else { scheduleCarriedToolbarReload() }
+            }
         case .placementRequested(let placement): setTouchKeyboardPlacement(placement)
         case .nativePlacementChanged(let placement):
             if touchSystemFloating {
@@ -903,11 +904,14 @@ final class TerminalKeyboardAccessoryController: NSObject {
     var dockedTouchKeyboardFrameInScreen: CGRect? {
         let tracker = KeyboardTracker.shared
         guard usesFullTouchKeyboard, touchKeyboardPlacement == .docked,
-              tracker.isAnyInputViewPresented || tracker.isPreservingSoftwareKeyboardLayout,
               let host, host.keyboardIsFirstResponder,
               let window = host.keyboardHostView.window,
               let keyboard = touchKeyboard, !keyboard.isFloating,
               let input = touchKeyboardInputView else { return nil }
+        // A mounted Duo input can precede (or entirely miss) the frame tracker.
+        // Use the same evidence and intrinsic heights for the pane and the bar.
+        let mounted = usesDuoGlassBar && input.window != nil && !input.suppressed
+        guard mounted || tracker.isAnyInputViewPresented || tracker.isPreservingSoftwareKeyboardLayout else { return nil }
         // The system toolbar above the keys is part of the docked region.
         let toolbar = glassBarCarriesTouchToolbar && accessoryIsVisible
             ? (keyboardAccessory?.intrinsicContentSize.height ?? 0) : 0
@@ -972,7 +976,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     weak var externalToolbar: KeyboardToolbarView?
     #endif
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
-    /// The accessory's toolbar row currently rests below the Duo's fold.
+    /// The Duo window hosts the separate toolbar below a fold or above docked touch keys.
     private var foldToolbarMounted = false
     private lazy var foldToolbarHost = UIView()
     private var foldToolbarUpdateScheduled = false
@@ -1134,9 +1138,6 @@ final class TerminalKeyboardAccessoryController: NSObject {
     private var presentedToolbarView: UIView? {
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         if usesTouchKeyboardToolbar { return touchKeyboardToolbarInputView }
-        // An outgoing accessory can stay attached during a display handoff.
-        // An inline row is already included in the touch keyboard's frame.
-        if usesFullTouchKeyboard && !glassBarCarriesTouchToolbar { return nil }
         if foldToolbarMounted { return foldToolbarHost }
         #endif
         return keyboardAccessory
@@ -1366,6 +1367,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
         #endif
         if usesFullTouchKeyboard {
             refreshTouchKeyboardToolbarRow()
+            #if !os(visionOS) && !targetEnvironment(macCatalyst)
+            if windowHostsGlassBar { return nil }
+            reclaimFoldToolbar()
+            #endif
             return glassBarCarriesTouchToolbar && accessoryIsVisible ? keyboardAccessory : nil
         }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
@@ -1394,7 +1399,13 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
     private var accessoryIsVisible: Bool {
         guard let host else { return false }
-        return shouldShowKeyboardToolbar
+        #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        // The full touch keyboard already accounts for hardware suppression.
+        let visible = shouldShowKeyboardToolbar || usesDuoGlassBar
+        #else
+        let visible = shouldShowKeyboardToolbar
+        #endif
+        return visible
             && !host.keyboardAIAgentOverlayActive
             && !keyboardToolbarCollapsed
             && !(toolbarOnlyMode && toolbarOnlyHidesToolbar)
@@ -1460,11 +1471,92 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
-    /// UIKit lifts every input accessory above the Duo's fold, away from the
-    /// system keys. Rest the toolbar just below the fold instead, on the keys,
-    /// in the host window. nil where UIKit's placement stays in charge.
+    private var usesDuoGlassBar: Bool {
+        DuoHingeEvents.hasHinge && !DuoHingeEvents.isFrontDisplay && glassBarCarriesTouchToolbar
+    }
+
+    private var glassBarCheck: Task<Void, Never>?
+    private var needsWindowBar = false
+    private var windowHostsGlassBar: Bool { needsWindowBar && usesDuoGlassBar }
+
+    private func resetDuoGlassBarPlacement() {
+        glassBarCheck?.cancel()
+        glassBarCheck = nil
+        if needsWindowBar { reclaimFoldToolbar() }
+        needsWindowBar = false
+    }
+
+    func touchInputWindowDidChange() {
+        guard usesDuoGlassBar else { return }
+        checkDuoGlassBarPlacement()
+        EffectManager.shared.scheduleCoalescedKeyboardToolbarLayoutChanged()
+    }
+
+    /// An accessory can be attached to the outgoing display or hidden inside
+    /// UIKit's restored hierarchy. Measure the toolbar row itself in screen space.
+    private var visibleGlassBarFrame: CGRect? {
+        guard let row = keyboardAccessory?.toolbarView, let window = row.window else { return nil }
+        var view: UIView? = row
+        while let current = view {
+            guard !current.isHidden, current.alpha > 0 else { return nil }
+            view = current.superview
+        }
+        return row.convert(row.bounds, to: window.screen.coordinateSpace)
+    }
+
+    /// Leave healthy UIKit accessories alone. After two settled misses lend the
+    /// same row to the window for this focus session, without reloading in a loop.
+    private func checkDuoGlassBarPlacement() {
+        guard !foldToolbarRetired, ownedTouchKeyboardScope != nil, usesDuoGlassBar else { return }
+        if needsWindowBar { scheduleFoldToolbarUpdate(); return }
+        guard glassBarCheck == nil else { return }
+        glassBarCheck = Task { @MainActor [weak self] in
+            defer { if !Task.isCancelled { self?.glassBarCheck = nil } }
+            var lastMiss: CGRect?
+            for _ in 0..<10 {
+                do { try await Task.sleep(for: .milliseconds(200)) }
+                catch { return }
+                guard let self, self.usesDuoGlassBar, self.accessoryIsVisible,
+                      let host = self.host, host.keyboardIsFirstResponder else { return }
+                let tracker = KeyboardTracker.shared
+                guard host.keyboardHostView.window?.windowScene?.activationState == .foregroundActive,
+                      !Ghostty.isSecureDrawProhibitedAtomic, !tracker.isKeyboardAnimating,
+                      !tracker.isPreservingSoftwareKeyboardLayout, !self.pendingHandoffRefresh,
+                      let dock = self.dockedTouchKeyboardFrameInScreen,
+                      let accessory = self.keyboardAccessory else {
+                    lastMiss = nil
+                    continue
+                }
+                let expected = CGRect(x: dock.minX, y: dock.minY, width: dock.width,
+                                      height: accessory.intrinsicContentSize.height)
+                let actual = self.visibleGlassBarFrame
+                let placed = TerminalKeyboardGeometry.barIsPlaced(actual, expected: expected)
+                guard !placed else { return }
+                guard lastMiss == expected else {
+                    lastMiss = expected
+                    continue
+                }
+                LifecycleDebugLogger.shared.checkpoint("Duo.windowGlassBar", ms: nil, [
+                    ("expected", expected), ("actual", String(describing: actual))
+                ])
+                self.needsWindowBar = true
+                host.keyboardReloadInputViews()
+                self.scheduleFoldToolbarUpdate()
+                return
+            }
+        }
+    }
+
     private var foldToolbarFrame: CGRect? {
         let tracker = KeyboardTracker.shared
+        if windowHostsGlassBar, let window = host?.keyboardHostView.window,
+           let dock = dockedTouchKeyboardFrameInScreen, let accessory = keyboardAccessory {
+            let local = window.convert(dock, from: window.screen.coordinateSpace)
+            return CGRect(x: local.minX, y: local.minY, width: local.width,
+                          height: accessory.intrinsicContentSize.height)
+        }
+        // UIKit lifts a system keyboard accessory above the fold. Rest it
+        // below the fold instead, immediately above the system keys.
         guard !foldToolbarRetired,
               let host, host.keyboardIsFirstResponder, !usesTouchKeyboard, !toolbarOnlyMode,
               tracker.isSoftwareKeyboardVisible, !tracker.isHardwareKeyboard,
@@ -1641,10 +1733,11 @@ final class TerminalKeyboardAccessoryController: NSObject {
         if foldToolbarFrame == nil { reclaimFoldToolbar() }
         // This reload places a carried bar for the keys' height now; the height
         // the rehosted keys report next must not reload it again.
-        if glassBarCarriesTouchToolbar {
+        if glassBarCarriesTouchToolbar && !windowHostsGlassBar {
             carriedToolbarReloadHeight = touchKeyboardInputView?.intrinsicContentSize.height
         }
         host.keyboardReloadInputViews()
+        checkDuoGlassBarPlacement()
         scheduleFoldToolbarUpdate()
         EffectManager.shared.notifyKeyboardToolbarLayoutChanged()
     }
@@ -1874,17 +1967,15 @@ final class TerminalKeyboardAccessoryController: NSObject {
             let sizeObserver = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
                     #if !os(visionOS) && !targetEnvironment(macCatalyst)
-                    // Hinge discovery can come after UIKit requested keys only.
-                    // Move the row into the keyboard immediately and retire the
-                    // old accessory once layout settles, even without a switch.
-                    if note.name == .duoDisplayDidChange, let self,
-                       let host = self.host, host.keyboardHostView.window != nil, host.keyboardExpectsFocus {
-                        let switching = DuoHingeEvents.isSwitchingDisplay
-                        let changesRow = self.glassBarWasCarried != self.glassBarCarriesTouchToolbar
-                        if switching || changesRow {
-                            self.requestHandoffRefresh(display: switching)
-                            self.refreshTouchKeyboardToolbarRow()
-                        }
+                    if note.name == .duoDisplayDidChange {
+                        self?.resetDuoGlassBarPlacement()
+                        self?.checkDuoGlassBarPlacement()
+                    }
+                    // Before resizing, so the reload that resize asks for joins the handoff's.
+                    // Initial hinge discovery at launch only resizes; it is not a display handoff.
+                    if note.name == .duoDisplayDidChange, DuoHingeEvents.isSwitchingDisplay,
+                       let host = self?.host, host.keyboardHostView.window != nil, host.keyboardExpectsFocus {
+                        self?.requestHandoffRefresh(display: true)
                     }
                     #endif
                     // A display change always resizes: this observer alone answers it.
@@ -1929,7 +2020,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.pendingHandoffRefresh else { return }
+                guard let self else { return }
+                self.checkDuoGlassBarPlacement()
+                guard self.pendingHandoffRefresh else { return }
                 // Hop one turn so AppDelegate's secure-draw latch clear and
                 // scene activation's first-responder restore land first.
                 self.consumeHandoffRefreshSoon()
@@ -2009,6 +2102,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
                     self.host?.keyboardDidFinishAnimationLayout()
                     #if !os(visionOS) && !targetEnvironment(macCatalyst)
                     self.consumeHandoffRefreshIfReady()
+                    self.checkDuoGlassBarPlacement()
                     self.scheduleRecovery()
                     #endif
                 }
@@ -2562,6 +2656,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
         guard host?.keyboardIsFirstResponder == true else { return }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        if windowHostsGlassBar {
+            scheduleFoldToolbarUpdate()
+            return
+        }
         // A Duo display change or initial hinge discovery batches its invalidations
         // (`KeyboardToolbarManager` observes `.duoDisplayDidChange` ahead of this controller).
         guard !pendingHandoffRefresh, !DuoHingeEvents.isBroadcastingDisplayChange else { return }
