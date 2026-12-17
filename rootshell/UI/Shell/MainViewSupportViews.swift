@@ -248,6 +248,16 @@ struct TabIndicatorOverlay: View {
     }
 }
 
+/// Observe keyboard travel only where padding is applied, keeping the
+/// terminal row and the sidebar contents out of per-frame updates.
+struct DockedClearance: ViewModifier {
+    var clearance: () -> CGFloat = { 0 }
+
+    func body(content: Content) -> some View {
+        content.padding(.bottom, clearance())
+    }
+}
+
 // MARK: - AI Agent Sidebar Container
 
 #if !CHINA_BUILD
@@ -262,7 +272,7 @@ struct AIAgentSidebarContainer: View {
     @Binding var sidebarWidth: CGFloat
     let totalWidth: CGFloat
     var actionsInRail = false
-    var bottomClearance: CGFloat = 0
+    var bottomClearance: DockedClearance = .init()
 
     var body: some View {
         AIAgentSidebarView(

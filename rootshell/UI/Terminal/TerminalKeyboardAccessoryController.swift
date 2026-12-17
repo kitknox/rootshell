@@ -147,9 +147,20 @@ final class TerminalKeyboardAccessoryController: NSObject {
                 restoreKeyboardPosition()
                 return
             }
-        } else if !KeyboardTracker.shared.isSoftwareKeyboardVisible {
-            restoreKeyboardPosition()
-            return
+        } else {
+            // Visibility includes the floating iPad keyboard. Only a docked
+            // keyboard occupies the band that the terminal can reveal.
+            let tracker = KeyboardTracker.shared
+            let frame = window.convert(tracker.keyboardFrame, from: window.screen.coordinateSpace)
+            guard tracker.isSoftwareKeyboardVisible,
+                  TerminalKeyboardGeometry.isDocked(keyboard: frame, container: window.bounds) else {
+                let wasSliding = blocksOnscreenKeys
+                restoreKeyboardPosition()
+                if wasSliding {
+                    (host.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView?.stopKeyboardParking()
+                }
+                return
+            }
         }
         let bar = custom && !glassBarCarriesTouchToolbar ? nil : keyboardAccessory
 
@@ -206,6 +217,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         if startingSlide {
             // The shields stop new fingers. End any existing
             // contacts and repeats before their release can dispatch a key.
+            (host.keyboardHostView as? Ghostty.TerminalView)?.clearPendingKeyboardSelections()
             touchKeyboard?.cancelInteraction(preservingModifiers: true, preservingSuggestions: true)
             keyboardAccessory?.toolbarView.cancelActiveKeyTouches()
         }

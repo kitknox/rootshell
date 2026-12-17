@@ -56,7 +56,7 @@ extension Ghostty.TerminalView {
         // Reloading input views during the return can flash the keyboard.
         // Consume the tap before it can also send a terminal click.
         if lastContextMenuTriggerWasFinger, !lastContextMenuTriggerWasPencil,
-           enclosingTerminalScrollView?.returnIfKeyboardDisplaced() == true { return }
+           enclosingTerminalScrollView?.returnIfKeyboardDisplaced(at: gesture.location(in: self)) == true { return }
         #endif
 
         // Notify MainView to update focused terminal
@@ -80,15 +80,17 @@ extension Ghostty.TerminalView {
         // via touchesBegan/touchesEnded. Adding more here for mouse would double-count
         // clicks. (Pointer clicks only reach handleTap on Mac; on iPad the tap
         // skips them and finishPointerClick does the focus work above.)
-        if let surface = surface, !isMouseCaptured, lastContextMenuTriggerWasFinger {
-            selectionWasTouchInitiated = false
-            hideSelectionHandles(animated: false)
-            let tapLocation = gesture.location(in: self)
-            let pixelPoint = viewToPixelCoordinates(tapLocation)
-            ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, Ghostty.Input.Mods.none.cMods)
-            sendMouseButton(GHOSTTY_MOUSE_PRESS, button: GHOSTTY_MOUSE_LEFT)
-            sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_LEFT)
-        }
+        if lastContextMenuTriggerWasFinger { dismissSelectionWithTap(at: gesture.location(in: self)) }
+    }
+
+    func dismissSelectionWithTap(at point: CGPoint) {
+        guard let surface, !isMouseCaptured else { return }
+        selectionWasTouchInitiated = false
+        hideSelectionHandles(animated: false)
+        let pixelPoint = viewToPixelCoordinates(point)
+        ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, Ghostty.Input.Mods.none.cMods)
+        sendMouseButton(GHOSTTY_MOUSE_PRESS, button: GHOSTTY_MOUSE_LEFT)
+        sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_LEFT)
     }
 
     #if !targetEnvironment(macCatalyst)
@@ -3842,7 +3844,30 @@ extension Ghostty.TerminalView {
         }
         guard let surface = surface, ghostty_surface_has_selection(surface) else { return nil }
 
-        if let cells = enclosingTerminalScrollView?.parkedSelectionCells, let size = surfaceSize {
+        if let pane = enclosingTerminalScrollView, pane.keyboardParked, let size = surfaceSize {
+            // Select All and other native selections can extend past the PTY
+            // viewport into the exposed rows. Use the drawable's actual height
+            // instead of clipping the endpoint to Ghostty's overscan below.
+            var startVisible = true
+            var endVisible = true
+            let cells: (start: Int, end: Int)
+            if let parked = pane.parkedSelectionCells {
+                cells = parked
+            } else {
+                var text = ghostty_text_s()
+                guard ghostty_surface_read_selection(surface, &text) else { return nil }
+                defer { ghostty_surface_free_text(surface, &text) }
+                guard text.offset_len > 0 else { return nil }
+                _ = ghostty_surface_selection_viewport_visibility(surface, &startVisible, &endVisible)
+                let start = Int(text.offset_start)
+                if !endVisible, let end = pane.parkedSelectAllEnd {
+                    cells = (start, end)
+                    endVisible = true
+                } else {
+                    // Ghostty reports the distance between inclusive endpoints.
+                    cells = (start, start + Int(text.offset_len))
+                }
+            }
             let columns = Int(size.columns)
             let scale = contentScaleFactor
             let w = CGFloat(size.cell_width_px) / scale, h = CGFloat(size.cell_height_px) / scale
@@ -3859,7 +3884,7 @@ extension Ghostty.TerminalView {
             return (start, end,
                     CGPoint(x: x + CGFloat(start.col) * w, y: y + CGFloat(start.row + 1) * h),
                     CGPoint(x: x + CGFloat(end.col + 1) * w, y: y + CGFloat(end.row) * h),
-                    w, h, x, y, columns, rows, cells.start >= 0, cells.end < count)
+                    w, h, x, y, columns, rows, startVisible && cells.start >= 0, endVisible && cells.end < count)
         }
 
         // Which endpoints fall within the viewport. read_selection clamps an

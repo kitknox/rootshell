@@ -1449,13 +1449,13 @@ extension MainView {
 
             // The row ignores the keyboard; touch controls at a column's foot must clear it.
             fileManagerSidebarColumn(width: fileManagerWidth, totalWidth: geometry.size.width,
-                                     bottomClearance: fileManagerWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
+                                     bottomClearance: fileManagerWidth > 0 ? trailingPanelBottomClearance(geometry) : .init())
 
             agentInboxSidebarColumn(width: agentInboxWidth, totalWidth: geometry.size.width,
-                                    bottomClearance: agentInboxWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
+                                    bottomClearance: agentInboxWidth > 0 ? trailingPanelBottomClearance(geometry) : .init())
 
             gitDiffSidebarColumn(width: gitDiffWidth, totalWidth: geometry.size.width,
-                                 bottomClearance: gitDiffWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
+                                 bottomClearance: gitDiffWidth > 0 ? trailingPanelBottomClearance(geometry) : .init())
 
             #if !CHINA_BUILD
             httpCaptureSidebarColumn(width: httpCaptureWidth, totalWidth: geometry.size.width)
@@ -1580,7 +1580,7 @@ extension MainView {
             verticalTabSidebarContent(
                 sheetTheme: theme,
                 isDocked: true,
-                dockedBottomClearance: dockedSidebarBottomClearance()
+                dockedBottomClearance: DockedClearance { dockedSidebarBottomClearance() }
             )
                 // Zero minimum and a clip, so content wider than the column
                 // (a half-window cap can undercut the floor) is cut off at the
@@ -1702,7 +1702,10 @@ extension MainView {
         // the same reservation as the terminal, already inside the card gap.
         if let slide = pane.asTerminal?.keyboardAccessoryController?.keyboardSlide,
            slide.reservedHeight > 0, !duoTabletopAvailable || duoTabletopDisabled {
-            return max(0, slide.reservedHeight - slide.exposedHeight)
+            let remaining = max(0, slide.reservedHeight - slide.exposedHeight)
+            guard let columnBottom, let host = pane.enclosingSplitHost, let window = host.window else { return remaining }
+            let top = host.convert(host.bounds, to: window).maxY + slide.exposedHeight
+            return Self.capped(remaining, obstructionTop: top, columnBottom: columnBottom)
         }
         guard let window = pane.window ?? overlayPreservationHostWindow else { return 0 }
         let touchKeyboardFrame = pane.dockedTouchKeyboardFrameInScreen
@@ -1736,8 +1739,9 @@ extension MainView {
     }
 
     /// A trailing panel column's clearance, measured against the row it sits in.
-    func trailingPanelBottomClearance(_ row: GeometryProxy) -> CGFloat {
-        dockedSidebarBottomClearance(columnBottom: row.frame(in: .global).maxY)
+    private func trailingPanelBottomClearance(_ row: GeometryProxy) -> DockedClearance {
+        let columnBottom = row.frame(in: .global).maxY
+        return DockedClearance { dockedSidebarBottomClearance(columnBottom: columnBottom) }
     }
 
     #if !CHINA_BUILD
@@ -1753,7 +1757,7 @@ extension MainView {
     /// The AI Agent sidebar view.
     @ViewBuilder
     func aiSidebarView(currentTabId: UUID, session: AIAgentSession, sidebarWidth: CGFloat, totalWidth: CGFloat,
-                       bottomClearance: CGFloat = 0) -> some View {
+                       bottomClearance: DockedClearance = .init()) -> some View {
         AIAgentSidebarContainer(
             isPresented: Binding(
                 get: { aiAgentSidebarVisibleTabs.contains(currentTabId) },

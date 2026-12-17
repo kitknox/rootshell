@@ -19,7 +19,7 @@ struct AgentInboxSidebarView: View {
     var currentTabID: UUID?
     var actionsInRail = false
     /// Lifts the content above a terminal-owned keyboard; the row ignores the keyboard.
-    var bottomClearance: CGFloat = 0
+    var bottomClearance: DockedClearance = .init()
     let onClose: () -> Void
     let onSwitchPresentation: (PanelPresentation) -> Void
 
@@ -48,7 +48,7 @@ struct AgentInboxSidebarView: View {
             )
             AgentInboxView(style: .sidebar, model: model, windowId: windowId, currentTabID: currentTabID,
                            actionsInRail: actionsInRail, onClose: onClose, onSwitchPresentation: onSwitchPresentation)
-                .padding(.bottom, bottomClearance)
+                .modifier(bottomClearance)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(background)
                 .clipShape(PaneCardStyle.trailingColumnShape(rounded: roundedPanes))

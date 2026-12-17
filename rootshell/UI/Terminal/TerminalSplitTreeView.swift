@@ -795,7 +795,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
         if focusChanged, let previous = self.focusedPane,
            let wrapper = attachedContainers[ObjectIdentifier(previous)] as? Ghostty.TerminalScrollView,
-           wrapper.keyboardGridExpanded {
+           wrapper.keyboardParked {
             wrapper.stopKeyboardParking()
         }
         self.tree = tree
@@ -882,6 +882,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     }
 
     func keyboardSlideChanged(in wrapper: Ghostty.TerminalScrollView, depth: CGFloat) {
+        let ownerChanged = slidingPane !== wrapper
         if depth > 0 {
             guard wrapper.superview === self, wrapper.terminalView === focusedPane else { return }
             slidingPane = wrapper
@@ -890,7 +891,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             slidingPane = nil
         }
         let next = min(depth, terminalKeyboardUnderlap)
-        guard visibleUnderlap != next else { return }
+        guard visibleUnderlap != next || ownerChanged else { return }
         visibleUnderlap = next
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -921,19 +922,24 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
+    private func restoreExtendedBorder() {
+        guard let border = extendedBorder else { return }
+        if let pane = border.superview as? Ghostty.TerminalScrollView {
+            pane.layer.borderWidth = border.layer.borderWidth
+            pane.layer.borderColor = border.layer.borderColor
+        }
+        border.removeFromSuperview()
+        extendedBorder = nil
+    }
+
     private func updateExtendedBorder() {
         guard visibleUnderlap > 0, let pane = slidingPane, pane.superview === self,
               pane.terminalView === focusedPane, pane.bottomUnderlap > 0 else {
-            if let border = extendedBorder, let pane = border.superview as? Ghostty.TerminalScrollView {
-                pane.layer.borderWidth = border.layer.borderWidth
-                pane.layer.borderColor = border.layer.borderColor
-            }
-            extendedBorder?.removeFromSuperview()
-            extendedBorder = nil
+            restoreExtendedBorder()
             return
         }
         if extendedBorder?.superview !== pane {
-            extendedBorder?.removeFromSuperview()
+            restoreExtendedBorder()
             let border = UIView()
             border.isUserInteractionEnabled = false
             border.layer.borderColor = pane.layer.borderColor
@@ -961,6 +967,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             let onBottomRow = wrapper.superview === self && wrapper.frame.maxY >= bounds.maxY - rowSlack
             wrapper.bottomUnderlap = onBottomRow && terminalKeyboardUnderlap > 0
                 ? max(0, edge - wrapper.frame.maxY) : 0
+            // Side columns share the host's edge, not a pane's row-snapped gap.
+            if let slide = terminal.keyboardAccessoryController?.keyboardSlide,
+               slide.reservedHeight != terminalKeyboardUnderlap {
+                slide.reservedHeight = terminalKeyboardUnderlap
+            }
         }
         // Focus can move before SwiftUI delivers the new focusedPane, and
         // a newly adopted wrapper may already have a displaced keyboard.

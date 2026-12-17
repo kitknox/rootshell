@@ -3146,13 +3146,24 @@ extension Ghostty {
 
         /// Atomically scroll Ghostty to an absolute row and apply a render-only
         /// vertical offset for smooth primary scrollback.
-        func scrollToRowSmooth(row: Int, offset: CGFloat) {
+        func scrollToRowSmooth(row: Int, offset: CGFloat, duringSelection: Bool = false) {
             let normalizedOffset = max(0, offset)
             smoothScrollOffset = normalizedOffset
             let bottomRow = scrollbarTotal > scrollbarLen ? Int(scrollbarTotal - scrollbarLen) : 0
             smoothScrollActive = normalizedOffset > 0 || row < bottomRow
             guard let surface = surface else { return }
-            ghostty_surface_scroll_to_row_smooth(surface, UInt(row), Double(normalizedOffset))
+            guard duringSelection else {
+                ghostty_surface_scroll_to_row_smooth(surface, UInt(row), Double(normalizedOffset))
+                return
+            }
+            // A parked drag temporarily shifts the viewport to address
+            // exposed rows. Advance only after its prior restore has run.
+            nonisolated(unsafe) let ptr = surface
+            let owner = Unmanaged.passRetained(self)
+            Self.ghosttyAPIQueue.async {
+                ghostty_surface_scroll_to_row_smooth(ptr, UInt(row), Double(normalizedOffset))
+                DispatchQueue.main.async { owner.release() }
+            }
         }
 
         // Keep the drawable and keyboard travel fixed even when the grid
@@ -3311,12 +3322,14 @@ extension Ghostty {
         /// mailbox contention doesn't block UI responsiveness.
         func performActionAsync(_ action: String) {
             if herdrEndpointPane?.action(action) == true { return }
+            if action == "select_all" { enclosingTerminalScrollView?.discardParkedSelection() }
             invalidateWritingAssistance()
             guard let surface = surface else { return }
             let len = action.utf8CString.count
             if len == 0 { return }
 
-            if Self.actionRevealsScrollIndicator(action) {
+            enclosingTerminalScrollView?.beginScrollNavigation(action)
+            if TerminalScrollbarAvailabilityPolicy.Navigation.revealsIndicator(action) {
                 noteUserScrollForScrollIndicator()
             }
 
@@ -3331,6 +3344,7 @@ extension Ghostty {
                 DispatchQueue.main.async {
                     let view = owner.takeRetainedValue()
                     guard performed, view.surface != nil else { return }
+                    if action == "select_all" { view.enclosingTerminalScrollView?.recordParkedSelectAllEnd() }
                     view.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
                 }
             }
@@ -4736,7 +4750,7 @@ extension Ghostty {
 
         // UIKit can finish a software key or repeat that began before the
         // keyboard moved. Leave physical keys, dictation and Pencil alone.
-        private var blocksDisplacedKeyboardInput: Bool {
+        var blocksDisplacedKeyboardInput: Bool {
             #if os(iOS) && !targetEnvironment(macCatalyst)
             guard keyboardAccessoryController?.blocksOnscreenKeys == true,
                   dictationDeliveryDepth == 0 else { return false }
@@ -4750,8 +4764,16 @@ extension Ghostty {
             #endif
         }
 
+        func clearPendingKeyboardSelections() {
+            keyboardExtensionSelection = nil
+            writingAssistanceSelection = nil
+        }
+
         func insertText(_ text: String) {
-            guard !blocksDisplacedKeyboardInput else { return }
+            guard !blocksDisplacedKeyboardInput else {
+                clearPendingKeyboardSelections()
+                return
+            }
             // Software-keyboard and input-method text arrives here, not through
             // `pressesBegan`, and the terminal is not a UITextField, so this is
             // the only path that sees it. It has to restart the always-on-display
@@ -5088,7 +5110,10 @@ extension Ghostty {
         }
         
         func deleteBackward() {
-            guard !blocksDisplacedKeyboardInput else { return }
+            guard !blocksDisplacedKeyboardInput else {
+                clearPendingKeyboardSelections()
+                return
+            }
             // A UIKit suggestion selection is not a remote terminal selection.
             // Backspace must always reach the application's input editor, even
             // after correction invalidation.
@@ -6333,11 +6358,16 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         guard let surface = surface else { return false }
         let len = action.utf8CString.count
         if len == 0 { return false }
+        enclosingTerminalScrollView?.beginScrollNavigation(action)
         let performed = action.withCString { cString in
             ghostty_surface_binding_action(surface, cString, UInt(len - 1))
         }
 
         if performed {
+            if action == "select_all" {
+                enclosingTerminalScrollView?.discardParkedSelection()
+                enclosingTerminalScrollView?.recordParkedSelectAllEnd()
+            }
             scheduleSelectionHandleSync(afterGhosttyAppTick: true)
         }
 
@@ -6349,15 +6379,6 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         scrollIndicatorRevealDeadline = Date().timeIntervalSinceReferenceDate + 1.0
     }
 
-    private static func actionRevealsScrollIndicator(_ action: String) -> Bool {
-        switch action {
-        case "scroll_page_up", "scroll_page_down", "scroll_to_top", "scroll_to_bottom":
-            return true
-        default:
-            return action.hasPrefix("scroll_to_row:")
-        }
-    }
-    
     private func updateScrollIndicatorLayout() {
         guard let indicator = scrollIndicator else { return }
 

@@ -22,7 +22,7 @@ struct AIAgentSidebarView: View {
     /// The window's side rail carries the panel's actions (Duo's inner display).
     var actionsInRail = false
     /// Lifts the content above a terminal-owned keyboard; the row ignores the keyboard.
-    var bottomClearance: CGFloat = 0
+    var bottomClearance: DockedClearance = .init()
 
     var themeManager = ThemeManager.shared
     @Setting(Settings.Window.roundedPanes) private var roundedPanes
@@ -57,7 +57,7 @@ struct AIAgentSidebarView: View {
                 useWindowThemeColors: false,
                 actionsInRail: actionsInRail
             )
-                .padding(.bottom, bottomClearance)
+                .modifier(bottomClearance)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(uiColor: .systemBackground))
                 .clipShape(PaneCardStyle.trailingColumnShape(rounded: roundedPanes))

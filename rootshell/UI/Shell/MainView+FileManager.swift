@@ -272,7 +272,7 @@ extension MainView {
 
     /// The docked column, placed beside the AI sidebar when both are open.
     @ViewBuilder
-    func fileManagerSidebarColumn(width: CGFloat, totalWidth: CGFloat, bottomClearance: CGFloat = 0) -> some View {
+    func fileManagerSidebarColumn(width: CGFloat, totalWidth: CGFloat, bottomClearance: DockedClearance = .init()) -> some View {
         if fileManagerShowsSidebar, let model = fileManagerModel {
             FileManagerSidebarView(
                 manager: model,

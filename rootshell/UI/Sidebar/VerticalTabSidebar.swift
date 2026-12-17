@@ -258,7 +258,7 @@ struct VerticalTabSidebar: View {
     let isDocked: Bool
     /// Docked only: clearance for the keyboard or toolbar, since the sidebar
     /// ignores the keyboard safe area (see MainView.dockedSidebarBottomClearance).
-    var dockedBottomClearance: CGFloat = 0
+    var dockedBottomClearance = DockedClearance()
     /// iPad/Catalyst only.
     let canPin: Bool
     let isPinned: Bool
@@ -593,7 +593,7 @@ struct VerticalTabSidebar: View {
             }
             .environment(\.sheetThemeColors, sheetThemeColors)
             .environment(\.themeLabels, sheetThemeColors?.labels)
-            .padding(.bottom, dockedBottomClearance)
+            .modifier(dockedBottomClearance)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
             // Projects resolve asynchronously, so sync on value change, not events.
             .onChange(of: projectGroupingActive, initial: true) { _, active in

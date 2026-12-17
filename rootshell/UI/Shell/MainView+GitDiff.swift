@@ -177,7 +177,7 @@ extension MainView {
     // MARK: - Views
 
     @ViewBuilder
-    func gitDiffSidebarColumn(width: CGFloat, totalWidth: CGFloat, bottomClearance: CGFloat = 0) -> some View {
+    func gitDiffSidebarColumn(width: CGFloat, totalWidth: CGFloat, bottomClearance: DockedClearance = .init()) -> some View {
         if gitDiffShowsSidebar, let store = gitDiffStore {
             GitDiffSidebarView(
                 store: store,

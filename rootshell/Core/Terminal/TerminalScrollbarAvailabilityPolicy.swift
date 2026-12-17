@@ -1,8 +1,142 @@
 import CoreGraphics
+import Foundation
 
 /// Decides how to handle missing scrollbar samples, viewport-sized scroll
 /// documents, and layout-clamped scroll callbacks across platforms.
 nonisolated enum TerminalScrollbarAvailabilityPolicy {
+    /// Cached document cells count from the oldest retained row. At capacity
+    /// output can change that origin without changing the scrollbar total.
+    struct SelectionHistory: Equatable {
+        let total: UInt64
+        let parsedBytes: UInt64
+
+        func accepts(_ current: Self, verifyPins: () -> Bool) -> Bool {
+            guard current.total >= total else { return false }
+            if current.total > total || current.parsedBytes == parsedBytes { return true }
+            return verifyPins()
+        }
+    }
+
+    /// Model pixels available above the keyboard. An expanded grid already
+    /// accounts for the revealed space in its viewport row count.
+    static func parkedBottomPixels(
+        total: UInt64, len: UInt64, cellHeight: CGFloat,
+        underlap: CGFloat, scale: CGFloat, gridExpanded: Bool
+    ) -> CGFloat {
+        let live = CGFloat(total > len ? total - len : 0) * cellHeight
+        return gridExpanded ? live : max(0, live - underlap * scale)
+    }
+
+    /// The top of short history can be reached before the keyboard has
+    /// travelled its full height. Both pans and bindings settle there.
+    static func revealLimit(range: ClosedRange<CGFloat>, underlap: CGFloat) -> CGFloat {
+        max(range.lowerBound, range.upperBound - underlap)
+    }
+
+    enum RevealSettlement: Equatable {
+        case unchanged
+        case returnHome
+        case park(followBottom: Bool)
+    }
+
+    static func revealSettlement(depth: CGFloat, available: CGFloat, nonDrag: Bool) -> RevealSettlement {
+        guard depth > 0, available > 0 else { return .unchanged }
+        if depth < available / 2 { return .returnHome }
+        // A wheel or scrollbar scrub can skip past the entire slide.
+        // Park there so the exposed rows accept selection at the chosen offset.
+        return .park(followBottom: !nonDrag || depth <= available + 0.5)
+    }
+
+    /// Ghostty queues page commands. An output-only scrollbar sample can
+    /// precede the requested move, so it must not consume the command.
+    struct Navigation {
+        // Find and prompt jumps own their viewport changes without asking
+        // UIKit to flash the scroll indicator on every query update.
+        static func revealsIndicator(_ binding: String) -> Bool {
+            switch binding {
+            case "scroll_page_up", "scroll_page_down", "scroll_to_top", "scroll_to_bottom":
+                return true
+            default:
+                return binding.hasPrefix("scroll_to_row:") || binding.hasPrefix("scroll_page_lines:")
+                    || binding.hasPrefix("scroll_page_fractional:")
+            }
+        }
+
+        private var origin: UInt64 = 0
+        private var towardTop: Bool?
+        private var deadline: TimeInterval?
+
+        mutating func begin(binding: String, offset: UInt64, now: TimeInterval) {
+            switch binding {
+            case "scroll_page_up", "scroll_to_top": towardTop = true
+            case "scroll_page_down", "scroll_to_bottom": towardTop = false
+            default:
+                if binding.hasPrefix("search:") || binding.hasPrefix("navigate_search:")
+                    || binding == "scroll_to_selection" || binding.hasPrefix("jump_to_prompt:") {
+                    // A match can wrap in either direction.
+                    towardTop = nil
+                } else if binding.hasPrefix("scroll_page_lines:") || binding.hasPrefix("scroll_page_fractional:") {
+                    guard let delta = Double(binding.drop(while: { $0 != ":" }).dropFirst()),
+                          delta.isFinite, delta != 0 else { return }
+                    towardTop = delta < 0
+                } else {
+                    guard binding.hasPrefix("scroll_to_row:"),
+                          let row = UInt64(binding.dropFirst("scroll_to_row:".count)) else { return }
+                    towardTop = row < offset
+                }
+            }
+            origin = offset
+            // A no-op at the boundary may never generate a callback.
+            deadline = now + 1
+        }
+
+        mutating func observe(offset: UInt64, now: TimeInterval) -> Bool {
+            guard let deadline, now <= deadline else { return false }
+            if offset != origin, towardTop == nil || towardTop == (offset < origin) { self.deadline = nil }
+            return true
+        }
+    }
+
+    /// An inset change can produce a scroll acknowledgement with the old
+    /// viewport before Ghostty sends the resized one. Layout can also update
+    /// the scrollbar cache before that callback, so retain the original len.
+    struct ParkedResize {
+        private var originalLength: UInt64?
+        private(set) var readingUnderlap: CGFloat?
+
+        mutating func begin(length: UInt64?, pinned: Bool, readingUnderlap: CGFloat? = nil) {
+            guard originalLength == nil, let length, pinned || readingUnderlap != nil else { return }
+            originalLength = length
+            self.readingUnderlap = pinned ? nil : readingUnderlap
+        }
+
+        mutating func consume(length: UInt64, explicitNavigation: Bool) -> Bool {
+            guard let originalLength else { return false }
+            guard explicitNavigation || length != originalLength else { return false }
+            defer { self = .init() }
+            return !explicitNavigation && readingUnderlap == nil
+        }
+    }
+
+    /// The parked edge may be above Ghostty's live row. Follow new output
+    /// from that edge, but let a viewport-only jump (such as the status bar)
+    /// override the old UIKit offset. Only the resize requested at the edge
+    /// gets to follow without a matching physical offset.
+    static func followsParkedOutput(
+        previousTotal: UInt64?,
+        total: UInt64,
+        viewportChanged: Bool,
+        resizingAtEdge: Bool,
+        wasAtEdge: Bool,
+        explicitNavigation: Bool = false
+    ) -> Bool {
+        guard !explicitNavigation else { return false }
+        if viewportChanged { return resizingAtEdge }
+        guard let previousTotal else { return false }
+        // Once history fills, output evicts rows without growing the total.
+        return wasAtEdge && total >= previousTotal
+    }
+
     static func preservesExistingDocument(
         isTmuxPane: Bool,
         hasSurface: Bool,

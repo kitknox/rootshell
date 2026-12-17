@@ -183,7 +183,7 @@ extension MainView {
     // MARK: - Views
 
     @ViewBuilder
-    func agentInboxSidebarColumn(width: CGFloat, totalWidth: CGFloat, bottomClearance: CGFloat = 0) -> some View {
+    func agentInboxSidebarColumn(width: CGFloat, totalWidth: CGFloat, bottomClearance: DockedClearance = .init()) -> some View {
         if agentInboxShowsSidebar {
             AgentInboxSidebarView(
                 width: $agentInboxSidebarWidth,
