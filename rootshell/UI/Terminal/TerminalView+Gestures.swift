@@ -232,6 +232,7 @@ extension Ghostty.TerminalView {
     /// Uses movement (not long press) to trigger selection, avoiding conflict with context menu
     @objc func handleSelectionPan(_ gesture: UIPanGestureRecognizer) {
         if herdrEndpointPane != nil { handleEndpointSelectionGesture(gesture); return }
+        if enclosingTerminalScrollView?.handleParkedSelection(gesture) == true { return }
         // Don't handle selection in capture mode - let finger drag handle mouse events
         guard !isMouseCaptured, let surface = surface else { return }
 
@@ -517,6 +518,7 @@ extension Ghostty.TerminalView {
         if handleLoupeSecondaryClick(gesture) { return }
         if gesture.state == .began { loupeLongPressGesture = gesture }
         if herdrEndpointPane != nil { handleEndpointSelectionGesture(gesture); return }
+        if enclosingTerminalScrollView?.handleParkedSelection(gesture) == true { return }
         let location = gesture.location(in: self)
 
         switch gesture.state {
@@ -3779,6 +3781,26 @@ extension Ghostty.TerminalView {
         }
         guard let surface = surface, ghostty_surface_has_selection(surface) else { return nil }
 
+        if let cells = enclosingTerminalScrollView?.parkedSelectionCells, let size = surfaceSize {
+            let columns = Int(size.columns)
+            let scale = contentScaleFactor
+            let w = CGFloat(size.cell_width_px) / scale, h = CGFloat(size.cell_height_px) / scale
+            guard columns > 0, w > 0, h > 0 else { return nil }
+            let x = CGFloat(PaddingManager.shared.effectivePaddingX)
+            let y = HerdrGeometry.padding(PaddingManager.shared.effectivePaddingY, scale: scale)
+                + topInsetPoints - smoothScrollOffset / scale
+            let rows = max(1, Int(ceil((bounds.height - y) / h)))
+            let count = rows * columns
+            guard cells.end >= 0, cells.start < count else { return nil }
+            let a = max(0, cells.start), b = min(count - 1, cells.end)
+            let start = SelectionCell(col: a % columns, row: a / columns)
+            let end = SelectionCell(col: b % columns, row: b / columns)
+            return (start, end,
+                    CGPoint(x: x + CGFloat(start.col) * w, y: y + CGFloat(start.row + 1) * h),
+                    CGPoint(x: x + CGFloat(end.col + 1) * w, y: y + CGFloat(end.row) * h),
+                    w, h, x, y, columns, rows, cells.start >= 0, cells.end < count)
+        }
+
         // Which endpoints fall within the viewport. read_selection clamps an
         // off-screen endpoint to the viewport edge, so the core has to tell us
         // which one was clamped — that's the handle we must hide for a selection
@@ -3899,7 +3921,7 @@ extension Ghostty.TerminalView {
         let bottomY = max(metrics.startPoint.y, metrics.endPoint.y) + cellHeight
 
         // The band drawn under the toolbar and keyboard is no place for the menu.
-        let bottomLimit = bounds.height - bottomUnderlap - verticalInset
+        let bottomLimit = bounds.height - (enclosingTerminalScrollView?.keyboardParked == true ? 0 : bottomUnderlap) - verticalInset
         var anchor = CGPoint(x: anchorX, y: topY - menuGap)
         if anchor.y < verticalInset {
             anchor.y = min(bottomLimit, bottomY + menuGap)
@@ -4273,6 +4295,7 @@ extension Ghostty.TerminalView {
 
     @objc func handleHandleDragPan(_ gesture: UIPanGestureRecognizer) {
         if herdrEndpointPane != nil { handleEndpointHandleGesture(gesture); return }
+        if enclosingTerminalScrollView?.handleParkedSelection(gesture, handle: true) == true { return }
         guard let surface = surface else { return }
         let location = gesture.location(in: self)
         let mods = Ghostty.Input.Mods.none.cMods

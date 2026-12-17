@@ -222,8 +222,13 @@ extension Ghostty {
         didSet {
             guard bottomUnderlap != oldValue else { return }
             scrollViewBottomConstraint?.constant = bottomUnderlap
-            scrollView.verticalScrollIndicatorInsets.bottom = bottomUnderlap
+            scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
             terminalView.bottomUnderlap = bottomUnderlap
+            if keyboardParked { scrollView.contentInset.bottom = -bottomUnderlap }
+            if bottomUnderlap <= 0 {
+                keyboardParked = false
+                revealingKeyboardSpace = false
+            }
             applyCardClip()
         }
     }
@@ -935,6 +940,7 @@ extension Ghostty {
             guard let self else { return }
             Task { @MainActor in
                 self.useLineScrollback = SettingsStore.shared.value(Settings.Gestures.lineScrollback)
+                if self.useLineScrollback { self.keyboardParked = false }
                 self.useRubberBandScrollback = SettingsStore.shared.value(Settings.Gestures.rubberBandScrollback)
                 #if !targetEnvironment(macCatalyst)
                 self.updateScrollViewTouchRequirements()
@@ -1146,6 +1152,7 @@ extension Ghostty {
     /// mirrors the multiplexer's scroll position while the multiplexer
     /// still renders the terminal.
     private func applyVerticalScrollState(isCaptured: Bool) {
+        if isCaptured || terminalView.multiplexerScrollActive { keyboardParked = false }
         let multiplexerActive = terminalView.multiplexerScrollActive
         let forwardsScroll = isCaptured || terminalView.usesHerdrFallbackScrolling
         let nativeScrollActive = !forwardsScroll || multiplexerActive
@@ -1168,7 +1175,7 @@ extension Ghostty {
     }
 
     private func updateRubberBandScrollBehavior() {
-        let enabled = shouldUseRubberBandScrollback
+        let enabled = keyboardParked || shouldUseRubberBandScrollback
         scrollView.bounces = enabled
         scrollView.alwaysBounceVertical = enabled
 
@@ -1841,11 +1848,18 @@ extension Ghostty {
             return
         }
 
+        let followingParkedBottom = keyboardParked && isAtCurrentScrollRangeBottom()
         let wasAtLiveBottom = lastObservedScrollbar.map(isVisuallyAtLiveBottom) ?? isAtCurrentScrollRangeBottom()
 
         // Update document view height based on total scrollback
         updateDocumentHeight(scrollbar: scrollbar)
 
+        if keyboardParked, !isLiveScrolling, !isScrollViewUserInteracting, !terminalView.isActivelySelecting,
+           followingParkedBottom || scrollbar.offset + scrollbar.len >= scrollbar.total {
+            lastObservedScrollbar = scrollbar
+            followParkedBottom(scrollbar)
+            return
+        }
         if terminalView.multiplexerScrollActive {
             revealMultiplexerScrollIndicator(force: false)
         }
@@ -2164,6 +2178,10 @@ extension Ghostty {
 
     /// Synchronize scrollbar position to match Ghostty's scrollback state
     private func synchronizeScrollPosition(scrollbar: Ghostty.Action.Scrollbar) {
+        if keyboardParked, scrollbar.offset + scrollbar.len >= scrollbar.total {
+            followParkedBottom(scrollbar)
+            return
+        }
         let cellHeight = terminalView.cellSize.height
         guard cellHeight > 0 else { return }
 
@@ -2380,8 +2398,22 @@ extension Ghostty {
         proxy.bounces = false
         proxy.alwaysBounceVertical = true
         proxy.delegate = self
+        // Selection handles are drawn in the app window, behind the keyboard
+        // window's touch shield. Give an existing handle first claim on a pan.
+        let handle = UIPanGestureRecognizer(target: terminalView, action: #selector(TerminalView.handleHandleDragPan(_:)))
+        handle.delegate = self
+        proxy.addGestureRecognizer(handle)
+        proxy.panGestureRecognizer.require(toFail: handle)
+        let selection = UILongPressGestureRecognizer(target: self, action: #selector(selectExposedText(_:)))
+        proxy.addGestureRecognizer(selection)
+        proxy.panGestureRecognizer.require(toFail: selection)
         proxy.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(returnFromScrollback)))
         return proxy
+    }
+
+    @objc private func selectExposedText(_ gesture: UILongPressGestureRecognizer) {
+        guard keyboardParked else { return }
+        terminalView.handleSelectionLongPress(gesture)
     }
 
     private func syncScrollbackGestures(_ proxy: UIScrollView) {
@@ -2398,7 +2430,87 @@ extension Ghostty {
             || keyGestures.isDragging || keyGestures.isDecelerating
     }
 
+    private var parkedSelection: ParkedSelection?
+    var parkedSelectionCells: (start: Int, end: Int)? {
+        guard keyboardParked, let selection = parkedSelection, let size = terminalView.surfaceSize else { return nil }
+        let origin = lastSentRow * Int(size.columns)
+        return (min(selection.anchor, selection.head) - origin, max(selection.anchor, selection.head) - origin)
+    }
+
+    // The parked bottom is a scroll position, never a new PTY size.
+    // Shorten UIKit's travel by the exposed band while the keys are away.
+    private(set) var keyboardParked = false {
+        didSet {
+            guard keyboardParked != oldValue else { return }
+            if let selection = parkedSelection {
+                selection.timer?.invalidate()
+                if selection.nativeDrag {
+                    terminalView.sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_LEFT)
+                }
+                terminalView.activeHandleDrag = nil
+                terminalView.isSelecting = false
+                terminalView.editMenuInteraction?.dismissMenu()
+                terminalView.hideSelectionMagnifier(animated: false)
+                terminalView.hideSelectionHandles(animated: false)
+                parkedSelection = nil
+            }
+            scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
+            scrollView.contentInset.bottom = keyboardParked ? -bottomUnderlap : 0
+            scrollbackGestures.bounces = keyboardParked
+            keyGestures.bounces = keyboardParked
+            updateRubberBandScrollBehavior()
+        }
+    }
+    private var revealingKeyboardSpace = false
     private var returningFromScrollback = false
+
+    private var canRevealKeyboardSpace: Bool {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        return bottomUnderlap > 0 && !keyboardParked && !useLineScrollback
+            && terminalView.isFirstResponder && !terminalView.isMouseCaptured
+            && !terminalView.multiplexerScrollActive && terminalView.herdrEndpointPane == nil
+            && SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
+        #else
+        return false
+        #endif
+    }
+
+    private var revealLimit: CGFloat {
+        let range = scrollableOffsetRangeY()
+        return max(range.lowerBound, range.upperBound - bottomUnderlap)
+    }
+
+    private func settleKeyboardReveal() {
+        guard revealingKeyboardSpace else { return }
+        revealingKeyboardSpace = false
+        guard canRevealKeyboardSpace, scrollbackGestures.superview != nil else { return }
+        let depth = scrollableOffsetRangeY().upperBound - scrollView.contentOffset.y
+        guard depth > 0 else { return }
+        if depth < min(bottomUnderlap, scrollableOffsetRangeY().upperBound - revealLimit) / 2 {
+            returnFromScrollback()
+            return
+        }
+        keyboardParked = true
+        if let bar = terminalView.scrollbar { followParkedBottom(bar) }
+    }
+
+    private func followParkedBottom(_ bar: Ghostty.Action.Scrollbar) {
+        let cell = terminalView.cellSize.height
+        guard cell > 0 else { return }
+        let bottom = CGFloat(bar.total > bar.len ? bar.total - bar.len : 0) * cell
+        let pixels = max(0, bottom - bottomUnderlap * scrollCoordinateScale)
+        let row = Int(pixels / cell)
+        let fraction = pixels - CGFloat(row) * cell
+        setContentOffsetFromTerminalSync(CGPoint(x: 0, y: scrollableOffsetRangeY().upperBound))
+        updateTerminalPositionForCurrentOffset()
+        lastSentRow = row
+        lastSentSmoothScrollOffset = fraction
+        userParkedInSmoothScrollback = bottom > 0
+        if Int(bar.offset) != row || (bottom > 0 && !terminalView.smoothScrollActive)
+            || abs(terminalView.smoothScrollOffset - fraction) > 0.25 {
+            terminalView.scrollToRowSmooth(row: row, offset: fraction)
+        }
+    }
 
     /// Only the focused pane with the hidden-keyboard gesture surface
     /// mounted consumes a terminal tap. Other panes still receive focus.
@@ -2409,15 +2521,20 @@ extension Ghostty {
     }
 
     @objc private func returnFromScrollback() {
-        guard !returningFromScrollback else { return }
+        guard !returningFromScrollback, !terminalView.isActivelySelecting else { return }
+        revealingKeyboardSpace = false
         stopOtherScrolls(except: nil)
         terminalView.cancelMomentumScrolling()
+        keyboardParked = false
         if terminalView.multiplexerScrollActive || terminalView.herdrEndpointPane != nil {
             terminalView.performActionAsync("scroll_to_bottom")
             return
         }
         let target = scrollableOffsetRangeY().upperBound
-        guard target > scrollView.contentOffset.y else { return }
+        guard target > scrollView.contentOffset.y else {
+            updateTerminalPositionForCurrentOffset()
+            return
+        }
         returningFromScrollback = true
         isLiveScrolling = true
         scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: !UIAccessibility.isReduceMotionEnabled)
@@ -2442,6 +2559,11 @@ extension Ghostty {
 
         // Don't scroll if user is actively selecting text
         guard !terminalView.isActivelySelecting else {
+            return
+        }
+
+        if keyboardParked {
+            followParkedBottom(scrollbar)
             return
         }
 
@@ -2500,6 +2622,8 @@ extension Ghostty {
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         returningFromScrollback = false
+        revealingKeyboardSpace = canRevealKeyboardSpace &&
+            scrollableOffsetRangeY().upperBound - self.scrollView.contentOffset.y <= bottomUnderlap + 1
         stopOtherScrolls(except: scrollView)
         if scrollView !== self.scrollView {
             syncScrollbackGestures(scrollView)
@@ -2528,6 +2652,25 @@ extension Ghostty {
         withVelocity velocity: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>
     ) {
+        if keyboardParked {
+            // Measure the resisted distance, not the projected momentum. A
+            // fling through history must stop at the parked live edge.
+            let pull = self.scrollView.contentOffset.y - scrollableOffsetRangeY().upperBound
+            if pull >= min(48, bottomUnderlap * 0.18) {
+                targetContentOffset.pointee = scrollView.contentOffset
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.keyboardParked else { return }
+                    self.returnFromScrollback()
+                }
+                return
+            }
+        }
+        if revealingKeyboardSpace {
+            let bottom = scrollableOffsetRangeY().upperBound
+            let limit = revealLimit
+            targetContentOffset.pointee.y = targetContentOffset.pointee.y < (bottom + limit) / 2 ? limit : bottom
+            return
+        }
         // Touch only. Trackpad/scroll-wheel velocity already carries the OS's own
         // scroll acceleration, so extending its throw double-amplifies (it
         // overshoots). Direct touch has no such acceleration, so our boost is its
@@ -2582,6 +2725,7 @@ extension Ghostty {
         }
         #endif
         if !decelerate {
+            settleKeyboardReveal()
             flushDeferredScrollbarUpdateIfNeeded()
         }
     }
@@ -2616,6 +2760,7 @@ extension Ghostty {
         #endif
         terminalView.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
         applyVerticalScrollState(isCaptured: terminalView.isMouseCaptured)
+        settleKeyboardReveal()
         flushDeferredScrollbarUpdateIfNeeded()
     }
 
@@ -2658,7 +2803,11 @@ extension Ghostty {
         if scrollView !== self.scrollView {
             guard isProxyScrolling, isLiveScrolling, !returningFromScrollback else { return }
             let offset = scrollView.contentOffset.y + scrollableOffsetRangeY().lowerBound
-            self.scrollView.contentOffset.y = clampedScrollModelOffsetY(offset)
+            self.scrollView.contentOffset.y = keyboardParked ? offset : clampedScrollModelOffsetY(offset)
+            return
+        }
+        if revealingKeyboardSpace, scrollView.contentOffset.y < revealLimit {
+            scrollView.contentOffset.y = revealLimit
             return
         }
         // Drive Ghostty along with UIKit's animation. Programmatic offsets
@@ -2785,7 +2934,7 @@ extension Ghostty {
         // may temporarily overshoot during rubber-band bounce; Ghostty should
         // stay pinned to the nearest real scrollback row while UIKit animates.
         let rawOffsetY = scrollView.contentOffset.y
-        let offsetY = scrollModelOffsetY(forContentOffsetY: rawOffsetY)
+        let offsetY = scrollModelOffsetY(forContentOffsetY: rawOffsetY) + keyboardPull * scrollCoordinateScale
         var row = max(0, Int(offsetY / cellHeight))
         var smoothOffset = offsetY - CGFloat(row) * cellHeight
 
@@ -2994,6 +3143,11 @@ extension Ghostty {
         return offsetY < range.lowerBound - 0.5 || offsetY > range.upperBound + 0.5
     }
 
+    private var keyboardPull: CGFloat {
+        guard keyboardParked else { return 0 }
+        return min(max(0, bottomUnderlap - 1), max(0, scrollView.contentOffset.y - scrollableOffsetRangeY().upperBound))
+    }
+
     private func updateTerminalPositionForCurrentOffset() {
         let clampedOffsetY = clampedScrollModelOffsetY(scrollView.contentOffset.y)
         #if targetEnvironment(macCatalyst)
@@ -3008,7 +3162,8 @@ extension Ghostty {
         #else
         #if os(iOS)
         let range = scrollableOffsetRangeY()
-        let depth = bottomUnderlap > 0 ? range.upperBound - clampedOffsetY : 0
+        let depth = keyboardParked
+            ? bottomUnderlap - keyboardPull : (bottomUnderlap > 0 ? range.upperBound - clampedOffsetY : 0)
         terminalView.keyboardAccessoryController?.setScrollbackDepth(depth)
         if depth > 0, scrollbackGestures.superview != nil, !isProxyScrolling {
             syncScrollbackGestures(scrollbackGestures)
@@ -3017,7 +3172,7 @@ extension Ghostty {
         #endif
         let rubberBanding = isRubberBanding(offsetY: scrollView.contentOffset.y)
         updateTerminalBottomInsetSuppression(rubberBanding: rubberBanding)
-        terminalTopConstraint?.constant = shouldUseRubberBandScrollback
+        terminalTopConstraint?.constant = shouldUseRubberBandScrollback && keyboardPull == 0
             ? clampedOffsetY - scrollView.contentOffset.y : 0
         #endif
     }
@@ -3306,3 +3461,211 @@ final class TabSwipeYieldingScrollView: LayoutAwareScrollView {
     }
 }
 #endif
+
+// A keyboard-sized band of scrollback is drawn below the PTY viewport.
+// Keep the two endpoints in document cells so they remain addressable
+// while dragging through that band and scrolling in either direction.
+extension Ghostty.TerminalScrollView: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        keyboardParked && parkedSelection != nil && terminalView.hitSelectionHandle(at: touch.location(in: terminalView)) != nil
+    }
+
+    private final class ParkedSelection {
+        var anchor: Int
+        var head: Int
+        var location: CGPoint
+        var timer: Timer?
+        var nativeDrag = false
+        var alternateSample = false
+        var applied = false
+
+        init(cell: Int, location: CGPoint) {
+            anchor = cell
+            head = cell
+            self.location = location
+        }
+    }
+
+    func handleParkedSelection(_ gesture: UIGestureRecognizer, handle: Bool = false) -> Bool {
+        let view = terminalView
+        guard keyboardParked, !view.isMouseCaptured, !handle || parkedSelection != nil,
+              let surface = view.surface else { return false }
+        let location = gesture.location(in: view)
+        switch gesture.state {
+        case .began:
+            guard let cell = parkedCell(at: location) else { return false }
+            if handle {
+                guard let selection = parkedSelection,
+                      let which = (gesture.view as? Ghostty.SelectionHandleView)?.position ?? view.hitSelectionHandle(at: location)
+                else { return false }
+                view.activeHandleDrag = which
+                let leading = min(selection.anchor, selection.head)
+                let trailing = max(selection.anchor, selection.head)
+                selection.anchor = which == .start ? trailing : leading
+                selection.head = which == .start ? leading : trailing
+                view.showSelectionMagnifier(at: location, for: which)
+            } else {
+                guard !view.suppressSelectionUntilTouchEnd else { return true }
+                view.isSelecting = true
+                parkedSelection?.timer?.invalidate()
+                view.hideSelectionHandles(animated: false)
+                parkedSelection = ParkedSelection(cell: cell, location: location)
+                view.showCaptureMagnifier(at: location)
+                view.triggerHapticFeedback()
+            }
+            moveParkedSelection(to: location)
+        case .changed:
+            guard view.isSelecting || view.activeHandleDrag != nil else { return true }
+            moveParkedSelection(to: location)
+            if let which = view.activeHandleDrag {
+                view.updateSelectionMagnifier(at: location, for: which)
+            } else {
+                view.updateCaptureMagnifier(at: location)
+            }
+        case .ended, .cancelled, .failed:
+            guard let selection = parkedSelection else { return true }
+            selection.timer?.invalidate()
+            selection.timer = nil
+            view.activeHandleDrag = nil
+            view.isSelecting = false
+            view.hideSelectionMagnifier()
+            if selection.nativeDrag {
+                view.sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_LEFT)
+                selection.nativeDrag = false
+            } else if gesture.state == .ended, SettingsStore.shared.value(Settings.Selection.copyOnSelect) {
+                view.copy(nil)
+            }
+            if gesture.state == .ended, ghostty_surface_has_selection(surface) {
+                view.selectionWasTouchInitiated = true
+                view.presentTransientEditMenu(at: location)
+                view.syncSelectionHandlesForSurfaceActivity()
+            }
+        default: break
+        }
+        return true
+    }
+
+    private func parkedCell(at point: CGPoint) -> Int? {
+        let view = terminalView
+        guard let bar = view.scrollbar, let size = view.surfaceSize, bar.total > 0,
+              size.columns > 0, size.cell_width_px > 0, size.cell_height_px > 0 else { return nil }
+        let scale = view.contentScaleFactor
+        let x = (point.x - CGFloat(PaddingManager.shared.effectivePaddingX)) * scale
+        let pad = HerdrGeometry.padding(PaddingManager.shared.effectivePaddingY, scale: scale) + view.topInsetPoints
+        let y = (point.y - pad) * scale + view.smoothScrollOffset
+        let col = min(Int(size.columns) - 1, max(0, Int(x / CGFloat(size.cell_width_px))))
+        let row = min(Int(bar.total) - 1, lastSentRow + max(0, Int(y / CGFloat(size.cell_height_px))))
+        return row * Int(size.columns) + col
+    }
+
+    private func moveParkedSelection(to location: CGPoint) {
+        guard let selection = parkedSelection, let head = parkedCell(at: location),
+              let size = terminalView.surfaceSize, let bar = terminalView.scrollbar,
+              let surface = terminalView.surface, size.columns > 0, bar.len > 0, bar.total >= bar.len else { return }
+        selection.location = location
+        updateSelectionTimer(selection)
+        // A handle often begins on its own cell. Replacing the existing
+        // range with that single cell would lose the opposite endpoint.
+        guard !selection.applied || head != selection.head else { return }
+        let columns = Int(size.columns)
+        let active = Int(bar.total - bar.len)
+        let top = lastSentRow
+        let rows = Int(bar.len)
+        func point(_ cell: Int) -> ghostty_point_s? {
+            let row = cell / columns
+            var p = ghostty_point_s()
+            p.coord = GHOSTTY_POINT_COORD_EXACT
+            p.x = UInt32(cell % columns)
+            if row >= active {
+                p.tag = GHOSTTY_POINT_ACTIVE
+                p.y = UInt32(row - active)
+            } else if row >= top && row < top + rows {
+                p.tag = GHOSTTY_POINT_VIEWPORT
+                p.y = UInt32(row - top)
+            } else {
+                return nil
+            }
+            return p
+        }
+
+        if let a = point(selection.anchor), let b = point(head) {
+            var range = ghostty_selection_s()
+            range.top_left = a
+            range.bottom_right = b
+            _ = ghostty_surface_set_selection(surface, range)
+        } else {
+            // Farther back in history, neither the live grid nor the SDK's
+            // viewport coordinates cover the entire drawable. Pin the fixed
+            // end in Ghostty and address the other end from its nearest row.
+            let row = head / columns
+            let shift = max(0, row - top - rows + 1)
+            let fraction = terminalView.smoothScrollOffset
+            if !selection.nativeDrag, selection.applied {
+                selection.nativeDrag = ghostty_surface_selection_handle_drag_begin(surface, selection.head < selection.anchor)
+            }
+            if shift > 0 { ghostty_surface_scroll_to_row_smooth(surface, UInt(top + shift), 0) }
+            if selection.nativeDrag {
+                let scale = terminalView.contentScaleFactor
+                let pad = HerdrGeometry.padding(PaddingManager.shared.effectivePaddingY, scale: scale) + terminalView.topInsetPoints
+                let y = (CGFloat(row - top - shift) + 0.5) * CGFloat(size.cell_height_px)
+                // A held finger still advances by one row on each timer tick.
+                // Ghostty filters identical cursor samples, so alternate within
+                // the target cell to keep the pinned drag moving.
+                selection.alternateSample.toggle()
+                let pos = pad + (y - (shift == 0 ? fraction : 0)) / scale
+                let sample = max(2, pos) + (selection.alternateSample ? 1 : 0)
+                ghostty_surface_mouse_pos(surface, location.x, sample, Ghostty.Input.Mods.none.cMods)
+            } else {
+                var range = ghostty_selection_s()
+                range.top_left.tag = GHOSTTY_POINT_VIEWPORT
+                range.top_left.coord = GHOSTTY_POINT_COORD_EXACT
+                range.top_left.x = UInt32(head % columns)
+                range.top_left.y = UInt32(row - top - shift)
+                range.bottom_right = range.top_left
+                _ = ghostty_surface_set_selection(surface, range)
+            }
+            if shift > 0 { ghostty_surface_scroll_to_row_smooth(surface, UInt(top), fraction) }
+        }
+        selection.head = head
+        selection.applied = true
+        terminalView.updateSelectionHandlePositions()
+    }
+
+    private func updateSelectionTimer(_ selection: ParkedSelection) {
+        if selectionEdge(at: selection.location) == 0 {
+            selection.timer?.invalidate()
+            selection.timer = nil
+        } else if selection.timer == nil {
+            let timer = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self, self.window != nil, self.keyboardParked,
+                          self.terminalView.isActivelySelecting, let selection = self.parkedSelection else {
+                        timer.invalidate()
+                        return
+                    }
+                    let rowHeight = self.terminalView.cellSize.height / self.scrollCoordinateScale
+                    let delta = self.selectionEdge(at: selection.location) * rowHeight
+                    let y = self.clampedScrollModelOffsetY(self.scrollView.contentOffset.y + delta)
+                    guard y != self.scrollView.contentOffset.y else {
+                        timer.invalidate()
+                        selection.timer = nil
+                        return
+                    }
+                    self.setContentOffsetFromTerminalSync(CGPoint(x: 0, y: y))
+                    self.handleLiveScroll()
+                    self.moveParkedSelection(to: selection.location)
+                }
+            }
+            selection.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    private func selectionEdge(at point: CGPoint) -> CGFloat {
+        guard let window else { return 0 }
+        let frame = terminalView.convert(window.safeAreaLayoutGuide.layoutFrame, from: window).intersection(terminalView.bounds)
+        if point.y < frame.minY + 16 { return -1 }
+        if point.y > frame.maxY - 16 { return 1 }
+        return 0
+    }
+}
