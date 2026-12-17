@@ -245,7 +245,11 @@ final class TerminalKeyboardAccessoryController: NSObject {
     /// slot, which gets no keyboard backdrop of its own.
     var glassBarCarriesTouchToolbar: Bool {
         let manager = KeyboardToolbarManager.shared
-        // UIKit lifts any accessory above the Duo's fold, away from the keys.
+        // On the Duo inner display UIKit can restore the keys without their
+        // accessory after a locked install. Use the keyboard's built-in glass
+        // row there, just as in laptop pose. The row and keys then share one
+        // input view and one intrinsic height, even before a fold region exists.
+        if DuoHingeEvents.hasHinge && !DuoHingeEvents.isFrontDisplay { return false }
         return usesFullTouchKeyboard && host?.keyboardSoftwareKeyboardRequest == nil
             && touchKeyboardPlacement == .docked && !foldDocksTouchKeyboard
             && manager.toolbarStyle.resolved == .glassBar
@@ -1130,6 +1134,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
     private var presentedToolbarView: UIView? {
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         if usesTouchKeyboardToolbar { return touchKeyboardToolbarInputView }
+        // An outgoing accessory can stay attached during a display handoff.
+        // An inline row is already included in the touch keyboard's frame.
+        if usesFullTouchKeyboard && !glassBarCarriesTouchToolbar { return nil }
         if foldToolbarMounted { return foldToolbarHost }
         #endif
         return keyboardAccessory
@@ -1867,11 +1874,17 @@ final class TerminalKeyboardAccessoryController: NSObject {
             let sizeObserver = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
                     #if !os(visionOS) && !targetEnvironment(macCatalyst)
-                    // Before resizing, so the reload that resize asks for joins the handoff's.
-                    // Initial hinge discovery at launch only resizes; it is not a display handoff.
-                    if note.name == .duoDisplayDidChange, DuoHingeEvents.isSwitchingDisplay,
-                       let host = self?.host, host.keyboardHostView.window != nil, host.keyboardExpectsFocus {
-                        self?.requestHandoffRefresh(display: true)
+                    // Hinge discovery can come after UIKit requested keys only.
+                    // Move the row into the keyboard immediately and retire the
+                    // old accessory once layout settles, even without a switch.
+                    if note.name == .duoDisplayDidChange, let self,
+                       let host = self.host, host.keyboardHostView.window != nil, host.keyboardExpectsFocus {
+                        let switching = DuoHingeEvents.isSwitchingDisplay
+                        let changesRow = self.glassBarWasCarried != self.glassBarCarriesTouchToolbar
+                        if switching || changesRow {
+                            self.requestHandoffRefresh(display: switching)
+                            self.refreshTouchKeyboardToolbarRow()
+                        }
                     }
                     #endif
                     // A display change always resizes: this observer alone answers it.
