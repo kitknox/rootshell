@@ -112,6 +112,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     private var scrollbackDepth: CGFloat = 0
     private let slidingKeyboard = SlidingSurface()
     private let slidingToolbar = SlidingSurface()
+    private let slidingBackdrop = SlidingSurface()
     private var hideInScrollback = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
     private var resizeGridInScrollback = SettingsStore.shared.value(Settings.KeyboardToolbar.resizeGridInScrollback)
 
@@ -169,6 +170,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         // With an integrated toolbar there is no accessory to locate it by.
         var keyboard = slidingKeyboard.view
         var container = bar?.superview ?? gestures.superview
+        var backdrop = slidingBackdrop.view
         if refreshHost || keyboard?.window == nil || container?.window == nil {
             let hint: UIView? = bar ?? (touchKeyboardInputView as UIView?)
             let windows = SystemShiftReader.shared.keyboardWindows(for: window, near: hint)
@@ -180,6 +182,20 @@ final class TerminalKeyboardAccessoryController: NSObject {
             }
             container = bar?.superview ?? hosts.first {
                 !$0.isHidden && NSStringFromClass(type(of: $0)) == "UIKeyboardItemContainerView"
+            } ?? hosts.first { candidate in
+                // iOS 18 uses a second input-set host for the stationary
+                // placeholder, including when there is no accessory.
+                guard !candidate.isHidden, candidate !== keyboard,
+                      candidate.window?.windowScene === window.windowScene,
+                      NSStringFromClass(type(of: candidate)) == "UIInputSetHostView" else { return false }
+                return candidate.subviews.contains {
+                    NSStringFromClass(type(of: $0)) == "_UIRemoteKeyboardPlaceholderView"
+                }
+            }
+            // The iOS 18 accessory backdrop is a sibling of the toolbar.
+            // Keep the placeholder and the touch shield stationary.
+            backdrop = container?.subviews.first {
+                NSStringFromClass(type(of: $0)) == "UIKBInputBackdropView"
             }
         }
         guard let keyboard, let renderingWindow = keyboard.window, let parent = container, parent.window != nil,
@@ -226,6 +242,11 @@ final class TerminalKeyboardAccessoryController: NSObject {
         } else {
             slidingToolbar.restore()
         }
+        if let backdrop {
+            slidingBackdrop.move(backdrop, down: shift)
+        } else {
+            slidingBackdrop.restore()
+        }
         if keyboardSlide.exposedHeight != scrollbackDepth { keyboardSlide.exposedHeight = scrollbackDepth }
         reportVisibleUnderlap(scrollbackDepth)
     }
@@ -243,6 +264,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         scrollbackGestures?.removeFromSuperview()
         if blocksOnscreenKeys { reportVisibleUnderlap(0) }
         slidingKeyboard.restore()
+        slidingBackdrop.restore()
         slidingToolbar.restore()
     }
 
