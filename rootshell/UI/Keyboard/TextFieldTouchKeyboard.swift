@@ -115,6 +115,8 @@ final class TextFieldTouchKeyboard: NSObject {
         let retargeted = presentation.host.target !== field
         presentation.host.target = field as? (UIView & UITextInput)
         if retargeted { presentation.keyboard.dictationTargetDidChange() }
+        // An address or ASCII field gets a Latin layout.
+        presentation.keyboard.hostInputDidChange()
         // A field that took the terminal toolbar with Apple's keyboard keeps it.
         presentation.keyboard.textFieldMode = field is KeyboardButtonDelegate ? .toolbar : .keysOnly
         presentation.keyboard.updateSuggestions()
@@ -187,6 +189,16 @@ final class TextInputTouchKeyboardHost: TerminalTouchKeyboardHost {
     }
 
     var touchKeyboardCanSend: Bool { target?.isFirstResponder == true && target?.window != nil }
+
+    var touchKeyboardTakesLatinOnly: Bool {
+        if let field = target as? UITextField {
+            return field.keyboardType.takesLatinLettersOnly(holding: field.textContentType)
+        }
+        if let view = target as? UITextView {
+            return view.keyboardType.takesLatinLettersOnly(holding: view.textContentType)
+        }
+        return false
+    }
 
     var touchKeyboardSuggestionContext: TerminalTouchKeyboardModel.SuggestionContext? {
         guard let line = typingContext() else { return nil }

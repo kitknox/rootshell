@@ -1658,6 +1658,51 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         }
     }
 
+    func testAddressAndASCIIFieldsTakeLatinLettersOnly() {
+        for type in [UIKeyboardType.URL, .emailAddress, .asciiCapable, .numbersAndPunctuation] {
+            XCTAssertTrue(type.takesLatinLettersOnly, "\(type.rawValue)")
+        }
+        for type in [UIKeyboardType.default, .webSearch, .twitter, .namePhonePad, .numberPad, .decimalPad] {
+            XCTAssertFalse(type.takesLatinLettersOnly, "\(type.rawValue)")
+        }
+    }
+
+    func testAFieldWithNoKeyboardTypeIsJudgedByItsContent() {
+        // An address or an account name is Latin text even where the field names no keyboard.
+        for content in [UITextContentType.URL, .emailAddress, .username] {
+            XCTAssertTrue(UIKeyboardType.default.takesLatinLettersOnly(holding: content), content.rawValue)
+        }
+        // A person's name, or nothing, is not.
+        for content in [UITextContentType.name, .nickname, .givenName, .organizationName, .fullStreetAddress, nil] {
+            XCTAssertFalse(UIKeyboardType.default.takesLatinLettersOnly(holding: content), content?.rawValue ?? "nil")
+        }
+        // The browser's address field is a search field too: its keyboard type keeps the user's script.
+        XCTAssertFalse(UIKeyboardType.webSearch.takesLatinLettersOnly(holding: .URL))
+        XCTAssertFalse(UIKeyboardType.twitter.takesLatinLettersOnly(holding: .username))
+        // A Latin keyboard type needs no help from the content.
+        for type in [UIKeyboardType.URL, .emailAddress, .asciiCapable, .numbersAndPunctuation] {
+            XCTAssertTrue(type.takesLatinLettersOnly(holding: nil), "\(type.rawValue)")
+            XCTAssertTrue(type.takesLatinLettersOnly(holding: .name), "\(type.rawValue)")
+        }
+    }
+
+    func testLatinOnlyFieldsShowALatinLayout() {
+        typealias Layout = Model.Layout
+        XCTAssertEqual(Layout.us.latinLayout([]), .us)
+        // A Latin layout stays as it is, whatever else is enabled.
+        XCTAssertEqual(Layout.german.latinLayout(["us", "ukrainian"]), .german)
+        // Another script gives way to the first Latin layout beside it.
+        XCTAssertEqual(Layout.ukrainian.latinLayout(["ukrainian", "german", "us"]), .german)
+        XCTAssertEqual(Layout.ukrainian.latinLayout(["us", "ukrainian"]), .us)
+        XCTAssertEqual(Layout.ukrainian.latinLayout([]), .us)
+        XCTAssertEqual(Layout.ukrainian.latinLayout(["klingon"]), .us)
+        for layout in Layout.allCases {
+            for stored in [[], ["ukrainian"], Layout.allCases.reversed().map(\.rawValue)] {
+                XCTAssertTrue(layout.latinLayout(stored).isLatin)
+            }
+        }
+    }
+
     func testSplitRowsKeepEveryKeyOnEveryPage() {
         for page in Model.Page.allCases {
             let rows = Model.rows(page: page)

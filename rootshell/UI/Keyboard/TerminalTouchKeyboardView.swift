@@ -33,6 +33,9 @@ protocol TerminalTouchKeyboardHost: AnyObject {
     var touchKeyboardPredictionContext: TerminalTouchKeyboardModel.PredictionSnapshot? { get }
     /// Modifiers held outside the keyboard, on a toolbar above it, that join its next key.
     var touchKeyboardHeldModifiers: KeyModifiers { get }
+    /// Whether the host takes Latin letters only: an address or ASCII field,
+    /// or a terminal with Force ASCII Keyboard on.
+    var touchKeyboardTakesLatinOnly: Bool { get }
     func touchKeyboardInsert(_ text: String)
     /// Offers a key about to be inserted as text to the host's shortcuts, with
     /// the keyboard's own modifiers. True when the host consumed it.
@@ -55,6 +58,7 @@ extension TerminalTouchKeyboardHost {
     func touchKeyboardAppearanceDidChange() {}
     var touchKeyboardPredictionContext: TerminalTouchKeyboardModel.PredictionSnapshot? { nil }
     var touchKeyboardHeldModifiers: KeyModifiers { [] }
+    var touchKeyboardTakesLatinOnly: Bool { false }
     func touchKeyboardConsumeShortcut(_ key: String, modifiers: KeyModifiers) -> Bool { false }
     func touchKeyboardSend(_ key: String, modifiers: KeyModifiers) {
         touchKeyboardSend(key, modifiers: modifiers, shifted: nil)
@@ -321,6 +325,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         didSet {
             updateAppearance()
             if toolPage == .dictation { configureDictationPane() }
+            hostInputDidChange()
         }
     }
     private var palette: TerminalTouchKeyboardPalette?
@@ -797,7 +802,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var observations = Set<AnyCancellable>()
     private var heightConstraint: NSLayoutConstraint!
     private var previousWidth: CGFloat = 0
-    private var layout = SettingsStore.shared.value(Settings.Keyboard.touchLayout)
+    private(set) var layout = SettingsStore.shared.value(Settings.Keyboard.touchLayout)
+    /// The host takes Latin letters only, so a Latin layout stands in for the
+    /// one it would show and the layout key is gone. Neither the default nor
+    /// the choice made with the key is touched.
+    private var latinOnly = false
     /// What the layout key steps through. The key shows with two or more.
     private var enabledLayouts = SettingsStore.shared.value(Settings.Keyboard.touchLayout)
         .enabledLayouts(SettingsStore.shared.value(Settings.Keyboard.touchLayouts))
@@ -1304,10 +1313,12 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         let defaultLayout = SettingsStore.shared.value(Settings.Keyboard.touchLayout)
         let storedLayouts = SettingsStore.shared.value(Settings.Keyboard.touchLayouts)
-        let layout = defaultLayout.shown(choice: chosenLayout, stored: storedLayouts)
+        latinOnly = host?.touchKeyboardTakesLatinOnly == true
+        let shownLayout = defaultLayout.shown(choice: chosenLayout, stored: storedLayouts)
         // A choice Settings took out of the enabled layouts is over.
-        if layout != chosenLayout { chosenLayout = nil }
-        let enabledLayouts = defaultLayout.enabledLayouts(storedLayouts)
+        if shownLayout != chosenLayout { chosenLayout = nil }
+        let layout = latinOnly && !shownLayout.isLatin ? defaultLayout.latinLayout(storedLayouts) : shownLayout
+        let enabledLayouts = latinOnly ? [layout] : defaultLayout.enabledLayouts(storedLayouts)
         // The layout key is a key like 123: Ctrl, then the key, then a letter is one chord.
         if self.layout != layout || self.enabledLayouts != enabledLayouts {
             cancelInteraction(preservingModifiers: true)
@@ -1365,6 +1376,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             invalidateIntrinsicContentSize()
             onHeightChanged?()
         }
+    }
+
+    /// The host or the field it types into changed, and with it whether
+    /// only Latin letters belong.
+    func hostInputDidChange() {
+        guard (host?.touchKeyboardTakesLatinOnly == true) != latinOnly else { return }
+        refreshSettings()
     }
 
     private func updateAppearance() {
@@ -3176,7 +3194,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         // The layouts the layout key steps through come first, in its order.
         let enabled = showsLayoutKey ? enabledLayouts : []
-        let others = Model.Layout.allCases.filter { !enabled.contains($0) }
+        let others = Model.Layout.allCases.filter { !enabled.contains($0) && (!latinOnly || $0.isLatin) }
         let layouts: [UIMenuElement] = enabled.isEmpty ? others.map(action)
             : [UIMenu(options: .displayInline, children: enabled.map(action))] + others.map(action)
         menus.append(UIMenu(title: String(localized: "Layout"), subtitle: currentLayout.displayName,

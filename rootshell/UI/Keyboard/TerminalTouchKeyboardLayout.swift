@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 nonisolated extension TerminalTouchKeyboardModel {
     /// Letter-page arrangements. Raw values are persisted. A Latin layout keeps
@@ -165,6 +166,12 @@ nonisolated extension TerminalTouchKeyboardModel {
             if !layouts.contains(self) { layouts.insert(self, at: 0) }
             if !layouts.contains(where: \.isLatin) { layouts.append(.us) }
             return layouts
+        }
+
+        /// The layout to show where only Latin letters belong: this one, or the
+        /// first Latin one the layout key steps through.
+        func latinLayout(_ stored: [String]) -> Layout {
+            isLatin ? self : enabledLayouts(stored).first(where: \.isLatin) ?? .us
         }
 
         /// The layout a keyboard shows when this one is the default and its tab
@@ -405,5 +412,26 @@ nonisolated extension TerminalTouchKeyboardModel {
                 "г": "ґ г", "і": "ї і", "є": "' ʼ є"
             ],
         ]
+    }
+}
+
+nonisolated extension UIKeyboardType {
+    /// Whether a field of this type is for Latin text: an address, or one that
+    /// asks for ASCII. Another script's layout would type nothing it accepts.
+    var takesLatinLettersOnly: Bool {
+        switch self {
+        case .URL, .emailAddress, .asciiCapable, .numbersAndPunctuation: true
+        default: false
+        }
+    }
+
+    /// The same for a field that also says what it holds. One that names no
+    /// keyboard is judged by that: an address or an account name is Latin
+    /// text. A keyboard it did name stands, so a search field that takes
+    /// addresses too keeps the user's script.
+    func takesLatinLettersOnly(holding content: UITextContentType?) -> Bool {
+        if takesLatinLettersOnly { return true }
+        guard self == .default, let content else { return false }
+        return content == .URL || content == .emailAddress || content == .username
     }
 }
