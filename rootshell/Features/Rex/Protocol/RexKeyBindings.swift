@@ -127,14 +127,20 @@ nonisolated struct RexKeyPress: Equatable, Sendable {
     /// What the key types without shift, in lower case. 0 if nothing.
     var codepoint: UInt32
 
-    /// Without a codepoint from the layout, the key's US legend stands in.
+    /// Without a codepoint from the layout, the key's US legend stands in. In
+    /// a chord it also stands in for a Cyrillic letter, so `ctrl+c` holds on a
+    /// Cyrillic layout, as it does for this app's own shortcuts.
     init(key: String, mods: RexKeyStroke.Mods, codepoint: UInt32) {
         self.key = key
         self.mods = mods
+        let legend = Self.usCodepoint(for: key)
         if codepoint != 0, let scalar = UnicodeScalar(codepoint) {
-            self.codepoint = String(scalar).lowercased().unicodeScalars.first?.value ?? codepoint
+            let isChord = PositionalKeyMap.isChord(
+                control: mods.contains(.ctrl), alt: mods.contains(.alt), command: mods.contains(.cmd))
+            self.codepoint = isChord && legend != 0 && PositionalKeyMap.latinKey(for: Character(scalar)) != nil
+                ? legend : String(scalar).lowercased().unicodeScalars.first?.value ?? codepoint
         } else {
-            self.codepoint = Self.usCodepoint(for: key)
+            self.codepoint = legend
         }
     }
 

@@ -3029,8 +3029,11 @@ extension Ghostty.TerminalView {
 
     /// Named keys resolve by HID usage. A shifted symbol is its base key plus
     /// Shift. A capital is only its letter: the system keyboard cannot tell
-    /// Caps Lock from Shift, so a chord's Shift comes from the toolbar. Nil
-    /// when the text names no key.
+    /// Caps Lock from Shift, so a chord's Shift comes from the toolbar. Another
+    /// script's letter is the QWERTY key in its place, which is the key a
+    /// hardware keyboard reports for it. That holds without a modifier too:
+    /// what gets here is a Command chord or the second key of a sequence, and
+    /// both name a key. Nil when the text names no key.
     private func softwareKey(for text: String, modifiers: KeyModifiers) -> SoftwareKey? {
         let usage: UIKeyboardHIDUsage?
         switch text {
@@ -3044,6 +3047,7 @@ extension Ghostty.TerminalView {
             return KeyCode(hidUsage: usage).map { SoftwareKey(code: $0, modifiers: modifiers, character: nil) }
         }
         guard text.count == 1, var character = text.lowercased().first else { return nil }
+        character = PositionalKeyMap.latinKey(for: character) ?? character
         var folded = modifiers
         if let base = HardwareKeyboardText.unshiftedCharacter(character) {
             character = base

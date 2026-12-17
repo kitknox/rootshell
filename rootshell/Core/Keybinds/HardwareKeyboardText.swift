@@ -109,3 +109,60 @@ enum HardwareKeyboardText {
         ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?", "`": "~"
     ]
 }
+
+/// The QWERTY key under a letter that arrived without a key code. A chord
+/// from a software keyboard names a key, not text: ⌃с on a Cyrillic layout is
+/// ⌃C, as it already is on a hardware keyboard, whose key code says so.
+/// Typed text, with or without Shift, stays text. The one plain key that is
+/// mapped is the second key of a shortcut sequence, which the keybind table
+/// is asked about by key.
+nonisolated enum PositionalKeyMap {
+    /// Whether a key pressed with these modifiers is a chord. Shift alone
+    /// types a capital.
+    static func isChord(control: Bool, alt: Bool, command: Bool) -> Bool {
+        control || alt || command
+    }
+
+    /// The key a chord names: `latinKey(for:)` when `modifiers` make the
+    /// press a chord, nil when they leave it text.
+    static func chordKey(for text: String, modifiers: UIKeyModifierFlags) -> String? {
+        isChord(control: modifiers.contains(.control), alt: modifiers.contains(.alternate),
+                command: modifiers.contains(.command)) ? latinKey(for: text) : nil
+    }
+
+    /// The US key in a Cyrillic letter's position; nil for anything else. A
+    /// capital is its key's capital, as a Latin capital would arrive, and the
+    /// key itself where that is punctuation: a chord's Shift comes from its
+    /// modifiers.
+    static func latinKey(for character: Character) -> Character? {
+        if let key = keys[character] { return key }
+        let lowercased = String(character).lowercased()
+        guard lowercased.count == 1, let letter = lowercased.first, letter != character,
+              let key = keys[letter] else { return nil }
+        return key.isLetter ? String(key).uppercased().first : key
+    }
+
+    /// `latinKey(for:)` for text that is exactly one character.
+    static func latinKey(for text: String) -> String? {
+        guard text.count == 1, let character = text.first else { return nil }
+        return latinKey(for: character).map(String.init)
+    }
+
+    /// Apple's Ukrainian – PC and Russian – PC layouts against US, key for
+    /// key. The two share every key they both use: і, ї and є sit where
+    /// Russian has ы, ъ and э, and ґ where it has ё. Their apostrophe is not
+    /// a letter and stays text.
+    private static let keys: [Character: Character] = {
+        let rows = [
+            ("йцукенгшщзхъ", "qwertyuiop[]"),
+            ("фывапролджэ", "asdfghjkl;'"),
+            ("ячсмитьбю", "zxcvbnm,."),
+            ("іїєёґ", "s]'``")
+        ]
+        var keys: [Character: Character] = [:]
+        for (letters, row) in rows {
+            for (letter, key) in zip(letters, row) { keys[letter] = key }
+        }
+        return keys
+    }()
+}

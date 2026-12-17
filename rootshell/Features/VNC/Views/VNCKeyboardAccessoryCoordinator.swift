@@ -796,11 +796,15 @@ extension VNCKeyboardAccessoryCoordinator: KeyboardButtonDelegate {
                 keysym: keysym))
             return
         }
-        if key.count == 1, let char = key.first {
+        if key.count == 1, var char = key.first {
+            // A chord names a key: another script's letter is sent as the
+            // QWERTY key in its place, as the terminal sends it.
+            let chordKey = PositionalKeyMap.chordKey(for: key, modifiers: modifiers.uiKeyModifierFlags)?.first
+            char = chordKey ?? char
             // Shifted characters carry the shifted keysym (like a real
             // keyboard) with the Shift modifier still pressed around them.
             let effective = modifiers.contains(.shift)
-                ? shifted ?? Ghostty.TerminalView.shiftedCharacter(char)
+                ? (chordKey == nil ? shifted : nil) ?? Ghostty.TerminalView.shiftedCharacter(char)
                 : char
             sendStroke(KeyStroke(
                 modifiers: Self.modifierKeysyms(

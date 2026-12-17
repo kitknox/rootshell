@@ -664,6 +664,11 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertEqual(RexKeyPress(.named("key_h", mods: "ctrl"))?.codepoint, 104)
         XCTAssertEqual(RexKeyPress(.named("bracket_left"))?.codepoint, 91)
         XCTAssertEqual(RexKeyPress(.named("arrow_up"))?.codepoint, 0)
+        // A chord on a Cyrillic layout is its key's US legend; plain typing is not.
+        XCTAssertEqual(RexKeyPress(key: "key_c", mods: .ctrl, codepoint: 0x441).codepoint, 99)
+        XCTAssertEqual(RexKeyPress(key: "key_c", mods: [.alt, .shift], codepoint: 0x421).codepoint, 99)
+        XCTAssertEqual(RexKeyPress(key: "key_c", mods: .shift, codepoint: 0x441).codepoint, 0x441)
+        XCTAssertEqual(RexKeyPress(key: "semicolon", mods: .ctrl, codepoint: 0xF6).codepoint, 0xF6)
         XCTAssertEqual(RexKeyPress(.text("h")), RexKeyPress(key: "unidentified", mods: [], codepoint: 104))
         XCTAssertEqual(RexKeyPress(.text("H")), RexKeyPress(key: "unidentified", mods: .shift, codepoint: 104))
         XCTAssertEqual(RexKeyPress(.text("{")), RexKeyPress(key: "unidentified", mods: .shift, codepoint: 91))
