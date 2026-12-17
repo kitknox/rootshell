@@ -4,6 +4,50 @@ import CoreImage
 import XCTest
 
 final class VNCPictureInPictureTests: XCTestCase {
+    func testManualControllerReusedOnlyForSameForegroundSource() {
+        let policy = VNCPictureLifecycle.idleController(sameSource:automatic:background:)
+        XCTAssertEqual(policy(true, false, false), .reuse)
+        XCTAssertEqual(policy(true, false, true), .discard)
+        XCTAssertEqual(policy(false, false, false), .discard)
+        XCTAssertEqual(policy(true, true, true), .reuse)
+        XCTAssertEqual(policy(false, true, false), .prepare)
+    }
+
+    func testRepeatedManualStartsAfterRestoration() {
+        var lifecycle = VNCPictureLifecycle.idle
+        for _ in 0..<5 {
+            XCTAssertEqual(lifecycle.toggle(), .start)
+            XCTAssertEqual(lifecycle.toggle(), .none)
+            lifecycle = .active
+            lifecycle.willStop()
+            lifecycle.didStop()
+            XCTAssertEqual(lifecycle, .idle)
+        }
+    }
+
+    func testTapDuringRestoreStartsOnceAfterStopAndActivation() {
+        var lifecycle = VNCPictureLifecycle.active
+        lifecycle.willStop()
+        XCTAssertEqual(lifecycle.toggle(), .none)
+        lifecycle.willStop()
+        XCTAssertFalse(lifecycle.resumeIfReady(foreground: true))
+        lifecycle.didStop()
+        XCTAssertFalse(lifecycle.resumeIfReady(foreground: false))
+        XCTAssertEqual(lifecycle.toggle(), .none)
+        XCTAssertTrue(lifecycle.resumeIfReady(foreground: true))
+        XCTAssertFalse(lifecycle.resumeIfReady(foreground: true))
+        XCTAssertEqual(lifecycle, .startingManually)
+    }
+
+    func testToolbarStopDoesNotRestartWithoutAnotherTap() {
+        var lifecycle = VNCPictureLifecycle.active
+        XCTAssertEqual(lifecycle.toggle(), .stop)
+        lifecycle.willStop()
+        lifecycle.didStop()
+        XCTAssertFalse(lifecycle.resumeIfReady(foreground: true))
+        XCTAssertEqual(lifecycle, .idle)
+    }
+
     func testRendererRejectsUnboundedAndEmptyPictures() async {
         let renderer = VNCPictureRenderer()
         let infinite = await renderer.render(CIImage(color: .white))

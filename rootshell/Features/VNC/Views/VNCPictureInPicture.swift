@@ -23,7 +23,7 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
     private var content: AVPictureInPictureVideoCallViewController?
     private weak var video: PictureView?
     private var startTimeout: Task<Void, Never>?
-    private var manualStart = false
+    private var lifecycle = VNCPictureLifecycle.idle
     private var stream: Task<Void, Never>?
     private var releaseAudio: (@Sendable () -> Void)?
     private let logger = Logger(subsystem: "com.rootshell", category: "VNCPictureInPicture")
@@ -36,6 +36,12 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
         NotificationCenter.default.addObserver(
             self, selector: #selector(updateAutomaticStart),
             name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateAutomaticStart),
+            name: UIScene.didActivateNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sceneDeactivating(_:)),
+            name: UIScene.willDeactivateNotification, object: nil)
         // Settings can be changed from another scene while the source
         // scene is inactive and its SwiftUI updates are deferred.
         NotificationCenter.default.addObserver(
@@ -58,26 +64,54 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
         updateAutomaticStart()
     }
 
+    private var automatic: Bool {
+        SettingsStore.shared.value(Settings.ScreenSharing.automaticPictureInPicture)
+    }
+
+    @objc private func sceneDeactivating(_ notification: Notification) {
+        // Full-screen content can enter PiP even when inline auto-start is off.
+        guard let scene = notification.object as? UIScene, scene === source?.window?.windowScene,
+              lifecycle == .idle, !automatic else { return }
+        reset()
+    }
+
     @objc private func updateAutomaticStart() {
-        guard stream == nil, !manualStart else { return }
-        // A full-screen source can enter PiP on its own. Keep no idle
-        // controller at all unless the user opted in.
-        guard SettingsStore.shared.value(Settings.ScreenSharing.automaticPictureInPicture),
-              let candidate, candidate.presentsLivePicture, candidate.window != nil,
+        if lifecycle == .waitingForForeground {
+            guard let source, source.presentsLivePicture, let scene = source.window?.windowScene,
+                  candidate == nil || candidate === source,
+                  UIApplication.shared.isProtectedDataAvailable else {
+                reset()
+                return
+            }
+            if lifecycle.resumeIfReady(foreground: scene.activationState == .foregroundActive) {
+                startManually(for: source)
+            }
+            return
+        }
+        guard lifecycle == .idle else { return }
+        guard let candidate, candidate.presentsLivePicture, candidate.window != nil,
               UIApplication.shared.isProtectedDataAvailable else {
             reset()
             return
         }
-        if source !== candidate { prepare(for: candidate, automatic: true) }
+        let automatic = self.automatic
+        switch VNCPictureLifecycle.idleController(
+            sameSource: source === candidate, automatic: automatic,
+            background: candidate.window?.windowScene?.activationState == .background
+        ) {
+        case .reuse:
+            controller?.canStartPictureInPictureAutomaticallyFromInline = automatic
+        case .prepare:
+            prepare(for: candidate, automatic: true)
+        case .discard:
+            reset()
+        }
     }
 
     func toggle(for pane: VNCPaneView) {
-        if source === pane, let controller {
-            if stream != nil {
-                controller.stopPictureInPicture()
-                return
-            }
-            if manualStart { return }
+        if source === pane, let controller, lifecycle != .idle {
+            if lifecycle.toggle() == .stop { controller.stopPictureInPicture() }
+            return
         }
         guard pane.presentsLivePicture, pane.window != nil,
               UIApplication.shared.isProtectedDataAvailable else {
@@ -85,14 +119,20 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
             return
         }
         if source !== pane { prepare(for: pane, automatic: false) }
-        guard let controller else { return }
+        guard lifecycle.toggle() == .start else { return }
+        startManually(for: pane)
+    }
+
+    private func startManually(for pane: VNCPaneView) {
+        guard let controller else { startFailed(); return }
+        logger.debug("Waiting for PiP readiness")
         // AVKit may need a run-loop turn to register a newly created source.
-        manualStart = true
         startTimeout = Task { [weak pane] in
             for _ in 0..<30 {
                 guard !Task.isCancelled, let pane, pane.presentsLivePicture,
                       pane.window != nil else { break }
                 if controller.isPictureInPicturePossible {
+                    logger.debug("Requesting PiP start")
                     controller.startPictureInPicture()
                     // A request can be dropped without a delegate callback.
                     // willStart or failure cancels this timeout.
@@ -102,6 +142,7 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
                 try? await Task.sleep(for: .milliseconds(50))
             }
             guard !Task.isCancelled, controller === self.controller else { return }
+            logger.warning("PiP start timed out, possible: \(controller.isPictureInPicturePossible)")
             startFailed()
         }
     }
@@ -138,21 +179,26 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
         reset()
     }
 
-    private func reset() {
+    private func endPresentation() {
         startTimeout?.cancel()
         startTimeout = nil
-        manualStart = false
         stream?.cancel()
         stream = nil
         source?.session.isPictureInPictureActive = false
+        video?.displayLayer.sampleBufferRenderer.flush()
+        releaseAudio?()
+        releaseAudio = nil
+    }
+
+    private func reset() {
+        lifecycle = .idle
+        endPresentation()
         controller?.delegate = nil
         if controller?.isPictureInPictureActive == true { controller?.stopPictureInPicture() }
         controller?.contentSource = nil
         controller = nil
         content = nil
         source = nil
-        releaseAudio?()
-        releaseAudio = nil
     }
 
     func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
@@ -164,6 +210,11 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
             return
         }
         guard stream == nil else { return }
+        guard lifecycle == .startingManually || (lifecycle == .idle && automatic) else {
+            controller.stopPictureInPicture()
+            return
+        }
+        if lifecycle == .idle { lifecycle = .active }
         startTimeout?.cancel()
         startTimeout = nil
         // Preparing an automatic source must leave the bell and microphone
@@ -198,7 +249,9 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        if controller === self.controller { manualStart = false }
+        guard controller === self.controller, stream != nil else { return }
+        if lifecycle == .startingManually { lifecycle = .active }
+        logger.debug("PiP started")
     }
 
     func pictureInPictureController(_ controller: AVPictureInPictureController,
@@ -209,7 +262,7 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
     }
 
     private func startFailed() {
-        if manualStart { source?.pictureInPictureFailed = true }
+        if lifecycle == .startingManually { source?.pictureInPictureFailed = true }
         reset()
         if UIApplication.shared.applicationState == .active { updateAutomaticStart() }
     }
@@ -220,15 +273,28 @@ final class VNCPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
             completion(false)
             return
         }
+        lifecycle.willStop()
+        logger.debug("Restoring PiP source pane")
         NotificationCenter.default.post(name: .navigateToTerminal, object: nil,
                                         userInfo: ["tabID": tabID, "surfaceID": source.uuid])
         DispatchQueue.main.async { completion(source.isLogicallyFocused) }
     }
 
+    func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        guard controller === self.controller else { return }
+        lifecycle.willStop()
+    }
+
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         guard controller === self.controller else { return }
-        reset()
-        if UIApplication.shared.applicationState == .active { updateAutomaticStart() }
+        logger.debug("PiP stopped")
+        endPresentation()
+        lifecycle.didStop()
+        // Let AVKit unwind its delegate callback before requesting another start.
+        DispatchQueue.main.async {
+            guard controller === self.controller else { return }
+            self.updateAutomaticStart()
+        }
     }
 }
 
