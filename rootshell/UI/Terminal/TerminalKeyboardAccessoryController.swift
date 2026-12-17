@@ -105,6 +105,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     private let slidingKeyboard = SlidingSurface()
     private let slidingToolbar = SlidingSurface()
     private var hideInScrollback = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
+    private var resizeGridInScrollback = SettingsStore.shared.value(Settings.KeyboardToolbar.resizeGridInScrollback)
 
     var blocksOnscreenKeys: Bool { slidingKeyboard.view != nil }
     var visibleUnderlap: CGFloat { blocksOnscreenKeys ? scrollbackDepth : 0 }
@@ -1028,6 +1029,11 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     private func touchKeyboardSettingsDidChange() {
+        let resize = SettingsStore.shared.value(Settings.KeyboardToolbar.resizeGridInScrollback)
+        if resizeGridInScrollback != resize {
+            resizeGridInScrollback = resize
+            (host?.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView?.refreshKeyboardGrid()
+        }
         let hide = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
         if hideInScrollback != hide {
             hideInScrollback = hide

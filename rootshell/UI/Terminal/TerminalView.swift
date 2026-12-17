@@ -3246,6 +3246,12 @@ extension Ghostty {
             ghostty_surface_scroll_to_row_smooth(surface, UInt(row), Double(normalizedOffset))
         }
 
+        // Keep the drawable and keyboard travel fixed even when the grid
+        // uses the space vacated by the docked keyboard.
+        private var reservedKeyboardInset: CGFloat {
+            enclosingTerminalScrollView?.keyboardGridExpanded == true ? 0 : bottomUnderlap
+        }
+
         /// The portion of this surface's drawable that overlaps the window's
         /// bottom safe-area strip (the home-indicator region), in framebuffer
         /// pixels. We reserve this as a bottom inset so the grid stays above the
@@ -3258,7 +3264,7 @@ extension Ghostty {
         func currentBottomInsetPixels() -> Double {
             let scale = contentScaleFactor
             guard scale > 0 else { return 0 }
-            return visibleBottomInsetPixels() + Double(bottomUnderlap * scale)
+            return visibleBottomInsetPixels() + Double(reservedKeyboardInset * scale)
         }
 
         /// The bottom inset within the pane itself, without the band it draws
@@ -3282,7 +3288,7 @@ extension Ghostty {
             guard safeBottom > 0 else { return 0 }
             // The band drawn below the pane belongs to the underlap, not the strip.
             let frameInWindow = restingFrame(in: window)
-                .divided(atDistance: bottomUnderlap, from: .maxYEdge).remainder
+                .divided(atDistance: reservedKeyboardInset, from: .maxYEdge).remainder
             let stripTop = window.bounds.maxY - safeBottom
             let overlap = min(max(0, frameInWindow.maxY - stripTop), safeBottom)
             let scale = contentScaleFactor
@@ -6452,7 +6458,7 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
 
         // Calculate scroll indicator position and size, above any band drawn
         // under the toolbar and keyboard.
-        let viewHeight = bounds.height - bottomUnderlap
+        let viewHeight = bounds.height - reservedKeyboardInset
         let indicatorWidth: CGFloat = 4
         let inset: CGFloat = 2
 

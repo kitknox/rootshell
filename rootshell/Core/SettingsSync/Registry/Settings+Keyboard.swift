@@ -190,6 +190,10 @@ nonisolated extension Settings {
             "keyboardToolbarHideInScrollback", default: true, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "keyboard-toolbar-hide-in-scrollback",
             title: String(localized: "Hide Keyboard in Scrollback", comment: "Setting title"))
+        static let resizeGridInScrollback = SettingKey(
+            "keyboardToolbarResizeGridInScrollback", default: false, group: .keyboardToolbar, policy: .localByDefault,
+            configKey: "keyboard-toolbar-resize-grid-in-scrollback",
+            title: String(localized: "Resize Grid with Keyboard", comment: "Setting title"))
         /// The docked terminal keyboard shows the glass bar instead of its own toolbar row.
         static let glassBarWithTerminalKeyboard = SettingKey(
             "keyboardToolbarGlassBarWithTerminalKeyboard", default: false, group: .keyboardToolbar, policy: .localByDefault,
@@ -302,6 +306,7 @@ nonisolated extension Settings {
             minKeyWidthPhone.erased, minKeyWidthPad.erased, minKeyWidthDuoInner.erased, minKeyWidthDuoFront.erased,
             persistent.erased, showWithHardwareKeyboard.erased, arrowJoystickMode.erased,
             remoteScreenStripExpanded.erased, glassBarWithTerminalKeyboard.erased, hideInScrollback.erased,
+            resizeGridInScrollback.erased,
         ]
 
         /// The key holding a context's layout.

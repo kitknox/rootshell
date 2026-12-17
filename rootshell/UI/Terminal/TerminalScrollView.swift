@@ -224,8 +224,9 @@ extension Ghostty {
             scrollViewBottomConstraint?.constant = bottomUnderlap
             scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
             terminalView.bottomUnderlap = bottomUnderlap
-            if keyboardParked { scrollView.contentInset.bottom = -bottomUnderlap }
+            if keyboardParked { updateKeyboardScrollRange() }
             if bottomUnderlap <= 0 {
+                setKeyboardGridExpanded(false)
                 keyboardParked = false
                 revealingKeyboardSpace = false
             }
@@ -1848,7 +1849,8 @@ extension Ghostty {
             return
         }
 
-        let followingParkedBottom = keyboardParked && isAtCurrentScrollRangeBottom()
+        let gridResized = lastObservedScrollbar?.len != scrollbar.len
+        let followingParkedBottom = keyboardParked && (isAtCurrentScrollRangeBottom() || (keyboardGridExpanded && gridResized))
         let wasAtLiveBottom = lastObservedScrollbar.map(isVisuallyAtLiveBottom) ?? isAtCurrentScrollRangeBottom()
 
         // Update document view height based on total scrollback
@@ -2442,8 +2444,28 @@ extension Ghostty {
         return (min(selection.anchor, selection.head) - origin, max(selection.anchor, selection.head) - origin)
     }
 
-    // The parked bottom is a scroll position, never a new PTY size.
-    // Shorten UIKit's travel by the exposed band while the keys are away.
+    // The default parked bottom is a scroll position. In resize mode the
+    // enlarged grid already consumes that distance, so use its live edge.
+    private(set) var keyboardGridExpanded = false
+
+    func setKeyboardGridExpanded(_ expanded: Bool) {
+        let expand = expanded && bottomUnderlap > 0 && (keyboardParked || siblingReveal > 0)
+        guard expand != keyboardGridExpanded else { return }
+        keyboardGridExpanded = expand
+        updateKeyboardScrollRange()
+        terminalView.updateBottomInset()
+        terminalView.setNeedsLayout()
+    }
+
+    private func updateKeyboardScrollRange() {
+        // Keep the expanded grid through the return animation. Travel beyond
+        // the live row moves the surface with the keys until the final snap.
+        let inset: CGFloat = keyboardGridExpanded
+            ? (returningFromScrollback ? bottomUnderlap : 0)
+            : (keyboardParked ? -bottomUnderlap : 0)
+        if scrollView.contentInset.bottom != inset { scrollView.contentInset.bottom = inset }
+    }
+
     private(set) var keyboardParked = false {
         didSet {
             guard keyboardParked != oldValue else { return }
@@ -2460,7 +2482,8 @@ extension Ghostty {
                 parkedSelection = nil
             }
             scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
-            scrollView.contentInset.bottom = keyboardParked ? -bottomUnderlap : 0
+            if !keyboardParked { setKeyboardGridExpanded(false) }
+            updateKeyboardScrollRange()
             scrollbackGestures.bounces = keyboardParked
             keyGestures.bounces = keyboardParked
             updateRubberBandScrollBehavior()
@@ -2497,19 +2520,32 @@ extension Ghostty {
         }
         keyboardParked = true
         if let bar = terminalView.scrollbar { followParkedBottom(bar) }
+        refreshKeyboardGrid()
+    }
+
+    func refreshKeyboardGrid() {
+        guard keyboardParked, !returningFromScrollback else { return }
+        let expand = SettingsStore.shared.value(Settings.KeyboardToolbar.resizeGridInScrollback)
+        setKeyboardGridExpanded(expand)
+        (superview as? SplitTreeHostingView)?.resizeKeyboardPeers(of: self, expanded: expand)
     }
 
     func stopKeyboardParking() {
         revealingKeyboardSpace = false
         guard keyboardParked else { return }
-        let atPrompt = isAtCurrentScrollRangeBottom()
+        let atPrompt = returningFromScrollback || isAtCurrentScrollRangeBottom()
+        returningFromScrollback = false
         keyboardParked = false
         if atPrompt { scrollToBottom() }
     }
 
     // A live sibling reveals its own history as the shared keyboard moves.
     // Leave a pane that was already reading history at its chosen position.
-    private var siblingReveal: CGFloat = 0
+    private var siblingReveal: CGFloat = 0 {
+        didSet {
+            if oldValue > 0 && siblingReveal == 0 { setKeyboardGridExpanded(false) }
+        }
+    }
 
     func followSiblingKeyboard(_ depth: CGFloat) {
         let next = min(depth, bottomUnderlap)
@@ -2526,10 +2562,12 @@ extension Ghostty {
     }
 
     private func followParkedBottom(_ bar: Ghostty.Action.Scrollbar, distance: CGFloat? = nil) {
+        guard !returningFromScrollback else { return }
         let cell = terminalView.cellSize.height
         guard cell > 0 else { return }
         let bottom = CGFloat(bar.total > bar.len ? bar.total - bar.len : 0) * cell
-        let pixels = max(0, bottom - (distance ?? bottomUnderlap) * scrollCoordinateScale)
+        let reveal = keyboardGridExpanded ? 0 : (distance ?? bottomUnderlap)
+        let pixels = max(0, bottom - reveal * scrollCoordinateScale)
         let row = Int(pixels / cell)
         let fraction = pixels - CGFloat(row) * cell
         let y = contentOffsetY(forScrollModelOffsetY: pixels)
@@ -2557,13 +2595,20 @@ extension Ghostty {
         revealingKeyboardSpace = false
         stopOtherScrolls(except: nil)
         terminalView.cancelMomentumScrolling()
-        keyboardParked = false
+        if keyboardGridExpanded {
+            returningFromScrollback = true
+            updateKeyboardScrollRange()
+        } else {
+            keyboardParked = false
+        }
         if terminalView.multiplexerScrollActive || terminalView.herdrEndpointPane != nil {
             terminalView.performActionAsync("scroll_to_bottom")
             return
         }
         let target = scrollableOffsetRangeY().upperBound
         guard target > scrollView.contentOffset.y else {
+            returningFromScrollback = false
+            keyboardParked = false
             updateTerminalPositionForCurrentOffset()
             return
         }
@@ -2576,12 +2621,14 @@ extension Ghostty {
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         guard scrollView === self.scrollView, returningFromScrollback else { return }
         returningFromScrollback = false
+        keyboardParked = false
         finishDecelerating()
         scrollToBottom()
     }
 
     /// Scroll to the bottom (live terminal view) in response to user input
     func scrollToBottom() {
+        if returningFromScrollback && keyboardGridExpanded { return }
         returningFromScrollback = false
         guard !terminalView.multiplexerScrollActive else { return }
         guard let scrollbar = terminalView.scrollbar else { return }
@@ -2655,6 +2702,7 @@ extension Ghostty {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         siblingReveal = 0
         returningFromScrollback = false
+        if keyboardGridExpanded { updateKeyboardScrollRange() }
         revealingKeyboardSpace = canRevealKeyboardSpace &&
             scrollableOffsetRangeY().upperBound - self.scrollView.contentOffset.y <= bottomUnderlap + 1
         stopOtherScrolls(except: scrollView)
@@ -3178,7 +3226,9 @@ extension Ghostty {
 
     private var keyboardPull: CGFloat {
         guard keyboardParked else { return 0 }
-        return min(max(0, bottomUnderlap - 1), max(0, scrollView.contentOffset.y - scrollableOffsetRangeY().upperBound))
+        let returning = keyboardGridExpanded && returningFromScrollback
+        let edge = scrollableOffsetRangeY().upperBound - (returning ? bottomUnderlap : 0)
+        return min(max(0, bottomUnderlap - (returning ? 0 : 1)), max(0, scrollView.contentOffset.y - edge))
     }
 
     private func updateTerminalPositionForCurrentOffset() {
@@ -3205,8 +3255,12 @@ extension Ghostty {
         #endif
         let rubberBanding = isRubberBanding(offsetY: scrollView.contentOffset.y)
         updateTerminalBottomInsetSuppression(rubberBanding: rubberBanding)
-        terminalTopConstraint?.constant = shouldUseRubberBandScrollback && keyboardPull == 0
-            ? clampedOffsetY - scrollView.contentOffset.y : 0
+        if keyboardGridExpanded && (keyboardPull > 0 || siblingReveal > 0) {
+            terminalTopConstraint?.constant = siblingReveal > 0 ? siblingReveal - bottomUnderlap : -keyboardPull
+        } else {
+            terminalTopConstraint?.constant = shouldUseRubberBandScrollback && keyboardPull == 0
+                ? clampedOffsetY - scrollView.contentOffset.y : 0
+        }
         #endif
     }
 

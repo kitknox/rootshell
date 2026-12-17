@@ -793,6 +793,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         if let slidingPane, slidingPane.terminalView !== focusedPane {
             keyboardSlideChanged(in: slidingPane, depth: 0)
         }
+        if focusChanged, let previous = self.focusedPane,
+           let wrapper = attachedContainers[ObjectIdentifier(previous)] as? Ghostty.TerminalScrollView,
+           wrapper.keyboardGridExpanded {
+            wrapper.stopKeyboardParking()
+        }
         self.tree = tree
         self.focusedPane = focusedPane
         guard treeChanged || focusChanged else { return }
@@ -856,8 +861,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             scrollOffsetPixels: pane.smoothScrollOffset, inScrollback: inScrollback)
     }
 
-    // Pane slots and the PTY grid stay fixed. Only the visible decoration
-    // follows the docked keyboard. Glass underlap alone must never move it.
+    // Pane slots stay fixed throughout the slide. Glass underlap alone
+    // must never move the decoration or resize the terminal.
     private weak var slidingPane: Ghostty.TerminalScrollView?
     private var visibleUnderlap: CGFloat = 0
     private var extendedBorder: UIView?
@@ -900,6 +905,14 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         updateCardBackdrop()
         pushPaneUnderlay()
         pushPaneCardGaps()
+    }
+
+    func resizeKeyboardPeers(of owner: Ghostty.TerminalScrollView, expanded: Bool) {
+        guard slidingPane === owner else { return }
+        for case let peer as Ghostty.TerminalScrollView in attachedContainers.values
+            where peer !== owner && peer.superview === self && !peer.isHidden {
+            peer.setKeyboardGridExpanded(expanded)
+        }
     }
 
     private func updateDividerExtensions() {
