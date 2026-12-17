@@ -1,7 +1,11 @@
+import SwiftUI
 import UIKit
 
-/// A tab-local gesture, not a system drag payload: terminal text/file drops and
-/// tab transfers keep their own interactions, and a pane cannot escape its tab.
+/// Each pane's handle, a small pill at its top edge: a drag moves the pane,
+/// a tap opens its zoom and floating menu, and on a zoomed pane it is the way
+/// back to the layout. On a touch screen the focused pane always shows its own.
+/// The drag is tab-local, not a system drag payload: terminal text/file drops
+/// and tab transfers keep their own interactions, and a pane cannot escape its tab.
 @MainActor
 final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDelegate {
     private weak var host: SplitTreeHostingView?
@@ -9,7 +13,10 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
     private var handles: [UUID: PaneGrabHandleView] = [:]
     private var frames: [UUID: CGRect] = [:]
     private var enabled = false
+    private var canMove = false
     private var touchHandlesVisible = false
+    /// The pane a touch just focused, whose handle shows for a moment.
+    private var revealedPaneID: UUID?
     private var hoveredPaneID: UUID?
     private var source: SplitPaneView?
     private var target: (pane: SplitPaneView, zone: PaneDropZone, kind: PaneMoveKind)?
@@ -56,16 +63,17 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
     /// Called before a model update as well as after layout. Any changed
     /// topology invalidates the gesture's destination, including remote tmux edits.
     func update(tree: SplitTree<SplitPaneView>, enabled: Bool) {
-        let canMove = enabled && tree.isSplit && tree.zoomed == nil
-            && !tree.contains(where: { $0.isDetachedForFullScreen })
-        let eligibilityChanged = self.enabled != canMove
-        if self.tree.root != tree.root || self.tree.zoomed != tree.zoomed || !canMove {
+        let shows = enabled && tree.isSplit && !tree.contains(where: { $0.isDetachedForFullScreen })
+        let canMove = shows && tree.zoomed == nil
+        let eligibilityChanged = self.enabled != shows
+        if self.tree.root != tree.root || self.tree.zoomed != tree.zoomed || !shows {
             reset()
         }
         self.tree = tree
-        self.enabled = canMove
+        self.enabled = shows
+        self.canMove = canMove
         if eligibilityChanged { host?.setNeedsLayout() }
-        if !canMove { refreshHandles() }
+        if !shows { refreshHandles() }
     }
 
     func layout() {
@@ -84,13 +92,15 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
             for pane in tree where handles[pane.uuid] == nil {
                 let handle = PaneGrabHandleView(paneID: pane.uuid)
                 handle.onPressChanged = { [weak self] pressed in
-                    guard let self, self.touchHandlesVisible else { return }
+                    guard let self, self.touchHandlesVisible || self.revealedPaneID != nil else { return }
                     if pressed { self.hideTask?.cancel() }
                     else if !self.isDragging { self.scheduleHide() }
                 }
                 let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
                 pan.maximumNumberOfTouches = 1
                 handle.addGestureRecognizer(pan)
+                let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+                handle.addGestureRecognizer(tap)
                 host.addSubview(handle)
                 handles[pane.uuid] = handle
             }
@@ -106,12 +116,21 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
         scheduleHide()
     }
 
-    private func scheduleHide() {
+    /// A touch moved focus to `pane`: its handle shows briefly.
+    func revealTouchHandle(for pane: SplitPaneView) {
+        guard enabled, !isDragging, !touchHandlesVisible else { return }
+        revealedPaneID = pane.uuid
+        refreshHandles()
+        scheduleHide(after: .seconds(3))
+    }
+
+    private func scheduleHide(after delay: Duration = .seconds(5)) {
         hideTask?.cancel()
         hideTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            do { try await Task.sleep(for: delay) } catch { return }
             guard !Task.isCancelled, let self, !self.isDragging else { return }
             self.touchHandlesVisible = false
+            self.revealedPaneID = nil
             self.refreshHandles()
         }
     }
@@ -146,6 +165,7 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
         source = nil
         target = nil
         touchHandlesVisible = false
+        revealedPaneID = nil
         hoveredPaneID = nil
         preview.isHidden = true
         refreshHandles()
@@ -154,6 +174,7 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
     func detach() {
         reset()
         enabled = false
+        canMove = false
         tree = SplitTree()
         frames.removeAll()
         for handle in handles.values { handle.removeFromSuperview() }
@@ -168,17 +189,49 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
             let kind = pane.flatMap { candidate in
                 tree.compactMap { PaneMoveEligibility.kind(candidate, $0) }.first
             }
-            handle.moveKind = kind
-            let visible = enabled && kind != nil &&
-                (touchHandlesVisible || hoveredPaneID == id || source?.uuid == id)
-            handle.isHidden = !visible
+            handle.moveKind = canMove ? kind : nil
+            let zoomed = tree.zoomed != nil
+            handle.showsZoomed = zoomed
+            let revealed = touchHandlesVisible || revealedPaneID == id
+            let pinned = Self.pinsHandle && (zoomed || host.focusedPane?.uuid == id)
+            let raised = revealed || hoveredPaneID == id || source?.uuid == id
+            let visible = enabled && frames[id] != nil && (raised || pinned)
+            // At rest the focused pane's handle is only a hint over its text.
+            handle.setLevel(!visible ? 0 : raised || zoomed ? 1 : 0.5)
             guard let frame = frames[id] else { continue }
-            let width = min(80, frame.width)
-            let height = min(touchHandlesVisible ? 44 : 16, frame.height)
+            // A finger gets a full-height target; a pinned or hovered handle
+            // takes little more than it draws.
+            let width = min(revealed ? 80 : 56, frame.width)
+            let height = min(revealed ? 44 : pinned ? 26 : 16, frame.height)
             handle.frame = CGRect(x: frame.midX - width / 2, y: frame.minY, width: width, height: height)
             handle.tintColor = host.highlightColor
+            handle.look = host.floatingTheme
             if visible { host.bringSubviewToFront(handle) }
         }
+    }
+
+    /// A pointer finds the handle by hovering; a touch screen has no hover, so
+    /// the focused pane keeps its handle in view.
+    private static var pinsHandle: Bool {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        true
+        #endif
+    }
+
+    @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended, enabled, let host, let handle = recognizer.view as? PaneGrabHandleView,
+              let pane = tree.first(where: { $0.uuid == handle.paneID }) else { return }
+        if tree.zoomed != nil {
+            host.onZoom?(pane)
+            return
+        }
+        let elements = pane.zoomMenuElements() + pane.floatingMenuElements()
+        guard !elements.isEmpty else { return }
+        hideTask?.cancel()
+        handle.presentMenu(UIMenu.contextMenuWithImages(children: elements))
+        scheduleHide()
     }
 
     @objc private func hoverChanged(_ recognizer: UIHoverGestureRecognizer) {
@@ -198,7 +251,7 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
         guard let host else { return }
         switch recognizer.state {
         case .began:
-            guard enabled, let handle = recognizer.view as? PaneGrabHandleView,
+            guard canMove, let handle = recognizer.view as? PaneGrabHandleView,
                   let pane = tree.first(where: { $0.uuid == handle.paneID }),
                   tree.contains(where: { PaneMoveEligibility.allows(pane, $0) }) else { return }
             source = pane
@@ -243,6 +296,21 @@ final class SplitPaneRearrangementController: NSObject, UIGestureRecognizerDeleg
     }
 }
 
+extension SplitPaneView {
+    /// Zoom for a pane's handle and context menu; empty where it cannot zoom.
+    func zoomMenuElements() -> [UIMenuElement] {
+        guard let host = enclosingSplitHost, host.canZoom(self) else { return [] }
+        let zoomed = host.isZoomed
+        return [UIAction(
+            title: zoomed ? String(localized: "Unzoom Pane") : String(localized: "Zoom Pane"),
+            image: UIImage(systemName: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.enclosingSplitHost?.onZoom?(self)
+        }]
+    }
+}
+
 private final class PaneGrabHandleView: UIView {
     let paneID: UUID
     var onPressChanged: ((Bool) -> Void)?
@@ -255,23 +323,45 @@ private final class PaneGrabHandleView: UIView {
                 : String(localized: "Drag to an edge of another pane in this tab.")
         }
     }
+    /// On a zoomed pane the handle is the way back to the layout.
+    var showsZoomed = false {
+        didSet {
+            guard showsZoomed != oldValue else { return }
+            symbol.image = UIImage(systemName: showsZoomed ? "arrow.down.right.and.arrow.up.left" : "ellipsis")
+            accessibilityLabel = showsZoomed
+                ? String(localized: "Unzoom Pane") : String(localized: "Pane Options")
+            applyLook()
+            setNeedsLayout()
+        }
+    }
+    /// The tab bar's look, which the pill wears as the minimized chips do.
+    var look = FloatingPaneTheme.fallback {
+        didSet { if oldValue != look { applyLook() } }
+    }
     private let symbol = UIImageView(image: UIImage(systemName: "ellipsis"))
+    private let menuAnchor = UIButton(type: .custom)
 
     init(paneID: UUID) {
         self.paneID = paneID
         super.init(frame: .zero)
         backgroundColor = .clear
         isAccessibilityElement = true
-        accessibilityLabel = String(localized: "Move pane")
+        accessibilityLabel = String(localized: "Pane Options")
         accessibilityHint = String(localized: "Drag to an edge of another pane in this tab.")
         accessibilityTraits = [.button, .allowsDirectInteraction]
-        symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        alpha = 0
+        symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
         symbol.isUserInteractionEnabled = false
         symbol.contentMode = .center
-        symbol.backgroundColor = UIColor.secondarySystemBackground.withAlphaComponent(0.85)
-        symbol.layer.cornerRadius = 5
+        symbol.layer.cornerCurve = .continuous
         symbol.clipsToBounds = true
         addSubview(symbol)
+        // The supported way to open a menu from code: a button that owns it.
+        menuAnchor.showsMenuAsPrimaryAction = true
+        menuAnchor.isAccessibilityElement = false
+        addSubview(menuAnchor)
+        applyLook()
+        registerForTraitChanges([UITraitDisplayScale.self]) { (self: Self, _) in self.applyLook() }
         #if !os(visionOS)
         addInteraction(UIPointerInteraction(delegate: nil))
         #endif
@@ -281,7 +371,38 @@ private final class PaneGrabHandleView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        symbol.frame = CGRect(x: (bounds.width - 28) / 2, y: 1, width: 28, height: 12)
+        let size = showsZoomed ? CGSize(width: 34, height: 18) : CGSize(width: 30, height: 13)
+        symbol.frame = CGRect(x: (bounds.width - size.width) / 2, y: 2, width: size.width, height: size.height)
+        symbol.layer.cornerRadius = size.height / 2
+        menuAnchor.frame = CGRect(x: bounds.midX, y: symbol.frame.maxY + 2, width: 1, height: 1)
+    }
+
+    private func applyLook() {
+        let theme = look.theme
+        symbol.backgroundColor = UIColor(theme.selectedBackground)
+        symbol.layer.borderColor = look.keyline.cgColor
+        symbol.layer.borderWidth = 1 / max(1, traitCollection.displayScale)
+        // Zoomed, the glyph takes the accent: the pane is in a state to leave.
+        symbol.tintColor = showsZoomed ? nil : UIColor(theme.tabSecondaryText)
+    }
+
+    /// Touches go to the handle's own recognizers, never the menu's anchor.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        super.hitTest(point, with: event) == nil ? nil : self
+    }
+
+    /// Fades between hidden, a resting hint and full; a hidden handle takes no touches.
+    func setLevel(_ level: CGFloat) {
+        guard level != alpha else { return }
+        UIView.animate(withDuration: level > alpha ? 0.18 : 0.3, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.alpha = level
+        }
+    }
+
+    func presentMenu(_ menu: UIMenu) {
+        menuAnchor.menu = menu
+        menuAnchor.performPrimaryAction()
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

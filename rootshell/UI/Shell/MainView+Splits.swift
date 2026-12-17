@@ -379,11 +379,15 @@ extension MainView {
 
     /// Toolbar zoom toggle. tmux and herdr get one server toggle per tap rather
     /// than a choice from `splitTree.zoomed`, so taps that beat the reconcile still alternate.
-    func togglePaneZoom() {
+    /// `pane` is the one to zoom, from its own handle or menu; else the focused one.
+    func togglePaneZoom(of pane: SplitPaneView? = nil) {
         guard terminals.indices.contains(selectedTabIndex) else { return }
         let tab = terminals[selectedTabIndex]
-        guard tab.canTogglePaneZoom else { return }
         let tree = tab.splitTree
+        if let pane, tree.zoomed == nil, tab.focusedPane !== pane, tree.root?.contains(pane) == true {
+            setFocusedPane(pane, inTab: selectedTabIndex)
+        }
+        guard tab.canTogglePaneZoom else { return }
         var zoomedView: SplitPaneView?
         if case .leaf(let view) = tree.zoomed { zoomedView = view }
         if let terminal = (zoomedView ?? tab.focusedPane)?.asTerminal {

@@ -23,6 +23,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
     let tree: SplitTree<SplitPaneView>
     let onResize: (SplitTree<SplitPaneView>.Node, Double) -> Void
     var onMove: ((SplitPaneView, SplitPaneView, PaneDropZone) -> Void)?
+    var onZoom: ((SplitPaneView) -> Void)?
     var allowsPaneRearrangement: Bool = true
     /// Whether this tab is the visible one. Only the active tab drives the tmux
     /// client size.
@@ -68,6 +69,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
             && (integratedTabJoin != nil || integratedTabSurface != nil || paneCardGaps != nil)
         uiView.onResize = onResize
         uiView.onMove = onMove
+        uiView.onZoom = onZoom
         uiView.allowsPaneRearrangement = allowsPaneRearrangement
         let animateFocus = uiView.isActiveTab && isActive && !tracksSwipe
         uiView.isActiveTab = isActive
@@ -203,6 +205,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var minSplitSize: CGFloat = 100
     var onResize: ((SplitTree<SplitPaneView>.Node, Double) -> Void)?
     var onMove: ((SplitPaneView, SplitPaneView, PaneDropZone) -> Void)?
+    /// Zooms a pane of the layout, or ends the zoom.
+    var onZoom: ((SplitPaneView) -> Void)?
     var allowsPaneRearrangement = true
     private lazy var paneRearrangement = SplitPaneRearrangementController(host: self)
     private var paneZoomPicker: PaneZoomPickerView?
@@ -234,6 +238,21 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         guard isActiveTab, let panes = tree?.terminalLeaves, panes.count > 1,
               focusedPane?.asTerminal != nil else { return false }
         return paneSwapRequest(for: panes) != nil
+    }
+
+    var isZoomed: Bool { tree?.zoomed != nil }
+
+    /// Whether `pane`, in the layout, can fill the tab. Zoom belongs to a
+    /// server where one owns the layout, and only its terminals can ask.
+    func canZoom(_ pane: SplitPaneView) -> Bool {
+        guard isActiveTab, onZoom != nil, let tree, tree.isSplit, tree.root?.contains(pane) == true else { return false }
+        if let terminal = pane.asTerminal { return !terminal.isHerdrCorePane }
+        return !tree.terminalLeaves.contains { $0.isMultiplexerPane || $0.isHerdrCorePane || $0.isRexPane }
+    }
+
+    /// A touch moved focus to `pane`: its handle shows for a moment.
+    func revealPaneHandle(for pane: SplitPaneView) {
+        paneRearrangement.revealTouchHandle(for: pane)
     }
 
     private func canChoosePane(for action: PaneZoomPickerView.Action) -> Bool {
