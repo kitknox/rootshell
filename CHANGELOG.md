@@ -3,6 +3,44 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-195 - December 16, 2026
+
+### Keyboard and Scrolling
+
+- **Swap Command and Option** lets you use Command as Alt/Meta in the terminal. Press Option+C to copy a selection or Option+V to paste. System shortcuts like Command+Tab stay on Command.
+- **Mod-Tap** rules follow the swap. A rule assigned to Command takes priority over app shortcuts in the terminal. Settings shows which physical key triggers each rule.
+- **Third-party keyboards** such as EFKey now receive your Writing Assistance preference. Accepting or undoing a correction in the middle of a command preserves the text after the cursor.
+- **On iPad** with a hardware keyboard attached, rootshell more reliably detects whether the on-screen keyboard is still visible after you switch panes or close an overlay.
+- **Scroll Speed** adjusts Scroll Mode, two-finger scrolling, and the trackpad scroll strip from 0.25× to 3× in apps like tmux, Vim, and less. Turn on **Scroll Acceleration** to travel farther with a quick swipe. Shell scrollback still follows your finger.
+- **Natural Strip Scrolling** can be turned off to reverse the direction of the trackpad scroll strip.
+
+### Tabs and Panes
+
+- **Closing the active tab** returns you to a recently used tab, favoring tabs in the same group, project, or multiplexer session.
+- **Rootplex and Rex** servers can be dragged in the sidebar to move all their sessions together. Drag a session within its server to change the session order.
+- **Cursor trails** follow focus between split panes even when both cursors are at the same row and column.
+- **On iPhone Duo**, turn off Full Screen on Duo Side Rail Overflow to keep the clock and Live Activities visible. Buttons that don’t fit move into the overflow menu.
+
+### SSH and Security Keys
+
+- **USB security keys on Mac** can be selected by touch or from a list when several are plugged in. rootshell remembers your choice through PIN entry and asks you to choose again if you unplug the key.
+- **Default Keys** are tried in order if an SSH server rejects your first key. You’ll only see a Touch ID or certificate sign-in prompt for a fallback key when the server requests another key.
+- **Automatic retries** stop if you cancel authentication or encounter a security key error, preventing repeated PIN prompts.
+
+### VPN and Notifications
+
+- **The connected VPN view** groups session time, connection details, and the Disconnect button together. The traffic chart shows peak speeds and totals sent and received.
+- **The in-app Tailscale proxy** can recover after iOS suspends rootshell. If the proxy stops responding, the first local shell command that needs it can restart it.
+- **Push notifications** now use the sound you chose under Notification Sound.
+
+### Appearance and Fixes
+
+- **Day & Night** opens the theme picker on the active theme. Search results stay close to the preview, and the room updates as you highlight themes.
+- **The theme picker** respects Improve Text Contrast. Gradients more closely match your theme colors while keeping text readable over bright areas.
+- **The Glass Bar** no longer keeps the previous tab’s appearance after you switch tabs.
+- **On Mac**, Settings waits for its layout to settle before appearing. Fixed a blank theme preview on macOS 26 and missing menu icons on macOS 27.
+- Fixed a **crash on launch** that could occur if you deleted a profile before opening the browser.
+
 ## 1.0.20-194 - December 14, 2026
 
 ### Keyboard and Cursor
