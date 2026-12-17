@@ -1567,8 +1567,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             } else if key.action == .joystick {
                 self.showPage(.navigation)
             } else {
-                self.perform(cap.key)
-                if self.rows.contains(where: { $0.contains { $0 === cap } }) { self.returnToLetters(after: cap.key) }
+                self.perform(cap)
             }
         }
         if case .text(let text) = key.action, let variants = layout.variants(for: text, shifted: false) {
@@ -2399,10 +2398,17 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         returnToLetters(after: key)
     }
 
-    /// As on Apple's keyboard, Space and the apostrophe leave the number and symbol pages.
-    /// Typing-row keys only, so the toolbar's own apostrophe keeps the page.
+    /// Return is a non-text key, so a tap skips the text selection commit path.
+    private func perform(_ cap: TerminalTouchKeycap) {
+        perform(cap.key)
+        // Toolbar keys with the same action keep the current page.
+        if rows.contains(where: { $0.contains { $0 === cap } }) {
+            returnToLetters(after: cap.key)
+        }
+    }
+
     private func returnToLetters(after key: Model.Key) {
-        guard page != .letters, key.action == .text(" ") || key.action == .text("'") else { return }
+        guard page != .letters, key.returnsToLetters else { return }
         showKeyPage(.letters, preservingSuggestions: true, carryingTouches: true)
         updatePrediction()
     }
@@ -2492,7 +2498,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                         showKeyPage(origin, carryingTouches: true)
                     }
                 } else if !contact.consumed, let current = contact.current, releases(current, at: touch.location(in: self)) {
-                    perform(current.key)
+                    perform(current)
                 }
             }
         }

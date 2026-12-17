@@ -469,6 +469,12 @@ nonisolated enum TerminalTouchKeyboardModel {
         var glyphColor: String? = nil
 
         var isText: Bool { if case .text = action { return true }; return false }
+        var returnsToLetters: Bool {
+            switch action {
+            case .text(" "), .text("'"), .key("\r"): true
+            default: false
+            }
+        }
         var letter: String? {
             guard case .text(let text) = action, text.count == 1,
                   text.first?.isASCII == true, text.first?.isLetter == true else { return nil }

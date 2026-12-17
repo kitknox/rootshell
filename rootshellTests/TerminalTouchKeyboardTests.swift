@@ -998,6 +998,13 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(frames[3], rows[3][0])
     }
 
+    func testSpaceApostropheAndReturnLeaveNumberAndSymbolPages() {
+        for page in [Model.Page.numbers, .symbols] {
+            let keys = Model.rows(page: page).flatMap { $0 }
+            XCTAssertEqual(keys.filter(\.returnsToLetters).map(\.action), [.text("'"), .text(" "), .key("\r")])
+        }
+    }
+
     func testDetachedBottomRowGivesSwitchKeyWidthToPageAndReturn() {
         for page in [Model.Page.letters, .numbers, .symbols] {
             let bottom = Model.rows(page: page, floating: true)[3]
