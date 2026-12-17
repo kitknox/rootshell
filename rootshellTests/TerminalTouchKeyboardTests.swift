@@ -1560,9 +1560,67 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         }
     }
 
-    func testEveryLayoutSoFarIsLatin() {
-        XCTAssertTrue(Model.Layout.allCases.allSatisfy(\.isLatin))
+    func testOnlyUkrainianLeavesLatin() {
+        XCTAssertEqual(Model.Layout.allCases.filter { !$0.isLatin }, [.ukrainian])
         XCTAssertNil(Model.Layout.turkish.accessibilityLanguage)
+        XCTAssertEqual(Model.Layout.ukrainian.accessibilityLanguage, "uk")
+        // Prediction and suggestions are English models.
+        XCTAssertFalse(Model.Layout.ukrainian.usesEnglishTextModels)
+    }
+
+    func testUkrainianIsApplesCompactKeyboard() {
+        let rows = Model.rows(page: .letters, layout: .ukrainian)
+        XCTAssertEqual(rows[0].map(\.title).joined(), "йцукенгшщзх")
+        XCTAssertEqual(rows[1].map(\.title).joined(), "фівапролджє")
+        XCTAssertEqual(rows[2].filter(\.isText).map(\.title).joined(), "ячсмитьбю")
+        XCTAssertEqual(Model.columns(rows), 11)
+        XCTAssertEqual(rows[2].first?.weight, 1)
+        XCTAssertEqual(rows[2].last?.weight, 1)
+        // The numbers and symbols pages are the shared ones, with the way back
+        // to the letters named in Cyrillic, as on Apple's keyboard.
+        for page in [Model.Page.numbers, .symbols] {
+            let shared = Model.rows(page: page), ukrainian = Model.rows(page: page, layout: .ukrainian)
+            XCTAssertEqual(Array(ukrainian.prefix(3)), Array(shared.prefix(3)))
+            XCTAssertEqual(ukrainian[3].map(\.action), shared[3].map(\.action))
+            XCTAssertEqual(shared[3][0].title, "ABC")
+            XCTAssertEqual(ukrainian[3][0].title, "АБВ")
+            XCTAssertEqual(Array(ukrainian[3].dropFirst()), Array(shared[3].dropFirst()))
+        }
+        XCTAssertEqual(Model.rows(page: .letters, layout: .ukrainian)[3], Model.rows(page: .letters)[3])
+        XCTAssertEqual(Model.rows(page: .numbers, layout: .german)[3][0].title, "ABC")
+        // Eleven keys of one width on the narrowest phone and on the detached card.
+        for width in [375.0, 316] {
+            let frames = rowFrames(rows, width: width, top: 0)
+            let widths = zip(rows, frames).prefix(3).flatMap { zip($0, $1).filter { $0.0.isText }.map(\.1.width) }
+            XCTAssertEqual(widths.count, 31)
+            let unit = CGFloat(width / 11)
+            XCTAssertEqual(widths.min() ?? 0, unit, accuracy: 0.5)
+            XCTAssertEqual(widths.max() ?? 0, unit, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(frames[0][0].minX, 0)
+            XCTAssertLessThanOrEqual(frames[0][10].maxX, CGFloat(width))
+        }
+    }
+
+    func testUkrainianLongPressHoldsWhatItsRowsLeaveOff() {
+        let layout = Model.Layout.ukrainian
+        XCTAssertEqual(layout.variants(for: "г", shifted: false), ["ґ", "г"])
+        XCTAssertEqual(layout.variants(for: "г", shifted: true), ["Ґ", "Г"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: false), ["ї", "і"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: true), ["Ї", "І"])
+        // The apostrophe is the letter U+02BC beside є, with ASCII after it.
+        XCTAssertEqual(layout.variants(for: "є", shifted: false), ["'", "\u{2BC}", "є"])
+        XCTAssertEqual(layout.variants(for: "є", shifted: true), ["'", "\u{2BC}", "Є"])
+        XCTAssertNil(layout.variants(for: "е", shifted: false))
+        XCTAssertNil(layout.variants(for: "ь", shifted: false))
+        XCTAssertNil(Model.Layout.us.variants(for: "г", shifted: false))
+        // Punctuation keeps the shared lists.
+        XCTAssertEqual(layout.variants(for: "$", shifted: false), ["$", "€", "£", "¥", "₩", "₽"])
+        // VoiceOver tells the two apostrophes apart; the other variants read as themselves.
+        let names = ["'", "\u{2BC}"].map(layout.variantAccessibilityName)
+        XCTAssertFalse(names.contains(nil))
+        XCTAssertNotEqual(names[0], names[1])
+        XCTAssertNil(layout.variantAccessibilityName("ґ"))
+        XCTAssertNil(Model.Layout.us.variantAccessibilityName("'"))
     }
 
     func testHomeKeysFollowTheirPosition() {
@@ -1609,6 +1667,10 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.Layout.turkish.shifted("i"), "İ")
         XCTAssertEqual(Model.Layout.turkish.shifted("ı"), "I")
         XCTAssertEqual(Model.Layout.us.shifted("'"), "'")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("ґ"), "Ґ")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("ї"), "Ї")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("і"), "І")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("\u{2BC}"), "\u{2BC}")
     }
 
     func testSpaceTagsEveryLayoutButUSEnglish() {
@@ -1618,6 +1680,8 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.Layout.french.spaceBadge, "FR")
         XCTAssertEqual(Model.Layout.brazilianPortuguese.spaceBadge, "PT")
         XCTAssertEqual(Model.Layout.norwegian.spaceBadge, "NB")
+        // Apple's tag, in Cyrillic.
+        XCTAssertEqual(Model.Layout.ukrainian.spaceBadge, "УК")
         for layout in Model.Layout.allCases where layout != .us {
             XCTAssertEqual(layout.spaceBadge?.count, 2, "\(layout)")
         }
@@ -1630,6 +1694,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         // Digits and punctuation keep the encoder's US Shift mapping.
         XCTAssertNil(Model.Layout.us.shiftedLetter("1"))
         XCTAssertNil(Model.Layout.french.shiftedLetter("'"))
+        XCTAssertEqual(Model.Layout.ukrainian.shiftedLetter("є"), "Є")
     }
 
     func testLongPressListsFollowApple() {

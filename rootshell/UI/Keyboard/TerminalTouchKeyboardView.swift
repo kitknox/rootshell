@@ -1572,7 +1572,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         if case .text(let text) = key.action, let variants = layout.variants(for: text, shifted: false) {
             cap.accessibilityCustomActions = variants.filter { $0 != text }.map { variant in
-                UIAccessibilityCustomAction(name: variant) { [weak self] _ in
+                UIAccessibilityCustomAction(name: layout.variantAccessibilityName(variant) ?? variant) { [weak self] _ in
                     guard let self, self.canSend else { return false }
                     self.perform(Model.Key(title: variant, action: .text(variant)))
                     return true

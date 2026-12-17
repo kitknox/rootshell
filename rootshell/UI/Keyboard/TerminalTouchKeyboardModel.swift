@@ -1011,7 +1011,7 @@ nonisolated enum TerminalTouchKeyboardModel {
             third = [Key(title: "123", action: .page, weight: 1.5)] + text(".,?!'`;") + [delete]
         }
         return [first, second, third, [
-            Key(title: page == .letters ? "123" : "ABC", action: .page, weight: floating ? 2.5 : 1.25),
+            Key(title: page == .letters ? "123" : layout.lettersKeyTitle, action: .page, weight: floating ? 2.5 : 1.25),
             Key(title: "Apple Keyboard", action: .switchKeyboard, symbol: "keyboard", weight: floating ? 0 : 1.15),
             Key(title: "space", action: .text(" "), weight: floating ? 5 : 5.8, accessibility: "Space. Hold and drag to move the terminal cursor."),
             Key(title: "return", action: .key("\r"), symbol: "return", weight: floating ? 2.5 : 1.8)

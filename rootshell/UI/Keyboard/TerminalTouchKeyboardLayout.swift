@@ -13,7 +13,7 @@ nonisolated extension TerminalTouchKeyboardModel {
         case italian, latvian, lithuanian, norwegian, polish
         case brazilianPortuguese = "portuguese-brazil"
         case portuguese = "portuguese-portugal"
-        case romanian, slovenian, spanish, swedish, turkish
+        case romanian, slovenian, spanish, swedish, turkish, ukrainian
 
         var displayName: String {
             switch self {
@@ -39,6 +39,7 @@ nonisolated extension TerminalTouchKeyboardModel {
             case .spanish: String(localized: "Spanish", comment: "Terminal keyboard layout")
             case .swedish: String(localized: "Swedish", comment: "Terminal keyboard layout")
             case .turkish: String(localized: "Turkish (Q)", comment: "Terminal keyboard layout")
+            case .ukrainian: String(localized: "Ukrainian", comment: "Terminal keyboard layout")
             }
         }
 
@@ -56,6 +57,8 @@ nonisolated extension TerminalTouchKeyboardModel {
             case .danish: ["qwertyuiopå", "asdfghjklæø", "zxcvbnm"]
             case .norwegian: ["qwertyuiopå", "asdfghjkløæ", "zxcvbnm"]
             case .turkish: ["qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"]
+            // Compact rows, 11 keys wide: ї, ґ and the apostrophe are on long-press.
+            case .ukrainian: ["йцукенгшщзх", "фівапролджє", "ячсмитьбю"]
             }
         }
 
@@ -73,7 +76,28 @@ nonisolated extension TerminalTouchKeyboardModel {
 
         /// The language code tagged on Space ("DE", "FR"); US English shows none.
         var spaceBadge: String? {
-            self == .us ? nil : languageIdentifier.prefix(2).uppercased()
+            switch self {
+            case .us: nil
+            // Apple's own tag; "UK" would read as a country.
+            case .ukrainian: "УК"
+            default: languageIdentifier.prefix(2).uppercased()
+            }
+        }
+
+        /// The page key's title for the way back to the letters, in the
+        /// layout's script as Apple's keyboards have it.
+        var lettersKeyTitle: String { self == .ukrainian ? "АБВ" : "ABC" }
+
+        /// What VoiceOver calls a long-press variant that it would read like
+        /// another one; nil reads the variant itself. The two apostrophes look
+        /// and sound alike, and only one of them is the shell's quote.
+        func variantAccessibilityName(_ variant: String) -> String? {
+            guard self == .ukrainian else { return nil }
+            switch variant {
+            case "\u{2BC}": return String(localized: "Ukrainian apostrophe", comment: "Terminal keyboard: VoiceOver name of the long-press variant ʼ (U+02BC)")
+            case "'": return String(localized: "ASCII single quote", comment: "Terminal keyboard: VoiceOver name of the long-press variant ' (U+0027)")
+            default: return nil
+            }
         }
 
         private var languageIdentifier: String {
@@ -99,6 +123,7 @@ nonisolated extension TerminalTouchKeyboardModel {
             case .spanish: "es"
             case .swedish: "sv"
             case .turkish: "tr"
+            case .ukrainian: "uk"
             }
         }
 
@@ -240,6 +265,13 @@ nonisolated extension TerminalTouchKeyboardModel {
             .turkish: [
                 "S": "Ş S Ś Š", "a": "a â", "c": "ç c ć č", "g": "ğ g", "i": "ı i î ï ì í į ī",
                 "o": "ö o ô œ ò ó õ ø ō", "s": "ş s ß ś š", "u": "ü u û ù ú ū", "İ": "I İ Î Ï Ì Í Į"
+            ],
+            // Not Apple's lists: these are the three the compact rows leave off.
+            // The apostrophe is the letter U+02BC that Apple's Ukrainian
+            // layouts type, then ASCII. є ends its row, which puts it under the
+            // finger and ʼ beside it.
+            .ukrainian: [
+                "г": "ґ г", "і": "ї і", "є": "' ʼ є"
             ],
         ]
     }
