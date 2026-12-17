@@ -1011,13 +1011,13 @@ extension MainView {
         let accessoryFrame = toolbarPane?.keyboardAccessoryFrameInScreen
         let touchKeyboardFrame = toolbarPane?.dockedTouchKeyboardFrameInScreen
         let selectedBottomToolbarHeight = toolbarPane?.reservedKeyboardToolbarHeightAtBottom ?? 0
-        // A glass toolbar lets bottom panes draw on under it and the keyboard.
-        let toolbarIsGlass = toolbarPane?.keyboardToolbarShowsGlassBar == true
+        // Bottom panes can draw through glass or into the area exposed by scrolling.
+        let allowsKeyboardUnderlap = toolbarPane?.allowsKeyboardUnderlap == true
         #else
         let accessoryFrame: CGRect? = nil
         let touchKeyboardFrame: CGRect? = nil
         let selectedBottomToolbarHeight: CGFloat = 0
-        let toolbarIsGlass = false
+        let allowsKeyboardUnderlap = false
         #endif
         // Tabletop holds the toolbar and keyboard in a region below the fold, outside
         // this container, so the band reaches on to the window's bottom edge. Not across
@@ -1025,7 +1025,7 @@ extension MainView {
         // fold: a hardware keyboard's toolbar stays above it.
         let tabletopUnderlap: CGFloat = {
             #if !os(visionOS) && !targetEnvironment(macCatalyst)
-            guard toolbarIsGlass, duoTabletopAvailable, !duoTabletopDisabled, !showsBottomTabBar,
+            guard allowsKeyboardUnderlap, duoTabletopAvailable, !duoTabletopDisabled, !showsBottomTabBar,
                   let window = terminals[selectedTabIndex].focusedPane?.window else { return 0 }
             let bottom = geometry.frame(in: .global).maxY
             let lowerRegion = CGRect(x: window.bounds.minX, y: bottom + 1,
@@ -1087,7 +1087,7 @@ extension MainView {
                     width: stageWidth ?? width,
                     appTabSwipeState: appTabSwipeState,
                     selectedBottomToolbarHeight: selectedBottomToolbarHeight,
-                    toolbarIsGlass: toolbarIsGlass,
+                    allowsKeyboardUnderlap: allowsKeyboardUnderlap,
                     tabletopUnderlap: stageWidth == nil ? tabletopUnderlap : 0,
                     roundedPanes: roundedPanes,
                     showsHorizontalTabs: showsHorizontalTabs,
@@ -1849,7 +1849,7 @@ private struct TerminalTabSlotView: View, Equatable {
     let width: CGFloat
     let appTabSwipeState: MainView.AppTabSwipeState?
     let selectedBottomToolbarHeight: CGFloat
-    let toolbarIsGlass: Bool
+    let allowsKeyboardUnderlap: Bool
     let tabletopUnderlap: CGFloat
     let roundedPanes: Bool
     let showsHorizontalTabs: Bool
@@ -1876,7 +1876,7 @@ private struct TerminalTabSlotView: View, Equatable {
             && lhs.width == rhs.width
             && lhs.appTabSwipeState == rhs.appTabSwipeState
             && lhs.selectedBottomToolbarHeight == rhs.selectedBottomToolbarHeight
-            && lhs.toolbarIsGlass == rhs.toolbarIsGlass
+            && lhs.allowsKeyboardUnderlap == rhs.allowsKeyboardUnderlap
             && lhs.tabletopUnderlap == rhs.tabletopUnderlap
             && lhs.roundedPanes == rhs.roundedPanes
             && lhs.showsHorizontalTabs == rhs.showsHorizontalTabs
@@ -1952,7 +1952,7 @@ private struct TerminalTabSlotView: View, Equatable {
                     )
                     // The padding is exactly the band the toolbar and keyboard cover.
                     .environment(\.terminalKeyboardUnderlap,
-                                 toolbarIsGlass ? bottomPadding + tabletopUnderlap : 0)
+                                 allowsKeyboardUnderlap ? bottomPadding + tabletopUnderlap : 0)
                     .id(TabSplitTreeIdentity(tabID: tab.id, tree: tab.splitTree.structuralIdentity))
                     .overlay(alignment: .top) {
                         if let message = tab.paneMove.errorMessage {

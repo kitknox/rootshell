@@ -86,7 +86,7 @@ struct ToolbarAppearanceSettingsView: View {
                         SettingDescribedToggle(
                             Settings.KeyboardToolbar.hideInScrollback,
                             title: "Hide Keyboard in Scrollback",
-                            description: "Slide the system keyboard and toolbar down with the terminal as you scroll. Tap the terminal or keyboard area to return to the live prompt."
+                            description: "Slide the docked keyboard and toolbar down as you scroll. Tap the terminal or keyboard area to return to the live prompt."
                         )
                         .themedRow()
                     }

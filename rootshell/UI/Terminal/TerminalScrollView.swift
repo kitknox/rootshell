@@ -368,6 +368,7 @@ extension Ghostty {
         setupTerminalView()
         #if os(iOS) && !targetEnvironment(macCatalyst)
         terminalView.keyboardAccessoryController?.scrollbackGestures = scrollbackGestures
+        terminalView.keyboardAccessoryController?.keyGestures = keyGestures
         #endif
         setupPaneContrastObservers()
         setupNotifications()
@@ -2368,7 +2369,10 @@ extension Ghostty {
 
     // UIKit owns touches below the pane. Mirror the terminal's physical
     // scroll range in that window to retain native pan and flick physics.
-    private lazy var scrollbackGestures: UIScrollView = {
+    private lazy var scrollbackGestures = makeScrollbackGestures()
+    private lazy var keyGestures = makeScrollbackGestures()
+
+    private func makeScrollbackGestures() -> UIScrollView {
         let proxy = UIScrollView()
         proxy.contentInsetAdjustmentBehavior = .never
         proxy.showsVerticalScrollIndicator = false
@@ -2378,11 +2382,10 @@ extension Ghostty {
         proxy.delegate = self
         proxy.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(returnFromScrollback)))
         return proxy
-    }()
+    }
 
-    private func syncScrollbackGestures() {
+    private func syncScrollbackGestures(_ proxy: UIScrollView) {
         let range = scrollableOffsetRangeY()
-        let proxy = scrollbackGestures
         let height = proxy.bounds.height + range.upperBound - range.lowerBound
         if proxy.contentSize.height != height { proxy.contentSize.height = height }
         let offset = clampedScrollModelOffsetY(scrollView.contentOffset.y) - range.lowerBound
@@ -2390,7 +2393,9 @@ extension Ghostty {
     }
 
     private var isProxyScrolling: Bool {
-        scrollbackGestures.superview != nil && (scrollbackGestures.isDragging || scrollbackGestures.isDecelerating)
+        guard scrollbackGestures.superview != nil else { return false }
+        return scrollbackGestures.isDragging || scrollbackGestures.isDecelerating
+            || keyGestures.isDragging || keyGestures.isDecelerating
     }
 
     private var returningFromScrollback = false
@@ -2405,7 +2410,7 @@ extension Ghostty {
 
     @objc private func returnFromScrollback() {
         guard !returningFromScrollback else { return }
-        scrollbackGestures.setContentOffset(scrollbackGestures.contentOffset, animated: false)
+        stopOtherScrolls(except: nil)
         terminalView.cancelMomentumScrolling()
         if terminalView.multiplexerScrollActive || terminalView.herdrEndpointPane != nil {
             terminalView.performActionAsync("scroll_to_bottom")
@@ -2487,13 +2492,18 @@ extension Ghostty {
 
     // MARK: - UIScrollViewDelegate
 
+    private func stopOtherScrolls(except source: UIScrollView?) {
+        for proxy in [scrollbackGestures, keyGestures] where proxy !== source && proxy.isDecelerating {
+            proxy.setContentOffset(proxy.contentOffset, animated: false)
+        }
+    }
+
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         returningFromScrollback = false
+        stopOtherScrolls(except: scrollView)
         if scrollView !== self.scrollView {
-            syncScrollbackGestures()
+            syncScrollbackGestures(scrollView)
             self.scrollView.setContentOffset(self.scrollView.contentOffset, animated: false)
-        } else if scrollbackGestures.isDecelerating {
-            scrollbackGestures.setContentOffset(scrollbackGestures.contentOffset, animated: false)
         }
         terminalView.cancelHerdrReturnToLive()
         isLiveScrolling = true
@@ -3000,7 +3010,10 @@ extension Ghostty {
         let range = scrollableOffsetRangeY()
         let depth = bottomUnderlap > 0 ? range.upperBound - clampedOffsetY : 0
         terminalView.keyboardAccessoryController?.setScrollbackDepth(depth)
-        if depth > 0, !isProxyScrolling { syncScrollbackGestures() }
+        if depth > 0, scrollbackGestures.superview != nil, !isProxyScrolling {
+            syncScrollbackGestures(scrollbackGestures)
+            syncScrollbackGestures(keyGestures)
+        }
         #endif
         let rubberBanding = isRubberBanding(offsetY: scrollView.contentOffset.y)
         updateTerminalBottomInsetSuppression(rubberBanding: rubberBanding)

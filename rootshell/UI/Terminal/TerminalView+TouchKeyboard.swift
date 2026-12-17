@@ -20,6 +20,7 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
 
     var touchKeyboardCanSend: Bool {
         isFirstResponder && window != nil && !aiAgentOverlayActive && !showComposeOverlay
+            && keyboardAccessoryController?.blocksOnscreenKeys != true
     }
 
     var touchKeyboardHeldModifiers: KeyModifiers { keyboardAccessoryController?.glassBarHeldModifiers ?? [] }

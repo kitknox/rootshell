@@ -859,8 +859,8 @@ extension Ghostty {
         override var dockedTouchKeyboardFrameInScreen: CGRect? {
             keyboardAccessoryController?.dockedTouchKeyboardFrameInScreen
         }
-        override var keyboardToolbarShowsGlassBar: Bool {
-            keyboardAccessoryController?.toolbarShowsGlassBar ?? false
+        override var allowsKeyboardUnderlap: Bool {
+            keyboardAccessoryController?.allowsKeyboardUnderlap ?? false
         }
         override var reservedKeyboardToolbarHeightAtBottom: CGFloat {
             // Hold the pre-resign reserve while an overlay owns the keyboard so
@@ -4819,7 +4819,24 @@ extension Ghostty {
         
         func resetDoubleSpaceTracking() { lastSpaceInsertTime = nil }
 
+        // UIKit can finish a software key or repeat that began before the
+        // keyboard moved. Leave physical keys, dictation and Pencil alone.
+        private var blocksDisplacedKeyboardInput: Bool {
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            guard keyboardAccessoryController?.blocksOnscreenKeys == true,
+                  dictationDeliveryDepth == 0 else { return false }
+            if let context = UITextInputContext.current(),
+               context.isHardwareKeyboardInputExpected || context.isDictationInputExpected || context.isPencilInputExpected {
+                return false
+            }
+            return true
+            #else
+            return false
+            #endif
+        }
+
         func insertText(_ text: String) {
+            guard !blocksDisplacedKeyboardInput else { return }
             // Software-keyboard and input-method text arrives here, not through
             // `pressesBegan`, and the terminal is not a UITextField, so this is
             // the only path that sees it. It has to restart the always-on-display
@@ -5156,6 +5173,7 @@ extension Ghostty {
         }
         
         func deleteBackward() {
+            guard !blocksDisplacedKeyboardInput else { return }
             // A UIKit suggestion selection is not a remote terminal selection.
             // Backspace must always reach the application's input editor, even
             // after correction invalidation.
@@ -6824,6 +6842,9 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
 
     /// `shifted` is the touch keyboard layout's Shift output for a letter; nil keeps US casing.
     func keyPressed(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        guard keyboardAccessoryController?.blocksOnscreenKeys != true else { return }
+        #endif
         // Debug logging
         Ghostty.logger.debug("TerminalView.keyPressed: key=\(key), modifiers rawValue=\(modifiers.rawValue)")
 

@@ -100,10 +100,13 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
     weak var scrollbackGestures: UIScrollView?
+    weak var keyGestures: UIScrollView?
     private var scrollbackDepth: CGFloat = 0
     private let slidingKeyboard = SlidingSurface()
     private let slidingToolbar = SlidingSurface()
     private var hideInScrollback = SettingsStore.shared.value(Settings.KeyboardToolbar.hideInScrollback)
+
+    var blocksOnscreenKeys: Bool { slidingKeyboard.view != nil }
 
     /// Physical points from the live edge, including fractional rows. Apply
     /// synchronously with the scroll view so reversing a drag has no lag.
@@ -117,42 +120,85 @@ final class TerminalKeyboardAccessoryController: NSObject {
     func updateScrollbackPosition(refreshHost: Bool = true) {
         guard hideInScrollback, scrollbackDepth > 0, let host, host.keyboardIsFirstResponder,
               let window = host.keyboardHostView.window, host.keyboardHostBottomUnderlap > 0,
-              !prefersTouchKeyboard, !toolbarOnlyMode, !host.keyboardAIAgentOverlayActive,
+              !toolbarOnlyMode, !host.keyboardAIAgentOverlayActive,
               KeyboardTracker.shared.inputOwnerWindow === window,
-              KeyboardTracker.shared.isSoftwareKeyboardVisible,
-              let gestures = scrollbackGestures, let bar = keyboardAccessory,
-              let parent = bar.superview, bar.window != nil else {
+              let gestures = scrollbackGestures, let keys = keyGestures else {
             restoreKeyboardPosition()
             return
         }
 
-        // UIKit can replace the host on a keyboard swap without hiding the
-        // keyboard. Rediscover it after frame changes, not on each scroll tick.
+        // The terminal keyboard normally contains its own toolbar. With
+        // Glass Bar enabled UIKit can also carry it as a separate accessory.
+        let custom = prefersTouchKeyboard
+        if custom {
+            guard usesFullTouchKeyboard, touchKeyboardPlacement == .docked,
+                  let input = touchKeyboardInputView, input.window != nil, !input.suppressed,
+                  touchKeyboard?.isFloating == false else {
+                restoreKeyboardPosition()
+                return
+            }
+        } else if !KeyboardTracker.shared.isSoftwareKeyboardVisible {
+            restoreKeyboardPosition()
+            return
+        }
+        let bar = custom && !glassBarCarriesTouchToolbar ? nil : keyboardAccessory
+
+        // UIKit renders the keyboard in a separate window. The app receives
+        // touches in the stationary container above its remote placeholder.
+        // With an integrated toolbar there is no accessory to locate it by.
         var keyboard = slidingKeyboard.view
-        if refreshHost || keyboard?.window == nil {
-            keyboard = SystemShiftReader.shared.keyboardWindows(for: window, near: bar)
-                .filter { NSStringFromClass(type(of: $0)) == "UIRemoteKeyboardWindow" }
-                .flatMap { $0.subviews }.flatMap { $0.subviews }
-                .first { NSStringFromClass(type(of: $0)) == "UIInputSetHostView" && !$0.isHidden }
+        var container = bar?.superview ?? gestures.superview
+        if refreshHost || keyboard?.window == nil || container?.window == nil {
+            let hint: UIView? = bar ?? (touchKeyboardInputView as UIView?)
+            let windows = SystemShiftReader.shared.keyboardWindows(for: window, near: hint)
+            let hosts = windows.flatMap { $0.subviews }.flatMap { $0.subviews }
+            keyboard = hosts.first { candidate in
+                guard !candidate.isHidden, NSStringFromClass(type(of: candidate)) == "UIInputSetHostView" else { return false }
+                if custom { return touchKeyboardInputView?.isDescendant(of: candidate) == true }
+                return candidate.window.map { NSStringFromClass(type(of: $0)) == "UIRemoteKeyboardWindow" } == true
+            }
+            container = bar?.superview ?? hosts.first {
+                !$0.isHidden && NSStringFromClass(type(of: $0)) == "UIKeyboardItemContainerView"
+            }
         }
-        // Only move a pair we can track together. The touch surface must
-        // remain stationary in the accessory container.
-        guard let keyboard, !bar.isDescendant(of: keyboard) else {
+        guard let keyboard, let renderingWindow = keyboard.window, let parent = container, parent.window != nil,
+              parent !== keyboard, !parent.isDescendant(of: keyboard),
+              custom || bar?.window != nil else {
             restoreKeyboardPosition()
             return
         }
 
-        // The app receives touches over the remote keyboard placeholder in
-        // the accessory's window. Cover its original footprint throughout.
         if gestures.superview !== parent { parent.addSubview(gestures) }
-        var frame = bar.frame
+        var frame = bar?.frame ?? parent.bounds
         frame.size.height = max(frame.height, parent.bounds.maxY - frame.minY)
         if gestures.frame != frame { gestures.frame = frame }
+        let startingSlide = !blocksOnscreenKeys
+        // UIInputSetHostView can route touches straight to Apple's keyplane,
+        // bypassing a shield inside the host. Intercept them at the window
+        // and leave the entire moving hierarchy out of hit testing.
+        if keys.superview !== renderingWindow {
+            renderingWindow.addSubview(keys)
+        } else if renderingWindow.subviews.last !== keys {
+            renderingWindow.bringSubviewToFront(keys)
+        }
+        let footprint = keyboard.convert(keyboard.bounds, to: renderingWindow)
+        if keys.frame != footprint { keys.frame = footprint }
         slidingKeyboard.move(keyboard, down: scrollbackDepth)
-        slidingToolbar.move(bar, down: scrollbackDepth)
+        if startingSlide {
+            // The shields stop new fingers. End any existing
+            // contacts and repeats before their release can dispatch a key.
+            touchKeyboard?.cancelInteraction(preservingModifiers: true, preservingSuggestions: true)
+            keyboardAccessory?.toolbarView.cancelActiveKeyTouches()
+        }
+        if let bar {
+            slidingToolbar.move(bar, down: scrollbackDepth)
+        } else {
+            slidingToolbar.restore()
+        }
     }
 
     private func restoreKeyboardPosition() {
+        keyGestures?.removeFromSuperview()
         scrollbackGestures?.removeFromSuperview()
         slidingKeyboard.restore()
         slidingToolbar.restore()
@@ -172,8 +218,8 @@ final class TerminalKeyboardAccessoryController: NSObject {
                 restore()
                 view = next
                 wasInteractive = next.isUserInteractionEnabled
-                next.isUserInteractionEnabled = false
             }
+            if next.isUserInteractionEnabled { next.isUserInteractionEnabled = false }
             let shift = CABasicAnimation(keyPath: "transform.translation.y")
             shift.isAdditive = true
             shift.fromValue = distance
@@ -903,7 +949,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         keyboardAccessory?.toolbarView.clearModifiers()
         dismissFloatingTouchKeyboard()
         temporarilyUseSystemKeyboard = value
-        if !value { restoreKeyboardPosition() }
+        restoreKeyboardPosition()
         touchKeyboardRequestedWithHardware = !value && KeyboardTracker.shared.isHardwareKeyboard
         updateTouchKeyboardInputSuppression()
         if !value && (touchSystemFloating || touchKeyboardPlacement == .docked) { touchKeyboardInputView?.attachKeyboard() }
@@ -967,6 +1013,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
         if hideInScrollback != hide {
             hideInScrollback = hide
             updateScrollbackPosition()
+            if prefersTouchKeyboard && host?.keyboardIsFirstResponder == true {
+                EffectManager.shared.scheduleCoalescedKeyboardToolbarLayoutChanged()
+            }
         }
         let enabled = SettingsStore.shared.value(Settings.Keyboard.touchEnabled)
         let systemFloating = Self.systemFloatingSetting
@@ -1269,12 +1318,13 @@ final class TerminalKeyboardAccessoryController: NSObject {
         #endif
     }
 
-    /// The toolbar row is the glass bar: the system keyboard's in Glass Bar style,
-    /// or the terminal keyboard's when that setting carries the style to it.
-    var toolbarShowsGlassBar: Bool {
+    /// Keep the grid above the keyboard but let scrollback fill the area
+    /// beneath glass or exposed by sliding the docked terminal keyboard.
+    var allowsKeyboardUnderlap: Bool {
         #if os(visionOS) || targetEnvironment(macCatalyst)
         return false
         #else
+        if prefersTouchKeyboard && hideInScrollback && touchKeyboardPlacement == .docked { return true }
         let manager = KeyboardToolbarManager.shared
         guard manager.toolbarStyle == .glassBar else { return false }
         // Settings and other overlays release the shared keyboard while the
