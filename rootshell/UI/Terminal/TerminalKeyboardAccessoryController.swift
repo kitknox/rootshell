@@ -575,8 +575,12 @@ final class TerminalKeyboardAccessoryController: NSObject {
         scheduleKeyboardToolbarUpdate(reason: "systemKeysDespiteHardware")
     }
 
+    private var prefersTouchKeyboard: Bool {
+        touchKeyboardEnabled && !temporarilyUseSystemKeyboard
+    }
+
     private var touchKeyboardIsSelected: Bool {
-        guard touchKeyboardEnabled, !temporarilyUseSystemKeyboard, touchKeyboard != nil else { return false }
+        guard prefersTouchKeyboard, touchKeyboard != nil else { return false }
         // A remote screen shows the keyboard whole or not at all: without
         // keys it keeps its own accessory.
         guard let requested = host?.keyboardSoftwareKeyboardRequest else { return true }
@@ -1156,7 +1160,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
         #else
         let manager = KeyboardToolbarManager.shared
         guard manager.toolbarStyle == .glassBar else { return false }
-        return !usesTouchKeyboard || manager.terminalKeyboardUsesGlassBar
+        // Settings and other overlays release the shared keyboard while the
+        // terminal still reserves its space. Basing underlap on ownership
+        // would switch to the system bar and grow the pane by that entire height.
+        return !prefersTouchKeyboard || manager.terminalKeyboardUsesGlassBar
         #endif
     }
 
