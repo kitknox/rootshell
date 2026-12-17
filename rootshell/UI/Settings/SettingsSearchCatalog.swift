@@ -851,6 +851,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["toolbar", "keyboard dismissed", "keep visible"], available: isTouch),
             row("toolbar-hardware-keyboard", String(localized: "Show Toolbar with Hardware Keyboard"), in: .terminal, icon: "keyboard.badge.ellipsis",
                 keywords: ["toolbar", "hardware keyboard", "docked"], available: isTouch),
+            row("keyboard-hide-in-scrollback", String(localized: "Hide Keyboard in Scrollback"), in: .terminal, icon: "keyboard.chevron.compact.down",
+                keywords: ["scrollback", "scroll", "slide", "dismiss", "keyboard", "toolbar"], available: isTouch),
+            row("keyboard-resize-grid-in-scrollback", String(localized: "Resize Grid with Keyboard"), in: .terminal, icon: "arrow.up.and.down.square",
+                keywords: ["scrollback", "rows", "resize", "grid", "keyboard"], available: isTouch),
             row("key-repeat-delay", String(localized: "Delay Until Repeat"), in: .keyRepeat, icon: "timer",
                 keywords: ["key repeat", "hold", "delay", "hardware keyboard", "milliseconds"]),
             row("key-repeat-rate", String(localized: "Repeat Rate"), in: .keyRepeat,
@@ -881,7 +885,7 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["scroll", "acceleration", "fast", "fling", "mouse wheel", "touch"], available: !isCatalyst),
 
             // MARK: Terminal › Tabs (inline)
-            row("confirm-close-tab", String(localized: "Confirm Before Closing Tab"), in: .terminal, icon: "xmark.square",
+            row("confirm-close-tab", String(localized: "Confirm Before Closing Tab"), in: .terminal, icon: "questionmark.square",
                 keywords: ["close tab", "confirm", "warn", "cmd w", "accidental close"]),
             row("confirm-close-pane", String(localized: "Confirm Before Closing Pane"), in: .terminal, icon: "rectangle.split.2x1",
                 keywords: ["close pane", "close split", "confirm", "warn", "cmd w"]),

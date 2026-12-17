@@ -1,6 +1,239 @@
 import XCTest
 
 final class TerminalScrollbarAvailabilityTests: XCTestCase {
+    func testParkedSelectionVerifiesNativePinsWhenOutputReplacesHistory() {
+        typealias History = TerminalScrollbarAvailabilityPolicy.SelectionHistory
+        let cached = History(total: 100, parsedBytes: 800)
+        let replaced = History(total: 100, parsedBytes: 900)
+        XCTAssertFalse(cached.accepts(replaced) { false })
+        // A same-line redraw can leave both cells at their original addresses.
+        XCTAssertTrue(cached.accepts(replaced) { true })
+    }
+
+    func testSelectionSurvivesAppendsWhileWaitingForQueuedMoves() {
+        typealias History = TerminalScrollbarAvailabilityPolicy.SelectionHistory
+        let queued = History(total: 100, parsedBytes: 800)
+        let appended = History(total: 104, parsedBytes: 900)
+        let more = History(total: 111, parsedBytes: 1200)
+        for live in [appended, more] {
+            XCTAssertTrue(queued.accepts(live) {
+                XCTFail("An append must not require a visible endpoint")
+                return false
+            })
+        }
+        // A later output change at the same total must still check the pins.
+        let full = History(total: 111, parsedBytes: 1300)
+        XCTAssertFalse(more.accepts(full) { false })
+        XCTAssertTrue(more.accepts(full) { true })
+    }
+
+    func testGatewayActivityRequiresPaneVerificationAtCapacity() {
+        typealias History = TerminalScrollbarAvailabilityPolicy.SelectionHistory
+        let cached = History(total: 150, parsedBytes: 1000)
+        let gatewayOutput = History(total: 150, parsedBytes: 1010)
+        // The gateway can receive output for a sibling while this pane stays put.
+        XCTAssertTrue(cached.accepts(gatewayOutput) { true })
+        XCTAssertFalse(cached.accepts(gatewayOutput) { false })
+    }
+
+    func testParkedSelectionHistoryDistinguishesScrollingGrowthAndPruning() {
+        typealias History = TerminalScrollbarAvailabilityPolicy.SelectionHistory
+        let cached = History(total: 100, parsedBytes: 800)
+        XCTAssertTrue(cached.accepts(cached) { XCTFail("Scrolling alone needs no probe"); return false })
+        let grown = History(total: 110, parsedBytes: 900)
+        XCTAssertTrue(cached.accepts(grown) { false })
+        XCTAssertFalse(grown.accepts(History(total: 109, parsedBytes: 920)) { true })
+        XCTAssertFalse(grown.accepts(History(total: 110, parsedBytes: 940)) { false })
+    }
+
+    func testSelectionAutoscrollKeepsKeyboardInItsStartingPosition() {
+        typealias Policy = TerminalScrollbarAvailabilityPolicy
+        for selecting in [true, false] {
+            // Include the final scrollbar update after the gesture ends.
+            XCTAssertFalse(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: false,
+                                                      explicitNavigation: false, selecting: selecting))
+            XCTAssertTrue(Policy.tracksKeyboardSlide(alreadyDisplaced: true, directScroll: false,
+                                                     explicitNavigation: false, selecting: selecting))
+        }
+        XCTAssertFalse(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: true,
+                                                  explicitNavigation: false, selecting: true))
+        XCTAssertTrue(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: true,
+                                                 explicitNavigation: false, selecting: false))
+        XCTAssertTrue(Policy.tracksKeyboardSlide(alreadyDisplaced: false, directScroll: false,
+                                                 explicitNavigation: true, selecting: false))
+    }
+
+    func testKeyboardRevealStopsAtAvailableHistory() {
+        XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.revealLimit(range: 0...64, underlap: 300), 0)
+        XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.revealLimit(range: -12...64, underlap: 300), -12)
+        XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.revealLimit(range: 0...600, underlap: 300), 300)
+    }
+
+    func testKeyboardRevealSettlesAtLiveEdgeWithinKeyboardTravel() {
+        typealias Policy = TerminalScrollbarAvailabilityPolicy
+        for nonDrag in [true, false] {
+            XCTAssertEqual(Policy.revealSettlement(depth: 25, available: 80, nonDrag: nonDrag), .returnHome)
+            XCTAssertEqual(Policy.revealSettlement(depth: 40, available: 80, nonDrag: nonDrag), .park(followBottom: true))
+            XCTAssertEqual(Policy.revealSettlement(depth: 80, available: 80, nonDrag: nonDrag), .park(followBottom: true))
+        }
+        XCTAssertEqual(Policy.revealSettlement(depth: 0, available: 0, nonDrag: true), .unchanged)
+    }
+
+    func testDeepIndirectScrollingParksAtReadingPosition() {
+        typealias Policy = TerminalScrollbarAvailabilityPolicy
+        XCTAssertEqual(Policy.revealSettlement(depth: 800, available: 300, nonDrag: true),
+                       .park(followBottom: false))
+        XCTAssertEqual(Policy.revealSettlement(depth: 0, available: 300, nonDrag: true), .unchanged)
+    }
+
+    func testSilentNavigationStillProtectsViewport() {
+        for binding in ["search:a", "navigate_search:next", "jump_to_prompt:-1", "scroll_to_selection"] {
+            var navigation = TerminalScrollbarAvailabilityPolicy.Navigation()
+            XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.Navigation.revealsIndicator(binding), binding)
+            navigation.begin(binding: binding, offset: 30, now: 1)
+            XCTAssertTrue(navigation.observe(offset: 10, now: 1.1), binding)
+        }
+        for binding in ["scroll_page_up", "scroll_to_top", "scroll_page_lines:2", "scroll_page_fractional:-0.5"] {
+            XCTAssertTrue(TerminalScrollbarAvailabilityPolicy.Navigation.revealsIndicator(binding), binding)
+        }
+    }
+
+    func testParkedBoundaryFallsBetweenRowsBeforeLiveBottom() {
+        let edge = TerminalScrollbarAvailabilityPolicy.parkedBottomPixels(
+            total: 120, len: 20, cellHeight: 42, underlap: 300, scale: 3, gridExpanded: false)
+        // Page Down from row 65 to 85 passes the parked edge at row 78 + 24px.
+        XCTAssertEqual(edge, 78 * 42 + 24)
+        XCTAssertLessThan(65 * 42, edge)
+        XCTAssertGreaterThan(85 * 42, edge)
+    }
+
+    func testParkedBoundaryAccountsForReservationOnlyOnce() {
+        func edge(_ height: CGFloat, expanded: Bool = false, total: UInt64 = 120) -> CGFloat {
+            TerminalScrollbarAvailabilityPolicy.parkedBottomPixels(
+                total: total, len: 20, cellHeight: 40, underlap: height, scale: 2, gridExpanded: expanded)
+        }
+        XCTAssertEqual(edge(300), 3400)
+        XCTAssertEqual(edge(350), 3300)
+        XCTAssertEqual(edge(350, expanded: true), 4000)
+        XCTAssertEqual(edge(350, total: 25), 0)
+        XCTAssertEqual(edge(350, total: 15), 0)
+    }
+
+    func testPageUpSurvivesOutputBeforeAndDuringTheRequestedMove() {
+        var navigation = TerminalScrollbarAvailabilityPolicy.Navigation()
+        navigation.begin(binding: "scroll_page_up", offset: 150, now: 10)
+        for (offset, total) in [(UInt64(150), UInt64(185)), (129, 190)] {
+            let explicit = navigation.observe(offset: offset, now: 10.1)
+            XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+                previousTotal: 180, total: total, viewportChanged: false,
+                resizingAtEdge: false, wasAtEdge: true, explicitNavigation: explicit))
+        }
+        XCTAssertFalse(navigation.observe(offset: 129, now: 10.2))
+    }
+
+    func testFindAndRelativeNavigationOverrideFullHistoryFollowing() {
+        for (binding, target) in [("search:needle", 20), ("navigate_search:previous", 95),
+                                  ("navigate_search:next", 7), ("scroll_page_lines:-3", 77),
+                                  ("scroll_page_fractional:0.5", 85)] {
+            var navigation = TerminalScrollbarAvailabilityPolicy.Navigation()
+            navigation.begin(binding: binding, offset: 80, now: 1)
+            XCTAssertTrue(navigation.observe(offset: 80, now: 1.1), binding)
+            let explicit = navigation.observe(offset: UInt64(target), now: 1.2)
+            XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+                previousTotal: 110, total: 110, viewportChanged: false,
+                resizingAtEdge: false, wasAtEdge: true, explicitNavigation: explicit), binding)
+            XCTAssertFalse(navigation.observe(offset: UInt64(target), now: 1.3), binding)
+        }
+    }
+
+    func testScrollNavigationTracksDirectionAndExpiresAtABoundary() {
+        var navigation = TerminalScrollbarAvailabilityPolicy.Navigation()
+        navigation.begin(binding: "scroll_page_down", offset: 25, now: 1)
+        XCTAssertTrue(navigation.observe(offset: 45, now: 1.1))
+        XCTAssertFalse(navigation.observe(offset: 45, now: 1.2))
+        navigation.begin(binding: "scroll_to_top", offset: 45, now: 2)
+        XCTAssertTrue(navigation.observe(offset: 0, now: 2.1))
+        XCTAssertFalse(navigation.observe(offset: 0, now: 2.2))
+        navigation.begin(binding: "scroll_page_up", offset: 0, now: 3)
+        XCTAssertFalse(navigation.observe(offset: 0, now: 5))
+    }
+
+    func testExplicitNavigationWinsOverConcurrentOutputAndGridExpansion() {
+        for resizing in [false, true] {
+            XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+                previousTotal: 100, total: 105, viewportChanged: resizing,
+                resizingAtEdge: resizing, wasAtEdge: true, explicitNavigation: true))
+        }
+    }
+
+    func testParkedOutputFollowsGrowthButAllowsExplicitNavigation() {
+        XCTAssertTrue(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 100, total: 105, viewportChanged: false, resizingAtEdge: false, wasAtEdge: true))
+        // Full history evicts rows while total stays constant.
+        XCTAssertTrue(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 100, total: 100, viewportChanged: false, resizingAtEdge: false, wasAtEdge: true))
+        XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 100, total: 100, viewportChanged: false, resizingAtEdge: false, wasAtEdge: true,
+            explicitNavigation: true))
+        XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 100, total: 100, viewportChanged: false, resizingAtEdge: false, wasAtEdge: false))
+        XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 100, total: 105, viewportChanged: false, resizingAtEdge: false, wasAtEdge: false))
+    }
+
+    func testParkedKeyboardGrowthFollowsOnlyPinnedViewportThroughBothSamples() {
+        for pinned in [true, false] {
+            var resize = TerminalScrollbarAvailabilityPolicy.ParkedResize()
+            resize.begin(length: 20, pinned: pinned)
+            func edge(_ length: UInt64, height: CGFloat) -> CGFloat {
+                TerminalScrollbarAvailabilityPolicy.parkedBottomPixels(
+                    total: 120, len: length, cellHeight: 40, underlap: height, scale: 2, gridExpanded: false)
+            }
+            let original = edge(20, height: 300)
+            // Three more rows of keyboard, still using the old viewport.
+            let interim = edge(20, height: 360)
+            XCTAssertEqual(interim, original - 120)
+            XCTAssertFalse(resize.consume(length: 20, explicitNavigation: false))
+
+            // The old offset is now behind the new edge. Only a pinned
+            // reader should follow the resized viewport back to live output.
+            let follow = TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+                previousTotal: 120, total: 120, viewportChanged: true,
+                resizingAtEdge: resize.consume(length: 17, explicitNavigation: false), wasAtEdge: false)
+            XCTAssertEqual(follow, pinned)
+            XCTAssertEqual(edge(17, height: 360), original)
+            XCTAssertFalse(resize.consume(length: 16, explicitNavigation: false))
+        }
+    }
+
+    func testKeyboardGrowthKeepsReaderOneRowAboveParkedEdge() {
+        var resize = TerminalScrollbarAvailabilityPolicy.ParkedResize()
+        let reader: CGFloat = 3360
+        resize.begin(length: 20, pinned: false, readingUnderlap: 300)
+        for length: UInt64 in [20, 17] {
+            XCTAssertFalse(resize.consume(length: length, explicitNavigation: false))
+            let edge = TerminalScrollbarAvailabilityPolicy.parkedBottomPixels(
+                total: 120, len: length, cellHeight: 40, underlap: resize.readingUnderlap ?? 360,
+                scale: 2, gridExpanded: false)
+            XCTAssertEqual(edge - reader, 40)
+        }
+        XCTAssertNil(resize.readingUnderlap)
+    }
+
+    func testNavigationBetweenKeyboardResizeSamplesCancelsPin() {
+        var resize = TerminalScrollbarAvailabilityPolicy.ParkedResize()
+        resize.begin(length: 20, pinned: true)
+        XCTAssertFalse(resize.consume(length: 20, explicitNavigation: true))
+        XCTAssertFalse(resize.consume(length: 17, explicitNavigation: false))
+    }
+
+    func testGridExpansionFollowsOnlyWhenRequestedAtTheEdge() {
+        XCTAssertTrue(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 100, total: 100, viewportChanged: true, resizingAtEdge: true, wasAtEdge: false))
+        XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 100, total: 120, viewportChanged: true, resizingAtEdge: false, wasAtEdge: false))
+    }
+
     func testTmuxControlPanePreservesDocumentWhileSurfaceIsUnavailable() {
         XCTAssertTrue(TerminalScrollbarAvailabilityPolicy.preservesExistingDocument(
             isTmuxPane: true,

@@ -52,6 +52,13 @@ extension Ghostty.TerminalView {
             hideBrightnessHUD()
         }
 
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        // Reloading input views during the return can flash the keyboard.
+        // Consume the tap before it can also send a terminal click.
+        if lastContextMenuTriggerWasFinger, !lastContextMenuTriggerWasPencil,
+           enclosingTerminalScrollView?.returnIfKeyboardDisplaced(at: gesture.location(in: self)) == true { return }
+        #endif
+
         // Notify MainView to update focused terminal
         // setFocusedTerminal() will handle UIKit focus via focusDidChange()
         NotificationCenter.default.post(name: .focusSplit, object: self)
@@ -73,15 +80,17 @@ extension Ghostty.TerminalView {
         // via touchesBegan/touchesEnded. Adding more here for mouse would double-count
         // clicks. (Pointer clicks only reach handleTap on Mac; on iPad the tap
         // skips them and finishPointerClick does the focus work above.)
-        if let surface = surface, !isMouseCaptured, lastContextMenuTriggerWasFinger {
-            selectionWasTouchInitiated = false
-            hideSelectionHandles(animated: false)
-            let tapLocation = gesture.location(in: self)
-            let pixelPoint = viewToPixelCoordinates(tapLocation)
-            ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, Ghostty.Input.Mods.none.cMods)
-            sendMouseButton(GHOSTTY_MOUSE_PRESS, button: GHOSTTY_MOUSE_LEFT)
-            sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_LEFT)
-        }
+        if lastContextMenuTriggerWasFinger { dismissSelectionWithTap(at: gesture.location(in: self)) }
+    }
+
+    func dismissSelectionWithTap(at point: CGPoint) {
+        guard let surface, !isMouseCaptured else { return }
+        selectionWasTouchInitiated = false
+        hideSelectionHandles(animated: false)
+        let pixelPoint = viewToPixelCoordinates(point)
+        ghostty_surface_mouse_pos(surface, pixelPoint.x, pixelPoint.y, Ghostty.Input.Mods.none.cMods)
+        sendMouseButton(GHOSTTY_MOUSE_PRESS, button: GHOSTTY_MOUSE_LEFT)
+        sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_LEFT)
     }
 
     #if !targetEnvironment(macCatalyst)
@@ -225,6 +234,7 @@ extension Ghostty.TerminalView {
     /// Uses movement (not long press) to trigger selection, avoiding conflict with context menu
     @objc func handleSelectionPan(_ gesture: UIPanGestureRecognizer) {
         if herdrEndpointPane != nil { handleEndpointSelectionGesture(gesture); return }
+        if enclosingTerminalScrollView?.handleParkedSelection(gesture) == true { return }
         // Don't handle selection in capture mode - let finger drag handle mouse events
         guard !isMouseCaptured, let surface = surface else { return }
 
@@ -510,6 +520,7 @@ extension Ghostty.TerminalView {
         if handleLoupeSecondaryClick(gesture) { return }
         if gesture.state == .began { loupeLongPressGesture = gesture }
         if herdrEndpointPane != nil { handleEndpointSelectionGesture(gesture); return }
+        if enclosingTerminalScrollView?.handleParkedSelection(gesture) == true { return }
         let location = gesture.location(in: self)
 
         switch gesture.state {
@@ -3379,14 +3390,70 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
     }
 }
 
+// A recognizer can belong to only one view. The terminal and both keyboard
+// windows install the same set, with the terminal as target and delegate.
+@MainActor
+final class TerminalNavigationGestures {
+    let left = UISwipeGestureRecognizer()
+    let right = UISwipeGestureRecognizer()
+    let tabPan = UIPanGestureRecognizer()
+    let pinch = UIPinchGestureRecognizer()
+    let menu = UITapGestureRecognizer()
+    let newTab = UILongPressGestureRecognizer()
+
+    func install(on view: UIView, terminal: Ghostty.TerminalView) {
+        left.direction = .left
+        right.direction = .right
+        tabPan.maximumNumberOfTouches = 1
+        menu.numberOfTouchesRequired = 2
+        newTab.numberOfTouchesRequired = 2
+        left.addTarget(terminal, action: #selector(terminal.handleTabSwipeLeft(_:)))
+        right.addTarget(terminal, action: #selector(terminal.handleTabSwipeRight(_:)))
+        tabPan.addTarget(terminal, action: #selector(terminal.handleAppTabSwipePan(_:)))
+        pinch.addTarget(terminal, action: #selector(terminal.handlePinchZoom(_:)))
+        menu.addTarget(terminal, action: #selector(terminal.handleTwoFingerTap(_:)))
+        newTab.addTarget(terminal, action: #selector(terminal.handleTwoFingerLongPress(_:)))
+        for gesture in [left, right, tabPan, pinch, menu, newTab] as [UIGestureRecognizer] {
+            if gesture !== menu { gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)] }
+            if gesture !== menu && gesture !== newTab { gesture.delegate = terminal }
+            view.addGestureRecognizer(gesture)
+        }
+        #if targetEnvironment(macCatalyst)
+        menu.require(toFail: pinch)
+        #endif
+    }
+
+    func update(scrollMode: Bool) {
+        let bindings = SwipeGestureManager.shared.activeTouchBindings
+        let discrete = scrollMode && bindings.contains { !$0.isDisabled && !$0.isAppTabNavigation }
+        left.isEnabled = discrete
+        right.isEnabled = discrete
+        tabPan.isEnabled = scrollMode && bindings.contains { $0.drivesAppTabSwipe }
+        menu.isEnabled = scrollMode
+        pinch.isEnabled = scrollMode
+        let duration = TwoFingerLongPressSetting.storedDuration()
+        newTab.minimumPressDuration = max(duration, 0.1)
+        newTab.isEnabled = scrollMode && duration > 0
+    }
+}
+
 // MARK: - UIGestureRecognizerDelegate
 
 extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        swipeStartAreas[ObjectIdentifier(gestureRecognizer)] = touch.location(in: self).y < bounds.midY ? .top : .bottom
+        // Freeze the starting half in the stationary pane, even if the finger
+        // starts in a keyboard window or the viewport moves during the swipe.
+        var top = touch.location(in: self).y < bounds.midY
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if let pane = enclosingTerminalScrollView, bottomUnderlap > 0 {
+            let exposed = keyboardAccessoryController?.visibleUnderlap ?? 0
+            top = touch.location(in: pane).y < pane.bounds.midY + exposed / 2
+        }
+        #endif
+        swipeStartAreas[ObjectIdentifier(gestureRecognizer)] = top ? .top : .bottom
         // The brightness HUD is an interactive `UIHostingController` view (a
         // horizontal `Slider`) added as a subview of this terminal view. Without
-        // this exclusion the terminal's tab-swipe pan (`appTabSwipePanGesture`)
+        // this exclusion the terminal's tab-swipe pan (`navigation.tabPan`)
         // also tracks the slider's horizontal drag and triggers an app-tab swipe,
         // which churns the tab/occlusion machinery into a render freeze. Let the
         // HUD own any touch that lands inside it so none of the terminal's
@@ -3406,6 +3473,10 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         return true
     }
 
+    private func navigationSet(for gesture: UIGestureRecognizer) -> TerminalNavigationGestures {
+        (gesture.view as? KeyboardScrollProxy)?.navigationGestures ?? navigationGestures
+    }
+
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         if isTrackpadTabSwipeGesture(gestureRecognizer) || isTrackpadTabSwipeGesture(otherGestureRecognizer) {
             return false
@@ -3415,8 +3486,8 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         // fails the other, so fingers drifting apart mid-scroll leave the font alone.
         #if !targetEnvironment(macCatalyst)
         if trackpadCursor?.isShowing == true,
-           (gestureRecognizer === pinchZoomGesture && isTwoFingerScrollGesture(otherGestureRecognizer))
-            || (otherGestureRecognizer === pinchZoomGesture && isTwoFingerScrollGesture(gestureRecognizer)) {
+           (gestureRecognizer === navigationGestures.pinch && isTwoFingerScrollGesture(otherGestureRecognizer))
+            || (otherGestureRecognizer === navigationGestures.pinch && isTwoFingerScrollGesture(gestureRecognizer)) {
             return false
         }
         #endif
@@ -3424,7 +3495,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         // App-tab dragging owns the active one-finger horizontal gesture. If the
         // terminal scroll/capture pans also receive it, the tab slides sideways
         // while the terminal contents scroll or drag vertically underneath.
-        if gestureRecognizer === appTabSwipePanGesture || otherGestureRecognizer === appTabSwipePanGesture {
+        if gestureRecognizer === navigationSet(for: gestureRecognizer).tabPan || otherGestureRecognizer === navigationSet(for: otherGestureRecognizer).tabPan {
             return false
         }
 
@@ -3537,22 +3608,23 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             return false
         }
 
+        let navigation = navigationSet(for: gestureRecognizer)
         // Block tab swipes when handles are visible and touch is near a handle
         if selectionHandlesVisible,
-           (gestureRecognizer === tabSwipeLeftGesture || gestureRecognizer === tabSwipeRightGesture || gestureRecognizer === appTabSwipePanGesture) {
+           (gestureRecognizer === navigation.left || gestureRecognizer === navigation.right || gestureRecognizer === navigation.tabPan) {
             let point = gestureRecognizer.location(in: self)
             if hitSelectionHandle(at: point) != nil {
                 return false
             }
         }
 
-        if gestureRecognizer === tabSwipeLeftGesture || gestureRecognizer === tabSwipeRightGesture {
-            let direction: SwipeDirection = gestureRecognizer === tabSwipeLeftGesture ? .left : .right
+        if gestureRecognizer === navigation.left || gestureRecognizer === navigation.right {
+            let direction: SwipeDirection = gestureRecognizer === navigation.left ? .left : .right
             let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartAreas[ObjectIdentifier(gestureRecognizer)])
             return !binding.isDisabled && appTabPreset(for: binding) == nil
         }
 
-        if gestureRecognizer === appTabSwipePanGesture,
+        if gestureRecognizer === navigation.tabPan,
            let panGesture = gestureRecognizer as? UIPanGestureRecognizer {
             let velocity = panGesture.velocity(in: self)
             let translation = panGesture.translation(in: self)
@@ -3630,7 +3702,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             return (isMouseCaptured || usesHerdrFallbackScrolling) && isTouchScrollMode
         }
         // Two-finger long press for new connection works in scroll mode even during capture
-        if gestureRecognizer === twoFingerLongPressGesture && isMouseCaptured {
+        if gestureRecognizer === navigation.newTab && isMouseCaptured {
             return scrollModeCaptureActive
         }
 
@@ -3643,8 +3715,8 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             return false
         }
         if gestureRecognizer is UITapGestureRecognizer && isMouseCaptured {
-            // twoFingerTapGesture is allowed in scroll mode during capture
-            if gestureRecognizer === twoFingerTapGesture && scrollModeCaptureActive {
+            // navigation.menu is allowed in scroll mode during capture
+            if gestureRecognizer === navigation.menu && scrollModeCaptureActive {
                 return true
             }
             return false
@@ -3655,7 +3727,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         if gestureRecognizer === selectionLongPressGesture && isMouseCaptured {
             return false
         }
-        if gestureRecognizer === twoFingerTapGesture && isMouseCaptured && !scrollModeCaptureActive {
+        if gestureRecognizer === navigation.menu && isMouseCaptured && !scrollModeCaptureActive {
             return false
         }
         // tab swipe gestures intentionally NOT filtered here — they route through
@@ -3771,6 +3843,49 @@ extension Ghostty.TerminalView {
                 startRow >= 0 && startRow < pane.inner.height, endRow >= 0 && endRow < pane.inner.height)
         }
         guard let surface = surface, ghostty_surface_has_selection(surface) else { return nil }
+
+        if let pane = enclosingTerminalScrollView, pane.keyboardParked, let size = surfaceSize {
+            // Select All and other native selections can extend past the PTY
+            // viewport into the exposed rows. Use the drawable's actual height
+            // instead of clipping the endpoint to Ghostty's overscan below.
+            var startVisible = true
+            var endVisible = true
+            let cells: (start: Int, end: Int)
+            if let parked = pane.parkedSelectionCells {
+                cells = parked
+            } else {
+                var text = ghostty_text_s()
+                guard ghostty_surface_read_selection(surface, &text) else { return nil }
+                defer { ghostty_surface_free_text(surface, &text) }
+                guard text.offset_len > 0 else { return nil }
+                _ = ghostty_surface_selection_viewport_visibility(surface, &startVisible, &endVisible)
+                let start = Int(text.offset_start)
+                if !endVisible, let end = pane.parkedSelectAllEnd {
+                    cells = (start, end)
+                    endVisible = true
+                } else {
+                    // Ghostty reports the distance between inclusive endpoints.
+                    cells = (start, start + Int(text.offset_len))
+                }
+            }
+            let columns = Int(size.columns)
+            let scale = contentScaleFactor
+            let w = CGFloat(size.cell_width_px) / scale, h = CGFloat(size.cell_height_px) / scale
+            guard columns > 0, w > 0, h > 0 else { return nil }
+            let x = CGFloat(PaddingManager.shared.effectivePaddingX)
+            let y = HerdrGeometry.padding(PaddingManager.shared.effectivePaddingY, scale: scale)
+                + topInsetPoints - smoothScrollOffset / scale
+            let rows = max(1, Int(ceil((bounds.height - y) / h)))
+            let count = rows * columns
+            guard cells.end >= 0, cells.start < count else { return nil }
+            let a = max(0, cells.start), b = min(count - 1, cells.end)
+            let start = SelectionCell(col: a % columns, row: a / columns)
+            let end = SelectionCell(col: b % columns, row: b / columns)
+            return (start, end,
+                    CGPoint(x: x + CGFloat(start.col) * w, y: y + CGFloat(start.row + 1) * h),
+                    CGPoint(x: x + CGFloat(end.col + 1) * w, y: y + CGFloat(end.row) * h),
+                    w, h, x, y, columns, rows, startVisible && cells.start >= 0, endVisible && cells.end < count)
+        }
 
         // Which endpoints fall within the viewport. read_selection clamps an
         // off-screen endpoint to the viewport edge, so the core has to tell us
@@ -3892,7 +4007,7 @@ extension Ghostty.TerminalView {
         let bottomY = max(metrics.startPoint.y, metrics.endPoint.y) + cellHeight
 
         // The band drawn under the toolbar and keyboard is no place for the menu.
-        let bottomLimit = bounds.height - bottomUnderlap - verticalInset
+        let bottomLimit = bounds.height - (enclosingTerminalScrollView?.keyboardParked == true ? 0 : bottomUnderlap) - verticalInset
         var anchor = CGPoint(x: anchorX, y: topY - menuGap)
         if anchor.y < verticalInset {
             anchor.y = min(bottomLimit, bottomY + menuGap)
@@ -4266,6 +4381,7 @@ extension Ghostty.TerminalView {
 
     @objc func handleHandleDragPan(_ gesture: UIPanGestureRecognizer) {
         if herdrEndpointPane != nil { handleEndpointHandleGesture(gesture); return }
+        if enclosingTerminalScrollView?.handleParkedSelection(gesture, handle: true) == true { return }
         guard let surface = surface else { return }
         let location = gesture.location(in: self)
         let mods = Ghostty.Input.Mods.none.cMods

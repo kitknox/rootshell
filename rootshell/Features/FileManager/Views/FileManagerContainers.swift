@@ -19,7 +19,7 @@ struct FileManagerSidebarView: View {
     /// The window's side rail carries the touch actions.
     var actionsInRail = false
     /// Lifts the content above a docked keyboard or toolbar; the row ignores the keyboard.
-    var bottomClearance: CGFloat = 0
+    var bottomClearance: DockedClearance = .init()
     let onClose: () -> Void
     let onSwitchPresentation: (PanelPresentation) -> Void
 
@@ -56,7 +56,7 @@ struct FileManagerSidebarView: View {
                 actionsInRail: actionsInRail
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, bottomClearance)
+            .modifier(bottomClearance)
             .background(background)
             .clipShape(PaneCardStyle.trailingColumnShape(rounded: roundedPanes))
             .shadow(color: .black.opacity(roundedPanes ? 0 : 0.15), radius: 8, x: -2, y: 0)

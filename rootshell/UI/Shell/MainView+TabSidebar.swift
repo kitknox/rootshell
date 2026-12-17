@@ -91,7 +91,7 @@ extension MainView {
     func verticalTabSidebarContent(
         sheetTheme: ResolvedSheetTheme,
         isDocked: Bool,
-        dockedBottomClearance: CGFloat = 0
+        dockedBottomClearance: DockedClearance = .init()
     ) -> VerticalTabSidebar {
         let actions = TabSidebarActions(self)
         return VerticalTabSidebar(

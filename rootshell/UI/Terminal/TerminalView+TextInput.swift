@@ -208,9 +208,25 @@ extension Ghostty.TerminalView {
 
     // MARK: Marked text (composition / dictation)
 
+    // An IME can finish a candidate without ever calling insertText. Drop
+    // displaced software-key events and retire the preedit so it cannot
+    // commit later when the keyboard returns. Dictation also uses marked text.
+    private func discardDisplacedComposition() -> Bool {
+        guard blocksDisplacedKeyboardInput, !correctionContext.isReceivingDictation else { return false }
+        clearPendingKeyboardSelections()
+        if markedTextString != nil {
+            markedTextString = nil
+            markedTextSelectedRange = NSRange(location: NSNotFound, length: 0)
+            syncIMEPreedit(nil)
+        }
+        clearKoreanCompositionIfNeeded(external: false)
+        return true
+    }
+
     func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
         invalidateWritingAssistance()
         syncDictationSessionWithSignals()
+        guard !discardDisplacedComposition() else { return }
         // An IME composing after dictation is a boundary. Live dictation may
         // itself deliver hypotheses as marked text, so receiving stays open.
         if correctionContext.dictation?.phase == .settling { endDictationSession() }
@@ -257,6 +273,7 @@ extension Ghostty.TerminalView {
         guard markedTextString != nil else {
             return
         }
+        guard !discardDisplacedComposition() else { return }
 
         // Some CJK IMEs commit by setting markedText to the final candidate
         // then calling unmarkText(). Flush the composed text to the terminal
@@ -302,7 +319,7 @@ extension Ghostty.TerminalView {
         set {
             syncDictationSessionWithSignals()
             keyboardExtensionSelection = nil
-            guard let newValue else {
+            guard let newValue, !blocksDisplacedKeyboardInput else {
                 writingAssistanceSelection = nil
                 return
             }
@@ -342,7 +359,8 @@ extension Ghostty.TerminalView {
     }
 
     private func moveCaretForKeyboardExtension(to range: UITextRange) -> Bool {
-        guard acceptsKeyboardExtensionCaretMoves, let range = range as? TerminalTextRange, range.isEmpty,
+        guard !blocksDisplacedKeyboardInput, acceptsKeyboardExtensionCaretMoves,
+              let range = range as? TerminalTextRange, range.isEmpty,
               let target = range.start as? TerminalTextPosition,
               let end = range.end as? TerminalTextPosition, end.generation == target.generation,
               target.generation == correctionContext.documentGeneration else { return false }
@@ -419,6 +437,7 @@ extension Ghostty.TerminalView {
     func replace(_ range: UITextRange, withText text: String) {
         writingAssistanceSelection = nil
         syncDictationSessionWithSignals()
+        if blocksDisplacedKeyboardInput { keyboardExtensionSelection = nil }
         _ = refreshWritingAssistanceTraits()
         let text = text.precomposedStringWithCanonicalMapping
         guard let range = range as? TerminalTextRange,
@@ -441,6 +460,7 @@ extension Ghostty.TerminalView {
         // the caret after Korean preedit as marked-text replacement; that would
         // drop the active syllable.
         if rangeStart.offset >= bufCount {
+            guard !discardDisplacedComposition() else { return }
             if markedTextString == nil,
                let koreanPreedit = koreanPreeditTextForTextInput,
                !koreanPreedit.isEmpty {
@@ -501,9 +521,9 @@ extension Ghostty.TerminalView {
             sendUserInput(replacement.payload, documentMutation: .correction(replacement))
             return
         }
-        if let generation = rangeStart.assistanceGeneration, generation == rangeEnd.assistanceGeneration,
-           applyWritingAssistanceReplacement(committedRange, text: text, generation: generation) {
-            return
+        if let generation = rangeStart.assistanceGeneration, generation == rangeEnd.assistanceGeneration {
+            guard !blocksDisplacedKeyboardInput else { return }
+            if applyWritingAssistanceReplacement(committedRange, text: text, generation: generation) { return }
         }
         if correctionContext.canAdoptDictation(in: committedRange),
            mutateInputDocument(.dictationAdopt(committedRange)),

@@ -224,12 +224,9 @@ extension Ghostty {
 
         /// Points this terminal draws below its pane, under a glass toolbar and
         /// the keyboard. Part of the bottom inset, so only scrollback is drawn there.
-        var bottomUnderlap: CGFloat = 0 {
-            didSet {
-                guard bottomUnderlap != oldValue else { return }
-                setNeedsLayout()
-            }
-        }
+        /// A split can replace the wrapper while retaining this terminal. Read
+        /// its current reservation even when the new top pane starts at zero.
+        var bottomUnderlap: CGFloat { enclosingTerminalScrollView?.bottomUnderlap ?? 0 }
 
         /// Window-space y of the safe-area top when the Duo inner side-rail
         /// layout extends the surface under it (0 otherwise). The grid starts
@@ -859,8 +856,8 @@ extension Ghostty {
         override var dockedTouchKeyboardFrameInScreen: CGRect? {
             keyboardAccessoryController?.dockedTouchKeyboardFrameInScreen
         }
-        override var keyboardToolbarShowsGlassBar: Bool {
-            keyboardAccessoryController?.toolbarShowsGlassBar ?? false
+        override var allowsKeyboardUnderlap: Bool {
+            keyboardAccessoryController?.allowsKeyboardUnderlap ?? false
         }
         override var reservedKeyboardToolbarHeightAtBottom: CGFloat {
             // Hold the pre-resign reserve while an overlay owns the keyboard so
@@ -1338,15 +1335,8 @@ extension Ghostty {
         #endif
         /// Long-press gesture for text selection in scroll mode
         var selectionLongPressGesture: UILongPressGestureRecognizer?
-        /// Two-finger tap gesture for context menu in scroll mode
-        var twoFingerTapGesture: UITapGestureRecognizer?
-        /// Swipe left gesture for next tab in scroll mode
-        var tabSwipeLeftGesture: UISwipeGestureRecognizer?
+        let navigationGestures = TerminalNavigationGestures()
         var swipeStartAreas: [ObjectIdentifier: TerminalSwipeArea] = [:]
-        /// Swipe right gesture for previous tab in scroll mode
-        var tabSwipeRightGesture: UISwipeGestureRecognizer?
-        /// Direct-finger pan gesture for interactive app-tab switching.
-        var appTabSwipePanGesture: UIPanGestureRecognizer?
         /// Physical direction chosen when the current app-tab pan began.
         var activeAppTabSwipeDirection: SwipeDirection?
         /// True when MainView accepted the current direct-finger app-tab pan.
@@ -1367,10 +1357,6 @@ extension Ghostty {
         var captureTapInvalidated = false
         /// Whether this tap candidate only exists to stop capture-mode momentum.
         var captureTapSuppressedForMomentum = false
-        /// Pinch gesture for font size adjustment in scroll mode
-        var pinchZoomGesture: UIPinchGestureRecognizer?
-        /// Two-finger long press to open new connection sheet
-        var twoFingerLongPressGesture: UILongPressGestureRecognizer?
         /// Weak reference to enclosing scroll view that owns native scrollback/scrollbar state.
         weak var enclosingScrollView: UIScrollView?
 
@@ -2323,47 +2309,7 @@ extension Ghostty {
             addGestureRecognizer(selectionLongPress)
             self.selectionLongPressGesture = selectionLongPress
 
-            // Two-finger tap for context menu in scroll mode (initially disabled)
-            let twoFingerTap = UITapGestureRecognizer(target: self, action: #selector(handleTwoFingerTap))
-            twoFingerTap.numberOfTouchesRequired = 2
-            twoFingerTap.isEnabled = false
-            addGestureRecognizer(twoFingerTap)
-            self.twoFingerTapGesture = twoFingerTap
-
-            // Horizontal swipe gestures for user-configurable bindings (SwipeGestureManager).
-            // Only enabled in Scroll Mode — outside scroll mode, single-finger pan is
-            // owned by selectionPanGesture (text selection) and immediate mouse forwarding
-            // in touchesBegan (capture-mode finger drags), and we keep the original mutual
-            // exclusion. gestureRecognizerShouldBegin gates the capture scroll pan by
-            // direction so vertical scroll starts immediately while horizontal swipes
-            // still route through the user's binding.
-            let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(handleTabSwipeLeft))
-            swipeLeft.direction = .left
-            swipeLeft.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            swipeLeft.isEnabled = false  // applyTouchMode() will gate on scrollMode
-            // Delegate so `shouldReceive` excludes touches inside the brightness
-            // HUD — otherwise a fast horizontal flick on the slider fires this
-            // discrete swipe → app-tab swipe → occlusion thrash → render freeze.
-            swipeLeft.delegate = self
-            addGestureRecognizer(swipeLeft)
-            self.tabSwipeLeftGesture = swipeLeft
-
-            let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(handleTabSwipeRight))
-            swipeRight.direction = .right
-            swipeRight.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            swipeRight.isEnabled = false  // applyTouchMode() will gate on scrollMode
-            swipeRight.delegate = self
-            addGestureRecognizer(swipeRight)
-            self.tabSwipeRightGesture = swipeRight
-
-            let appTabSwipePan = UIPanGestureRecognizer(target: self, action: #selector(handleAppTabSwipePan))
-            appTabSwipePan.minimumNumberOfTouches = 1
-            appTabSwipePan.maximumNumberOfTouches = 1
-            appTabSwipePan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            appTabSwipePan.isEnabled = false
-            appTabSwipePan.delegate = self
-            addGestureRecognizer(appTabSwipePan)
-            self.appTabSwipePanGesture = appTabSwipePan
+            navigationGestures.install(on: self, terminal: self)
 
             // Single-finger pan for scrolling during mouse capture + scroll mode (initially disabled)
             let captureScrollPan = UIPanGestureRecognizer(target: self, action: #selector(handleCaptureScrollPan))
@@ -2384,29 +2330,6 @@ extension Ghostty {
             captureLongPress.delegate = self
             addGestureRecognizer(captureLongPress)
             self.captureLongPressGesture = captureLongPress
-
-            // Pinch gesture for font size adjustment in scroll mode
-            let pinchZoom = UIPinchGestureRecognizer(target: self, action: #selector(handlePinchZoom))
-            pinchZoom.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            pinchZoom.isEnabled = false
-            pinchZoom.delegate = self
-            addGestureRecognizer(pinchZoom)
-            self.pinchZoomGesture = pinchZoom
-            #if targetEnvironment(macCatalyst)
-            // A small pinch also fits a two-finger tap, and its menu would
-            // open as the fingers lift.
-            twoFingerTap.require(toFail: pinchZoom)
-            #endif
-
-            // Two-finger long press to open new connection sheet.
-            // Duration and enablement are reconciled in applyTouchMode() based on
-            // TwoFingerLongPressSetting (user-configurable, defaults to 0.5s).
-            let twoFingerLongPress = UILongPressGestureRecognizer(target: self, action: #selector(handleTwoFingerLongPress))
-            twoFingerLongPress.numberOfTouchesRequired = 2
-            twoFingerLongPress.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            twoFingerLongPress.isEnabled = false
-            addGestureRecognizer(twoFingerLongPress)
-            self.twoFingerLongPressGesture = twoFingerLongPress
 
             // Apply initial touch mode and observe changes
             applyTouchMode()
@@ -2522,30 +2445,13 @@ extension Ghostty {
             let captured = isMouseCaptured
             selectionPanGesture?.isEnabled = !scrollMode
             selectionLongPressGesture?.isEnabled = scrollMode && !captured
-            twoFingerTapGesture?.isEnabled = scrollMode
-            // Swipe gestures are gated on Scroll Mode (matching the original mutual
-            // exclusion with selectionPanGesture and immediate-mouse-forward in
-            // touchesBegan) AND on whether the user has bound a non-disabled action
-            // to that direction. Within scroll mode, swipes work even in capture mode
-            // — the runtime guards and gesture-delegate filters that previously blocked
-            // them have been removed, and the capture scroll pan's direction gate
-            // keeps horizontal swipes from leaking as mouse-forward pans.
-            let bindings = SwipeGestureManager.shared.activeTouchBindings
-            tabSwipeLeftGesture?.isEnabled = scrollMode
-                && bindings.contains { !$0.isDisabled && !$0.isAppTabNavigation }
-            tabSwipeRightGesture?.isEnabled = scrollMode
-                && bindings.contains { !$0.isDisabled && !$0.isAppTabNavigation }
-            appTabSwipePanGesture?.isEnabled = scrollMode
-                && bindings.contains { $0.drivesAppTabSwipe }
+            navigationGestures.update(scrollMode: scrollMode)
+            enclosingTerminalScrollView?.updateKeyboardGestures(scrollMode: scrollMode)
             // Not gated on capture: the cached state can lag the C side, and a
             // recognizer enabled once it catches up misses the touch in progress.
             // gestureRecognizerShouldBegin checks the live state instead.
             captureScrollPanGesture?.isEnabled = scrollMode
             captureLongPressGesture?.isEnabled = scrollMode && captured
-            pinchZoomGesture?.isEnabled = scrollMode
-            let twoFingerLongPressDuration = TwoFingerLongPressSetting.storedDuration()
-            twoFingerLongPressGesture?.minimumPressDuration = max(twoFingerLongPressDuration, 0.1)
-            twoFingerLongPressGesture?.isEnabled = scrollMode && twoFingerLongPressDuration > 0
             #if !targetEnvironment(macCatalyst)
             trackpadCursor?.layoutScrollStrip()
             #endif
@@ -3237,13 +3143,30 @@ extension Ghostty {
 
         /// Atomically scroll Ghostty to an absolute row and apply a render-only
         /// vertical offset for smooth primary scrollback.
-        func scrollToRowSmooth(row: Int, offset: CGFloat) {
+        func scrollToRowSmooth(row: Int, offset: CGFloat, duringSelection: Bool = false) {
             let normalizedOffset = max(0, offset)
             smoothScrollOffset = normalizedOffset
             let bottomRow = scrollbarTotal > scrollbarLen ? Int(scrollbarTotal - scrollbarLen) : 0
             smoothScrollActive = normalizedOffset > 0 || row < bottomRow
             guard let surface = surface else { return }
-            ghostty_surface_scroll_to_row_smooth(surface, UInt(row), Double(normalizedOffset))
+            guard duringSelection else {
+                ghostty_surface_scroll_to_row_smooth(surface, UInt(row), Double(normalizedOffset))
+                return
+            }
+            // A parked drag temporarily shifts the viewport to address
+            // exposed rows. Advance only after its prior restore has run.
+            nonisolated(unsafe) let ptr = surface
+            let owner = Unmanaged.passRetained(self)
+            Self.ghosttyAPIQueue.async {
+                ghostty_surface_scroll_to_row_smooth(ptr, UInt(row), Double(normalizedOffset))
+                DispatchQueue.main.async { owner.release() }
+            }
+        }
+
+        // Keep the drawable and keyboard travel fixed even when the grid
+        // uses the space vacated by the docked keyboard.
+        private var reservedKeyboardInset: CGFloat {
+            enclosingTerminalScrollView?.keyboardGridExpanded == true ? 0 : bottomUnderlap
         }
 
         /// The portion of this surface's drawable that overlaps the window's
@@ -3258,7 +3181,7 @@ extension Ghostty {
         func currentBottomInsetPixels() -> Double {
             let scale = contentScaleFactor
             guard scale > 0 else { return 0 }
-            return visibleBottomInsetPixels() + Double(bottomUnderlap * scale)
+            return visibleBottomInsetPixels() + Double(reservedKeyboardInset * scale)
         }
 
         /// The bottom inset within the pane itself, without the band it draws
@@ -3282,7 +3205,7 @@ extension Ghostty {
             guard safeBottom > 0 else { return 0 }
             // The band drawn below the pane belongs to the underlap, not the strip.
             let frameInWindow = restingFrame(in: window)
-                .divided(atDistance: bottomUnderlap, from: .maxYEdge).remainder
+                .divided(atDistance: reservedKeyboardInset, from: .maxYEdge).remainder
             let stripTop = window.bounds.maxY - safeBottom
             let overlap = min(max(0, frameInWindow.maxY - stripTop), safeBottom)
             let scale = contentScaleFactor
@@ -3396,12 +3319,14 @@ extension Ghostty {
         /// mailbox contention doesn't block UI responsiveness.
         func performActionAsync(_ action: String) {
             if herdrEndpointPane?.action(action) == true { return }
+            if action == "select_all" { enclosingTerminalScrollView?.discardParkedSelection() }
             invalidateWritingAssistance()
             guard let surface = surface else { return }
             let len = action.utf8CString.count
             if len == 0 { return }
 
-            if Self.actionRevealsScrollIndicator(action) {
+            enclosingTerminalScrollView?.beginScrollNavigation(action)
+            if TerminalScrollbarAvailabilityPolicy.Navigation.revealsIndicator(action) {
                 noteUserScrollForScrollIndicator()
             }
 
@@ -3416,6 +3341,7 @@ extension Ghostty {
                 DispatchQueue.main.async {
                     let view = owner.takeRetainedValue()
                     guard performed, view.surface != nil else { return }
+                    if action == "select_all" { view.enclosingTerminalScrollView?.recordParkedSelectAllEnd() }
                     view.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
                 }
             }
@@ -4457,6 +4383,9 @@ extension Ghostty {
 
             if result {
                 MenuShortcutState.shared.setTerminalResponder(self, active: true)
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                keyboardAccessoryController?.updateScrollbackPosition()
+                #endif
                 // Consume the one-shot focus hint on EVERY successful
                 // acquisition, not just the syncFocusForWindowStateChange
                 // path. Bare becomeFirstResponder() callers (tab-close
@@ -4816,7 +4745,32 @@ extension Ghostty {
         
         func resetDoubleSpaceTracking() { lastSpaceInsertTime = nil }
 
+        // UIKit can finish a software key or repeat that began before the
+        // keyboard moved. Leave physical keys, dictation and Pencil alone.
+        var blocksDisplacedKeyboardInput: Bool {
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            guard keyboardAccessoryController?.blocksOnscreenKeys == true,
+                  dictationDeliveryDepth == 0 else { return false }
+            if let context = UITextInputContext.current(),
+               context.isHardwareKeyboardInputExpected || context.isDictationInputExpected || context.isPencilInputExpected {
+                return false
+            }
+            return true
+            #else
+            return false
+            #endif
+        }
+
+        func clearPendingKeyboardSelections() {
+            keyboardExtensionSelection = nil
+            writingAssistanceSelection = nil
+        }
+
         func insertText(_ text: String) {
+            guard !blocksDisplacedKeyboardInput else {
+                clearPendingKeyboardSelections()
+                return
+            }
             // Software-keyboard and input-method text arrives here, not through
             // `pressesBegan`, and the terminal is not a UITextField, so this is
             // the only path that sees it. It has to restart the always-on-display
@@ -5153,6 +5107,10 @@ extension Ghostty {
         }
         
         func deleteBackward() {
+            guard !blocksDisplacedKeyboardInput else {
+                clearPendingKeyboardSelections()
+                return
+            }
             // A UIKit suggestion selection is not a remote terminal selection.
             // Backspace must always reach the application's input editor, even
             // after correction invalidation.
@@ -6397,11 +6355,16 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         guard let surface = surface else { return false }
         let len = action.utf8CString.count
         if len == 0 { return false }
+        enclosingTerminalScrollView?.beginScrollNavigation(action)
         let performed = action.withCString { cString in
             ghostty_surface_binding_action(surface, cString, UInt(len - 1))
         }
 
         if performed {
+            if action == "select_all" {
+                enclosingTerminalScrollView?.discardParkedSelection()
+                enclosingTerminalScrollView?.recordParkedSelectAllEnd()
+            }
             scheduleSelectionHandleSync(afterGhosttyAppTick: true)
         }
 
@@ -6413,15 +6376,6 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         scrollIndicatorRevealDeadline = Date().timeIntervalSinceReferenceDate + 1.0
     }
 
-    private static func actionRevealsScrollIndicator(_ action: String) -> Bool {
-        switch action {
-        case "scroll_page_up", "scroll_page_down", "scroll_to_top", "scroll_to_bottom":
-            return true
-        default:
-            return action.hasPrefix("scroll_to_row:")
-        }
-    }
-    
     private func updateScrollIndicatorLayout() {
         guard let indicator = scrollIndicator else { return }
 
@@ -6431,7 +6385,7 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
 
         // Calculate scroll indicator position and size, above any band drawn
         // under the toolbar and keyboard.
-        let viewHeight = bounds.height - bottomUnderlap
+        let viewHeight = bounds.height - reservedKeyboardInset
         let indicatorWidth: CGFloat = 4
         let inset: CGFloat = 2
 
@@ -6821,6 +6775,9 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
 
     /// `shifted` is the touch keyboard layout's Shift output for a letter; nil keeps US casing.
     func keyPressed(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        guard keyboardAccessoryController?.blocksOnscreenKeys != true else { return }
+        #endif
         // Debug logging
         Ghostty.logger.debug("TerminalView.keyPressed: key=\(key), modifiers rawValue=\(modifiers.rawValue)")
 

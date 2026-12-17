@@ -92,14 +92,21 @@ struct SettingDescribedToggle: View {
     private let key: SettingKey<Bool>
     private let title: LocalizedStringKey
     private let description: LocalizedStringKey
+    private let icon: String?
     private let external: Binding<Bool>?
+    private let onChange: ((Bool) -> Void)?
+    private let isNew: Bool
     @Setting private var stored: Bool
 
-    init(_ key: SettingKey<Bool>, title: LocalizedStringKey, description: LocalizedStringKey) {
+    init(_ key: SettingKey<Bool>, title: LocalizedStringKey, description: LocalizedStringKey,
+         icon: String? = nil, isNew: Bool = false, onChange: ((Bool) -> Void)? = nil) {
         self.key = key
         self.title = title
         self.description = description
+        self.icon = icon
+        self.isNew = isNew
         self.external = nil
+        self.onChange = onChange
         _stored = Setting(key)
     }
 
@@ -107,24 +114,60 @@ struct SettingDescribedToggle: View {
         self.key = key
         self.title = title
         self.description = description
+        self.icon = nil
+        self.isNew = false
         self.external = isOn
+        self.onChange = nil
         _stored = Setting(key)
     }
 
+    private var binding: Binding<Bool> {
+        if let external { return external }
+        guard let onChange else { return $stored }
+        return Binding(
+            get: { stored },
+            set: { newValue in
+                stored = newValue
+                onChange(newValue)
+            }
+        )
+    }
+
     var body: some View {
-        Toggle(isOn: external ?? $stored) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .layoutPriority(1)
-                    SettingPinTag(key.erased)
+        Toggle(isOn: binding) {
+            HStack(spacing: 12) {
+                if let icon {
+                    SettingsIcon(systemName: icon)
                 }
-                Text(description)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .layoutPriority(1)
+                        SettingPinTag(key.erased)
+                        if isNew {
+                            SettingNewBadge()
+                        }
+                    }
+                    Text(description)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
         }
         .disabled(SettingFileLock.isReadOnly(key.name))
         .settingContextMenu(key)
+    }
+}
+
+/// Marks a recently added setting. Remove it from the call site after a release or two.
+struct SettingNewBadge: View {
+    var body: some View {
+        Text("NEW", comment: "Badge on a recently added setting")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.tint, in: Capsule())
+            .fixedSize()
     }
 }

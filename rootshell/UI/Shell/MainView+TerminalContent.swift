@@ -1011,13 +1011,13 @@ extension MainView {
         let accessoryFrame = toolbarPane?.keyboardAccessoryFrameInScreen
         let touchKeyboardFrame = toolbarPane?.dockedTouchKeyboardFrameInScreen
         let selectedBottomToolbarHeight = toolbarPane?.reservedKeyboardToolbarHeightAtBottom ?? 0
-        // A glass toolbar lets bottom panes draw on under it and the keyboard.
-        let toolbarIsGlass = toolbarPane?.keyboardToolbarShowsGlassBar == true
+        // Bottom panes can draw through glass or into the area exposed by scrolling.
+        let allowsKeyboardUnderlap = toolbarPane?.allowsKeyboardUnderlap == true
         #else
         let accessoryFrame: CGRect? = nil
         let touchKeyboardFrame: CGRect? = nil
         let selectedBottomToolbarHeight: CGFloat = 0
-        let toolbarIsGlass = false
+        let allowsKeyboardUnderlap = false
         #endif
         // Tabletop holds the toolbar and keyboard in a region below the fold, outside
         // this container, so the band reaches on to the window's bottom edge. Not across
@@ -1025,7 +1025,7 @@ extension MainView {
         // fold: a hardware keyboard's toolbar stays above it.
         let tabletopUnderlap: CGFloat = {
             #if !os(visionOS) && !targetEnvironment(macCatalyst)
-            guard toolbarIsGlass, duoTabletopAvailable, !duoTabletopDisabled, !showsBottomTabBar,
+            guard allowsKeyboardUnderlap, duoTabletopAvailable, !duoTabletopDisabled, !showsBottomTabBar,
                   let window = terminals[selectedTabIndex].focusedPane?.window else { return 0 }
             let bottom = geometry.frame(in: .global).maxY
             let lowerRegion = CGRect(x: window.bounds.minX, y: bottom + 1,
@@ -1087,7 +1087,7 @@ extension MainView {
                     width: stageWidth ?? width,
                     appTabSwipeState: appTabSwipeState,
                     selectedBottomToolbarHeight: selectedBottomToolbarHeight,
-                    toolbarIsGlass: toolbarIsGlass,
+                    allowsKeyboardUnderlap: allowsKeyboardUnderlap,
                     tabletopUnderlap: stageWidth == nil ? tabletopUnderlap : 0,
                     roundedPanes: roundedPanes,
                     showsHorizontalTabs: showsHorizontalTabs,
@@ -1449,13 +1449,13 @@ extension MainView {
 
             // The row ignores the keyboard; touch controls at a column's foot must clear it.
             fileManagerSidebarColumn(width: fileManagerWidth, totalWidth: geometry.size.width,
-                                     bottomClearance: fileManagerWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
+                                     bottomClearance: fileManagerWidth > 0 ? trailingPanelBottomClearance(geometry) : .init())
 
             agentInboxSidebarColumn(width: agentInboxWidth, totalWidth: geometry.size.width,
-                                    bottomClearance: agentInboxWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
+                                    bottomClearance: agentInboxWidth > 0 ? trailingPanelBottomClearance(geometry) : .init())
 
             gitDiffSidebarColumn(width: gitDiffWidth, totalWidth: geometry.size.width,
-                                 bottomClearance: gitDiffWidth > 0 ? trailingPanelBottomClearance(geometry) : 0)
+                                 bottomClearance: gitDiffWidth > 0 ? trailingPanelBottomClearance(geometry) : .init())
 
             #if !CHINA_BUILD
             httpCaptureSidebarColumn(width: httpCaptureWidth, totalWidth: geometry.size.width)
@@ -1580,7 +1580,7 @@ extension MainView {
             verticalTabSidebarContent(
                 sheetTheme: theme,
                 isDocked: true,
-                dockedBottomClearance: dockedSidebarBottomClearance()
+                dockedBottomClearance: DockedClearance { dockedSidebarBottomClearance() }
             )
                 // Zero minimum and a clip, so content wider than the column
                 // (a half-window cap can undercut the floor) is cut off at the
@@ -1697,9 +1697,17 @@ extension MainView {
         // mechanism terminalTabsView uses for the terminal's own padding).
         let _ = effectManager.keyboardStateVersion
         // A bottom tab bar already lifts the column above both.
-        guard !showsBottomTabBar,
-              let pane = activeKeyboardToolbarPane,
-              let window = pane.window ?? overlayPreservationHostWindow else { return 0 }
+        guard !showsBottomTabBar, let pane = activeKeyboardToolbarPane else { return 0 }
+        // The system frame stays stationary during a scrollback slide. Use
+        // the same reservation as the terminal, already inside the card gap.
+        if let slide = pane.asTerminal?.keyboardAccessoryController?.keyboardSlide,
+           slide.reservedHeight > 0, !duoTabletopAvailable || duoTabletopDisabled {
+            let remaining = max(0, slide.reservedHeight - slide.exposedHeight)
+            guard let columnBottom, let host = pane.enclosingSplitHost, let window = host.window else { return remaining }
+            let top = host.convert(host.bounds, to: window).maxY + slide.exposedHeight
+            return Self.capped(remaining, obstructionTop: top, columnBottom: columnBottom)
+        }
+        guard let window = pane.window ?? overlayPreservationHostWindow else { return 0 }
         let touchKeyboardFrame = pane.dockedTouchKeyboardFrameInScreen
         let keyboardFrame = window.convert(touchKeyboardFrame ?? effectManager.keyboardFrame,
                                            from: window.screen.coordinateSpace)
@@ -1731,8 +1739,9 @@ extension MainView {
     }
 
     /// A trailing panel column's clearance, measured against the row it sits in.
-    func trailingPanelBottomClearance(_ row: GeometryProxy) -> CGFloat {
-        dockedSidebarBottomClearance(columnBottom: row.frame(in: .global).maxY)
+    private func trailingPanelBottomClearance(_ row: GeometryProxy) -> DockedClearance {
+        let columnBottom = row.frame(in: .global).maxY
+        return DockedClearance { dockedSidebarBottomClearance(columnBottom: columnBottom) }
     }
 
     #if !CHINA_BUILD
@@ -1748,7 +1757,7 @@ extension MainView {
     /// The AI Agent sidebar view.
     @ViewBuilder
     func aiSidebarView(currentTabId: UUID, session: AIAgentSession, sidebarWidth: CGFloat, totalWidth: CGFloat,
-                       bottomClearance: CGFloat = 0) -> some View {
+                       bottomClearance: DockedClearance = .init()) -> some View {
         AIAgentSidebarContainer(
             isPresented: Binding(
                 get: { aiAgentSidebarVisibleTabs.contains(currentTabId) },
@@ -1849,7 +1858,7 @@ private struct TerminalTabSlotView: View, Equatable {
     let width: CGFloat
     let appTabSwipeState: MainView.AppTabSwipeState?
     let selectedBottomToolbarHeight: CGFloat
-    let toolbarIsGlass: Bool
+    let allowsKeyboardUnderlap: Bool
     let tabletopUnderlap: CGFloat
     let roundedPanes: Bool
     let showsHorizontalTabs: Bool
@@ -1876,7 +1885,7 @@ private struct TerminalTabSlotView: View, Equatable {
             && lhs.width == rhs.width
             && lhs.appTabSwipeState == rhs.appTabSwipeState
             && lhs.selectedBottomToolbarHeight == rhs.selectedBottomToolbarHeight
-            && lhs.toolbarIsGlass == rhs.toolbarIsGlass
+            && lhs.allowsKeyboardUnderlap == rhs.allowsKeyboardUnderlap
             && lhs.tabletopUnderlap == rhs.tabletopUnderlap
             && lhs.roundedPanes == rhs.roundedPanes
             && lhs.showsHorizontalTabs == rhs.showsHorizontalTabs
@@ -1952,7 +1961,7 @@ private struct TerminalTabSlotView: View, Equatable {
                     )
                     // The padding is exactly the band the toolbar and keyboard cover.
                     .environment(\.terminalKeyboardUnderlap,
-                                 toolbarIsGlass ? bottomPadding + tabletopUnderlap : 0)
+                                 allowsKeyboardUnderlap ? bottomPadding + tabletopUnderlap : 0)
                     .id(TabSplitTreeIdentity(tabID: tab.id, tree: tab.splitTree.structuralIdentity))
                     .overlay(alignment: .top) {
                         if let message = tab.paneMove.errorMessage {

@@ -1215,6 +1215,10 @@ class KeyboardToolbarView: UIView {
         cancelTouchInteractions(in: self)
     }
 
+    func cancelActiveKeyTouches() {
+        cancelTouchInteractions(in: self)
+    }
+
     private func cancelTouchInteractions(in view: UIView) {
         (view as? KeyboardButton)?.cancelTouchInteraction()
         (view as? KeyboardArrowJoystickButton)?.cancelTouchInteraction()
