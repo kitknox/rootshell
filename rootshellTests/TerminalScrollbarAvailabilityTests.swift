@@ -63,6 +63,15 @@ final class TerminalScrollbarAvailabilityTests: XCTestCase {
                                                  explicitNavigation: true, selecting: false))
     }
 
+    func testKeyboardSlideReleasesTouchesAtRoundedLiveEdge() {
+        typealias Policy = TerminalScrollbarAvailabilityPolicy
+        for distance: CGFloat in [-1, 0, 0.000001, 1.0 / 3, 0.5] {
+            XCTAssertEqual(Policy.keyboardSlideDepth(distance), 0)
+        }
+        XCTAssertEqual(Policy.keyboardSlideDepth(0.75), 0.75)
+        XCTAssertEqual(Policy.keyboardSlideDepth(120.25), 120.25)
+    }
+
     func testKeyboardRevealStopsAtAvailableHistory() {
         XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.revealLimit(range: 0...64, underlap: 300), 0)
         XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.revealLimit(range: -12...64, underlap: 300), -12)

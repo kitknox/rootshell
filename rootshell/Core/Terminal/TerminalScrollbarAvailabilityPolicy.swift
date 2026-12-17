@@ -36,6 +36,14 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
         alreadyDisplaced || (!selecting && (directScroll || explicitNavigation))
     }
 
+    /// UIKit can round the live offset to a device pixel. A residual gap
+    /// within scrollToBottom's tolerance must not leave touch shields mounted.
+    static let liveEdgeTolerance: CGFloat = 0.5
+
+    static func keyboardSlideDepth(_ distance: CGFloat) -> CGFloat {
+        distance > liveEdgeTolerance ? distance : 0
+    }
+
     /// The top of short history can be reached before the keyboard has
     /// travelled its full height. Both pans and bindings settle there.
     static func revealLimit(range: ClosedRange<CGFloat>, underlap: CGFloat) -> CGFloat {

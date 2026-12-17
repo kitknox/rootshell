@@ -2930,7 +2930,7 @@ extension Ghostty {
             keyboardParked = false
         }
         let target = scrollableOffsetRangeY().upperBound
-        guard target - scrollView.contentOffset.y > 0.5 else {
+        guard target - scrollView.contentOffset.y > TerminalScrollbarAvailabilityPolicy.liveEdgeTolerance else {
             returningFromScrollback = false
             keyboardParked = false
             scrollToBottom()
@@ -2981,13 +2981,18 @@ extension Ghostty {
         let bottomOffset = scrollbar.total > scrollbar.len ? scrollbar.total - scrollbar.len : 0
         let modelOffsetY = CGFloat(bottomOffset) * cellHeight
         let offsetY = contentOffsetY(forScrollModelOffsetY: modelOffsetY)
-        let visuallyAtBottom = abs(scrollView.contentOffset.y - offsetY) <= 0.5
+        let visuallyAtBottom = abs(scrollView.contentOffset.y - offsetY)
+            <= TerminalScrollbarAvailabilityPolicy.liveEdgeTolerance
         let needsSmoothOffsetReset =
             lastSentSmoothScrollOffset != 0 ||
             terminalView.smoothScrollOffset != 0 ||
             terminalView.smoothScrollActive
 
         if visuallyAtBottom {
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            // No offset change means UIKit may never send a final scroll callback.
+            terminalView.keyboardAccessoryController?.setScrollbackDepth(0)
+            #endif
             userParkedInSmoothScrollback = false
             lastSentRow = Int(bottomOffset)
             if needsSmoothOffsetReset {
@@ -3000,7 +3005,7 @@ extension Ghostty {
         // Check if already at bottom after clearing any stale pixel offset.
         if scrollbar.offset + scrollbar.len >= scrollbar.total {
             resetSmoothScrollOffset()
-            if abs(scrollView.contentOffset.y - offsetY) > 0.5 {
+            if abs(scrollView.contentOffset.y - offsetY) > TerminalScrollbarAvailabilityPolicy.liveEdgeTolerance {
                 setContentOffsetFromTerminalSync(CGPoint(x: 0, y: offsetY))
                 updateTerminalPositionForCurrentOffset()
             }
@@ -3231,7 +3236,9 @@ extension Ghostty {
         if revealingKeyboardSpace {
             // Try the real slide before limiting even the first large sample.
             // A glass toolbar alone or a missing UIKit host leaves scrolling free.
-            let depth = scrollableOffsetRangeY().upperBound - scrollView.contentOffset.y
+            let depth = TerminalScrollbarAvailabilityPolicy.keyboardSlideDepth(
+                scrollableOffsetRangeY().upperBound - scrollView.contentOffset.y
+            )
             if !canRevealKeyboardSpace {
                 revealingKeyboardSpace = false
             } else if depth > 0 {
@@ -3606,8 +3613,9 @@ extension Ghostty {
         #else
         #if os(iOS)
         let range = scrollableOffsetRangeY()
-        let depth = keyboardParked
-            ? bottomUnderlap - keyboardPull : (bottomUnderlap > 0 ? range.upperBound - clampedOffsetY : 0)
+        let depth = TerminalScrollbarAvailabilityPolicy.keyboardSlideDepth(
+            keyboardParked ? bottomUnderlap - keyboardPull : (bottomUnderlap > 0 ? range.upperBound - clampedOffsetY : 0)
+        )
         let tracksSlide = TerminalScrollbarAvailabilityPolicy.tracksKeyboardSlide(
             alreadyDisplaced: keyboardParked || keyboardSlideMounted,
             directScroll: isLiveScrolling, explicitNavigation: explicitNavigation,
