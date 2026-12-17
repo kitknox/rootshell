@@ -137,7 +137,6 @@ final class TabPreviewMirrorView: UIView {
         let scaleX = bounds.width / hostSize.width
         let scaleY = bounds.height / hostSize.height
         let scale = min(scaleX, scaleY)
-        let splitHost = host as? SplitTreeHostingView
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -152,9 +151,9 @@ final class TabPreviewMirrorView: UIView {
         var dockedCardFrames: [CGRect] = []
         var rimmedCardFrames: [CGRect] = []
 
-        if isExternalDisplay, let splitHost {
+        if isExternalDisplay {
             for floating in tab.splitTree.floating {
-                guard let info = splitHost.mirroredFloatingGroup(id: floating.id) else { continue }
+                guard let info = host.mirroredFloatingGroup(id: floating.id) else { continue }
                 let group = floatingGroups[floating.id] ?? makeFloatingGroup(id: floating.id)
                 let groupFrame = CGRect(
                     x: info.contentFrame.minX * scaleX,
@@ -255,15 +254,15 @@ final class TabPreviewMirrorView: UIView {
             let borderWidth: CGFloat
             let borderColor: CGColor?
             let cornerRadius: CGFloat
-            if isExternalDisplay, let splitHost {
+            if isExternalDisplay {
                 if groupID != nil {
                     // Chrome (clip, corners, focus border) is drawn once on the floating group.
-                    containerRect = splitHost.mirroredFloatingPaneFrame(for: pane)
+                    containerRect = host.mirroredFloatingPaneFrame(for: pane)
                     cornerRadius = 0
                     borderWidth = 0
                     borderColor = nil
                 } else {
-                    let chrome = splitHost.mirroredDockedChrome(for: pane)
+                    let chrome = host.mirroredDockedChrome(for: pane)
                     containerRect = chrome.containerFrame
                     cornerRadius = chrome.cornerRadius * scale
                     borderWidth = chrome.borderWidth * scale
@@ -390,9 +389,9 @@ final class TabPreviewMirrorView: UIView {
             lastStackSignature = nil
         }
 
-        syncCardBackdrop(of: splitHost, frames: dockedCardFrames, scale: scale)
-        syncDividers(of: splitHost, scaleX: scaleX, scaleY: scaleY)
-        syncCardRims(of: splitHost, frames: rimmedCardFrames, scale: scale)
+        syncCardBackdrop(of: host, frames: dockedCardFrames, scale: scale)
+        syncDividers(of: host, scaleX: scaleX, scaleY: scaleY)
+        syncCardRims(of: host, frames: rimmedCardFrames, scale: scale)
         let groupStacks = floatingGroupOrder.map {
             FloatingGroupStack(id: $0, panes: floatingGroupPanes[$0] ?? [])
         }

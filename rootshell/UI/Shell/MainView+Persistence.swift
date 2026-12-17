@@ -502,7 +502,7 @@ extension MainView {
                 title: saved.title ?? "")
             if saved.isMinimized {
                 splitTree.minimized.append(.init(id: saved.id, title: saved.title ?? FloatingPanes.untitled,
-                                                 mark: node.leaves().first.flatMap(FloatingPanes.mark(of:)), layer: layer))
+                                                 mark: node.leaves().first.flatMap { FloatingPanes.mark(of: $0) }, layer: layer))
             } else {
                 splitTree.floating.append(layer)
             }

@@ -66,7 +66,7 @@ final class RexHostPaneView: SplitPaneView {
 
     override func focusDidChange(_ focused: Bool, skipResign: Bool = false) -> Bool {
         if focused { return canBecomeFirstResponder && becomeFirstResponder() }
-        if !skipResign && isFirstResponder { resignFirstResponder() }
+        if !skipResign && isFirstResponder { _ = resignFirstResponder() }
         return false
     }
 

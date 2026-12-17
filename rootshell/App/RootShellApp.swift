@@ -200,7 +200,7 @@ struct RootShellApp: App {
                         AppIntentCoordinator.shared.depositVPNNavigation()
                         Task {
                             await LaunchReadiness.shared.waitUntilSettingsReady()
-                            await VPNManager.shared.handleWidgetConnectRequest(profileID: profileID)
+                            _ = await VPNManager.shared.handleWidgetConnectRequest(profileID: profileID)
                         }
                         #else
                         _ = profileID

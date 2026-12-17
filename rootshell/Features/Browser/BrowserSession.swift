@@ -186,7 +186,7 @@ final class BrowserSession {
             },
             maxConnections: 256,
             onEvent: { [weak self] event in
-                Task { @MainActor in self?.record(event) }
+                Task { @MainActor [weak self] in self?.record(event) }
             })
         do {
             // Give WebKit a fresh endpoint after losing the old listener.
@@ -297,7 +297,7 @@ final class BrowserSession {
     private func makeUpstream(for route: BrowserRoute) -> any BrowserUpstream {
         let label = Self.label(for: route)
         let prompt: @Sendable (HostKeyValidationRequest) async -> HostKeyValidationResult = { [weak self] request in
-            let presenter = await MainActor.run { self?.presenter }
+            let presenter = await MainActor.run { [weak self] in self?.presenter }
             return await MainAlertController.routeHostKeyValidation(request, sessionLabel: label, from: presenter)
         }
         switch route {

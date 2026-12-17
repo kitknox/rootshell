@@ -227,7 +227,7 @@ enum MPTCPBootstrap {
         return channel
     }
 
-    private final class IPv4FallbackRaceState: @unchecked Sendable {
+    private nonisolated final class IPv4FallbackRaceState: @unchecked Sendable {
         var finished = false
         var primaryError: Error?
         var fallbackStarted = false

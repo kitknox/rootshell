@@ -6,7 +6,7 @@
 //
 
 import Foundation
-import Citadel
+@preconcurrency import Citadel
 import NIOCore
 
 /// Monitors SSH connection health by sending periodic keepalive requests

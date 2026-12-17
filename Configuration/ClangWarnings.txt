@@ -1,0 +1,2 @@
+[documentation-deprecated-sync]
+src:**/libgit2/git2/**

@@ -32,6 +32,9 @@ SWIFT_VERSION = 5.0
 SWIFT_APPROACHABLE_CONCURRENCY = YES
 SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
 
+// Clang precompiles libgit2 separately, outside any importing file's pragmas.
+OTHER_CFLAGS = $(inherited) "--warning-suppression-mappings=$(SRCROOT)/Configuration/ClangWarnings.txt"
+
 // Deployment Targets
 IPHONEOS_DEPLOYMENT_TARGET = 18.0
 XROS_DEPLOYMENT_TARGET = 26.0

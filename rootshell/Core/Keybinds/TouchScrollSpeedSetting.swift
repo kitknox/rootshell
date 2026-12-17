@@ -9,7 +9,7 @@
 import CoreGraphics
 import Foundation
 
-enum TouchScrollSpeedSetting {
+nonisolated enum TouchScrollSpeedSetting {
     static let range: ClosedRange<Double> = 0.25...3
     static let step = 0.25
 
@@ -20,7 +20,7 @@ enum TouchScrollSpeedSetting {
 
     /// Multiplier for a finger moving this fast. Acceleration ramps on a curve,
     /// so slow, deliberate scrolls stay at the base speed.
-    nonisolated static func gain(forFingerSpeed speed: CGFloat) -> CGFloat {
+    static func gain(forFingerSpeed speed: CGFloat) -> CGFloat {
         let store = SettingsStore.shared
         let stored = store.value(Settings.Gestures.touchScrollSpeed)
         let base = CGFloat(min(max(stored, range.lowerBound), range.upperBound))
@@ -29,7 +29,7 @@ enum TouchScrollSpeedSetting {
         return base * (1 + (accelerationCap - 1) * t * t)
     }
 
-    nonisolated static var stripScrollsNaturally: Bool {
+    static var stripScrollsNaturally: Bool {
         SettingsStore.shared.value(Settings.Gestures.trackpadCursorScrollStripNatural)
     }
 }

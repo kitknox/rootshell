@@ -524,7 +524,7 @@ struct VPNTrafficChart: View {
         return "\(parts.value) \(parts.unit)"
     }
 
-    static func rateParts(_ mbps: Double) -> (value: String, unit: String) {
+    nonisolated static func rateParts(_ mbps: Double) -> (value: String, unit: String) {
         if mbps < 0.001 {
             return ("0", "Kbps")
         } else if mbps < 1 {
