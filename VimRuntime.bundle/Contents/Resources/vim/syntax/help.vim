@@ -2,7 +2,7 @@
 " Language:		Vim help file
 " Maintainer:		Doug Kearns <dougkearns@gmail.com>
 " Former Maintainer:	Bram Moolenaar <Bram@vim.org>
-" Last Change:		2026 Aug 24
+" Last Change:		2026 Dec 07
 
 " Quit when a (custom) syntax file was already loaded
 if exists("b:current_syntax")
@@ -15,7 +15,7 @@ set cpo&vim
 syn iskeyword @,48-57,_,192-255
 
 if !exists('g:help_example_languages')
-  let g:help_example_languages = #{ vim: 'vim', vim9: 'vim' }
+  let g:help_example_languages = #{ vim: 'vim', vim9: 'vim', vim9mix: 'vim' }
 endif
 
 syn match helpHeadline		"^[A-Z.][-A-Z0-9 .,()_']*?\=\ze\(\s\+\*\|$\)"
@@ -30,20 +30,23 @@ if has("conceal")
          \ start="\%(^\| \)>[a-z0-9]*$" end="^[^ \t]"me=e-1 end="^<"
 endif
 
+let b:vimsyn_force_no_comment_strings = v:true
+
 for [s:lang, s:syntax] in g:help_example_languages->items()
   unlet! b:current_syntax
 
-  if s:lang == "vim9"
+  if s:lang ==# 'vim9'
     let b:vimsyn_force_vim9script = v:true
   endif
 
-  " silent! to prevent E403
-  execute 'silent! syn include' $'@helpExampleHighlight_{s:lang}'
-        \ $'syntax/{s:syntax}.vim'
-
-  if s:lang == "vim9"
-    unlet b:vimsyn_force_vim9script
+  " vim9mix also uses the vim9 cluster
+  if s:lang !=# 'vim9mix'
+    " silent! to prevent E403
+    execute 'silent! syn include' $'@helpExampleHighlight_{s:lang}'
+	  \ $'syntax/{s:syntax}.vim'
   endif
+
+  unlet! b:vimsyn_force_vim9script
 
   execute $'syn region helpExampleHighlight_{s:lang} matchgroup=helpIgnore'
         \ $'start=/\%(^\| \)>{s:lang}$/'
@@ -51,15 +54,17 @@ for [s:lang, s:syntax] in g:help_example_languages->items()
         \ (has("conceal") ? 'concealends' : '')
         \ $'contains=@helpExampleHighlight_{s:lang} keepend'
 endfor
-unlet! s:lang s:syntax
 
-if has_key(g:help_example_languages, "vim9")
-  " for example at :help vim9-mix
-  syn region vim9LegacyHeader_HelpExample
-	\ start=+" _legacy Vim script_ comments are placed here+
+unlet! s:lang s:syntax b:vimsyn_force_no_comment_strings
+
+if has_key(g:help_example_languages, "vim9mix")
+  " for examples at :help vim9-mix and :help vim9-comments
+  syn region vim9LegacyHeader_HelpExample contained
+	\ start="\%(\%(^\| \)>vim9mix\n\)\@<=\_."
 	\ end="^\ze\s*vim9s\%[cript]\>"
 	\ contains=@vimLegacyTop,vimComment,vimLineComment,vimLineStart
-  syn cluster helpExampleHighlight_vim9 add=vim9LegacyHeader_HelpExample
+  syn cluster helpExampleHighlight_vim9mix
+	\ contains=@helpExampleHighlight_vim9,vim9LegacyHeader_HelpExample
 endif
 
 if has("ebcdic")
@@ -210,7 +215,7 @@ syn match helpBoldItalic	"\t[* ]BoldItalic\t\+[a-z].*"
 syn match helpError		"\t[* ]Error\t\+[a-z].*"
 syn match helpTodo		"\t[* ]Todo\t\+[a-z].*"
 
-syn match helpURL `\v<(((https?|ftp|gopher)://|(mailto|file|news):)[^'" \t<>{}]+|(www|web|w3)[a-z0-9_-]*\.[a-z0-9._-]+\.[^'" \t<>{}]+)[a-zA-Z0-9/]`
+syn match helpURL `\v<(((https?|ftp|gopher)://|(mailto|file|news):)([^'" \t<>{}]&[\x01-\x7f])+|(www|web|w3)[a-z0-9_-]*\.[a-z0-9._-]+\.([^'" \t<>{}]&[\x01-\x7f])+)[a-zA-Z0-9/]`
 
 syn match helpDiffAdded		"\t[* ]Added\t\+[a-z].*"
 syn match helpDiffChanged	"\t[* ]Changed\t\+[a-z].*"

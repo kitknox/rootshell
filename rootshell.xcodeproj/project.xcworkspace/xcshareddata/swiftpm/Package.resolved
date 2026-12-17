@@ -419,8 +419,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/vim-rootshell.git",
       "state" : {
-        "revision" : "e1f162912ae98803fe2996bb68b7d6bc97b74545",
-        "version" : "0.2.2"
+        "revision" : "0eade63e1ae293290afb2765ff26ec0ccf0fc5b3",
+        "version" : "0.2.3"
       }
     },
     {

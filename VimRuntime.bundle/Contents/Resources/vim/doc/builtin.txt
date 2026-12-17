@@ -1,4 +1,4 @@
-*builtin.txt*	For Vim version 9.2.  Last change: 2026 Sep 30
+*builtin.txt*	For Vim version 9.2.  Last change: 2026 Dec 15
 
 
 		  VIM REFERENCE MANUAL	  by Bram Moolenaar
@@ -35,7 +35,7 @@ appendbufline({buf}, {lnum}, {text})
 					in buffer {buf}
 argc([{winid}])			Number	number of files in the argument list
 argidx()			Number	current index in the argument list
-arglistid([{winnr} [, {tabnr}]])
+arglistid([{winid} [, {tabnr}]])
 				Number	argument list id
 argv({nr} [, {winid}])		String	{nr} entry of the argument list
 argv([-1, {winid}])		List	the argument list
@@ -135,7 +135,7 @@ charidx({string}, {idx} [, {countcc} [, {utf16}]])
 				Number	char index of byte {idx} in {string}
 chdir({dir} [, {scope}])	String	change current working directory
 cindent({lnum})			Number	C indent for line {lnum}
-clearmatches([{win}])		none	clear all matches
+clearmatches([{winid}])		none	clear all matches
 cmdcomplete_info()		Dict	get current cmdline completion
 					information
 col({expr} [, {winid}])		Number	column byte index of cursor or mark
@@ -265,9 +265,9 @@ getcompletion({pat}, {type} [, {filtered}])
 				List	list of cmdline completion matches
 getcompletiontype({pat})	String	return the type of the command-line
 					completion using {pat}
-getcurpos([{winnr}])		List	position of the cursor
-getcursorcharpos([{winnr}])	List	character position of the cursor
-getcwd([{winnr} [, {tabnr}]])	String	get the current working directory
+getcurpos([{winid}])		List	position of the cursor
+getcursorcharpos([{winid}])	List	character position of the cursor
+getcwd([{winid} [, {tabnr}]])	String	get the current working directory
 getenv({name})			String	return environment variable
 getfontname([{name}])		String	name of font being used
 getfperm({fname})		String	file permissions of file {fname}
@@ -277,15 +277,15 @@ getftype({fname})		String	description of type of file {fname}
 getimstatus()			Number	|TRUE| if the IME status is active
 getinfo({kind}, {name} [, {opts}])
 				Dict	the definition of {name}
-getjumplist([{winnr} [, {tabnr}]])
+getjumplist([{winid} [, {tabnr}]])
 				List	list of jump list items
 getline({lnum})			String	line {lnum} of current buffer
 getline({lnum}, {end})		List	lines {lnum} to {end} of current
 					buffer
-getloclist({nr})		List	list of location list items
-getloclist({nr}, {what})	Dict	get specific location list properties
+getloclist({winid})		List	list of location list items
+getloclist({winid}, {what})	Dict	get specific location list properties
 getmarklist([{buf}])		List	list of global/local marks
-getmatches([{win}])		List	list of current matches
+getmatches([{winid}])		List	list of current matches
 getmousepos()			Dict	last known mouse position
 getmouseshape()			String	current mouse shape name
 getpid()			Number	process ID of Vim
@@ -307,16 +307,16 @@ gettabinfo([{expr}])		List	list of tab pages
 gettabvar({nr}, {varname} [, {def}])
 				any	variable {varname} in tab {nr} or
 					{def}
-gettabwinvar({tabnr}, {winnr}, {name} [, {def}])
-				any	{name} in {winnr} in tab page {tabnr}
-gettagstack([{nr}])		Dict	get the tag stack of window {nr}
+gettabwinvar({tabnr}, {winid}, {name} [, {def}])
+				any	{name} in {winid} in tab page {tabnr}
+gettagstack([{winid}])		Dict	get the tag stack of window {winid}
 gettext({text} [, {package}])	String	lookup translation of {text}
 getwininfo([{winid}])		List	list of info about each window
 getwinpos([{timeout}])		List	X and Y coord in pixels of Vim window
 getwinposx()			Number	X coord in pixels of the Vim window
 getwinposy()			Number	Y coord in pixels of the Vim window
-getwinvar({nr}, {varname} [, {def}])
-				any	variable {varname} in window {nr}
+getwinvar({winid}, {varname} [, {def}])
+				any	variable {varname} in window {winid}
 glob({expr} [, {nosuf} [, {list} [, {alllinks}]]])
 				any	expand file wildcards in {expr}
 glob2regpat({expr})		String	convert a glob pat into a search pat
@@ -324,7 +324,7 @@ globpath({path}, {expr} [, {nosuf} [, {list} [, {alllinks}]]])
 				String	do glob({expr}) for all dirs in {path}
 has({feature} [, {check}])	Number	|TRUE| if feature {feature} supported
 has_key({dict}, {key})		Number	|TRUE| if {dict} has entry {key}
-haslocaldir([{winnr} [, {tabnr}]])
+haslocaldir([{winid} [, {tabnr}]])
 				Number	|TRUE| if the window executed `:lcd` or
 					`:tcd`
 hasmapto({what} [, {mode} [, {abbr}]])
@@ -428,7 +428,7 @@ matchaddpos({group}, {pos} [, {priority} [, {id} [, {dict}]]])
 matcharg({nr})			List	arguments of `:match`
 matchbufline({buf}, {pat}, {lnum}, {end} [, {dict}])
 				List	all the {pat} matches in buffer {buf}
-matchdelete({id} [, {win}])	Number	delete match identified by {id}
+matchdelete({id} [, {winid}])	Number	delete match identified by {id}
 matchend({expr}, {pat} [, {start} [, {count}]])
 				Number	position where {pat} ends in {expr}
 matchfuzzy({list}, {str} [, {dict}])
@@ -601,11 +601,11 @@ setcursorcharpos({list})	Number	move cursor to position in {list}
 setenv({name}, {val})		none	set environment variable
 setfperm({fname}, {mode})	Number	set {fname} file permissions to {mode}
 setline({lnum}, {line})		Number	set line {lnum} to {line}
-setloclist({nr}, {list} [, {action}])
+setloclist({winid}, {list} [, {action}])
 				Number	modify location list using {list}
-setloclist({nr}, {list}, {action}, {what})
+setloclist({winid}, {list}, {action}, {what})
 				Number	modify specific location list props
-setmatches({list} [, {win}])	Number	restore a list of matches
+setmatches({list} [, {winid}])	Number	restore a list of matches
 setpos({expr}, {list})		Number	set the {expr} position to {list}
 setqflist({list} [, {action}])	Number	modify quickfix list using {list}
 setqflist({list}, {action}, {what})
@@ -614,12 +614,14 @@ setreg({n}, {v} [, {opt}])	Number	set register to value and type
 settabvar({nr}, {varname}, {val})
 				none	set {varname} in tab page {nr} to
 					{val}
-settabwinvar({tabnr}, {winnr}, {varname}, {val})
-				none	set {varname} in window {winnr} in tab
+settabwinvar({tabnr}, {winid}, {varname}, {val})
+				none	set {varname} in window {winid} in tab
 					page {tabnr} to {val}
-settagstack({nr}, {dict} [, {action}])
+settagstack({winid}, {dict} [, {action}])
 				Number	modify tag stack using {dict}
-setwinvar({nr}, {varname}, {val}) none	set {varname} in window {nr} to {val}
+setwinvar({winid}, {varname}, {val})
+				none	set {varname} in window {winid} to
+					{val}
 sha256({expr})			String	SHA256 checksum of String or Blob
 shellescape({string} [, {special}])
 				String	escape {string} for use as shell
@@ -822,21 +824,22 @@ win_execute({id}, {command} [, {silent}])
 				String	execute {command} in window {id}
 win_findbuf({bufnr})		List	find windows containing {bufnr}
 win_getid([{win} [, {tab}]])	Number	get window ID for {win} in {tab}
-win_gettype([{nr}])		String	type of window {nr}
+win_gettype([{winid}])		String	type of window {winid}
 win_gotoid({expr})		Number	go to window with ID {expr}
 win_id2tabwin({expr})		List	get tab and window nr from window ID
 win_id2win({expr})		Number	get window nr from window ID
-win_move_separator({nr}, {offset})
+win_move_separator({winid}, {offset})
 				Number	move window vertical separator
-win_move_statusline({nr}, {offset})
+win_move_statusline({winid}, {offset})
 				Number	move window status line
-win_screenpos({nr})		List	get screen position of window {nr}
-win_splitmove({nr}, {target} [, {options}])
-				Number	move window {nr} to split of {target}
-winbufnr({nr})			Number	buffer number of window {nr}
+win_screenpos({winid})		List	get screen position of window {winid}
+win_splitmove({winid}, {target} [, {options}])
+				Number	move window {winid} to split of
+					{target}
+winbufnr({winid})		Number	buffer number of window {winid}
 wincol()			Number	window column of the cursor
 windowsversion()		String	MS-Windows OS version
-winheight({nr})			Number	height of window {nr}
+winheight({winid})		Number	height of window {winid}
 winlayout([{tabnr}])		List	layout of windows in tab {tabnr}
 winline()			Number	window line of the cursor
 winnr([{expr}])			Number	number of current window
@@ -844,7 +847,7 @@ winrestcmd()			String	returns command to restore window
 					sizes
 winrestview({dict})		none	restore view of current window
 winsaveview()			Dict	save view of current window
-winwidth({nr})			Number	width of window {nr}
+winwidth({winid})		Number	width of window {winid}
 wordcount()			Dict	get byte/char/word statistics
 writefile({object}, {fname} [, {flags}])
 				Number	write |Blob| or |List| of lines to file
@@ -995,17 +998,17 @@ argidx()						*argidx()*
 		Return type: |Number|
 
 
-arglistid([{winnr} [, {tabnr}]])			*arglistid()*
+arglistid([{winid} [, {tabnr}]])			*arglistid()*
 		Return the argument list ID.  This is a number which
 		identifies the argument list being used.  Zero is used for the
 		global argument list.  See |arglist|.
 		Returns -1 if the arguments are invalid.
 
 		Without arguments use the current window.
-		With {winnr} only use this window in the current tab page.
-		With {winnr} and {tabnr} use the window in the specified tab
+		With {winid} only use this window in the current tab page.
+		With {winid} and {tabnr} use the window in the specified tab
 		page.
-		{winnr} can be the window number or the |window-ID|.
+		{winid} can be the window number or the |window-ID|.
 
 		Return type: |Number|
 
@@ -1357,8 +1360,8 @@ bindtextdomain({package}, {path})			*bindtextdomain()*
 
 
 blob2list({blob})					*blob2list()*
-		Return a List containing the number value of each byte in Blob
-		{blob}.  Examples: >
+		Return a |List| containing the number value of each byte in
+		|Blob| {blob}.  Examples: >
 			blob2list(0z0102.0304)	returns [1, 2, 3, 4]
 			blob2list(0z)		returns []
 <		Returns an empty List on error.  |list2blob()| does the
@@ -1371,7 +1374,7 @@ blob2list({blob})					*blob2list()*
 
 
 blob2str({blob} [, {options}])				*blob2str()*
-		Return a List of Strings in the current 'encoding' by
+		Return a |List| of |String|s in the current 'encoding' by
 		converting the bytes in {blob} into characters.
 
 		Each <NL> byte in the blob is interpreted as the end of a
@@ -1902,10 +1905,10 @@ cindent({lnum})						*cindent()*
 		Return type: |Number|
 
 
-clearmatches([{win}])					*clearmatches()*
+clearmatches([{winid}])					*clearmatches()*
 		Clears all matches previously defined for the current window
 		by |matchadd()| and the |:match| commands.
-		If {win} is specified, use the window with this number or
+		If {winid} is specified, use the window with this number or
 		window ID instead of the current window.
 
 		Can also be used as a |method|: >
@@ -2478,7 +2481,7 @@ diff({fromlist}, {tolist} [, {options}])		*diff()*
 							*E106*
 		The optional "output" item in {options} specifies the returned
 		diff format.  The following values are supported:
-		    indices	Return a List of the starting and ending
+		    indices	Return a |List| of the starting and ending
 				indices and a count of the strings in each
 				diff hunk.
 		    unified	Return the unified diff output as a String.
@@ -2608,9 +2611,10 @@ digraph_get({chars})					*digraph_get()* *E1214*
 
 
 digraph_getlist([{listall}])				*digraph_getlist()*
-		Return a list of digraphs.  If the {listall} argument is given
-		and it is TRUE, return all digraphs, including the default
-		digraphs.  Otherwise, return only user-defined digraphs.
+		Return a |List| of digraphs.  If the {listall} argument is
+		given and it is TRUE, return all digraphs, including the
+		default digraphs.  Otherwise, return only user-defined
+		digraphs.
 
 		The characters will be converted from Unicode to 'encoding'
 		when needed.  This does require the conservation to be
@@ -2806,8 +2810,8 @@ executable({expr})					*executable()*
 		can be disabled by setting the
 		`$NoDefaultCurrentDirectoryInExePath` environment variable.
 		This variable is always set by Vim when executing external
-		commands (e.g., via |:!|, |:make|, or |system()|) for security
-		reasons.
+		commands (e.g., via |:!|, |:make|, |system()|, |job_start()|
+		or |term_start()|) for security reasons.
 
 		The result is a Number:
 			1	exists
@@ -2838,15 +2842,15 @@ execute({command} [, {silent}])				*execute()*
 			"silent!"	`:silent!` used
 		The default is "silent".  Note that with "silent!", unlike
 		`:redir`, error messages are dropped.  When using an external
-		command the screen may be messed up, use `system()` instead.
+		command the screen may be messed up, use |system()| instead.
 							*E930*
 		It is not possible to use `:redir` anywhere in {command}.
 
-		To get a list of lines use `split()` on the result: >
+		To get a list of lines use |split()| on the result: >
 			execute('args')->split("\n")
 
 <		To execute a command in another window than the current one
-		use `win_execute()`.
+		use |win_execute()|.
 
 		When used recursively the output of the recursive call is not
 		included in the output of the higher level call.
@@ -2877,7 +2881,7 @@ exists({expr})						*exists()*
 		zero otherwise.
 
 		Note: In a compiled |:def| function the evaluation is done at
-		runtime.  Use `exists_compiled()` to evaluate the expression
+		runtime.  Use |exists_compiled()| to evaluate the expression
 		at compile time.
 
 		For checking for a supported feature use |has()|.
@@ -2981,13 +2985,13 @@ exists({expr})						*exists()*
 
 
 exists_compiled({expr})					*exists_compiled()*
-		Like `exists()` but evaluated at compile time.  This is useful
+		Like |exists()| but evaluated at compile time.  This is useful
 		to skip a block where a function is used that would otherwise
 		give an error: >
 			if exists_compiled('*ThatFunction')
 			   ThatFunction('works')
 			endif
-<		If `exists()` were used then a compilation error would be
+<		If |exists()| were used then a compilation error would be
 		given if ThatFunction() is not defined.
 
 		{expr} must be a literal string. *E1232*
@@ -4034,7 +4038,7 @@ getbufline({buf}, {lnum} [, {end}])			*getbufline()*
 		Return a |List| with the lines starting from {lnum} to {end}
 		(inclusive) in the buffer {buf}.  If {end} is omitted, a
 		|List| with only the line {lnum} is returned.  See
-		`getbufoneline()` for only getting the line.
+		|getbufoneline()| for only getting the line.
 
 		For the use of {buf}, see |bufname()| above.
 
@@ -4062,7 +4066,7 @@ getbufline({buf}, {lnum} [, {end}])			*getbufline()*
 
 
 getbufoneline({buf}, {lnum})				*getbufoneline()*
-		Just like `getbufline()` but only get one line and return it
+		Just like |getbufline()| but only get one line and return it
 		as a string.
 
 		Return type: |String|
@@ -4443,9 +4447,9 @@ getcmdwintype()						*getcmdwintype()*
 
 
 getcompletion({pat}, {type} [, {filtered}])		*getcompletion()*
-		Return a list of command-line completion matches.  The String
-		{type} argument specifies what for.  The following completion
-		types are supported:
+		Return a |List| of command-line completion matches.  The
+		String {type} argument specifies what for.  The following
+		completion types are supported:
 
 		arglist		file names in argument list
 		augroup		autocmd groups
@@ -4579,20 +4583,20 @@ getcursorcharpos([{winid}])				*getcursorcharpos()*
 		Return type: list<number>
 
 
-getcwd([{winnr} [, {tabnr}]])				*getcwd()*
+getcwd([{winid} [, {tabnr}]])				*getcwd()*
 		The result is a String, which is the name of the current
 		working directory.  'autochdir' is ignored.
 
-		With {winnr} return the local current directory of this window
-		in the current tab page.  {winnr} can be the window number or
+		With {winid} return the local current directory of this window
+		in the current tab page.  {winid} can be the window number or
 		the |window-ID|.
-		If {winnr} is -1 return the name of the global working
+		If {winid} is -1 return the name of the global working
 		directory.  See also |haslocaldir()|.
 
-		With {winnr} and {tabnr} return the local current directory of
-		the window in the specified tab page.  If {winnr} is -1 return
+		With {winid} and {tabnr} return the local current directory of
+		the window in the specified tab page.  If {winid} is -1 return
 		the working directory of the tabpage.
-		If {winnr} is zero use the current window, if {tabnr} is zero
+		If {winid} is zero use the current window, if {tabnr} is zero
 		use the current tabpage.
 		Without any arguments, return the actual working directory of
 		the current window.
@@ -4855,13 +4859,16 @@ getinfo({kind}, {name} [, {opts}])			*getinfo()*
 			nargs	a String with the number of arguments as
 				for |:command-nargs|: "0", "1", "_", "*",
 				"?" or "+"
-			range	|FALSE| when a range is not allowed, otherwise
-				the default range: "." for the cursor line,
-				"%" for the whole buffer or a Number as with
-				|:command-range|
-			count	|FALSE| when a count is not allowed as
-				with |:command-count|, otherwise the
-				default count as a Number
+			range	a String with how a range is accepted, as
+				for |:command-range|:
+				""	a range is not allowed
+				"."	the default is the cursor line
+				"%"	the default is the whole buffer
+				"{N}"	a count in the line number position,
+					the default {N} as with "-range={N}",
+					e.g. "3"
+			count	the default count as a Number, or -1 when
+				a count is not allowed, see |:command-count|
 			bang	|TRUE| when a "!" after the name is allowed
 			bar	|TRUE| when "|" ends the command, see |:bar|
 			register
@@ -4893,7 +4900,7 @@ getinfo({kind}, {name} [, {opts}])			*getinfo()*
 				echo getinfo('command', 's')
 <			{'name': 'substitute', 'kind': 'builtin',
 			'available': v:true, 'nargs': '*', 'range': '.',
-			'count': v:false, 'bang': v:false, 'bar': v:false,
+			'count': -1, 'bang': v:false, 'bar': v:false,
 			'register': v:false, 'addr': 'lines'}
 
 		"option"	an option.  An option that is not supported
@@ -4936,14 +4943,14 @@ getinfo({kind}, {name} [, {opts}])			*getinfo()*
 		Return type: dict<any>
 
 
-getjumplist([{winnr} [, {tabnr}]])			*getjumplist()*
+getjumplist([{winid} [, {tabnr}]])			*getjumplist()*
 		Returns the |jumplist| for the specified window.
 
 		Without arguments use the current window.
-		With {winnr} only use this window in the current tab page.
-		{winnr} can also be a |window-ID|.
-		With {winnr} and {tabnr} use the window in the specified tab
-		page.  If {winnr} or {tabnr} is invalid, an empty list is
+		With {winid} only use this window in the current tab page.
+		{winid} can also be a |window-ID|.
+		With {winid} and {tabnr} use the window in the specified tab
+		page.  If {winid} or {tabnr} is invalid, an empty list is
 		returned.
 
 		The returned list contains two entries: a list with the jump
@@ -4992,13 +4999,14 @@ getline({lnum} [, {end}])				*getline()*
 		To get lines from another buffer see |getbufline()| and
 		|getbufoneline()|
 
-getloclist({nr} [, {what}])				*getloclist()*
+getloclist({winid} [, {what}])				*getloclist()*
 		Returns a |List| with all the entries in the location list for
-		window {nr}.  {nr} can be the window number or the |window-ID|.
-		When {nr} is zero the current window is used.
+		window {winid}.  {winid} can be the window number or the
+		|window-ID|.
+		When {winid} is zero the current window is used.
 
 		For a location list window, the displayed location list is
-		returned.  For an invalid window number {nr}, an empty list is
+		returned.  For an invalid window {winid}, an empty list is
 		returned.  Otherwise, same as |getqflist()|.
 
 		If the optional {what} dictionary argument is supplied, then
@@ -5016,8 +5024,8 @@ getloclist({nr} [, {what}])				*getloclist()*
 					details.
 
 		Returns a |Dictionary| with default values if there is no
-		location list for the window {nr}.
-		Returns an empty Dictionary if window {nr} does not exist.
+		location list for the window {winid}.
+		Returns an empty Dictionary if window {winid} does not exist.
 
 		Examples (See also |getqflist-examples|): >
 			:echo getloclist(3, {'all': 0})
@@ -5051,15 +5059,15 @@ getmarklist([{buf}])					*getmarklist()*
 		Return type: list<dict<any>> or list<any>
 
 
-getmatches([{win}])					*getmatches()*
+getmatches([{winid}])					*getmatches()*
 		Returns a |List| with all matches previously defined for the
 		current window by |matchadd()| and the |:match| commands.
 		|getmatches()| is useful in combination with |setmatches()|,
 		as |setmatches()| can restore a list of matches saved by
 		|getmatches()|.
-		If {win} is specified, use the window with this number or
-		window ID instead of the current window.  If {win} is invalid,
-		an empty list is returned.
+		If {winid} is specified, use the window with this number or
+		window ID instead of the current window.  If {winid} is
+		invalid, an empty list is returned.
 		Example: >
 			:echo getmatches()
 <			[{'group': 'MyGroup1', 'pattern': 'TODO',
@@ -5185,7 +5193,7 @@ getpos({expr})						*getpos()*
 		'> is a large number equal to |v:maxcol|.
 		A very large column number equal to |v:maxcol| can be returned,
 		in which case it means "after the end of the line".
-		If {expr} is invalid, returns a list with all zeros.
+		If {expr} is invalid, returns a |List| with all zeros.
 
 		This can be used to save and restore the position of a mark: >
 			let save_a_mark = getpos("'a")
@@ -5352,7 +5360,7 @@ getreginfo([{regname}])					*getreginfo()*
 		Dictionary with the following entries:
 			regcontents	List of lines contained in register
 					{regname}, like
-					|getreg|({regname}, 1, 1).
+					getreg({regname}, 1, 1), see |getreg()|.
 			regtype		the type of register {regname}, as in
 					|getregtype()|.
 			isunnamed	Boolean flag, v:true if this register
@@ -5380,7 +5388,7 @@ getreginfo([{regname}])					*getreginfo()*
 
 
 getregion({pos1}, {pos2} [, {opts}])			*getregion()*
-		Returns the list of strings from {pos1} to {pos2} from a
+		Returns the |List| of strings from {pos1} to {pos2} from a
 		buffer.
 
 		{pos1} and {pos2} must both be |List|s with four numbers.
@@ -5440,7 +5448,7 @@ getregion({pos1}, {pos2} [, {opts}])			*getregion()*
 
 
 getregionpos({pos1}, {pos2} [, {opts}])			*getregionpos()*
-		Same as |getregion()|, but returns a list of positions
+		Same as |getregion()|, but returns a |List| of positions
 		describing the buffer text segments bound by {pos1} and
 		{pos2}.
 		The segments are a pair of positions for every line: >
@@ -5617,9 +5625,9 @@ gettabvar({tabnr}, {varname} [, {def}])			*gettabvar()*
 		Return type: any, depending on {varname}
 
 
-gettabwinvar({tabnr}, {winnr}, {varname} [, {def}])	*gettabwinvar()*
+gettabwinvar({tabnr}, {winid}, {varname} [, {def}])	*gettabwinvar()*
 		Get the value of window-local variable {varname} in window
-		{winnr} in tab page {tabnr}.
+		{winid} in tab page {tabnr}.
 		The {varname} argument is a string.  When {varname} is empty a
 		dictionary with all window-local variables is returned.
 		When {varname} is equal to "&" get the values of all
@@ -5629,8 +5637,8 @@ gettabwinvar({tabnr}, {winnr}, {varname} [, {def}])	*gettabwinvar()*
 		Note that {varname} must be the name without "w:".
 		Tabs are numbered starting with one.  For the current tabpage
 		use |getwinvar()|.
-		{winnr} can be the window number or the |window-ID|.
-		When {winnr} is zero the current window is used.
+		{winid} can be the window number or the |window-ID|.
+		When {winid} is zero the current window is used.
 		This also works for a global option, buffer-local option and
 		window-local option, but it doesn't work for a global variable
 		or buffer-local variable.
@@ -5641,20 +5649,20 @@ gettabwinvar({tabnr}, {winnr}, {varname} [, {def}])	*gettabwinvar()*
 			:echo "myvar = " .. gettabwinvar(3, 1, 'myvar')
 <
 		To obtain all window-local variables use: >
-			gettabwinvar({tabnr}, {winnr}, '&')
+			gettabwinvar({tabnr}, {winid}, '&')
 
 <		Can also be used as a |method|: >
-			GetTabnr()->gettabwinvar(winnr, varname)
+			GetTabnr()->gettabwinvar(winid, varname)
 <
 		Return type: any, depending on {varname}
 
 
-gettagstack([{winnr}])					*gettagstack()*
+gettagstack([{winid}])					*gettagstack()*
 		The result is a Dict, which is the tag stack of window
-		{winnr}.
-		{winnr} can be the window number or the |window-ID|.
-		When {winnr} is not specified, the current window is used.
-		When window {winnr} doesn't exist, an empty Dict is returned.
+		{winid}.
+		{winid} can be the window number or the |window-ID|.
+		When {winid} is not specified, the current window is used.
+		When window {winid} doesn't exist, an empty Dict is returned.
 
 		The returned dictionary contains the following entries:
 			curidx		Current index in the stack.  When at
@@ -5799,7 +5807,7 @@ getwinposy()						*getwinposy()*
 		Return type: |Number|
 
 
-getwinvar({winnr}, {varname} [, {def}])			*getwinvar()*
+getwinvar({winid}, {varname} [, {def}])			*getwinvar()*
 		Like |gettabwinvar()| for the current tabpage.
 		Examples: >
 			:let list_is_on = getwinvar(2, '&list')
@@ -5958,18 +5966,18 @@ has_key({dict}, {key})					*has_key()*
 		Return type: |Number|
 
 
-haslocaldir([{winnr} [, {tabnr}]])			*haslocaldir()*
+haslocaldir([{winid} [, {tabnr}]])			*haslocaldir()*
 		The result is a Number:
 		    1   when the window has set a local directory via |:lcd|
 		    2   when the tab-page has set a local directory via |:tcd|
 		    0   otherwise.
 
 		Without arguments use the current window.
-		With {winnr} use this window in the current tab page.
-		With {winnr} and {tabnr} use the window in the specified tab
+		With {winid} use this window in the current tab page.
+		With {winid} and {tabnr} use the window in the specified tab
 		page.
-		{winnr} can be the window number or the |window-ID|.
-		If {winnr} is -1 it is ignored and only the tabpage is used.
+		{winid} can be the window number or the |window-ID|.
+		If {winid} is -1 it is ignored and only the tabpage is used.
 		Return 0 if the arguments are invalid.
 		Examples: >
 			if haslocaldir() == 1
@@ -6152,8 +6160,8 @@ hlexists({name})					*hlexists()*
 
 
 hlget([{name} [, {resolve}]])				*hlget()*
-		Returns a List of all the highlight group attributes.  If the
-		optional {name} is specified, then returns a List with only
+		Returns a |List| of all the highlight group attributes.  If the
+		optional {name} is specified, then returns a |List| with only
 		the attributes of the specified highlight group.  Returns an
 		empty List if the highlight group {name} is not present.
 
@@ -6478,7 +6486,7 @@ image_discard({id})					*image_discard()*
 
 
 image_info([{id}])					*image_info()* *E1587*
-		Return a list with information about loaded images.
+		Return a |List| with information about loaded images.
 		When {id} is given only information about this image is
 		returned.  It is an error to use an invalid image ID.
 
@@ -6850,7 +6858,7 @@ js_encode({expr})					*js_encode()*
 			[1,v:none,{"one":1},v:none] ~
 		Will be encoded as:
 			[1,,{one:1},,] ~
-		While json_encode() would produce:
+		While |json_encode()| would produce:
 			[1,null,{"one":1},null] ~
 		This encoding is valid for JavaScript.  It is more efficient
 		than JSON, especially when using an array with optional items.
@@ -7214,6 +7222,9 @@ listener_add({callback} [, {buf} [, {options}]])	*listener_add()*
 				the deletion was done
 		    added	negative, number of lines deleted
 		    col		1
+		When every line is deleted one empty line remains and is
+		reported as changed, thus deleting all four lines gives
+		"added" -3.
 		When lines are changed:
 		    lnum	the first changed line
 		    end		the line below the last changed line
@@ -7919,12 +7930,12 @@ matchbufline({buf}, {pat}, {lnum}, {end} [, {dict}])	*matchbufline()*
 		Return type: list<dict<any>> or list<any>
 
 
-matchdelete({id} [, {win}])			*matchdelete()* *E802* *E803*
+matchdelete({id} [, {winid}])			*matchdelete()* *E802* *E803*
 		Deletes a match with ID {id} previously defined by |matchadd()|
 		or one of the |:match| commands.  Returns 0 if successful,
 		otherwise -1.  See example for |matchadd()|.  All matches can
 		be deleted in one operation by |clearmatches()|.
-		If {win} is specified, use the window with this number or
+		If {winid} is specified, use the window with this number or
 		window ID instead of the current window.
 
 		Can also be used as a |method|: >
@@ -8456,7 +8467,7 @@ nr2char({expr} [, {utf8}])				*nr2char()*
 or({expr}, {expr})					*or()*
 		Bitwise OR on the two arguments.  The arguments are converted
 		to a number.  A List, Dict or Float argument causes an error.
-		Also see `and()` and `xor()`.
+		Also see |and()| and |xor()|.
 		Example: >
 			:let bits = or(bits, 0x80)
 <		Can also be used as a |method|: >
@@ -8567,7 +8578,7 @@ printf({fmt} [, {expr1} ...])				*printf()*
 		argument: >
 			Compute()->printf("result: %d")
 <
-		You can use `call()` to pass the items as a list.
+		You can use |call()| to pass the items as a list.
 
 		Often used items are:
 		  %s	string
@@ -9131,7 +9142,7 @@ readblob({fname} [, {offset} [, {size}]])		*readblob()*
 
 
 readdir({directory} [, {expr} [, {dict}]])		*readdir()*
-		Return a list with file and directory names in {directory}.
+		Return a |List| with file and directory names in {directory}.
 		You can also use |glob()| if you don't need to do complicated
 		things, such as limiting the number of matches.
 		The list will be sorted (case sensitive), see the {dict}
@@ -9191,7 +9202,7 @@ readdir({directory} [, {expr} [, {dict}]])		*readdir()*
 
 readdirex({directory} [, {expr} [, {dict}]])		*readdirex()*
 		Extended version of |readdir()|.
-		Return a list of Dictionaries with file and directory
+		Return a |List| of |Dictionaries| with file and directory
 		information in {directory}.
 		This is useful if you want to get the attributes of file and
 		directory at the same time as getting a list of a directory.
@@ -9628,7 +9639,7 @@ remove({blob}, {idx}, {end})
 			:echo "last byte: " .. remove(myblob, -1)
 			:call remove(mylist, 0, 9)
 <
-		Return type: |Number|
+		Return type: |Number| or |Blob|
 
 
 remove({dict}, {key})
@@ -9812,6 +9823,7 @@ screenpos({winid}, {lnum}, {col})			*screenpos()*
 		The result is a Dict with the screen position of the text
 		character in window {winid} at buffer line {lnum} and column
 		{col}.  {col} is a one-based byte index.
+		{winid} can be the window number or the |window-ID|.
 		The Dict has these members:
 			row	screen row
 			col	first screen column
@@ -10281,7 +10293,7 @@ server2client({clientid}, {string})			*server2client()*
 
 
 serverlist([{dict}])					*serverlist()*
-		Return a list of available server names, one per line.
+		Return the available server names, one per line.
 		When there are no servers or the information is not available
 		an empty string is returned, or an empty |List| when the
 		"list" option below is used.
@@ -10574,13 +10586,13 @@ setline({lnum}, {text})					*setline()*
 		Return type: |Number|
 
 
-setloclist({nr}, {list} [, {action} [, {what}]])	*setloclist()*
-		Create or replace or add to the location list for window {nr}.
-		{nr} can be the window number or the |window-ID|.
-		When {nr} is zero the current window is used.
+setloclist({winid}, {list} [, {action} [, {what}]])	*setloclist()*
+		Create or replace or add to the location list for window
+		{winid}.  {winid} can be the window number or the |window-ID|.
+		When {winid} is zero the current window is used.
 
 		For a location list window, the displayed location list is
-		modified.  For an invalid window number {nr}, -1 is returned.
+		modified.  For an invalid window {winid}, -1 is returned.
 		Otherwise, same as |setqflist()|.
 		Also see |location-list|.
 
@@ -10597,12 +10609,12 @@ setloclist({nr}, {list} [, {action} [, {what}]])	*setloclist()*
 		Return type: |Number|
 
 
-setmatches({list} [, {win}])				*setmatches()*
+setmatches({list} [, {winid}])				*setmatches()*
 		Restores a list of matches saved by |getmatches()| for the
 		current window.  Returns 0 if successful, otherwise -1.  All
 		current matches are cleared before the list is restored.  See
 		example for |getmatches()|.
-		If {win} is specified, use the window with this number or
+		If {winid} is specified, use the window with this number or
 		window ID instead of the current window.
 
 		Can also be used as a |method|: >
@@ -10875,13 +10887,13 @@ settabvar({tabnr}, {varname}, {val})			*settabvar()*
 		Return type: void
 
 
-settabwinvar({tabnr}, {winnr}, {varname}, {val})	*settabwinvar()*
-		Set option or local variable {varname} in window {winnr} to
+settabwinvar({tabnr}, {winid}, {varname}, {val})	*settabwinvar()*
+		Set option or local variable {varname} in window {winid} to
 		{val}.
 		Tabs are numbered starting with one.  For the current tabpage
 		use |setwinvar()|.
-		{winnr} can be the window number or the |window-ID|.
-		When {winnr} is zero the current window is used.
+		{winid} can be the window number or the |window-ID|.
+		When {winid} is zero the current window is used.
 		Note that autocommands are blocked, side effects may not be
 		triggered, e.g. when setting 'filetype' or 'syntax'.
 		This also works for a global or local buffer option, but it
@@ -10900,9 +10912,9 @@ settabwinvar({tabnr}, {winnr}, {varname}, {val})	*settabwinvar()*
 		Return type: void
 
 
-settagstack({nr}, {dict} [, {action}])			*settagstack()*
-		Modify the tag stack of the window {nr} using {dict}.
-		{nr} can be the window number or the |window-ID|.
+settagstack({winid}, {dict} [, {action}])		*settagstack()*
+		Modify the tag stack of the window {winid} using {dict}.
+		{winid} can be the window number or the |window-ID|.
 
 		For a list of supported items in {dict}, refer to
 		|gettagstack()|.  "curidx" takes effect before changing the tag
@@ -10940,7 +10952,7 @@ settagstack({nr}, {dict} [, {action}])			*settagstack()*
 		Return type: |Number|
 
 
-setwinvar({winnr}, {varname}, {val})			*setwinvar()*
+setwinvar({winid}, {varname}, {val})			*setwinvar()*
 		Like |settabwinvar()| for the current tab page.
 		Examples: >
 			:call setwinvar(1, "&list", 0)
@@ -11222,7 +11234,7 @@ sound_playevent({name} [, {callback}])			*sound_playevent()*
 
 <		MS-Windows: {callback} doesn't work for this function.
 
-		Returns the sound ID, which can be passed to `sound_stop()`.
+		Returns the sound ID, which can be passed to |sound_stop()|.
 		Returns zero if the sound could not be played.
 
 		Can also be used as a |method|: >
@@ -11234,7 +11246,7 @@ sound_playevent({name} [, {callback}])			*sound_playevent()*
 
 
 sound_playfile({path} [, {callback}])			*sound_playfile()*
-		Like `sound_playevent()` but play sound file {path}.  {path}
+		Like |sound_playevent()| but play sound file {path}.  {path}
 		must be a full path.  On Ubuntu you may find files to play
 		with this command: >
 		    :!find /usr/share/sounds -type f | grep -v index.theme
@@ -11249,13 +11261,13 @@ sound_playfile({path} [, {callback}])			*sound_playfile()*
 
 sound_stop({id})					*sound_stop()*
 		Stop playing sound {id}.  {id} must be previously returned by
-		`sound_playevent()` or `sound_playfile()`.
+		|sound_playevent()| or |sound_playfile()|.
 
 		On some Linux systems you may need the libcanberra-pulse
 		package, otherwise sound may not stop.
 
 		On MS-Windows, this does not work for event sound started by
-		`sound_playevent()`.  To stop event sounds, use `sound_clear()`.
+		|sound_playevent()|.  To stop event sounds, use |sound_clear()|.
 
 		Can also be used as a |method|: >
 			soundid->sound_stop()
@@ -11412,7 +11424,7 @@ state([{what}])						*state()*
 		       toplevel, |SafeStateAgain| triggers after handling
 		       messages and callbacks).
 		- When SafeState or SafeStateAgain is triggered and executes
-		  your autocommand, check with `state()` if the work can be
+		  your autocommand, check with |state()| if the work can be
 		  done now, and if yes remove it from the queue and execute.
 		  Remove the autocommand if the queue is now empty.
 		Also see |mode()|.
@@ -11505,8 +11517,8 @@ str2float({string} [, {quoted}])			*str2float()*
 
 
 str2list({string} [, {utf8}])				*str2list()*
-		Return a list containing the number values which represent
-		each character in String {string}.  Examples: >
+		Return a |List| containing the number values which represent
+		each character in |String| {string}.  Examples: >
 			str2list(" ")		returns [32]
 			str2list("ABC")		returns [65, 66, 67]
 <		|list2str()| does the opposite.
@@ -11989,7 +12001,7 @@ substitute({string}, {pat}, {sub}, {flags})		*substitute()*
 
 
 swapfilelist()						*swapfilelist()*
-		Returns a list of swap file names, like what "vim -r" shows.
+		Returns a |List| of swap file names, like what "vim -r" shows.
 		See the |-r| command argument.  The 'directory' option is used
 		for the directories to inspect.  If you only want to get a
 		list of swap files in the current directory then temporarily
@@ -12513,6 +12525,7 @@ terminalprops()						*terminalprops()*
 		   kitty		whether Kitty terminal was detected
 		   decrqm		whether sending DECRQM sequences work
 		   rgb			whether the terminal has true color  **
+		   undercurl		whether "\e[4:3m" gives undercurl  **
 
 		** value 'u' for unknown, 'y' for yes, 'n' for no
 
@@ -12529,6 +12542,11 @@ terminalprops()						*terminalprops()*
 
 		When "underline_rgb" is not 'y', then |t_8u| will be made empty.
 		This avoids sending it to xterm, which would clear the colors.
+
+		When |t_Cs| is empty, Vim asks the terminal whether it takes
+		"\e[4:3m" for the curly underline.  When "undercurl" is 'y'
+		then |t_Cs| is set to "\e[4:3m" and |t_Ce| to "\e[4:0m", unless
+		they were set.
 
 		For "mouse" the value 'u' is unknown
 
@@ -12550,7 +12568,7 @@ test_ functions are documented here: |test-functions-details|
 
 
 timer_info([{id}])					*timer_info()*
-		Return a list with information about timers.
+		Return a |List| with information about timers.
 		When {id} is given only information about this timer is
 		returned.  When timer {id} does not exist an empty list is
 		returned.
@@ -13158,14 +13176,14 @@ wildtrigger()						*wildtrigger()*
 
 
 win_execute({id}, {command} [, {silent}])		*win_execute()*
-		Like `execute()` but in the context of window {id}.
+		Like |execute()| but in the context of window {id}.
 		The window will temporarily be made the current window,
 		without triggering autocommands or changing directory.  When
 		executing {command} autocommands will be triggered, this may
 		have unexpected side effects.  Use `:noautocmd` if needed.
 		Example: >
 			call win_execute(winid, 'set syntax=python')
-<		Doing the same with `setwinvar()` would not trigger
+<		Doing the same with |setwinvar()| would not trigger
 		autocommands and not actually show syntax highlighting.
 							*E994*
 		Not all commands are allowed in popup windows.
@@ -13203,7 +13221,7 @@ win_getid([{win} [, {tab}]])				*win_getid()*
 		Return type: |Number|
 
 
-win_gettype([{nr}])					*win_gettype()*
+win_gettype([{winid}])					*win_gettype()*
 		Return the type of the window:
 			"autocmd"	autocommand window.  Temporary window
 					used to execute autocommands.
@@ -13213,11 +13231,11 @@ win_gettype([{nr}])					*win_gettype()*
 			"popup"		popup window |popup|
 			"preview"	preview window |preview-window|
 			"quickfix"	|quickfix-window|
-			"unknown"	window {nr} not found
+			"unknown"	window {winid} not found
 
-		When {nr} is omitted return the type of the current window.
-		When {nr} is given return the type of this window by number or
-		|window-ID|.
+		When {winid} is omitted return the type of the current window.
+		When {winid} is given return the type of this window by number
+		or |window-ID|.
 
 		Also see the 'buftype' option.  When running a terminal in a
 		popup window then 'buftype' is "terminal" and win_gettype()
@@ -13242,8 +13260,8 @@ win_gotoid({expr})					*win_gotoid()*
 
 
 win_id2tabwin({expr})					*win_id2tabwin()*
-		Return a list with the tab number and window number of window
-		with ID {expr}: [tabnr, winnr].
+		Return a |List| with the tab number and window number of
+		window with ID {expr}: [tabnr, winnr].
 		Return [0, 0] if the window cannot be found.
 
 		Can also be used as a |method|: >
@@ -13262,15 +13280,15 @@ win_id2win({expr})					*win_id2win()*
 		Return type: |Number|
 
 
-win_move_separator({nr}, {offset})			*win_move_separator()*
-		Move window {nr}'s vertical separator (i.e., the right border)
-		by {offset} columns, as if being dragged by the mouse.  {nr}
-		can be a window number or |window-ID|.  A positive {offset}
-		moves right and a negative {offset} moves left.  Moving a
-		window's vertical separator will change the width of the
-		window and the width of other windows adjacent to the vertical
-		separator.  The magnitude of movement may be smaller than
-		specified (e.g., as a consequence of maintaining
+win_move_separator({winid}, {offset})			*win_move_separator()*
+		Move window {winid}'s vertical separator (i.e., the right
+		border) by {offset} columns, as if being dragged by the mouse.
+		{winid} can be a window number or |window-ID|.  A positive
+		{offset} moves right and a negative {offset} moves left.
+		Moving a window's vertical separator will change the width of
+		the window and the width of other windows adjacent to the
+		vertical separator.  The magnitude of movement may be smaller
+		than specified (e.g., as a consequence of maintaining
 		'winminwidth').  Returns TRUE if the window can be found and
 		FALSE otherwise.
 		This will fail for the rightmost window and a full-width
@@ -13283,10 +13301,10 @@ win_move_separator({nr}, {offset})			*win_move_separator()*
 		Return type: |Number|
 
 
-win_move_statusline({nr}, {offset})			*win_move_statusline()*
-		Move window {nr}'s status line (i.e., the bottom border) by
-		{offset} rows, as if being dragged by the mouse.  {nr} can be
-		a window number or |window-ID|.  A positive {offset} moves
+win_move_statusline({winid}, {offset})			*win_move_statusline()*
+		Move window {winid}'s status line (i.e., the bottom border) by
+		{offset} rows, as if being dragged by the mouse.  {winid} can
+		be a window number or |window-ID|.  A positive {offset} moves
 		down and a negative {offset} moves up.  Moving a window's
 		status line will change the height of the window and the
 		height of other windows adjacent to the status line.  The
@@ -13301,11 +13319,11 @@ win_move_statusline({nr}, {offset})			*win_move_statusline()*
 		Return type: |Number|
 
 
-win_screenpos({nr})					*win_screenpos()*
-		Return the screen position of window {nr} as a list with two
-		numbers: [row, col].  The first window always has position
+win_screenpos({winid})					*win_screenpos()*
+		Return the screen position of window {winid} as a list with
+		two numbers: [row, col].  The first window always has position
 		[1, 1], unless there is a tabline, then it is [2, 1].
-		{nr} can be the window number or the |window-ID|.  Use zero
+		{winid} can be the window number or the |window-ID|.  Use zero
 		for the current window.
 		Returns [0, 0] if the window cannot be found.
 
@@ -13315,13 +13333,15 @@ win_screenpos({nr})					*win_screenpos()*
 		Return type: list<number>
 
 
-win_splitmove({nr}, {target} [, {options}])		*win_splitmove()*
-		Temporarily switch to window {target}, then move window {nr}
-		to a new split adjacent to {target}.
+win_splitmove({winid}, {target} [, {options}])		*win_splitmove()*
+		Temporarily switch to window {target}, then move window
+		{winid} to a new split adjacent to {target}.
 		Unlike commands such as |:split|, no new windows are created
-		(the |window-ID| of window {nr} is unchanged after the move).
+		(the |window-ID| of window {winid} is unchanged after the
+		move).
 
-		Both {nr} and {target} can be window numbers or |window-ID|s.
+		Both {winid} and {target} can be window numbers or
+		|window-ID|s.
 		Both must be in the current tab page.
 
 		Returns zero for success, non-zero for failure.
@@ -13341,13 +13361,13 @@ win_splitmove({nr}, {target} [, {options}])		*win_splitmove()*
 		Return type: |Number|
 
 
-winbufnr({nr})						*winbufnr()*
+winbufnr({winid})					*winbufnr()*
 		The result is a Number, which is the number of the buffer
-		associated with window {nr}.  {nr} can be the window number or
-		the |window-ID|.
-		When {nr} is zero, the number of the buffer in the current
+		associated with window {winid}.  {winid} can be the window
+		number or the |window-ID|.
+		When {winid} is zero, the number of the buffer in the current
 		window is returned.
-		When window {nr} doesn't exist, -1 is returned.
+		When window {winid} doesn't exist, -1 is returned.
 		Example: >
   :echo "The file in the current window is " .. bufname(winbufnr(0))
 <
@@ -13374,11 +13394,11 @@ windowsversion()					*windowsversion()*
 		Return type: |String|
 
 
-winheight({nr})						*winheight()*
-		The result is a Number, which is the height of window {nr}.
-		{nr} can be the window number or the |window-ID|.
-		When {nr} is zero, the height of the current window is
-		returned.  When window {nr} doesn't exist, -1 is returned.
+winheight({winid})					*winheight()*
+		The result is a Number, which is the height of window {winid}.
+		{winid} can be the window number or the |window-ID|.
+		When {winid} is zero, the height of the current window is
+		returned.  When window {winid} doesn't exist, -1 is returned.
 		An existing window always has a height of zero or more.
 		This excludes any window toolbar line.
 		Examples: >
@@ -13539,11 +13559,11 @@ winsaveview()						*winsaveview()*
 		Return type: dict<number>
 
 
-winwidth({nr})						*winwidth()*
-		The result is a Number, which is the width of window {nr}.
-		{nr} can be the window number or the |window-ID|.
-		When {nr} is zero, the width of the current window is
-		returned.  When window {nr} doesn't exist, -1 is returned.
+winwidth({winid})					*winwidth()*
+		The result is a Number, which is the width of window {winid}.
+		{winid} can be the window number or the |window-ID|.
+		When {winid} is zero, the width of the current window is
+		returned.  When window {winid} doesn't exist, -1 is returned.
 		An existing window always has a width of zero or more.
 		Examples: >
   :echo "The current window has " .. winwidth(0) .. " columns."
@@ -13638,7 +13658,7 @@ writefile({object}, {fname} [, {flags}])		*writefile()*
 xor({expr}, {expr})					*xor()*
 		Bitwise XOR on the two arguments.  The arguments are converted
 		to a number.  A List, Dict or Float argument causes an error.
-		Also see `and()` and `or()`.
+		Also see |and()| and |or()|.
 		Example: >
 			:let bits = xor(bits, 0x80)
 <
@@ -13680,7 +13700,7 @@ all_builtin_terms	Compiled with all builtin terminals enabled. (always
 amiga			Amiga version of Vim.
 android			Android version of Vim. *android*
 arabic			Compiled with Arabic support |Arabic|.
-arp			Compiled with ARP support (Amiga).
+arp			Support for ARP (Amiga) was removed.
 autocmd			Compiled with autocommand support. (always true)
 autochdir		Compiled with support for 'autochdir'
 autoservername		Automatically enable |clientserver|
@@ -13837,7 +13857,7 @@ signs			Compiled with |:sign| support.
 smartindent		Compiled with 'smartindent' support. (always true)
 socketserver		Compiled with socket server functionality. (Unix only)
 sodium			Compiled with libsodium for better crypt support
-sound			Compiled with sound support, e.g. `sound_playevent()`
+sound			Compiled with sound support, e.g. |sound_playevent()|
 spell			Compiled with spell checking support |spell|.
 startuptime		Compiled with |--startuptime| support.
 statusline		Compiled with support for 'statusline', 'rulerformat'

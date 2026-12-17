@@ -1234,11 +1234,13 @@ $quote	eval.txt	/*$quote*
 'tbidi'	options.txt	/*'tbidi'*
 'tbis'	options.txt	/*'tbis'*
 'tbs'	options.txt	/*'tbs'*
+'tbw'	options.txt	/*'tbw'*
 'tc'	options.txt	/*'tc'*
 'tcl'	options.txt	/*'tcl'*
 'tcldll'	options.txt	/*'tcldll'*
 'tenc'	options.txt	/*'tenc'*
 'term'	options.txt	/*'term'*
+'termbackgroundwait'	options.txt	/*'termbackgroundwait'*
 'termbidi'	options.txt	/*'termbidi'*
 'termencoding'	options.txt	/*'termencoding'*
 'termguicolors'	options.txt	/*'termguicolors'*
@@ -3281,8 +3283,10 @@ $quote	eval.txt	/*$quote*
 :star-compatible	repeat.txt	/*:star-compatible*
 :star-visual-range	cmdline.txt	/*:star-visual-range*
 :start	insert.txt	/*:start*
+:startg	insert.txt	/*:startg*
 :startgreplace	insert.txt	/*:startgreplace*
 :startinsert	insert.txt	/*:startinsert*
+:startr	insert.txt	/*:startr*
 :startreplace	insert.txt	/*:startreplace*
 :static	vim9class.txt	/*:static*
 :stj	tagsrch.txt	/*:stj*
@@ -4453,6 +4457,7 @@ E1437	eval.txt	/*E1437*
 E1438	vim9.txt	/*E1438*
 E1439	vim9.txt	/*E1439*
 E144	various.txt	/*E144*
+E1440	vim9class.txt	/*E1440*
 E145	starting.txt	/*E145*
 E146	change.txt	/*E146*
 E147	repeat.txt	/*E147*
@@ -4545,6 +4550,7 @@ E1584	builtin.txt	/*E1584*
 E1585	options.txt	/*E1585*
 E1586	options.txt	/*E1586*
 E1587	builtin.txt	/*E1587*
+E1588	eval.txt	/*E1588*
 E159	sign.txt	/*E159*
 E16	cmdline.txt	/*E16*
 E160	sign.txt	/*E160*
@@ -5900,6 +5906,7 @@ b:yaml_schema	syntax.txt	/*b:yaml_schema*
 baan-folding	syntax.txt	/*baan-folding*
 baan-syntax	syntax.txt	/*baan-syntax*
 baan.vim	syntax.txt	/*baan.vim*
+background-flash	options.txt	/*background-flash*
 backslash	intro.txt	/*backslash*
 backspace	intro.txt	/*backspace*
 backtick-expansion	editing.txt	/*backtick-expansion*
@@ -5915,6 +5922,7 @@ base64_decode()	builtin.txt	/*base64_decode()*
 base64_encode()	builtin.txt	/*base64_encode()*
 base_font_name_list	mbyte.txt	/*base_font_name_list*
 basic.vim	syntax.txt	/*basic.vim*
+bats.vim	syntax.txt	/*bats.vim*
 beep	options.txt	/*beep*
 beval_bufnr-variable	eval.txt	/*beval_bufnr-variable*
 beval_col-variable	eval.txt	/*beval_col-variable*
@@ -6567,8 +6575,10 @@ end-of-file	pattern.txt	/*end-of-file*
 enlightened-terminal	syntax.txt	/*enlightened-terminal*
 enum	vim9class.txt	/*enum*
 enum-constructor	vim9class.txt	/*enum-constructor*
+enum-export	vim9class.txt	/*enum-export*
 enum-name	vim9class.txt	/*enum-name*
 enum-ordinal	vim9class.txt	/*enum-ordinal*
+enum-type	vim9class.txt	/*enum-type*
 enum-values	vim9class.txt	/*enum-values*
 enumvalue	vim9class.txt	/*enumvalue*
 environ()	builtin.txt	/*environ()*
@@ -6611,6 +6621,7 @@ ex	starting.txt	/*ex*
 ex-cmd-index	index.txt	/*ex-cmd-index*
 ex-edit-index	index.txt	/*ex-edit-index*
 ex-flags	cmdline.txt	/*ex-flags*
+ex-text-input	insert.txt	/*ex-text-input*
 ex:	options.txt	/*ex:*
 except-autocmd	eval.txt	/*except-autocmd*
 except-autocmd-Cmd	eval.txt	/*except-autocmd-Cmd*
@@ -6883,6 +6894,7 @@ ft-asy-syntax	syntax.txt	/*ft-asy-syntax*
 ft-awk-plugin	filetype.txt	/*ft-awk-plugin*
 ft-bash-syntax	syntax.txt	/*ft-bash-syntax*
 ft-basic-syntax	syntax.txt	/*ft-basic-syntax*
+ft-bats-syntax	syntax.txt	/*ft-bats-syntax*
 ft-beancount-plugin	filetype.txt	/*ft-beancount-plugin*
 ft-c-omni	insert.txt	/*ft-c-omni*
 ft-c-syntax	syntax.txt	/*ft-c-syntax*
