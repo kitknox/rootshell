@@ -8,26 +8,6 @@
 
 import SwiftUI
 
-struct KeyboardScrollbackSettings: View {
-    @Setting(Settings.KeyboardToolbar.hideInScrollback) private var hideInScrollback
-
-    var body: some View {
-        SettingDescribedToggle(
-            Settings.KeyboardToolbar.hideInScrollback,
-            title: "Hide Keyboard in Scrollback",
-            description: "Slide the docked keyboard and toolbar down as you scroll. Tap the terminal or keyboard area to return to the live prompt."
-        )
-        .themedRow()
-        SettingDescribedToggle(
-            Settings.KeyboardToolbar.resizeGridInScrollback,
-            title: "Resize Grid with Keyboard",
-            description: "Add terminal rows when the keyboard slides away and remove them when it returns. Running programs may redraw."
-        )
-        .disabled(!hideInScrollback)
-        .themedRow()
-    }
-}
-
 // MARK: - Appearance
 
 /// Style, keycaps, key colors and key size. These apply to every toolbar, not
@@ -102,9 +82,6 @@ struct ToolbarAppearanceSettingsView: View {
                     .disabled(manager.toolbarStyle.resolved == .glassBar)
                     .themedRow()
 
-                    if context == .terminal {
-                        KeyboardScrollbackSettings()
-                    }
                     if manager.toolbarStyle.resolved == .glassBar && terminalKeyboard {
                         SettingToggle(
                             Settings.KeyboardToolbar.glassBarWithTerminalKeyboard,

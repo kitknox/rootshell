@@ -67,7 +67,6 @@ struct TerminalTouchKeyboardSettingsView: View {
                 description: "A compact keyboard built for the terminal. Apple’s keyboard stays a tap away for emoji, swipe typing, and other languages."
             )
             .themedRow()
-            KeyboardScrollbackSettings()
             SettingDescribedToggle(
                 Settings.Keyboard.touchInTextFields,
                 title: "Use in Text Fields",
