@@ -118,6 +118,9 @@ extension MainView {
 
         for request in requests {
             switch request {
+            case .browseProfiles:
+                connectionSidebarInitialTab = .profiles
+                showConnectionSidebar = true
             case .openProfile(let profileRequest):
                 handleProfileIntent(profileRequest)
             case .openLocalShell(let directory, let command):

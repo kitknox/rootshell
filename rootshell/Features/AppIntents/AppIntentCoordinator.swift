@@ -33,6 +33,7 @@ final class AppIntentCoordinator {
     static let shared = AppIntentCoordinator()
 
     enum IntentRequest {
+        case browseProfiles
         case openProfile(ProfileIntentRequest)
         /// `command` is typed into the shell once it starts (Catalyst only).
         case openLocalShell(directory: String?, command: String?)
@@ -185,6 +186,8 @@ final class AppIntentCoordinator {
 
     private static func dedupeKey(for request: IntentRequest) -> String {
         switch request {
+        case .browseProfiles:
+            return "browseProfiles"
         case .openProfile(let profileRequest):
             return "profile|\(profileRequest.profileID)"
         case .openLocalShell(let directory, let command):
@@ -215,6 +218,12 @@ final class AppIntentCoordinator {
             deposit(request)
             return
         }
+        requestNewWindow(for: request)
+    }
+
+    /// Menu commands can arrive after the last window closed. Unlike cold
+    /// launch, no scene is on its way to claim the request in that case.
+    func requestNewWindow(for request: IntentRequest) {
         pendingForNewWindow.append((request, Date()))
         UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil, errorHandler: nil)
     }
