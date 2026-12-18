@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/curl_ios-rootshell.git",
       "state" : {
-        "revision" : "ddc67feec7200d3f933111b0d46bbed906594bc1",
-        "version" : "0.2.2"
+        "revision" : "cc9968af5d1263bdff419cbdd18ac43684db203a",
+        "version" : "0.2.3"
       }
     },
     {

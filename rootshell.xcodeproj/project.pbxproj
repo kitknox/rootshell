@@ -7380,7 +7380,7 @@
 			repositoryURL = "https://github.com/kitknox/curl_ios-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.2.2;
+				version = 0.2.3;
 			};
 		};
 		47FLA0002FFA0000AABB0000 /* XCRemoteSwiftPackageReference "fluidaudio-rootshell" */ = {
