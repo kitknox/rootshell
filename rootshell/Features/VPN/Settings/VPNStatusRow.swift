@@ -35,7 +35,7 @@ struct VPNStatusRow: View {
     // MARK: - Hero Card (Active / Disconnecting)
 
     private var heroCard: some View {
-        VPNConnectedHero(
+        ConnectionStatusCard(
             mark: heroMark,
             title: heroTitle,
             subtitle: heroSubtitle,
@@ -49,12 +49,12 @@ struct VPNStatusRow: View {
             copyHostname: copyMenuHostname,
             copyIPAddress: copyMenuIPAddress,
             onDisconnect: onRequestDisconnect,
-            onOpenCapture: openCaptureAction
+            quickAction: openCaptureAction
         )
         .listRowInsets(EdgeInsets())
     }
 
-    private var heroMark: VPNConnectedHero.Mark {
+    private var heroMark: ConnectionStatusCard.Mark {
         #if !CHINA_BUILD
         if isTailnet || showsInAppTailnet {
             return .asset("TailscaleLogo")
@@ -63,10 +63,14 @@ struct VPNStatusRow: View {
         return .symbol(heroSymbolName)
     }
 
-    private var openCaptureAction: (() -> Void)? {
+    private var openCaptureAction: ConnectionStatusCard.QuickAction? {
         #if !CHINA_BUILD
         if isLocalCapture, onRequestDisconnect != nil, let openHTTPCapture {
-            return { openHTTPCapture() }
+            return .init(
+                title: String(localized: "Open Capture", comment: "VPN active card quick action for Local Capture"),
+                symbol: "waveform.path.ecg",
+                perform: { openHTTPCapture() }
+            )
         }
         #endif
         return nil
@@ -86,13 +90,10 @@ struct VPNStatusRow: View {
         return vpnManager.status.displayString
     }
 
-    private var heroSpecs: [VPNConnectedHero.Spec] {
-        var specs: [VPNConnectedHero.Spec] = []
+    private var heroSpecs: [ConnectionStatusCard.Spec] {
+        var specs: [ConnectionStatusCard.Spec] = []
         if let since = activeConnectedSince {
-            let value = Calendar.current.isDateInToday(since)
-                ? since.formatted(date: .omitted, time: .shortened)
-                : since.formatted(.dateTime.month(.abbreviated).day().hour().minute())
-            specs.append(.init(label: String(localized: "Since", comment: "VPN hero spec: time the connection started"), value: value))
+            specs.append(.since(since))
         }
         #if !CHINA_BUILD
         if isTailnet {

@@ -138,8 +138,9 @@ final class RexController {
     var gatewaySelection: String?
     var gatewayNavigatedByKey = false
     var confirmsStop = false
+    var confirmsDisconnect = false
     var isPresentingGatewayDialog: Bool {
-        renameRequest != nil || closeRequest != nil || choosingSessionHost || confirmsStop
+        renameRequest != nil || closeRequest != nil || choosingSessionHost || confirmsStop || confirmsDisconnect
     }
     var sessions: [RexSessionSummary] { sessionList.sessions }
     private var attachments: [String: Task<Void, Error>] = [:]

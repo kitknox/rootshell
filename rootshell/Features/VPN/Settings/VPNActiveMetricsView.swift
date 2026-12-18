@@ -47,7 +47,7 @@ struct VPNConnectionHealthView: View {
         let splitTotal = tcp + udp
 
         return VStack(alignment: .leading, spacing: 6) {
-            VPNEyebrowLabel(text: String(localized: "Active Flows", comment: "VPN active flows label"))
+            ConnectionMetricLabel(text: String(localized: "Active Flows", comment: "VPN active flows label"))
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(stats.activeConnections)")
@@ -121,7 +121,7 @@ struct VPNConnectionHealthView: View {
         let ringColor: Color = percent >= 90 ? .red : (percent >= 75 ? .orange : Color.primary.opacity(0.75))
 
         return VStack(alignment: .leading, spacing: 6) {
-            VPNEyebrowLabel(text: String(localized: "Extension Memory", comment: "VPN extension memory budget label"))
+            ConnectionMetricLabel(text: String(localized: "Extension Memory", comment: "VPN extension memory budget label"))
 
             HStack(alignment: .center, spacing: 12) {
                 ZStack {
