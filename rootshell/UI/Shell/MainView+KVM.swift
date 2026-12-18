@@ -83,7 +83,9 @@ extension MainView {
         sourceProfileID: UUID? = nil
     ) {
         let handoff = VNCPasswordManager.kvm.takeEphemeralPassword(for: config.passwordKey)
-        if let placement = splitOption.panePlacement {
+        if splitOption == .newWindow {
+            openConnectionWindow(.kvm(config), sourceProfileID: sourceProfileID, password: handoff)
+        } else if let placement = splitOption.panePlacement {
             createKVMConnectionPane(with: config, placement: placement, sourceProfileID: sourceProfileID, passwordHandoff: handoff)
         } else {
             createKVMTab(with: config, sourceProfileID: sourceProfileID, passwordHandoff: handoff)

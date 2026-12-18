@@ -1,14 +1,25 @@
 import SwiftUI
 
 enum ConnectionPlacement: CaseIterable, Hashable {
-    case newTab, splitRight, splitDown, floating
+    case newTab, newWindow, splitRight, splitDown, floating
 
     var displayName: String {
         switch self {
-        case .newTab: return String(localized: "New Tab")
+        case .newTab: return String(localized: "Tab")
+        case .newWindow: return String(localized: "Window")
         case .splitRight: return String(localized: "Right")
         case .splitDown: return String(localized: "Down")
         case .floating: return String(localized: "Float", comment: "Open a connection in a floating pane")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .newTab: return "plus.rectangle.on.rectangle"
+        case .newWindow: return "macwindow.badge.plus"
+        case .splitRight: return "rectangle.righthalf.inset.filled"
+        case .splitDown: return "rectangle.bottomhalf.inset.filled"
+        case .floating: return "rectangle.on.rectangle"
         }
     }
 }
@@ -17,11 +28,17 @@ enum ConnectionPlacement: CaseIterable, Hashable {
 enum ConnectionPaneOptions {
     case tabOnly, floating, all
 
+    func choices(includingWindow: Bool) -> [ConnectionPlacement] {
+        var result = choices
+        if includingWindow { result.insert(.newWindow, at: 1) }
+        return result
+    }
+
     var choices: [ConnectionPlacement] {
         switch self {
         case .tabOnly: return [.newTab]
         case .floating: return [.newTab, .floating]
-        case .all: return ConnectionPlacement.allCases
+        case .all: return [.newTab, .splitRight, .splitDown, .floating]
         }
     }
 }
@@ -32,10 +49,9 @@ extension EnvironmentValues {
 
 /// Segmented pickers can truncate before reporting that they no longer fit.
 /// Reserve equal slots for the widest localized title, including its insets.
-struct ConnectionPlacementPicker<Option: Hashable>: View {
-    @Binding var selection: Option
-    let options: [Option]
-    let title: (Option) -> String
+struct ConnectionPlacementPicker: View {
+    @Binding var selection: ConnectionPlacement
+    let options: [ConnectionPlacement]
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func minimumWidth(for titles: [String]) -> CGFloat {
@@ -44,10 +60,17 @@ struct ConnectionPlacementPicker<Option: Hashable>: View {
         return max(44, ceil(widest) + 16) * CGFloat(titles.count)
     }
 
-    private var picker: some View {
+    private func picker(icons: Bool = false) -> some View {
         Picker("Open As", selection: $selection) {
             ForEach(options, id: \.self) { option in
-                Text(title(option)).tag(option)
+                if icons {
+                    Image(systemName: option.symbol)
+                        .accessibilityLabel(Text(option.displayName))
+                        .help(Text(option.displayName))
+                        .tag(option)
+                } else {
+                    Text(option.displayName).tag(option)
+                }
             }
         }
         .labelsHidden()
@@ -56,11 +79,15 @@ struct ConnectionPlacementPicker<Option: Hashable>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             if !typeSize.isAccessibilitySize {
-                picker.pickerStyle(.segmented)
-                    .frame(minWidth: Self.minimumWidth(for: options.map(title)))
+                let width = Self.minimumWidth(for: options.map(\.displayName))
+                picker().pickerStyle(.segmented)
+                    .frame(minWidth: width, idealWidth: width)
+                let iconWidth = CGFloat(options.count) * 44
+                picker(icons: true).pickerStyle(.segmented)
+                    .frame(minWidth: iconWidth, idealWidth: iconWidth)
             }
             LabeledContent("Open As") {
-                picker.pickerStyle(.menu)
+                picker().pickerStyle(.menu)
             }
         }
     }

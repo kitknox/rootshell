@@ -45,25 +45,22 @@ extension ConnectionPaneOptions {
 struct BrowserConnectView: View {
     /// Changes when the panel's top-bar Open is pressed.
     var openRequest = 0
-    var onOpen: (BrowserSessionConfig, BrowserPlacement) -> Void
+    @Binding var openIn: ConnectionPlacement
+    let choices: [ConnectionPlacement]
+    var onOpen: (BrowserSessionConfig, ConnectionPlacement) -> Void
 
     @State private var address = ""
     @State private var route = BrowserSettingsView.savedDefaultRoute()
     @State private var isPrivate = false
-    @State private var openIn: ConnectionPlacement = .newTab
     @State private var profileName = ""
     @State private var showsSave = false
     @FocusState private var addressFocused: Bool
-    @Environment(\.connectionPaneOptions) private var paneOptions
 
     var body: some View {
         Form {
             // At the top, as the other connection types place it, and clear of the keyboard.
             Section {
-                ConnectionPlacementPicker(selection: $openIn, options: paneOptions.choices) { $0.displayName }
-                    .onChange(of: paneOptions) { _, options in
-                        if !options.choices.contains(openIn) { openIn = .newTab }
-                    }
+                ConnectionPlacementPicker(selection: $openIn, options: choices)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
             }
@@ -167,7 +164,7 @@ struct BrowserConnectView: View {
         addressFocused = false
         let config = BrowserSessionConfig(sessionKey: isPrivate ? .ephemeral(UUID()) : .standard,
                                           route: route, url: url)
-        onOpen(config, paneOptions.resolve(openIn.browserPlacement))
+        onOpen(config, openIn)
     }
 
     private func saveProfile() {

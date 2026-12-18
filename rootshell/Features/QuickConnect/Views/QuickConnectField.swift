@@ -98,42 +98,35 @@ class QuickConnectTextField: UITextField, KeyboardButtonDelegate {
 
         guard window != nil else {
             pendingInputViewReload = false
-            focusRequestScheduled = false
             return
         }
         scheduleFocusRequestIfNeeded()
     }
 
-    /// Apply SwiftUI's requested focus only after UIKit has attached the field
-    /// to a window. Calling becomeFirstResponder from updateUIView while the
-    /// hosting controller is still being mounted can start a stale InputUI
-    /// session on iPadOS 27.
+    /// Changing either side of first-responder status during updateUIView can
+    /// reenter SwiftUI's focus graph (including UIKit's nextFirstResponder
+    /// lookup on resignation). Apply only the latest request after the update.
     func setFocusRequested(_ requested: Bool) {
         wantsFocus = requested
-        if requested {
-            scheduleFocusRequestIfNeeded()
-        } else if isFirstResponder {
-            _ = resignFirstResponder()
-        }
+        scheduleFocusRequestIfNeeded()
     }
 
     private func scheduleFocusRequestIfNeeded() {
-        guard wantsFocus,
-              window != nil,
-              !isFirstResponder,
-              !focusRequestScheduled else { return }
+        guard window != nil, wantsFocus != isFirstResponder, !focusRequestScheduled else { return }
 
         focusRequestScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.focusRequestScheduled = false
-            guard self.wantsFocus,
-                  self.window != nil,
-                  !self.isFirstResponder,
-                  // Raising the keyboard under lock draws into the lock
-                  // snapshot (FrontBoard 0x2BAD45EC).
-                  !Ghostty.isSecureDrawProhibitedAtomic else { return }
-            _ = self.becomeFirstResponder()
+            guard self.window != nil, self.wantsFocus != self.isFirstResponder else { return }
+            if self.wantsFocus {
+                // Raising the keyboard under lock draws into the lock
+                // snapshot (FrontBoard 0x2BAD45EC).
+                guard !Ghostty.isSecureDrawProhibitedAtomic else { return }
+                _ = self.becomeFirstResponder()
+            } else {
+                _ = self.resignFirstResponder()
+            }
         }
     }
 

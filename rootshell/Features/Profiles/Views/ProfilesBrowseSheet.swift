@@ -189,8 +189,8 @@ struct ProfilesBrowser: View {
                 if !embedded {
                     Section {
                         ConnectionPlacementPicker(
-                            selection: $splitOption, options: SSHConnectionView.SplitOption.allCases
-                        ) { $0.displayName }
+                            selection: $splitOption, options: ConnectionPaneOptions.all.choices
+                        )
                             .themedRow()
                     }
                 }

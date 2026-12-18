@@ -66,7 +66,7 @@ extension MainView {
                 showConnectionSidebar = false
                 connectToProfile(profile, splitOption: splitOption)
             },
-            onProfileNewWindow: profileNewWindowAction,
+            allowsNewWindow: allowsNewConnectionWindow,
             onFileManagerOpen: { endpoint, presentation in
                 openFileManagerFromConnectionView(endpoint, presentation: presentation)
             },
@@ -122,7 +122,7 @@ extension MainView {
                 showConnectionSidebar = false
                 connectToProfile(profile, splitOption: splitOption)
             },
-            onProfileNewWindow: profileNewWindowAction,
+            allowsNewWindow: allowsNewConnectionWindow,
             onFileManagerOpen: { endpoint, presentation in
                 openFileManagerFromConnectionView(endpoint, presentation: presentation)
             },
@@ -133,22 +133,9 @@ extension MainView {
         )
     }
 
-    private var profileNewWindowAction: ((ConnectionProfile) -> Void)? {
-        guard !terminals.isEmpty, UIApplication.shared.supportsMultipleScenes else { return nil }
-        return { profile in
-            showConnectionSidebar = false
-            // Resume an existing attachment before creating a window that
-            // would otherwise be left empty when the profile is resolved.
-            switch profile.connectionProtocol {
-            case .ssh, .mosh, .trzsz:
-                if focusLiveMuxAttachmentIfPresent(for: profile.sshConfig) { return }
-            case .local, .vnc, .kvm, .browser:
-                break
-            }
-            AppIntentCoordinator.shared.depositForNewWindow(.openProfile(
-                ProfileIntentRequest(profileID: profile.id, launchCommandOverride: nil)
-            ))
-        }
+    private var allowsNewConnectionWindow: Bool {
+        // Duo advertises multiple scenes even when the front display rejects activation.
+        !terminals.isEmpty && !duoLayout.isFrontDisplay && UIApplication.shared.supportsMultipleScenes
     }
 
     /// iPhone and visionOS present the connection view as a sheet; iPad and Mac as a side panel.
@@ -173,6 +160,14 @@ extension MainView {
         openFileManager(at: pending.endpoint, presentation: pending.presentation)
     }
     
+    /// Resolve live attachments before requesting a scene so it won't be left empty.
+    func openConnectionWindow(_ config: ConnectionConfig, sourceProfileID: UUID? = nil,
+                              password: RemoteScreenPasswordHandoff? = nil) {
+        if let ssh = config.underlyingSSHConfig, focusLiveMuxAttachmentIfPresent(for: ssh) { return }
+        AppIntentCoordinator.shared.depositForNewWindow(
+            .openConnection(config, sourceProfileID: sourceProfileID, password: password))
+    }
+
     private func handleSSHOrLocalConnection(config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) {
         if let config = config {
             // SSH connection
@@ -180,16 +175,13 @@ extension MainView {
                 // Resolve the failing pane, never the current selection/index.
                 reconnectTerminal(for: request, with: config)
             } else {
-                // Creating new connection - check split option
-                if let placement = splitOption.panePlacement {
-                    createSSHConnectionPane(with: config, placement: placement)
-                } else {
-                    createSSHTab(with: config)
-                }
+                handleSSHConnection(config: config, splitOption: splitOption)
             }
         } else {
             // Local shell
-            if let placement = splitOption.panePlacement {
+            if splitOption == .newWindow {
+                AppIntentCoordinator.shared.depositForNewWindow(.openLocalShell(directory: nil, command: nil))
+            } else if let placement = splitOption.panePlacement {
                 createLocalShellConnectionPane(placement: placement)
             } else {
                 createLocalShellTab()
@@ -200,19 +192,33 @@ extension MainView {
         reconnectConfig = nil
     }
 
-    private func handleMoshConnection(config: MoshConfig, splitOption: SSHConnectionView.SplitOption) {
-        if let placement = splitOption.panePlacement {
-            createMoshConnectionPane(with: config, placement: placement)
+    private func handleSSHConnection(config: SSHConfig, splitOption: ConnectionPlacement, sourceProfileID: UUID? = nil) {
+        if splitOption == .newWindow {
+            openConnectionWindow(.ssh(config), sourceProfileID: sourceProfileID)
+        } else if let placement = splitOption.panePlacement {
+            createSSHConnectionPane(with: config, placement: placement, sourceProfileID: sourceProfileID)
         } else {
-            createMoshTab(with: config)
+            createSSHTab(with: config, sourceProfileID: sourceProfileID)
         }
     }
 
-    private func handleTrzszConnection(config: TrzszConfig, splitOption: SSHConnectionView.SplitOption) {
-        if let placement = splitOption.panePlacement {
-            createTrzszConnectionPane(with: config, placement: placement)
+    private func handleMoshConnection(config: MoshConfig, splitOption: ConnectionPlacement, sourceProfileID: UUID? = nil) {
+        if splitOption == .newWindow {
+            openConnectionWindow(.mosh(config), sourceProfileID: sourceProfileID)
+        } else if let placement = splitOption.panePlacement {
+            createMoshConnectionPane(with: config, placement: placement, sourceProfileID: sourceProfileID)
         } else {
-            createTrzszTab(with: config)
+            createMoshTab(with: config, sourceProfileID: sourceProfileID)
+        }
+    }
+
+    private func handleTrzszConnection(config: TrzszConfig, splitOption: ConnectionPlacement, sourceProfileID: UUID? = nil) {
+        if splitOption == .newWindow {
+            openConnectionWindow(.trzsz(config), sourceProfileID: sourceProfileID)
+        } else if let placement = splitOption.panePlacement {
+            createTrzszConnectionPane(with: config, placement: placement, sourceProfileID: sourceProfileID)
+        } else {
+            createTrzszTab(with: config, sourceProfileID: sourceProfileID)
         }
     }
 
@@ -256,7 +262,9 @@ extension MainView {
         sourceProfileID: UUID? = nil,
         passwordHandoff: RemoteScreenPasswordHandoff? = nil
     ) {
-        if let placement = splitOption.panePlacement {
+        if splitOption == .newWindow {
+            openConnectionWindow(.vnc(config), sourceProfileID: sourceProfileID, password: passwordHandoff)
+        } else if let placement = splitOption.panePlacement {
             createVNCConnectionPane(
                 with: config, placement: placement, sourceProfileID: sourceProfileID, passwordHandoff: passwordHandoff)
         } else {
@@ -265,7 +273,9 @@ extension MainView {
     }
 
     private func handleKubernetesConnection(config: KubernetesNodeShellConfig, splitOption: SSHConnectionView.SplitOption) {
-        if let placement = splitOption.panePlacement {
+        if splitOption == .newWindow {
+            openConnectionWindow(.kubernetes(config))
+        } else if let placement = splitOption.panePlacement {
             createKubernetesNodeShellConnectionPane(with: config, placement: placement)
         } else {
             createKubernetesNodeShellTab(with: config)
@@ -273,7 +283,9 @@ extension MainView {
     }
     
     private func handleConsoleConnection(config: ConsoleConfig, splitOption: SSHConnectionView.SplitOption) {
-        if let placement = splitOption.panePlacement {
+        if splitOption == .newWindow {
+            openConnectionWindow(.console(config))
+        } else if let placement = splitOption.panePlacement {
             createConsoleConnectionPane(with: config, placement: placement)
         } else {
             createConsoleTab(with: config)
@@ -281,7 +293,9 @@ extension MainView {
     }
     
     private func handleEC2ConsoleConnection(config: EC2ConsoleConfig, splitOption: SSHConnectionView.SplitOption) {
-        if let placement = splitOption.panePlacement {
+        if splitOption == .newWindow {
+            openConnectionWindow(.ec2Console(config))
+        } else if let placement = splitOption.panePlacement {
             createEC2ConsoleConnectionPane(with: config, placement: placement)
         } else {
             createEC2ConsoleTab(with: config)
@@ -292,6 +306,11 @@ extension MainView {
         guard !profile.isDeleted, profile.isAvailableOnCurrentPlatform else {
             alerts.showProfileUnavailableAlert = true
             alerts.enqueue(.profileUnavailable)
+            return
+        }
+        if splitOption == .newWindow, profile.connectionProtocol == .local {
+            AppIntentCoordinator.shared.depositForNewWindow(.openProfile(
+                ProfileIntentRequest(profileID: profile.id, launchCommandOverride: nil)))
             return
         }
         if profile.connectionProtocol == .local {
@@ -508,11 +527,7 @@ extension MainView {
                 ConnectionProfileManager.shared.profile(for: $0)?.moshUDPPorts
             }
             let moshConfig = MoshConfig(sshConfig: config, udpPorts: ports ?? MoshConfig.preferredUDPPorts)
-            if let placement = splitOption.panePlacement {
-                createMoshConnectionPane(with: moshConfig, placement: placement, sourceProfileID: sourceProfileID)
-            } else {
-                createMoshTab(with: moshConfig, sourceProfileID: sourceProfileID)
-            }
+            handleMoshConnection(config: moshConfig, splitOption: splitOption, sourceProfileID: sourceProfileID)
         case .trzsz:
             // Create Trzsz connection with profile overrides
             let trzszConfig = TrzszConfig(
@@ -524,18 +539,10 @@ extension MainView {
                 mtu: trzszMTU ?? 0,
                 connectTimeoutSec: sourceProfileID.flatMap { ConnectionProfileManager.shared.profile(for: $0)?.trzszConnectTimeoutSec }
             )
-            if let placement = splitOption.panePlacement {
-                createTrzszConnectionPane(with: trzszConfig, placement: placement, sourceProfileID: sourceProfileID)
-            } else {
-                createTrzszTab(with: trzszConfig, sourceProfileID: sourceProfileID)
-            }
+            handleTrzszConnection(config: trzszConfig, splitOption: splitOption, sourceProfileID: sourceProfileID)
         case .ssh:
             // Create SSH connection
-            if let placement = splitOption.panePlacement {
-                createSSHConnectionPane(with: config, placement: placement, sourceProfileID: sourceProfileID)
-            } else {
-                createSSHTab(with: config, sourceProfileID: sourceProfileID)
-            }
+            handleSSHConnection(config: config, splitOption: splitOption, sourceProfileID: sourceProfileID)
         case .vnc:
             // VNC doesn't ride an SSHConfig; recover the profile's real
             // Screen Sharing config when a generic path lands here.

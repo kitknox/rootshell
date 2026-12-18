@@ -91,7 +91,11 @@ extension MainView {
             profileID: profile.id,
             route: settings.route,
             url: settings.homepageURL)
-        openBrowserPage(config: config, placement: splitOption.browserPlacement)
+        if splitOption == .newWindow {
+            openConnectionWindow(.browser(config))
+        } else {
+            openBrowserPage(config: config, placement: splitOption.browserPlacement)
+        }
     }
 
     /// The ports pill: a private page on the terminal's loopback forward,

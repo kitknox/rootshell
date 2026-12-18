@@ -121,6 +121,17 @@ extension MainView {
             case .browseProfiles:
                 connectionSidebarInitialTab = .profiles
                 showConnectionSidebar = true
+            case .openConnection(let config, let profileID, let password):
+                switch config {
+                case .browser(let browser):
+                    openBrowserPage(config: browser, placement: .tab)
+                case .vnc(let vnc):
+                    createVNCTab(with: vnc, sourceProfileID: profileID, passwordHandoff: password)
+                case .kvm(let kvm):
+                    createKVMTab(with: kvm, sourceProfileID: profileID, passwordHandoff: password)
+                default:
+                    openConnectionTab(config, sourceProfileID: profileID)
+                }
             case .openProfile(let profileRequest):
                 handleProfileIntent(profileRequest)
             case .openLocalShell(let directory, let command):

@@ -35,6 +35,8 @@ final class AppIntentCoordinator {
     enum IntentRequest {
         case browseProfiles
         case openProfile(ProfileIntentRequest)
+        /// In-memory handoff only. Never encode credentials into scene activity.
+        case openConnection(ConnectionConfig, sourceProfileID: UUID? = nil, password: RemoteScreenPasswordHandoff? = nil)
         /// `command` is typed into the shell once it starts (Catalyst only).
         case openLocalShell(directory: String?, command: String?)
         case openSSH(SSHURLComponents)
@@ -186,6 +188,8 @@ final class AppIntentCoordinator {
 
     private static func dedupeKey(for request: IntentRequest) -> String {
         switch request {
+        case .openConnection:
+            return UUID().uuidString
         case .browseProfiles:
             return "browseProfiles"
         case .openProfile(let profileRequest):
@@ -204,7 +208,7 @@ final class AppIntentCoordinator {
     // MARK: - New-window requests
 
     /// FIFO: one entry per requested scene, claimed one per new window.
-    private var pendingForNewWindow: [(request: IntentRequest, stagedAt: Date)] = []
+    private var pendingForNewWindow: [(id: UUID, request: IntentRequest, stagedAt: Date)] = []
     private static let newWindowRequestTTL: TimeInterval = 5
 
     /// Stage `request` and request one scene for it (the same nil-session
@@ -224,8 +228,18 @@ final class AppIntentCoordinator {
     /// Menu commands can arrive after the last window closed. Unlike cold
     /// launch, no scene is on its way to claim the request in that case.
     func requestNewWindow(for request: IntentRequest) {
-        pendingForNewWindow.append((request, Date()))
-        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil, errorHandler: nil)
+        let id = UUID()
+        pendingForNewWindow.append((id, request, Date()))
+        // Release unclaimed configurations even if no further scene opens.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Self.newWindowRequestTTL))
+            pendingForNewWindow.removeAll { $0.id == id }
+        }
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { _ in
+            Task { @MainActor in
+                self.pendingForNewWindow.removeAll { $0.id == id }
+            }
+        }
     }
 
     /// Each new empty window takes the oldest live entry, so N calls map to
