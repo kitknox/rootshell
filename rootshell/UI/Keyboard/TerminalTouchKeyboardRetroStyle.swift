@@ -84,7 +84,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
     }
 
     private var character: Bool { if case .text = key.action { return true }; return false }
-    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer: return true; default: return false } }
+    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer, .nextLayout: return true; default: return false } }
     private var role: Art.Role { small ? .toolbar : (character && !drawer ? .letter : .utility) }
     /// Neon Grid bends Return from its one warm tube.
     private var tone: Art.Neon.Tone {
@@ -169,7 +169,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
                             width: iconSize.width, height: iconSize.height)
         lockIndicator.frame = CGRect(x: (size.width - 14) / 2, y: size.height - 4.5 + lift, width: 14, height: 2.5)
         let mark = UIBezierPath()
-        if key.action == .text("f") || key.action == .text("j") {
+        if key.isHomeKey {
             mark.move(to: CGPoint(x: size.width / 2 - 2.5, y: size.height - 5 + lift))
             mark.addLine(to: CGPoint(x: size.width / 2 + 2.5, y: size.height - 5 + lift))
         }

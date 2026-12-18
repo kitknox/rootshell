@@ -823,6 +823,22 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertEqual(RexKeyPress(.named("key_h", mods: "ctrl"))?.codepoint, 104)
         XCTAssertEqual(RexKeyPress(.named("bracket_left"))?.codepoint, 91)
         XCTAssertEqual(RexKeyPress(.named("arrow_up"))?.codepoint, 0)
+        // A chord on a Cyrillic layout keeps its letter and carries the key's
+        // US legend beside it.
+        func codepoints(_ key: String, _ mods: RexKeyStroke.Mods, _ codepoint: UInt32) -> [UInt32] {
+            let press = RexKeyPress(key: key, mods: mods, codepoint: codepoint)
+            return [press.codepoint, press.positionalCodepoint]
+        }
+        XCTAssertEqual(codepoints("key_c", .ctrl, 0x441), [0x441, 99])
+        XCTAssertEqual(codepoints("key_c", [.alt, .shift], 0x421), [0x441, 99])
+        XCTAssertEqual(codepoints("semicolon", .ctrl, 0x436), [0x436, 59])
+        // Typed text, a Latin letter, a letter of no known layout and a key
+        // with no legend have none.
+        XCTAssertEqual(codepoints("key_c", .shift, 0x441), [0x441, 0])
+        XCTAssertEqual(codepoints("key_c", [], 0x441), [0x441, 0])
+        XCTAssertEqual(codepoints("key_c", .ctrl, 99), [99, 0])
+        XCTAssertEqual(codepoints("semicolon", .ctrl, 0xF6), [0xF6, 0])
+        XCTAssertEqual(codepoints("unidentified", .ctrl, 0x441), [0x441, 0])
         XCTAssertEqual(RexKeyPress(.text("h")), RexKeyPress(key: "unidentified", mods: [], codepoint: 104))
         XCTAssertEqual(RexKeyPress(.text("H")), RexKeyPress(key: "unidentified", mods: .shift, codepoint: 104))
         XCTAssertEqual(RexKeyPress(.text("{")), RexKeyPress(key: "unidentified", mods: .shift, codepoint: 91))
@@ -899,6 +915,104 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertEqual(focus.args.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }, ["direction": "left"])
         XCTAssertEqual(RexBoundAction.resolve(binding(["a"], "pane.split.auto")).action, "pane.split")
         XCTAssertEqual(RexBoundAction.resolve(binding(["a"], "pane.focus_next")).action, "pane.focus_next")
+    }
+
+    func testATypedLetterHasItsBindingBeforeTheKeyInItsPlace() throws {
+        func binding(_ keys: [String], _ action: String) -> RexBinding {
+            RexBinding(keys: keys, action: action, args: nil, mode: nil)
+        }
+        func press(_ mods: RexKeyStroke.Mods, _ codepoint: UInt32) -> RexKeyPress {
+            RexKeyPress(key: "key_c", mods: mods, codepoint: codepoint)
+        }
+        // The Cyrillic с (U+0441) is on the C key.
+        let cyrillic = binding(["ctrl+с"], "cyrillic")
+        let latin = binding(["ctrl+c"], "latin")
+        let physical = binding(["ctrl+[KeyC]"], "physical")
+        // With both bound, each layout's chord runs the binding that names
+        // its letter, whichever comes first.
+        for bindings in [[cyrillic, latin], [latin, cyrillic]] {
+            var keymap = RexKeymap(bindings: bindings)
+            XCTAssertEqual(keymap.press(press(.ctrl, 0x441)), .run(cyrillic, prefix: []))
+            XCTAssertEqual(keymap.press(press(.ctrl, 99)), .run(latin, prefix: []))
+            // A binding that names the letter keeps the press when it cannot run.
+            XCTAssertEqual(keymap.press(press(.ctrl, 0x441)) { $0 != "cyrillic" }, .unbound)
+        }
+        // Alone, the Latin binding holds on a Cyrillic layout.
+        var latinOnly = RexKeymap(bindings: [latin])
+        XCTAssertEqual(latinOnly.press(press(.ctrl, 0x441)), .run(latin, prefix: []))
+        XCTAssertEqual(latinOnly.press(press(.ctrl, 99)), .run(latin, prefix: []))
+        // A Latin layout does not reach a Cyrillic binding.
+        var cyrillicOnly = RexKeymap(bindings: [cyrillic])
+        XCTAssertEqual(cyrillicOnly.press(press(.ctrl, 99)), .unbound)
+        XCTAssertEqual(cyrillicOnly.press(press(.ctrl, 0x441)), .run(cyrillic, prefix: []))
+        // By position too, a binding that cannot run leaves the key to the next.
+        let second = binding(["ctrl+c"], "second")
+        var twice = RexKeymap(bindings: [latin, second])
+        XCTAssertEqual(twice.press(press(.ctrl, 0x441)) { $0 != "latin" }, .run(second, prefix: []))
+        // A letter and a key by position both name the press: the first has it.
+        var letterFirst = RexKeymap(bindings: [cyrillic, physical])
+        XCTAssertEqual(letterFirst.press(press(.ctrl, 0x441)), .run(cyrillic, prefix: []))
+        XCTAssertEqual(letterFirst.press(press(.ctrl, 0x441)) { $0 != "cyrillic" }, .run(physical, prefix: []))
+        var keyFirst = RexKeymap(bindings: [physical, cyrillic])
+        XCTAssertEqual(keyFirst.press(press(.ctrl, 0x441)), .run(physical, prefix: []))
+        // A key by position comes before a letter in its place, in either order.
+        for bindings in [[latin, physical], [physical, latin]] {
+            var keymap = RexKeymap(bindings: bindings)
+            XCTAssertEqual(keymap.press(press(.ctrl, 0x441)), .run(physical, prefix: []))
+        }
+        // Typed text is never read by position.
+        let plain = binding(["c"], "plain")
+        var text = RexKeymap(bindings: [plain, binding(["shift+c"], "capital")])
+        XCTAssertEqual(text.press(press([], 0x441)), .unbound)
+        XCTAssertEqual(text.press(press(.shift, 0x441)), .unbound)
+        XCTAssertEqual(text.press(press([], 99)), .run(plain, prefix: []))
+        let typed = binding(["с"], "typed")
+        var letter = RexKeymap(bindings: [typed])
+        XCTAssertEqual(letter.press(press([], 0x441)), .run(typed, prefix: []))
+        // The same letter from a software keyboard, with no key behind it.
+        let software = try XCTUnwrap(RexKeyPress(.text("с")))
+        XCTAssertEqual(letter.press(software), .run(typed, prefix: []))
+    }
+
+    func testSequencesContinueWithChordsOnACyrillicLayout() {
+        func binding(_ keys: [String], _ action: String) -> RexBinding {
+            RexBinding(keys: keys, action: action, args: nil, mode: nil)
+        }
+        func press(_ key: String, _ codepoint: UInt32, _ mods: RexKeyStroke.Mods = .ctrl) -> RexKeyPress {
+            RexKeyPress(key: key, mods: mods, codepoint: codepoint)
+        }
+        let forward = binding(["ctrl+s", "ctrl+s"], "client.key.forward")
+        let focus = binding(["ctrl+s", "ctrl+h"], "pane.focus")
+        var keymap = RexKeymap(bindings: [forward, focus])
+        // Russian ы and Ukrainian і are on S, р is on H. The keys pressed
+        // before are named as the binding spells them.
+        XCTAssertEqual(keymap.press(press("key_s", 0x44B)), .swallowed)
+        XCTAssertTrue(keymap.isWaiting)
+        XCTAssertEqual(keymap.press(press("key_h", 0x440)), .run(focus, prefix: ["ctrl+s"]))
+        XCTAssertEqual(keymap.press(press("key_s", 0x456)), .swallowed)
+        XCTAssertEqual(keymap.press(press("key_s", 0x456)), .run(forward, prefix: ["ctrl+s"]))
+        // A sequence begun on a Latin layout goes on with a Cyrillic one.
+        XCTAssertEqual(keymap.press(press("key_s", 115)), .swallowed)
+        XCTAssertEqual(keymap.press(press("key_h", 0x440)), .run(focus, prefix: ["ctrl+s"]))
+        // Inside a sequence too, the letter typed comes first.
+        let cyrillic = binding(["ctrl+s", "ctrl+с"], "cyrillic")
+        let latin = binding(["ctrl+s", "ctrl+c"], "latin")
+        for bindings in [[cyrillic, latin], [latin, cyrillic]] {
+            var keymap = RexKeymap(bindings: bindings)
+            XCTAssertEqual(keymap.press(press("key_s", 115)), .swallowed)
+            XCTAssertEqual(keymap.press(press("key_c", 0x441)), .run(cyrillic, prefix: ["ctrl+s"]))
+            XCTAssertEqual(keymap.press(press("key_s", 115)), .swallowed)
+            XCTAssertEqual(keymap.press(press("key_c", 99)), .run(latin, prefix: ["ctrl+s"]))
+        }
+        // A binding under another first key names nothing here.
+        var apart = RexKeymap(bindings: [binding(["ctrl+x", "ctrl+ы"], "other"), forward])
+        XCTAssertEqual(apart.press(press("key_s", 115)), .swallowed)
+        XCTAssertEqual(apart.press(press("key_s", 0x44B)), .run(forward, prefix: ["ctrl+s"]))
+        // A first key named by its letter starts only its own sequences.
+        let own = binding(["ctrl+ы", "x"], "own")
+        var first = RexKeymap(bindings: [binding(["ctrl+s", "y"], "latin"), own])
+        XCTAssertEqual(first.press(press("key_s", 0x44B)), .swallowed)
+        XCTAssertEqual(first.press(press("key_x", 120, [])), .run(own, prefix: ["ctrl+ы"]))
     }
 
     func testBrowserArgumentsRejectUnsafeURLsAndInvalidTargets() throws {

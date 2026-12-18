@@ -295,6 +295,8 @@ nonisolated enum TerminalTouchKeyboardModel {
 
         var rawValue: Int { oneShot.union(locked).union(held).reduce(0) { $0 | $1.rawValue } }
         func isActive(_ modifier: Modifier) -> Bool { rawValue & modifier.rawValue != 0 }
+        /// A finger is down on a modifier.
+        var isHolding: Bool { !held.isEmpty }
 
         mutating func begin(_ modifier: Modifier) {
             held.insert(modifier)
@@ -362,6 +364,21 @@ nonisolated enum TerminalTouchKeyboardModel {
 
         mutating func cancelHeld() { held.removeAll(); used.removeAll() }
         mutating func reset() { self = Self() }
+
+        /// A page change rebuilds the typing rows and leaves the toolbar as it
+        /// is. The touches on its modifiers stay down, `fixed` on its caps and
+        /// `scrolling` in its scrolling row, each with whether a key has made
+        /// it a chord. Every other hold ends unlatched: Shift on the typing
+        /// rows, whose key goes. Returns whether that ended the last hold.
+        mutating func keepToolbarHolds<Fixed: Equatable, Scrolling: Equatable>(
+            fixed: [ModifierSweep<Fixed>], scrolling: [ModifierSweep<Scrolling>]
+        ) -> Bool {
+            let wasHolding = isHolding
+            let kept = Set(fixed.flatMap(\.modifiers) + scrolling.flatMap(\.modifiers))
+            held.formIntersection(kept)
+            used.formIntersection(kept)
+            return wasHolding && !isHolding
+        }
     }
 
     /// One touch swiping across toolbar modifiers; `Key` identifies a keycap.
@@ -438,6 +455,9 @@ nonisolated enum TerminalTouchKeyboardModel {
     struct PresentationState {
         var modifiers = Modifiers()
         var page = Page.letters
+        /// The layout the layout key chose here; nil shows the default one.
+        /// Settings holds the default and the enabled layouts, never this.
+        var layout: Layout?
         var preset = Preset.shell
         var toolPage = ToolPage.typing
         var toolbarDrawer = ToolbarDrawerState.closed
@@ -454,7 +474,7 @@ nonisolated enum TerminalTouchKeyboardModel {
     enum Page: CaseIterable { case letters, numbers, symbols }
     enum Action: Hashable {
         case text(String), key(String), modifier(Modifier)
-        case page, switchKeyboard, drawer, dismiss, joystick, compose, paste, tabs
+        case page, switchKeyboard, nextLayout, drawer, dismiss, joystick, compose, paste, tabs
         case toolbar(String), custom(UUID)
     }
 
@@ -479,6 +499,12 @@ nonisolated enum TerminalTouchKeyboardModel {
             guard case .text(let text) = action, text.count == 1,
                   text.first?.isASCII == true, text.first?.isLetter == true else { return nil }
             return text.lowercased()
+        }
+        /// F and J carry the homing ridges, or the letters a layout puts in their place.
+        var isHomeKey: Bool {
+            guard case .text(let text) = action else { return false }
+            let key = PositionalKeyMap.latinKey(for: text) ?? text
+            return key == "f" || key == "j"
         }
     }
 
@@ -979,7 +1005,11 @@ nonisolated enum TerminalTouchKeyboardModel {
 
     /// A detached card moves the Apple Keyboard key to its footer, as Apple's
     /// floating keyboard does with its globe, so the row matches Apple's widths.
-    static func rows(page: Page, floating: Bool = false, layout: Layout = .us) -> [[Key]] {
+    /// `layoutKey` adds the key that steps through the enabled layouts, beside
+    /// the page key, where Apple's keyboards have their globe. It is on every
+    /// page, so Space stays where it is, and takes its width from Space; on a
+    /// detached card it goes to the footer too.
+    static func rows(page: Page, floating: Bool = false, layout: Layout = .us, layoutKey: Bool = false) -> [[Key]] {
         func text(_ string: String) -> [Key] { string.map { Key(title: String($0), action: .text(String($0))) } }
         let shift = Key(title: "Shift", action: .modifier(.shift), symbol: "shift", weight: 1.5)
         let delete = Key(title: "Delete", action: .key("\u{7f}"), symbol: "delete.left", weight: 1.5)
@@ -1004,13 +1034,21 @@ nonisolated enum TerminalTouchKeyboardModel {
             second = text("_\\|~<>€£¥•")
             third = [Key(title: "123", action: .page, weight: 1.5)] + text(".,?!'`;") + [delete]
         }
+        let layoutKeyWidth = layoutKey && !floating ? layoutKeyWeight : 0
+        let layoutKeys = layoutKey
+            ? [Key(title: "Next Layout", action: .nextLayout, symbol: "globe", weight: layoutKeyWidth)] : []
         return [first, second, third, [
-            Key(title: page == .letters ? "123" : "ABC", action: .page, weight: floating ? 2.5 : 1.25),
+            Key(title: page == .letters ? "123" : layout.lettersKeyTitle, action: .page, weight: floating ? 2.5 : 1.25)
+        ] + layoutKeys + [
             Key(title: "Apple Keyboard", action: .switchKeyboard, symbol: "keyboard", weight: floating ? 0 : 1.15),
-            Key(title: "space", action: .text(" "), weight: floating ? 5 : 5.8, accessibility: "Space. Hold and drag to move the terminal cursor."),
+            Key(title: "space", action: .text(" "), weight: (floating ? 5 : 5.8) - layoutKeyWidth, accessibility: "Space. Hold and drag to move the terminal cursor."),
             Key(title: "return", action: .key("\r"), symbol: "return", weight: floating ? 2.5 : 1.8)
         ]]
     }
+
+    /// With the keys on either side of it, this leaves a split bottom row no
+    /// wider than the US typing rows.
+    static let layoutKeyWeight = 1.1
 
     /// Letter units across the widest of the three typing rows.
     static func columns(_ rows: [[Key]]) -> Double { rows.prefix(3).map(weight).max() ?? 10 }

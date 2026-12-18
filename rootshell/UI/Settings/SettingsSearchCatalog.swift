@@ -220,7 +220,8 @@ extension SettingsSearchDestination {
                             "keyboard style", "flat", "sculpted", "3d", "skeuomorphic", "steampunk",
                             "phosphor", "crt", "retro", "beige box", "neon grid", "synthwave", "circuit board",
                             "key click", "click sound", "typing sound",
-                            "separate state per tab", "shared keyboard", "sticky modifiers"])
+                            "separate state per tab", "shared keyboard", "sticky modifiers",
+                            "layout", "keyboard layout", "language", "ukrainian", "cyrillic", "globe"])
         case .toolbarKeys:
             Meta(section: .terminal, title: String(localized: "Toolbar Keys"), systemImage: "keyboard",
                  keywords: ["toolbar", "custom keys"])

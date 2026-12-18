@@ -1,8 +1,12 @@
 import Foundation
+import UIKit
 
 nonisolated extension TerminalTouchKeyboardModel {
-    /// Letter-page arrangements. Raw values are persisted. Every layout keeps all
-    /// 26 ASCII letters for shell commands; the number and symbol pages are shared.
+    /// Letter-page arrangements. Raw values are persisted. A Latin layout keeps
+    /// all 26 ASCII letters for shell commands. A layout in another script has
+    /// none of them: its chords reach their QWERTY keys through
+    /// `PositionalKeyMap`, and commands are typed on a Latin layout. The number
+    /// and symbol pages are shared.
     enum Layout: String, CaseIterable, Sendable {
         case us
         case englishQWERTZ = "english-qwertz"
@@ -10,7 +14,7 @@ nonisolated extension TerminalTouchKeyboardModel {
         case italian, latvian, lithuanian, norwegian, polish
         case brazilianPortuguese = "portuguese-brazil"
         case portuguese = "portuguese-portugal"
-        case romanian, slovenian, spanish, swedish, turkish
+        case romanian, slovenian, spanish, swedish, turkish, ukrainian
 
         var displayName: String {
             switch self {
@@ -36,6 +40,7 @@ nonisolated extension TerminalTouchKeyboardModel {
             case .spanish: String(localized: "Spanish", comment: "Terminal keyboard layout")
             case .swedish: String(localized: "Swedish", comment: "Terminal keyboard layout")
             case .turkish: String(localized: "Turkish (Q)", comment: "Terminal keyboard layout")
+            case .ukrainian: String(localized: "Ukrainian", comment: "Terminal keyboard layout")
             }
         }
 
@@ -53,15 +58,47 @@ nonisolated extension TerminalTouchKeyboardModel {
             case .danish: ["qwertyuiopå", "asdfghjklæø", "zxcvbnm"]
             case .norwegian: ["qwertyuiopå", "asdfghjkløæ", "zxcvbnm"]
             case .turkish: ["qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"]
+            // Compact rows, 11 keys wide: ї, ґ and the apostrophe are on long-press.
+            case .ukrainian: ["йцукенгшщзх", "фівапролджє", "ячсмитьбю"]
             }
         }
+
+        /// Whether the letter rows carry the ASCII alphabet.
+        var isLatin: Bool { Self.asciiLetters.isSubset(of: letterRows.joined()) }
+
+        private static let asciiLetters = Set("abcdefghijklmnopqrstuvwxyz")
+
+        /// The language VoiceOver reads the letters in. Latin letters are left
+        /// to the system voice.
+        var accessibilityLanguage: String? { isLatin ? nil : languageIdentifier }
 
         /// Letter prediction, suggestions, and writing assistance are English only.
         var usesEnglishTextModels: Bool { self == .us || self == .englishQWERTZ }
 
         /// The language code tagged on Space ("DE", "FR"); US English shows none.
         var spaceBadge: String? {
-            self == .us ? nil : languageIdentifier.prefix(2).uppercased()
+            switch self {
+            case .us: nil
+            // Apple's own tag; "UK" would read as a country.
+            case .ukrainian: "УК"
+            default: languageIdentifier.prefix(2).uppercased()
+            }
+        }
+
+        /// The page key's title for the way back to the letters, in the
+        /// layout's script as Apple's keyboards have it.
+        var lettersKeyTitle: String { self == .ukrainian ? "АБВ" : "ABC" }
+
+        /// What VoiceOver calls a long-press variant that it would read like
+        /// another one; nil reads the variant itself. The two apostrophes look
+        /// and sound alike, and only one of them is the shell's quote.
+        func variantAccessibilityName(_ variant: String) -> String? {
+            guard self == .ukrainian else { return nil }
+            switch variant {
+            case "\u{2BC}": return String(localized: "Ukrainian apostrophe", comment: "Terminal keyboard: VoiceOver name of the long-press variant ʼ (U+02BC)")
+            case "'": return String(localized: "ASCII single quote", comment: "Terminal keyboard: VoiceOver name of the long-press variant ' (U+0027)")
+            default: return nil
+            }
         }
 
         private var languageIdentifier: String {
@@ -87,6 +124,7 @@ nonisolated extension TerminalTouchKeyboardModel {
             case .spanish: "es"
             case .swedish: "sv"
             case .turkish: "tr"
+            case .ukrainian: "uk"
             }
         }
 
@@ -116,6 +154,143 @@ nonisolated extension TerminalTouchKeyboardModel {
             } else { return nil }
             var seen = Set<String>()
             return list.filter { seen.insert($0).inserted }
+        }
+
+        /// The layouts the layout key steps through, in order, for the stored
+        /// raw values. This layout is always one of them, and so is a Latin
+        /// one, since another script cannot type a command. A raw value this
+        /// build does not know (a newer build's, arriving by sync) is skipped.
+        func enabledLayouts(_ stored: [String]) -> [Layout] {
+            var seen = Set<Layout>()
+            var layouts = stored.compactMap(Layout.init(rawValue:)).filter { seen.insert($0).inserted }
+            if !layouts.contains(self) { layouts.insert(self, at: 0) }
+            if !layouts.contains(where: \.isLatin) { layouts.append(.us) }
+            return layouts
+        }
+
+        /// The layout to show where only Latin letters belong: this one, or the
+        /// first Latin one the layout key steps through.
+        func latinLayout(_ stored: [String]) -> Layout {
+            isLatin ? self : enabledLayouts(stored).first(where: \.isLatin) ?? .us
+        }
+
+        /// The layout a keyboard shows when this one is the default and its tab
+        /// or window chose `choice` with the layout key. The choice holds while
+        /// it is one of the enabled layouts; without one, or once Settings
+        /// takes it out of them, the default shows.
+        func shown(choice: Layout?, stored: [String]) -> Layout {
+            guard let choice, enabledLayouts(stored).contains(choice) else { return self }
+            return choice
+        }
+
+        /// The layout after this one, wrapping.
+        func next(in layouts: [Layout]) -> Layout {
+            guard let index = layouts.firstIndex(of: self) else { return layouts.first ?? self }
+            return layouts[(index + 1) % layouts.count]
+        }
+
+        /// The raw values to store for `layouts`. Raw values this build does
+        /// not know keep their places, for the build that wrote them. One
+        /// layout stores as none while none is stored, so the list goes on
+        /// following the current layout. A list that named layouts keeps the
+        /// one that is left: emptied, it would lose its line in the config file.
+        static func storedLayouts(_ layouts: [Layout], keeping stored: [String]) -> [String] {
+            let namedLayouts = stored.contains { Layout(rawValue: $0) != nil }
+            var remaining = (layouts.count > 1 || namedLayouts ? layouts : [])[...]
+            var list: [String] = []
+            for value in stored {
+                if Layout(rawValue: value) == nil {
+                    list.append(value)
+                } else if let layout = remaining.popFirst() {
+                    list.append(layout.rawValue)
+                }
+            }
+            return list + remaining.map(\.rawValue)
+        }
+
+        /// What choosing a layout changes in Settings.
+        struct Choice: Equatable {
+            /// The layout the choice is about.
+            var layout: Layout
+            /// The default layout to save; nil leaves the setting as it is.
+            var saved: Layout?
+            /// The list to save; nil leaves the setting as it is.
+            var savedLayouts: [String]?
+        }
+
+        /// Makes `layout` the default in place of this one. Settings does this;
+        /// the layout key only changes what its own keyboard shows. The layout
+        /// joins the ones the layout key steps through when there are any, or
+        /// when it is in another script and needs this one to return to; one
+        /// Latin layout swapped for another stays a single layout. The list is
+        /// written only when the new default alone would not lead to the same
+        /// layouts. A setting the config file locks is not written: with the
+        /// default locked nothing is saved, and neither is a default a locked
+        /// list would not lead back from, so the layouts the key steps through
+        /// stay as they were, and the key with them.
+        func choosing(_ layout: Layout, stored: [String], layoutLocked: Bool = false,
+                      layoutsLocked: Bool = false) -> Choice {
+            var choice = Choice(layout: layout)
+            guard layout != self, !layoutLocked else { return choice }
+            var layouts = enabledLayouts(stored)
+            if !layouts.contains(layout) {
+                if layouts.count == 1, layout.isLatin { layouts = [layout] } else { layouts.append(layout) }
+            }
+            let alone = layout.enabledLayouts(stored)
+            if alone != layouts {
+                if !layoutsLocked {
+                    choice.savedLayouts = Self.storedLayouts(layouts, keeping: stored)
+                } else if !Set(layouts).isSubset(of: alone) {
+                    return choice
+                }
+            }
+            choice.saved = layout
+            return choice
+        }
+
+        /// Brings in a layout from outside the enabled ones, for the keyboard's
+        /// own list of every layout: what `choosing` does, or a place after the
+        /// enabled ones when the config file locks the default. Nil for a
+        /// layout that is enabled already, and when the file leaves no way to
+        /// enable it.
+        func enabling(_ layout: Layout, stored: [String], layoutLocked: Bool = false,
+                      layoutsLocked: Bool = false) -> Choice? {
+            let layouts = enabledLayouts(stored)
+            guard !layouts.contains(layout) else { return nil }
+            guard layoutLocked else {
+                let choice = choosing(layout, stored: stored, layoutsLocked: layoutsLocked)
+                return choice.saved == nil ? nil : choice
+            }
+            guard !layoutsLocked else { return nil }
+            return Choice(layout: layout, savedLayouts: Self.storedLayouts(layouts + [layout], keeping: stored))
+        }
+
+        /// The raw values to store with `layout` added to the layouts the layout
+        /// key steps through, after the rest.
+        func adding(_ layout: Layout, stored: [String]) -> [String] {
+            let layouts = enabledLayouts(stored)
+            return layouts.contains(layout) ? stored : Self.storedLayouts(layouts + [layout], keeping: stored)
+        }
+
+        /// Whether `layout` can leave them. One layout always stays, and so does
+        /// a Latin one.
+        func canRemove(_ layout: Layout, stored: [String]) -> Bool {
+            let layouts = enabledLayouts(stored)
+            guard layouts.count > 1, layouts.contains(layout) else { return false }
+            return !layout.isLatin || layouts.filter(\.isLatin).count > 1
+        }
+
+        /// Takes `layout` out of them; nil when it has to stay. Removing this
+        /// layout makes the one that takes its place current.
+        func removing(_ layout: Layout, stored: [String]) -> Choice? {
+            guard canRemove(layout, stored: stored) else { return nil }
+            var layouts = enabledLayouts(stored)
+            guard let index = layouts.firstIndex(of: layout) else { return nil }
+            layouts.remove(at: index)
+            let current = layout == self ? layouts[min(index, layouts.count - 1)] : self
+            let list = Self.storedLayouts(layouts, keeping: stored)
+            return Choice(layout: current, saved: current == self ? nil : current,
+                          savedLayouts: list == stored ? nil : list)
         }
 
         // Transcribed from the iOS 26.5 keyboard data (Keyboard-default.plist and
@@ -229,6 +404,64 @@ nonisolated extension TerminalTouchKeyboardModel {
                 "S": "Ş S Ś Š", "a": "a â", "c": "ç c ć č", "g": "ğ g", "i": "ı i î ï ì í į ī",
                 "o": "ö o ô œ ò ó õ ø ō", "s": "ş s ß ś š", "u": "ü u û ù ú ū", "İ": "I İ Î Ï Ì Í Į"
             ],
+            // Not Apple's lists: these are the three the compact rows leave off.
+            // The apostrophe is the letter U+02BC that Apple's Ukrainian
+            // layouts type, then ASCII. є ends its row, which puts it under the
+            // finger and ʼ beside it.
+            .ukrainian: [
+                "г": "ґ г", "і": "ї і", "є": "' ʼ є"
+            ],
         ]
+    }
+
+    /// A layout chosen while a finger holds a modifier. It waits for that
+    /// finger: until then the keys go on sending what they show.
+    struct PendingLayout: Equatable, Sendable {
+        private(set) var layout: Layout?
+
+        /// The layout key's next step, from the layout that waits if one does.
+        func next(after showing: Layout, in layouts: [Layout]) -> Layout {
+            (layout ?? showing).next(in: layouts)
+        }
+
+        /// The layout to show now; nil when it waits, or is the one showing. It
+        /// waits for a held modifier, and once one waits, for every finger: a
+        /// letter still down was pressed on the layout it saw.
+        mutating func request(_ layout: Layout, showing: Layout, holding: Bool, fingersDown: Bool) -> Layout? {
+            let waits = holding || (self.layout != nil && fingersDown)
+            let changes = layout != showing
+            self.layout = waits && changes ? layout : nil
+            return waits || !changes ? nil : layout
+        }
+
+        /// The layout that waited, once no finger is down.
+        mutating func release(fingersDown: Bool) -> Layout? {
+            guard !fingersDown, let layout else { return nil }
+            self.layout = nil
+            return layout
+        }
+
+        mutating func cancel() { layout = nil }
+    }
+}
+
+nonisolated extension UIKeyboardType {
+    /// Whether a field of this type is for Latin text: an address, or one that
+    /// asks for ASCII. Another script's layout would type nothing it accepts.
+    var takesLatinLettersOnly: Bool {
+        switch self {
+        case .URL, .emailAddress, .asciiCapable, .numbersAndPunctuation: true
+        default: false
+        }
+    }
+
+    /// The same for a field that also says what it holds. One that names no
+    /// keyboard is judged by that: an address or an account name is Latin
+    /// text. A keyboard it did name stands, so a search field that takes
+    /// addresses too keeps the user's script.
+    func takesLatinLettersOnly(holding content: UITextContentType?) -> Bool {
+        if takesLatinLettersOnly { return true }
+        guard self == .default, let content else { return false }
+        return content == .URL || content == .emailAddress || content == .username
     }
 }

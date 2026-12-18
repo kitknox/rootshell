@@ -5,6 +5,7 @@ struct TerminalTouchKeyboardSettingsView: View {
     @Setting(Settings.Keyboard.touchEnabled) private var touchEnabled
     @Setting(Settings.Keyboard.touchStyle) private var keyboardStyle
     @Setting(Settings.Keyboard.touchLayout) private var keyboardLayout
+    @Setting(Settings.Keyboard.touchLayouts) private var keyboardLayouts
     @Setting(Settings.Keyboard.touchThemeAware) private var themeAware
     @Setting(Settings.Keyboard.touchPhosphorColor) private var phosphorColor
     @Setting(Settings.Keyboard.touchHeight) private var keyboardHeight
@@ -25,6 +26,8 @@ struct TerminalTouchKeyboardSettingsView: View {
             set: { floatingGlassTintOpacity = $0 }
         )
     }
+
+    private var enabledLayouts: [Model.Layout] { keyboardLayout.enabledLayouts(keyboardLayouts) }
 
     private var frontHeight: Binding<Model.Height> {
         Binding(
@@ -196,16 +199,28 @@ struct TerminalTouchKeyboardSettingsView: View {
 
     private var layoutSection: some View {
         Section {
-            Picker(selection: $keyboardLayout) {
-                ForEach(Model.Layout.allCases, id: \.self) { layout in
-                    Text(layout.displayName).tag(layout)
-                }
+            // One row for the default layout and the ones the layout key steps
+            // through: the screen behind it picks, adds, orders and removes.
+            NavigationLink {
+                TerminalTouchKeyboardLayoutsView()
             } label: {
-                Text("Keyboard Layout")
-                    .settingRow(Settings.Keyboard.touchLayout)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text("Keyboard Layouts")
+                            .settingRow(Settings.Keyboard.touchLayouts)
+                        Spacer()
+                        Text(keyboardLayout.displayName)
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                    }
+                    if enabledLayouts.count > 1 {
+                        Text(enabledLayouts.map(\.displayName).formatted(.list(type: .and, width: .narrow)))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
-            .pickerStyle(.menu)
-            .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchLayout.name))
             .themedRow()
             if showsDuoHeights {
                 heightPicker("Inner Display Height", key: Settings.Keyboard.touchHeight, selection: $keyboardHeight)
@@ -405,11 +420,25 @@ struct TerminalTouchKeyboardSettingsView: View {
                 detail: "Tap for one key, double-tap to lock, or hold while typing."
             )
             .themedRow()
-            KeyboardTipRow(
-                symbol: "keyboard", title: "Keyboard switch key",
-                detail: "Tap the key beside 123 for Apple’s keyboard. Long-press it to change layout, style, or placement."
-            )
-            .themedRow()
+            // With two layouts the layout key takes the place beside 123.
+            if enabledLayouts.count > 1 {
+                KeyboardTipRow(
+                    symbol: "keyboard", title: "Keyboard switch key",
+                    detail: "Tap the keyboard key beside Space for Apple’s keyboard. Long-press it to change layout, style, or placement."
+                )
+                .themedRow()
+                KeyboardTipRow(
+                    symbol: "globe", title: "Layout key",
+                    detail: "Tap the globe key beside 123 for the next layout. Long-press it to choose one."
+                )
+                .themedRow()
+            } else {
+                KeyboardTipRow(
+                    symbol: "keyboard", title: "Keyboard switch key",
+                    detail: "Tap the key beside 123 for Apple’s keyboard. Long-press it to change layout, style, or placement."
+                )
+                .themedRow()
+            }
             if isPad {
                 KeyboardTipRow(
                     symbol: "arrow.down.right.and.arrow.up.left", title: "Float or dock",

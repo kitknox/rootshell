@@ -50,7 +50,7 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
     }
 
     private var character: Bool { if case .text = key.action { return true }; return false }
-    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer: return true; default: return false } }
+    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer, .nextLayout: return true; default: return false } }
     private var role: Art.Role { small ? .toolbar : (character && !drawer ? .letter : .utility) }
     private var motionAllowed: Bool {
         !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -151,7 +151,7 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
         let lamp = UIBezierPath(roundedRect: CGRect(x: size.width / 2 - 5, y: size.height - 4, width: 10, height: 1.6), cornerRadius: 0.8)
         selectionLamp.path = lamp.cgPath
         let mark = UIBezierPath()
-        if key.action == .text("f") || key.action == .text("j") || key.action == .text(" ") {
+        if key.isHomeKey || key.action == .text(" ") {
             let halfWidth: CGFloat = key.action == .text(" ") ? min(14, size.width * 0.12) : 2.3
             mark.move(to: CGPoint(x: size.width / 2 - halfWidth, y: size.height - 4.5))
             mark.addLine(to: CGPoint(x: size.width / 2 + halfWidth, y: size.height - 4.5))

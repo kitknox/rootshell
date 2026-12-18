@@ -25,6 +25,9 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
 
     var touchKeyboardHeldModifiers: KeyModifiers { keyboardAccessoryController?.glassBarHeldModifiers ?? [] }
 
+    /// Force ASCII Keyboard asks Apple's keyboard for ASCII; this one answers with a Latin layout.
+    var touchKeyboardTakesLatinOnly: Bool { SettingsStore.shared.value(Settings.Keyboard.forceASCIIKeyboard) }
+
     func prepareTouchKeyboardSwitch() {
         // Resolve the current input method before replacing its input view.
         commitKoreanCompositionIfNeeded(external: true)

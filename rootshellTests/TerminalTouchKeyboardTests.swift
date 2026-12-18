@@ -1021,7 +1021,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         }
     }
 
-    func testChangingPagesKeepsLatchedModifiersButReleasesHeldTouches() {
+    func testARebuildKeepsLatchedModifiersButReleasesHeldTouches() {
         var modifiers = Model.Modifiers()
         modifiers.begin(.control)
         modifiers.end(.control, at: 1)
@@ -1037,6 +1037,353 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         modifiers.consume()
         XCTAssertFalse(modifiers.isActive(.control))
         XCTAssertTrue(modifiers.isActive(.alt))
+    }
+
+    func testTheLayoutKeyWaitsForAHeldModifier() {
+        var pending = Model.PendingLayout()
+        // With no finger on a modifier the layout shows at once.
+        XCTAssertEqual(pending.request(.ukrainian, showing: .us, holding: false, fingersDown: false), .ukrainian)
+        XCTAssertNil(pending.layout)
+        XCTAssertNil(pending.request(.us, showing: .us, holding: false, fingersDown: false))
+        // With one it waits, through every finger still down.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        XCTAssertNil(pending.release(fingersDown: true))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        // The key steps on from the layout that waits, and a later choice
+        // replaces it. Back on the layout showing, nothing waits.
+        let layouts: [Model.Layout] = [.us, .ukrainian, .german]
+        XCTAssertEqual(pending.next(after: .us, in: layouts), .german)
+        XCTAssertNil(pending.request(.german, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.layout, .german)
+        XCTAssertEqual(pending.next(after: .us, in: layouts), .us)
+        XCTAssertNil(pending.request(.us, showing: .us, holding: true, fingersDown: true))
+        XCTAssertNil(pending.layout)
+        XCTAssertEqual(pending.next(after: .us, in: [.us, .ukrainian]), .ukrainian)
+        // It shows once, when the last finger lifts.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.release(fingersDown: false), .ukrainian)
+        XCTAssertNil(pending.release(fingersDown: false))
+        // A cancelled hold takes it along.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        pending.cancel()
+        XCTAssertNil(pending.release(fingersDown: false))
+        // A choice made with no finger left does not wait behind an older one.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.request(.german, showing: .us, holding: false, fingersDown: false), .german)
+        XCTAssertNil(pending.layout)
+        // Once the modifier has lifted, a letter still down keeps a new choice
+        // waiting as it kept the first, and the layout showing ends the wait.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertNil(pending.request(.german, showing: .us, holding: false, fingersDown: true))
+        XCTAssertEqual(pending.layout, .german)
+        XCTAssertNil(pending.release(fingersDown: true))
+        XCTAssertNil(pending.request(.us, showing: .us, holding: false, fingersDown: true))
+        XCTAssertNil(pending.layout)
+        // With nothing waiting, a finger on a letter holds no choice back.
+        XCTAssertEqual(pending.request(.ukrainian, showing: .us, holding: false, fingersDown: true), .ukrainian)
+        XCTAssertNil(pending.layout)
+    }
+
+    func testAChordTypedWhileALayoutWaitsLatchesNothing() {
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        // Alt latched and Shift locked. Neither is a finger on a key: the
+        // layout key does not wait for them.
+        modifiers.begin(.alt)
+        modifiers.end(.alt, at: 1)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2.2)
+        XCTAssertEqual(modifiers.oneShot, [.alt])
+        XCTAssertEqual(modifiers.locked, [.shift])
+        XCTAssertFalse(modifiers.isHolding)
+        XCTAssertEqual(
+            pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding),
+            .ukrainian)
+        XCTAssertNil(pending.layout)
+        // A finger on the toolbar's Ctrl.
+        modifiers.begin(.control)
+        XCTAssertTrue(modifiers.isHolding)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        // The layout key.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        // A letter goes down and up on the layout still showing: one chord.
+        let captured = modifiers.rawValue
+        XCTAssertEqual(captured, 11)
+        modifiers.consume(captured)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        XCTAssertEqual(modifiers.rawValue, 9)
+        // Ctrl lifts after a rest. It made a chord, so it neither latches nor locks.
+        modifiers.endSweep(sweep.modifiers, at: 10.4, holding: sweep.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 8)
+        XCTAssertTrue(modifiers.oneShot.isEmpty)
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding), .ukrainian)
+        // Showing the layout cancels as any rebuild does.
+        modifiers.cancelHeld()
+        XCTAssertEqual(modifiers.locked, [.shift])
+        XCTAssertEqual(modifiers.rawValue, 8)
+    }
+
+    func testAModifierLiftedWithoutAChordLatchesBeforeItsLayoutShows() {
+        // A tap's worth of Ctrl on the toolbar latches for the next key.
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(modifiers.oneShot, [.control])
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding), .ukrainian)
+        modifiers.cancelHeld()
+        XCTAssertEqual(modifiers.oneShot, [.control])
+        modifiers.consume(modifiers.rawValue)
+        XCTAssertEqual(modifiers.rawValue, 0)
+        // A rest on it locks.
+        var rested = Model.Modifiers()
+        rested.begin(.control)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: rested.isHolding, fingersDown: rested.isHolding))
+        rested.endSweep(sweep.modifiers, at: 10.5, holding: sweep.holding(at: 10.5))
+        XCTAssertEqual(rested.locked, [.control])
+        XCTAssertEqual(pending.release(fingersDown: rested.isHolding), .ukrainian)
+        // Shift on the typing rows has no sweep.
+        var shift = Model.Modifiers()
+        shift.begin(.shift)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: shift.isHolding, fingersDown: shift.isHolding))
+        shift.end(.shift, at: 1)
+        XCTAssertEqual(shift.oneShot, [.shift])
+        XCTAssertEqual(pending.release(fingersDown: shift.isHolding), .ukrainian)
+    }
+
+    func testAWaitingLayoutLetsALetterStillDownFinishItsChord() {
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        // The letter goes down under Ctrl, and Ctrl lifts first.
+        let captured = modifiers.rawValue
+        var letterDown = true
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding || letterDown))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        // The layout key again, before the letter lifts: the next layout
+        // waits for the letter as the first did.
+        XCTAssertFalse(modifiers.isHolding)
+        let next = pending.next(after: .us, in: [.us, .ukrainian, .german])
+        XCTAssertEqual(next, .german)
+        XCTAssertNil(pending.request(next, showing: .us, holding: modifiers.isHolding,
+                                     fingersDown: modifiers.isHolding || letterDown))
+        XCTAssertEqual(pending.layout, .german)
+        // The letter lifts as the chord it was pressed as, and then the layout shows.
+        modifiers.consume(captured)
+        letterDown = false
+        XCTAssertEqual(captured, 1)
+        XCTAssertEqual(modifiers.rawValue, 0)
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding || letterDown), .german)
+    }
+
+    func testACancelledModifierDropsItsWaitingLayout() {
+        // One touch swept across Ctrl and Alt, as in the toolbar's scrolling row.
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        var sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertTrue(sweep.hover("alt", modifier: .alt, at: 10.05))
+        modifiers.begin(.alt)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        pending.cancel()
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1), cancelled: true)
+        XCTAssertEqual(modifiers.rawValue, 0)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        // A rebuild that ends every hold.
+        modifiers.begin(.control)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        pending.cancel()
+        modifiers.cancelHeld()
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        XCTAssertEqual(modifiers.rawValue, 0)
+    }
+
+    func testChangingPagesKeepsAModifierHeldOnTheToolbar() {
+        let none: [Model.ModifierSweep<String>] = []
+        var modifiers = Model.Modifiers()
+        // Alt latched, Shift locked, and a finger on the toolbar's Ctrl.
+        modifiers.begin(.alt)
+        modifiers.end(.alt, at: 1)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2.2)
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        // Any other rebuild takes the toolbar's caps, and Ctrl with them.
+        var rebuilt = modifiers
+        rebuilt.cancelHeld()
+        XCTAssertEqual(rebuilt.rawValue, 10)
+        // 123 leaves the toolbar as it is.
+        XCTAssertFalse(modifiers.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        XCTAssertTrue(modifiers.isHolding)
+        XCTAssertEqual(modifiers.rawValue, 11)
+        // [ is one chord with all three, and spends only the latched one.
+        modifiers.consume(modifiers.rawValue)
+        XCTAssertEqual(modifiers.rawValue, 9)
+        // Ctrl lifts after a rest. It made a chord, so it neither latches nor locks.
+        modifiers.endSweep(sweep.modifiers, at: 10.4, holding: sweep.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 8)
+        XCTAssertTrue(modifiers.oneShot.isEmpty)
+        XCTAssertEqual(modifiers.locked, [.shift])
+        // A touch on caps the toolbar has replaced is not kept, and ends unlatched.
+        var stale = Model.Modifiers()
+        stale.begin(.control)
+        XCTAssertTrue(stale.keepToolbarHolds(fixed: none, scrolling: none))
+        XCTAssertEqual(stale.rawValue, 0)
+        // With no finger down nothing ends.
+        XCTAssertFalse(stale.keepToolbarHolds(fixed: none, scrolling: none))
+    }
+
+    func testAModifierHeldThroughAPageChangeLiftsAsItWouldWithoutOne() {
+        let none: [Model.ModifierSweep<String>] = []
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        // A chord before the page change is still one after it.
+        var chorded = Model.Modifiers()
+        chorded.begin(.control)
+        chorded.consume()
+        XCTAssertFalse(chorded.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        chorded.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(chorded.rawValue, 0)
+        // Lifted with no key pressed, a tap's worth of Ctrl latches.
+        var tapped = Model.Modifiers()
+        tapped.begin(.control)
+        XCTAssertFalse(tapped.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        tapped.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(tapped.oneShot, [.control])
+        // And a rest on it locks.
+        var rested = Model.Modifiers()
+        rested.begin(.control)
+        XCTAssertFalse(rested.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        rested.endSweep(sweep.modifiers, at: 10.5, holding: sweep.holding(at: 10.5))
+        XCTAssertEqual(rested.locked, [.control])
+    }
+
+    func testChangingPagesEndsAShiftHeldOnTheTypingRows() {
+        let none: [Model.ModifierSweep<String>] = []
+        // Only the letters have a Shift, so one held there loses its key.
+        for layout in [Model.Layout.us, .ukrainian] {
+            let shifts = Model.rows(page: .letters, layout: layout).joined().filter { $0.action == .modifier(.shift) }
+            XCTAssertEqual(shifts.count, 1)
+        }
+        for page in [Model.Page.numbers, .symbols] {
+            XCTAssertFalse(Model.rows(page: page).joined().contains {
+                if case .modifier = $0.action { return true }
+                return false
+            })
+        }
+        var shift = Model.Modifiers()
+        shift.begin(.shift)
+        XCTAssertTrue(shift.keepToolbarHolds(fixed: none, scrolling: none))
+        XCTAssertEqual(shift.rawValue, 0)
+        // One touch swept Ctrl and Alt in the toolbar's scrolling row, and
+        // another finger is on the typing rows' Shift.
+        var modifiers = Model.Modifiers()
+        modifiers.begin(.control)
+        var sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertTrue(sweep.hover("alt", modifier: .alt, at: 10.05))
+        modifiers.begin(.alt)
+        modifiers.begin(.shift)
+        XCTAssertFalse(modifiers.keepToolbarHolds(fixed: none, scrolling: [sweep]))
+        XCTAssertEqual(modifiers.rawValue, 3)
+        XCTAssertTrue(modifiers.oneShot.isEmpty)
+        XCTAssertTrue(modifiers.locked.isEmpty)
+        // The swipe settles as it would have: lifted at once, both latch.
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(modifiers.oneShot, [.control, .alt])
+        // A finger on a fixed key and another in the scrolling row both stay.
+        let control = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        let alt = Model.ModifierSweep("alt", modifier: .alt, at: 10)
+        var both = Model.Modifiers()
+        both.begin(.control)
+        both.begin(.alt)
+        XCTAssertFalse(both.keepToolbarHolds(fixed: [control], scrolling: [alt]))
+        XCTAssertEqual(both.rawValue, 3)
+        XCTAssertFalse(both.keepToolbarHolds(fixed: [control], scrolling: none))
+        XCTAssertEqual(both.rawValue, 1)
+        XCTAssertTrue(both.keepToolbarHolds(fixed: none, scrolling: none))
+        XCTAssertEqual(both.rawValue, 0)
+    }
+
+    func testAShiftHeldOnTheToolbarOutlastsTheOneOnTheTypingRows() {
+        let none: [Model.ModifierSweep<String>] = []
+        // Shift is held twice, on the toolbar and on the typing rows.
+        let shift = Model.ModifierSweep("shift", modifier: .shift, at: 10)
+        var modifiers = Model.Modifiers()
+        modifiers.begin(.shift)
+        modifiers.begin(.shift)
+        // The typing rows' key goes; the toolbar's finger still holds it.
+        XCTAssertFalse(modifiers.keepToolbarHolds(fixed: [shift], scrolling: none))
+        XCTAssertTrue(modifiers.isHolding)
+        XCTAssertEqual(modifiers.rawValue, 8)
+        modifiers.consume(8)
+        modifiers.endSweep(shift.modifiers, at: 10.4, holding: shift.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 0)
+    }
+
+    func testAWaitingLayoutOutlastsAPageChangeThatKeepsItsHold() {
+        let none: [Model.ModifierSweep<String>] = []
+        // Ctrl held on the toolbar, the layout key, 123, [ and then the lift.
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        if modifiers.keepToolbarHolds(fixed: [sweep], scrolling: none) { pending.cancel() }
+        XCTAssertEqual(pending.layout, .ukrainian)
+        modifiers.consume(modifiers.rawValue)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        modifiers.endSweep(sweep.modifiers, at: 10.4, holding: sweep.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 0)
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding), .ukrainian)
+        // Ctrl lifts with a key still down: the page change then ends no hold.
+        modifiers.begin(.control)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: true))
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertFalse(modifiers.isHolding)
+        XCTAssertNil(pending.release(fingersDown: true))
+        if modifiers.keepToolbarHolds(fixed: none, scrolling: none) { pending.cancel() }
+        XCTAssertEqual(pending.layout, .ukrainian)
+        XCTAssertEqual(pending.release(fingersDown: false), .ukrainian)
+        // Shift on the typing rows was the hold it waited for: it goes with the key.
+        modifiers.begin(.shift)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        if modifiers.keepToolbarHolds(fixed: none, scrolling: none) { pending.cancel() }
+        XCTAssertNil(pending.layout)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+    }
+
+    func testAPageChangeCanSplitRowsItsLettersCouldNot() {
+        // Split in the middle, each side takes the widest half-row at 30 points
+        // a key or not at all. Rows of eleven letters and more need wider halves
+        // than the numbers, so between those widths 123 turns the split on, and
+        // the toolbar is rebuilt with it.
+        func splits(_ page: Model.Page, _ layout: Model.Layout, width: Double) -> Bool {
+            let rows = Model.splitRows(Model.rows(page: page, layout: layout, layoutKey: true))
+            return Model.splitMetrics(rows, width: width, fold: (width / 2)...(width / 2)) != nil
+        }
+        let expected: [(Model.Layout, [Double: (letters: Bool, numbers: Bool)])] = [
+            (.us, [356: (false, false), 370: (true, true), 386: (true, true), 390: (true, true), 420: (true, true)]),
+            (.ukrainian, [356: (false, false), 370: (false, true), 386: (false, true), 390: (true, true), 420: (true, true)]),
+            (.german, [356: (false, false), 370: (false, true), 386: (false, true), 390: (true, true), 420: (true, true)]),
+            (.turkish, [356: (false, false), 370: (false, true), 386: (false, true), 390: (false, true), 420: (true, true)]),
+        ]
+        for (layout, widths) in expected {
+            for (width, split) in widths {
+                XCTAssertEqual(splits(.letters, layout, width: width), split.letters, "\(layout) letters at \(width)")
+                XCTAssertEqual(splits(.numbers, layout, width: width), split.numbers, "\(layout) numbers at \(width)")
+                XCTAssertEqual(splits(.symbols, layout, width: width), split.numbers, "\(layout) symbols at \(width)")
+            }
+        }
     }
 
     func testKeyContrastAcrossAppearancePressedAndLockedStates() {
@@ -1269,6 +1616,437 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         // Space widens each bottom half to the widest row.
         for half in [rows[3].left, rows[3].right] {
             XCTAssertEqual(half.reduce(0) { $0 + $1.weight }, 5.5, accuracy: 0.001)
+        }
+    }
+
+    func testLayoutKeyTakesItsWidthFromSpaceOnEveryPage() {
+        func weight(_ keys: [Model.Key]) -> Double { keys.reduce(0) { $0 + $1.weight } }
+        for page in Model.Page.allCases {
+            let plain = Model.rows(page: page)
+            let rows = Model.rows(page: page, layoutKey: true)
+            XCTAssertEqual(Array(rows.prefix(3)), Array(plain.prefix(3)))
+            // Beside the page key, where Apple's keyboards have their globe.
+            XCTAssertEqual(rows[3].map(\.action), [.page, .nextLayout, .switchKeyboard, .text(" "), .key("\r")])
+            for (weight, expected) in zip(rows[3].map(\.weight), [1.25, 1.1, 1.15, 4.7, 1.8]) {
+                XCTAssertEqual(weight, expected, accuracy: 0.001)
+            }
+            XCTAssertEqual(weight(rows[3]), weight(plain[3]), accuracy: 0.001)
+            // The other keys are the ones a single layout has.
+            XCTAssertEqual(rows[3].filter { $0.action != .nextLayout && $0.action != .text(" ") },
+                           plain[3].filter { $0.action != .text(" ") })
+            // On a detached card it joins the switch key in the footer.
+            let floating = Model.rows(page: page, floating: true, layoutKey: true)[3]
+            XCTAssertEqual(floating, {
+                var keys = Model.rows(page: page, floating: true)[3]
+                keys.insert(rows[3][1], at: 1)
+                keys[1].weight = 0
+                return keys
+            }())
+            let frames = Model.frames(keys: floating, width: 316, y: 0, height: 54, inset: 2)
+            XCTAssertEqual(frames[1].width, 0)
+            XCTAssertEqual(frames[2].width, 0)
+        }
+        XCTAssertFalse(Model.rows(page: .letters).joined().contains { $0.action == .nextLayout })
+    }
+
+    func testLayoutKeyFitsTheSplitHalves() {
+        func weight(_ keys: [Model.Key]) -> Double { keys.reduce(0) { $0 + $1.weight } }
+        for layout in [Model.Layout.us, .ukrainian] {
+            let rows = Model.rows(page: .letters, layout: layout, layoutKey: true)
+            let split = Model.splitRows(rows)
+            let widest = split.prefix(3).flatMap { [weight($0.left), weight($0.right)] }.max() ?? 0
+            XCTAssertEqual(split[3].left.map(\.action), [.page, .nextLayout, .switchKeyboard, .text(" ")])
+            XCTAssertEqual(split[3].right.map(\.action), [.text(" "), .key("\r")])
+            for half in [split[3].left, split[3].right] {
+                XCTAssertEqual(weight(half), widest, accuracy: 0.001, "\(layout)")
+            }
+            // The halves need no more room than they do without the key.
+            XCTAssertEqual(widest, Model.splitRows(Model.rows(page: .letters, layout: layout))
+                .flatMap { [weight($0.left), weight($0.right)] }.max() ?? 0, accuracy: 0.001)
+        }
+        // Eleven letters: н is in both halves, as G is for US English.
+        let ukrainian = Model.splitRows(Model.rows(page: .letters, layout: .ukrainian, layoutKey: true))
+        XCTAssertEqual(ukrainian[0].left.map(\.title).joined(), "йцукен")
+        XCTAssertEqual(ukrainian[0].right.map(\.title).joined(), "нгшщзх")
+    }
+
+    func testEnabledLayoutsAlwaysHoldTheCurrentAndALatinLayout() {
+        typealias Layout = Model.Layout
+        XCTAssertEqual(Layout.us.enabledLayouts([]), [.us])
+        XCTAssertEqual(Layout.german.enabledLayouts([]), [.german])
+        // Another script cannot type a command, so US English comes with it.
+        XCTAssertEqual(Layout.ukrainian.enabledLayouts([]), [.ukrainian, .us])
+        XCTAssertEqual(Layout.ukrainian.enabledLayouts([Layout.ukrainian.rawValue]), [.ukrainian, .us])
+        let stored = [Layout.us, .ukrainian].map(\.rawValue)
+        XCTAssertEqual(Layout.us.enabledLayouts(stored), [.us, .ukrainian])
+        XCTAssertEqual(Layout.ukrainian.enabledLayouts(stored), [.us, .ukrainian])
+        // A layout saved from elsewhere, by sync or the config file, joins in front.
+        XCTAssertEqual(Layout.german.enabledLayouts(stored), [.german, .us, .ukrainian])
+        // Repeats and a newer build's layouts are passed over.
+        XCTAssertEqual(Layout.us.enabledLayouts(["ukrainian", "klingon", "us", "ukrainian"]), [.ukrainian, .us])
+        for layout in Layout.allCases {
+            for stored in [[], ["klingon"], [Layout.ukrainian.rawValue], Layout.allCases.map(\.rawValue)] {
+                let layouts = layout.enabledLayouts(stored)
+                XCTAssertTrue(layouts.contains(layout))
+                XCTAssertTrue(layouts.contains(where: \.isLatin))
+                XCTAssertEqual(Set(layouts).count, layouts.count)
+            }
+        }
+    }
+
+    func testNextLayoutWraps() {
+        typealias Layout = Model.Layout
+        let layouts: [Layout] = [.us, .ukrainian, .german]
+        XCTAssertEqual(Layout.us.next(in: layouts), .ukrainian)
+        XCTAssertEqual(Layout.ukrainian.next(in: layouts), .german)
+        XCTAssertEqual(Layout.german.next(in: layouts), .us)
+        XCTAssertEqual(Layout.us.next(in: [.us]), .us)
+        XCTAssertEqual(Layout.french.next(in: layouts), .us)
+        XCTAssertEqual(Layout.french.next(in: []), .french)
+    }
+
+    func testStoredLayoutsKeepWhatThisBuildDoesNotKnow() {
+        typealias Layout = Model.Layout
+        XCTAssertEqual(Layout.storedLayouts([.us, .ukrainian], keeping: []), ["us", "ukrainian"])
+        // A newer build's layouts keep their places among the ones written.
+        XCTAssertEqual(Layout.storedLayouts([.ukrainian, .us], keeping: ["us", "klingon", "ukrainian", "vulcan"]),
+                       ["ukrainian", "klingon", "us", "vulcan"])
+        XCTAssertEqual(Layout.storedLayouts([.us, .ukrainian, .german], keeping: ["klingon", "us", "ukrainian"]),
+                       ["klingon", "us", "ukrainian", "german"])
+        XCTAssertEqual(Layout.storedLayouts([.us, .ukrainian], keeping: ["us", "klingon", "german", "ukrainian"]),
+                       ["us", "klingon", "ukrainian"])
+        // One layout is no list while none is stored: the current layout alone decides.
+        XCTAssertEqual(Layout.storedLayouts([.us], keeping: []), [])
+        XCTAssertEqual(Layout.storedLayouts([.us], keeping: ["klingon"]), ["klingon"])
+        // A list that named layouts is never emptied: the config file drops a
+        // setting with no values, and with it the line that held the list.
+        XCTAssertEqual(Layout.storedLayouts([.us], keeping: ["us", "ukrainian"]), ["us"])
+        XCTAssertEqual(Layout.storedLayouts([.german], keeping: ["us"]), ["german"])
+        XCTAssertEqual(Layout.storedLayouts([.us], keeping: ["klingon", "ukrainian", "us"]), ["klingon", "us"])
+        // What is stored reads back as it was written.
+        XCTAssertEqual(Layout.us.enabledLayouts(Layout.storedLayouts([.ukrainian, .us], keeping: ["klingon"])), [.ukrainian, .us])
+    }
+
+    func testChoosingALayoutSavesItAndTheListItJoins() {
+        typealias Layout = Model.Layout
+        typealias Choice = Model.Layout.Choice
+        // One Latin layout for another stays a single layout, with no layout key.
+        XCTAssertEqual(Layout.us.choosing(.german, stored: []), Choice(layout: .german, saved: .german))
+        // Another script keeps the layout it came from to return to.
+        XCTAssertEqual(Layout.us.choosing(.ukrainian, stored: []),
+                       Choice(layout: .ukrainian, saved: .ukrainian, savedLayouts: ["us", "ukrainian"]))
+        XCTAssertEqual(Layout.german.choosing(.ukrainian, stored: []),
+                       Choice(layout: .ukrainian, saved: .ukrainian, savedLayouts: ["german", "ukrainian"]))
+        // Stepping back writes down the list a bare Ukrainian setting implied.
+        XCTAssertEqual(Layout.ukrainian.choosing(.us, stored: []),
+                       Choice(layout: .us, saved: .us, savedLayouts: ["ukrainian", "us"]))
+        // With layouts to step through, a new one joins them.
+        XCTAssertEqual(Layout.us.choosing(.german, stored: ["us", "ukrainian"]),
+                       Choice(layout: .german, saved: .german, savedLayouts: ["us", "ukrainian", "german"]))
+        // Stepping between them writes the layout alone.
+        XCTAssertEqual(Layout.us.choosing(.ukrainian, stored: ["us", "ukrainian"]), Choice(layout: .ukrainian, saved: .ukrainian))
+        XCTAssertEqual(Layout.us.choosing(.us, stored: ["us", "ukrainian"]), Choice(layout: .us))
+        // A newer build's layouts survive the edit, where they were.
+        XCTAssertEqual(Layout.us.choosing(.german, stored: ["us", "klingon", "ukrainian"]),
+                       Choice(layout: .german, saved: .german, savedLayouts: ["us", "klingon", "ukrainian", "german"]))
+        // A list with one layout left swaps it, and stays one layout.
+        XCTAssertEqual(Layout.us.choosing(.german, stored: ["us"]),
+                       Choice(layout: .german, saved: .german, savedLayouts: ["german"]))
+    }
+
+    func testTheLayoutKeyChangesOnlyWhatItsKeyboardShows() {
+        typealias Layout = Model.Layout
+        // No choice shows the default, and so does one that is not enabled.
+        XCTAssertEqual(Layout.us.shown(choice: nil, stored: ["us", "ukrainian"]), .us)
+        XCTAssertEqual(Layout.us.shown(choice: .ukrainian, stored: ["us", "ukrainian"]), .ukrainian)
+        XCTAssertEqual(Layout.us.shown(choice: .german, stored: ["us", "ukrainian"]), .us)
+        // Settings took the chosen layout out: back to the default.
+        XCTAssertEqual(Layout.us.shown(choice: .ukrainian, stored: ["us"]), .us)
+        XCTAssertEqual(Layout.us.shown(choice: .ukrainian, stored: []), .us)
+        // A choice outlives a change of the default while it stays enabled.
+        XCTAssertEqual(Layout.ukrainian.shown(choice: .us, stored: ["us", "ukrainian"]), .us)
+        XCTAssertEqual(Layout.german.shown(choice: .ukrainian, stored: ["us", "ukrainian"]), .ukrainian)
+        // Every enabled layout is a choice away, with the default and the list
+        // as they are: the key has nothing to write.
+        for stored in [[], ["us", "ukrainian"], ["us", "klingon", "ukrainian"], ["german", "us", "klingon", "ukrainian"]] {
+            for defaultLayout in [Layout.us, .ukrainian, .german, .french] {
+                let layouts = defaultLayout.enabledLayouts(stored)
+                var shown = defaultLayout
+                for _ in 0..<(layouts.count * 2) {
+                    let next = shown.next(in: layouts)
+                    shown = defaultLayout.shown(choice: next, stored: stored)
+                    XCTAssertEqual(shown, next, "\(defaultLayout) with \(stored)")
+                }
+                XCTAssertEqual(shown, defaultLayout)
+            }
+        }
+    }
+
+    func testEachTabKeepsItsOwnLayoutWhenStateIsPerTab() {
+        XCTAssertNil(Model.PresentationState().layout)
+        var store = Model.StateStore<KeyboardState>()
+        let (firstTab, secondTab) = (UUID(), UUID())
+        let first = store.state(tabID: firstTab, perTab: true) { KeyboardState() }
+        first.presentation.layout = .ukrainian
+        let second = store.state(tabID: secondTab, perTab: true) { KeyboardState() }
+        XCTAssertNil(second.presentation.layout)
+        second.presentation.layout = .us
+        XCTAssertEqual(store.state(tabID: firstTab, perTab: true) { KeyboardState() }.presentation.layout, .ukrainian)
+        XCTAssertEqual(store.state(tabID: secondTab, perTab: true) { KeyboardState() }.presentation.layout, .us)
+        // One state for the window otherwise, and one layout with it.
+        var windowStore = Model.StateStore<KeyboardState>()
+        windowStore.state(tabID: firstTab, perTab: false) { KeyboardState() }.presentation.layout = .ukrainian
+        XCTAssertEqual(windowStore.state(tabID: secondTab, perTab: false) { KeyboardState() }.presentation.layout, .ukrainian)
+        // A change of scope carries the layout over with the other choices.
+        let copy: (KeyboardState, KeyboardState) -> Void = { $1.presentation = $0.presentation }
+        let shared = store.activate(tabID: firstTab, perTab: true, make: { KeyboardState() }, copyChoices: copy)
+        let merged = store.activate(tabID: firstTab, perTab: false, make: { KeyboardState() }, copyChoices: copy)
+        XCTAssertFalse(shared === merged)
+        XCTAssertEqual(merged.presentation.layout, .ukrainian)
+    }
+
+    func testAnotherLayoutFromTheKeyboardsListIsEnabledAsSettingsWould() {
+        typealias Layout = Model.Layout
+        typealias Choice = Model.Layout.Choice
+        // One Latin layout gives way to another, as it did before there was a list.
+        XCTAssertEqual(Layout.us.enabling(.german, stored: []), Choice(layout: .german, saved: .german))
+        // Another script joins the one it needs to return to.
+        XCTAssertEqual(Layout.us.enabling(.ukrainian, stored: []),
+                       Choice(layout: .ukrainian, saved: .ukrainian, savedLayouts: ["us", "ukrainian"]))
+        XCTAssertEqual(Layout.us.enabling(.german, stored: ["us", "ukrainian"]),
+                       Choice(layout: .german, saved: .german, savedLayouts: ["us", "ukrainian", "german"]))
+        // An enabled layout needs nothing: showing it is the layout key's step.
+        XCTAssertNil(Layout.us.enabling(.ukrainian, stored: ["us", "ukrainian"]))
+        XCTAssertNil(Layout.us.enabling(.us, stored: []))
+        XCTAssertNil(Layout.ukrainian.enabling(.us, stored: []))
+        // With the default locked the layout joins the list instead.
+        XCTAssertEqual(Layout.us.enabling(.german, stored: ["us", "ukrainian"], layoutLocked: true),
+                       Choice(layout: .german, savedLayouts: ["us", "ukrainian", "german"]))
+        XCTAssertEqual(Layout.us.enabling(.german, stored: [], layoutLocked: true),
+                       Choice(layout: .german, savedLayouts: ["us", "german"]))
+        // With the list locked it can only become the default, and only when
+        // that loses no layout the key steps through.
+        XCTAssertEqual(Layout.us.enabling(.german, stored: ["us", "ukrainian"], layoutsLocked: true),
+                       Choice(layout: .german, saved: .german))
+        XCTAssertNil(Layout.ukrainian.enabling(.german, stored: [], layoutsLocked: true))
+        XCTAssertNil(Layout.us.enabling(.german, stored: ["us", "ukrainian"], layoutLocked: true, layoutsLocked: true))
+        // Whatever is saved, the layout is enabled afterwards and can be shown.
+        for stored in [[], ["us", "ukrainian"], ["klingon"], ["german", "us"]] {
+            for defaultLayout in [Layout.us, .ukrainian, .german] {
+                for layout in Layout.allCases {
+                    for (layoutLocked, layoutsLocked) in [(false, false), (true, false), (false, true), (true, true)] {
+                        guard let choice = defaultLayout.enabling(layout, stored: stored, layoutLocked: layoutLocked,
+                                                                  layoutsLocked: layoutsLocked) else { continue }
+                        XCTAssertFalse(defaultLayout.enabledLayouts(stored).contains(layout))
+                        XCTAssertNil(layoutLocked ? choice.saved : nil)
+                        XCTAssertNil(layoutsLocked ? choice.savedLayouts : nil)
+                        let after = (choice.saved ?? defaultLayout).enabledLayouts(choice.savedLayouts ?? stored)
+                        XCTAssertTrue(after.contains(layout), "\(defaultLayout) enabling \(layout) with \(stored)")
+                        XCTAssertEqual((choice.saved ?? defaultLayout).shown(choice: layout, stored: choice.savedLayouts ?? stored), layout)
+                    }
+                }
+            }
+        }
+    }
+
+    func testMakingAnEnabledLayoutTheDefaultLeavesTheListAsItIs() {
+        typealias Layout = Model.Layout
+        // Whatever the list holds: a newer build's layouts, repeats, a layout twice.
+        for stored in [["us", "ukrainian"], ["us", "klingon", "ukrainian"], ["klingon", "ukrainian", "us", "vulcan"],
+                       ["us", "ukrainian", "us"], ["german", "us", "klingon", "ukrainian"]] {
+            var layout = Layout.us
+            let layouts = layout.enabledLayouts(stored)
+            for _ in 0..<(layouts.count * 2) {
+                let choice = layout.choosing(layout.next(in: layouts), stored: stored)
+                XCTAssertNil(choice.savedLayouts, "\(layout) with \(stored)")
+                XCTAssertEqual(choice.saved, choice.layout)
+                layout = choice.layout
+                XCTAssertEqual(layout.enabledLayouts(stored), layouts)
+            }
+            XCTAssertEqual(layout, .us)
+        }
+    }
+
+    func testNoEditEmptiesAListThatNamedLayouts() {
+        typealias Layout = Model.Layout
+        for stored in [["us", "ukrainian"], ["us"], ["ukrainian"], ["us", "klingon", "ukrainian"], ["german", "us"]] {
+            for current in [Layout.us, .ukrainian, .german] {
+                for layout in Layout.allCases {
+                    var lists: [[String]?] = [current.choosing(layout, stored: stored).savedLayouts,
+                                 current.removing(layout, stored: stored)?.savedLayouts,
+                                 current.adding(layout, stored: stored)]
+                    // Down to one layout, by removing each of the rest in turn.
+                    var (left, list) = (current, stored)
+                    for other in left.enabledLayouts(list) {
+                        guard let choice = left.removing(other, stored: list) else { continue }
+                        left = choice.saved ?? left
+                        list = choice.savedLayouts ?? list
+                        lists.append(list)
+                    }
+                    for list in lists.compactMap({ $0 }) {
+                        XCTAssertTrue(list.contains { Layout(rawValue: $0) != nil }, "\(current), \(layout), \(stored)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testALockedListNeverLosesItsLayoutKey() {
+        typealias Layout = Model.Layout
+        typealias Choice = Model.Layout.Choice
+        // The config file holds no list and Ukrainian is the default: the key
+        // steps between it and US English. US English as the default would
+        // leave one layout and no key, so Settings does not save it.
+        XCTAssertEqual(Layout.ukrainian.enabledLayouts([]), [.ukrainian, .us])
+        XCTAssertEqual(Layout.ukrainian.choosing(.us, stored: [], layoutsLocked: true), Choice(layout: .us))
+        XCTAssertEqual(Layout.ukrainian.choosing(.ukrainian, stored: [], layoutsLocked: true), Choice(layout: .ukrainian))
+        // The same when the locked list leaves out the default layout.
+        let others = ["us", "german"]
+        XCTAssertEqual(Layout.ukrainian.enabledLayouts(others), [.ukrainian, .us, .german])
+        XCTAssertEqual(Layout.ukrainian.choosing(.us, stored: others, layoutsLocked: true), Choice(layout: .us))
+        XCTAssertEqual(Layout.ukrainian.choosing(.german, stored: others, layoutsLocked: true), Choice(layout: .german))
+        // Between layouts the locked list names, the layout is saved as usual.
+        let both = ["us", "ukrainian"]
+        XCTAssertEqual(Layout.us.choosing(.ukrainian, stored: both, layoutsLocked: true),
+                       Choice(layout: .ukrainian, saved: .ukrainian))
+        XCTAssertEqual(Layout.ukrainian.choosing(.us, stored: both, layoutsLocked: true), Choice(layout: .us, saved: .us))
+        // A new default joins in front of a locked list, and there is no way back from it.
+        XCTAssertEqual(Layout.us.choosing(.german, stored: both, layoutsLocked: true),
+                       Choice(layout: .german, saved: .german))
+        XCTAssertEqual(Layout.german.choosing(.us, stored: both, layoutsLocked: true), Choice(layout: .us))
+        // One layout and no key to lose: the choice is saved, as it always was.
+        XCTAssertEqual(Layout.us.choosing(.german, stored: [], layoutsLocked: true), Choice(layout: .german, saved: .german))
+        XCTAssertEqual(Layout.us.choosing(.ukrainian, stored: [], layoutsLocked: true),
+                       Choice(layout: .ukrainian, saved: .ukrainian))
+        // Whatever is chosen, every layout the key stepped through is still a step away.
+        for stored in [[], others, both, ["klingon"], Layout.allCases.map(\.rawValue)] {
+            for saved in Layout.allCases {
+                let before = saved.enabledLayouts(stored)
+                guard before.count > 1 else { continue }
+                for layout in Layout.allCases {
+                    let choice = saved.choosing(layout, stored: stored, layoutsLocked: true)
+                    XCTAssertNil(choice.savedLayouts)
+                    let after = (choice.saved ?? saved).enabledLayouts(stored)
+                    XCTAssertTrue(Set(before).isSubset(of: after), "\(saved) to \(layout) with \(stored)")
+                }
+            }
+        }
+        // An unlocked list is written instead, so every choice is saved.
+        for layout in Layout.allCases where layout != .ukrainian {
+            XCTAssertEqual(Layout.ukrainian.choosing(layout, stored: []).saved, layout)
+            XCTAssertEqual(Layout.ukrainian.choosing(layout, stored: others).saved, layout)
+        }
+    }
+
+    func testChoosingALayoutWritesNothingTheConfigFileLocks() {
+        typealias Layout = Model.Layout
+        typealias Choice = Model.Layout.Choice
+        // A locked default is not saved over.
+        XCTAssertEqual(Layout.us.choosing(.ukrainian, stored: ["us", "ukrainian"], layoutLocked: true), Choice(layout: .ukrainian))
+        XCTAssertEqual(Layout.us.choosing(.ukrainian, stored: [], layoutLocked: true), Choice(layout: .ukrainian))
+        XCTAssertEqual(Layout.us.choosing(.german, stored: ["us", "ukrainian"], layoutLocked: true, layoutsLocked: true),
+                       Choice(layout: .german))
+        // A locked list still lets the layout change, and US English stays in reach.
+        let choice = Layout.us.choosing(.ukrainian, stored: [], layoutsLocked: true)
+        XCTAssertEqual(choice, Choice(layout: .ukrainian, saved: .ukrainian))
+        XCTAssertEqual(Layout.ukrainian.enabledLayouts([]).last, .us)
+    }
+
+    func testLayoutsJoinAndLeaveTheOnesTheLayoutKeyStepsThrough() {
+        typealias Layout = Model.Layout
+        typealias Choice = Model.Layout.Choice
+        XCTAssertEqual(Layout.us.adding(.ukrainian, stored: []), ["us", "ukrainian"])
+        XCTAssertEqual(Layout.us.adding(.german, stored: ["us", "klingon", "ukrainian"]), ["us", "klingon", "ukrainian", "german"])
+        XCTAssertEqual(Layout.us.adding(.us, stored: []), [])
+        XCTAssertEqual(Layout.german.adding(.us, stored: ["us", "ukrainian"]), ["us", "ukrainian"])
+        // Back to one layout the list names the one that is left.
+        XCTAssertEqual(Layout.us.removing(.ukrainian, stored: ["us", "ukrainian"]), Choice(layout: .us, savedLayouts: ["us"]))
+        XCTAssertEqual(Layout.us.removing(.ukrainian, stored: ["us", "klingon", "ukrainian"]),
+                       Choice(layout: .us, savedLayouts: ["us", "klingon"]))
+        // A list that was never written stays unwritten.
+        XCTAssertEqual(Layout.ukrainian.removing(.ukrainian, stored: []), Choice(layout: .us, saved: .us))
+        // The layout that takes the current one's place becomes current.
+        XCTAssertEqual(Layout.ukrainian.removing(.ukrainian, stored: ["us", "ukrainian"]),
+                       Choice(layout: .us, saved: .us, savedLayouts: ["us"]))
+        XCTAssertEqual(Layout.us.removing(.us, stored: ["us", "german", "ukrainian"]),
+                       Choice(layout: .german, saved: .german, savedLayouts: ["german", "ukrainian"]))
+        XCTAssertEqual(Layout.german.removing(.german, stored: ["us", "ukrainian", "german"]),
+                       Choice(layout: .ukrainian, saved: .ukrainian, savedLayouts: ["us", "ukrainian"]))
+        XCTAssertNil(Layout.us.removing(.german, stored: ["us", "ukrainian"]))
+    }
+
+    func testTheLastLatinLayoutStays() {
+        typealias Layout = Model.Layout
+        let stored = ["us", "ukrainian"]
+        XCTAssertFalse(Layout.us.canRemove(.us, stored: stored))
+        XCTAssertFalse(Layout.ukrainian.canRemove(.us, stored: stored))
+        XCTAssertNil(Layout.ukrainian.removing(.us, stored: stored))
+        XCTAssertTrue(Layout.us.canRemove(.ukrainian, stored: stored))
+        // The one that came with a bare Ukrainian setting stays too.
+        XCTAssertFalse(Layout.ukrainian.canRemove(.us, stored: []))
+        XCTAssertTrue(Layout.ukrainian.canRemove(.ukrainian, stored: []))
+        // With two Latin layouts either can go, and then the other cannot.
+        let three = ["us", "german", "ukrainian"]
+        XCTAssertTrue(Layout.us.canRemove(.us, stored: three))
+        XCTAssertTrue(Layout.us.canRemove(.german, stored: three))
+        XCTAssertFalse(Layout.us.canRemove(.us, stored: Layout.us.removing(.german, stored: three)?.savedLayouts ?? three))
+        // A single layout is not a list to take from.
+        XCTAssertFalse(Layout.us.canRemove(.us, stored: []))
+        XCTAssertFalse(Layout.us.canRemove(.german, stored: []))
+        for layout in Layout.allCases {
+            for stored in [[], three, Layout.allCases.map(\.rawValue)] {
+                for removed in Layout.allCases {
+                    guard let choice = layout.removing(removed, stored: stored) else { continue }
+                    let left = choice.layout.enabledLayouts(choice.savedLayouts ?? stored)
+                    XCTAssertFalse(left.contains(removed))
+                    XCTAssertTrue(left.contains(where: \.isLatin))
+                }
+            }
+        }
+    }
+
+    func testAddressAndASCIIFieldsTakeLatinLettersOnly() {
+        for type in [UIKeyboardType.URL, .emailAddress, .asciiCapable, .numbersAndPunctuation] {
+            XCTAssertTrue(type.takesLatinLettersOnly, "\(type.rawValue)")
+        }
+        for type in [UIKeyboardType.default, .webSearch, .twitter, .namePhonePad, .numberPad, .decimalPad] {
+            XCTAssertFalse(type.takesLatinLettersOnly, "\(type.rawValue)")
+        }
+    }
+
+    func testAFieldWithNoKeyboardTypeIsJudgedByItsContent() {
+        // An address or an account name is Latin text even where the field names no keyboard.
+        for content in [UITextContentType.URL, .emailAddress, .username] {
+            XCTAssertTrue(UIKeyboardType.default.takesLatinLettersOnly(holding: content), content.rawValue)
+        }
+        // A person's name, or nothing, is not.
+        for content in [UITextContentType.name, .nickname, .givenName, .organizationName, .fullStreetAddress, nil] {
+            XCTAssertFalse(UIKeyboardType.default.takesLatinLettersOnly(holding: content), content?.rawValue ?? "nil")
+        }
+        // The browser's address field is a search field too: its keyboard type keeps the user's script.
+        XCTAssertFalse(UIKeyboardType.webSearch.takesLatinLettersOnly(holding: .URL))
+        XCTAssertFalse(UIKeyboardType.twitter.takesLatinLettersOnly(holding: .username))
+        // A Latin keyboard type needs no help from the content.
+        for type in [UIKeyboardType.URL, .emailAddress, .asciiCapable, .numbersAndPunctuation] {
+            XCTAssertTrue(type.takesLatinLettersOnly(holding: nil), "\(type.rawValue)")
+            XCTAssertTrue(type.takesLatinLettersOnly(holding: .name), "\(type.rawValue)")
+        }
+    }
+
+    func testLatinOnlyFieldsShowALatinLayout() {
+        typealias Layout = Model.Layout
+        XCTAssertEqual(Layout.us.latinLayout([]), .us)
+        // A Latin layout stays as it is, whatever else is enabled.
+        XCTAssertEqual(Layout.german.latinLayout(["us", "ukrainian"]), .german)
+        // Another script gives way to the first Latin layout beside it.
+        XCTAssertEqual(Layout.ukrainian.latinLayout(["ukrainian", "german", "us"]), .german)
+        XCTAssertEqual(Layout.ukrainian.latinLayout(["us", "ukrainian"]), .us)
+        XCTAssertEqual(Layout.ukrainian.latinLayout([]), .us)
+        XCTAssertEqual(Layout.ukrainian.latinLayout(["klingon"]), .us)
+        for layout in Layout.allCases {
+            for stored in [[], ["ukrainian"], Layout.allCases.reversed().map(\.rawValue)] {
+                XCTAssertTrue(layout.latinLayout(stored).isLatin)
+            }
         }
     }
 
@@ -1535,9 +2313,21 @@ final class TerminalTouchKeyboardTests: XCTestCase {
             }
             XCTAssertEqual(rows[2].first?.action, .modifier(.shift), "\(layout)")
             XCTAssertEqual(rows[2].last?.action, .key("\u{7f}"), "\(layout)")
-            // Shell commands need every ASCII letter.
-            for letter in "abcdefghijklmnopqrstuvwxyz" {
-                XCTAssertTrue(titles.contains(String(letter)), "\(layout) is missing \(letter)")
+            if layout.isLatin {
+                // Shell commands need every ASCII letter.
+                for letter in "abcdefghijklmnopqrstuvwxyz" {
+                    XCTAssertTrue(titles.contains(String(letter)), "\(layout) is missing \(letter)")
+                }
+            } else {
+                // Another script has none of them, so every letter must reach
+                // a QWERTY key of its own in a chord, in either case.
+                var keys = Set<String>()
+                for title in titles {
+                    let key = PositionalKeyMap.latinKey(for: title)
+                    XCTAssertNotNil(key, "\(layout) cannot chord \(title)")
+                    XCTAssertEqual(PositionalKeyMap.latinKey(for: layout.shifted(title))?.lowercased(), key, "\(layout) \(title)")
+                    XCTAssertTrue(keys.insert(key ?? title).inserted, "\(layout) \(title) shares a key")
+                }
             }
             let widths = rowFrames(rows, width: 390, top: 0).prefix(3).enumerated().flatMap { index, frames in
                 zip(rows[index], frames).filter { $0.0.isText }.map(\.1.width)
@@ -1546,6 +2336,76 @@ final class TerminalTouchKeyboardTests: XCTestCase {
             let split = Model.splitRows(rows).prefix(3).flatMap { $0.left + $0.right }.filter(\.isText).map(\.title)
             XCTAssertEqual(Set(split), Set(titles), "\(layout) split drops a key")
         }
+    }
+
+    func testOnlyUkrainianLeavesLatin() {
+        XCTAssertEqual(Model.Layout.allCases.filter { !$0.isLatin }, [.ukrainian])
+        XCTAssertNil(Model.Layout.turkish.accessibilityLanguage)
+        XCTAssertEqual(Model.Layout.ukrainian.accessibilityLanguage, "uk")
+        // Prediction and suggestions are English models.
+        XCTAssertFalse(Model.Layout.ukrainian.usesEnglishTextModels)
+    }
+
+    func testUkrainianIsApplesCompactKeyboard() {
+        let rows = Model.rows(page: .letters, layout: .ukrainian)
+        XCTAssertEqual(rows[0].map(\.title).joined(), "йцукенгшщзх")
+        XCTAssertEqual(rows[1].map(\.title).joined(), "фівапролджє")
+        XCTAssertEqual(rows[2].filter(\.isText).map(\.title).joined(), "ячсмитьбю")
+        XCTAssertEqual(Model.columns(rows), 11)
+        XCTAssertEqual(rows[2].first?.weight, 1)
+        XCTAssertEqual(rows[2].last?.weight, 1)
+        // The numbers and symbols pages are the shared ones, with the way back
+        // to the letters named in Cyrillic, as on Apple's keyboard.
+        for page in [Model.Page.numbers, .symbols] {
+            let shared = Model.rows(page: page), ukrainian = Model.rows(page: page, layout: .ukrainian)
+            XCTAssertEqual(Array(ukrainian.prefix(3)), Array(shared.prefix(3)))
+            XCTAssertEqual(ukrainian[3].map(\.action), shared[3].map(\.action))
+            XCTAssertEqual(shared[3][0].title, "ABC")
+            XCTAssertEqual(ukrainian[3][0].title, "АБВ")
+            XCTAssertEqual(Array(ukrainian[3].dropFirst()), Array(shared[3].dropFirst()))
+        }
+        XCTAssertEqual(Model.rows(page: .letters, layout: .ukrainian)[3], Model.rows(page: .letters)[3])
+        XCTAssertEqual(Model.rows(page: .numbers, layout: .german)[3][0].title, "ABC")
+        // Eleven keys of one width on the narrowest phone and on the detached card.
+        for width in [375.0, 316] {
+            let frames = rowFrames(rows, width: width, top: 0)
+            let widths = zip(rows, frames).prefix(3).flatMap { zip($0, $1).filter { $0.0.isText }.map(\.1.width) }
+            XCTAssertEqual(widths.count, 31)
+            let unit = CGFloat(width / 11)
+            XCTAssertEqual(widths.min() ?? 0, unit, accuracy: 0.5)
+            XCTAssertEqual(widths.max() ?? 0, unit, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(frames[0][0].minX, 0)
+            XCTAssertLessThanOrEqual(frames[0][10].maxX, CGFloat(width))
+        }
+    }
+
+    func testUkrainianLongPressHoldsWhatItsRowsLeaveOff() {
+        let layout = Model.Layout.ukrainian
+        XCTAssertEqual(layout.variants(for: "г", shifted: false), ["ґ", "г"])
+        XCTAssertEqual(layout.variants(for: "г", shifted: true), ["Ґ", "Г"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: false), ["ї", "і"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: true), ["Ї", "І"])
+        // The apostrophe is the letter U+02BC beside є, with ASCII after it.
+        XCTAssertEqual(layout.variants(for: "є", shifted: false), ["'", "\u{2BC}", "є"])
+        XCTAssertEqual(layout.variants(for: "є", shifted: true), ["'", "\u{2BC}", "Є"])
+        XCTAssertNil(layout.variants(for: "е", shifted: false))
+        XCTAssertNil(layout.variants(for: "ь", shifted: false))
+        XCTAssertNil(Model.Layout.us.variants(for: "г", shifted: false))
+        // Punctuation keeps the shared lists.
+        XCTAssertEqual(layout.variants(for: "$", shifted: false), ["$", "€", "£", "¥", "₩", "₽"])
+        // VoiceOver tells the two apostrophes apart; the other variants read as themselves.
+        let names = ["'", "\u{2BC}"].map(layout.variantAccessibilityName)
+        XCTAssertFalse(names.contains(nil))
+        XCTAssertNotEqual(names[0], names[1])
+        XCTAssertNil(layout.variantAccessibilityName("ґ"))
+        XCTAssertNil(Model.Layout.us.variantAccessibilityName("'"))
+    }
+
+    func testHomeKeysFollowTheirPosition() {
+        func isHome(_ text: String) -> Bool { Model.Key(title: text, action: .text(text)).isHomeKey }
+        XCTAssertEqual("abcdefghijklmnopqrstuvwxyz ".filter { isHome(String($0)) }, "fj")
+        XCTAssertEqual("йцукенгшщзхфівапролджєячсмитьбю".filter { isHome(String($0)) }, "ао")
+        XCTAssertFalse(Model.Key(title: "Shift", action: .modifier(.shift)).isHomeKey)
     }
 
     func testNationalLetterRows() {
@@ -1585,6 +2445,10 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.Layout.turkish.shifted("i"), "İ")
         XCTAssertEqual(Model.Layout.turkish.shifted("ı"), "I")
         XCTAssertEqual(Model.Layout.us.shifted("'"), "'")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("ґ"), "Ґ")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("ї"), "Ї")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("і"), "І")
+        XCTAssertEqual(Model.Layout.ukrainian.shifted("\u{2BC}"), "\u{2BC}")
     }
 
     func testSpaceTagsEveryLayoutButUSEnglish() {
@@ -1594,6 +2458,8 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.Layout.french.spaceBadge, "FR")
         XCTAssertEqual(Model.Layout.brazilianPortuguese.spaceBadge, "PT")
         XCTAssertEqual(Model.Layout.norwegian.spaceBadge, "NB")
+        // Apple's tag, in Cyrillic.
+        XCTAssertEqual(Model.Layout.ukrainian.spaceBadge, "УК")
         for layout in Model.Layout.allCases where layout != .us {
             XCTAssertEqual(layout.spaceBadge?.count, 2, "\(layout)")
         }
@@ -1606,6 +2472,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         // Digits and punctuation keep the encoder's US Shift mapping.
         XCTAssertNil(Model.Layout.us.shiftedLetter("1"))
         XCTAssertNil(Model.Layout.french.shiftedLetter("'"))
+        XCTAssertEqual(Model.Layout.ukrainian.shiftedLetter("є"), "Є")
     }
 
     func testLongPressListsFollowApple() {

@@ -75,10 +75,12 @@ nonisolated struct RexKeyStroke: Hashable, Sendable {
         self.key = key
     }
 
-    func matches(_ press: RexKeyPress) -> Bool {
+    /// `positional` reads a character against the key's US legend in place of
+    /// the letter typed.
+    func matches(_ press: RexKeyPress, positional: Bool = false) -> Bool {
         guard mods == press.mods else { return false }
         switch key {
-        case .character(let codepoint): return codepoint == press.codepoint
+        case .character(let codepoint): return codepoint == (positional ? press.positionalCodepoint : press.codepoint)
         case .physical(let name): return name == press.key
         }
     }
@@ -126,16 +128,25 @@ nonisolated struct RexKeyPress: Equatable, Sendable {
     var mods: RexKeyStroke.Mods
     /// What the key types without shift, in lower case. 0 if nothing.
     var codepoint: UInt32
+    /// The key's US legend, where a chord typed a Cyrillic letter, so `ctrl+c`
+    /// holds on a Cyrillic layout as it does for this app's own shortcuts.
+    /// 0 otherwise. `RexKeymap.press` reads it only when no binding names the
+    /// press.
+    var positionalCodepoint: UInt32 = 0
 
     /// Without a codepoint from the layout, the key's US legend stands in.
     init(key: String, mods: RexKeyStroke.Mods, codepoint: UInt32) {
         self.key = key
         self.mods = mods
-        if codepoint != 0, let scalar = UnicodeScalar(codepoint) {
-            self.codepoint = String(scalar).lowercased().unicodeScalars.first?.value ?? codepoint
-        } else {
-            self.codepoint = Self.usCodepoint(for: key)
+        let legend = Self.usCodepoint(for: key)
+        guard codepoint != 0, let scalar = UnicodeScalar(codepoint) else {
+            self.codepoint = legend
+            return
         }
+        self.codepoint = String(scalar).lowercased().unicodeScalars.first?.value ?? codepoint
+        let isChord = PositionalKeyMap.isChord(
+            control: mods.contains(.ctrl), alt: mods.contains(.alt), command: mods.contains(.cmd))
+        if isChord, PositionalKeyMap.latinKey(for: Character(scalar)) != nil { positionalCodepoint = legend }
     }
 
     /// Nil for what no binding can name: a release, a modifier on its own,
@@ -232,12 +243,26 @@ nonisolated struct RexKeymap: Sendable {
     }
 
     /// `isAvailable` says whether this client can run an action now. A
-    /// binding it cannot run leaves its key to the next one.
+    /// binding it cannot run leaves its key to the next one that has the press
+    /// the same way: named, or read by position. Named and unable to run, it
+    /// still keeps the press from the bindings that read it by position.
     mutating func press(_ press: RexKeyPress, isAvailable: (String) -> Bool = { _ in true }) -> Outcome {
         let depth = pending.count
-        let top = entries.first { entry in
-            entry.strokes.count > depth && Array(entry.strokes.prefix(depth)) == pending
-                && entry.strokes[depth].matches(press) && isAvailable(entry.action)
+        // A binding that names the letter typed, or the key itself, has the
+        // press, in any order and whether or not it can run now. Only a press
+        // none names here is read by its position.
+        var named = false
+        var top = entries.first { entry in
+            guard entry.strokes.count > depth, entry.strokes.starts(with: pending),
+                  entry.strokes[depth].matches(press) else { return false }
+            named = true
+            return isAvailable(entry.action)
+        }
+        if top == nil, !named, press.positionalCodepoint != 0 {
+            top = entries.first { entry in
+                entry.strokes.count > depth && entry.strokes.starts(with: pending)
+                    && entry.strokes[depth].matches(press, positional: true) && isAvailable(entry.action)
+            }
         }
         guard let top else {
             guard depth > 0 else { return .unbound }

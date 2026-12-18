@@ -4901,8 +4901,9 @@ extension Ghostty {
             // second key of a sequence. Dictation, in either delivery shape,
             // and an input method's commit are text, so the key is judged
             // before dictation phrases are rewritten.
-            if text.count == 1, dictationDeliveryDepth == 0, correctionContext.dictation == nil,
-               markedTextString == nil {
+            let isTypedKey = text.count == 1 && dictationDeliveryDepth == 0 && correctionContext.dictation == nil
+                && markedTextString == nil
+            if isTypedKey {
                 if handleSoftwareKeyShortcut(text, modifiers: activeKeyboardModifiers) {
                     resetDoubleSpaceTracking()
                     keyboardAccessoryController?.clearOneShotModifiers()
@@ -4999,6 +5000,16 @@ extension Ghostty {
             // Route through Ghostty's key encoding pipeline when possible for
             // correct CSI u / kitty protocol support.
             if !activeKeyboardModifiers.isEmpty {
+                // A chord names a key: another script's letter is the QWERTY key
+                // in its place. A typed key under Command was taken as a
+                // shortcut above. Dictation or an input method's commit is
+                // text: a one-letter word must not turn into a control key.
+                var text = text
+                if isTypedKey, let key = PositionalKeyMap.chordKey(
+                    for: text, modifiers: activeKeyboardModifiers.uiKeyModifierFlags) {
+                    text = key
+                    finalText = key
+                }
                 Ghostty.logger.debug("TerminalView.insertText: Applying modifiers rawValue=\(self.activeKeyboardModifiers.rawValue) to '\(text)'")
 
                 // Ctrl-C: interrupt local shell (matches hardware keyboard behavior in TerminalViewKeyboard.swift)
@@ -5063,6 +5074,11 @@ extension Ghostty {
             // Apply active mod-tap virtual modifier when input is routed through UITextInput.
             // This is primarily a Catalyst fallback for keys that bypass pressesBegan.
             if let virtualModifier = virtualModTapModifier {
+                // As above: in a chord a typed letter is its QWERTY key.
+                if isTypedKey, let key = PositionalKeyMap.chordKey(
+                    for: finalText, modifiers: virtualModifier.uiKeyModifierFlag) {
+                    finalText = key
+                }
                 // Try Ghostty key encoding first for proper protocol support
                 if finalText.count == 1, let char = finalText.first {
                     var modTapMods = KeyModifiers()
@@ -6795,6 +6811,12 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
 
         // A UIKit sentinel is a key name, not text.
         guard !KeyCode.isUIKeyInputSentinel(key) else { return }
+
+        // A chord names a key: another script's letter is the QWERTY key in its
+        // place, as a hardware keyboard's key code already makes it.
+        let chordKey = PositionalKeyMap.chordKey(for: key, modifiers: modifiers.uiKeyModifierFlags)
+        let key = chordKey ?? key
+        let shifted = chordKey == nil ? shifted : nil
 
         // Accessory keys bypass UIKit's normal keyboard insertion path. Notify
         // the text system after shifted input so one-shot software Shift is

@@ -257,7 +257,7 @@ final class TerminalTouchSculptedKeycap: TerminalTouchKeycap {
     override var selected: Bool { didSet { if selected != oldValue { applyState() } } }
 
     private var supportsSelection: Bool {
-        switch key.action { case .modifier, .drawer: return true; default: return false }
+        switch key.action { case .modifier, .drawer, .nextLayout: return true; default: return false }
     }
     private var motionAllowed: Bool {
         !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
