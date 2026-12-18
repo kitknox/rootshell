@@ -11,6 +11,7 @@ struct KeyHintBadge: View {
     let key: String
     let label: String
     var compact = false
+    var labelStyle: HierarchicalShapeStyle = .tertiary
 
     var body: some View {
         HStack(spacing: compact ? 4 : 6) {
@@ -21,7 +22,7 @@ struct KeyHintBadge: View {
                 .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 3))
             Text(label)
                 .font(.system(size: compact ? 10 : 12))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(labelStyle)
         }
         .accessibilityElement(children: .combine)
     }

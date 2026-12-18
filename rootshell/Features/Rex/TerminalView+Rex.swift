@@ -101,22 +101,26 @@ extension Ghostty.TerminalView {
         UIView.performWithoutAnimation {
             let host = UIHostingController(rootView: RexHostView(
                 controller: controller, disconnect: { [weak controller] in controller?.disconnect() }))
+            // The pane already reserves the docked keyboard and its toolbar.
+            host.safeAreaRegions = .container
             host.view.backgroundColor = .clear
-            host.view.translatesAutoresizingMaskIntoConstraints = false
             var responder: UIResponder? = next
             while responder != nil, !(responder is UIViewController) { responder = responder?.next }
             let parent = responder as? UIViewController
             parent?.addChild(host)
-            addSubview(host.view)
-            NSLayoutConstraint.activate([
-                host.view.leadingAnchor.constraint(equalTo: leadingAnchor),
-                host.view.trailingAnchor.constraint(equalTo: trailingAnchor),
-                host.view.topAnchor.constraint(equalTo: topAnchor),
-                host.view.bottomAnchor.constraint(equalTo: bottomAnchor)
-            ])
-            host.didMove(toParent: parent)
             rexGatewayHost = host
+            layoutRexGatewayOverlay()
+            addSubview(host.view)
+            host.didMove(toParent: parent)
         }
+    }
+
+    /// The terminal draws scrollback under the keyboard. The gateway needs
+    /// the visible pane height so its scroll view can reach the last option.
+    func layoutRexGatewayOverlay() {
+        guard let view = rexGatewayHost?.viewIfLoaded else { return }
+        let frame = bounds.divided(atDistance: bottomUnderlap, from: .maxYEdge).remainder
+        if view.frame != frame { view.frame = frame }
     }
 
     /// The block's directory on the server: where the server last found its

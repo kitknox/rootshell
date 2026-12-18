@@ -136,6 +136,7 @@ final class RexController {
         }
     }
     var gatewaySelection: String?
+    var gatewayNavigatedByKey = false
     var confirmsStop = false
     var isPresentingGatewayDialog: Bool {
         renameRequest != nil || closeRequest != nil || choosingSessionHost || confirmsStop
@@ -1115,6 +1116,10 @@ final class RexController {
     }
 
     private var openOrJoining: Set<String> { Set(attachedSessionIDs).union(attachments.keys) }
+
+    func isJoiningSession(_ id: String) -> Bool {
+        attachments[id] != nil
+    }
 
     var canJoinAll: Bool {
         isActive && !sessionList.missing(excluding: openOrJoining).isEmpty
