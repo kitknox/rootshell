@@ -15,10 +15,17 @@ extension Notification.Name {
     static let openBrowserFromConnections = Notification.Name("com.rootshell.openBrowserFromConnections")
 }
 
-/// A window with no tiled panes can still hold a floating browser.
-enum BrowserPaneOptions {
-    case tabOnly, floating, all
+extension ConnectionPlacement {
+    var browserPlacement: BrowserPlacement {
+        switch panePlacement {
+        case nil: return .tab
+        case .split(let direction): return .split(direction)
+        case .floating: return .floating
+        }
+    }
+}
 
+extension ConnectionPaneOptions {
     init(in tab: TabModel) {
         if tab.paneMove.isMerging || tab.splitTree.isEmpty {
             self = .tabOnly
@@ -35,61 +42,30 @@ enum BrowserPaneOptions {
     }
 }
 
-extension EnvironmentValues {
-    @Entry var browserPaneOptions: BrowserPaneOptions = .all
-}
-
 struct BrowserConnectView: View {
     /// Changes when the panel's top-bar Open is pressed.
     var openRequest = 0
     var onOpen: (BrowserSessionConfig, BrowserPlacement) -> Void
 
-    private enum OpenIn: String, CaseIterable, Identifiable {
-        case tab, splitRight, splitDown, floating
-        var id: String { rawValue }
-
-        /// Short, so four segments fit a phone's outer display.
-        var title: String {
-            switch self {
-            case .tab: return String(localized: "New Tab", comment: "Browser open-in choice")
-            case .splitRight: return String(localized: "Right", comment: "Browser open-in choice: split to the right")
-            case .splitDown: return String(localized: "Down", comment: "Browser open-in choice: split below")
-            case .floating: return String(localized: "Floating", comment: "Browser open-in choice: floating pane")
-            }
-        }
-
-        var placement: BrowserPlacement {
-            switch self {
-            case .tab: return .tab
-            case .splitRight: return .split(.right)
-            case .splitDown: return .split(.down)
-            case .floating: return .floating
-            }
-        }
-    }
-
     @State private var address = ""
     @State private var route = BrowserSettingsView.savedDefaultRoute()
     @State private var isPrivate = false
-    @State private var openIn: OpenIn = .tab
+    @State private var openIn: ConnectionPlacement = .newTab
     @State private var profileName = ""
     @State private var showsSave = false
     @FocusState private var addressFocused: Bool
-    @Environment(\.browserPaneOptions) private var paneOptions
+    @Environment(\.connectionPaneOptions) private var paneOptions
 
     var body: some View {
         Form {
             // At the top, as the other connection types place it, and clear of the keyboard.
             Section {
-                Picker(String(localized: "Open In", comment: "Browser connect setting"), selection: $openIn) {
-                    ForEach(OpenIn.allCases.filter { paneOptions.resolve($0.placement) == $0.placement }) {
-                        Text($0.title).tag($0)
+                ConnectionPlacementPicker(selection: $openIn, options: paneOptions.choices) { $0.displayName }
+                    .onChange(of: paneOptions) { _, options in
+                        if !options.choices.contains(openIn) { openIn = .newTab }
                     }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
             }
             Section {
                 Group {
@@ -191,7 +167,7 @@ struct BrowserConnectView: View {
         addressFocused = false
         let config = BrowserSessionConfig(sessionKey: isPrivate ? .ephemeral(UUID()) : .standard,
                                           route: route, url: url)
-        onOpen(config, paneOptions.resolve(openIn.placement))
+        onOpen(config, paneOptions.resolve(openIn.browserPlacement))
     }
 
     private func saveProfile() {

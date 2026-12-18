@@ -26,9 +26,9 @@ extension MainView {
         return terminals[selectedTabIndex].focusedPane as? BrowserPaneView
     }
 
-    var browserPaneOptions: BrowserPaneOptions {
+    var connectionPaneOptions: ConnectionPaneOptions {
         guard terminals.indices.contains(selectedTabIndex) else { return .tabOnly }
-        return BrowserPaneOptions(in: terminals[selectedTabIndex])
+        return ConnectionPaneOptions(in: terminals[selectedTabIndex])
     }
 
     func openBrowserPage(config: BrowserSessionConfig, placement: BrowserPlacement, inTabAt tabIndex: Int? = nil,
@@ -39,13 +39,13 @@ extension MainView {
         pane.isLogicallyFocused = true
         let index = tabIndex ?? selectedTabIndex
         let tab = terminals.indices.contains(index) ? terminals[index] : nil
-        let options = tab.map { BrowserPaneOptions(in: $0) } ?? .tabOnly
+        let options = tab.map { ConnectionPaneOptions(in: $0) } ?? .tabOnly
         let profileID = config.profileID
 
         switch options.resolve(placement) {
         case .split(let direction):
             guard let tab, let target = tab.focusedPane ?? tab.splitTree.first else { return }
-            insertPaneAsSplit(pane, at: target, inTab: index, direction: direction, logLabel: "Browser",
+            insertConnectionPane(pane, at: target, inTab: index, placement: .split(direction), logLabel: "Browser",
                               profileThemeSourceID: profileID)
         case .floating:
             guard let tab else { return }
@@ -84,22 +84,14 @@ extension MainView {
         openBrowserPage(config: config, placement: placement)
     }
 
-    func connectToBrowserProfile(_ profile: ConnectionProfile, splitOption: SSHConnectionView.SplitOption) {
+    func connectToBrowserProfile(_ profile: ConnectionProfile, splitOption: ConnectionPlacement) {
         let settings = profile.browserConfig ?? BrowserProfileConfig()
         let config = BrowserSessionConfig(
             sessionKey: settings.isPrivate ? .ephemeral(UUID()) : .profile(profile.id),
             profileID: profile.id,
             route: settings.route,
             url: settings.homepageURL)
-        openBrowserPage(config: config, placement: Self.placement(for: splitOption))
-    }
-
-    static func placement(for option: SSHConnectionView.SplitOption) -> BrowserPlacement {
-        switch option {
-        case .newTab: return .tab
-        case .splitRight: return .split(.right)
-        case .splitDown: return .split(.down)
-        }
+        openBrowserPage(config: config, placement: splitOption.browserPlacement)
     }
 
     /// The ports pill: a private page on the terminal's loopback forward,

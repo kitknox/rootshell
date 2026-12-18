@@ -231,15 +231,14 @@ extension MainView {
         setFocusedPane(pane, inTab: insertionIndex)
     }
 
-    /// Shared split-creation tail: resolve the split target in the selected
-    /// tab (falling back to a fresh tab when there is none), insert the new
-    /// view into the split tree, and focus it.
+    /// Insert and focus a pane in the selected tab, falling back to a new tab
+    /// when no target is available.
     ///
     /// `configFor` receives the resolved split target because local-shell
     /// splits inherit the target's working directory; other protocols ignore
     /// it and return a fixed config.
-    private func openTerminalSplit(
-        direction: SplitTree<SplitPaneView>.NewDirection,
+    private func openTerminalPane(
+        placement: ConnectionPanePlacement,
         logLabel: String,
         sourceProfileID: UUID? = nil,
         startupCommand: String? = nil,
@@ -277,25 +276,25 @@ extension MainView {
 
         newTerminalView.pendingStartupCommand = startupCommand
 
-        insertPaneAsSplit(
+        insertConnectionPane(
             newTerminalView,
             at: targetPane,
             inTab: selectedTabIndex,
-            direction: direction,
+            placement: placement,
             logLabel: logLabel,
             profileThemeSourceID: sourceProfileID
         )
     }
 
-    /// Pane-typed split insertion core: stamp `containingTabID`, insert the
+    /// For both tiled and floating panes, stamp `containingTabID`, insert the
     /// pane into the tab's split tree at the target, and focus it. Same
     /// pre-insertion setup contract as `insertPaneAsTab`; non-terminal panes
     /// (VNC) call this directly with their own factory.
-    func insertPaneAsSplit(
+    func insertConnectionPane(
         _ pane: SplitPaneView,
         at targetPane: SplitPaneView,
         inTab tabIndex: Int,
-        direction: SplitTree<SplitPaneView>.NewDirection,
+        placement: ConnectionPanePlacement,
         logLabel: String,
         profileThemeSourceID: UUID? = nil
     ) {
@@ -306,11 +305,13 @@ extension MainView {
         }
         pane.containingTabID = tab.id
 
-        // Insert the new split and set focus
         do {
-            if tab.isMultiplexerWindow, pane is any ConnectionPane {
+            switch placement {
+            case .floating:
+                LocalFloatingPanes.shared.addLayer(holding: pane, to: tab)
+            case .split(let direction) where tab.isMultiplexerWindow && pane is any ConnectionPane:
                 tab.splitTree = try tab.splitTree.insertingMultiplexerPane(pane, beside: targetPane, direction: direction)
-            } else {
+            case .split(let direction):
                 tab.splitTree = try tab.splitTree.insert(view: pane, at: targetPane, direction: direction)
             }
 
@@ -344,9 +345,9 @@ extension MainView {
         openTerminalTab(config: .mosh(config), title: config.sshConfig.displayName, sourceProfileID: sourceProfileID)
     }
 
-    func createMoshSplit(with config: MoshConfig, direction: SplitTree<SplitPaneView>.NewDirection, sourceProfileID: UUID? = nil) {
-        openTerminalSplit(
-            direction: direction,
+    func createMoshConnectionPane(with config: MoshConfig, placement: ConnectionPanePlacement, sourceProfileID: UUID? = nil) {
+        openTerminalPane(
+            placement: placement,
             logLabel: "Mosh",
             sourceProfileID: sourceProfileID,
             configFor: { _ in .mosh(config) },
@@ -359,9 +360,9 @@ extension MainView {
         openTerminalTab(config: .trzsz(config), title: config.sshConfig.displayName, sourceProfileID: sourceProfileID)
     }
 
-    func createTrzszSplit(with config: TrzszConfig, direction: SplitTree<SplitPaneView>.NewDirection, sourceProfileID: UUID? = nil) {
-        openTerminalSplit(
-            direction: direction,
+    func createTrzszConnectionPane(with config: TrzszConfig, placement: ConnectionPanePlacement, sourceProfileID: UUID? = nil) {
+        openTerminalPane(
+            placement: placement,
             logLabel: "Trzsz",
             sourceProfileID: sourceProfileID,
             configFor: { _ in .trzsz(config) },
@@ -584,12 +585,9 @@ extension MainView {
                     suppressesTabBarAnimation: true, startupCommand: local.startupCommand
                 )
             }
-            switch splitOption {
-            case .newTab:
-                openTab()
-            case .splitRight, .splitDown:
-                self.openTerminalSplit(
-                    direction: splitOption == .splitRight ? .right : .down,
+            if let placement = splitOption.panePlacement {
+                self.openTerminalPane(
+                    placement: placement,
                     logLabel: "local profile", sourceProfileID: profile.id,
                     startupCommand: local.startupCommand,
                     configFor: { pane in
@@ -597,6 +595,8 @@ extension MainView {
                     },
                     fallbackToTab: openTab
                 )
+            } else {
+                openTab()
             }
         }
     }
@@ -667,15 +667,15 @@ extension MainView {
         )
     }
 
-    func createLocalShellSplit(direction: SplitTree<SplitPaneView>.NewDirection) {
-        performLocalShellAction(description: "create a local shell split") {
-            self.createLocalShellSplitInternal(direction: direction)
+    func createLocalShellConnectionPane(placement: ConnectionPanePlacement) {
+        performLocalShellAction(description: "open a local shell pane") {
+            self.createLocalShellConnectionPaneInternal(placement: placement)
         }
     }
 
-    func createLocalShellSplitInternal(direction: SplitTree<SplitPaneView>.NewDirection) {
-        openTerminalSplit(
-            direction: direction,
+    func createLocalShellConnectionPaneInternal(placement: ConnectionPanePlacement) {
+        openTerminalPane(
+            placement: placement,
             logLabel: "local shell",
             // Local splits inherit the working directory from the resolved
             // split target (not the tab's focused terminal at call time).
@@ -697,9 +697,9 @@ extension MainView {
         )
     }
 
-    func createKubernetesNodeShellSplit(with config: KubernetesNodeShellConfig, direction: SplitTree<SplitPaneView>.NewDirection) {
-        openTerminalSplit(
-            direction: direction,
+    func createKubernetesNodeShellConnectionPane(with config: KubernetesNodeShellConfig, placement: ConnectionPanePlacement) {
+        openTerminalPane(
+            placement: placement,
             logLabel: "Kubernetes node shell",
             configFor: { _ in .kubernetes(config) },
             fallbackToTab: { self.createKubernetesNodeShellTab(with: config) }
@@ -718,9 +718,9 @@ extension MainView {
         )
     }
 
-    func createConsoleSplit(with config: ConsoleConfig, direction: SplitTree<SplitPaneView>.NewDirection) {
-        openTerminalSplit(
-            direction: direction,
+    func createConsoleConnectionPane(with config: ConsoleConfig, placement: ConnectionPanePlacement) {
+        openTerminalPane(
+            placement: placement,
             logLabel: "console",
             configFor: { _ in .console(config) },
             fallbackToTab: { self.createConsoleTab(with: config) }
@@ -743,9 +743,9 @@ extension MainView {
         )
     }
 
-    func createEC2ConsoleSplit(with config: EC2ConsoleConfig, direction: SplitTree<SplitPaneView>.NewDirection) {
-        openTerminalSplit(
-            direction: direction,
+    func createEC2ConsoleConnectionPane(with config: EC2ConsoleConfig, placement: ConnectionPanePlacement) {
+        openTerminalPane(
+            placement: placement,
             logLabel: "EC2 console",
             configFor: { _ in .ec2Console(config) },
             fallbackToTab: { self.createEC2ConsoleTab(with: config) }
@@ -1217,9 +1217,9 @@ extension MainView {
 
 extension MainView {
 
-    func createSSHSplit(with config: SSHConfig, direction: SplitTree<SplitPaneView>.NewDirection, sourceProfileID: UUID? = nil) {
-        openTerminalSplit(
-            direction: direction,
+    func createSSHConnectionPane(with config: SSHConfig, placement: ConnectionPanePlacement, sourceProfileID: UUID? = nil) {
+        openTerminalPane(
+            placement: placement,
             logLabel: "SSH",
             sourceProfileID: sourceProfileID,
             configFor: { _ in .ssh(config) },

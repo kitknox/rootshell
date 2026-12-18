@@ -155,11 +155,11 @@ extension MainView {
     func createSplit(direction: SplitTree<SplitPaneView>.NewDirection, startDirectory: String? = nil) {
         guard terminals.indices.contains(selectedTabIndex) else { return }
         if let vnc = terminals[selectedTabIndex].focusedPane as? VNCPaneView {
-            createVNCSplit(with: vnc.config, direction: direction, sourceProfileID: vnc.sourceProfileID)
+            createVNCConnectionPane(with: vnc.config, placement: .split(direction), sourceProfileID: vnc.sourceProfileID)
             return
         }
         if let kvm = terminals[selectedTabIndex].focusedPane as? KVMPaneView {
-            createKVMSplit(with: kvm.config, direction: direction, sourceProfileID: kvm.sourceProfileID)
+            createKVMConnectionPane(with: kvm.config, placement: .split(direction), sourceProfileID: kvm.sourceProfileID)
             return
         }
         if let browser = terminals[selectedTabIndex].focusedPane as? BrowserPaneView {

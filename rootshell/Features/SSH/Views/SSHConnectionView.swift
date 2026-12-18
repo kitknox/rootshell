@@ -28,6 +28,22 @@ struct ConnectionSectionRequest: Equatable {
     }
 }
 
+enum ConnectionPanePlacement: Equatable {
+    case split(SplitTree<SplitPaneView>.NewDirection)
+    case floating
+}
+
+extension ConnectionPlacement {
+    var panePlacement: ConnectionPanePlacement? {
+        switch self {
+        case .newTab: return nil
+        case .splitRight: return .split(.right)
+        case .splitDown: return .split(.down)
+        case .floating: return .floating
+        }
+    }
+}
+
 /// View for creating a new SSH connection
 struct SSHConnectionView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -49,6 +65,7 @@ struct SSHConnectionView: View {
     // Split option for how to open the connection
     // (internal: shared with the Screen Sharing form extension)
     @State var quickConnectProfile: ConnectionProfile?
+    @Environment(\.connectionPaneOptions) private var paneOptions
     @State var splitOption: SplitOption = .newTab
     @State private var profileInNewWindow = false
 
@@ -453,20 +470,8 @@ struct SSHConnectionView: View {
         }
     }
 
-    enum SplitOption: String, CaseIterable {
-        case newTab = "New Tab"
-        case splitRight = "Split Right"
-        case splitDown = "Split Down"
-        
-        var displayName: String {
-            switch self {
-            case .newTab: return String(localized: "New Tab")
-            case .splitRight: return String(localized: "Split Right")
-            case .splitDown: return String(localized: "Split Down")
-            }
-        }
-    }
-    
+    typealias SplitOption = ConnectionPlacement
+
     enum AuthType: String, CaseIterable {
         case password = "Password"
         case key = "SSH Key"
@@ -501,6 +506,9 @@ struct SSHConnectionView: View {
     var body: some View {
         NavigationStack(path: $inlineProfilesPath) {
             navigationStackContent
+        }
+        .onChange(of: paneOptions) { _, options in
+            if !options.choices.contains(splitOption) { splitOption = .newTab }
         }
         .onChange(of: sectionRequest) { _, request in
             if let type = request?.destination(in: visibleConnectionTypes, current: connectionType) {
@@ -1497,12 +1505,14 @@ struct SSHConnectionView: View {
                 if case .current(let option) = value { splitOption = option }
             }
         )
+        var choices = paneOptions.choices.map(ProfilePlacement.current)
+        choices.insert(.newWindow, at: 1)
         return openAsHeader {
-            Picker("Open As", selection: placement) {
-                Text("New Tab").tag(ProfilePlacement.current(.newTab))
-                Text("New Window").tag(ProfilePlacement.newWindow)
-                Text("Right").tag(ProfilePlacement.current(.splitRight))
-                Text("Down").tag(ProfilePlacement.current(.splitDown))
+            ConnectionPlacementPicker(selection: placement, options: choices) { choice in
+                switch choice {
+                case .current(let option): return option.displayName
+                case .newWindow: return String(localized: "New Window")
+                }
             }
         }
     }
@@ -1510,18 +1520,13 @@ struct SSHConnectionView: View {
     // Shared with the Screen Sharing form (SSHConnectionView+VNC.swift).
     var compactOpenAsHeader: some View {
         openAsHeader {
-            Picker("Open As", selection: $splitOption) {
-                ForEach(SplitOption.allCases, id: \.self) { option in
-                    Text(option.displayName).tag(option)
-                }
-            }
+            ConnectionPlacementPicker(selection: $splitOption, options: paneOptions.choices) { $0.displayName }
         }
     }
 
     private func openAsHeader<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 0) {
             content()
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(sheetThemeColors?.background ?? Color(.systemGroupedBackground))

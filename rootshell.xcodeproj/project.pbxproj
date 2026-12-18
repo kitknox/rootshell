@@ -353,6 +353,7 @@
 		634E1E48B09AF882843F1E3D /* SessionActivityWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47LA00022F360000AABB0002 /* SessionActivityWidgetExtension.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		662CF0D376DF52830CF03170 /* HelixKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47HLX0012FD00000AABB0001 /* HelixKit */; };
 		6732145A59984DB4A3E5F3DD /* joe in CopyFiles */ = {isa = PBXBuildFile; fileRef = 992A6D1173F54B70A4EDBA3E /* joe */; platformFilters = (ios, xros, ); };
+		BC8D9C2CA7364122B84A32AA /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A32BB /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift */; };
 		6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */; };
 		6F56BECFE9E124072519705C /* joe in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47JOE0012FA00000AABB0001 /* joe */; settings = {ATTRIBUTES = (Weak, ); }; };
 		7F940B9B20177E5C2E69B243 /* AppIconRadicalMonoDark.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A100052F9D0BCD009B5D30 /* AppIconRadicalMonoDark.icon */; };
@@ -878,6 +879,7 @@
 		5245580000000000000000D4 /* rootshell/Features/Rex/RexCopyCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexCopyCommand.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D5 /* rootshell/Features/Rex/RexScreenPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexScreenPaths.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D6 /* rootshell/Features/Rex/Protocol/RexKeyBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexKeyBindings.swift; sourceTree = SOURCE_ROOT; };
+		BC8D9C2CA7364122B84A32BB /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift; sourceTree = SOURCE_ROOT; };
 		6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift; sourceTree = SOURCE_ROOT; };
 		863ACE57000000000000C7BD /* rootshell/Features/VNC/Views/VNCPictureLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/Views/VNCPictureLifecycle.swift; sourceTree = SOURCE_ROOT; };
 		992A6D1173F54B70A4EDBA3E /* joe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = joe; path = Resources/joe; sourceTree = "<group>"; };
@@ -1593,6 +1595,7 @@
 				4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */,
 				ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */,
 				ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */,
+				BC8D9C2CA7364122B84A32BB /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift */,
 				6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */,
 				FBD991A9CCD341A982AE45BB /* rootshell/UI/Tabs/TabHoverInput.swift */,
 				4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */,
@@ -2729,6 +2732,7 @@
 				4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */,
 				ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */,
 				ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */,
+				BC8D9C2CA7364122B84A32AA /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift in Sources */,
 				6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */,
 				FBD991A9CCD341A982AE45AA /* rootshell/UI/Tabs/TabHoverInput.swift in Sources */,
 				4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */,

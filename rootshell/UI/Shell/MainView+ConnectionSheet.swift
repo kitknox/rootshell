@@ -181,24 +181,18 @@ extension MainView {
                 reconnectTerminal(for: request, with: config)
             } else {
                 // Creating new connection - check split option
-                switch splitOption {
-                case .newTab:
+                if let placement = splitOption.panePlacement {
+                    createSSHConnectionPane(with: config, placement: placement)
+                } else {
                     createSSHTab(with: config)
-                case .splitRight:
-                    createSSHSplit(with: config, direction: .right)
-                case .splitDown:
-                    createSSHSplit(with: config, direction: .down)
                 }
             }
         } else {
             // Local shell
-            switch splitOption {
-            case .newTab:
+            if let placement = splitOption.panePlacement {
+                createLocalShellConnectionPane(placement: placement)
+            } else {
                 createLocalShellTab()
-            case .splitRight:
-                createLocalShellSplit(direction: .right)
-            case .splitDown:
-                createLocalShellSplit(direction: .down)
             }
         }
         // Clear reconnection state
@@ -207,24 +201,18 @@ extension MainView {
     }
 
     private func handleMoshConnection(config: MoshConfig, splitOption: SSHConnectionView.SplitOption) {
-        switch splitOption {
-        case .newTab:
+        if let placement = splitOption.panePlacement {
+            createMoshConnectionPane(with: config, placement: placement)
+        } else {
             createMoshTab(with: config)
-        case .splitRight:
-            createMoshSplit(with: config, direction: .right)
-        case .splitDown:
-            createMoshSplit(with: config, direction: .down)
         }
     }
 
     private func handleTrzszConnection(config: TrzszConfig, splitOption: SSHConnectionView.SplitOption) {
-        switch splitOption {
-        case .newTab:
+        if let placement = splitOption.panePlacement {
+            createTrzszConnectionPane(with: config, placement: placement)
+        } else {
             createTrzszTab(with: config)
-        case .splitRight:
-            createTrzszSplit(with: config, direction: .right)
-        case .splitDown:
-            createTrzszSplit(with: config, direction: .down)
         }
     }
 
@@ -268,48 +256,35 @@ extension MainView {
         sourceProfileID: UUID? = nil,
         passwordHandoff: RemoteScreenPasswordHandoff? = nil
     ) {
-        switch splitOption {
-        case .newTab:
+        if let placement = splitOption.panePlacement {
+            createVNCConnectionPane(
+                with: config, placement: placement, sourceProfileID: sourceProfileID, passwordHandoff: passwordHandoff)
+        } else {
             createVNCTab(with: config, sourceProfileID: sourceProfileID, passwordHandoff: passwordHandoff)
-        case .splitRight:
-            createVNCSplit(
-                with: config, direction: .right, sourceProfileID: sourceProfileID, passwordHandoff: passwordHandoff)
-        case .splitDown:
-            createVNCSplit(
-                with: config, direction: .down, sourceProfileID: sourceProfileID, passwordHandoff: passwordHandoff)
         }
     }
 
     private func handleKubernetesConnection(config: KubernetesNodeShellConfig, splitOption: SSHConnectionView.SplitOption) {
-        switch splitOption {
-        case .newTab:
+        if let placement = splitOption.panePlacement {
+            createKubernetesNodeShellConnectionPane(with: config, placement: placement)
+        } else {
             createKubernetesNodeShellTab(with: config)
-        case .splitRight:
-            createKubernetesNodeShellSplit(with: config, direction: .right)
-        case .splitDown:
-            createKubernetesNodeShellSplit(with: config, direction: .down)
         }
     }
     
     private func handleConsoleConnection(config: ConsoleConfig, splitOption: SSHConnectionView.SplitOption) {
-        switch splitOption {
-        case .newTab:
+        if let placement = splitOption.panePlacement {
+            createConsoleConnectionPane(with: config, placement: placement)
+        } else {
             createConsoleTab(with: config)
-        case .splitRight:
-            createConsoleSplit(with: config, direction: .right)
-        case .splitDown:
-            createConsoleSplit(with: config, direction: .down)
         }
     }
     
     private func handleEC2ConsoleConnection(config: EC2ConsoleConfig, splitOption: SSHConnectionView.SplitOption) {
-        switch splitOption {
-        case .newTab:
+        if let placement = splitOption.panePlacement {
+            createEC2ConsoleConnectionPane(with: config, placement: placement)
+        } else {
             createEC2ConsoleTab(with: config)
-        case .splitRight:
-            createEC2ConsoleSplit(with: config, direction: .right)
-        case .splitDown:
-            createEC2ConsoleSplit(with: config, direction: .down)
         }
     }
 
@@ -533,13 +508,10 @@ extension MainView {
                 ConnectionProfileManager.shared.profile(for: $0)?.moshUDPPorts
             }
             let moshConfig = MoshConfig(sshConfig: config, udpPorts: ports ?? MoshConfig.preferredUDPPorts)
-            switch splitOption {
-            case .newTab:
+            if let placement = splitOption.panePlacement {
+                createMoshConnectionPane(with: moshConfig, placement: placement, sourceProfileID: sourceProfileID)
+            } else {
                 createMoshTab(with: moshConfig, sourceProfileID: sourceProfileID)
-            case .splitRight:
-                createMoshSplit(with: moshConfig, direction: .right, sourceProfileID: sourceProfileID)
-            case .splitDown:
-                createMoshSplit(with: moshConfig, direction: .down, sourceProfileID: sourceProfileID)
             }
         case .trzsz:
             // Create Trzsz connection with profile overrides
@@ -552,23 +524,17 @@ extension MainView {
                 mtu: trzszMTU ?? 0,
                 connectTimeoutSec: sourceProfileID.flatMap { ConnectionProfileManager.shared.profile(for: $0)?.trzszConnectTimeoutSec }
             )
-            switch splitOption {
-            case .newTab:
+            if let placement = splitOption.panePlacement {
+                createTrzszConnectionPane(with: trzszConfig, placement: placement, sourceProfileID: sourceProfileID)
+            } else {
                 createTrzszTab(with: trzszConfig, sourceProfileID: sourceProfileID)
-            case .splitRight:
-                createTrzszSplit(with: trzszConfig, direction: .right, sourceProfileID: sourceProfileID)
-            case .splitDown:
-                createTrzszSplit(with: trzszConfig, direction: .down, sourceProfileID: sourceProfileID)
             }
         case .ssh:
             // Create SSH connection
-            switch splitOption {
-            case .newTab:
+            if let placement = splitOption.panePlacement {
+                createSSHConnectionPane(with: config, placement: placement, sourceProfileID: sourceProfileID)
+            } else {
                 createSSHTab(with: config, sourceProfileID: sourceProfileID)
-            case .splitRight:
-                createSSHSplit(with: config, direction: .right, sourceProfileID: sourceProfileID)
-            case .splitDown:
-                createSSHSplit(with: config, direction: .down, sourceProfileID: sourceProfileID)
             }
         case .vnc:
             // VNC doesn't ride an SSHConfig; recover the profile's real

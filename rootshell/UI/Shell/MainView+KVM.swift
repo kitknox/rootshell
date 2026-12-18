@@ -45,9 +45,9 @@ extension MainView {
         insertPaneAsTab(pane, title: config.displayName, profileThemeSourceID: sourceProfileID)
     }
 
-    func createKVMSplit(
+    func createKVMConnectionPane(
         with config: KVMConnectionConfig,
-        direction: SplitTree<SplitPaneView>.NewDirection,
+        placement: ConnectionPanePlacement,
         sourceProfileID: UUID? = nil,
         passwordHandoff: RemoteScreenPasswordHandoff? = nil
     ) {
@@ -65,11 +65,11 @@ extension MainView {
             return
         }
         let pane = makeKVMPane(config: config, sourceProfileID: sourceProfileID, passwordHandoff: passwordHandoff)
-        insertPaneAsSplit(
+        insertConnectionPane(
             pane,
             at: targetPane,
             inTab: selectedTabIndex,
-            direction: direction,
+            placement: placement,
             logLabel: "KVM",
             profileThemeSourceID: sourceProfileID
         )
@@ -83,13 +83,10 @@ extension MainView {
         sourceProfileID: UUID? = nil
     ) {
         let handoff = VNCPasswordManager.kvm.takeEphemeralPassword(for: config.passwordKey)
-        switch splitOption {
-        case .newTab:
+        if let placement = splitOption.panePlacement {
+            createKVMConnectionPane(with: config, placement: placement, sourceProfileID: sourceProfileID, passwordHandoff: handoff)
+        } else {
             createKVMTab(with: config, sourceProfileID: sourceProfileID, passwordHandoff: handoff)
-        case .splitRight:
-            createKVMSplit(with: config, direction: .right, sourceProfileID: sourceProfileID, passwordHandoff: handoff)
-        case .splitDown:
-            createKVMSplit(with: config, direction: .down, sourceProfileID: sourceProfileID, passwordHandoff: handoff)
         }
     }
 

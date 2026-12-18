@@ -56,11 +56,11 @@ extension MainView {
         insertPaneAsTab(pane, title: config.displayName, profileThemeSourceID: sourceProfileID)
     }
 
-    /// Open a Screen Sharing session as a split of the focused pane in the
+    /// Open a Screen Sharing session in a tiled or floating pane in the
     /// selected tab, falling back to a new tab when there is none.
-    func createVNCSplit(
+    func createVNCConnectionPane(
         with config: VNCConnectionConfig,
-        direction: SplitTree<SplitPaneView>.NewDirection,
+        placement: ConnectionPanePlacement,
         sourceProfileID: UUID? = nil,
         passwordHandoff: RemoteScreenPasswordHandoff? = nil
     ) {
@@ -82,11 +82,11 @@ extension MainView {
         }
 
         let pane = makeVNCPane(config: config, sourceProfileID: sourceProfileID, passwordHandoff: passwordHandoff)
-        insertPaneAsSplit(
+        insertConnectionPane(
             pane,
             at: targetPane,
             inTab: selectedTabIndex,
-            direction: direction,
+            placement: placement,
             logLabel: "VNC",
             profileThemeSourceID: sourceProfileID
         )

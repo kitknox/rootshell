@@ -187,14 +187,11 @@ struct ProfilesBrowser: View {
         ScrollViewReader { scrollProxy in
             List {
                 if !embedded {
-                    Section("Open As") {
-                        Picker("Open As", selection: $splitOption) {
-                            ForEach(SSHConnectionView.SplitOption.allCases, id: \.self) { option in
-                                Text(option.rawValue).tag(option)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .themedRow()
+                    Section {
+                        ConnectionPlacementPicker(
+                            selection: $splitOption, options: SSHConnectionView.SplitOption.allCases
+                        ) { $0.displayName }
+                            .themedRow()
                     }
                 }
 
