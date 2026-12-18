@@ -171,7 +171,14 @@ class KeyboardToolbarManager {
     /// A key's glyph color as hex: its own, else the toolbar's. nil keeps the
     /// surface's own ink. Every surface resolves colors here.
     func glyphColorHex(for slot: KeySlot) -> String? {
-        ownGlyphColorHex(for: slot) ?? glyphColorHex(for: slot.glyphKind)
+        if let color = ownGlyphColorHex(for: slot) { return color }
+        guard glyphColoring == .standard else { return glyphColorHex(for: slot.glyphKind) }
+        switch slot {
+        case .builtIn(.tabSwitcher): return "FF9500"
+        case .builtIn(.arrowDrawerToggle): return "30B0C7"
+        case .builtIn(.gitDiff): return "96FF41"
+        default: return nil
+        }
     }
 
     /// The color set on this one key, on every toolbar that places it.
