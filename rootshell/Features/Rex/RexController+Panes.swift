@@ -240,14 +240,19 @@ extension RexController {
         guard tab.rexWindowLabel == nil,
               let pane = tab.focusedTerminal ?? tab.splitTree.terminalLeaves.first,
               TabModel.shouldUseFallbackTitle(pane.title),
-              let title = displayTitle(of: pane) else { return }
+              let title = directoryTitle(of: pane) else { return }
         tab.applyResolvedTitle(title)
     }
 
-    /// What a pane is called: the title its program set, else where it is working.
+    /// Pane labels take precedence over program titles and working directories.
     func displayTitle(of pane: Ghostty.TerminalView) -> String? {
+        if let label = pane.rexPaneLabel { return label }
         if !TabModel.shouldUseFallbackTitle(pane.title) { return pane.title }
-        return pane.rexPaneBinding.flatMap { blockDirectories[$0.blockID] }.map(Self.directoryTitle)
+        return directoryTitle(of: pane)
+    }
+
+    private func directoryTitle(of pane: Ghostty.TerminalView) -> String? {
+        pane.rexPaneBinding.flatMap { blockDirectories[$0.blockID] }.map(Self.directoryTitle)
     }
 
     private func refreshTitle(ofTabShowing blockID: String) {

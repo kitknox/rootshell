@@ -233,6 +233,13 @@ nonisolated struct RexBlock: Decodable, Equatable, Sendable {
     let owner: String?
 
     var isTerminal: Bool { creatorName == Rex.terminalCreator }
+
+    /// New blocks use the flavor suffix. Clearing a label restores a generated ID.
+    var paneLabel: String? {
+        guard let label, !label.isEmpty, label != "Block \(blockId.suffix(8))",
+              label != flavor?.split(separator: ".").last.map(String.init) else { return nil }
+        return label
+    }
 }
 
 nonisolated struct RexLayer: Decodable, Equatable, Sendable {

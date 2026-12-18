@@ -266,6 +266,12 @@ struct VerticalTabSidebar: View {
     let onSelectTab: (UUID) -> Void
     /// Selects the containing tab and focuses one exact split pane.
     let onSelectPane: (UUID, UUID) -> Void
+    enum PaneAction {
+        case focus, split(TabModel.PaneTree.NewDirection), zoom(Bool), close
+        case move(PaneTabMove.Destination), rearrange(SplitPaneView, PaneDropZone)
+    }
+    let onPaneAction: (TabModel, SplitPaneView, PaneAction) -> Void
+    let paneTabMove: (TabModel) -> PaneTabMove
     let onCloseTab: (UUID) -> Void
     /// Live reorder of tmux/herdr siblings within their slots; local-only until
     /// `onReorderEnded` commits to the server.
@@ -311,6 +317,8 @@ struct VerticalTabSidebar: View {
     @State private var collapsedGroups: Set<String> = TabSidebarGroupCollapseStore.load()
 
     @State private var tmuxDialogs = TmuxTabDialogCoordinator()
+    @State private var renameTarget: SplitPaneView?
+    @State private var paneName = ""
     @State private var herdrDialogs = HerdrTabDialogCoordinator()
 
     // Keys route through the UIKit-backed `SidebarSearchField`, not `.onKeyPress`.
@@ -430,8 +438,8 @@ struct VerticalTabSidebar: View {
         case flat
         case gatewayHeader(collapsed: Bool, windowCount: Int, ownerID: UUID)
         case windowRow
-        /// A pane-scoped agent card nested beneath a multi-pane tab.
-        case agentPane(paneID: UUID)
+        /// A split leaf, including idle shells with no agent or foreground program.
+        case pane(paneID: UUID)
         /// `tab` is the gateway tab, so the row id is kind-disambiguated.
         /// (id=tmux-hidden-windows)
         case hiddenHeader(ownerID: UUID, count: Int, expanded: Bool)
@@ -486,7 +494,7 @@ struct VerticalTabSidebar: View {
             if case .herdrWorkspaceHeader(let ownerID, let workspaceId, _, _, _) = kind {
                 return "herdr-ws-\(ownerID.uuidString)-\(workspaceId)"
             }
-            if case .agentPane(let paneID) = kind {
+            if case .pane(let paneID) = kind {
                 return "pane-\(tab.id.uuidString)-\(paneID.uuidString)"
             }
             // A Rex server's header can share its tab with that tab's own
@@ -503,7 +511,7 @@ struct VerticalTabSidebar: View {
                 return .none
             case .flat:
                 return .local
-            case .gatewayHeader, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
+            case .gatewayHeader, .pane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
                     .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return .none
             case .windowRow:
@@ -535,7 +543,7 @@ struct VerticalTabSidebar: View {
                     return .rex(ownerID: ownerID, sessionID: "")
                 }
                 return tab.isHerdrGateway ? .herdr(ownerID: ownerID) : .tmux(ownerID: ownerID)
-            case .flat, .windowRow, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
+            case .flat, .windowRow, .pane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
                     .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return nil
             }
@@ -610,9 +618,9 @@ struct VerticalTabSidebar: View {
                 loadGroupOrder()
                 // @State survives presentations; onAppear fires on each open.
                 isPanelVisible = true
-                highlightedRowID = tabsModel.selectedTabID?.uuidString
-                if let selectedID = tabsModel.selectedTabID {
-                    proxy.scrollTo(selectedID.uuidString, anchor: .center)
+                highlightedRowID = selectedRowID(in: rows)
+                if let highlightedRowID {
+                    proxy.scrollTo(highlightedRowID, anchor: .center)
                 }
                 if !isDocked {
                     requestSearchFocus()
@@ -643,6 +651,16 @@ struct VerticalTabSidebar: View {
         .background(sidebarShortcutCatchers)
         .tmuxTabDialogs(coordinator: tmuxDialogs, controller: tmuxController)
         .herdrTabDialogs(coordinator: herdrDialogs)
+        .alert("Rename Pane", isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } }
+        ), presenting: renameTarget) { pane in
+            TextField("Pane title", text: $paneName)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { renamePane(pane) }
+        } message: { _ in
+            Text("Leave blank to restore the automatic title.")
+        }
         .sheet(item: $dashboardRequest) { request in
             TmuxSessionDashboardView(controller: request.controller)
                 .themedSheet(
@@ -963,7 +981,7 @@ struct VerticalTabSidebar: View {
                     DispatchQueue.main.async {
                         searchFieldFocused = focused
                         if focused {
-                            highlightedRowID = tabsModel.selectedTabID?.uuidString
+                            highlightedRowID = selectedRowID(in: rows)
                         }
                     }
                 }
@@ -1065,11 +1083,20 @@ struct VerticalTabSidebar: View {
         ))
     }
 
+    private func selectedRowID(in rows: [SidebarRow]) -> String? {
+        guard let tab = tabsModel.selectedTab else { return nil }
+        if let pane = tab.focusedPane,
+           let row = rows.first(where: { $0.tab === tab && $0.kind == .pane(paneID: pane.uuid) }) {
+            return row.id
+        }
+        return tab.id.uuidString
+    }
+
     private func moveHighlight(by delta: Int, rows: [SidebarRow], proxy: ScrollViewProxy) {
         guard !rows.isEmpty else { return }
         let currentIndex = highlightedRowID.flatMap { id in rows.firstIndex(where: { $0.id == id }) }
-            ?? tabsModel.selectedTabID.flatMap { id in
-                rows.firstIndex(where: { $0.id == id.uuidString })
+            ?? selectedRowID(in: rows).flatMap { id in
+                rows.firstIndex(where: { $0.id == id })
             }
             ?? (delta > 0 ? -1 : rows.count)
         let next = max(0, min(rows.count - 1, currentIndex + delta))
@@ -1176,7 +1203,7 @@ struct VerticalTabSidebar: View {
                     collapsedProjects.insert(key)
                 }
             }
-        case .agentPane(let paneID):
+        case .pane(let paneID):
             selectionRevealSkipID = row.tab.id
             onSelectPane(row.tab.id, paneID)
         case .herdrCoreTerminal(let ownerID, let address):
@@ -1431,8 +1458,8 @@ struct VerticalTabSidebar: View {
                     rollup: rollup,
                     isHighlighted: isHighlighted
                 )
-            case .agentPane(let paneID):
-                SidebarPaneRowItem(
+            case .pane(let paneID):
+                let item = SidebarPaneRowItem(
                     tab: row.tab,
                     paneID: paneID,
                     attentionBadgesEnabled: attentionBadgesEnabled,
@@ -1443,6 +1470,11 @@ struct VerticalTabSidebar: View {
                     metrics: metrics,
                     accentTint: accentTint
                 )
+                SidebarContextMenuRow(identity: menuRowIdentity(for: row, presentation: item)) {
+                    item
+                } menu: {
+                    paneRowMenu(for: row.tab, paneID: paneID)
+                }
                 .equatable()
                 .onTapGesture {
                     highlightedRowID = row.id
@@ -1665,7 +1697,7 @@ struct VerticalTabSidebar: View {
                     accentTint: accentTint,
                     onClose: {}
                 )
-            case .agentPane, .hiddenHeader, .projectHeader, .herdrWorkspaceHeader, .herdrCoreTerminal:
+            case .pane, .hiddenHeader, .projectHeader, .herdrWorkspaceHeader, .herdrCoreTerminal:
                 EmptyView()
             }
         }
@@ -1713,7 +1745,7 @@ struct VerticalTabSidebar: View {
             switch row.kind {
             case .projectHeader, .flat, .windowRow:
                 return true
-            case .groupHeader, .gatewayHeader, .agentPane, .hiddenHeader,
+            case .groupHeader, .gatewayHeader, .pane, .hiddenHeader,
                     .hiddenWindowRow, .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return false
             }
@@ -1725,6 +1757,125 @@ struct VerticalTabSidebar: View {
     }
 
     // MARK: Context Menus
+
+    @ViewBuilder
+    private func sidebarMoveMenu(tab: TabModel, pane: SplitPaneView) -> some View {
+        let _ = tab.paneMove.menuRevision
+        if let controller = RexController.controller(forTab: tab),
+           let merge = RexTabMerge(tab: tab, controller: controller) {
+            merge.tabMenu
+        } else {
+            let choices = paneTabMove(tab).sidebarDestinations(for: pane)
+            if choices.newTab || !choices.tabs.isEmpty {
+                Menu("Move Pane to Tab", systemImage: "rectangle.on.rectangle") {
+                    if choices.newTab {
+                        Button("New Tab", systemImage: "plus.square") {
+                            onPaneAction(tab, pane, .move(.newTab))
+                        }
+                        if !choices.tabs.isEmpty { Divider() }
+                    }
+                    ForEach(choices.tabs) { choice in
+                        Button(choice.title) { onPaneAction(tab, pane, .move(.tab(choice.id))) }
+                    }
+                }
+            }
+        }
+        if let root = tab.splitTree.root, root.contains(pane) {
+            let panes = root.leaves()
+            let targets = panes.filter { PaneMoveEligibility.allows(pane, $0) }
+            if !targets.isEmpty {
+                Menu("Rearrange Pane", systemImage: "arrow.up.and.down.and.arrow.left.and.right") {
+                    ForEach(targets, id: \.uuid) { target in
+                        if targets.count == 1 {
+                            rearrangeActions(tab: tab, pane: pane, target: target)
+                        } else {
+                            let index = (panes.firstIndex(of: target) ?? 0) + 1
+                            let name = FloatingPanes.title(of: target) ?? String(localized: "Pane")
+                            Menu("\(index)  ·  \(name)") {
+                                rearrangeActions(tab: tab, pane: pane, target: target)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rearrangeActions(tab: TabModel, pane: SplitPaneView, target: SplitPaneView) -> some View {
+        let swapOnly = PaneMoveEligibility.kind(pane, target) == .swapOnly
+        ForEach(PaneDropZone.allCases, id: \.self) { zone in
+            if !swapOnly || zone == .swap {
+                Button(zone.title, systemImage: zone.symbol) {
+                    onPaneAction(tab, pane, .rearrange(target, zone))
+                }
+            }
+        }
+    }
+
+    private func renamePane(_ pane: SplitPaneView) {
+        guard let id = pane.containingTabID, let tab = tabsModel.tab(withID: id),
+              tab.splitTree.contains(pane) else { return }
+        let name = paneName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let terminal = pane.asTerminal {
+            if terminal.isRexPane {
+                RexController.controller(for: terminal)?.requestRenamePane(terminal, to: name)
+            } else if terminal.isTmuxPane {
+                terminal.requestTmuxRenamePane(title: name)
+            } else {
+                terminal.userOverrideTitle = name.isEmpty ? nil : name
+            }
+        } else if let connection = pane as? any ConnectionPane {
+            connection.userOverrideTitle = name.isEmpty ? nil : name
+        }
+    }
+
+    @ViewBuilder
+    private func paneRowMenu(for tab: TabModel, paneID: UUID) -> some View {
+        if let pane = tab.splitTree.first(where: { $0.uuid == paneID }) {
+            Button("Focus Pane", systemImage: "scope") { onPaneAction(tab, pane, .focus) }
+            if !tab.isHerdrCoreWindow && !tab.herdrIsControlledElsewhere && !tab.paneMove.isPending {
+                Button("Rename Pane…", systemImage: "pencil") {
+                    if let binding = pane.asTerminal?.herdrPaneBinding,
+                       let controller = HerdrController.controller(forGateway: binding.gatewayUUID) {
+                        herdrDialogs.showWorkspaces(controller, action: .init(kind: .renamePane, targetID: binding.paneId))
+                    } else {
+                        paneName = pane.presentation.title
+                        renameTarget = pane
+                    }
+                }
+                Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") {
+                    onPaneAction(tab, pane, .split(.right))
+                }
+                Button("Split Down", systemImage: "rectangle.bottomhalf.inset.filled") {
+                    onPaneAction(tab, pane, .split(.down))
+                }
+                let tree = tab.splitTree
+                if tabsModel.fullScreenPaneID == nil, PaneTabMove.available(tab) {
+                    sidebarMoveMenu(tab: tab, pane: pane)
+                }
+                if tree.isSplit, tree.root?.contains(pane) == true,
+                   !tab.isMultiplexerWindow || pane.asTerminal != nil {
+                    if tree.zoomed == nil {
+                        Button("Zoom Pane", systemImage: "arrow.up.left.and.arrow.down.right") {
+                            onPaneAction(tab, pane, .zoom(true))
+                        }
+                    } else if tree.zoomed?.contains(pane) == true {
+                        Button("Unzoom Pane", systemImage: "arrow.down.right.and.arrow.up.left") {
+                            onPaneAction(tab, pane, .zoom(false))
+                        }
+                    }
+                }
+                if let controller = FloatingPanes.controller(forTab: tab) {
+                    FloatingPanesMenu(tab: tab, controller: controller, targetPane: pane)
+                }
+                Divider()
+                Button("Close Pane", systemImage: "xmark", role: .destructive) {
+                    onPaneAction(tab, pane, .close)
+                }
+            }
+        }
+    }
 
     @ViewBuilder
     private func connectionInfoItem(for tab: TabModel) -> some View {
@@ -2381,7 +2532,7 @@ struct VerticalTabSidebar: View {
                     movingID: draggingID,
                     toTargetID: target.tab.id
                 )
-            case .groupHeader, .gatewayHeader, .agentPane, .hiddenHeader,
+            case .groupHeader, .gatewayHeader, .pane, .hiddenHeader,
                     .hiddenWindowRow, .projectHeader, .herdrWorkspaceHeader, .herdrCoreTerminal:
                 break
             }
@@ -2465,7 +2616,7 @@ struct VerticalTabSidebar: View {
                 switch target.kind {
                 case .flat, .gatewayHeader, .windowRow:
                     moveDraggedTab(draggingID, near: target.tab.id)
-                case .groupHeader, .agentPane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
+                case .groupHeader, .pane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
                         .herdrWorkspaceHeader, .herdrCoreTerminal:
                     return
                 }
@@ -2753,7 +2904,7 @@ struct VerticalTabSidebar: View {
                     tabsModel.projectGroupID(forPane: paneID, in: tab) == project.id {
                     let paneRow = SidebarRow(
                         tab: tab,
-                        kind: .agentPane(paneID: paneID),
+                        kind: .pane(paneID: paneID),
                         flatIndex: flatIndex,
                         indentLevel: 2
                     )
@@ -2823,7 +2974,7 @@ struct VerticalTabSidebar: View {
 
                 var children: [SidebarRow] = []
                 while index < rows.count,
-                      case .agentPane = rows[index].kind,
+                      case .pane = rows[index].kind,
                       rows[index].tab.id == parent.tab.id {
                     children.append(rows[index])
                     index += 1
@@ -2874,7 +3025,7 @@ struct VerticalTabSidebar: View {
 
     private static func attentionStatus(for row: SidebarRow) -> AgentAttentionStatus? {
         switch row.kind {
-        case .agentPane(let paneID):
+        case .pane(let paneID):
             return row.tab.splitTree.first(where: { $0.uuid == paneID })?.presentation.attentionStatus
         case .flat, .windowRow:
             if row.tab.splitTree.count == 1 {
@@ -2889,7 +3040,7 @@ struct VerticalTabSidebar: View {
     private static func attentionSortKey(for row: SidebarRow) -> (Int, UInt64) {
         let status = attentionStatus(for: row)
         let sequence: UInt64
-        if case .agentPane(let paneID) = row.kind {
+        if case .pane(let paneID) = row.kind {
             sequence = row.tab.splitTree
                 .first(where: { $0.uuid == paneID })?
                 .presentation.agentRow?.stateChangeSeq ?? 0
@@ -2901,16 +3052,13 @@ struct VerticalTabSidebar: View {
 
     /// Filtering and row generation must share this source.
     private func paneIDsForRows(in tab: TabModel) -> [UUID] {
-        guard projectGroupingActive else { return tab.agentPaneIDs }
-        return tab.splitTree.map(\.uuid)
+        tab.splitTree.map(\.uuid)
     }
 
     private func addingPaneChildren(
         to rows: [SidebarRow],
         omitNonmatchingParents: Bool = false
     ) -> [SidebarRow] {
-        guard attentionBadgesEnabled || projectGroupingActive else { return rows }
-
         var result: [SidebarRow] = []
         result.reserveCapacity(rows.count + tabsModel.tabs.reduce(0) { $0 + $1.splitTree.count })
 
@@ -2933,7 +3081,7 @@ struct VerticalTabSidebar: View {
                 for paneID in paneIDs {
                     result.append(SidebarRow(
                         tab: row.tab,
-                        kind: .agentPane(paneID: paneID),
+                        kind: .pane(paneID: paneID),
                         flatIndex: row.flatIndex,
                         indentLevel: row.visualIndentLevel + 1
                     ))
@@ -3640,7 +3788,7 @@ private struct SidebarTabRowItem: View, Equatable {
 
     var body: some View {
         // Split tabs become a rollup row with pane cards below.
-        let isSelected = !isHiddenKind && tab.isSelectedInWindow
+        let isSelected = !isHiddenKind && tab.isSelectedInWindow && tab.splitTree.count <= 1
         let solePane = tab.splitTree.count == 1 ? tab.splitTree.first : nil
         let agentRow: AgentRowState? = attentionBadgesEnabled ? solePane?.presentation.agentRow : nil
         let focusedPresentation = (tab.focusedPane ?? tab.splitTree.first)?.presentation
@@ -3701,9 +3849,9 @@ private struct SidebarPaneRowItem: View, Equatable {
         if let pane = tab.splitTree.first(where: { $0.uuid == paneID }) {
             let presentation = pane.presentation
             let agentRow = attentionBadgesEnabled ? presentation.agentRow : nil
-        let paneNumber = tab.splitTree.enumerated()
-            .first(where: { $0.element.uuid == paneID })
-            .map { $0.offset + 1 }
+            let paneNumber = tab.splitTree.enumerated()
+                .first(where: { $0.element.uuid == paneID })
+                .map { $0.offset + 1 }
             let title = presentation.title == "Terminal"
                 ? paneNumber.map { String(localized: "Terminal \($0)") } ?? presentation.title
                 : presentation.title
@@ -3723,6 +3871,7 @@ private struct SidebarPaneRowItem: View, Equatable {
                 showsCloseButton: false,
                 onClose: {}
             )
+            .refreshPaneMenu(on: tab)
         }
     }
 }

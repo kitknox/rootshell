@@ -2682,7 +2682,6 @@ final class AgentAttentionCenter {
                 var statuses: [AgentAttentionStatus] = []
                 var bestRow: AgentRowState?
                 var focusedAgentID: String?
-                var agentPaneIDs: [UUID] = []
                 // Same pane the tab title follows.
                 let titlePane = tab.focusedPane ?? tab.splitTree.first
                 for terminal in tab.splitTree.terminalLeaves {
@@ -2718,7 +2717,6 @@ final class AgentAttentionCenter {
                         focusedAgentID = agentRow?.agentID
                     }
                     if let agentRow {
-                        agentPaneIDs.append(terminal.uuid)
                         if bestRow == nil
                             || agentRow.status.attentionPriority > bestRow!.status.attentionPriority
                             || (agentRow.status.attentionPriority == bestRow!.status.attentionPriority
@@ -2726,10 +2724,6 @@ final class AgentAttentionCenter {
                             bestRow = agentRow
                         }
                     }
-                }
-                if tab.agentPaneIDs != agentPaneIDs {
-                    tab.agentPaneIDs = agentPaneIDs
-                    changed = true
                 }
                 let badge = statuses.isEmpty ? nil : AgentAttentionStatus.worst(of: statuses)
                 if tab.attentionBadge != badge {
