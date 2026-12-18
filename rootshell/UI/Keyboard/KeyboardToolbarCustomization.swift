@@ -676,7 +676,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
 
     // MARK: - Defaults
 
-    static let currentVersion = 22
+    static let currentVersion = 23
 
     static func defaultConfig(for idiom: UIUserInterfaceIdiom) -> ToolbarLayoutConfig {
         switch idiom {
@@ -754,22 +754,23 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
         hiddenKeys: [.typePassword]
     )
 
+    // Through v22 these keys followed Toolbar Settings on the iPad main row.
+    private static let iPadMainRowExtras: [KeySlot] = [
+        .builtIn(.alt),
+        .builtIn(.cmd),
+        .builtIn(.backtick),
+        .builtIn(.dash),
+        .builtIn(.slash),
+        .builtIn(.singleQuote),
+        .builtIn(.semicolon),
+        .builtIn(.leftBracket),
+        .builtIn(.rightBracket),
+    ]
+
     static let iPadDefault = ToolbarLayoutConfig(
         version: currentVersion,
-        // Keep the initial keys in the same order on both devices, including
-        // narrow iPad windows where the remaining keys overflow into the drawer.
-        mainRow: iPhoneDefault.mainRow + [
-            .builtIn(.alt),
-            .builtIn(.cmd),
-            .builtIn(.backtick),
-            .builtIn(.dash),
-            .builtIn(.slash),
-            .builtIn(.singleQuote),
-            .builtIn(.semicolon),
-            .builtIn(.leftBracket),
-            .builtIn(.rightBracket),
-        ],
-        drawerRows: [[
+        mainRow: iPhoneDefault.mainRow,
+        drawerRows: [iPadMainRowExtras + [
             .builtIn(.tilde),
             .builtIn(.caret),
             .builtIn(.underscore),
@@ -829,12 +830,18 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
         // placement. Compare the complete layout so custom placements stay intact.
         var previousDefaults = defaults
         previousDefaults.version = saved.version
-        // Through v21, Writing Assistance occupied Git Diff's main-row slot.
-        previousDefaults.mainRow = previousDefaults.mainRow.map {
-            $0 == .builtIn(.gitDiff) ? .builtIn(.writingAssistance) : $0
+        if idiom == .pad && saved.version <= 22 {
+            previousDefaults.mainRow += iPadMainRowExtras
+            previousDefaults.drawerRows[0].removeFirst(iPadMainRowExtras.count)
         }
-        previousDefaults.drawerRows = previousDefaults.drawerRows.map { row in
-            row.map { $0 == .builtIn(.writingAssistance) ? .builtIn(.gitDiff) : $0 }
+        if saved.version <= 21 {
+            // Through v21, Writing Assistance occupied Git Diff's main-row slot.
+            previousDefaults.mainRow = previousDefaults.mainRow.map {
+                $0 == .builtIn(.gitDiff) ? .builtIn(.writingAssistance) : $0
+            }
+            previousDefaults.drawerRows = previousDefaults.drawerRows.map { row in
+                row.map { $0 == .builtIn(.writingAssistance) ? .builtIn(.gitDiff) : $0 }
+            }
         }
         if saved.version < 18 { previousDefaults.hiddenKeys.remove(.typePassword) }
         if idiom == .pad && saved.version <= 13 {
