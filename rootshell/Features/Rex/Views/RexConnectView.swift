@@ -101,6 +101,12 @@ struct RexConnectView: View {
                 }
             }
             #endif
+            Section {
+                Link(destination: URL(string: "https://github.com/kitknox/rootplex")!) {
+                    Label("Learn about rootplex on GitHub", systemImage: "arrow.up.right.square")
+                }
+                .themedRow()
+            }
         }
         .themedList()
         #if !CHINA_BUILD
