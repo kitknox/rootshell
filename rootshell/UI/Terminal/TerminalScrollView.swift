@@ -70,6 +70,7 @@ extension Ghostty {
             if !isLiveScrolling {
                 staleLiveScrollResetWorkItem?.cancel()
                 staleLiveScrollResetWorkItem = nil
+                endProxyIndicatorHold()
             }
             if isLiveScrolling != oldValue {
                 TerminalScrollActivity.setScrolling(isLiveScrolling, ObjectIdentifier(self))
@@ -176,8 +177,11 @@ extension Ghostty {
     private var pendingStatusBarScrollIndicatorReveal = false
     #endif
 
-    /// Work item used to release a selection-driven native indicator hold.
-    private var selectionScrollIndicatorHoldWorkItem: DispatchWorkItem?
+    // A proxy drives contentOffset without starting a native indicator drag.
+    private var proxyHoldsIndicator = false
+
+    /// Work item used to release a native indicator hold.
+    private var scrollIndicatorHoldWorkItem: DispatchWorkItem?
 
     /// Idle timer clearing `isLiveScrolling` after non-drag scroll inputs
     /// (mouse wheel, trackpad without drag callbacks, scrollbar scrubbing).
@@ -246,6 +250,16 @@ extension Ghostty {
 
     private var scrollViewBottomConstraint: NSLayoutConstraint?
 
+    // The shared keyboard uncovers every bottom pane, including readers
+    // whose scroll offset stays fixed. Only the covered track is inset.
+    func updateScrollIndicator(visibleUnderlap: CGFloat) {
+        let bottom = TerminalScrollbarAvailabilityPolicy.indicatorBottomInset(
+            underlap: bottomUnderlap, revealed: visibleUnderlap)
+        if scrollView.verticalScrollIndicatorInsets.bottom != bottom {
+            scrollView.verticalScrollIndicatorInsets.bottom = bottom
+        }
+    }
+
     /// How far the scroll view, and the terminal in it, reach below this view:
     /// under a glass toolbar and the keyboard. The terminal insets its grid by as
     /// much, so only scrollback is drawn there. Nothing here clips that band.
@@ -262,7 +276,6 @@ extension Ghostty {
                                    readingUnderlap: bottomUnderlap - oldValue >= gap ? oldValue : nil)
             }
             scrollViewBottomConstraint?.constant = bottomUnderlap
-            scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
             terminalView.setNeedsLayout()
             if keyboardParked, bottomUnderlap > 0 {
                 updateKeyboardScrollRange()
@@ -457,7 +470,7 @@ extension Ghostty {
         authBannerObserveTask?.cancel()
         paneContrastTasks.forEach { $0.cancel() }
         restoreNativeScrollIndicatorWorkItem?.cancel()
-        selectionScrollIndicatorHoldWorkItem?.cancel()
+        scrollIndicatorHoldWorkItem?.cancel()
         staleLiveScrollResetWorkItem?.cancel()
         // Clean up notification observers
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -1805,11 +1818,7 @@ extension Ghostty {
                 // Keep native indicator visibility independent from deferring
                 // document-height Auto Layout passes during an active drag.
                 if revealsIndicator, terminalView.nativeScrollIndicatorActive {
-                    restoreNativeScrollIndicatorWorkItem?.cancel()
-                    restoreNativeScrollIndicatorWorkItem = nil
-                    if !scrollView.showsVerticalScrollIndicator {
-                        scrollView.showsVerticalScrollIndicator = true
-                    }
+                    enableNativeScrollIndicator()
                 }
                 hasDeferredScrollbarUpdate = true
                 return
@@ -1831,9 +1840,7 @@ extension Ghostty {
             // A keyboard or action scroll: show it, as the terminal's own
             // indicator would without a native one. A silent sync may have
             // it hidden pending restore; restore it now.
-            restoreNativeScrollIndicatorWorkItem?.cancel()
-            restoreNativeScrollIndicatorWorkItem = nil
-            scrollView.showsVerticalScrollIndicator = true
+            enableNativeScrollIndicator()
             nativeScrollIndicatorRevealHoldUntil = Date().timeIntervalSinceReferenceDate + 1.5
             applyUpdate()
             forceNativeVerticalScrollIndicatorVisible()
@@ -2068,9 +2075,18 @@ extension Ghostty {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
+    // A user gesture can start before a silent output sync restores the indicator.
+    private func enableNativeScrollIndicator() {
+        restoreNativeScrollIndicatorWorkItem?.cancel()
+        restoreNativeScrollIndicatorWorkItem = nil
+        if !scrollView.showsVerticalScrollIndicator {
+            scrollView.showsVerticalScrollIndicator = true
+        }
+    }
+
     private func performWithoutNativeScrollIndicatorFlash(_ updates: () -> Void) {
         let wasShowingIndicator = scrollView.showsVerticalScrollIndicator
-        guard wasShowingIndicator,
+        guard wasShowingIndicator, !proxyHoldsIndicator,
               Date().timeIntervalSinceReferenceDate >= nativeScrollIndicatorRevealHoldUntil else {
             updates()
             return
@@ -2391,7 +2407,8 @@ extension Ghostty {
             return
         }
 
-        selectionScrollIndicatorHoldWorkItem?.cancel()
+        scrollIndicatorHoldWorkItem?.cancel()
+        scrollIndicatorHoldWorkItem = nil
 
         UIView.performWithoutAnimation {
             for indicatorView in indicatorViews {
@@ -2401,10 +2418,29 @@ extension Ghostty {
             }
         }
 
+        if !proxyHoldsIndicator { scheduleIndicatorFade() }
+        #endif
+    }
+
+    private func endProxyIndicatorHold() {
+        #if !targetEnvironment(macCatalyst)
+        guard proxyHoldsIndicator else { return }
+        proxyHoldsIndicator = false
+        scheduleIndicatorFade()
+        #endif
+    }
+
+    #if !targetEnvironment(macCatalyst)
+    private func scheduleIndicatorFade() {
+        scrollIndicatorHoldWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            guard !self.isScrollViewUserInteracting else {
-                self.selectionScrollIndicatorHoldWorkItem = nil
+            self.scrollIndicatorHoldWorkItem = nil
+            // UIKit handles a native drag's fade. Tracking alone may end
+            // without a delegate callback, so retry after the touch lifts.
+            guard !self.scrollView.isDragging, !self.scrollView.isDecelerating else { return }
+            if self.scrollView.isTracking {
+                self.scheduleIndicatorFade()
                 return
             }
             UIView.animate(withDuration: 0.2) {
@@ -2412,12 +2448,11 @@ extension Ghostty {
                     indicatorView.alpha = 0
                 }
             }
-            self.selectionScrollIndicatorHoldWorkItem = nil
         }
-        selectionScrollIndicatorHoldWorkItem = workItem
+        scrollIndicatorHoldWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: workItem)
-        #endif
     }
+    #endif
 
     private func nativeVerticalScrollIndicatorViews() -> [UIView] {
         scrollView.subviews.filter { subview in
@@ -2748,7 +2783,6 @@ extension Ghostty {
         didSet {
             guard keyboardParked != oldValue else { return }
             discardParkedSelection()
-            scrollView.verticalScrollIndicatorInsets.bottom = keyboardParked ? 0 : bottomUnderlap
             if !keyboardParked {
                 parkedResize = .init()
                 setKeyboardGridExpanded(false)
@@ -3030,6 +3064,8 @@ extension Ghostty {
     // MARK: - UIScrollViewDelegate
 
     private func stopOtherScrolls(except source: UIScrollView?) {
+        // Interrupting deceleration can bypass the normal live-scroll end.
+        endProxyIndicatorHold()
         #if os(iOS) && !targetEnvironment(macCatalyst)
         for proxy in [scrollbackGestures, keyGestures] where proxy !== source && proxy.isDecelerating {
             proxy.setContentOffset(proxy.contentOffset, animated: false)
@@ -3053,6 +3089,12 @@ extension Ghostty {
         if scrollView !== self.scrollView {
             syncScrollbackGestures(scrollView)
             self.scrollView.setContentOffset(self.scrollView.contentOffset, animated: false)
+            if terminalView.nativeScrollIndicatorActive,
+               self.scrollView.contentSize.height > self.scrollView.bounds.height {
+                enableNativeScrollIndicator()
+                proxyHoldsIndicator = true
+                forceNativeVerticalScrollIndicatorVisible()
+            }
         }
         terminalView.cancelHerdrReturnToLive()
         isLiveScrolling = true

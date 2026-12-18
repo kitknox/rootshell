@@ -40,6 +40,10 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
     /// within scrollToBottom's tolerance must not leave touch shields mounted.
     static let liveEdgeTolerance: CGFloat = 0.5
 
+    static func indicatorBottomInset(underlap: CGFloat, revealed: CGFloat) -> CGFloat {
+        max(0, underlap - max(0, revealed))
+    }
+
     static func keyboardSlideDepth(_ distance: CGFloat) -> CGFloat {
         distance > liveEdgeTolerance ? distance : 0
     }

@@ -1,6 +1,26 @@
 import XCTest
 
 final class TerminalScrollbarAvailabilityTests: XCTestCase {
+    func testIndicatorTracksKeyboardInBothDirections() {
+        let depths: [CGFloat] = [0, 75.5, 300, 300, 120, 0]
+        XCTAssertEqual(depths.map {
+            TerminalScrollbarAvailabilityPolicy.indicatorBottomInset(underlap: 300, revealed: $0)
+        }, [300, 224.5, 0, 0, 180, 300])
+    }
+
+    func testRowSnappedOwnerTracksLastRowBeyondSharedKeyboardBand() {
+        XCTAssertEqual([300, 305, 310, 305].map { (depth: CGFloat) in
+            TerminalScrollbarAvailabilityPolicy.indicatorBottomInset(underlap: 310, revealed: depth)
+        }, [10, 5, 0, 5])
+    }
+
+    func testSharedKeyboardCannotExtendIndicatorPastPeerPane() {
+        for height: CGFloat in [0, 290, 310] {
+            XCTAssertEqual(TerminalScrollbarAvailabilityPolicy.indicatorBottomInset(
+                underlap: height, revealed: 300), height == 310 ? 10 : 0)
+        }
+    }
+
     func testParkedSelectionVerifiesNativePinsWhenOutputReplacesHistory() {
         typealias History = TerminalScrollbarAvailabilityPolicy.SelectionHistory
         let cached = History(total: 100, parsedBytes: 800)
