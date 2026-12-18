@@ -1,15 +1,13 @@
 //
-//  VPNConnectedHero.swift
+//  ConnectionStatusCard.swift
 //  rootshell
 //
-//  The active-connection card: identity, live session clock and a spec
-//  strip, over a soft glow in the state's hue. Pure view; VPNStatusRow
-//  resolves the values.
+//  Connection identity, elapsed time and live details for VPN and Rex.
 //
 
 import SwiftUI
 
-struct VPNConnectedHero: View {
+struct ConnectionStatusCard: View {
     enum Mark {
         case symbol(String)
         case asset(String)
@@ -20,6 +18,19 @@ struct VPNConnectedHero: View {
         let value: String
         var monospaced = false
         var id: String { label }
+
+        static func since(_ date: Date) -> Self {
+            let value = Calendar.current.isDateInToday(date)
+                ? date.formatted(date: .omitted, time: .shortened)
+                : date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+            return .init(label: String(localized: "Since", comment: "Time the connection started"), value: value)
+        }
+    }
+
+    struct QuickAction {
+        let title: String
+        let symbol: String
+        let perform: () -> Void
     }
 
     let mark: Mark
@@ -35,40 +46,52 @@ struct VPNConnectedHero: View {
     var copyHostname: String? = nil
     var copyIPAddress: String? = nil
     var onDisconnect: (() -> Void)? = nil
-    var onOpenCapture: (() -> Void)? = nil
+    var message: String? = nil
+    var quickAction: QuickAction? = nil
+    var compact = false
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            identity
-                .padding(.bottom, 22)
+            identity.padding(.bottom, compact ? 14 : 22)
 
-            sessionClock
-                .padding(.bottom, specs.isEmpty ? 0 : 14)
-
-            if !specs.isEmpty {
-                specStrip
+            if compact {
+                separator.padding(.bottom, 12)
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
+                    sessionClock
+                    if !specs.isEmpty { specStrip }
+                }
+            } else {
+                sessionClock
+                if !specs.isEmpty {
+                    separator.padding(.top, 14).padding(.bottom, 12)
+                    specStrip
+                }
             }
 
-            if let onOpenCapture {
-                Button(action: onOpenCapture) {
-                    Label(
-                        String(localized: "Open Capture", comment: "VPN active card quick action for Local Capture"),
-                        systemImage: "waveform.path.ecg"
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+            if let message {
+                Text(message)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .padding(.top, 12)
+            }
+            if let quickAction {
+                Button(action: quickAction.perform) {
+                    Label(quickAction.title, systemImage: quickAction.symbol)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .padding(.top, 18)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 16)
+        .padding(.horizontal, compact ? 16 : 20)
+        .padding(.top, compact ? 14 : 18)
+        .padding(.bottom, compact ? 12 : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .topLeading) { ambientGlow }
     }
@@ -78,12 +101,14 @@ struct VPNConnectedHero: View {
     private var identity: some View {
         HStack(alignment: .center, spacing: 14) {
             HStack(spacing: 14) {
-                markTile
+                if !dynamicTypeSize.isAccessibilitySize { markTile }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.title3.weight(.semibold))
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        .truncationMode(.middle)
+                        .accessibilityAddTraits(.isHeader)
                     if let subtitle {
                         Text(subtitle)
                             .font(.subheadline)
@@ -95,7 +120,7 @@ struct VPNConnectedHero: View {
             .contentShape(Rectangle())
             .hostAddressCopyMenu(name: copyName, hostname: copyHostname, ipAddress: copyIPAddress)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
             if let onDisconnect {
                 powerButton(action: onDisconnect)
@@ -164,32 +189,34 @@ struct VPNConnectedHero: View {
                 }
             }
             .frame(width: 40, height: 40)
+            .frame(width: 44, height: 44)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(isDisconnecting)
         .accessibilityLabel(isDisconnecting
-            ? String(localized: "Disconnecting…", comment: "VPN hero button while disconnecting")
-            : String(localized: "Disconnect", comment: "VPN hero disconnect button"))
+            ? String(localized: "Disconnecting…", comment: "Connection card while disconnecting")
+            : String(localized: "Disconnect", comment: "Connection card power button"))
+        .help("Disconnect")
     }
 
     // MARK: - Session Clock
 
     private var sessionClock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            VPNStatusEyebrow(text: statusText, color: statusColor, isBusy: isBusy)
+            ConnectionStatusLabel(text: statusText, color: statusColor, isBusy: isBusy)
 
             if let connectedSince {
                 // Formatted by hand: the system timer style lays its digits out unevenly.
                 TimelineView(.periodic(from: connectedSince, by: 1)) { context in
                     let elapsed = max(0, Int(context.date.timeIntervalSince(connectedSince)))
                     Text(Self.clockString(elapsed))
-                        .font(.system(size: 44, weight: .light, design: .rounded))
+                        .font(.system(size: compact ? 26 : 44, weight: .light, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(isDisconnecting ? .secondary : .primary)
-                        .accessibilityLabel(String(localized: "Session time", comment: "VPN hero accessibility label for the connected duration"))
+                        .accessibilityLabel(String(localized: "Session time", comment: "Elapsed connection time"))
                         .accessibilityValue(Duration.seconds(elapsed).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
                 }
             }
@@ -203,26 +230,32 @@ struct VPNConnectedHero: View {
 
     // MARK: - Spec Strip
 
-    private var specStrip: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.10))
-                .frame(height: 0.5)
+    private var separator: some View {
+        Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 0.5)
+    }
 
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(specs) { spec in
-                    VStack(alignment: .leading, spacing: 3) {
-                        VPNEyebrowLabel(text: spec.label)
-                        Text(spec.value)
-                            .font(spec.monospaced
-                                  ? .subheadline.weight(.medium).monospaced()
-                                  : .subheadline.weight(.medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
+    private func valueFont(for spec: Spec) -> Font {
+        if compact { return .system(size: 22, weight: .regular, design: .rounded) }
+        let font = Font.subheadline.weight(.medium)
+        return spec.monospaced ? font.monospaced() : font
+    }
+
+    private var specStrip: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
+            ForEach(specs) { spec in
+                VStack(alignment: .leading, spacing: compact ? 6 : 3) {
+                    ConnectionMetricLabel(text: spec.label)
+                    Text(spec.value)
+                        .font(valueFont(for: spec))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -248,8 +281,8 @@ struct VPNConnectedHero: View {
 
 // MARK: - Shared Type Styles
 
-/// Small uppercase caption used above values across the active VPN rows.
-struct VPNEyebrowLabel: View {
+/// Small uppercase caption above a connection metric.
+struct ConnectionMetricLabel: View {
     let text: String
 
     var body: some View {
@@ -258,12 +291,13 @@ struct VPNEyebrowLabel: View {
             .tracking(0.9)
             .textCase(.uppercase)
             .foregroundStyle(.secondary)
+            .minimumScaleFactor(0.8)
             .lineLimit(1)
     }
 }
 
 /// Status caption with a softly breathing light.
-struct VPNStatusEyebrow: View {
+private struct ConnectionStatusLabel: View {
     let text: String
     let color: Color
     var isBusy = false
@@ -289,8 +323,8 @@ struct VPNStatusEyebrow: View {
                 .font(.caption.weight(.semibold))
                 .tracking(1.1)
                 .textCase(.uppercase)
-                .foregroundStyle(color)
-                .lineLimit(1)
+                .themedForeground(color)
+                .lineLimit(2)
         }
         .onAppear { startBreathing() }
         .onChange(of: isBusy) { _, _ in startBreathing() }

@@ -4239,6 +4239,7 @@ extension Ghostty {
             super.layoutSubviews()
             updateBrightnessHUDPlacement()
             updateMouseInteractionOverlayPlacement()
+            layoutRexGatewayOverlay()
             #if !targetEnvironment(macCatalyst)
             trackpadCursor?.boundsDidChange()
             #endif

@@ -166,7 +166,7 @@ struct VPNTrafficChart: View {
                 Image(systemName: systemImage)
                     .font(.system(size: 9, weight: .heavy))
                     .foregroundStyle(color)
-                VPNEyebrowLabel(text: title)
+                ConnectionMetricLabel(text: title)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -230,7 +230,7 @@ struct VPNTrafficChart: View {
                 .foregroundStyle(.orange)
             } else {
                 HStack(spacing: 10) {
-                    VPNEyebrowLabel(text: String(localized: "Peak", comment: "VPN chart peak throughput prefix"))
+                    ConnectionMetricLabel(text: String(localized: "Peak", comment: "VPN chart peak throughput prefix"))
                     peakValue(Self.formatRate(peakDown), color: Self.downloadColor, systemImage: "arrow.down")
                     peakValue(Self.formatRate(peakUp), color: Self.uploadColor, systemImage: "arrow.up")
                 }
