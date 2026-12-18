@@ -166,6 +166,7 @@ struct RexHostView: View {
             let short = geometry.size.height < 540 && dynamicTypeSize <= .large
             let columns = controller.isActive && width >= 760 && dynamicTypeSize <= .xLarge
             let inset: CGFloat = width < 500 ? 16 : 24
+            let minimumHeight = KeyboardTracker.shared.isSoftwareKeyboardVisible ? 0 : geometry.size.height
             ScrollView {
                 if columns {
                     HStack(alignment: .top, spacing: 24) {
@@ -179,7 +180,7 @@ struct RexHostView: View {
                     .frame(maxWidth: 1040)
                     .padding(.horizontal, inset)
                     .padding(.vertical, short ? 12 : 32)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: minimumHeight)
                 } else {
                     VStack(alignment: .leading, spacing: short ? 14 : 22) {
                         connectionCard(theme: theme, compact: short && width >= 340)
@@ -193,7 +194,7 @@ struct RexHostView: View {
                     .frame(maxWidth: 560)
                     .padding(.horizontal, inset)
                     .padding(.vertical, short ? 12 : inset)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: minimumHeight)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
