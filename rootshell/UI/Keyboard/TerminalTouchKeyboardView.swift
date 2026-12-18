@@ -881,6 +881,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
     }
     private var contacts: [ObjectIdentifier: Contact] = [:]
+    /// Set while a page change lays out its typing rows, with the fingers on
+    /// toolbar modifiers still down.
+    private var rebuildsTypingRows = false
     /// A finger is on a modifier, or on a key that types when it lifts.
     private var fingersDown: Bool { modifierState.isHolding || !contacts.isEmpty }
     private var lastTextDown = -TimeInterval.infinity
@@ -1800,7 +1803,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private func rebuildKeys() { rebuildKeysForWidth(max(0, bounds.width - safeAreaInsets.left - safeAreaInsets.right)) }
 
     private func rebuildKeysForWidth(_ width: CGFloat) {
-        (controls + rows.flatMap { $0 }).forEach { $0.removeFromSuperview() }
+        // A finger a page change left on one of these caps ends with them.
+        if contacts.values.contains(where: { $0.sweep != nil }) { cancelInteraction(preservingModifiers: true) }
+        controls.forEach { $0.removeFromSuperview() }
         let toolbar = fittedToolbar(width: width)
         controls = toolbar.caps.map { makeCap($0, small: true, style: toolbarKeyStyle) }
         toolbarPinned = (toolbar.leading, toolbar.trailing)
@@ -1811,6 +1816,12 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             cap.isAccessibilityElement = false
         }
         bringSubviewToFront(writingAssistanceButton)
+        rebuildTypingRows()
+    }
+
+    /// The typing rows alone, which is all a page changes: the toolbar follows no page.
+    private func rebuildTypingRows() {
+        rows.flatMap { $0 }.forEach { $0.removeFromSuperview() }
         let typingRows = splitActive
             ? Model.splitRows(Model.rows(page: page, layout: layout, layoutKey: showsLayoutKey)).map { $0.left + $0.right }
             : Model.rows(page: page, floating: isFloating, layout: layout, layoutKey: showsLayoutKey)
@@ -2085,9 +2096,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if typingGeometry.bounds != geometry.bounds || typingGeometry.targets.map(\.frame) != geometry.targets.map(\.frame)
             || typingGeometry.targets.map(\.key) != geometry.targets.map(\.key) {
             // Drawer drags intentionally resize the keyboard in every placement.
-            // Keep that contact while the typing rows move beneath it.
-            let onlyDrawerContacts = contacts.values.allSatisfy { $0.drawerDrag != nil }
-            if !contacts.isEmpty && !onlyDrawerContacts { cancelInteraction() }
+            // Keep that contact while the typing rows move beneath it, and
+            // through a page change the fingers on toolbar modifiers, which
+            // hold no place in those rows.
+            let keepsContacts = contacts.values.allSatisfy {
+                $0.drawerDrag != nil || (rebuildsTypingRows && $0.sweep != nil)
+            }
+            if !keepsContacts { cancelInteraction() }
             typingGeometry = geometry
         }
         if let offsets = pendingPresentationOffsets {
@@ -2631,15 +2646,62 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     func cancelInteraction(preservingModifiers: Bool = false, preservingSuggestions: Bool = false) {
-        hidePageIndicator()
         // Every hold ends here, and a layout that waited for one goes with it.
         pendingLayout.cancel()
+        endInteraction(preservingSuggestions: preservingSuggestions)
+        if preservingModifiers { modifierState.cancelHeld() } else { modifierState.reset() }
+        publishModifiers()
+        preview.isHidden = true
+        accents.isHidden = true
+    }
+
+    /// A page change leaves the toolbar's row as it is, and with it the
+    /// fingers on its modifiers. The rest is cancelled as any rebuild cancels it.
+    private func cancelInteractionForPageChange(preservingSuggestions: Bool) {
+        // A touch on caps the toolbar has since replaced ends with the rest.
+        let held = contacts.filter {
+            $0.value.sweep?.keys.allSatisfy { key in controls.contains { $0 === key } } == true
+        }
+        endInteraction(keeping: held, keepingScrollingModifiers: true, preservingSuggestions: preservingSuggestions)
+        // The scrolling row outlives its buttons' touches. A joystick's pan
+        // would start its arrows again, and a scroll would go on, which a
+        // rebuilt row ended. A modifier held there keeps the row its touch.
+        for button in toolbarMiddleButtons where button.keycap.key.action == .joystick {
+            for pan in button.gestureRecognizers ?? [] where pan is UIPanGestureRecognizer { pan.dropTouches() }
+        }
+        if middleSweeps.isEmpty, let row = toolbarMiddleRow {
+            row.panGestureRecognizer.dropTouches()
+            row.setContentOffset(row.contentOffset, animated: false)
+        }
+        // Shift held on the typing rows ends with its key, and with the last
+        // hold goes a layout that waited for it.
+        if modifierState.keepToolbarHolds(fixed: contacts.values.compactMap(\.sweep),
+                                          scrolling: middleSweeps.values.map(\.sweep)) {
+            pendingLayout.cancel()
+        }
+        publishModifiers()
+        preview.isHidden = true
+        accents.isHidden = true
+    }
+
+    /// What every cancellation ends, whatever becomes of the modifiers. The
+    /// contacts in `kept` stay down, and with `keepingScrollingModifiers` so
+    /// does a modifier's touch in the toolbar's scrolling row.
+    private func endInteraction(keeping kept: [ObjectIdentifier: Contact] = [:], keepingScrollingModifiers: Bool = false,
+                                preservingSuggestions: Bool) {
+        hidePageIndicator()
         let drawerContacts = contacts.values.filter { $0.drawerDrag != nil }
-        contacts.values.forEach { $0.task?.cancel(); $0.initial.pressed = false; $0.current?.pressed = false }
-        contacts.removeAll()
+        for (id, contact) in contacts where kept[id] == nil {
+            contact.task?.cancel(); contact.initial.pressed = false; contact.current?.pressed = false
+        }
+        contacts = kept
         for contact in drawerContacts { finishToolbarDrawerDrag(contact, activate: false) }
         allKeycaps.forEach { $0.finishVisualTransition() }
-        (drawerButtons + allToolbarRowButtons).forEach { $0.cancelInteraction() }
+        // A modifier in the scrolling row is its button's own touch.
+        for button in drawerButtons + allToolbarRowButtons
+        where !keepingScrollingModifiers || middleSweeps[ObjectIdentifier(button)] == nil {
+            button.cancelInteraction()
+        }
         writingAssistanceButton.cancelInteraction()
         styleMenuButton.cancelTracking(with: nil)
         keyboardSwitchCap?.pressed = false
@@ -2655,10 +2717,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             suggestions.arrangedSubviews.forEach { $0.removeFromSuperview() }
         }
         predictionTask?.cancel(); predictionTask = nil; pendingPrediction = nil
-        if preservingModifiers { modifierState.cancelHeld() } else { modifierState.reset() }
-        publishModifiers()
-        preview.isHidden = true
-        accents.isHidden = true
     }
 
     func clearOneShotModifiers() {
@@ -2787,16 +2845,24 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
     }
 
-    /// Changing pages keeps latched and locked modifiers, so Ctrl then 123 then [ is one chord.
+    /// Changing pages keeps latched and locked modifiers, and one a finger holds on the toolbar,
+    /// so Ctrl then 123 then [ is one chord. The toolbar's row stays under that finger: the
+    /// typing rows are rebuilt, and the drawers, which hold no modifier down.
+    /// Where the new page splits around the fold and the old one could not, or the reverse,
+    /// layout rebuilds the toolbar too, and the hold ends there.
     /// Lays out at once: a touch landing in the same event must hit the new caps.
     private func showKeyPage(_ newPage: Model.Page, preservingSuggestions: Bool = false, carryingTouches: Bool = false) {
         let pending = carryingTouches ? contacts.filter {
             !$0.value.consumed && !$0.value.trackpad && !$0.value.accent && $0.value.selection != nil
         } : [:]
-        cancelInteraction(preservingModifiers: true, preservingSuggestions: preservingSuggestions)
+        cancelInteractionForPageChange(preservingSuggestions: preservingSuggestions)
         page = newPage
-        rebuildKeys()
+        rebuildToolbarDrawers()
+        bringSubviewToFront(writingAssistanceButton)
+        rebuildTypingRows()
+        rebuildsTypingRows = true
         layoutIfNeeded()
+        rebuildsTypingRows = false
         // iPad types on release, so a finger already down types the new page's key under it.
         // Re-matched in place: callers may still hold the contact.
         for (id, contact) in pending {
@@ -3116,10 +3182,16 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
 
     private func showLayout(_ layout: Model.Layout) {
         guard layout != self.layout else { return }
-        // A new layout opens on its letters, as Apple's keyboards do.
-        if page != .letters { showKeyPage(.letters) }
+        // A new layout opens on its letters, as Apple's keyboards do, in one
+        // rebuild with the layout: the old layout's letters are never shown.
+        if page != .letters {
+            cancelInteraction(preservingModifiers: true)
+            page = .letters
+        }
         chosenLayout = layout
         refreshSettings()
+        // Laid out at once: a touch landing in the same event must hit the new caps.
+        layoutIfNeeded()
         UIAccessibility.post(notification: .announcement, argument: layout.displayName)
     }
 

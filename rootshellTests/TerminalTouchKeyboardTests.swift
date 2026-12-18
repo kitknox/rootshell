@@ -1021,7 +1021,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         }
     }
 
-    func testChangingPagesKeepsLatchedModifiersButReleasesHeldTouches() {
+    func testARebuildKeepsLatchedModifiersButReleasesHeldTouches() {
         var modifiers = Model.Modifiers()
         modifiers.begin(.control)
         modifiers.end(.control, at: 1)
@@ -1205,6 +1205,185 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         modifiers.cancelHeld()
         XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
         XCTAssertEqual(modifiers.rawValue, 0)
+    }
+
+    func testChangingPagesKeepsAModifierHeldOnTheToolbar() {
+        let none: [Model.ModifierSweep<String>] = []
+        var modifiers = Model.Modifiers()
+        // Alt latched, Shift locked, and a finger on the toolbar's Ctrl.
+        modifiers.begin(.alt)
+        modifiers.end(.alt, at: 1)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2.2)
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        // Any other rebuild takes the toolbar's caps, and Ctrl with them.
+        var rebuilt = modifiers
+        rebuilt.cancelHeld()
+        XCTAssertEqual(rebuilt.rawValue, 10)
+        // 123 leaves the toolbar as it is.
+        XCTAssertFalse(modifiers.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        XCTAssertTrue(modifiers.isHolding)
+        XCTAssertEqual(modifiers.rawValue, 11)
+        // [ is one chord with all three, and spends only the latched one.
+        modifiers.consume(modifiers.rawValue)
+        XCTAssertEqual(modifiers.rawValue, 9)
+        // Ctrl lifts after a rest. It made a chord, so it neither latches nor locks.
+        modifiers.endSweep(sweep.modifiers, at: 10.4, holding: sweep.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 8)
+        XCTAssertTrue(modifiers.oneShot.isEmpty)
+        XCTAssertEqual(modifiers.locked, [.shift])
+        // A touch on caps the toolbar has replaced is not kept, and ends unlatched.
+        var stale = Model.Modifiers()
+        stale.begin(.control)
+        XCTAssertTrue(stale.keepToolbarHolds(fixed: none, scrolling: none))
+        XCTAssertEqual(stale.rawValue, 0)
+        // With no finger down nothing ends.
+        XCTAssertFalse(stale.keepToolbarHolds(fixed: none, scrolling: none))
+    }
+
+    func testAModifierHeldThroughAPageChangeLiftsAsItWouldWithoutOne() {
+        let none: [Model.ModifierSweep<String>] = []
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        // A chord before the page change is still one after it.
+        var chorded = Model.Modifiers()
+        chorded.begin(.control)
+        chorded.consume()
+        XCTAssertFalse(chorded.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        chorded.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(chorded.rawValue, 0)
+        // Lifted with no key pressed, a tap's worth of Ctrl latches.
+        var tapped = Model.Modifiers()
+        tapped.begin(.control)
+        XCTAssertFalse(tapped.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        tapped.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(tapped.oneShot, [.control])
+        // And a rest on it locks.
+        var rested = Model.Modifiers()
+        rested.begin(.control)
+        XCTAssertFalse(rested.keepToolbarHolds(fixed: [sweep], scrolling: none))
+        rested.endSweep(sweep.modifiers, at: 10.5, holding: sweep.holding(at: 10.5))
+        XCTAssertEqual(rested.locked, [.control])
+    }
+
+    func testChangingPagesEndsAShiftHeldOnTheTypingRows() {
+        let none: [Model.ModifierSweep<String>] = []
+        // Only the letters have a Shift, so one held there loses its key.
+        for layout in [Model.Layout.us, .ukrainian] {
+            let shifts = Model.rows(page: .letters, layout: layout).joined().filter { $0.action == .modifier(.shift) }
+            XCTAssertEqual(shifts.count, 1)
+        }
+        for page in [Model.Page.numbers, .symbols] {
+            XCTAssertFalse(Model.rows(page: page).joined().contains {
+                if case .modifier = $0.action { return true }
+                return false
+            })
+        }
+        var shift = Model.Modifiers()
+        shift.begin(.shift)
+        XCTAssertTrue(shift.keepToolbarHolds(fixed: none, scrolling: none))
+        XCTAssertEqual(shift.rawValue, 0)
+        // One touch swept Ctrl and Alt in the toolbar's scrolling row, and
+        // another finger is on the typing rows' Shift.
+        var modifiers = Model.Modifiers()
+        modifiers.begin(.control)
+        var sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertTrue(sweep.hover("alt", modifier: .alt, at: 10.05))
+        modifiers.begin(.alt)
+        modifiers.begin(.shift)
+        XCTAssertFalse(modifiers.keepToolbarHolds(fixed: none, scrolling: [sweep]))
+        XCTAssertEqual(modifiers.rawValue, 3)
+        XCTAssertTrue(modifiers.oneShot.isEmpty)
+        XCTAssertTrue(modifiers.locked.isEmpty)
+        // The swipe settles as it would have: lifted at once, both latch.
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(modifiers.oneShot, [.control, .alt])
+        // A finger on a fixed key and another in the scrolling row both stay.
+        let control = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        let alt = Model.ModifierSweep("alt", modifier: .alt, at: 10)
+        var both = Model.Modifiers()
+        both.begin(.control)
+        both.begin(.alt)
+        XCTAssertFalse(both.keepToolbarHolds(fixed: [control], scrolling: [alt]))
+        XCTAssertEqual(both.rawValue, 3)
+        XCTAssertFalse(both.keepToolbarHolds(fixed: [control], scrolling: none))
+        XCTAssertEqual(both.rawValue, 1)
+        XCTAssertTrue(both.keepToolbarHolds(fixed: none, scrolling: none))
+        XCTAssertEqual(both.rawValue, 0)
+    }
+
+    func testAShiftHeldOnTheToolbarOutlastsTheOneOnTheTypingRows() {
+        let none: [Model.ModifierSweep<String>] = []
+        // Shift is held twice, on the toolbar and on the typing rows.
+        let shift = Model.ModifierSweep("shift", modifier: .shift, at: 10)
+        var modifiers = Model.Modifiers()
+        modifiers.begin(.shift)
+        modifiers.begin(.shift)
+        // The typing rows' key goes; the toolbar's finger still holds it.
+        XCTAssertFalse(modifiers.keepToolbarHolds(fixed: [shift], scrolling: none))
+        XCTAssertTrue(modifiers.isHolding)
+        XCTAssertEqual(modifiers.rawValue, 8)
+        modifiers.consume(8)
+        modifiers.endSweep(shift.modifiers, at: 10.4, holding: shift.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 0)
+    }
+
+    func testAWaitingLayoutOutlastsAPageChangeThatKeepsItsHold() {
+        let none: [Model.ModifierSweep<String>] = []
+        // Ctrl held on the toolbar, the layout key, 123, [ and then the lift.
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        if modifiers.keepToolbarHolds(fixed: [sweep], scrolling: none) { pending.cancel() }
+        XCTAssertEqual(pending.layout, .ukrainian)
+        modifiers.consume(modifiers.rawValue)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        modifiers.endSweep(sweep.modifiers, at: 10.4, holding: sweep.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 0)
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding), .ukrainian)
+        // Ctrl lifts with a key still down: the page change then ends no hold.
+        modifiers.begin(.control)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: true))
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertFalse(modifiers.isHolding)
+        XCTAssertNil(pending.release(fingersDown: true))
+        if modifiers.keepToolbarHolds(fixed: none, scrolling: none) { pending.cancel() }
+        XCTAssertEqual(pending.layout, .ukrainian)
+        XCTAssertEqual(pending.release(fingersDown: false), .ukrainian)
+        // Shift on the typing rows was the hold it waited for: it goes with the key.
+        modifiers.begin(.shift)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        if modifiers.keepToolbarHolds(fixed: none, scrolling: none) { pending.cancel() }
+        XCTAssertNil(pending.layout)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+    }
+
+    func testAPageChangeCanSplitRowsItsLettersCouldNot() {
+        // Split in the middle, each side takes the widest half-row at 30 points
+        // a key or not at all. Rows of eleven letters and more need wider halves
+        // than the numbers, so between those widths 123 turns the split on, and
+        // the toolbar is rebuilt with it.
+        func splits(_ page: Model.Page, _ layout: Model.Layout, width: Double) -> Bool {
+            let rows = Model.splitRows(Model.rows(page: page, layout: layout, layoutKey: true))
+            return Model.splitMetrics(rows, width: width, fold: (width / 2)...(width / 2)) != nil
+        }
+        let expected: [(Model.Layout, [Double: (letters: Bool, numbers: Bool)])] = [
+            (.us, [356: (false, false), 370: (true, true), 386: (true, true), 390: (true, true), 420: (true, true)]),
+            (.ukrainian, [356: (false, false), 370: (false, true), 386: (false, true), 390: (true, true), 420: (true, true)]),
+            (.german, [356: (false, false), 370: (false, true), 386: (false, true), 390: (true, true), 420: (true, true)]),
+            (.turkish, [356: (false, false), 370: (false, true), 386: (false, true), 390: (false, true), 420: (true, true)]),
+        ]
+        for (layout, widths) in expected {
+            for (width, split) in widths {
+                XCTAssertEqual(splits(.letters, layout, width: width), split.letters, "\(layout) letters at \(width)")
+                XCTAssertEqual(splits(.numbers, layout, width: width), split.numbers, "\(layout) numbers at \(width)")
+                XCTAssertEqual(splits(.symbols, layout, width: width), split.numbers, "\(layout) symbols at \(width)")
+            }
+        }
     }
 
     func testKeyContrastAcrossAppearancePressedAndLockedStates() {

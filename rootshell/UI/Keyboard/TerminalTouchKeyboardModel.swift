@@ -364,6 +364,21 @@ nonisolated enum TerminalTouchKeyboardModel {
 
         mutating func cancelHeld() { held.removeAll(); used.removeAll() }
         mutating func reset() { self = Self() }
+
+        /// A page change rebuilds the typing rows and leaves the toolbar as it
+        /// is. The touches on its modifiers stay down, `fixed` on its caps and
+        /// `scrolling` in its scrolling row, each with whether a key has made
+        /// it a chord. Every other hold ends unlatched: Shift on the typing
+        /// rows, whose key goes. Returns whether that ended the last hold.
+        mutating func keepToolbarHolds<Fixed: Equatable, Scrolling: Equatable>(
+            fixed: [ModifierSweep<Fixed>], scrolling: [ModifierSweep<Scrolling>]
+        ) -> Bool {
+            let wasHolding = isHolding
+            let kept = Set(fixed.flatMap(\.modifiers) + scrolling.flatMap(\.modifiers))
+            held.formIntersection(kept)
+            used.formIntersection(kept)
+            return wasHolding && !isHolding
+        }
     }
 
     /// One touch swiping across toolbar modifiers; `Key` identifies a keycap.
