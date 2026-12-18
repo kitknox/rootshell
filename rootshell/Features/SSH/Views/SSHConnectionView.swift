@@ -50,6 +50,7 @@ struct SSHConnectionView: View {
     // (internal: shared with the Screen Sharing form extension)
     @State var quickConnectProfile: ConnectionProfile?
     @State var splitOption: SplitOption = .newTab
+    @State private var profileInNewWindow = false
 
     // Files tab: where the file manager opens, and the location search
     @State private var filePresentation: PanelPresentation = SettingsStore.shared.value(Settings.Transfer.fileManagerPresentation)
@@ -228,6 +229,7 @@ struct SSHConnectionView: View {
     
     /// Callback when a profile is selected for connection
     var onProfileConnect: ((ConnectionProfile, SplitOption) -> Void)? = nil
+    var onProfileNewWindow: ((ConnectionProfile) -> Void)?
 
     /// Callback when a Files location is chosen; presentation is nil on iPhone (always a sheet)
     var onFileManagerOpen: ((FileEndpoint, PanelPresentation?) -> Void)? = nil
@@ -266,6 +268,7 @@ struct SSHConnectionView: View {
         onConsoleConnect: ((ConsoleConfig, SplitOption) -> Void)? = nil,
         onEC2ConsoleConnect: ((EC2ConsoleConfig, SplitOption) -> Void)? = nil,
         onProfileConnect: ((ConnectionProfile, SplitOption) -> Void)? = nil,
+        onProfileNewWindow: ((ConnectionProfile) -> Void)? = nil,
         onFileManagerOpen: ((FileEndpoint, PanelPresentation?) -> Void)? = nil,
         preventDismissal: Bool = false,
         onClose: (() -> Void)? = nil,
@@ -284,6 +287,7 @@ struct SSHConnectionView: View {
         self.onConsoleConnect = onConsoleConnect
         self.onEC2ConsoleConnect = onEC2ConsoleConnect
         self.onProfileConnect = onProfileConnect
+        self.onProfileNewWindow = onProfileNewWindow
         self.onFileManagerOpen = onFileManagerOpen
         self.preventDismissal = preventDismissal
         self.onClose = onClose
@@ -1317,15 +1321,24 @@ struct SSHConnectionView: View {
     
     private var profilesConnectionContent: some View {
         VStack(spacing: 0) {
-            compactOpenAsHeader
+            if onProfileNewWindow != nil {
+                profilePlacementHeader
+            } else {
+                compactOpenAsHeader
+            }
             
             ProfilesBrowser(
                 splitOption: $splitOption,
                 folderPath: $inlineProfilesPath,
                 embedded: true,
                 onProfileSelected: { profile, selectedSplitOption in
-                    onProfileConnect?(profile, selectedSplitOption)
+                    if profileInNewWindow, let onProfileNewWindow {
+                        onProfileNewWindow(profile)
+                    } else {
+                        onProfileConnect?(profile, selectedSplitOption)
+                    }
                 },
+                onProfileNewWindow: onProfileNewWindow,
                 onCancel: {
                     if let onClose {
                         onClose()
@@ -1469,20 +1482,49 @@ struct SSHConnectionView: View {
         onFileManagerOpen?(location.endpoint, fileManagerIsSheetOnly ? nil : filePresentation)
     }
 
+    // New Window is specific to saved profiles. Keep the other connection
+    // forms' shared tab/split selection intact when it is selected.
+    private enum ProfilePlacement: Hashable {
+        case current(SplitOption)
+        case newWindow
+    }
+
+    private var profilePlacementHeader: some View {
+        let placement = Binding<ProfilePlacement>(
+            get: { profileInNewWindow ? .newWindow : .current(splitOption) },
+            set: { value in
+                profileInNewWindow = value == .newWindow
+                if case .current(let option) = value { splitOption = option }
+            }
+        )
+        return openAsHeader {
+            Picker("Open As", selection: placement) {
+                Text("New Tab").tag(ProfilePlacement.current(.newTab))
+                Text("New Window").tag(ProfilePlacement.newWindow)
+                Text("Right").tag(ProfilePlacement.current(.splitRight))
+                Text("Down").tag(ProfilePlacement.current(.splitDown))
+            }
+        }
+    }
+
     // Shared with the Screen Sharing form (SSHConnectionView+VNC.swift).
     var compactOpenAsHeader: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                Picker("Open As", selection: $splitOption) {
-                    ForEach(SplitOption.allCases, id: \.self) { option in
-                        Text(option.displayName).tag(option)
-                    }
+        openAsHeader {
+            Picker("Open As", selection: $splitOption) {
+                ForEach(SplitOption.allCases, id: \.self) { option in
+                    Text(option.displayName).tag(option)
                 }
-                .pickerStyle(.segmented)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(sheetThemeColors?.background ?? Color(.systemGroupedBackground))
+        }
+    }
+
+    private func openAsHeader<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            content()
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(sheetThemeColors?.background ?? Color(.systemGroupedBackground))
             
             Divider()
         }

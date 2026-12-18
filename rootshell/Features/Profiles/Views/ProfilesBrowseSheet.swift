@@ -69,6 +69,7 @@ struct ProfilesBrowser: View {
     @Binding var folderPath: [ProfileFolderRoute]
     let embedded: Bool
     let onProfileSelected: (ConnectionProfile, SSHConnectionView.SplitOption) -> Void
+    var onProfileNewWindow: ((ConnectionProfile) -> Void)? = nil
     let onCancel: () -> Void
 
     private var showsKeys: Bool { KeyboardTracker.shared.isHardwareKeyboard || navigatedByKey }
@@ -561,6 +562,15 @@ struct ProfilesBrowser: View {
 
     @ViewBuilder
     private func profileContextMenu(_ profile: ConnectionProfile) -> some View {
+        if let onProfileNewWindow, profile.isAvailableOnCurrentPlatform {
+            Button {
+                onProfileNewWindow(profile)
+            } label: {
+                Label("Open in New Window", systemImage: "macwindow.badge.plus")
+            }
+            Divider()
+        }
+
         if HostAddressCopyActions.hasActions(
             hostname: profile.sshConfig.host,
             ipAddress: nil

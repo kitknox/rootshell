@@ -298,6 +298,9 @@ extension MainView {
                 Ghostty.logger.info("Restoring window state: \(savedState.tabs.count) tabs")
                 restoreWindowState(savedState)
                 LaunchSignposts.event("mainView.firstShell.restored")
+            } else if let request = AppIntentCoordinator.shared.claimNewWindowRequest() {
+                // The selected profile supplies the first tab instead of the default shell or sheet.
+                dispatchClaimedIntentRequests([request])
             } else {
                 // iPad: directly open local iOS shell
                 // iPhone/visionOS: show connection sheet
