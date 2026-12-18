@@ -61222,6 +61222,314 @@
         }
       }
     },
+    "A new tab starts with the checked layout. The globe key beside 123 switches layouts in the current tab; long-press it to choose one. A layout with Latin letters always stays: commands need them." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبدأ علامة التبويب الجديدة بالتخطيط المحدد. يبدّل مفتاح الكرة الأرضية المجاور لـ 123 التخطيطات في علامة التبويب الحالية؛ اضغط عليه مطولًا لاختيار أحدها. يبقى تخطيط بأحرف لاتينية دائمًا: فالأوامر تحتاج إليها."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una pestanya nova comença amb la disposició marcada. La tecla del globus del costat de 123 canvia de disposició a la pestanya actual; mantén-la premuda per triar-ne una. Sempre es manté una disposició amb lletres llatines: les ordres les necessiten."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nová karta začíná zaškrtnutým rozložením. Klávesa se zeměkoulí vedle 123 přepíná rozložení v aktuální kartě; podržením si jedno vyberete. Rozložení s latinkou zůstává vždy: příkazy ho potřebují."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ny fane starter med det markerede layout. Globustasten ved siden af 123 skifter layout i den aktuelle fane; hold fingeren på den for at vælge et. Et layout med latinske bogstaver bliver altid: kommandoer kræver dem."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein neuer Tab beginnt mit dem markierten Layout. Die Globustaste neben 123 wechselt das Layout im aktuellen Tab; drücken Sie lange darauf, um eines auszuwählen. Ein Layout mit lateinischen Buchstaben bleibt immer erhalten: Befehle brauchen sie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una pestaña nueva empieza con la disposición marcada. La tecla del globo junto a 123 cambia de disposición en la pestaña actual; mantenla pulsada para elegir una. Siempre se conserva una disposición con letras latinas: los comandos las necesitan."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uusi välilehti alkaa valitulla asettelulla. 123:n vieressä oleva maapallonäppäin vaihtaa asettelua nykyisessä välilehdessä; valitse asettelu painamalla sitä pitkään. Latinalaisia kirjaimia sisältävä asettelu säilyy aina: komennot tarvitsevat niitä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nouvel onglet démarre avec la disposition cochée. La touche globe à côté de 123 change de disposition dans l’onglet actuel ; touchez-la longuement pour en choisir une. Une disposition en lettres latines reste toujours : les commandes en ont besoin."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לשונית חדשה מתחילה בפריסה המסומנת. מקש הגלובוס שליד 123 מחליף פריסות בלשונית הנוכחית; לחץ עליו לחיצה ארוכה כדי לבחור אחת. פריסה עם אותיות לטיניות נשארת תמיד: פקודות זקוקות להן."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az új lap a bejelölt kiosztással indul. A 123 melletti földgömb billentyű a kiosztást váltja az aktuális lapon; tartsa lenyomva, ha választani szeretne. Egy latin betűs kiosztás mindig megmarad: a parancsokhoz szükség van rá."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nuova scheda inizia con il layout selezionato. Il tasto globo accanto a 123 cambia layout nella scheda attuale; tienilo premuto per sceglierne uno. Un layout con lettere latine resta sempre: i comandi ne hanno bisogno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規タブはチェックしたレイアウトで始まります。123の隣の地球儀キーで現在のタブのレイアウトを切り替えます。長押しするとレイアウトを選択できます。コマンドに必要なため、ラテン文字のレイアウトは常に残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 탭은 체크된 레이아웃으로 시작합니다. 123 옆의 지구본 키로 현재 탭의 레이아웃을 전환하고, 길게 눌러 레이아웃을 선택합니다. 명령어에 필요하므로 라틴 문자 레이아웃은 항상 유지됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ny fane starter med det avkryssede oppsettet. Globustasten ved siden av 123 bytter oppsett i gjeldende fane; hold den inne for å velge ett. Et oppsett med latinske bokstaver blir alltid værende: kommandoer trenger dem."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een nieuw tabblad begint met de aangevinkte indeling. De wereldboltoets naast 123 wisselt van indeling in het huidige tabblad; houd deze ingedrukt om er een te kiezen. Een indeling met Latijnse letters blijft altijd: commando’s hebben ze nodig."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowa karta zaczyna się od zaznaczonego układu. Klawisz globu obok 123 przełącza układy w bieżącej karcie; przytrzymaj go, aby wybrać jeden. Układ z literami łacińskimi zawsze pozostaje: polecenia ich wymagają."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma nova aba começa com o layout marcado. A tecla de globo ao lado de 123 alterna os layouts na aba atual; toque e segure para escolher um. Um layout com letras latinas sempre permanece: os comandos precisam delas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um novo separador começa com a disposição assinalada. A tecla de globo ao lado de 123 alterna as disposições no separador atual; mantenha-a premida para escolher uma. Uma disposição com letras latinas permanece sempre: os comandos precisam delas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O filă nouă începe cu aspectul bifat. Tasta glob de lângă 123 comută aspectele în fila curentă; apasă lung pe ea pentru a alege unul. Un aspect cu litere latine rămâne mereu: comenzile au nevoie de ele."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nov zavihek se začne z označeno postavitvijo. Tipka z globusom ob 123 preklaplja postavitve v trenutnem zavihku; pridržite jo, da izberete eno. Postavitev z latiničnimi črkami vedno ostane: ukazi jih potrebujejo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ny flik börjar med den markerade layouten. Jordglobstangenten bredvid 123 byter layout i den aktuella fliken; håll ned den för att välja en. En layout med latinska bokstäver finns alltid kvar: kommandon behöver dem."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нова вкладка починається з позначеної розкладки. Клавіша з глобусом поруч із 123 перемикає розкладки в поточній вкладці; утримуйте її, щоб вибрати одну. Розкладка з латинськими літерами лишається завжди: вони потрібні для команд."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab mới bắt đầu với bố cục được đánh dấu. Phím quả địa cầu bên cạnh 123 chuyển bố cục trong tab hiện tại; chạm và giữ phím đó để chọn một bố cục. Luôn giữ lại một bố cục có chữ cái Latinh: các lệnh cần đến chúng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新标签页以勾选的布局开始。123 旁边的地球仪键可在当前标签页中切换布局；长按该键可选择布局。始终保留一个拉丁字母布局：命令需要用到它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新分頁會以勾選的佈局開始。123 旁的地球鍵可在目前分頁中切換佈局；長按該鍵可選擇佈局。一律會保留一個拉丁字母佈局：指令需要用到。"
+          }
+        }
+      }
+    },
+    "A new window starts with the checked layout. The globe key beside 123 switches layouts in the current window; long-press it to choose one. A layout with Latin letters always stays: commands need them." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبدأ النافذة الجديدة بالتخطيط المحدد. يبدّل مفتاح الكرة الأرضية المجاور لـ 123 التخطيطات في النافذة الحالية؛ اضغط عليه مطولًا لاختيار أحدها. يبقى تخطيط بأحرف لاتينية دائمًا: فالأوامر تحتاج إليها."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una finestra nova comença amb la disposició marcada. La tecla del globus del costat de 123 canvia de disposició a la finestra actual; mantén-la premuda per triar-ne una. Sempre es manté una disposició amb lletres llatines: les ordres les necessiten."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nové okno začíná zaškrtnutým rozložením. Klávesa se zeměkoulí vedle 123 přepíná rozložení v aktuálním okně; podržením si jedno vyberete. Rozložení s latinkou zůstává vždy: příkazy ho potřebují."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Et nyt vindue starter med det markerede layout. Globustasten ved siden af 123 skifter layout i det aktuelle vindue; hold fingeren på den for at vælge et. Et layout med latinske bogstaver bliver altid: kommandoer kræver dem."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein neues Fenster beginnt mit dem markierten Layout. Die Globustaste neben 123 wechselt das Layout im aktuellen Fenster; drücken Sie lange darauf, um eines auszuwählen. Ein Layout mit lateinischen Buchstaben bleibt immer erhalten: Befehle brauchen sie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una ventana nueva empieza con la disposición marcada. La tecla del globo junto a 123 cambia de disposición en la ventana actual; mantenla pulsada para elegir una. Siempre se conserva una disposición con letras latinas: los comandos las necesitan."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uusi ikkuna alkaa valitulla asettelulla. 123:n vieressä oleva maapallonäppäin vaihtaa asettelua nykyisessä ikkunassa; valitse asettelu painamalla sitä pitkään. Latinalaisia kirjaimia sisältävä asettelu säilyy aina: komennot tarvitsevat niitä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une nouvelle fenêtre démarre avec la disposition cochée. La touche globe à côté de 123 change de disposition dans la fenêtre actuelle ; touchez-la longuement pour en choisir une. Une disposition en lettres latines reste toujours : les commandes en ont besoin."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חלון חדש מתחיל בפריסה המסומנת. מקש הגלובוס שליד 123 מחליף פריסות בחלון הנוכחי; לחץ עליו לחיצה ארוכה כדי לבחור אחת. פריסה עם אותיות לטיניות נשארת תמיד: פקודות זקוקות להן."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az új ablak a bejelölt kiosztással indul. A 123 melletti földgömb billentyű a kiosztást váltja az aktuális ablakban; tartsa lenyomva, ha választani szeretne. Egy latin betűs kiosztás mindig megmarad: a parancsokhoz szükség van rá."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nuova finestra inizia con il layout selezionato. Il tasto globo accanto a 123 cambia layout nella finestra attuale; tienilo premuto per sceglierne uno. Un layout con lettere latine resta sempre: i comandi ne hanno bisogno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規ウインドウはチェックしたレイアウトで始まります。123の隣の地球儀キーで現在のウインドウのレイアウトを切り替えます。長押しするとレイアウトを選択できます。コマンドに必要なため、ラテン文字のレイアウトは常に残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 윈도우는 체크된 레이아웃으로 시작합니다. 123 옆의 지구본 키로 현재 윈도우의 레이아웃을 전환하고, 길게 눌러 레이아웃을 선택합니다. 명령어에 필요하므로 라틴 문자 레이아웃은 항상 유지됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Et nytt vindu starter med det avkryssede oppsettet. Globustasten ved siden av 123 bytter oppsett i gjeldende vindu; hold den inne for å velge ett. Et oppsett med latinske bokstaver blir alltid værende: kommandoer trenger dem."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een nieuw venster begint met de aangevinkte indeling. De wereldboltoets naast 123 wisselt van indeling in het huidige venster; houd deze ingedrukt om er een te kiezen. Een indeling met Latijnse letters blijft altijd: commando’s hebben ze nodig."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowe okno zaczyna się od zaznaczonego układu. Klawisz globu obok 123 przełącza układy w bieżącym oknie; przytrzymaj go, aby wybrać jeden. Układ z literami łacińskimi zawsze pozostaje: polecenia ich wymagają."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma nova janela começa com o layout marcado. A tecla de globo ao lado de 123 alterna os layouts na janela atual; toque e segure para escolher um. Um layout com letras latinas sempre permanece: os comandos precisam delas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma nova janela começa com a disposição assinalada. A tecla de globo ao lado de 123 alterna as disposições na janela atual; mantenha-a premida para escolher uma. Uma disposição com letras latinas permanece sempre: os comandos precisam delas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O fereastră nouă începe cu aspectul bifat. Tasta glob de lângă 123 comută aspectele în fereastra curentă; apasă lung pe ea pentru a alege unul. Un aspect cu litere latine rămâne mereu: comenzile au nevoie de ele."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novo okno se začne z označeno postavitvijo. Tipka z globusom ob 123 preklaplja postavitve v trenutnem oknu; pridržite jo, da izberete eno. Postavitev z latiničnimi črkami vedno ostane: ukazi jih potrebujejo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ett nytt fönster börjar med den markerade layouten. Jordglobstangenten bredvid 123 byter layout i det aktuella fönstret; håll ned den för att välja en. En layout med latinska bokstäver finns alltid kvar: kommandon behöver dem."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нове вікно починається з позначеної розкладки. Клавіша з глобусом поруч із 123 перемикає розкладки в поточному вікні; утримуйте її, щоб вибрати одну. Розкладка з латинськими літерами лишається завжди: вони потрібні для команд."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cửa sổ mới bắt đầu với bố cục được đánh dấu. Phím quả địa cầu bên cạnh 123 chuyển bố cục trong cửa sổ hiện tại; chạm và giữ phím đó để chọn một bố cục. Luôn giữ lại một bố cục có chữ cái Latinh: các lệnh cần đến chúng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新窗口以勾选的布局开始。123 旁边的地球仪键可在当前窗口中切换布局；长按该键可选择布局。始终保留一个拉丁字母布局：命令需要用到它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新視窗會以勾選的佈局開始。123 旁的地球鍵可在目前視窗中切換佈局；長按該鍵可選擇佈局。一律會保留一個拉丁字母佈局：指令需要用到。"
+          }
+        }
+      }
+    },
     "A password entered here is saved in the Keychain. Leave it empty to be prompted on connect." : {
       "localizations" : {
         "ar" : {
@@ -72200,7 +72508,7 @@
       }
     },
     "Add" : {
-      "comment" : "Add button\nExternal SSH agents add discovered agent button\nLocal SSH agent audit action",
+      "comment" : "Add button",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -72350,6 +72658,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入"
+          }
+        }
+      }
+    },
+    "Add %@" : {
+      "comment" : "Terminal keyboard layouts: adds a layout without switching to it",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afegeix %@"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přidat %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tilføj %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lisää %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter %@"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הוסף %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hozzáadása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 추가"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legg til %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ toevoegen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar %@"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adaugă %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lägg till %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додати %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入 %@"
           }
         }
       }
@@ -96137,7 +96600,7 @@
       }
     },
     "Allow signing with key '%@'?" : {
-      "comment" : "Local SSH agent approval message for a signature request\nSSH agent approval message question",
+      "comment" : "SSH agent approval message question",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -96757,7 +97220,7 @@
       }
     },
     "Allowed" : {
-      "comment" : "Browser blocking: host was added to the allow list\nLocal SSH agent audit outcome",
+      "comment" : "Browser blocking: host was added to the allow list",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -98617,7 +99080,7 @@
       }
     },
     "Always" : {
-      "comment" : "Cert validity: no start bound\nHole-punch mode: always perform\nLocation Diary authorization status\nPrediction mode: always show predictions\nShader animation: always\nTab hover preview activation",
+      "comment" : "Always On Display duration: never auto-lock\nCert validity: no start bound\nHole-punch mode: always perform\nLocation Diary authorization status\nPrediction mode: always show predictions\nShader animation: always\nTab hover preview activation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -133692,7 +134155,7 @@
       }
     },
     "Available" : {
-      "comment" : "Agent key availability: key present\nBrowser route detail",
+      "comment" : "Browser route detail",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -198284,7 +198747,7 @@
       }
     },
     "Client" : {
-      "comment" : "HTTP capture field\nLocal SSH agent client rule identity section",
+      "comment" : "HTTP capture field",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -242775,7 +243238,7 @@
       }
     },
     "Copied" : {
-      "comment" : "Clipboard entry source: explicit copy\nCopy button state: copied\nGit file status\nLocal SSH agent export copied button\nShare link: copied to clipboard",
+      "comment" : "Clipboard entry source: explicit copy\nCopy button state: copied\nGit file status\nShare link: copied to clipboard",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -295659,7 +296122,7 @@
       }
     },
     "Denied" : {
-      "comment" : "Local SSH agent audit outcome\nLocation Diary authorization status",
+      "comment" : "Location Diary authorization status",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -338487,7 +338950,7 @@
       }
     },
     "Edit in External Editor" : {
-      "comment" : "File editor menu\nFile manager shortcut",
+      "comment" : "File manager shortcut",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -376502,7 +376965,7 @@
       }
     },
     "Failed" : {
-      "comment" : "Local SSH agent audit outcome\nTailscale SSH egress state",
+      "comment" : "Tailscale SSH egress state",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -391348,7 +391811,7 @@
       }
     },
     "Fingerprint: %@" : {
-      "comment" : "Local SSH agent approval message key fingerprint line\nSSH agent approval message key fingerprint line",
+      "comment" : "SSH agent approval message key fingerprint line",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -462423,7 +462886,7 @@
       }
     },
     "Identity" : {
-      "comment" : "Certificate identity field: signed-in account\nLocal SSH agent client rule identity key label",
+      "comment" : "Certificate identity field: signed-in account",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -465526,7 +465989,7 @@
       }
     },
     "Import" : {
-      "comment" : "External agent identity import button\nImport button",
+      "comment" : "Import button",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -525926,7 +526389,7 @@
       }
     },
     "Last Used" : {
-      "comment" : "Local SSH agent client rule last used label\nVPN quick connect: caption above the last VPN's name",
+      "comment" : "VPN quick connect: caption above the last VPN's name",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528548,6 +529011,314 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版面配置"
+          }
+        }
+      }
+    },
+    "Layout key" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مفتاح التخطيط"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla de disposició"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klávesa rozložení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layouttast"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout-Taste"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla de disposición"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asettelunäppäin"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touche de disposition"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מקש פריסה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiosztásváltó billentyű"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasto layout"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レイアウトキー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "레이아웃 키"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppsettstast"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indelingstoets"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klawisz układu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla de Layout"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla de disposição"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasta de aspect"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipka za postavitev"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layouttangent"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Клавіша розкладки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phím bố cục"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "布局键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "佈局鍵"
+          }
+        }
+      }
+    },
+    "Layouts" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التخطيطات"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disposicions"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozložení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layouts"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layouts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disposiciones"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asettelut"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispositions"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "פריסות"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiosztások"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レイアウト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "레이아웃"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppsett"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indelingen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Układy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layouts"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disposições"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aspecte"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postavitve"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layouter"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Розкладки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bố cục"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "布局"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "佈局"
           }
         }
       }
@@ -549571,7 +550342,7 @@
       }
     },
     "Local SSH Agent" : {
-      "comment" : "Local SSH agent settings title\nSetting title\nSettings row: local SSH agent",
+      "comment" : "Setting title",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -582336,6 +583107,160 @@
         }
       }
     },
+    "More Layouts" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مزيد من التخطيطات"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Més disposicions"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Další rozložení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flere layouts"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Layouts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más disposiciones"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lisää asetteluja"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autres dispositions"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "פריסות נוספות"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "További kiosztások"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altri layout"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他のレイアウト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가 레이아웃"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flere oppsett"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meer indelingen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Więcej układów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais Layouts"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais disposições"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mai multe aspecte"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Več postavitev"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fler layouter"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Інші розкладки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bố cục khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多布局"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多佈局"
+          }
+        }
+      }
+    },
     "Mosh (Mobile Shell)" : {
       "localizations" : {
         "ar" : {
@@ -594066,7 +594991,7 @@
       }
     },
     "Name" : {
-      "comment" : "File manager column\nFile manager name placeholder\nHTTP capture CA field\nHTTP capture session name field\nLocal SSH agent client rule identity name label\nProfile name field\nStorage metadata field name placeholder\nStorage provider field\nTailscale peer: MagicDNS name row",
+      "comment" : "File manager column\nFile manager name placeholder\nHTTP capture CA field\nHTTP capture session name field\nProfile name field\nStorage metadata field name placeholder\nStorage provider field\nTailscale peer: MagicDNS name row",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -635459,7 +636384,7 @@
       }
     },
     "None" : {
-      "comment" : "Auth method: no authentication\nBackground effect: no effect\nBackground effect: no effect active\nBell sound: completely silent\nCursor effect: no effect\nHTTP capture: no host decrypted\nKVM pre-disconnect action\nKey auth requirement: none\nKubernetes auth method: no authentication\nNotification sound: silent\nQuick setup pair: disable both swipes\nScreen Sharing pre-disconnect action\nSettings status: none configured\nSplit border style: no border\nTailscale SSH egress: none\nTailscale exit node: none\nTailscale peer: no WireGuard handshake yet\nVNC jump selection\nVNC security preference\nVPN excluded routes: none configured",
+      "comment" : "Auth method: no authentication\nBackground effect: no effect\nBackground effect: no effect active\nBell sound: completely silent\nBookmarked locations: none saved\nCursor effect: no effect\nHTTP capture: no host decrypted\nKVM pre-disconnect action\nKey auth requirement: none\nKubernetes auth method: no authentication\nNotification sound: silent\nQuick setup pair: disable both swipes\nScreen Sharing pre-disconnect action\nSettings status: none configured\nSplit border style: no border\nTailscale SSH egress: none\nTailscale exit node: none\nTailscale peer: no WireGuard handshake yet\nVNC jump selection\nVNC security preference\nVPN excluded routes: none configured",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -647989,7 +648914,7 @@
       }
     },
     "Off" : {
-      "comment" : "Agent notification policy: never notify\nKeyboard effect area: none\nMod-tap: no active rules\nSSHFP host key verification mode\nScreen Sharing clipboard sync default\nScreen Sharing three-finger swipe action\nSetting value display\nSettings VPN row: nothing running\nSettings status: disabled\nTailscale SSH egress state\nTailscale state\nTask notification policy: never notify\nToggle state: disabled\nTrackpad cursor scroll strip: disabled\nTwo-finger long press: gesture disabled\nVNC keyboard toolbar preference",
+      "comment" : "Agent notification policy: never notify\nAlways On Display duration: disabled\nKeyboard effect area: none\nLive Activity agent messages option\nMod-tap: no active rules\nSSHFP host key verification mode\nScreen Sharing clipboard sync default\nScreen Sharing three-finger swipe action\nSetting value display\nSettings VPN row: nothing running\nTailscale SSH egress state\nTailscale state\nTask notification policy: never notify\nToggle state: disabled\nTrackpad cursor scroll strip: disabled\nTwo-finger long press: gesture disabled\nVNC keyboard toolbar preference",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -649070,7 +649995,7 @@
       }
     },
     "On" : {
-      "comment" : "Setting value display\nSettings VPN row: in-app Tailscale waits to start\nSettings status: enabled\nTailscale VPN is active\nToggle state: enabled\nVNC keyboard toolbar preference",
+      "comment" : "Setting value display\nSettings VPN row: in-app Tailscale waits to start\nTailscale VPN is active\nToggle state: enabled\nVNC keyboard toolbar preference",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -689870,7 +690795,7 @@
       }
     },
     "Path" : {
-      "comment" : "Local SSH agent client rule identity path label\nStorage addressing style: bucket in the URL path",
+      "comment" : "Storage addressing style: bucket in the URL path",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -761557,7 +762482,7 @@
       }
     },
     "Remove" : {
-      "comment" : "Button\nKnown hosts: remove every host not seen in 6 months\nLocal SSH agent audit action\nStorage metadata: remove field",
+      "comment" : "Button\nKnown hosts: remove every host not seen in 6 months\nStorage metadata: remove field",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -961247,6 +962172,160 @@
         }
       }
     },
+    "Tap a divider to show all handles. Drag a handle to a pane’s edge to move or the center to swap. Drag a handle or a floating pane’s title onto a tab or the + button for a new tab. You can also tap the ellipsis and choose Move Pane to Tab." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على فاصل لإظهار كل المقابض. اسحب مقبضًا إلى حافة جزء للنقل أو إلى وسطه للتبديل. اسحب مقبضًا أو عنوان جزء عائم إلى علامة تبويب أو إلى زر + لإنشاء علامة تبويب جديدة. يمكنك أيضًا الضغط على النقاط الثلاث واختيار «نقل الجزء إلى علامة تبويب»."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca un divisor per mostrar tots els tiradors. Arrossega un tirador a la vora d’un plafó per moure’l o al centre per intercanviar-lo. Arrossega un tirador o el títol d’un plafó flotant sobre una pestanya o el botó + per crear una pestanya nova. També pots tocar els punts suspensius i triar «Mou el plafó a una pestanya»."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klepnutím na dělicí čáru zobrazíte všechny úchyty. Přetažením úchytu ke kraji panelu panel přesunete, přetažením do středu ho prohodíte. Přetažením úchytu nebo názvu plovoucího panelu na kartu nebo na tlačítko + vytvoříte novou kartu. Můžete také klepnout na tři tečky a zvolit Přesunout panel na kartu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryk på en skillelinje for at vise alle håndtag. Træk et håndtag til kanten af en rude for at flytte eller til midten for at bytte. Træk et håndtag eller titlen på en flydende rude hen på en fane eller på knappen + for at få en ny fane. Du kan også trykke på ellipsen og vælge Flyt rude til fane."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippen Sie auf eine Trennlinie, um alle Griffe einzublenden. Ziehen Sie einen Griff zum Verschieben an den Rand eines Bereichs oder zum Tauschen in dessen Mitte. Ziehen Sie einen Griff oder den Titel eines schwebenden Bereichs auf einen Tab oder auf die Schaltfläche „+“, um einen neuen Tab zu erstellen. Sie können auch auf die Auslassungspunkte tippen und „Bereich in Tab verschieben“ wählen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca un divisor para mostrar todos los tiradores. Arrastra un tirador al borde de un panel para mover o al centro para intercambiar. Arrastra un tirador o el título de un panel flotante sobre una pestaña o el botón + para crear una pestaña nueva. También puedes tocar los puntos suspensivos y elegir Mover panel a pestaña."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napauta jakoviivaa, niin kaikki kahvat tulevat näkyviin. Siirrä vetämällä kahva ruudun reunaan tai vaihda vetämällä keskelle. Vedä kahva tai kelluvan ruudun otsikko välilehden tai +-painikkeen päälle, niin saat uuden välilehden. Voit myös napauttaa kolmea pistettä ja valita Siirrä ruutu välilehteen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez un séparateur pour afficher toutes les poignées. Faites glisser une poignée vers le bord d’un panneau pour déplacer ou vers le centre pour échanger. Faites glisser une poignée ou le titre d’un panneau flottant sur un onglet ou sur le bouton + pour créer un nouvel onglet. Vous pouvez aussi toucher les points de suspension et choisir Déplacer le panneau vers un onglet."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הקש על מפריד כדי להציג את כל הידיות. גרור ידית לקצה של חלונית כדי להעביר, או למרכז כדי להחליף. גרור ידית או את הכותרת של חלונית צפה אל לשונית או אל הכפתור + כדי ליצור לשונית חדשה. אפשר גם להקיש על שלוש הנקודות ולבחור העברת החלונית ללשונית."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koppintson egy elválasztóra az összes fogantyú megjelenítéséhez. Húzzon egy fogantyút egy panel szélére az áthelyezéshez, vagy a közepére a felcseréléshez. Húzzon egy fogantyút vagy egy lebegő panel címét egy lapra vagy a + gombra új lap létrehozásához. A három pontra koppintva a Panel áthelyezése lapra lehetőséget is választhatja."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca un divisore per mostrare tutte le maniglie. Trascina una maniglia sul bordo di un riquadro per spostarlo o al centro per scambiarlo. Trascina una maniglia o il titolo di un riquadro mobile su una scheda o sul pulsante + per creare una nuova scheda. Puoi anche toccare i puntini e scegliere Sposta riquadro in scheda."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "区切り線をタップするとすべてのハンドルが表示されます。ハンドルをペインの端にドラッグすると移動、中央にドラッグすると入れ替えます。ハンドルまたはフローティングペインのタイトルをタブまたは＋ボタンにドラッグすると新規タブになります。省略記号をタップして「ペインをタブに移動」を選択することもできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구분선을 탭하면 모든 핸들이 나타납니다. 핸들을 분할 영역의 가장자리로 드래그하면 이동하고, 가운데로 드래그하면 바꿉니다. 핸들 또는 플로팅 분할 영역의 제목을 탭이나 + 버튼으로 드래그하면 새 탭이 됩니다. 줄임표를 탭하고 ‘분할 영역을 탭으로 이동’을 선택할 수도 있습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trykk på en skillelinje for å vise alle håndtak. Dra et håndtak til kanten av en rute for å flytte, eller til midten for å bytte. Dra et håndtak eller tittelen på en flytende rute til en fane eller +-knappen for å få en ny fane. Du kan også trykke på ellipsen og velge Flytt rute til fane."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tik op een scheidingsbalk om alle grepen te tonen. Sleep een greep naar de rand van een deelvenster om te verplaatsen of naar het midden om te wisselen. Sleep een greep of de titel van een zwevend deelvenster naar een tabblad of de +-knop voor een nieuw tabblad. Je kunt ook op het weglatingsteken tikken en ‘Deelvenster naar tabblad verplaatsen’ kiezen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij separatora, aby pokazać wszystkie uchwyty. Przeciągnij uchwyt do krawędzi panelu, aby przenieść, lub na środek, aby zamienić. Przeciągnij uchwyt lub tytuł pływającego panelu na kartę lub na przycisk +, aby utworzyć nową kartę. Możesz też dotknąć wielokropka i wybrać „Przenieś panel do karty”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque em um divisor para mostrar todas as alças. Arraste uma alça até a borda de um painel para mover ou até o centro para trocar. Arraste uma alça ou o título de um painel flutuante até uma aba ou até o botão + para criar uma nova aba. Você também pode tocar nas reticências e escolher “Mover Painel para Aba”."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque num divisor para mostrar todas as pegas. Arraste uma pega para a margem de um painel para mover ou para o centro para trocar. Arraste uma pega ou o título de um painel flutuante para um separador ou para o botão + para criar um novo separador. Também pode tocar nas reticências e escolher “Mover painel para separador”."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atinge un separator pentru a afișa toate mânerele. Trage un mâner la marginea unui panou pentru a muta sau în centru pentru a interschimba. Trage un mâner sau titlul unui panou flotant pe o filă sau pe butonul + pentru o filă nouă. Poți, de asemenea, să atingi elipsa și să alegi „Mută panoul în filă”."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapnite ločilnik, da se prikažejo vse ročice. Povlecite ročico na rob podokna za premik ali na sredino za zamenjavo. Povlecite ročico ali naslov plavajočega podokna na zavihek ali gumb + za nov zavihek. Lahko tudi tapnete tripičje in izberete „Premakni podokno v zavihek“."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryck på en avdelare för att visa alla handtag. Dra ett handtag till en rutas kant för att flytta eller till mitten för att byta plats. Dra ett handtag eller en flytande rutas titel till en flik eller knappen + för en ny flik. Du kan också trycka på ellipsen och välja Flytta ruta till flik."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Торкніться роздільника, щоб показати всі маркери. Перетягніть маркер до краю панелі, щоб перемістити, або в центр, щоб поміняти місцями. Перетягніть маркер або заголовок плаваючої панелі на вкладку чи кнопку +, щоб створити нову вкладку. Також можна торкнутися трикрапки й вибрати «Перемістити панель у вкладку»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạm vào thanh chia để hiện tất cả tay cầm. Kéo tay cầm đến cạnh của một ngăn để di chuyển hoặc vào giữa để hoán đổi. Kéo tay cầm hoặc tiêu đề của ngăn nổi vào một tab hoặc nút + để tạo tab mới. Bạn cũng có thể chạm vào dấu ba chấm và chọn Di chuyển ngăn sang tab."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点分隔条以显示所有手柄。将手柄拖到窗格边缘以移动，或拖到中心以交换。将手柄或浮动窗格的标题拖到标签页或“+”按钮上以新建标签页。你也可以轻点省略号并选择“移动窗格到标签页”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下分隔線以顯示所有控點。將控點拖移到窗格邊緣以移動，或拖移到中央以交換。將控點或浮動窗格的標題拖移到分頁或「+」按鈕上以新增分頁。你也可以點一下省略符號並選擇「移動窗格至分頁」。"
+          }
+        }
+      }
+    },
     "Tap a divider, then drag a pane's handle." : {
       "localizations" : {
         "ar" : {
@@ -961551,6 +962630,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下按鍵即可在列表中找到它。按住按鍵即可將其拖移至新位置。"
+          }
+        }
+      }
+    },
+    "Tap a layout to use it. Tap + to keep both and switch with the globe key." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على تخطيط لاستخدامه. اضغط على + للاحتفاظ بكليهما والتبديل بينهما بمفتاح الكرة الأرضية."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca una disposició per fer-la servir. Toca + per mantenir-les totes dues i canviar amb la tecla del globus."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klepnutím na rozložení ho použijete. Klepnutím na + ponecháte obě a budete mezi nimi přepínat klávesou se zeměkoulí."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryk på et layout for at bruge det. Tryk på + for at beholde begge og skifte med globustasten."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippen Sie auf ein Layout, um es zu verwenden. Tippen Sie auf „+“, um beide zu behalten und mit der Globustaste zu wechseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca una disposición para usarla. Toca + para conservar ambas y cambiar con la tecla del globo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ota asettelu käyttöön napauttamalla sitä. Napauta +, niin molemmat säilyvät ja voit vaihtaa niiden välillä maapallonäppäimellä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez une disposition pour l’utiliser. Touchez + pour garder les deux et passer de l’une à l’autre avec la touche globe."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הקש על פריסה כדי להשתמש בה. הקש על + כדי לשמור את שתיהן ולעבור ביניהן עם מקש הגלובוס."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koppintson egy kiosztásra a használatához. Koppintson a + gombra, ha mindkettőt meg szeretné tartani, és a földgömb billentyűvel váltana köztük."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca un layout per usarlo. Tocca + per tenerli entrambi e passare dall’uno all’altro con il tasto globo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レイアウトをタップすると使用します。＋をタップすると両方を残し、地球儀キーで切り替えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "레이아웃을 탭하면 사용합니다. +를 탭하면 둘 다 유지하고 지구본 키로 전환할 수 있습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trykk på et oppsett for å bruke det. Trykk på + for å beholde begge og bytte med globustasten."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tik op een indeling om deze te gebruiken. Tik op + om beide te houden en te wisselen met de wereldboltoets."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij układu, aby go użyć. Dotknij +, aby zachować oba i przełączać je klawiszem globu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque em um layout para usá-lo. Toque em + para manter os dois e alternar com a tecla de globo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque numa disposição para a usar. Toque em + para manter ambas e alternar com a tecla de globo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atinge un aspect pentru a-l folosi. Atinge + pentru a le păstra pe amândouă și a comuta cu tasta glob."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapnite postavitev, da jo uporabite. Tapnite +, da obdržite obe in preklapljate s tipko z globusom."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryck på en layout för att använda den. Tryck på + för att behålla båda och växla med jordglobstangenten."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Торкніться розкладки, щоб використати її. Торкніться +, щоб залишити обидві й перемикатися клавішею з глобусом."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạm vào một bố cục để sử dụng. Chạm vào + để giữ cả hai và chuyển đổi bằng phím quả địa cầu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点布局即可使用。轻点“+”可同时保留两者，并用地球仪键切换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下佈局即可使用。點一下「+」可同時保留兩者，並以地球鍵切換。"
           }
         }
       }
@@ -962942,6 +964175,160 @@
         }
       }
     },
+    "Tap the globe key beside 123 for the next layout. Long-press it to choose one." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على مفتاح الكرة الأرضية المجاور لـ 123 للانتقال إلى التخطيط التالي. اضغط عليه مطولًا لاختيار تخطيط."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la tecla del globus del costat de 123 per passar a la disposició següent. Mantén-la premuda per triar-ne una."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klepnutím na klávesu se zeměkoulí vedle 123 přepnete na další rozložení. Podržením si jedno vyberete."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryk på globustasten ved siden af 123 for det næste layout. Hold fingeren på den for at vælge et."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippen Sie auf die Globustaste neben 123 für das nächste Layout. Drücken Sie lange darauf, um eines auszuwählen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la tecla del globo junto a 123 para pasar a la siguiente disposición. Mantenla pulsada para elegir una."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaihda seuraavaan asetteluun napauttamalla 123:n vieressä olevaa maapallonäppäintä. Valitse asettelu painamalla sitä pitkään."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez la touche globe à côté de 123 pour passer à la disposition suivante. Touchez-la longuement pour en choisir une."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הקש על מקש הגלובוס שליד 123 כדי לעבור לפריסה הבאה. לחץ עליו לחיצה ארוכה כדי לבחור אחת."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koppintson a 123 melletti földgömb billentyűre a következő kiosztáshoz. Tartsa lenyomva, ha választani szeretne."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca il tasto globo accanto a 123 per il layout successivo. Tienilo premuto per sceglierne uno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "123の隣の地球儀キーをタップすると次のレイアウトに切り替わります。長押しするとレイアウトを選択できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "123 옆의 지구본 키를 탭하면 다음 레이아웃으로 전환됩니다. 길게 눌러 레이아웃을 선택합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trykk på globustasten ved siden av 123 for neste oppsett. Hold den inne for å velge ett."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tik op de wereldboltoets naast 123 voor de volgende indeling. Houd deze ingedrukt om er een te kiezen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij klawisza globu obok 123, aby przejść do następnego układu. Przytrzymaj go, aby wybrać jeden."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque na tecla de globo ao lado de 123 para ir ao próximo layout. Toque e segure para escolher um."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque na tecla de globo ao lado de 123 para passar à disposição seguinte. Mantenha-a premida para escolher uma."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atinge tasta glob de lângă 123 pentru aspectul următor. Apasă lung pe ea pentru a alege unul."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapnite tipko z globusom ob 123 za naslednjo postavitev. Pridržite jo, da izberete eno."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryck på jordglobstangenten bredvid 123 för nästa layout. Håll ned den för att välja en."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Торкніться клавіші з глобусом поруч із 123, щоб перейти до наступної розкладки. Утримуйте її, щоб вибрати одну."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạm vào phím quả địa cầu bên cạnh 123 để chuyển sang bố cục tiếp theo. Chạm và giữ phím đó để chọn một bố cục."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点 123 旁边的地球仪键可切换到下一个布局。长按该键可选择布局。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下 123 旁的地球鍵可切換到下一個佈局。長按該鍵可選擇佈局。"
+          }
+        }
+      }
+    },
     "Tap the key beside 123 for Apple’s keyboard. Long-press it to change layout, style, or placement." : {
       "localizations" : {
         "ar" : {
@@ -963400,6 +964787,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下 123 旁的鍵盤鍵，即可使用系統鍵盤輸入表情符號或其他語言。僅在本次工作階段中切換。"
+          }
+        }
+      }
+    },
+    "Tap the keyboard key beside Space for Apple’s keyboard. Long-press it to change layout, style, or placement." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على مفتاح لوحة المفاتيح المجاور لمفتاح المسافة للوحة مفاتيح Apple. اضغط عليه مطولًا لتغيير التخطيط أو النمط أو الموضع."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la tecla del teclat del costat de l’espai per al teclat d’Apple. Mantén-la premuda per canviar la disposició, l’estil o la ubicació."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klepnutím na klávesu s klávesnicí vedle mezerníku přepnete na klávesnici Apple. Podržením změníte rozložení, styl nebo umístění."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryk på tastaturtasten ved siden af mellemrumstasten for Apples tastatur. Hold fingeren på den for at ændre layout, stil eller placering."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippen Sie auf die Tastaturtaste neben der Leertaste, um die Tastatur von Apple zu verwenden. Drücken Sie lange darauf, um Layout, Stil oder Platzierung zu ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la tecla de teclado junto a Espacio para usar el teclado de Apple. Mantenla pulsada para cambiar la disposición, el estilo o la posición."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaihda Applen näppäimistöön napauttamalla välilyönnin vieressä olevaa näppäimistönäppäintä. Paina sitä pitkään muuttaaksesi asettelua, tyyliä tai sijaintia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez la touche clavier à côté d’Espace pour le clavier d’Apple. Touchez-la longuement pour changer de disposition, de style ou de position."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הקש על מקש המקלדת שליד מקש הרווח כדי לעבור למקלדת של Apple. לחץ עליו לחיצה ארוכה כדי לשנות פריסה, סגנון או מיקום."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koppintson a Szóköz melletti billentyűzet billentyűre az Apple billentyűzetéhez. Tartsa lenyomva az elrendezés, a stílus vagy az elhelyezés módosításához."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca il tasto tastiera accanto a Spazio per la tastiera di Apple. Tienilo premuto per cambiare layout, stile o posizione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spaceの隣のキーボードキーをタップするとAppleのキーボードに切り替わります。長押しすると、レイアウト、スタイル、配置を変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 옆의 키보드 키를 탭하면 Apple 키보드로 전환됩니다. 길게 눌러 레이아웃, 스타일 또는 배치를 변경합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trykk på tastaturtasten ved siden av mellomromstasten for Apples tastatur. Hold den inne for å endre oppsett, stil eller plassering."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tik op de toetsenbordtoets naast de spatiebalk voor het toetsenbord van Apple. Houd deze ingedrukt om de indeling, stijl of plaatsing te wijzigen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij klawisza klawiatury obok spacji, aby użyć klawiatury Apple. Przytrzymaj go, aby zmienić układ, styl lub położenie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque na tecla de teclado ao lado de Espaço para usar o teclado da Apple. Toque e segure para mudar o layout, o estilo ou a posição."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque na tecla de teclado ao lado de Espaço para usar o teclado da Apple. Mantenha-a premida para alterar a disposição, o estilo ou a posição."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atinge tasta tastatură de lângă Spațiu pentru tastatura Apple. Apasă lung pe ea pentru a schimba aspectul, stilul sau plasarea."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapnite tipko s tipkovnico ob preslednici za Applovo tipkovnico. Pridržite jo, da spremenite postavitev, slog ali položaj."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryck på tangentbordstangenten bredvid mellanslag för Apples tangentbord. Håll ned den för att ändra layout, stil eller placering."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Торкніться клавіші з клавіатурою поруч із пробілом, щоб відкрити клавіатуру Apple. Утримуйте її, щоб змінити розкладку, стиль або розташування."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạm vào phím bàn phím bên cạnh Dấu cách để dùng bàn phím của Apple. Chạm và giữ phím đó để thay đổi bố cục, kiểu hoặc vị trí."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点 Space 键旁边的键盘键可切换到 Apple 键盘。长按该键可更改布局、样式或位置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下 Space 鍵旁的鍵盤鍵即可切換到 Apple 鍵盤。長按該鍵可更改佈局、樣式或位置。"
           }
         }
       }
@@ -1027359,7 +1028900,7 @@
       }
     },
     "This Mac" : {
-      "comment" : "File manager: local endpoint name\nName of a Rex server running on the same Mac\nRex server on the same Mac",
+      "comment" : "Name of a Rex server running on the same Mac\nRex server on the same Mac",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1142358,7 +1143899,7 @@
       }
     },
     "Weekly" : {
-      "comment" : "Agent usage window title: weekly quota\nUpdate interval: weekly",
+      "comment" : "Agent usage window title: weekly quota",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
