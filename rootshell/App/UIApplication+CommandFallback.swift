@@ -201,7 +201,10 @@ extension UIApplication {
     /// window directly instead. The Standalone visor counts only while it's
     /// shown: a tab added to the hidden visor would be invisible.
     @MainActor
-    private func ghostty_openWindowIfNoneVisible(reopening: Bool = false) -> Bool {
+    private func ghostty_openWindowIfNoneVisible(
+        reopening: Bool = false,
+        initialContent: AppIntentCoordinator.IntentRequest? = nil
+    ) -> Bool {
         #if targetEnvironment(macCatalyst)
         let hasWindow = connectedScenes.contains { scene in
             guard scene is UIWindowScene, !SettingsWindowController.shared.owns(scene) else { return false }
@@ -215,6 +218,10 @@ extension UIApplication {
             return scene.activationState != .background && scene.activationState != .unattached
         }
         guard !hasWindow else { return false }
+        if let initialContent {
+            AppIntentCoordinator.shared.requestNewWindow(for: initialContent)
+            return true
+        }
         let request = reopening ? ClosedLocalTabs.shared.requestWindow() : nil
         requestSceneSessionActivation(nil, userActivity: nil, options: nil) { error in
             if let request { ClosedLocalTabs.shared.cancelWindowRequest(request) }
@@ -337,6 +344,7 @@ extension UIApplication {
     }
 
     @objc func menuBrowseProfiles(_ sender: Any?) {
+        if ghostty_openWindowIfNoneVisible(initialContent: .browseProfiles) { return }
         ghostty_postNotification(.browseProfiles)
     }
 
