@@ -3,6 +3,66 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-197 - December 18, 2026
+
+### Terminal Keyboard Layouts
+
+- The new **compact Ukrainian layout** lets you long-press г for ґ, і for ї, or є for apostrophes. Thanks to @o-borovets for contributing it.
+- Add layouts and choose a default under Settings > Terminal Keyboard > Keyboard Layouts. With two or more layouts, tap the **globe key** next to 123 to switch layouts or long-press it to pick one.
+- **Ctrl, Alt, and Command** shortcuts work with Cyrillic letters. For example, Ctrl-С sends Ctrl-C. Rex key bindings work the same way.
+- **Address, email, and ASCII-only fields** keep a Latin layout.
+- Tapping **123** while holding a toolbar modifier keeps the modifier active.
+
+### Panes and Tabs
+
+- **Move a pane to another tab** by dragging its split handle or floating title bar onto the tab. Drop it on **+** to give it a tab of its own. You can also choose **Move Pane to Tab** or **Rearrange Pane** from the pane, terminal, and sidebar menus.
+- Choose **Float** under Open As to open a new connection or saved profile in a floating pane. Floating panes now have a **Pane Options** button.
+- In the **vertical sidebar**, each split pane has its own row and context menu. Split tabs have a slim header. Shift-hover previews now work for Rex, Rootplex, and split panes.
+- **Rex and Rootplex** panes can move into a new tab or merge into an existing one. New split panes get focus automatically.
+
+### Rex and Rootplex
+
+- The redesigned **gateway** shows connection status, sessions, and tabs. Select a tab from any session or open **Options** above the keyboard.
+- **Disconnect** now asks for confirmation. If a connection fails, choose **Retry Connection**.
+- **Copy Hostname** is available on remote gateway tabs.
+
+### Profiles
+
+- **Browse Profiles** works the same way in the sidebar and the sheet. Navigate with Tab, the arrow keys, or `j` and `k`. Press Return to open a profile.
+- On **Mac and iPad**, open a profile in a new window from Open As or the context menu.
+- On **Mac**, choosing Browse Profiles with no windows open now opens the Profiles sidebar. Right-click a tab title to open its menu. Thanks to @nachocual.
+
+### Vision Pro
+
+- **On-device dictation** is available under Settings > Terminal > Dictation. Start it from the toolbar microphone, the terminal menu, or a keyboard shortcut. Audio stays on the device.
+
+### New Defaults
+
+These defaults apply only to settings you haven’t changed.
+
+- On **iPad and Mac**, panes have rounded corners and tabs use the Integrated style.
+- The **split focus border** defaults to Subtle.
+- **Git Diff** appears on the main toolbar row and **Writing Assistance** moves to the drawer. On iPad, the keys after the settings gear also move to the drawer. Tab Switcher, Arrow Joystick, and Git Diff are tinted.
+
+### iOS Local Shell
+
+- **Each tab** keeps its own environment variables, aliases, and working directory. Commands now resolve paths in the correct tab.
+- **Concurrent commands** no longer mix up options or output when you run the same command twice in a pipeline or in separate tabs. This affects `sed`, `grep`, `awk`, `sort`, `tail`, `cp`, `rm`, and more.
+- Fixed `sed -i` with `q`, leftover `sed` temporary files, `grep` context lines, handling of a quoted `|` in pipelines, and crashes in `tail`, `tee`, and `awk`.
+- **Move your scripts to `~/Documents/bin`**. The top level of Documents is no longer on `PATH`. A file in the current directory can no longer shadow a built-in command.
+- **Built-in commands** can no longer use `../` or symbolic links to reach files outside Documents and your bookmarked folders.
+
+### Updated Components
+
+- **curl 8.24.0** and **OpenSSL 3.5.10** include security fixes. curl drops NTLM support and rejects certificates without a subject alternative name.
+- **libgit2 2.0.0-rc.1** includes security fixes, faster `git status` on large repositories, and support for `core.symlinks`.
+- **Merry** remembers “Don’t ask again” for workspace trust.
+
+### Scrolling and tmux Fixes
+
+- The **scroll indicator** stays in sync as the keyboard slides away in scrollback. Toggling vertical tabs keeps the keyboard hidden in scrollback.
+- In **tmux** panes, Command+K clears the visible screen and keeps the cursor at the prompt. Thanks to @nachocual.
+
 ## 1.0.20-196 - December 17, 2026
 
 ### Keyboard and Scrollback
