@@ -119,9 +119,7 @@ extension LocalShellSession {
         // Strip leading shell-style `NAME=value` assignments. Two sources:
         //  - User typed `FOO=bar wasm tool.wasm` at the prompt.
         //  - The pipeline renderer (`renderExternalPipelineSegment`) inlines
-        //    the inherited shell environment as `NAME=value` prefix tokens —
-        //    no `withTemporaryChildProcessEnvironment` runs for pipeline
-        //    stages, so this is the *only* path that gets the env to wasm.
+        //    the inherited shell environment as `NAME=value` prefix tokens.
         // We collect them here and apply to the wasm env below.
         let (inlineAssignments, afterAssignments) = Self.splitLeadingAssignments(rawParts)
 

@@ -2,6 +2,7 @@
 #if !targetEnvironment(macCatalyst)
 
 import Foundation
+import os
 import OSLog
 import Citadel
 
@@ -20,6 +21,11 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     var vpnTask: Task<Void, Never>?
     // Set once in init and never mutated, safe to access from any thread
     nonisolated(unsafe) var sessionID: UUID
+
+    #if !CHINA_BUILD
+    /// Values this tab last supplied, so refreshes preserve user overrides.
+    nonisolated let tailnetProxyOwned = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
+    #endif
 
     /// Terminal UUID for credential persistence (enables Mosh session resume)
     /// Set by TerminalView to allow embedded sessions to save credentials with the right terminal ID
@@ -593,8 +599,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             let editor: String
             if let explicitEditor, !explicitEditor.isEmpty {
                 editor = explicitEditor
-            } else if let envEditor = ios_getenv("EDITOR"),
-               let editorStr = String(validatingCString: envEditor),
+            } else if let editorStr = sharedShellEnvironment.getExportedEnvValue("EDITOR"),
                !editorStr.isEmpty {
                 editor = editorStr
             } else {
@@ -1696,7 +1701,8 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_setWindowSize(Int32(size.cols), Int32(size.rows), sessionPtr)
 
-        // Update COLUMNS and LINES for programs that check env vars
+        // Resize callbacks can run on a thread last used by another tab.
+        ios_switchSession(sessionPtr)
         ios_setenv("COLUMNS", String(size.cols), 1)
         ios_setenv("LINES", String(size.rows), 1)
     }

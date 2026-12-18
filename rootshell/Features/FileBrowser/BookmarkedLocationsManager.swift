@@ -359,11 +359,9 @@ final class BookmarkedLocationsManager: ObservableObject {
         return nil
     }
 
-    /// True if `path` is reachable by the local shell sandbox: inside the app's
-    /// Documents directory, or inside (or equal to) a bookmarked external
-    /// location. Mirrors the access boundary enforced by `ios_setMiniRoot` +
-    /// `ios_setAllowedPaths`, so callers (e.g. SFTP `lcd`) stay consistent with
-    /// the shell's own `cd`.
+    /// Mirrors the local shell's navigation rules for Documents and bookmarks.
+    /// This helps callers such as SFTP `lcd` stay consistent with `cd`.
+    /// File access by arbitrary native code requires separate enforcement.
     func isAccessiblePath(_ path: String) -> Bool {
         let standardized = (path as NSString).standardizingPath
         let docs = (documentsURL.path as NSString).standardizingPath

@@ -438,6 +438,37 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     // MARK: - Simple Command Execution
 
+    /// Later assignments can refer to earlier ones. Restore the outer
+    /// bindings even when expansion or a builtin throws.
+    private func withCommandAssignments<T>(
+        _ assignments: [(String, String)],
+        _ body: () throws -> T
+    ) throws -> T {
+        guard !assignments.isEmpty else { return try body() }
+        let saved = environment.snapshotCommandAssignments()
+        defer { environment.setCommandAssignments(saved) }
+        var current = saved
+        for (name, rawValue) in assignments {
+            current[name] = try environment.expandScalarWord(
+                ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
+                interpreter: self
+            )
+            environment.setCommandAssignments(current)
+        }
+        return try body()
+    }
+
+    private func commandPrefix(_ values: [String: String]) throws -> String {
+        var prefix = ""
+        for name in values.keys.sorted() {
+            guard Self.isValidShellIdentifier(name), let value = values[name] else {
+                throw ShellError.unsupported("invalid environment variable name")
+            }
+            prefix += "\(name)=\(shellEscape(value)) "
+        }
+        return prefix
+    }
+
     private func executeSimple(_ cmd: SimpleCommand) throws -> Int32 {
         try checkCancelled()
 
@@ -468,9 +499,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         // Check for shell functions
         if let funcBody = environment.getFunction(commandName) {
-            return try executeFunction(commandName,
-                                        args: Array(expandedWords.dropFirst()),
-                                        body: funcBody)
+            return try withCommandAssignments(cmd.assignments) {
+                try executeFunction(commandName, args: Array(expandedWords.dropFirst()), body: funcBody)
+            }
         }
 
         // Check for builtins
@@ -478,36 +509,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             let args = Array(expandedWords.dropFirst())
 
             let exitCode = try withBuiltinRedirections(cmd, commandName: commandName) { () throws -> Int32 in
-                // Pre-command assignments: temporarily set for this command.
-                // Save: (name, oldShellValue, wasExported, oldEnvValue)
-                // We capture the ios_system env value separately so we can restore
-                // inherited env vars (like PATH) that aren't in our exportedNames set.
-                var savedVars: [(String, String?, Bool, String?)] = []
-                defer {
-                    for (name, oldValue, wasExported, oldEnvValue) in savedVars {
-                        if let old = oldValue {
-                            environment.setVariable(name, value: old)
-                        } else {
-                            environment.unsetVariable(name)
-                        }
-                        if !wasExported {
-                            environment.removeFromExportedSet(name)
-                        }
-                        if oldEnvValue != nil || !wasExported {
-                            environment.restoreExportedEnvValue(name, value: oldEnvValue)
-                        }
-                    }
+                try withCommandAssignments(cmd.assignments) {
+                    try builtin(args, environment, self)
                 }
-                for (name, rawValue) in cmd.assignments {
-                    let value = try environment.expandScalarWord(
-                        ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
-                        interpreter: self
-                    )
-                    let oldEnvValue = environment.getExportedEnvValue(name)
-                    savedVars.append((name, environment.getVariable(name), environment.isExported(name), oldEnvValue))
-                    environment.exportVariable(name, value: value)
-                }
-                return try builtin(args, environment, self)
             }
 
             environment.setLastExitCode(exitCode)
@@ -566,37 +570,14 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             fullCommand += " " + reconstructRedirection(redir)
         }
 
-        // Pre-command assignments: set temporarily in environment.
-        // Save: (name, oldShellValue, wasExported, oldEnvValue)
-        // We capture the ios_system env value separately so we can restore
-        // inherited env vars (like PATH) that aren't in our exportedNames set.
-        var savedVars: [(String, String?, Bool, String?)] = []
-        for (name, rawValue) in cmd.assignments {
-            let value = try environment.expandScalarWord(
-                ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
-                interpreter: self
-            )
-            let oldEnvValue = environment.getExportedEnvValue(name)
-            savedVars.append((name, environment.getVariable(name), environment.isExported(name), oldEnvValue))
-            environment.exportVariable(name, value: value)
+        // Foreground exports already live in this tab. Isolated jobs pass
+        // their own exports alongside the temporary assignments.
+        let prefix = try withCommandAssignments(cmd.assignments) {
+            try commandPrefix(environment.isIsolatedContext
+                ? environment.snapshotChildProcessEnvironment()
+                : environment.snapshotCommandAssignments())
         }
-
-        let childEnvironment = environment.snapshotChildProcessEnvironment()
-
-        // Isolated contexts (pipeline stages, background jobs) can't write
-        // the shared process env — withTemporaryChildProcessEnvironment is a
-        // no-op there — so the full exported snapshot (which includes the
-        // pre-command assignments and any `export` done inside the job) is
-        // inlined as a `NAME=value` prefix that ios_system's shell parser
-        // applies itself.
-        if environment.isIsolatedContext {
-            var prefix = ""
-            for name in childEnvironment.keys.sorted() {
-                guard let value = childEnvironment[name] else { continue }
-                prefix += "\(name)=\(shellEscape(value)) "
-            }
-            fullCommand = prefix + fullCommand
-        }
+        fullCommand = prefix + fullCommand
 
         // If there's here-doc content, pipe it to stdin.
         // Unquoted here-docs (heredocQuoted == false) undergo variable expansion;
@@ -609,32 +590,11 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             heredocText = nil
         }
         if activeRedirect.isActive {
-            exitCode = environment.withTemporaryChildProcessEnvironment(childEnvironment) {
-                executeExternalUnderBuiltinRedirect(fullCommand, redirections: cmd.redirections, stdinText: heredocText)
-            }
+            exitCode = executeExternalUnderBuiltinRedirect(fullCommand, redirections: cmd.redirections, stdinText: heredocText)
         } else if let expandedContent = heredocText {
-            exitCode = environment.withTemporaryChildProcessEnvironment(childEnvironment) {
-                executeExternalWithStdin(fullCommand, expandedContent)
-            }
+            exitCode = executeExternalWithStdin(fullCommand, expandedContent)
         } else {
-            exitCode = environment.withTemporaryChildProcessEnvironment(childEnvironment) {
-                executeExternal(fullCommand)
-            }
-        }
-
-        // Restore pre-command assignments
-        for (name, oldValue, wasExported, oldEnvValue) in savedVars {
-            if let old = oldValue {
-                environment.setVariable(name, value: old)
-            } else {
-                environment.unsetVariable(name)
-            }
-            if !wasExported {
-                environment.removeFromExportedSet(name)
-            }
-            if oldEnvValue != nil || !wasExported {
-                environment.restoreExportedEnvValue(name, value: oldEnvValue)
-            }
+            exitCode = executeExternal(fullCommand)
         }
 
         environment.setLastExitCode(exitCode)
@@ -695,31 +655,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         heredocQuoted: Bool?,
         streamExternal: @Sendable (String, (@Sendable () -> Data?)?, @escaping @Sendable (Data) -> Bool) -> Int32
     ) throws -> Int32 {
-        // Apply pre-command assignments temporarily (mirrors the executeExternal path).
-        var savedVars: [(String, String?, Bool, String?)] = []
-        for (name, rawValue) in assignments {
-            let value = try environment.expandScalarWord(
-                ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
-                interpreter: self
-            )
-            let oldEnvValue = environment.getExportedEnvValue(name)
-            savedVars.append((name, environment.getVariable(name), environment.isExported(name), oldEnvValue))
-            environment.exportVariable(name, value: value)
-        }
-        defer {
-            for (name, oldValue, wasExported, oldEnvValue) in savedVars {
-                if let old = oldValue {
-                    environment.setVariable(name, value: old)
-                } else {
-                    environment.unsetVariable(name)
-                }
-                if !wasExported {
-                    environment.removeFromExportedSet(name)
-                }
-                if oldEnvValue != nil || !wasExported {
-                    environment.restoreExportedEnvValue(name, value: oldEnvValue)
-                }
-            }
+        let prefix = try withCommandAssignments(assignments) {
+            try commandPrefix(environment.snapshotChildProcessEnvironment())
         }
 
         // Resolve & open redirection targets.
@@ -811,22 +748,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             }
         }
 
-        // Inline the exported env + pre-command assignments as leading
-        // `NAME=value` tokens, matching how `renderExternalPipelineSegment`
-        // hands env to `streamExternal` for pipeline stages. The host's wasm
-        // route can't read the shell's per-session ios_system env via
-        // `ProcessInfo`, so this is the only path that gets shell assignments
-        // (`FOO=bar wasm tool.wasm > out`) into the wasm process.
-        let childEnvironment = environment.snapshotChildProcessEnvironment()
-        var renderedCommand = ""
-        for name in childEnvironment.keys.sorted() {
-            guard let value = childEnvironment[name] else { continue }
-            renderedCommand += "\(name)=\(shellEscape(value)) "
-        }
-        renderedCommand += bareCommand
-        let exitCode = environment.withTemporaryChildProcessEnvironment(childEnvironment) {
-            streamExternal(renderedCommand, inputProvider, outputSink)
-        }
+        let exitCode = streamExternal(prefix + bareCommand, inputProvider, outputSink)
         environment.setLastExitCode(exitCode)
 
         if exitCode != 0, !inErrTrap, let errTrap = trapRegistry.getHandler(for: .err) {
@@ -1393,19 +1315,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         let expandedWords = try expandCommandWords(cmd.words)
         var parts: [String] = []
 
-        for name in inheritedEnvironment.keys.sorted() {
-            guard let value = inheritedEnvironment[name] else { continue }
-            parts.append("\(name)=\(shellEscape(value))")
+        let prefix = try withCommandAssignments(cmd.assignments) {
+            let values = inheritedEnvironment.merging(environment.snapshotCommandAssignments()) { _, new in new }
+            return try commandPrefix(values)
         }
-
-        for (name, rawValue) in cmd.assignments {
-            let value = try environment.expandScalarWord(
-                ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
-                interpreter: self
-            )
-            parts.append("\(name)=\(shellEscape(value))")
-        }
-
         parts.append(contentsOf: expandedWords.map(shellEscape))
 
         for redir in cmd.redirections {
@@ -1413,7 +1326,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             parts.append(reconstructRedirection(redir))
         }
 
-        return parts.joined(separator: " ")
+        return prefix + parts.joined(separator: " ")
     }
 
     // Internal: also used by the background-job gate (ShellJobs.swift).

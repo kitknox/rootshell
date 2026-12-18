@@ -301,6 +301,7 @@ extension LocalShellSession {
         value = Self.stripQuotes(value)
 
         guard !varName.isEmpty else { return }
+        ios_switchSession(IOSSystemSessionKey.key(for: sessionID))
         ios_setenv(varName, value, 1)
     }
 
@@ -311,6 +312,7 @@ extension LocalShellSession {
         let varName = String(components[1])
         let value = components.count >= 3 ? Self.stripQuotes(String(components[2])) : ""
 
+        ios_switchSession(IOSSystemSessionKey.key(for: sessionID))
         ios_setenv(varName, value, 1)
     }
 
@@ -398,7 +400,7 @@ extension LocalShellSession {
 
         // Use $EDITOR if set, fall back to vim
         let editor: String
-        if let envEditor = ios_getenv("EDITOR"), let editorStr = String(validatingCString: envEditor), !editorStr.isEmpty {
+        if let editorStr = sharedShellEnvironment.getExportedEnvValue("EDITOR"), !editorStr.isEmpty {
             editor = editorStr
         } else {
             editor = "vim"
@@ -445,7 +447,7 @@ extension LocalShellSession {
 
         // Use $EDITOR if set, fall back to vim
         let editor: String
-        if let envEditor = ios_getenv("EDITOR"), let editorStr = String(validatingCString: envEditor), !editorStr.isEmpty {
+        if let editorStr = sharedShellEnvironment.getExportedEnvValue("EDITOR"), !editorStr.isEmpty {
             editor = editorStr
         } else {
             editor = "vim"

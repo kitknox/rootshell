@@ -640,7 +640,7 @@ extension LocalShellSession {
         let sessionPtr = IOSSystemSessionKey.key(for: self.sessionID)
         ios_switchSession(sessionPtr)
         #if !CHINA_BUILD
-        Self.refreshTailnetProxyEnvironment()
+        refreshTailnetProxyEnvironment()
         #endif
 
         // Create pipes for output capture
@@ -840,7 +840,7 @@ extension LocalShellSession {
         let sessionPtr = IOSSystemSessionKey.key(for: self.sessionID)
         ios_switchSession(sessionPtr)
         #if !CHINA_BUILD
-        Self.refreshTailnetProxyEnvironment()
+        refreshTailnetProxyEnvironment()
         #endif
 
         // Create pipes

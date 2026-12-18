@@ -2,16 +2,6 @@
 
 import Foundation
 
-/// Variable storage, scope stack, and parameter expansion for the shell interpreter.
-///
-/// Thread safety: All mutable state is protected by `lock`. The environment is
-/// accessed from `commandQueue` (where the interpreter runs), and read from
-/// MainActor when displaying prompt-related information. The lock ensures safety.
-///
-/// Variable lookup order:
-/// 1. Top of scope stack (function-local `local` variables)
-/// 2. Shell-local `variables` dictionary
-/// 3. `ios_getenv()` (process environment)
 /// Shell options controlled by the `set` builtin.
 nonisolated struct ShellOptions: Sendable {
     var errexit = false    // -e: exit on command failure
@@ -29,11 +19,15 @@ nonisolated struct ShellOptions: Sendable {
     }
 }
 
+/// Shared by the interpreter on commandQueue and prompt readers on MainActor.
+/// Look up command assignments first, then function locals, shell variables,
+/// and finally the selected session's environment.
 nonisolated final class ShellEnvironment: @unchecked Sendable {
     private let lock = UnfairLock()
-    private nonisolated static let processEnvLock = UnfairLock()
+    // Prefix assignments belong to the interpreter running the command.
+    private var commandAssignments: [String: String] = [:]
 
-    /// Shell-local variables (not exported to process environment).
+    /// Shell-local variables, including values tracked in exportedNames.
     private var variables: [String: String] = [:]
 
     /// Names that have been exported (exist in both shell dict and ios env).
@@ -105,9 +99,9 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
 
     // MARK: - Variable Access
 
-    /// Get a variable's value. Checks scope stack, then shell variables, then ios_getenv.
     func getVariable(_ name: String) -> String? {
         lock.withLock {
+            if let value = commandAssignments[name] { return value }
             // Check scope stack (top first)
             for scope in scopeStack.reversed() {
                 if let val = scope[name] { return val }
@@ -116,7 +110,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
             // Check shell-local variables
             if let val = variables[name] { return val }
 
-            // Check process environment
+            // Check the selected session environment
             return getEnvVar(name)
         }
     }
@@ -124,6 +118,10 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     /// Set a variable. If exported, also sets in ios env.
     func setVariable(_ name: String, value: String) {
         lock.withLock {
+            if commandAssignments[name] != nil {
+                commandAssignments[name] = value
+                return
+            }
             // If in a function scope and this is a local variable, set in top scope
             if !scopeStack.isEmpty, scopeStack[scopeStack.count - 1].keys.contains(name) {
                 scopeStack[scopeStack.count - 1][name] = value
@@ -734,54 +732,16 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
             for name in exportedNames {
                 values[name] = variables[name] ?? getEnvVar(name) ?? ""
             }
-            return values
+            return values.merging(commandAssignments) { _, temporary in temporary }
         }
     }
 
-    /// Temporarily apply exported variables to ios_system env while running `body`.
-    func withTemporaryChildProcessEnvironment<T>(
-        _ values: [String: String],
-        _ body: () throws -> T
-    ) rethrows -> T {
-        guard allowProcessEnvWrites else { return try body() }
-
-        return try Self.processEnvLock.withLock {
-            var previous: [String: String?] = [:]
-            for (name, value) in values {
-                previous[name] = rawGetEnvVar(name)
-                rawSetEnvVar(name, value: value)
-            }
-            defer {
-                for (name, value) in previous {
-                    if let value {
-                        rawSetEnvVar(name, value: value)
-                    } else {
-                        rawUnsetEnvVar(name)
-                    }
-                }
-            }
-            return try body()
-        }
+    func snapshotCommandAssignments() -> [String: String] {
+        lock.withLock { commandAssignments }
     }
 
-    /// Restore a variable's ios_system env value if this environment is allowed to mutate it.
-    func restoreExportedEnvValue(_ name: String, value: String?) {
-        lock.withLock {
-            guard allowProcessEnvWrites else { return }
-            if let value {
-                setEnvVar(name, value: value)
-            } else {
-                unsetEnvVar(name)
-            }
-        }
-    }
-
-    /// Remove a variable from the exported tracking set without modifying ios_system env.
-    /// Used by pre-command assignment restoration to avoid destroying inherited env vars.
-    func removeFromExportedSet(_ name: String) {
-        lock.withLock {
-            _ = exportedNames.remove(name)
-        }
+    func setCommandAssignments(_ values: [String: String]) {
+        lock.withLock { commandAssignments = values }
     }
 
     /// Create an isolated environment copy for subshell/pipeline stages.
@@ -798,6 +758,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
         let lastCode = getLastExitCode()
         let traps = trapRegistry.snapshot()
 
+        copy.setCommandAssignments(snapshotCommandAssignments())
         copy.restoreVariables(vars)
         copy.restoreScopeStack(scopes)
         copy.restoreFunctions(funcs)
@@ -819,12 +780,6 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     // MARK: - ios_system Environment Bridge
 
     private func getEnvVar(_ name: String) -> String? {
-        Self.processEnvLock.withLock {
-            rawGetEnvVar(name)
-        }
-    }
-
-    private func rawGetEnvVar(_ name: String) -> String? {
         // Ensure we're in the correct ios_system session context before querying
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_switchSession(sessionPtr)
@@ -834,24 +789,12 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     }
 
     private func setEnvVar(_ name: String, value: String) {
-        Self.processEnvLock.withLock {
-            rawSetEnvVar(name, value: value)
-        }
-    }
-
-    private func rawSetEnvVar(_ name: String, value: String) {
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_switchSession(sessionPtr)
         ios_setenv(name, value, 1)
     }
 
     private func unsetEnvVar(_ name: String) {
-        Self.processEnvLock.withLock {
-            rawUnsetEnvVar(name)
-        }
-    }
-
-    private func rawUnsetEnvVar(_ name: String) {
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_switchSession(sessionPtr)
         ios_unsetenv(name)

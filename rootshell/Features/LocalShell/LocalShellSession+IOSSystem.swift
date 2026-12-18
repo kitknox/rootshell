@@ -430,7 +430,7 @@ extension LocalShellSession {
             ios_unsetenv("ROOTSHELL_USERNAME")
         }
         #if !CHINA_BUILD
-        Self.refreshTailnetProxyEnvironment()
+        refreshTailnetProxyEnvironment()
         #endif
 
         // Redirect ios_system I/O to pipes. stdout and stderr get distinct
@@ -789,12 +789,8 @@ extension LocalShellSession {
 
 #if !CHINA_BUILD
 extension LocalShellSession {
-    /// Values this app last set, so a value the user exported is left alone.
-    private nonisolated static let tailnetProxyOwned = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
-
-    /// Points curl at in-app Tailscale's loopback proxy (ALL_PROXY), or clears
-    /// it. The environment is process-wide; this runs before each command.
-    nonisolated static func refreshTailnetProxyEnvironment() {
+    /// Refresh the selected session's proxy before running a command.
+    nonisolated func refreshTailnetProxyEnvironment() {
         TailnetGo.prepareShellProxy()
         tailnetProxyOwned.withLock { owned in
             // Another pane may have replaced the listener while we waited.
