@@ -253,6 +253,9 @@ nonisolated struct RexLayer: Decodable, Equatable, Sendable {
     /// A kind this client does not know draws as floating.
     var isTiled: Bool { kind == "tiled" }
 
+    /// A minimized layer may have no live pane title. Skip generated block names here too.
+    var fallbackPaneLabel: String? { blocks.lazy.compactMap(\.paneLabel).first }
+
     private enum CodingKeys: String, CodingKey {
         case layerId, kind, bounds, state, layout, blocks
     }

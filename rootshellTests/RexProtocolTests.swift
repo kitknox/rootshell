@@ -460,6 +460,19 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertNil(paneLabel(""))
     }
 
+    func testMinimizedLayerFallbackSkipsGeneratedBlockNames() throws {
+        let json = #"""
+        [{"kind":"floating","state":"minimized","blocks":[
+          {"block_id":"block:12345678","label":"Block 12345678"}]},
+         {"kind":"floating","state":"minimized","blocks":[
+          {"block_id":"block:a","flavor":"com.superlogical.terminal.shell","label":"shell"},
+          {"block_id":"block:b","label":"iPhone Duo · iOS 27.0"}]}]
+        """#
+        let layers = try Rex.decoder.decode([RexLayer].self, from: Data(json.utf8))
+        XCTAssertNil(layers[0].fallbackPaneLabel)
+        XCTAssertEqual(layers[1].fallbackPaneLabel, "iPhone Duo · iOS 27.0")
+    }
+
     func testPaneMovesPreserveFloatingBoundsAndRequireLivePlacements() throws {
         let json = #"""
         {"revision":1,"session_id":"s","windows":[
