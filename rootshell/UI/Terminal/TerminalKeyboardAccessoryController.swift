@@ -258,11 +258,17 @@ final class TerminalKeyboardAccessoryController: NSObject {
         split.keyboardSlideChanged(in: wrapper, depth: depth)
     }
 
-    private func restoreKeyboardPosition() {
-        if keyboardSlide.exposedHeight != 0 { keyboardSlide.exposedHeight = 0 }
+    private func removeScrollbackGestures() {
         keyGestures?.removeFromSuperview()
         scrollbackGestures?.removeFromSuperview()
-        if blocksOnscreenKeys { reportVisibleUnderlap(0) }
+    }
+
+    private func restoreKeyboardPosition() {
+        removeScrollbackGestures()
+        if keyboardSlide.exposedHeight != 0 {
+            keyboardSlide.exposedHeight = 0
+            reportVisibleUnderlap(0)
+        }
         slidingKeyboard.restore()
         slidingBackdrop.restore()
         slidingToolbar.restore()
@@ -301,9 +307,24 @@ final class TerminalKeyboardAccessoryController: NSObject {
         }
     }
 
-    @objc private func keyboardPresentationChanged() {
-        guard scrollbackDepth > 0, host?.keyboardIsFirstResponder == true else { return }
-        DispatchQueue.main.async { [weak self] in self?.updateScrollbackPosition() }
+    @objc private func keyboardPresentationChanged(_ notification: Notification) {
+        guard scrollbackDepth > 0 else { return }
+        guard host?.keyboardIsFirstResponder == true else {
+            // Finish the outgoing slide after UIKit hides it, or before a new
+            // responder (such as sidebar search) reuses the keyboard host.
+            if keyboardSlide.exposedHeight > 0 { restoreKeyboardPosition() }
+            return
+        }
+        guard notification.name != UIResponder.keyboardDidHideNotification else { return }
+        if notification.name == UIResponder.keyboardWillShowNotification {
+            // The input views may only have joined their windows now. Apply
+            // the parked offset before UIKit animates them back on screen.
+            updateScrollbackPosition()
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.host?.keyboardIsFirstResponder == true else { return }
+            self.updateScrollbackPosition()
+        }
     }
 
     private weak var touchKeyboardDelegate: KeyboardButtonDelegate?
@@ -540,7 +561,15 @@ final class TerminalKeyboardAccessoryController: NSObject {
         // claim by the focused terminal is not a focus loss.
         let keepsFocus = host?.keyboardIsFirstResponder == true && host?.keyboardHostView.window != nil
         if !keepsFocus {
-            restoreKeyboardPosition()
+            if blocksOnscreenKeys, overlayPreservesKeyboard,
+               (host?.keyboardHostView as? Ghostty.TerminalView)?.overlayOwnsKeyboard == true {
+                // UIKit animates the keyboard out after the terminal resigns.
+                // Release touches now but keep the keys below the screen until
+                // the hide completes.
+                removeScrollbackGestures()
+            } else {
+                restoreKeyboardPosition()
+            }
             reclaimFoldToolbar()
         }
         guard let scope = ownedTouchKeyboardScope else { return }
@@ -1057,8 +1086,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(inactive) })
         cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(active) })
         let center = NotificationCenter.default
-        for name in [UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidChangeFrameNotification] {
-            center.addObserver(self, selector: #selector(keyboardPresentationChanged), name: name, object: nil)
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification,
+                     UIResponder.keyboardDidChangeFrameNotification, UIResponder.keyboardDidHideNotification] {
+            center.addObserver(self, selector: #selector(keyboardPresentationChanged(_:)), name: name, object: nil)
         }
         let released = center.addObserver(forName: .overlayKeyboardPreservationEnded, object: nil, queue: .main) { [weak self] _ in
             // A focus handoff can release the latch just before applying the
