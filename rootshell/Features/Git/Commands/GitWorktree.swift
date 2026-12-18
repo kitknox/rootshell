@@ -241,13 +241,14 @@ enum GitWorktree: GitSubcommand {
 
                 var statusOpts = git_status_options()
                 git_status_options_init(&statusOpts, UInt32(GIT_STATUS_OPTIONS_VERSION))
+                statusOpts.renames = GIT_STATUS_RENAMES_NONE
                 statusOpts.show = GIT_STATUS_SHOW_INDEX_AND_WORKDIR
-                statusOpts.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED.rawValue
+                statusOpts.flags = GIT_STATUS_INCLUDE_UNTRACKED.rawValue
 
                 var statusList: OpaquePointer?
-                if git_status_list_new(&statusList, wtRepo, &statusOpts) == 0, let statusList {
-                    defer { git_status_list_free(statusList) }
-                    if git_status_list_entrycount(statusList) > 0 {
+                if git_status_workdir(&statusList, wtRepo, &statusOpts) == 0, let statusList {
+                    defer { git_status_free(statusList) }
+                    if git_status_entrycount(statusList) > 0 {
                         output(GitStyle.fg(GitStyle.errorColor, "error: '\(nameOrPath)' contains modified or untracked files, use --force to delete\r\n"))
                         return 1
                     }

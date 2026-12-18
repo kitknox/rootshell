@@ -37,23 +37,24 @@ enum GitClean: GitSubcommand {
         var statusOpts = git_status_options()
         git_status_options_init(&statusOpts, UInt32(GIT_STATUS_OPTIONS_VERSION))
 
-        var flags: UInt32 = GIT_STATUS_OPT_INCLUDE_UNTRACKED.rawValue
+        var flags: UInt32 = GIT_STATUS_INCLUDE_UNTRACKED.rawValue
         if removeDirs {
-            flags |= GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS.rawValue
+            flags |= GIT_STATUS_RECURSE_UNTRACKED_DIRS.rawValue
         }
         if removeIgnored || onlyIgnored {
-            flags |= GIT_STATUS_OPT_INCLUDE_IGNORED.rawValue
+            flags |= GIT_STATUS_INCLUDE_IGNORED.rawValue
         }
         statusOpts.flags = flags
+        statusOpts.renames = GIT_STATUS_RENAMES_NONE
         statusOpts.show = GIT_STATUS_SHOW_WORKDIR_ONLY
 
         var statusList: OpaquePointer?
-        try lg2Check(git_status_list_new(&statusList, repo, &statusOpts), "failed to get status")
+        try lg2Check(git_status_workdir(&statusList, repo, &statusOpts), "failed to get status")
         guard let statusList else { return 1 }
-        defer { git_status_list_free(statusList) }
+        defer { git_status_free(statusList) }
 
         let workdir = git_repository_workdir(repo).map { String(cString: $0) } ?? ""
-        let count = git_status_list_entrycount(statusList)
+        let count = git_status_entrycount(statusList)
         var removed = 0
         var out = GitOutput(write: output)
 
@@ -62,7 +63,7 @@ enum GitClean: GitSubcommand {
 
             let status = entry.pointee.status
 
-            let isUntracked = status.rawValue & GIT_STATUS_WT_NEW.rawValue != 0
+            let isUntracked = status.rawValue & GIT_STATUS_WORKDIR_NEW.rawValue != 0
             let isIgnored = status.rawValue & GIT_STATUS_IGNORED.rawValue != 0
 
             let shouldRemove: Bool

@@ -123,8 +123,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/libgit2-rootshell.git",
       "state" : {
-        "revision" : "ed3a4d8cc0ce153821917d4121ecfdd30221f3fb",
-        "version" : "0.1.6"
+        "revision" : "5df9a781f0792d79407afb83f91ec622c0514b99",
+        "version" : "0.1.7"
       }
     },
     {

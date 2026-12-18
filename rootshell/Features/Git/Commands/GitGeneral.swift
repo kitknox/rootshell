@@ -11,17 +11,9 @@ enum GitGeneral: GitSubcommand {
     static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         var out = GitOutput(write: output)
 
-        // libgit2 version
-        let major = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
-        let minor = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
-        let rev = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
-        defer { major.deallocate(); minor.deallocate(); rev.deallocate() }
-
-        git_libgit2_version(major, minor, rev)
-
         out.line(GitStyle.boldFg(GitStyle.info, "libgit2 Information"))
         out.line()
-        out.line("  Version: \(GitStyle.fg(GitStyle.hash, "\(major.pointee).\(minor.pointee).\(rev.pointee)"))")
+        out.line("  Version: \(GitStyle.fg(GitStyle.hash, LIBGIT2_VERSION))")
 
         // Compiled features
         let features = git_libgit2_features()

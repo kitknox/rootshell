@@ -123,13 +123,7 @@ private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled:
 
     // Handle "version" (not in GitCommandDispatch table)
     if subcommand == "version" {
-        let major = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
-        let minor = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
-        let rev = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
-        defer { major.deallocate(); minor.deallocate(); rev.deallocate() }
-
-        git_libgit2_version(major, minor, rev)
-        outputCb("git (libgit2 \(major.pointee).\(minor.pointee).\(rev.pointee))\r\n")
+        outputCb("git (libgit2 \(LIBGIT2_VERSION))\r\n")
         return 0
     }
 

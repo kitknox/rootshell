@@ -7364,7 +7364,7 @@
 			repositoryURL = "https://github.com/kitknox/libgit2-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.1.6;
+				version = 0.1.7;
 			};
 		};
 		47BTP0002F680000AABB0000 /* XCRemoteSwiftPackageReference "bat-rootshell" */ = {

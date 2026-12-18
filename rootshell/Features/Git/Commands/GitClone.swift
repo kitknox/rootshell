@@ -125,14 +125,12 @@ enum GitClone: GitProgressSubcommand {
 
         // Checkout progress
         cloneOpts.checkout_opts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
-        cloneOpts.checkout_opts.progress_cb = { path, completed, total, payload in
-            guard let payload else { return }
+        cloneOpts.checkout_opts.progress_cb = { _, completed, total, payload in
+            guard let payload, total > 0 else { return 0 }
             let ctx = Unmanaged<CloneProgressContext>.fromOpaque(payload).takeUnretainedValue()
-
-            if total > 0 {
-                ctx.reporter.report(
-                    phase: "Checkout", current: Int(completed), total: Int(total))
-            }
+            ctx.reporter.report(
+                phase: "Checkout", current: Int(completed), total: Int(total))
+            return 0
         }
         cloneOpts.checkout_opts.progress_payload = ctxPtr
 

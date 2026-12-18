@@ -110,27 +110,28 @@ enum GitLsFiles: GitSubcommand {
         git_status_options_init(opts, UInt32(GIT_STATUS_OPTIONS_VERSION))
         opts.pointee.show = GIT_STATUS_SHOW_INDEX_AND_WORKDIR
 
-        var flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED.rawValue |
-                    GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS.rawValue |
-                    GIT_STATUS_OPT_SORT_CASE_SENSITIVELY.rawValue
-        if !showOthers {
-            flags &= ~GIT_STATUS_OPT_INCLUDE_UNTRACKED.rawValue
+        opts.pointee.renames = GIT_STATUS_RENAMES_NONE
+        var flags = GIT_STATUS_SORT_CASE_SENSITIVELY.rawValue
+        if showOthers {
+            flags |= GIT_STATUS_INCLUDE_UNTRACKED.rawValue | GIT_STATUS_RECURSE_UNTRACKED_DIRS.rawValue
+        } else {
+            flags |= GIT_STATUS_EXCLUDE_UNTRACKED.rawValue
         }
         opts.pointee.flags = flags
 
         var statusList: OpaquePointer?
-        try lg2Check(git_status_list_new(&statusList, repo, opts), "failed to get status")
+        try lg2Check(git_status_workdir(&statusList, repo, opts), "failed to get status")
         guard let statusList else { return }
-        defer { git_status_list_free(statusList) }
+        defer { git_status_free(statusList) }
 
-        let count = git_status_list_entrycount(statusList)
+        let count = git_status_entrycount(statusList)
 
         for i in 0..<count {
             guard let entry = git_status_byindex(statusList, i) else { continue }
             let status = entry.pointee.status
 
             // Deleted files
-            if showDeleted && (status.rawValue & GIT_STATUS_WT_DELETED.rawValue != 0) {
+            if showDeleted && (status.rawValue & GIT_STATUS_WORKDIR_DELETED.rawValue != 0) {
                 let path = diffDeltaOldPath(entry.pointee.index_to_workdir)
                 if matchesPathspecs(path: path, pathspecs: pathspecs, matched: &matchedPathspecs) {
                     output.line(path)
@@ -138,7 +139,7 @@ enum GitLsFiles: GitSubcommand {
             }
 
             // Modified files
-            if showModified && (status.rawValue & GIT_STATUS_WT_MODIFIED.rawValue != 0) {
+            if showModified && (status.rawValue & GIT_STATUS_WORKDIR_MODIFIED.rawValue != 0) {
                 let path = diffDeltaNewPath(entry.pointee.index_to_workdir)
                 if matchesPathspecs(path: path, pathspecs: pathspecs, matched: &matchedPathspecs) {
                     output.line(path)
@@ -146,7 +147,7 @@ enum GitLsFiles: GitSubcommand {
             }
 
             // Untracked (others)
-            if showOthers && (status.rawValue & GIT_STATUS_WT_NEW.rawValue != 0) {
+            if showOthers && (status.rawValue & GIT_STATUS_WORKDIR_NEW.rawValue != 0) {
                 let path = diffDeltaNewPath(entry.pointee.index_to_workdir)
                 if matchesPathspecs(path: path, pathspecs: pathspecs, matched: &matchedPathspecs) {
                     output.line(path)

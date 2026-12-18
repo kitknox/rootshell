@@ -44,10 +44,10 @@ enum GitStatus: GitSubcommand {
         // Status entries
         var opts = makeStatusOptions()
         var statusList: OpaquePointer?
-        try lg2Check(git_status_list_new(&statusList, repo, &opts), "failed to get status")
-        defer { git_status_list_free(statusList) }
+        try lg2Check(git_status_workdir(&statusList, repo, &opts), "failed to get status")
+        defer { git_status_free(statusList) }
 
-        let count = git_status_list_entrycount(statusList)
+        let count = git_status_entrycount(statusList)
 
         var staged: [(String, String, GitStyle.Color)] = []
         var unstaged: [(String, String, GitStyle.Color)] = []
@@ -81,26 +81,26 @@ enum GitStatus: GitSubcommand {
             }
 
             // Worktree (unstaged) changes
-            if status.rawValue & GIT_STATUS_WT_MODIFIED.rawValue != 0 {
+            if status.rawValue & GIT_STATUS_WORKDIR_MODIFIED.rawValue != 0 {
                 let path = diffDeltaNewPath(entry.pointee.index_to_workdir)
                 unstaged.append(("\(GitStyle.modifiedIcon) modified:", path, GitStyle.modified))
             }
-            if status.rawValue & GIT_STATUS_WT_DELETED.rawValue != 0 {
+            if status.rawValue & GIT_STATUS_WORKDIR_DELETED.rawValue != 0 {
                 let path = diffDeltaOldPath(entry.pointee.index_to_workdir)
                 unstaged.append(("\(GitStyle.deletedIcon) deleted:", path, GitStyle.deleted))
             }
-            if status.rawValue & GIT_STATUS_WT_RENAMED.rawValue != 0 {
+            if status.rawValue & GIT_STATUS_WORKDIR_RENAMED.rawValue != 0 {
                 let oldPath = diffDeltaOldPath(entry.pointee.index_to_workdir)
                 let newPath = diffDeltaNewPath(entry.pointee.index_to_workdir)
                 unstaged.append(("\(GitStyle.renamedIcon) renamed:", "\(oldPath) -> \(newPath)", GitStyle.renamed))
             }
-            if status.rawValue & GIT_STATUS_WT_TYPECHANGE.rawValue != 0 {
+            if status.rawValue & GIT_STATUS_WORKDIR_TYPECHANGE.rawValue != 0 {
                 let path = diffDeltaNewPath(entry.pointee.index_to_workdir)
                 unstaged.append(("\(GitStyle.modifiedIcon) typechange:", path, GitStyle.modified))
             }
 
             // Untracked
-            if status.rawValue & GIT_STATUS_WT_NEW.rawValue != 0 {
+            if status.rawValue & GIT_STATUS_WORKDIR_NEW.rawValue != 0 {
                 let path = diffDeltaNewPath(entry.pointee.index_to_workdir)
                 untracked.append(path)
             }
@@ -148,10 +148,10 @@ enum GitStatus: GitSubcommand {
         var opts = makeStatusOptions()
 
         var statusList: OpaquePointer?
-        try lg2Check(git_status_list_new(&statusList, repo, &opts), "failed to get status")
-        defer { git_status_list_free(statusList) }
+        try lg2Check(git_status_workdir(&statusList, repo, &opts), "failed to get status")
+        defer { git_status_free(statusList) }
 
-        let count = git_status_list_entrycount(statusList)
+        let count = git_status_entrycount(statusList)
 
         for i in 0..<count {
             guard let entry = git_status_byindex(statusList, i) else { continue }
@@ -180,10 +180,10 @@ enum GitStatus: GitSubcommand {
         var opts = makeStatusOptions()
 
         var statusList: OpaquePointer?
-        try lg2Check(git_status_list_new(&statusList, repo, &opts), "failed to get status")
-        defer { git_status_list_free(statusList) }
+        try lg2Check(git_status_workdir(&statusList, repo, &opts), "failed to get status")
+        defer { git_status_free(statusList) }
 
-        let count = git_status_list_entrycount(statusList)
+        let count = git_status_entrycount(statusList)
 
         for i in 0..<count {
             guard let entry = git_status_byindex(statusList, i) else { continue }
@@ -259,10 +259,10 @@ enum GitStatus: GitSubcommand {
         var opts = git_status_options()
         git_status_options_init(&opts, UInt32(GIT_STATUS_OPTIONS_VERSION))
         opts.show = GIT_STATUS_SHOW_INDEX_AND_WORKDIR
-        opts.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED.rawValue |
-            GIT_STATUS_OPT_RENAMES_HEAD_TO_INDEX.rawValue |
-            GIT_STATUS_OPT_SORT_CASE_SENSITIVELY.rawValue |
-            GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS.rawValue
+        opts.renames = GIT_STATUS_RENAMES_HEAD_TO_INDEX
+        opts.flags = GIT_STATUS_INCLUDE_UNTRACKED.rawValue |
+            GIT_STATUS_SORT_CASE_SENSITIVELY.rawValue |
+            GIT_STATUS_RECURSE_UNTRACKED_DIRS.rawValue
         return opts
     }
 
@@ -276,11 +276,11 @@ enum GitStatus: GitSubcommand {
     }
 
     private static func statusChar(forWorktree status: git_status_t) -> Character {
-        if status.rawValue & GIT_STATUS_WT_MODIFIED.rawValue != 0 { return "M" }
-        if status.rawValue & GIT_STATUS_WT_DELETED.rawValue != 0 { return "D" }
-        if status.rawValue & GIT_STATUS_WT_RENAMED.rawValue != 0 { return "R" }
-        if status.rawValue & GIT_STATUS_WT_TYPECHANGE.rawValue != 0 { return "T" }
-        if status.rawValue & GIT_STATUS_WT_NEW.rawValue != 0 { return "?" }
+        if status.rawValue & GIT_STATUS_WORKDIR_MODIFIED.rawValue != 0 { return "M" }
+        if status.rawValue & GIT_STATUS_WORKDIR_DELETED.rawValue != 0 { return "D" }
+        if status.rawValue & GIT_STATUS_WORKDIR_RENAMED.rawValue != 0 { return "R" }
+        if status.rawValue & GIT_STATUS_WORKDIR_TYPECHANGE.rawValue != 0 { return "T" }
+        if status.rawValue & GIT_STATUS_WORKDIR_NEW.rawValue != 0 { return "?" }
         return " "
     }
 
@@ -293,9 +293,9 @@ enum GitStatus: GitSubcommand {
     }
 
     private static func statusColor(forWorktree status: git_status_t) -> GitStyle.Color {
-        if status.rawValue & GIT_STATUS_WT_MODIFIED.rawValue != 0 { return GitStyle.modified }
-        if status.rawValue & GIT_STATUS_WT_DELETED.rawValue != 0 { return GitStyle.deleted }
-        if status.rawValue & GIT_STATUS_WT_NEW.rawValue != 0 { return GitStyle.errorColor }
+        if status.rawValue & GIT_STATUS_WORKDIR_MODIFIED.rawValue != 0 { return GitStyle.modified }
+        if status.rawValue & GIT_STATUS_WORKDIR_DELETED.rawValue != 0 { return GitStyle.deleted }
+        if status.rawValue & GIT_STATUS_WORKDIR_NEW.rawValue != 0 { return GitStyle.errorColor }
         return GitStyle.dimColor
     }
 
