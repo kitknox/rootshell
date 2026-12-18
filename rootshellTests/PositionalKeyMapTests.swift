@@ -8,6 +8,12 @@ final class PositionalKeyMapTests: XCTestCase {
         [("йцукенгшщзхъ", "qwertyuiop[]"), ("фывапролджэ", "asdfghjkl;'"), ("ячсмитьбю", "zxcvbnm,."), ("ё", "`")]
     ]
 
+    func testListShortcutsUseTheSameKeysAcrossLayouts() {
+        for (input, key) in [("j", "j"), ("K", "k"), ("о", "j"), ("Л", "k"), ("к", "r"), ("", "")] {
+            XCTAssertEqual(PositionalKeyMap.shortcutKey(for: input), key)
+        }
+    }
+
     func testCyrillicLettersMapToTheirQWERTYKeys() {
         for layout in Self.layouts {
             var seen = Set<Character>()
