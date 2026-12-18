@@ -3,6 +3,39 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-196 - December 17, 2026
+
+### Keyboard and Scrollback
+
+- **Hide Keyboard in Scrollback** slides the keyboard and toolbar out of the way as you scroll back on iPhone and iPad. Tap the terminal to return to the prompt and bring the keyboard back. This works with the docked System Keyboard or Terminal Keyboard and any toolbar style.
+- **Hide Keyboard in Scrollback** is on by default under Settings > Terminal > On-Screen Keyboard. While it’s on, you can also enable **Resize Grid with Keyboard** to add rows when the keyboard hides and remove them when it returns. Resizing is off by default because it can cause running programs to redraw.
+- **Terminal Keyboard** switches back to letters when you press Return after typing numbers or symbols.
+- **Keyboard settings** on iPhone and iPad are now grouped under On-Screen Keyboard and Keys & Shortcuts.
+- Fixed a **layout jump** when opening Settings dismissed the Terminal Keyboard with Glass Bar selected and Use with Terminal Keyboard turned off.
+
+### Split Panes
+
+- **Zoom Pane** fills the tab with one pane. On iPhone and iPad, tap the handle at the top center of the active pane. On Mac, move the pointer near the top of a pane and click the handle. Choose Zoom Pane, then tap or click the handle again to restore the split layout. You can also long-press a local terminal pane to zoom it.
+- **Float Pane** moves the current pane above the layout. **New Floating Pane** opens a new shell. Both appear in the handle menu where supported.
+
+### Notification Sounds
+
+- **Notification Sound** adds seven sounds, each under a second long. Choose from Keycap, Droplet, Relay, Bloom, Drift, Cascade, and Beacon.
+- If you used one of the five previous sounds, rootshell automatically selects its replacement. **System Default**, **None**, and terminal bell sounds are unchanged.
+
+### iOS Local Shell
+
+- **Concurrent commands** no longer interfere with each other’s option parsing or command lookup. Background commands and pipeline stages release their session references when they finish.
+- Fixed **shell crashes** that could occur with long command names or paths containing non-ASCII characters.
+- **Vim 9.2.1536** recognizes Bats test files, adds automatic indentation for Swift, improves Swift syntax highlighting, and restores missing ConTeXt files.
+- **Vim** preserves earlier lines of a multiline completion when you type or press Backspace on the last line. Long wrapped lines draw faster with `breakindent` enabled.
+
+### Networking and Screen Sharing
+
+- Fixed a **crash** when rootshell looked up the networks behind several IP addresses at once.
+- Updated the built-in **Tailscale** client and VPN tunnel to 1.106.7.
+- **Picture in Picture** can restart as soon as you return to Screen Sharing on iPhone and iPad, even while the previous window is closing.
+
 ## 1.0.20-195 - December 16, 2026
 
 ### Keyboard and Scrolling
