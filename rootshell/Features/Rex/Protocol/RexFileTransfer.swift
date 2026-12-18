@@ -259,27 +259,67 @@ nonisolated struct RexFileTransfer: Sendable {
         sessionID: String,
         blockID: String,
         cache: Bool,
-        maxSize: Int? = nil
+        maxSize: Int? = nil, relativeTo: String? = nil
     ) async throws -> URL {
-        let cacheFolder = cache ? Self.cacheFolder(for: "\(serverKey)\n\(blockID)\n\(path)") : nil
+        try await terminalDownload(path: path, sessionID: sessionID, blockID: blockID, cache: cache,
+                                   maxSize: maxSize, relativeTo: relativeTo).file
+    }
+
+    func absolutePreviewPath(_ path: String, sessionID: String, blockID: String) async throws -> String {
+        if path.hasPrefix("/") { return FileTransferLogic.normalize(path) }
+        let parent = (path as NSString).deletingLastPathComponent
+        let directory = try await listDirectory(parent.isEmpty ? "." : parent, sessionID: sessionID, blockID: blockID)
+        guard directory.status == "ok", directory.path.hasPrefix("/") else {
+            throw RexActionFailure.refused(String(localized: "Could not resolve the Markdown file’s directory."))
+        }
+        return (directory.path as NSString).appendingPathComponent((path as NSString).lastPathComponent)
+    }
+
+    @concurrent nonisolated func previewData(path: String, sessionID: String, blockID: String,
+                                             maxSize: Int, relativeTo: String? = nil) async throws -> Data {
+        let download = try await terminalDownload(path: path, sessionID: sessionID, blockID: blockID,
+                                                   cache: true, maxSize: maxSize, relativeTo: relativeTo)
+        defer {
+            if let folder = download.temporaryFolder { try? FileManager.default.removeItem(at: folder) }
+        }
+        let file = try FileHandle(forReadingFrom: download.file)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: maxSize + 1) ?? Data()
+        guard data.count <= maxSize else { throw RexActionFailure.refused(String(localized: "File is too large to preview")) }
+        return data
+    }
+
+    private func terminalDownload(path: String, sessionID: String, blockID: String, cache: Bool,
+                                  maxSize: Int?, relativeTo: String?) async throws -> (file: URL, temporaryFolder: URL?) {
+        let cachePath = relativeTo.map { "asset:\($0)\n\(path)" } ?? path
+        let cacheFolder = cache ? Self.cacheFolder(for: "\(serverKey)\n\(blockID)\n\(cachePath)") : nil
         let kept = cacheFolder.flatMap(Self.cachedCopy(in:))
         let begin = try await Self.remote {
             try await channel.request(
                 RexTerminalMethod.downloadBegin,
                 RexBlockCall(sessionId: sessionID, blockId: blockID, args: RexDownloadBegin(
-                    ref: RexTransferRef.download(), path: path, ifNoneMatch: kept?.version)),
+                    ref: RexTransferRef.download(), path: path, ifNoneMatch: kept?.version, relativeTo: relativeTo)),
                 as: RexDownloadTicket.self
             ).value
         }
-        if begin.notModified == true, let kept { return kept.file }
+        if begin.notModified == true, let kept {
+            if let maxSize {
+                guard let size = try kept.file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maxSize else {
+                    throw RexActionFailure.refused(String(localized: "File is too large to preview"))
+                }
+            }
+            return (kept.file, nil)
+        }
         if let maxSize, let size = begin.size, size > maxSize {
             throw RexActionFailure.refused(String(localized: "\(begin.name) is too large to preview (\(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)))"))
         }
         guard let ticket = begin.ticket else { throw RexActionFailure.failed(String(localized: "The server sent no download ticket")) }
         let safeName = Self.safeFileName(begin.name)
-        return try await Self.download(
-            ticket: ticket, name: safeName, cacheFolder: begin.version == nil ? nil : cacheFolder,
+        let permanent = begin.version == nil ? nil : cacheFolder
+        let file = try await Self.download(
+            ticket: ticket, name: safeName, cacheFolder: permanent,
             version: begin.version, expectedSize: begin.size, maxSize: maxSize, over: transport)
+        return (file, permanent == nil ? file.deletingLastPathComponent().deletingLastPathComponent() : nil)
     }
 
     // A folder holds `meta`, the file under `file/`, and partial downloads
@@ -328,6 +368,7 @@ nonisolated struct RexFileTransfer: Sendable {
         guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
             throw RexActionFailure.failed(String(localized: "Could not save \(name) on this device"))
         }
+        defer { try? FileManager.default.removeItem(at: partial) }
         let stream = try await RexDataStream.open(transport: transport, ticket: ticket, subprotocol: RexBytes.subprotocol)
         var received = 0
         do {

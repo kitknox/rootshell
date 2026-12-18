@@ -23,7 +23,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         case shellLaunchedTrzsz
         case vnc
         case kvm
-        /// A type a newer build wrote; never encoded. Restore drops the pane.
+        /// An unsupported pane type or placeholder. Restore drops the pane.
         case unrecognized
 
         init(from decoder: Decoder) throws {
@@ -32,7 +32,7 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
         }
     }
 
-    let type: ConfigType
+    private(set) var type: ConfigType
     let localWorkingDirectory: String?
     let sshConfig: SSHConfigSafe?
     let moshConfig: MoshConfigSafe?
@@ -526,6 +526,13 @@ nonisolated struct SerializableConnectionConfig: Codable, Equatable, Sendable {
             if case .sshConfig(let safe) = jump { return safe.needsPassword }
             return false
         }
+    }
+
+    /// Older clients must drop a preview leaf instead of launching a shell.
+    static var markdownPlaceholder: Self {
+        var placeholder = Self(from: .local())
+        placeholder.type = .unrecognized
+        return placeholder
     }
 
     init(from config: ConnectionConfig) {

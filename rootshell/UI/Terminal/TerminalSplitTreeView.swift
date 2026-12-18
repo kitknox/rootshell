@@ -840,7 +840,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         if treeChanged {
             hasCompletedHerdrLayout = false
             let panes = tree.root?.leaves() ?? []
-            let mixed = panes.contains { $0 is any ConnectionPane } && panes.contains {
+            let mixed = panes.contains { $0 is any ClientOwnedPane } && panes.contains {
                 guard let terminal = $0.asTerminal else { return false }
                 return terminal.isMultiplexerPane || terminal.isHerdrCorePane || terminal.isRexPane
             }
@@ -1126,7 +1126,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// the latter one rectangular viewport even while it is zoomed.
     private func layoutLocalSplits(in tree: SplitTree<SplitPaneView>, used: inout Set<ObjectIdentifier>) -> CGRect? {
         guard let server = nestedServerRoot, let root = tree.root,
-              let path = root.path(to: server), !(tree.zoomed?.leftmostLeaf() is any ConnectionPane) else { return nil }
+              let path = root.path(to: server), !(tree.zoomed?.leftmostLeaf() is any ClientOwnedPane) else { return nil }
         var viewport = bounds
         var node = root
         for side in path.path {
@@ -1685,7 +1685,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     ) {
         guard case .split(let split) = node else { return }
         // A local pane divider has no corresponding server boundary.
-        guard !(split.left.rightmostLeaf() is any ConnectionPane || split.right.leftmostLeaf() is any ConnectionPane) else { return }
+        guard !(split.left.rightmostLeaf() is any ClientOwnedPane || split.right.leftmostLeaf() is any ClientOwnedPane) else { return }
         // A Rex window: the native tree mirrors the server's, so this split's
         // ratio is the server split's ratio.
         if let before = split.left.rightmostLeaf().asTerminal, before.isRexPane {
@@ -1889,7 +1889,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// another pane is zoomed).
     func slotFrame(for pane: SplitPaneView) -> CGRect? {
         guard let tree, let rootNode = layoutRoot else { return nil }
-        if pane is any ConnectionPane, serverFrame != nil, let root = tree.root {
+        if pane is any ClientOwnedPane, serverFrame != nil, let root = tree.root {
             return slotFrame(for: pane, node: root, in: bounds, layoutBounds: bounds)
         }
         let contentRect = tmuxDeadMargin()

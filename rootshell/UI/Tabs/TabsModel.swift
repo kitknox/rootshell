@@ -472,7 +472,7 @@ final class TabModel: Identifiable {
     var focusedPane: SplitPaneView? {
         didSet {
             guard oldValue !== focusedPane else { return }
-            if isMultiplexerWindow, focusedPane is any ConnectionPane, let terminal = oldValue?.asTerminal {
+            if isMultiplexerWindow, focusedPane is any ClientOwnedPane, let terminal = oldValue?.asTerminal {
                 localPaneReturnTerminal = terminal
             }
             paneFocusRevision &+= 1
@@ -486,7 +486,7 @@ final class TabModel: Identifiable {
     var focusedTerminal: Ghostty.TerminalView? {
         get { focusedPane as? Ghostty.TerminalView }
         set {
-            if let pane = focusedPane, pane is any ConnectionPane {
+            if let pane = focusedPane, pane is any ClientOwnedPane {
                 pane.isLogicallyFocused = false
                 pane.focusDidChange(false)
             }
@@ -1018,6 +1018,15 @@ final class TabModel: Identifiable {
 @MainActor
 @Observable
 final class TabsModel {
+    @ObservationIgnored var markdownTheme: MarkdownTheme? {
+        didSet {
+            for tab in tabs {
+                for pane in tab.splitTree.compactMap({ $0 as? MarkdownPaneView }) {
+                    pane.applyTheme()
+                }
+            }
+        }
+    }
     @ObservationIgnored weak var tabCloseEffectStage: TabCloseEffectStage?
     @ObservationIgnored private(set) var selectionRevision: UInt64 = 0
     /// Local pane choices only. A server replacing the focused leaf as
@@ -2699,7 +2708,7 @@ final class TabsModel {
         // browser or a local multiplexer split also keeps the terminal's group.
         guard let root = tab.splitTree.root else { return tab.splitTree.first ?? tab.focusedPane }
         let pane = tab.focusedPane.flatMap { root.contains($0) ? $0 : nil } ?? root.leftmostLeaf()
-        if pane is BrowserPaneView || (tab.isMultiplexerWindow && pane is any ConnectionPane), tab.splitTree.isSplit,
+        if pane is BrowserPaneView || (tab.isMultiplexerWindow && pane is any ClientOwnedPane), tab.splitTree.isSplit,
            let terminal = root.leaves().first(where: { $0.asTerminal != nil }) {
             return terminal
         }

@@ -1,4 +1,4 @@
-// Browser and Screen Sharing panes belong to this client. The server's tiled layout occupies
+// Preview, browser and remote screen panes belong to this client. The server's tiled layout occupies
 // one subtree, so a new snapshot can replace it without disturbing the
 // surrounding local splits, their dividers, or local floating cards.
 
@@ -21,7 +21,7 @@ extension TabModel {
 
     /// Server snapshots and focus echoes must leave a surviving local pane in focus.
     var hasFocusedLocalPane: Bool {
-        guard let focusedPane, focusedPane is any ConnectionPane else { return false }
+        guard let focusedPane, focusedPane is any ClientOwnedPane else { return false }
         return splitTree.contains(focusedPane)
     }
 
@@ -38,8 +38,10 @@ extension TabModel {
     /// Controllers retire their own terminals. Release local connection
     /// sessions too, including those in minimized cards.
     func closeMultiplexerLocalPanes() {
-        for case let pane as any ConnectionPane in splitTree {
-            MainAlertController.withdrawPrompts(for: pane)
+        for pane in splitTree where pane is any ClientOwnedPane {
+            if let connection = pane as? any ConnectionPane {
+                MainAlertController.withdrawPrompts(for: connection)
+            }
             pane.isLogicallyFocused = false
             pane.prepareForClose()
         }
@@ -50,7 +52,7 @@ extension TabModel {
                            minimized: [PaneTree.Minimized] = []) -> PaneTree {
         let old = splitTree
         var tree = PaneTree(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
-        if let tiled = old.root, tiled.leaves().contains(where: { $0 is any ConnectionPane }) {
+        if let tiled = old.root, tiled.leaves().contains(where: { $0 is any ClientOwnedPane }) {
             if let previous = tiled.serverSubtree {
                 if let root, let replaced = try? old.replace(node: previous, with: root) {
                     tree = .init(root: replaced.root, zoomed: zoomed, floating: floating, minimized: minimized)
@@ -75,7 +77,7 @@ extension SplitTree where ViewType == SplitPaneView {
     func insertingMultiplexerPane(_ local: SplitPaneView, beside pane: SplitPaneView,
                                   direction: NewDirection) throws -> Self {
         let inserted: Self
-        if pane is any ConnectionPane {
+        if pane is any ClientOwnedPane {
             inserted = try insert(view: local, at: pane, direction: direction)
         } else if let server = root?.serverSubtree {
             inserted = try replace(node: server, with: server.splitting(with: local, direction: direction))
@@ -92,7 +94,7 @@ extension SplitTree.Node where ViewType == SplitPaneView {
     /// multiplexer window, where local branches are always outside it.
     var serverSubtree: Self? {
         switch self {
-        case .leaf(let pane): return pane is any ConnectionPane ? nil : self
+        case .leaf(let pane): return pane is any ClientOwnedPane ? nil : self
         case .split(let split):
             let left = split.left.serverSubtree
             let right = split.right.serverSubtree

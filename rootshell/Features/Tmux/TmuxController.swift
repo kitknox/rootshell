@@ -2650,7 +2650,7 @@ final class TmuxController {
         // Keep the panes alive for rollback, but release local keyboard
         // capture and suspend rendering immediately.
         for pane in tab.splitTree {
-            if pane.isLogicallyFocused, pane is any ConnectionPane { pane.focusDidChange(false) }
+            if pane.isLogicallyFocused, pane is any ClientOwnedPane { pane.focusDidChange(false) }
             pane.isLogicallyFocused = false
             pane.asTerminal?.shouldBecomeFirstResponderWhenReady = false
             pane.setOcclusion(false)

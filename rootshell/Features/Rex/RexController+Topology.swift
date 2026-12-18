@@ -39,6 +39,18 @@ extension RexController {
             }
             applyLayout(of: window, to: tab, revision: view.revision)
         }
+        // A client-owned preview can outlive the block that opened it.
+        for window in view.windows {
+            guard let tab = tabs[window.windowId],
+                  let replacement = window.blocks.first(where: { $0.isTerminal })?.blockId ?? liveBlocks.sorted().first
+            else { continue }
+            for preview in tab.splitTree.compactMap({ $0 as? MarkdownPaneView })
+            where preview.document.controller === self && preview.document.session == view.sessionId {
+                if let old = preview.document.block, !liveBlocks.contains(old) {
+                    preview.rebind(to: replacement)
+                }
+            }
+        }
         prune(sessionID: view.sessionId, windows: liveWindows, blocks: liveBlocks)
         orderTabs(of: view)
 

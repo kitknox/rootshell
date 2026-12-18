@@ -688,6 +688,15 @@ struct FilePaneView: View {
                 Label(String(localized: "Edit in External App…", comment: "File manager context menu"), systemImage: "arrow.up.forward.app")
             }
             #endif
+            if MarkdownDocument.accepts(entry.path) {
+                Menu("Markdown Preview", systemImage: "doc.richtext") {
+                    let document = MarkdownDocument(path: entry.path, endpoint: pane.endpoint)
+                    Button("Open in Tab") { manager.openMarkdown?(document, .tab) }
+                    Button("Split Right") { manager.openMarkdown?(document, .split(.right)) }
+                    Button("Split Below") { manager.openMarkdown?(document, .split(.down)) }
+                    Button("Float") { manager.openMarkdown?(document, .floating) }
+                }
+            }
             Button { manager.preview(entry, in: pane) } label: {
                 Label(FileManagerShortcut.shortcut(for: .quickLook).title, systemImage: "eye")
             }

@@ -915,6 +915,24 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertTrue(RexRunActionResult(raw: Data(#"{"client_actions":[]}"#.utf8)).queued(sessionID: nil).isEmpty)
     }
 
+    func testQueuedPreviewKeepsOriginatingBlock() throws {
+        let raw = Data(#"{"client_actions":[{"action":"client.preview.open","args":{"path":"/work/PLAN.md"}}]}"#.utf8)
+        let item = try XCTUnwrap(RexRunActionResult(raw: raw).queued(sessionID: "session:s", blockID: "block:b").first)
+        XCTAssertEqual(item.blockID, "block:b")
+        XCTAssertEqual(RexPreviewAction.named(item.action), .open)
+        XCTAssertNil(RexPreviewAction.named("other.preview.open"))
+        XCTAssertEqual(item.argument("path", as: String.self), "/work/PLAN.md")
+    }
+
+    func testMarkdownPreviewActions() throws {
+        let actions = RexKeymapRequest().actions.filter { $0.name.hasPrefix("client.preview.") }
+        XCTAssertEqual(Set(actions.map(\.name)), Set(RexPreviewAction.allCases.map(\.name)))
+        XCTAssertEqual(RexPreviewAction.open.info.args?.required, ["path"])
+        XCTAssertEqual(RexPreviewAction.comment.info.args?.required, ["text", "line"])
+        XCTAssertEqual(RexPreviewAction.reply.info.args?.required, ["text", "comment"])
+        XCTAssertTrue(RexBoundAction.needsRemoteControl("client.preview.annotations"))
+    }
+
     func testBrowserActionSchemasKeepServerActionsIndependent() throws {
         let keymap = try Rex.encoder.encode(RexKeymapRequest())
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: keymap) as? [String: Any])

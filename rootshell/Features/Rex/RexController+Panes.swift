@@ -489,8 +489,17 @@ extension RexController {
     // MARK: - Block events
 
     func handle(_ event: RexBlockEvent, seq: Int) {
-        guard event.creatorName == nil || event.creatorName == Rex.terminalCreator,
-              let view = paneViews[event.blockID] else { return }
+        guard event.creatorName == nil || event.creatorName == Rex.terminalCreator else { return }
+        if event.name == "file_changed" {
+            guard let token = event.decode([String:String].self)?["watch"] else { return }
+            for tab in tabs.values {
+                for pane in tab.splitTree.compactMap({ $0 as? MarkdownPaneView }) where pane.document.block == event.blockID {
+                    pane.changed(token)
+                }
+            }
+            return
+        }
+        guard let view = paneViews[event.blockID] else { return }
         switch event.name {
         case "program_status_changed", "program_status_removed":
             applyOrHoldProgramStatus(event, seq: seq, to: view)

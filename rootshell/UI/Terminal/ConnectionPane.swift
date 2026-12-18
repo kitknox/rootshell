@@ -12,7 +12,10 @@ import Combine
 import UIKit
 
 @MainActor
-protocol ConnectionPane: SplitPaneView {
+protocol ClientOwnedPane: SplitPaneView {}
+
+@MainActor
+protocol ConnectionPane: ClientOwnedPane {
     var windowId: String { get }
     var sourceProfileID: UUID? { get }
     var userOverrideTitle: String? { get set }

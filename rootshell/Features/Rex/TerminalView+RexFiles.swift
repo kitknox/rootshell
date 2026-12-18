@@ -397,7 +397,7 @@ extension Ghostty.TerminalView {
             ClipboardHistoryManager.shared.record(link, source: .copyLink)
         }
         guard rexFileBlock?.supportsTerminalFiles == true else { return [copy] }
-        return [
+        return markdownActions(path) + [
             UIAction(title: String(localized: "Open"), image: UIImage(systemName: "arrow.up.forward.app")) { [weak self] _ in
                 self?.rexOpenFile(path)
             },

@@ -1,0 +1,297 @@
+(() => {
+const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)]
+const main = $('main'), side = $('aside'), bar = $('footer'), heads = $('#heads'), editor = $('#editor')
+const post = (action, data = {}) => webkit.messageHandlers.preview.postMessage({action,...data})
+const themeStyle=document.createElement('style')
+document.head.append(themeStyle)
+function theme(colors) {
+    const root=document.documentElement.style
+    for(const name of ['bg','fg','accent']){
+        if(colors[name]) root.setProperty('--'+name,colors[name])
+        else root.removeProperty('--'+name)
+    }
+    themeStyle.textContent=Object.entries(colors).filter(([key])=>!['bg','fg','accent'].includes(key))
+        .map(([token,hex])=>'main .hljs-'+token+'{color:'+hex+'}').join('')
+    if(window.mermaid && $('.diagram')) rendering=rendering.catch(()=>{}).then(()=>diagrams(generation))
+}
+const dark = matchMedia('(prefers-color-scheme:dark)')
+let source = '', notes = [], raw = false, current, attaching, generation = 0, rendering = Promise.resolve()
+let revision = '', mermaidLoading = false
+// Only the parser can supply source coordinates or request diagram rendering.
+const marker = 'data-pos-'+crypto.getRandomValues(new Uint32Array(4)).join('')
+const md = markdownit({html:true, highlight(code,lang) {
+    return lang && hljs.getLanguage(lang) ? hljs.highlight(code,{language:lang}).value : ''
+}}).use(markdownitTaskLists).use(markdownitFootnote)
+md.core.ruler.push('positions', state => {
+    for(const t of state.tokens) {
+        if(t.type==='th_open'||t.type==='td_open') {
+            const align=t.attrGet('style')?.split(':')[1]
+            if(align)t.attrSet('align',align)
+        }
+        if(!t.map)continue
+        const position=(t.map[0]+1)+':'+t.map[1]
+        if(t.nesting===1)t.attrSet(marker,position)
+        if(t.type==='html_block')t.content=t.content.replace(/^(\s*<[a-z][\w-]*)(?=[\s/>])/i,'$1 '+marker+'="'+position+'"')
+    }
+})
+const fence = md.renderer.rules.fence
+md.renderer.rules.fence = (tokens,i,...args) => {
+    const t = tokens[i], pos = marker+'="'+(t.map[0]+1)+':'+t.map[1]
+    if(t.info.trim()==='mermaid') return '<div '+pos+':diagram">'+md.utils.escapeHtml(t.content)+'</div>'
+    return fence(tokens,i,...args).replace('<pre>', '<pre '+pos+'">')
+}
+
+// Sanitize the complete document so paired inline tags and nested Markdown survive.
+// No author CSS, forms, embedded documents, custom data attributes or active SVG.
+function content(text){
+    const fragment=DOMPurify.sanitize(md.render(text),{
+        RETURN_DOM_FRAGMENT:true, ALLOW_DATA_ATTR:false, ALLOW_ARIA_ATTR:false,
+        ALLOWED_TAGS:('a abbr b blockquote br caption code dd del details div dl dt em h1 h2 h3 h4 h5 h6 hr i img input ins kbd li mark ol p pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead tr tt ul var wbr').split(' '),
+        ALLOWED_ATTR:[marker,'align','alt','checked','class','colspan','height','href','id','open','rowspan','src','start','title','type','width']
+    })
+    const used=new Set()
+    for(const el of fragment.querySelectorAll('*')){
+        if(el.matches('input')){
+            if(el.type!=='checkbox'){el.remove();continue}
+            el.disabled=true
+        }
+        if(el.hasAttribute('class')){
+            el.className=[...el.classList].filter(c=>/^(hljs-[\w-]+|task-list-item|footnotes?)$/.test(c)).join(' ')
+        }
+        if(el.hasAttribute(marker)){
+            const [line,end,kind]=el.getAttribute(marker).split(':')
+            el.removeAttribute(marker)
+            el.dataset.line=line;el.dataset.end=end
+            if(kind==='diagram')el.className='diagram'
+        }
+        const slug=el.id || (el.matches('h1,h2,h3,h4,h5,h6') ?
+            el.textContent.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s_-]/gu,'').replace(/\s/g,'-') : '')
+        if(slug){
+            let id='md-'+slug,i=0
+            while(used.has(id))id='md-'+slug+'-'+(++i)
+            el.id=id;used.add(id)
+        }
+        const path=el.getAttribute('src')
+        el.removeAttribute('src')
+        if(!el.matches('img')||!path)continue
+        if(/^https:\/\//i.test(path)){
+            let url
+            try{url=new URL(path)}catch{continue}
+            if(url.username||url.password)continue
+            el.dataset.path=url.href
+            const fallback=document.createElement('span')
+            fallback.textContent=el.alt||url.hostname
+            el.after(fallback)
+            el.hidden=true
+            const control=document.createElement('button')
+            el.offerRedirect=next=>{
+                if(next){
+                    url=new URL(next)
+                    el.dataset.path=url.href
+                    control.textContent='Redirected · Load from '+url.host
+                }else control.textContent='Image unavailable · Retry '+url.host
+            }
+            el.onerror=()=>el.offerRedirect(null)
+            control.textContent='Load image from '+url.host
+            control.onclick=e=>{
+                e.stopPropagation()
+                if(e.isTrusted)post('remoteImage',{path:url.href,version:generation})
+            }
+            ;(el.closest('a')||fallback).after(control)
+            el.onload=()=>{el.hidden=false;fallback.remove();control.remove()}
+        }else if(!/^([/\\]|[\w+.-]+:)/.test(path))el.dataset.path=path
+    }
+    return fragment
+}
+function button(parent,title,fn) {
+    const b=document.createElement('button')
+    b.textContent=title; b.onclick=fn; parent.append(b)
+}
+function at(n) {
+    return all('main [data-line]').filter(el=>+el.dataset.line<=n && +el.dataset.end>=n).pop()
+}
+function anchor(el) {
+    if(!el) return {revision,line:1,end:1,quote:source.split('\n')[0]}
+    return {revision,line:+el.dataset.line,end:+el.dataset.end,quote:el.dataset.diagram||el.textContent.slice(0,4000)}
+}
+function jump({line,heading,lines}) {
+    const [start,end]=String(lines||line||1).split('-').map(Number)
+    const el=heading ? all('main h1,h2,h3,h4,h5,h6').find(h=>h.textContent===heading) : at(start)
+    el?.scrollIntoView({block:'center'})
+    all('.active').forEach(e=>e.classList.remove('active'))
+    if(lines) all('main [data-line]').filter(e=>+e.dataset.line<=(end||start)&&+e.dataset.end>=start).forEach(e=>e.classList.add('active'))
+}
+let submission = 0
+const saveButton=editor.querySelector('button')
+function saved(token,message) {
+    if(token!==submission || !editor.open)return
+    saveButton.disabled=false
+    editor.querySelector('textarea').readOnly=false
+    if(message){$('#label').textContent=message;return}
+    editor.close()
+    bar.hidden=true
+}
+function edit(action, data) {
+    submission++
+    saveButton.disabled=false
+    const area=editor.querySelector("textarea")
+    area.readOnly=false
+    $('#label').textContent=action==='reply'?'Reply':'Comment · line '+data.line
+    area.value=action==='edit'?data.text:''
+    $('form').onsubmit=e=>{
+        e.preventDefault()
+        if(action==='comment' && data.revision!==revision){
+            $('#label').textContent='Document changed. Copy your draft and select the passage again.'
+            return
+        }
+        if(!area.value.trim() || saveButton.disabled)return
+        saveButton.disabled=true
+        area.readOnly=true
+        post(action,{...data,text:area.value,submission:++submission})
+    }
+    editor.showModal();area.focus()
+}
+$('#cancel').onclick=()=>editor.close()
+function select(data) {
+    current=data;bar.replaceChildren();bar.hidden=false
+    if(attaching) button(bar,'Attach here',()=>{post('attach',{...data,id:attaching});attaching=null;bar.hidden=true})
+    button(bar,'Comment',()=>edit('comment',data))
+    button(bar,'Highlight',()=>{post('comment',data);bar.hidden=true})
+    button(bar,'Send…',()=>post('send',data))
+    button(bar,'×',()=>{bar.hidden=true;attaching=null})
+}
+document.addEventListener('selectionchange',()=>{
+    const s=getSelection()
+    if(!s.rangeCount || s.isCollapsed) return
+    const r=s.getRangeAt(0)
+    const block=n=>((n.nodeType===1?n:n.parentElement)?.closest('[data-line]'))
+    const a=block(r.startContainer), b=block(r.endContainer)
+    if(a&&b) select({...anchor(a),end:+b.dataset.end,quote:s.toString().slice(0,4000)})
+})
+function review(items) {
+    notes=items
+    all('.marked').forEach(e=>e.classList.remove('marked'))
+    side.replaceChildren()
+    button(side,'Done',()=>side.hidden=true)
+    button(side,'Send open…',()=>post('send'))
+    button(side,'Share…',()=>post('share'))
+    for(const n of notes) {
+        if(!n.outdated&&!n.resolved) at(n.line)?.classList.add('marked')
+        const card=document.createElement('article')
+        side.append(card)
+        button(card,(n.outdated?'Outdated · ':'')+(n.resolved?'Resolved · ':'')+'L'+n.line+' · '+n.author,()=>{
+            side.hidden=true;if(!n.outdated)jump({line:n.line})
+        })
+        const q=document.createElement('blockquote');q.textContent=n.quote.slice(0,360);card.append(q)
+        card.append(n.text+'\n')
+        for(const r of n.replies) card.append(r.author+': '+r.text+'\n')
+        const args={id:n.id,line:n.line}
+        button(card,'Reply',()=>edit('reply',args))
+        button(card,n.resolved?'Reopen':'Resolve',()=>post(n.resolved?'reopen':'resolve',args))
+        button(card,'Edit',()=>edit('edit',{...args,text:n.text}))
+        button(card,'Send…',()=>post('send',args))
+        button(card,'Share…',()=>post('share',args))
+        button(card,'Reattach',()=>{attaching=n.id;side.hidden=true;bar.hidden=false;bar.textContent='Select replacement text or a block'})
+        button(card,'Delete',()=>post('delete',args))
+    }
+    if(!notes.length)side.append(document.createElement('p'),'Select text or tap a block to leave feedback.')
+    $('#review').textContent='Review '+notes.filter(n=>!n.resolved).length
+}
+$('#review').onclick=()=>side.hidden=!side.hidden
+$('#add').onclick=()=>edit('comment',current||anchor(all('main [data-line]').find(e=>e.getBoundingClientRect().bottom>55)))
+$('#source').onclick=()=>{raw=!raw;render(source)}
+heads.onchange=()=>document.getElementById(heads.value)?.scrollIntoView({block:'center'})
+function zoom(el) {
+    const box=$('#zoom'), canvas=$('#canvas')
+    canvas.replaceChildren(el.firstElementChild.cloneNode(true))
+    let scale=100
+    const resize=()=>canvas.firstChild.style.width=scale+'%'
+    $('#plus').onclick=()=>{scale=Math.min(800,scale*1.5);resize()}
+    $('#minus').onclick=()=>{scale=Math.max(50,scale/1.5);resize()}
+    $('#done').onclick=()=>box.close()
+    $('#diagramNote').onclick=()=>{box.close();edit('comment',anchor(el))}
+    resize();box.showModal()
+}
+main.onclick=e=>{
+    const link=e.target.closest('a')
+    if(link){
+        e.preventDefault()
+        const url=link.getAttribute('href')||''
+        if(url.startsWith('#')){
+            try{document.getElementById('md-'+decodeURIComponent(url.slice(1)))?.scrollIntoView()}catch{}
+        }
+        else post('link',{url})
+        return
+    }
+    if(e.target.closest('summary')||!getSelection().isCollapsed)return
+    const el=e.target.closest('[data-line]')
+    if(el?.matches('.diagram')&&el.querySelector('svg')) zoom(el)
+    else if(el) select(anchor(el))
+}
+async function diagrams(version) {
+    if(!window.mermaid)return
+    const css=getComputedStyle(document.documentElement)
+    const color=k=>css.getPropertyValue('--'+k).trim()
+    const fg=color('fg'), bg=color('bg'), accent=color('accent')
+    mermaid.initialize({suppressErrorRendering:true,startOnLoad:false, securityLevel:'strict',theme:'base',
+        themeVariables:{darkMode:dark.matches,background:bg,primaryColor:bg,primaryTextColor:fg,
+            primaryBorderColor:accent,lineColor:fg,textColor:fg,mainBkg:bg,nodeBorder:accent,
+            actorBkg:bg,actorTextColor:fg,actorBorder:accent,signalColor:fg,signalTextColor:fg},
+        flowchart:{htmlLabels:false}})
+    let i=0
+    for(const el of all('.diagram')){
+        if(generation!==version)return
+        const text=el.dataset.diagram||el.textContent
+        el.dataset.diagram=text
+        try{
+            const {svg}=await mermaid.render('preview'+version+'x'+(++i),text)
+            el.innerHTML=DOMPurify.sanitize(svg,{USE_PROFILES:{svg:true,svgFilters:true},FORBID_TAGS:['foreignObject','image']})
+        }catch(e){el.textContent='Mermaid: '+e.message+'\n'+text}
+    }
+}
+function render(text,digest=revision) {
+    revision=digest
+    if($('#zoom').open)$('#zoom').close()
+    const version=++generation
+    const top=all('main [data-line]').find(e=>e.getBoundingClientRect().bottom>54)
+    const offset=top?.getBoundingClientRect().top, old=scrollY
+    source=text;current=null;bar.hidden=true
+    $('#source').textContent=raw?'Preview':'Source'
+    if(raw){
+        main.replaceChildren()
+        const pre=document.createElement('pre');main.append(pre)
+        text.split('\n').forEach((s,i)=>{
+            const row=document.createElement('div');row.textContent=s||' ';row.dataset.line=row.dataset.end=i+1;pre.append(row)
+        })
+    }else main.replaceChildren(content(text))
+    heads.replaceChildren(new Option('Headings',''))
+    for(const h of all('main h1,h2,h3,h4,h5,h6')){
+        heads.add(new Option(h.textContent,h.id))
+    }
+    const paths=all('main img[data-path]').filter(img=>!img.hidden).map(img=>img.dataset.path)
+    post('images',{version,paths:[...new Set(paths)].slice(0,24)})
+    review(notes)
+    const target=top&&(all('main [data-line]').find(e=>e.textContent===top.textContent)||at(+top.dataset.line))
+    const restore=()=>{if(target)scrollBy(0,target.getBoundingClientRect().top-offset);else scrollTo(0,old)}
+    restore()
+    if($('.diagram')){
+        if(!window.mermaid){if(!mermaidLoading){mermaidLoading=true;post('mermaid')}}
+        else {
+            const y=scrollY
+            rendering=rendering.catch(()=>{}).then(()=>diagrams(version)).then(()=>{if(version===generation&&scrollY===y)restore()})
+        }
+    }
+}
+dark.onchange=()=>render(source)
+window.preview={saved,theme,render,review,jump,diagrams:()=>{
+    mermaidLoading=false
+    rendering=rendering.catch(()=>{}).then(()=>diagrams(generation))
+},redirect:(path,next,version)=>{
+    if(version!==generation)return
+    all('main img[data-path]').filter(el=>el.dataset.path===path).forEach(el=>el.offerRedirect?.(next))
+},image:(path,data,version)=>{
+    if(version!==generation)return
+    all('img[data-path]').filter(el=>el.dataset.path===path).forEach(el=>el.src=data)
+}}
+post('ready')
+})()

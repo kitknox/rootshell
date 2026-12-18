@@ -164,7 +164,7 @@ extension RexController {
         return try JSONSerialization.data(withJSONObject: ["panes": items])
     }
 
-    private func insertLocalPane(_ pane: SplitPaneView, placement: RexLocalPaneAction.Placement, in tab: TabModel) throws {
+    func insertLocalPane(_ pane: SplitPaneView, placement: RexLocalPaneAction.Placement, in tab: TabModel) throws {
         pane.containingTabID = tab.id
         do {
             if let direction = placement.direction {
@@ -182,7 +182,7 @@ extension RexController {
         focusLocalPane(pane, in: tab)
     }
 
-    private func focusLocalPane(_ pane: SplitPaneView, in tab: TabModel) {
+    func focusLocalPane(_ pane: SplitPaneView, in tab: TabModel) {
         tabsModel?.selectedTabID = tab.id
         tabsModel?.pendingScrollToTabID = tab.id
         NotificationCenter.default.post(name: .focusSplit, object: pane)

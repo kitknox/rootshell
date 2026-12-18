@@ -390,7 +390,7 @@ nonisolated enum RexBoundAction {
     /// program on the server asks: URLs and files, browser and Screen
     /// Sharing panes.
     static func needsRemoteControl(_ action: String) -> Bool {
-        action == RexClientAction.openURL.rawValue || RexLocalPaneAction(rawValue: action) != nil
+        action == RexClientAction.openURL.rawValue || RexLocalPaneAction(rawValue: action) != nil || action.hasPrefix("client.preview.")
     }
 
     /// `pane.focus.left` is `pane.focus` with a direction, and so for

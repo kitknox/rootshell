@@ -752,6 +752,9 @@ struct MainView: View {
         let floating = selectedTabFloatingPanes
         let canChoose = canChooseSelectedPaneToZoom
         return applyLifecycleHandlers(alertContent)
+            .onChange(of: sheetTheme.themeColors, initial: true) { _, _ in
+                tabsModel.markdownTheme = MarkdownTheme(sheetTheme)
+            }
             .iPadVisor(ghosttyApp: ghosttyApp, windowID: windowId, modalPresented: isAnySheetPresented)
             .modifier(ExternalDisplayAccessoryModifier(
                 presentation: externalDisplay, tabsModel: tabsModel, windowId: windowId))

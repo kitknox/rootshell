@@ -212,6 +212,7 @@ extension MainView {
 
     private func makeFileManagerModel() -> FileManagerModel {
         let model = FileManagerModel()
+        model.openMarkdown = { openMarkdown($0, placement: $1) }
         model.openInTerminal = { endpoint, directory in
             openTerminal(at: directory, on: endpoint)
         }

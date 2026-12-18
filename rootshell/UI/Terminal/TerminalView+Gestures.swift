@@ -467,6 +467,7 @@ extension Ghostty.TerminalView {
     /// Paths can open in the file manager only for a local shell or an SSH-backed
     /// pane; a console reaches a host the file manager has no access to.
     private var canRevealPathsInFileManager: Bool {
+        guard !isHerdrCoreMachinePane else { return false }
         // A multiplexer pane whose gateway is gone carries only a `.local` placeholder.
         guard let config = TerminalConnectionOwner.resolve(for: self)?.connectionConfig else { return false }
         if case .local = config { return true }
@@ -498,6 +499,7 @@ extension Ghostty.TerminalView {
         if let rexItems = rexLinkMenuItems(for: linkURL) { return rexItems }
         let isPath = Self.isFilePathLink(linkURL)
         var items: [UIMenuElement] = []
+        if isPath && canRevealPathsInFileManager { items += markdownActions(linkURL) }
         if !isPath || canRevealPathsInFileManager {
             items.append(UIAction(
                 title: isPath ? String(localized: "Show in File Manager") : String(localized: "Open Link"),

@@ -74,7 +74,7 @@ extension RexController {
                 if paneViews[session.blockID]?.isRexInputSuppressed != true {
                     sendKey(key, prefix: prefix, from: session)
                 }
-            } else if RexClientAction(rawValue: action) != nil || RexLocalPaneAction(rawValue: action) != nil {
+            } else if RexClientAction(rawValue: action) != nil || RexLocalPaneAction(rawValue: action) != nil || RexPreviewAction.named(action) != nil {
                 let request = RexPerformRequest(
                     callID: "key", action: action, args: args, origin: "key",
                     sessionID: session.sessionID, blockID: session.blockID, requesterName: nil)
@@ -166,6 +166,25 @@ extension RexController {
     /// Runs one of this client's actions. Also used for the actions a
     /// server action queues for this client.
     private func carryOut(_ request: RexPerformRequest) async throws -> Data? {
+        if let action = RexPreviewAction.named(request.action) {
+            // A session-scoped watch follows its pinned pane across window
+            // selections. Explicit block targets remain confined to their tab.
+            if request.blockID == nil, let session = request.sessionID,
+               let raw = request.argument("id", as: String.self), let id = UUID(uuidString: raw) {
+                guard let owner = tabs.values.first(where: { tab in
+                    tab.rexSessionId == session && tab.splitTree.contains(where: { pane in
+                        guard let preview = pane as? MarkdownPaneView else { return false }
+                        return preview.uuid == id && preview.document.controller === self && preview.document.session == session
+                    })
+                }) else { throw RexActionFailure.refused("Specify a matching preview id") }
+                return try previewAction(action, request: request, tab: owner, terminal: owner.focusedTerminal)
+            }
+            let (tab, terminal) = target(sessionID: request.sessionID, blockID: request.blockID)
+            guard let tab, request.sessionID != nil || request.blockID != nil || tabsModel?.selectedTabID == tab.id else {
+                throw RexActionFailure.refused("Select a rootplex window or specify its session or block")
+            }
+            return try previewAction(action, request: request, tab: tab, terminal: terminal)
+        }
         if let localPane = RexLocalPaneAction(rawValue: request.action) {
             let (tab, _) = target(sessionID: request.sessionID, blockID: request.blockID)
             guard let tab, request.sessionID == nil || tab.rexSessionId == request.sessionID,
@@ -452,7 +471,7 @@ extension RexController {
                     .queued(sessionID: request.sessionId, blockID: request.blockId) {
                     guard self.generation == generation else { return }
                     // An action this client does not know is skipped.
-                    guard RexClientAction(rawValue: item.action) != nil || RexLocalPaneAction(rawValue: item.action) != nil else { continue }
+                    guard RexClientAction(rawValue: item.action) != nil || RexLocalPaneAction(rawValue: item.action) != nil || RexPreviewAction.named(item.action) != nil else { continue }
                     // What a binding may not do, its action may not queue either.
                     if bound, !self.bindingMayRun(item.action) { continue }
                     _ = try await self.carryOut(item)

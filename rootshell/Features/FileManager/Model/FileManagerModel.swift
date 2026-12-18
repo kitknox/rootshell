@@ -39,6 +39,8 @@ final class FileManagerModel {
         }
     }
 
+    var pickingMarkdown = false
+    @ObservationIgnored var openMarkdown: ((MarkdownDocument, BrowserPlacement) -> Void)?
     let prompts = FileManagerPrompts()
     let left: FilePaneModel
     let right: FilePaneModel

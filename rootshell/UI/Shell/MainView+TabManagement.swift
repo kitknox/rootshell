@@ -309,7 +309,7 @@ extension MainView {
             switch placement {
             case .floating:
                 LocalFloatingPanes.shared.addLayer(holding: pane, to: tab)
-            case .split(let direction) where tab.isMultiplexerWindow && pane is any ConnectionPane:
+            case .split(let direction) where tab.isMultiplexerWindow && pane is any ClientOwnedPane:
                 tab.splitTree = try tab.splitTree.insertingMultiplexerPane(pane, beside: targetPane, direction: direction)
             case .split(let direction):
                 tab.splitTree = try tab.splitTree.insert(view: pane, at: targetPane, direction: direction)
@@ -320,6 +320,7 @@ extension MainView {
             // Set focus immediately - Ghostty focus is independent of UIKit focus
             setFocusedPane(pane, inTab: tabIndex)
         } catch {
+            if pane is MarkdownPaneView { pane.prepareForClose() }
             Ghostty.logger.error("Failed to create \(logLabel) split: \(error)")
         }
     }

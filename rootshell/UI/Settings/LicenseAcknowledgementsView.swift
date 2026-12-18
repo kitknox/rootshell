@@ -64,12 +64,29 @@ struct LicenseRow: View {
 // MARK: - Main View
 
 struct LicenseAcknowledgementsView: View {
+    private static let markdownLicenses: [LicenseEntry] = {
+        struct Notice: Decodable { let name, version, license, text, url: String }
+        guard let url = Bundle.main.url(forResource: "MarkdownLicenses", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let notices = try? JSONDecoder().decode([Notice].self, from: data) else { return [] }
+        return notices.map {
+            LicenseEntry(name: $0.name, licenseType: $0.license, copyright: "Version " + $0.version,
+                         repositoryURL: $0.url, licenseText: $0.text)
+        }
+    }()
+
     var body: some View {
         List {
             Section("Core") {
                 ForEach(coreLicenses) { entry in
                     LicenseRow(entry: entry)
                         .themedRow()
+                }
+            }
+
+            Section("Markdown Preview") {
+                ForEach(Self.markdownLicenses) { entry in
+                    LicenseRow(entry: entry).themedRow()
                 }
             }
 

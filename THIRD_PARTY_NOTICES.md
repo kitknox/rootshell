@@ -203,3 +203,14 @@ particular:
 The Vim, curl, and libgit2 linking-exception terms are
 project-specific; use the license file in the linked project rather than a
 generic license summary.
+
+## Markdown preview
+
+The offline preview bundles Mermaid, markdown-it, markdown-it-footnote,
+markdown-it-task-lists, highlight.js and DOMPurify (Apache-2.0 option).
+[MarkdownLicenses.json](rootshell/Features/Markdown/MarkdownLicenses.json)
+contains the versions, copyrights, licenses and third-party notices, including
+Mermaid's embedded notices. These are also available in the app's
+acknowledgements under Markdown Preview. Rebuild from the locked dependencies
+with `python3 scripts/markdown/update.py`. The script verifies the package
+checksums before extracting assets and runs no package code.

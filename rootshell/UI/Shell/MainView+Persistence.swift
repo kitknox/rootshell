@@ -560,7 +560,13 @@ extension MainView {
     ) -> SplitTree<SplitPaneView>.Node? {
         switch node {
         case .leaf(let leafData):
-            // Convert connection config
+            if let path = leafData.markdownPath {
+                guard let key = leafData.markdownEndpoint, let endpoint = FileEndpoint(persistentKey: key) else { return nil }
+                let doc = MarkdownDocument(path: path, endpoint: endpoint)
+                let pane = MarkdownPaneView(doc, model: tabsModel, uuid: leafData.terminalId)
+                paneViews.append(pane)
+                return .leaf(view: pane)
+            }
             // A pane kind a newer build saved: drop it and keep the rest.
             if leafData.connectionConfig.type == .unrecognized, leafData.connectionConfig.browserConfig == nil { return nil }
             var connectionConfig = leafData.connectionConfig.toConnectionConfig()

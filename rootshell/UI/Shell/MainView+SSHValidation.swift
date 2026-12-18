@@ -33,6 +33,10 @@ extension MainView {
     }
 
     func rebindWindowScopedCallbacks(for tab: TabModel) {
+        for preview in tab.splitTree.compactMap({ $0 as? MarkdownPaneView }) {
+            preview.model = tabsModel
+            preview.applyTheme()
+        }
         for terminalView in tab.splitTree.terminalLeaves {
             wireWindowScopedCallbacks(on: terminalView)
         }

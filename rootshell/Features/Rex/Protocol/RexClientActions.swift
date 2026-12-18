@@ -377,8 +377,42 @@ nonisolated enum RexLocalPaneAction: String, CaseIterable, Sendable {
     }
 }
 
+nonisolated enum RexPreviewAction: String, CaseIterable {
+    case open, list, focus, scroll, highlight, reload, close, annotations, comment, reply, resolve, reopen
+
+    var name: String { "client.preview." + rawValue }
+
+    static func named(_ name: String) -> Self? {
+        guard let action = name.split(separator: ".").last, let result = Self(rawValue: String(action)),
+              result.name == name else { return nil }
+        return result
+    }
+
+    var info: RexClientActionInfo {
+        var schema = RexClientActionInfo.Schema(properties: [:])
+        func add(_ key: String, _ description: String, required: Bool = false) {
+            schema.properties[key] = .init(description: description)
+            if required { schema.required.append(key) }
+        }
+        if self != .open && self != .list { add("id","Preview pane UUID") }
+        switch self {
+        case .open:
+            add("path","Absolute Markdown path",required:true)
+            add("placement","left, right, up, down or floating")
+        case .scroll: add("heading","Heading text"); add("line","Source line")
+        case .highlight: add("lines","First-last line",required:true)
+        case .annotations: add("status","open for unresolved comments")
+        case .comment: add("text","Review comment",required:true); add("line","Source line",required:true)
+        case .reply: add("text","Reply",required:true); fallthrough
+        case .resolve, .reopen: add("comment","Comment UUID",required:true)
+        default: break
+        }
+        return RexClientActionInfo(name:name,title:"Markdown " + rawValue.capitalized,category:"Markdown",args:schema)
+    }
+}
+
 nonisolated struct RexKeymapRequest: Encodable, Sendable {
-    let actions = RexClientAction.allCases.map(\.info) + RexLocalPaneAction.allCases.map(\.info)
+    let actions = RexClientAction.allCases.map(\.info) + RexLocalPaneAction.allCases.map(\.info) + RexPreviewAction.allCases.map(\.info)
     /// Block actions come back too: a key can be bound to one.
     var serverActions = "all"
 }
@@ -445,10 +479,10 @@ nonisolated struct RexRunActionResult: Sendable {
             guard let action = item["action"] as? String else { return nil }
             let args = item["args"].flatMap { $0 is NSNull ? nil : try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
             // Focus can change while Lua runs or an earlier queued action executes.
-            // Keep font changes on the original pane and local panes in its window.
+            // Keep font changes on the original pane and local panes and previews in its window.
             let keepOrigin = switch RexClientAction(rawValue: action) {
             case .increaseFontSize, .decreaseFontSize, .resetFontSize: true
-            default: RexLocalPaneAction(rawValue: action) != nil
+            default: RexLocalPaneAction(rawValue: action) != nil || RexPreviewAction.named(action) != nil
             }
             return RexPerformRequest(callID: "queued-\(index)", action: action, args: args, origin: "script",
                                      sessionID: sessionID, blockID: keepOrigin ? blockID : nil, requesterName: nil)
@@ -502,6 +536,8 @@ nonisolated struct RexDownloadBegin: Encodable, Sendable {
     let path: String
     /// The version of a copy kept from an earlier download of `path`.
     var ifNoneMatch: String?
+    /// Resolve an embedded asset under its source document's directory.
+    var relativeTo: String?
 }
 
 nonisolated struct RexDownloadTicket: Decodable, Sendable {

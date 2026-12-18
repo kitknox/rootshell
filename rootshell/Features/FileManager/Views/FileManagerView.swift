@@ -9,6 +9,7 @@
 
 import SwiftUI
 import QuickLook
+import UniformTypeIdentifiers
 
 struct FileManagerView: View {
     enum Style {
@@ -98,6 +99,11 @@ struct FileManagerView: View {
         }
         // The sidebar paints its own themed fill; the iPhone sheet needs one here.
         .background(style == .sheet ? sheetThemeColors?.background.ignoresSafeArea() : nil)
+        .fileImporter(isPresented: Binding(get: { manager.pickingMarkdown }, set: { manager.pickingMarkdown = $0 }),
+                      allowedContentTypes: [UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText]) { result in
+            guard case .success(let url) = result, MarkdownDocument.accepts(url.path) else { return }
+            manager.openMarkdown?(MarkdownDocument(path: url.path, endpoint: .local, scopedURL: url), .tab)
+        }
         .sheet(item: sheetBinding) { sheet in sheetContent(sheet).themedSubSheet(sheetThemeColors) }
         .confirmationDialog(deleteTitle, isPresented: deleteBinding, titleVisibility: .visible) {
             Button(String(localized: "Delete", comment: "File manager: confirm delete"), role: .destructive) {
@@ -576,6 +582,18 @@ struct FileManagerMoreMenuItems: View {
 
     var body: some View {
         let pane = side.map { manager.pane($0) } ?? manager.activePane
+        if let entry = pane.cursorEntry, !entry.isDirectory, MarkdownDocument.accepts(entry.path) {
+            Button {
+                activate()
+                let doc = MarkdownDocument(path: entry.path, endpoint: pane.endpoint)
+                manager.openMarkdown?(doc, .tab)
+            } label: {
+                Label("Preview Markdown", systemImage: "doc.text.magnifyingglass")
+            }
+        }
+        Button { activate(); manager.pickingMarkdown = true } label: {
+            Label("Open Markdown File…", systemImage: "doc.richtext")
+        }
         Button { activate(); manager.perform(.paste) } label: {
             Label(FileManagerShortcut.shortcut(for: .paste).title, systemImage: "doc.on.clipboard")
         }

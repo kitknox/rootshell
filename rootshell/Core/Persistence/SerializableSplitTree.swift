@@ -39,6 +39,8 @@ nonisolated struct SerializableSplitTree: Codable, Equatable, Sendable {
         struct LeafData: Codable, Equatable, Sendable {
             /// Original terminal UUID (for matching focused terminal)
             let terminalId: UUID
+            var markdownPath: String? = nil
+            var markdownEndpoint: String? = nil
 
             /// Connection configuration for this terminal
             let connectionConfig: SerializableConnectionConfig
@@ -216,6 +218,14 @@ extension SplitTree where ViewType == SplitPaneView {
             // Screen Sharing, KVM and browser panes: the connection config
             // carries everything needed to reconnect (passwords are runtime
             // Keychain lookups); terminal-only fields stay nil.
+            if let preview = pane as? MarkdownPaneView {
+                guard let endpoint = preview.document.endpoint, !endpoint.isSudo,
+                      let key = endpoint.persistentKey, preview.document.scopedURL == nil else { return nil }
+                return .leaf(.init(terminalId: preview.uuid, markdownPath: preview.document.path, markdownEndpoint: key,
+                    connectionConfig: .markdownPlaceholder, userOverrideTitle: nil,
+                    lastKnownWorkingDirectory: nil, sourceProfileID: nil, fontSizeOverride: nil,
+                    trzszLastConnectedAt: nil, wasTmuxGateway: nil, tmuxResumeCancelRequested: nil))
+            }
             if let connectionPane = pane as? any ConnectionPane {
                 guard let config = connectionPane.persistableConnectionConfig else { return nil }
                 return .leaf(SerializableSplitTree.SerializableNode.LeafData(

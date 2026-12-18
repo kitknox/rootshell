@@ -1,0 +1,39 @@
+<!doctype html><html><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'; base-uri 'none'; form-action 'none'">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#232931;--line:#80889540;--accent:#087467;--tint:#11847712}
+@media(prefers-color-scheme:dark){:root{--bg:#191b20;--fg:#e4e6ed;--accent:#67dcca;--tint:#67dcca12}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system;overflow-wrap:anywhere}
+main{margin:auto;max-width:850px;padding:10px clamp(16px,5vw,46px) 120px}
+h1,h2,h3{line-height:1.24;letter-spacing:-.02em;margin:1.2em 0 .5em}
+h1,h2{padding-bottom:.35em;border-bottom:1px solid var(--line)}
+h1{font-size:1.8em}h2{font-size:1.4em}main>:first-child{margin-top:.55em}
+a,button{color:var(--accent)}img,svg{max-width:100%}blockquote{border-left:4px solid var(--accent);padding-left:1em;margin-left:0}
+code,pre{font: .9em/1.5 ui-monospace,monospace;background:var(--line);border-radius:5px;padding:.12em .3em}
+pre,table,.diagram{overflow:auto}pre{padding:14px;background:var(--tint)}pre code{background:none;padding:0;font-size:inherit}
+table{display:block;border-collapse:collapse}td,th{border:1px solid var(--line);padding:6px 12px}th,tr:nth-child(even){background:var(--tint)}
+.task-list-item{list-style:none}.diagram{text-align:center;padding:10px;border:1px solid var(--line);border-radius:10px;cursor:zoom-in}
+button,input,textarea,select{font:inherit;border:0;border-radius:8px;background:var(--tint);padding:6px 10px;cursor:pointer}
+button{font-weight:500}button:active{opacity:.6}button:focus-visible{outline:2px solid var(--accent)}
+nav,footer{display:flex;gap:5px;align-items:center;overflow:auto;font-size:14px;padding:6px 10px;background:var(--bg);z-index:3;white-space:nowrap}
+nav{position:sticky;top:0;border-bottom:1px solid var(--line)}select{max-width:34%}
+footer{position:fixed;bottom:0;left:0;right:0;box-shadow:0 -2px 10px #0002}
+[hidden]{display:none!important}
+aside{position:fixed;z-index:4;right:0;top:0;bottom:0;width:min(345px,100%);background:var(--bg);border-left:1px solid var(--line);overflow:auto;padding:12px}
+article{border-bottom:1px solid var(--line);padding:12px 0;font-size:14px;white-space:pre-wrap}article button{margin:3px}
+small{color:var(--accent)}.marked{box-shadow:-4px 0 #eeac33;background:#eeac331a}.active{outline:2px solid var(--accent)}
+[data-line]{scroll-margin-top:70px}dialog{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;width:min(480px,95vw)}
+dialog::backdrop{background:#0006}textarea{width:100%;min-height:110px;resize:vertical}#zoom{width:100%;height:100%;max-width:none;max-height:none;border-radius:0;padding:0}#canvas{overflow:auto;height:calc(100% - 54px);touch-action:pan-x pan-y pinch-zoom}#canvas svg{max-width:none!important;height:auto}
+:root{accent-color:var(--accent)}
+body{--tint:color-mix(in srgb,var(--accent) 10%,transparent);--line:color-mix(in srgb,var(--fg) 18%,transparent)}
+input,textarea,select,dialog{color:var(--fg)}
+summary{cursor:pointer}details{margin:1em 0}kbd{padding:2px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--tint)}main button{margin:4px;font-size:.85em}
+.diagram svg{display:block;margin:auto}
+</style></head><body>
+<nav><select id="heads" aria-label="Headings"></select><button id="source">Source</button><button id="review">Review</button><button id="add">＋ Note</button></nav>
+<main></main><aside hidden></aside><footer hidden></footer>
+<dialog id="editor"><form><strong id="label"></strong><p><textarea maxlength="4096" placeholder="Write a comment"></textarea></p><button>Save</button> <button type="button" id="cancel">Cancel</button></form></dialog>
+<dialog id="zoom"><nav><button id="done">Done</button><button id="minus">−</button><button id="plus">＋</button><button id="diagramNote">Add comment</button></nav><div id="canvas"></div></dialog>
+</body></html>

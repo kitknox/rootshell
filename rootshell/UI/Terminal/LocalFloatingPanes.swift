@@ -40,7 +40,7 @@ final class LocalFloatingPanes: FloatingPaneController {
 
     /// A local layout, or a server tab with client-owned panes.
     static func manages(_ tab: TabModel) -> Bool {
-        holds(tab) || tab.splitTree.root?.leaves().contains { $0 is any ConnectionPane } == true
+        holds(tab) || tab.splitTree.root?.leaves().contains { $0 is any ClientOwnedPane } == true
             || !tab.splitTree.hiddenLayers.isEmpty || tab.splitTree.floating.contains { isLocalLayer($0.id) }
     }
 
@@ -105,7 +105,7 @@ final class LocalFloatingPanes: FloatingPaneController {
     /// The layout keeps another pane, so it never empties.
     func canFloat(pane view: SplitPaneView) -> Bool {
         if let terminal = view.asTerminal, let server { return server.canFloat(terminal) }
-        guard let tab = Self.tab(of: view), Self.holds(tab) || view is any ConnectionPane,
+        guard let tab = Self.tab(of: view), Self.holds(tab) || view is any ClientOwnedPane,
               let root = tab.splitTree.root,
               root.contains(view) else { return false }
         return root.leaves().count > 1
@@ -176,7 +176,7 @@ final class LocalFloatingPanes: FloatingPaneController {
         // `settled` keeps a local tab's layout from emptying.
         let rest = tab.splitTree.remove(.leaf(view: pane))
         guard let anchor = (rest.zoomed ?? rest.root)?.rightmostLeaf() else { return }
-        if tab.isMultiplexerWindow, pane is any ConnectionPane {
+        if tab.isMultiplexerWindow, pane is any ClientOwnedPane {
             if let docked = try? rest.insertingMultiplexerPane(pane, beside: anchor, direction: .right) {
                 tab.splitTree = docked
             }

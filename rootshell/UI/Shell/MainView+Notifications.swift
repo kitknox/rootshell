@@ -704,7 +704,9 @@ extension MainView {
                   let path = notification.userInfo?[Notification.Name.revealInFileManagerPathKey] as? String
             else { return }
             if !self.showFileManager, self.isSheetPresentedBesidesFloatingTabSidebar { return }
-            self.revealInFileManager(path, from: terminal)
+            if notification.userInfo?["markdown"] as? Bool == true {
+                self.previewPath(path, from: terminal)
+            } else { self.revealInFileManager(path, from: terminal) }
         }
 
         // Needs the VPN: not on China builds or the sandboxed Catalyst App Store build.
