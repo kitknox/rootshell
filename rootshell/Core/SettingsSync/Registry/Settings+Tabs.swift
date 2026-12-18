@@ -296,7 +296,7 @@ nonisolated extension Settings {
             configKey: "extend-under-home-indicator",
             title: String(localized: "Extend Under Home Indicator", comment: "Setting title"))
         static let splitFocusBorderStyle = SettingKey(
-            "splitFocusBorderStyle", default: SplitFocusBorderStyle.standard, group: .window,
+            "splitFocusBorderStyle", default: SplitFocusBorderStyle.subtle, group: .window,
             configKey: "split-focus-border-style",
             title: String(localized: "Split Focus Border", comment: "Setting title"))
         static let splitFocusBorderColor = SettingKey(
