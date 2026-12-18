@@ -120,6 +120,7 @@ extension RexController {
         let binding = Ghostty.TerminalView.RexPaneBinding(
             gatewayUUID: gatewayUUID, sessionID: sessionID, blockID: block.blockId)
         if let existing = paneViews[block.blockId] {
+            existing.rexPaneLabel = block.paneLabel
             if existing.containingTabID != tab.id { existing.containingTabID = tab.id }
             if existing.rexPaneBinding != binding {
                 existing.rexPaneBinding = binding
@@ -131,6 +132,7 @@ extension RexController {
         let view = Ghostty.TerminalView(app, ghosttyApp: ghosttyApp, connectionConfig: .local(), windowId: hostWindowId)
         view.setOverlayOwnsKeyboard(tabsModel.overlayOwnsKeyboard)
         view.rexPaneBinding = binding
+        view.rexPaneLabel = block.paneLabel
         view.containingTabID = tab.id
         view.setOcclusion(tabsModel.selectedTabID == tab.id)
         paneViews[block.blockId] = view

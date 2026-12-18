@@ -31,7 +31,20 @@ struct PaneTabMove {
 
     /// A missing destination must never turn a stale selection into a new tab.
     func route(for pane: SplitPaneView, to destination: Destination) -> Route? {
-        guard model.selectedTab === tab, model.fullScreenPaneID == nil, Self.available(tab),
+        guard model.selectedTab === tab else { return nil }
+        return eligibleRoute(for: pane, to: destination)
+    }
+
+    /// A sidebar row can belong to a background tab. Only select it when
+    /// committing the move, which revalidates through route(for:to:).
+    func sidebarDestinations(for pane: SplitPaneView) -> (newTab: Bool, tabs: [Choice]) {
+        let newTab = eligibleRoute(for: pane, to: .newTab) != nil
+        let tabs = Self.choices(in: model) { eligibleRoute(for: pane, to: .tab($0.id)) != nil }
+        return (newTab, tabs)
+    }
+
+    private func eligibleRoute(for pane: SplitPaneView, to destination: Destination) -> Route? {
+        guard model.fullScreenPaneID == nil, Self.available(tab),
               pane.containingTabID == tab.id else { return nil }
         let target: TabModel?
         switch destination {

@@ -28,9 +28,52 @@ private struct TagItem: Identifiable {
 /// Sheet for browsing connection profiles with folder and tag organization
 struct ProfilesBrowseSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.sheetThemeColors) private var sheetThemeColors
 
-    // Manager
+    @State private var splitOption: SSHConnectionView.SplitOption = .newTab
+    @State private var folderPath: [ProfileFolderRoute] = []
+
+    var onProfileSelected: ((ProfileSelection) -> Void)? = nil
+
+    var body: some View {
+        NavigationStack(path: $folderPath) {
+            ProfilesBrowser(
+                splitOption: $splitOption,
+                folderPath: $folderPath,
+                embedded: false,
+                onProfileSelected: { profile, option in
+                    onProfileSelected?(ProfileSelection(profile: profile, splitOption: option))
+                    dismiss()
+                },
+                onCancel: { dismiss() }
+            )
+        }
+        .profileShortcutEditorHost()
+        .overlay {
+            Button("") {
+                if folderPath.isEmpty { dismiss() } else { folderPath.removeLast() }
+            }
+            .keyboardShortcut(.escape, modifiers: [])
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+struct ProfileFolderRoute: Hashable {
+    let path: String
+}
+
+struct ProfilesBrowser: View {
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Binding var splitOption: SSHConnectionView.SplitOption
+    @Binding var folderPath: [ProfileFolderRoute]
+    let embedded: Bool
+    let onProfileSelected: (ConnectionProfile, SSHConnectionView.SplitOption) -> Void
+    var onProfileNewWindow: ((ConnectionProfile) -> Void)? = nil
+    let onCancel: () -> Void
+
+    private var showsKeys: Bool { KeyboardTracker.shared.isHardwareKeyboard || navigatedByKey }
+    private var activeFolder: String { folderPath.last?.path ?? "" }
     private var profileManager: ConnectionProfileManager { ConnectionProfileManager.shared }
     private var availableTags: [ProfileTag] {
         profileManager.tags(showAllPlatforms: showAllPlatforms)
@@ -45,28 +88,19 @@ struct ProfilesBrowseSheet: View {
     @State private var showingNewProfileSheet: Bool = false
     @State private var editingProfile: ConnectionProfile?
     @State private var profileToDelete: ConnectionProfile?
-    @State private var newProfileFolder: String = ""
-    @State private var splitOption: SSHConnectionView.SplitOption = .newTab
-
-    // Navigation path for folder browsing
-    @State private var folderPath: [String] = []
-    @State private var activeFolder: String = ""
-
     // Focus state for search field
     @State private var isSearchFocused: Bool = false
+    @State private var searchBarFrame: CGRect = .zero
+
+    @FocusState private var focusedList: String?
 
     // Keyboard navigation
-    @State private var highlightedIndex: Int = 0
+    @State private var highlightedID: String?
+    @State private var navigatedByKey = false
     @State private var scrollTargetID: String?
     @State private var searchFocusRequestID: Int = 0
     @State private var arrowKeyRepeatManager = ArrowKeyRepeatManager()
     @State private var pendingFocusTask: Task<Void, Never>?
-
-    let onProfileSelected: ((ProfileSelection) -> Void)?
-
-    init(onProfileSelected: ((ProfileSelection) -> Void)? = nil) {
-        self.onProfileSelected = onProfileSelected
-    }
 
     // MARK: - Navigable Items
 
@@ -91,111 +125,122 @@ struct ProfilesBrowseSheet: View {
         return items
     }
 
-    private func isItemHighlighted(_ item: NavigableItem, in folder: String) -> Bool {
-        guard KeyboardTracker.shared.isHardwareKeyboard else { return false }
-        let items = navigableItems(in: folder)
-        guard highlightedIndex < items.count else { return false }
-        return items[highlightedIndex].id == item.id
-    }
-
     var body: some View {
-        NavigationStack(path: $folderPath) {
-            profileListView(folder: "")
-                .navigationDestination(for: String.self) { folder in
-                    profileListView(folder: folder)
-                }
-        }
-        .profileShortcutEditorHost()
-        .overlay {
-            // Hidden button to handle Esc at the UIKit key command level,
-            // which fires before SwiftUI's .onKeyPress and before the sheet's
-            // built-in dismiss. Navigates back through folders first, then dismisses.
-            Button("") { handleEscapeKey() }
-                .keyboardShortcut(.escape, modifiers: [])
-                .opacity(0)
-                .accessibilityHidden(true)
-        }
-        .onAppear {
-            activeFolder = folderPath.last ?? ""
-            scheduleSearchFocus(for: activeFolder)
-        }
-        .onDisappear {
-            arrowKeyRepeatManager.stop()
-            pendingFocusTask?.cancel()
-            pendingFocusTask = nil
-        }
-        .onChange(of: folderPath) { _, newPath in
-            arrowKeyRepeatManager.stop()
-            pendingFocusTask?.cancel()
-            pendingFocusTask = nil
-            activeFolder = newPath.last ?? ""
-            highlightedIndex = 0
-            scrollTargetID = nil
-            isSearchFocused = false
-            scheduleSearchFocus(for: activeFolder)
-        }
-        .onChange(of: searchQuery) { _, _ in
-            highlightedIndex = 0
-        }
-        .onChange(of: selectedTags) { _, _ in
-            highlightedIndex = 0
-        }
-        .onChange(of: Set(availableTags.map(\.name))) { _, names in
-            selectedTags.formIntersection(names)
-            if names.isEmpty { showTagFilter = false }
-        }
-        .onChange(of: profileManager.hasUnavailableProfiles) { _, hasUnavailable in
-            if !hasUnavailable { showAllPlatforms = false }
-        }
-        .onChange(of: showAllPlatforms) { _, _ in
-            highlightedIndex = 0
-        }
-        .onChange(of: sortOrder) { _, _ in
-            highlightedIndex = 0
-        }
-        .navigationDestination(isPresented: $showingNewProfileSheet) {
-            ProfileEditorSheet(folderPath: folderPath.last ?? "", embedded: true)
-        }
-        .navigationDestination(item: $editingProfile) { profile in
-            ProfileEditorSheet(profile: profile, embedded: true)
-        }
+        profileListView(folder: "")
+            .navigationDestination(for: ProfileFolderRoute.self) { route in
+                profileListView(folder: route.path)
+            }
+            .onDisappear {
+                arrowKeyRepeatManager.stop()
+                pendingFocusTask?.cancel()
+                pendingFocusTask = nil
+            }
+            .onChange(of: folderPath) { _, _ in
+                resetSelection()
+                isSearchFocused = false
+                scheduleSearchFocus(for: activeFolder)
+            }
+            .onChange(of: KeyboardTracker.shared.isHardwareKeyboard) { _, connected in
+                navigatedByKey = false
+                arrowKeyRepeatManager.stop()
+                if connected { scheduleSearchFocus(for: activeFolder) }
+            }
+            .onChange(of: isSearchFocused) { _, _ in arrowKeyRepeatManager.stop() }
+            .onChange(of: searchQuery) { _, _ in
+                resetSelection()
+            }
+            .onChange(of: selectedTags) { _, _ in
+                resetSelection()
+            }
+            .onChange(of: Set(availableTags.map(\.name))) { _, names in
+                selectedTags.formIntersection(names)
+                if names.isEmpty { showTagFilter = false }
+            }
+            .onChange(of: profileManager.hasUnavailableProfiles) { _, hasUnavailable in
+                if !hasUnavailable { showAllPlatforms = false }
+            }
+            .onChange(of: showAllPlatforms) { _, _ in
+                resetSelection()
+            }
+            .onChange(of: sortOrder) { _, _ in
+                resetSelection()
+            }
+            .navigationDestination(isPresented: $showingNewProfileSheet) {
+                ProfileEditorSheet(folderPath: activeFolder, embedded: true)
+            }
+            .navigationDestination(item: $editingProfile) { profile in
+                ProfileEditorSheet(profile: profile, embedded: true)
+            }
     }
 
     // MARK: - Profile List View
 
     @ViewBuilder
     private func profileListView(folder: String) -> some View {
+        let filtering = !searchQuery.isEmpty || !selectedTags.isEmpty
+        let folders = filtering ? [] : filteredFolders(in: folder)
+        let profiles = filteredProfiles(in: folder)
+        let ids = folders.map { NavigableItem.folder($0).id } + profiles.map { NavigableItem.profile($0).id }
+        let showSelection = folder == activeFolder && showsKeys
+        let selectedID = showSelection ? (highlightedID ?? ids.first) : nil
+
         ScrollViewReader { scrollProxy in
             List {
-                // Open As section at top
-                Section("Open As") {
-                    Group {
+                if !embedded {
+                    Section("Open As") {
                         Picker("Open As", selection: $splitOption) {
                             ForEach(SSHConnectionView.SplitOption.allCases, id: \.self) { option in
                                 Text(option.rawValue).tag(option)
                             }
                         }
                         .pickerStyle(.segmented)
+                        .themedRow()
                     }
-                    .themedRow()
                 }
 
                 // Search section
                 searchSection(in: folder)
 
                 // Folders in current location
-                foldersSection(in: folder)
+                foldersSection(folders, selectedID: selectedID)
 
                 // Profiles in current location
-                profilesSection(in: folder)
+                profilesSection(profiles, selectedID: selectedID)
 
                 // No results message
-                noResultsSection(in: folder)
+                if ids.isEmpty { noResultsSection }
             }
             .themedList()
+            .listStyle(.insetGrouped)
+            #if !os(visionOS)
+            .scrollDismissesKeyboard(KeyboardTracker.shared.isHardwareKeyboard ? .never : .immediately)
+            .simultaneousGesture(
+                SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+                    guard !searchBarFrame.contains(tap.location) else { return }
+                    isSearchFocused = false
+                },
+                including: folder == activeFolder && isSearchFocused && !KeyboardTracker.shared.isHardwareKeyboard
+                    ? .all : .subviews
+            )
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focusedList, equals: folder)
+            .onKeyPress(phases: [.down, .up]) { press in
+                handleListKey(press, in: folder, scrollProxy: scrollProxy)
+            }
+            .onChange(of: focusedList) { _, _ in arrowKeyRepeatManager.stop() }
+            #endif
+            .onDisappear { arrowKeyRepeatManager.stop() }
+            .onChange(of: ids) { previous, current in
+                guard folder == activeFolder else { return }
+                arrowKeyRepeatManager.stop()
+                guard let id = highlightedID, !current.contains(id) else { return }
+                let index = previous.firstIndex(of: id) ?? 0
+                highlightedID = current.isEmpty ? nil : current[min(index, current.count - 1)]
+            }
             .onChange(of: scrollTargetID) { _, target in
                 guard folder == activeFolder, let target else { return }
-                scrollProxy.scrollTo(target, anchor: .center)
+                scrollProxy.scrollTo(target)
             }
         }
         .confirmationDialog(
@@ -220,8 +265,10 @@ struct ProfilesBrowseSheet: View {
         .navigationTitle(folder.isEmpty ? "Profiles" : folderName(from: folder))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel") { dismiss() }
+            if !embedded {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel", action: onCancel)
+                }
             }
 
             if profileManager.hasUnavailableProfiles {
@@ -236,44 +283,54 @@ struct ProfilesBrowseSheet: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    presentNewProfileSheet(in: folder)
+                    showingNewProfileSheet = true
                 } label: {
                     Image(systemName: "plus")
                 }
             }
         }
-        #if !os(visionOS)
-        .onKeyPress(.downArrow, phases: .down) { _ in
-            moveHighlightDown()
-            arrowKeyRepeatManager.start(direction: .down) { [self] in
-                moveHighlightDown()
-            }
-            return .handled
-        }
-        .onKeyPress(.downArrow, phases: .up) { _ in
-            arrowKeyRepeatManager.stop(direction: .down)
-            return .handled
-        }
-        .onKeyPress(.upArrow, phases: .down) { _ in
-            moveHighlightUp()
-            arrowKeyRepeatManager.start(direction: .up) { [self] in
-                moveHighlightUp()
-            }
-            return .handled
-        }
-        .onKeyPress(.upArrow, phases: .up) { _ in
-            arrowKeyRepeatManager.stop(direction: .up)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            arrowKeyRepeatManager.stop()
-            if activateHighlightedItem() {
-                return .handled
-            }
-            return .ignored
-        }
-        #endif
     }
+
+    #if !os(visionOS)
+    private func handleListKey(_ press: KeyPress, in folder: String, scrollProxy: ScrollViewProxy) -> KeyPress.Result {
+        guard folder == activeFolder, !isSearchFocused, !showTagFilter,
+              profileToDelete == nil, editingProfile == nil, !showingNewProfileSheet else { return .ignored }
+        let modifiers = press.modifiers.intersection([.command, .control, .option, .shift])
+        let backTab = press.key == .tab && modifiers == .shift
+        let slash = (press.characters == "/" || press.key == "/") && modifiers.subtracting(.shift).isEmpty
+        if press.phase == .down && (backTab || slash) {
+            focusedList = nil
+            scrollProxy.scrollTo(searchID(for: folder), anchor: .top)
+            isSearchFocused = true
+            searchFocusRequestID &+= 1
+            return .handled
+        }
+
+        let direction: ArrowKeyRepeatManager.Direction?
+        let shortcut = PositionalKeyMap.shortcutKey(for: String(press.key.character))
+        switch (press.key, shortcut) {
+        case (.downArrow, _), (_, "j"): direction = .down
+        case (.upArrow, _), (_, "k"): direction = .up
+        case (.return, _), (.home, _), (.end, _): direction = nil
+        default: return .ignored
+        }
+        if press.phase == .up {
+            guard let direction, arrowKeyRepeatManager.activeDirection == direction else { return .ignored }
+            arrowKeyRepeatManager.stop(direction: direction)
+            return .handled
+        }
+        guard modifiers.isEmpty else { return .ignored }
+        if let direction {
+            startMoving(direction)
+        } else if press.key == .return {
+            return activateHighlightedItem() ? .handled : .ignored
+        } else {
+            arrowKeyRepeatManager.stop()
+            move(press.key == .home ? .first : .last)
+        }
+        return .handled
+    }
+    #endif
 
     // MARK: - Search Section
 
@@ -288,6 +345,20 @@ struct ProfilesBrowseSheet: View {
                 }
             }
             .themedRow()
+        } footer: {
+            #if !os(visionOS)
+            if folder == activeFolder && showsKeys {
+                HStack(spacing: 12) {
+                    if isSearchFocused {
+                        KeyHintBadge(key: "Tab", label: String(localized: "List"), compact: true)
+                    } else {
+                        KeyHintBadge(key: "/", label: String(localized: "Search"), compact: true)
+                    }
+                    KeyHintBadge(key: "↑↓", label: String(localized: "Move"), compact: true)
+                    KeyHintBadge(key: "↩", label: String(localized: "Open"), compact: true)
+                }
+            }
+            #endif
         }
     }
 
@@ -303,6 +374,8 @@ struct ProfilesBrowseSheet: View {
 
     // MARK: - Search Bar
 
+    private func searchID(for folder: String) -> String { "profiles-search:\(folder)" }
+
     private func searchBar(in folder: String) -> some View {
         BrowseSearchBar(
             searchQuery: $searchQuery,
@@ -310,17 +383,22 @@ struct ProfilesBrowseSheet: View {
             focusedBinding: searchFocusBinding(for: folder),
             focusRequestID: searchFocusRequestID,
             onEscape: { handleEscapeKey() },
-            onMoveUp: {
-                moveHighlightUp()
-                arrowKeyRepeatManager.start(direction: .up) { [self] in
-                    moveHighlightUp()
+            onMoveUp: { startMoving(.up) },
+            onMoveDown: { startMoving(.down) },
+            onTab: {
+                pendingFocusTask?.cancel()
+                isSearchFocused = false
+                navigatedByKey = true
+                // Allow UIKit to resign the field before SwiftUI claims list focus.
+                pendingFocusTask = Task { @MainActor in
+                    await Task.yield()
+                    guard !Task.isCancelled, activeFolder == folder, !isSearchFocused else { return }
+                    focusedList = folder
                 }
             },
-            onMoveDown: {
-                moveHighlightDown()
-                arrowKeyRepeatManager.start(direction: .down) { [self] in
-                    moveHighlightDown()
-                }
+            onMoveToBoundary: { first in
+                arrowKeyRepeatManager.stop()
+                move(first ? .first : .last)
             },
             onStopMoveUp: { arrowKeyRepeatManager.stop(direction: .up) },
             onStopMoveDown: { arrowKeyRepeatManager.stop(direction: .down) },
@@ -369,9 +447,14 @@ struct ProfilesBrowseSheet: View {
                     .font(.title3)
             }
         }
-        .id("profiles-search-\(folder.isEmpty ? "root" : folder)")
+        .id(searchID(for: folder))
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { frame in
+            if folder == activeFolder { searchBarFrame = frame }
+        }
         .onAppear {
-            guard folder == activeFolder else { return }
+            guard folder == activeFolder, focusedList != folder else { return }
             scheduleSearchFocus(for: folder)
         }
     }
@@ -393,21 +476,18 @@ struct ProfilesBrowseSheet: View {
     // MARK: - Folders Section
 
     @ViewBuilder
-    private func foldersSection(in parentPath: String) -> some View {
-        let subfolders = filteredFolders(in: parentPath)
-        if !subfolders.isEmpty && searchQuery.isEmpty && selectedTags.isEmpty {
+    private func foldersSection(_ subfolders: [ProfileFolder], selectedID: String?) -> some View {
+        if !subfolders.isEmpty {
             Section("Folders") {
                 ForEach(subfolders) { folder in
                     Button {
                         navigateIntoFolder(folder.path)
                     } label: {
                         FolderRow(folder: folder)
+                            .contentShape(Rectangle())
                     }
-                    .id("folder:\(folder.id)")
-                    .listRowBackground(
-                        isItemHighlighted(.folder(folder), in: parentPath)
-                            ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
-                    )
+                    .buttonStyle(.plain)
+                    .profileBrowserRow(id: NavigableItem.folder(folder).id, selectedID: selectedID)
                 }
             }
         }
@@ -416,8 +496,7 @@ struct ProfilesBrowseSheet: View {
     // MARK: - Profiles Section
 
     @ViewBuilder
-    private func profilesSection(in folder: String) -> some View {
-        let profiles = filteredProfiles(in: folder)
+    private func profilesSection(_ profiles: [ConnectionProfile], selectedID: String?) -> some View {
         if !profiles.isEmpty {
             Section(searchQuery.isEmpty && selectedTags.isEmpty ? "Profiles" : "Results") {
                 ForEach(profiles) { profile in
@@ -452,11 +531,7 @@ struct ProfilesBrowseSheet: View {
                         .contextMenuWithIcons {
                             profileContextMenu(profile)
                         }
-                        .id("profile:\(profile.id.uuidString)")
-                        .listRowBackground(
-                            isItemHighlighted(.profile(profile), in: folder)
-                                ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
-                        )
+                        .profileBrowserRow(id: NavigableItem.profile(profile).id, selectedID: selectedID)
                 }
             }
         }
@@ -465,26 +540,21 @@ struct ProfilesBrowseSheet: View {
     // MARK: - No Results Section
 
     @ViewBuilder
-    private func noResultsSection(in folder: String) -> some View {
-        let subfolders = filteredFolders(in: folder)
-        let profiles = filteredProfiles(in: folder)
-
-        if subfolders.isEmpty && profiles.isEmpty {
-            Section {
-                Group {
-                    if !searchQuery.isEmpty || !selectedTags.isEmpty {
-                        NoResultsRow(message: "No profiles match your search")
-                    } else {
-                        NoResultsRow(icon: "star", message: "No profiles yet")
-                        Button {
-                            presentNewProfileSheet(in: folder)
-                        } label: {
-                            Label("Create Profile", systemImage: "plus")
-                        }
+    private var noResultsSection: some View {
+        Section {
+            Group {
+                if !searchQuery.isEmpty || !selectedTags.isEmpty {
+                    NoResultsRow(message: "No profiles match your search")
+                } else {
+                    NoResultsRow(icon: "star", message: "No profiles yet")
+                    Button {
+                        showingNewProfileSheet = true
+                    } label: {
+                        Label("Create Profile", systemImage: "plus")
                     }
                 }
-                .themedRow()
             }
+            .themedRow()
         }
     }
 
@@ -492,6 +562,15 @@ struct ProfilesBrowseSheet: View {
 
     @ViewBuilder
     private func profileContextMenu(_ profile: ConnectionProfile) -> some View {
+        if let onProfileNewWindow, profile.isAvailableOnCurrentPlatform {
+            Button {
+                onProfileNewWindow(profile)
+            } label: {
+                Label("Open in New Window", systemImage: "macwindow.badge.plus")
+            }
+            Divider()
+        }
+
         if HostAddressCopyActions.hasActions(
             hostname: profile.sshConfig.host,
             ipAddress: nil
@@ -554,8 +633,9 @@ struct ProfilesBrowseSheet: View {
     @discardableResult
     private func activateHighlightedItem() -> Bool {
         let items = navigableItems(in: activeFolder)
-        guard highlightedIndex < items.count else { return false }
-        switch items[highlightedIndex] {
+        arrowKeyRepeatManager.stop()
+        guard let item = items.first(where: { $0.id == highlightedID }) ?? items.first else { return false }
+        switch item {
         case .folder(let folder):
             navigateIntoFolder(folder.path)
         case .profile(let profile):
@@ -569,8 +649,7 @@ struct ProfilesBrowseSheet: View {
             editingProfile = profile
             return
         }
-        onProfileSelected?(ProfileSelection(profile: profile, splitOption: splitOption))
-        dismiss()
+        onProfileSelected(profile, splitOption)
     }
 
     private func duplicateProfile(_ profile: ConnectionProfile) {
@@ -579,11 +658,6 @@ struct ProfilesBrowseSheet: View {
 
     private func deleteProfile(_ profile: ConnectionProfile) {
         try? profileManager.deleteProfile(id: profile.id)
-    }
-
-    private func presentNewProfileSheet(in folder: String) {
-        newProfileFolder = folder
-        showingNewProfileSheet = true
     }
 
     private func folderName(from path: String) -> String {
@@ -598,7 +672,7 @@ struct ProfilesBrowseSheet: View {
             navigateToParentFolder()
             return
         }
-        dismiss()
+        onCancel()
     }
 
     private func restoreSearchFocus() {
@@ -619,35 +693,45 @@ struct ProfilesBrowseSheet: View {
         }
     }
 
-    private func moveHighlightDown() {
-        let items = navigableItems(in: activeFolder)
-        guard !items.isEmpty else { return }
-        let lastIndex = items.count - 1
-        let current = min(max(highlightedIndex, 0), lastIndex)
-        highlightedIndex = min(current + 1, lastIndex)
-        scrollTargetID = items[highlightedIndex].id
+    private func resetSelection() {
+        arrowKeyRepeatManager.stop()
+        highlightedID = nil
+        scrollTargetID = nil
     }
 
-    private func moveHighlightUp() {
+    private enum Movement { case up, down, first, last }
+
+    private func move(_ movement: Movement) {
         let items = navigableItems(in: activeFolder)
         guard !items.isEmpty else { return }
-        let lastIndex = items.count - 1
-        let current = min(max(highlightedIndex, 0), lastIndex)
-        highlightedIndex = max(current - 1, 0)
-        scrollTargetID = items[highlightedIndex].id
+        let current = items.firstIndex { $0.id == highlightedID } ?? 0
+        let index: Int
+        switch movement {
+        case .up: index = current == 0 ? items.count - 1 : current - 1
+        case .down: index = (current + 1) % items.count
+        case .first: index = 0
+        case .last: index = items.count - 1
+        }
+        navigatedByKey = true
+        highlightedID = items[index].id
+        scrollTargetID = highlightedID
+    }
+
+    private func startMoving(_ direction: ArrowKeyRepeatManager.Direction) {
+        let movement: Movement = direction == .up ? .up : .down
+        move(movement)
+        arrowKeyRepeatManager.start(direction: direction) { move(movement) }
     }
 
     private func navigateIntoFolder(_ path: String) {
         isSearchFocused = false
-        activeFolder = path
-        folderPath.append(path)
+        folderPath.append(ProfileFolderRoute(path: path))
     }
 
     private func navigateToParentFolder() {
         guard !folderPath.isEmpty else { return }
         isSearchFocused = false
         folderPath.removeLast()
-        activeFolder = folderPath.last ?? ""
     }
 }
 
@@ -829,6 +913,36 @@ struct TagFilterPopover: View {
             selectedTags.remove(name)
         } else {
             selectedTags.insert(name)
+        }
+    }
+}
+
+private extension View {
+    func profileBrowserRow(id: String, selectedID: String?) -> some View {
+        let selected = id == selectedID
+        return self
+            .id(id)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .modifier(ProfileRowBackground(selected: selected))
+    }
+}
+
+private struct ProfileRowBackground: ViewModifier {
+    @Environment(\.sheetThemeColors) private var colors
+    let selected: Bool
+
+    func body(content: Content) -> some View {
+        if selected {
+            let accent = colors?.accentColor ?? .accentColor
+            content.listRowBackground(
+                ZStack(alignment: .leading) {
+                    colors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
+                    accent.opacity(0.12)
+                    Capsule().fill(accent).frame(width: 3).padding(.vertical, 12)
+                }
+            )
+        } else {
+            content.listRowBackground(colors?.rowBackground)
         }
     }
 }

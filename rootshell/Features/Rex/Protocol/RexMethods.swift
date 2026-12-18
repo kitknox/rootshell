@@ -204,6 +204,12 @@ nonisolated struct RexMoveWindow: Encodable, Sendable {
     var beforeWindowId: String?
 }
 
+nonisolated struct RexSetBlockLabel: Encodable, Sendable {
+    let sessionId: String
+    let blockId: String
+    let label: String
+}
+
 nonisolated struct RexSetWindowLabel: Encodable, Sendable {
     let sessionId: String
     let windowId: String

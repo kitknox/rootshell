@@ -587,6 +587,11 @@ struct TabButton: View {
             }
         }
         .frame(minWidth: 0)
+        #if targetEnvironment(macCatalyst)
+        // Let the tab handle secondary clicks even when the pointer is
+        // directly over its title or badges. The close button is a sibling.
+        .allowsHitTesting(false)
+        #endif
     }
 
     private var closeTargetSize: CGSize {

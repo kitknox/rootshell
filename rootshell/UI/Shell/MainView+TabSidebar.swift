@@ -74,6 +74,37 @@ extension MainView {
             }
         }
 
+        func perform(on tab: TabModel, pane: SplitPaneView, action: VerticalTabSidebar.PaneAction) {
+            // A server layout update can remove or move the pane while the menu is open.
+            guard main.tabsModel.tab(withID: tab.id) === tab, tab.splitTree.contains(pane) else { return }
+            switch action {
+            case .focus:
+                select(tabID: tab.id, paneID: pane.uuid)
+            case .close:
+                dismissIfFloating()
+                main.requestUserCloseSplit(targeting: pane)
+            case .move(let destination):
+                dismissIfFloating()
+                main.selectTab(id: tab.id)
+                main.paneTabMove(for: tab).perform(pane, destination)
+            case .rearrange(let target, let zone):
+                guard tab.splitTree.contains(target) else { return }
+                dismissIfFloating()
+                main.selectTab(id: tab.id)
+                main.handlePaneMove(tabID: tab.id, source: pane, destination: target, zone: zone)
+            case .split(let direction):
+                select(tabID: tab.id, paneID: pane.uuid)
+                guard main.tabsModel.selectedTab === tab, tab.focusedPane === pane else { return }
+                main.createSplit(direction: direction)
+            case .zoom(let zoom):
+                guard tab.splitTree.root?.contains(pane) == true,
+                      zoom ? tab.splitTree.zoomed == nil : tab.splitTree.zoomed?.contains(pane) == true else { return }
+                select(tabID: tab.id, paneID: pane.uuid)
+                guard main.tabsModel.selectedTab === tab, tab.focusedPane === pane else { return }
+                main.togglePaneZoom(of: pane)
+            }
+        }
+
         func close(tabID: UUID) {
             guard let index = main.tabsModel.index(of: tabID) else { return }
             main.requestUserCloseTab(at: index)
@@ -106,6 +137,8 @@ extension MainView {
             onTogglePin: { actions.main.tabSidebarPinned.toggle() },
             onSelectTab: { actions.select(tabID: $0) },
             onSelectPane: { actions.select(tabID: $0, paneID: $1) },
+            onPaneAction: actions.perform,
+            paneTabMove: actions.main.paneTabMove,
             onCloseTab: { actions.close(tabID: $0) },
             onReorderClass: { orderedIDs, draggedID in
                 actions.main.reorderTabsPreservingSlots(orderedClassIDs: orderedIDs, draggedID: draggedID)

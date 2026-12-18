@@ -401,9 +401,6 @@ final class TabModel: Identifiable {
     /// Kept apart from `agentRow` so progress ticks don't re-render the bar.
     var agentID: String?
 
-    /// Every agent pane in split-tree order, unlike `agentRow`.
-    var agentPaneIDs: [UUID] = []
-
     /// The window still lives on the server and keeps reconciling, but tab UI
     /// skips it. Set only by `TmuxController`. A hidden gateway is client-local
     /// and never enters `@hidden`. (id=tmux-hidden-windows, id=tmux-hidden-gateway)

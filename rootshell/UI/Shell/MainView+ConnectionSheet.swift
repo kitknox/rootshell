@@ -66,6 +66,7 @@ extension MainView {
                 showConnectionSidebar = false
                 connectToProfile(profile, splitOption: splitOption)
             },
+            onProfileNewWindow: profileNewWindowAction,
             onFileManagerOpen: { endpoint, presentation in
                 openFileManagerFromConnectionView(endpoint, presentation: presentation)
             },
@@ -133,8 +134,7 @@ extension MainView {
     }
 
     private var profileNewWindowAction: ((ConnectionProfile) -> Void)? {
-        #if targetEnvironment(macCatalyst)
-        guard !terminals.isEmpty else { return nil }
+        guard !terminals.isEmpty, UIApplication.shared.supportsMultipleScenes else { return nil }
         return { profile in
             showConnectionSidebar = false
             // Resume an existing attachment before creating a window that
@@ -149,9 +149,6 @@ extension MainView {
                 ProfileIntentRequest(profileID: profile.id, launchCommandOverride: nil)
             ))
         }
-        #else
-        return nil
-        #endif
     }
 
     /// iPhone and visionOS present the connection view as a sheet; iPad and Mac as a side panel.

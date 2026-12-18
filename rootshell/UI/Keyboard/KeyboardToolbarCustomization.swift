@@ -501,7 +501,7 @@ nonisolated enum KeyboardToolbarStyle: String, CaseIterable, Sendable {
 /// How toolbar keys color their symbols and labels, on every surface a
 /// toolbar is drawn. Raw values are persisted.
 enum KeyboardToolbarGlyphColoring: String, CaseIterable, Sendable {
-    /// Each surface's own ink.
+    /// Each surface's own ink with accents for select built-in keys.
     case standard
     case single
     case byKind
@@ -676,7 +676,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
 
     // MARK: - Defaults
 
-    static let currentVersion = 21
+    static let currentVersion = 22
 
     static func defaultConfig(for idiom: UIUserInterfaceIdiom) -> ToolbarLayoutConfig {
         switch idiom {
@@ -694,7 +694,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.tabSwitcher),
             .builtIn(.esc),
             .builtIn(.ctrl),
-            .builtIn(.writingAssistance),
+            .builtIn(.gitDiff),
             .builtIn(.shift),
             .builtIn(.tab),
             .builtIn(.arrowDrawerToggle),
@@ -747,7 +747,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.brightnessBoost),
             .builtIn(.clipboardManager),
             .builtIn(.fileManager),
-            .builtIn(.gitDiff),
+            .builtIn(.writingAssistance),
             .builtIn(.httpCapture),
             .builtIn(.appSettings),
         ]],
@@ -806,7 +806,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.brightnessBoost),
             .builtIn(.clipboardManager),
             .builtIn(.fileManager),
-            .builtIn(.gitDiff),
+            .builtIn(.writingAssistance),
             .builtIn(.httpCapture),
             .builtIn(.appSettings),
         ]],
@@ -829,8 +829,15 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
         // placement. Compare the complete layout so custom placements stay intact.
         var previousDefaults = defaults
         previousDefaults.version = saved.version
+        // Through v21, Writing Assistance occupied Git Diff's main-row slot.
+        previousDefaults.mainRow = previousDefaults.mainRow.map {
+            $0 == .builtIn(.gitDiff) ? .builtIn(.writingAssistance) : $0
+        }
+        previousDefaults.drawerRows = previousDefaults.drawerRows.map { row in
+            row.map { $0 == .builtIn(.writingAssistance) ? .builtIn(.gitDiff) : $0 }
+        }
         if saved.version < 18 { previousDefaults.hiddenKeys.remove(.typePassword) }
-        if idiom == .pad {
+        if idiom == .pad && saved.version <= 13 {
             // Reconstruct the iPad order shipped through v13 before comparing
             // saved defaults. Do not reorder user-customized layouts.
             previousDefaults.mainRow.removeAll { $0 == .builtIn(.alt) || $0 == .builtIn(.cmd) }
@@ -850,7 +857,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
                 previousDefaults.mainRow.insert(.builtIn(.writingAssistance), at: composeIndex + 1)
             }
         }
-        if (11...13).contains(saved.version), saved == previousDefaults {
+        if saved.version >= 11, saved == previousDefaults {
             return defaults
         }
 

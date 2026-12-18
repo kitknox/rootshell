@@ -425,7 +425,7 @@ struct RexHostView: View {
     private var keyboardHints: some View {
         FlowLayout(spacing: 10) {
             if let id = controller.gatewaySelection {
-                shortcut("↑ ↓ / K J", "Select")
+                shortcut("↑ ↓", "Select")
                 shortcut("↩", "Open")
                 shortcut("E", "Rename")
                 shortcut("X", "Close Session…")

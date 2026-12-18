@@ -213,6 +213,13 @@ extension RexController {
         report(channel.send("session.own_block", RexOwnBlock(sessionId: sessionID, blockIds: blockIDs, mode: "take")))
     }
 
+    func requestRenamePane(_ pane: Ghostty.TerminalView, to label: String) {
+        guard isActive, let channel, let binding = pane.rexPaneBinding,
+              paneViews[binding.blockID] === pane else { return }
+        report(channel.send("session.set_block_label", RexSetBlockLabel(
+            sessionId: binding.sessionID, blockId: binding.blockID, label: label)))
+    }
+
     func requestRenameWindow(_ tab: TabModel, to label: String) {
         guard isActive, let channel, let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId else { return }
         report(channel.send("session.set_window_label", RexSetWindowLabel(

@@ -13,10 +13,11 @@ import SwiftUI
 struct FloatingPanesMenu: View {
     let tab: TabModel
     let controller: any FloatingPaneController
+    var targetPane: SplitPaneView? = nil
 
     var body: some View {
         let canOpen = controller.canOpenFloatingPane(in: tab)
-        let pane = tab.focusedPane
+        let pane = targetPane ?? tab.focusedPane
         let action = pane.flatMap { controller.floatAction(for: $0, in: tab) }
         let layers = controller.supportsMinimizingFloatingPanes ? controller.floatingLayers(of: tab) : []
         if canOpen || action != nil || !layers.isEmpty {
@@ -30,6 +31,8 @@ struct FloatingPanesMenu: View {
                 }
                 if let pane, let action {
                     Button {
+                        guard tab.splitTree.contains(pane),
+                              controller.floatAction(for: pane, in: tab) == action else { return }
                         controller.requestFloat(pane: pane)
                     } label: {
                         switch action {

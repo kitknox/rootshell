@@ -113,10 +113,14 @@ enum HardwareKeyboardText {
 /// The QWERTY key under a letter that arrived without a key code. A chord
 /// from a software keyboard names a key, not text: ⌃с on a Cyrillic layout is
 /// ⌃C, as it already is on a hardware keyboard, whose key code says so.
-/// Typed text, with or without Shift, stays text. The one plain key that is
-/// mapped is the second key of a shortcut sequence, which the keybind table
-/// is asked about by key.
+/// Typed text, with or without Shift, stays text. Plain letters are mapped
+/// only in shortcut contexts such as a focused list or a key sequence.
 nonisolated enum PositionalKeyMap {
+    /// Single-key actions in a non-editing view. Never apply to text input.
+    static func shortcutKey(for text: String) -> String {
+        (latinKey(for: text) ?? text).lowercased()
+    }
+
     /// Whether a key pressed with these modifiers is a chord. Shift alone
     /// types a capital.
     static func isChord(control: Bool, alt: Bool, command: Bool) -> Bool {

@@ -233,6 +233,13 @@ nonisolated struct RexBlock: Decodable, Equatable, Sendable {
     let owner: String?
 
     var isTerminal: Bool { creatorName == Rex.terminalCreator }
+
+    /// New blocks use the flavor suffix. Clearing a label restores a generated ID.
+    var paneLabel: String? {
+        guard let label, !label.isEmpty, label != "Block \(blockId.suffix(8))",
+              label != flavor?.split(separator: ".").last.map(String.init) else { return nil }
+        return label
+    }
 }
 
 nonisolated struct RexLayer: Decodable, Equatable, Sendable {
@@ -245,6 +252,9 @@ nonisolated struct RexLayer: Decodable, Equatable, Sendable {
 
     /// A kind this client does not know draws as floating.
     var isTiled: Bool { kind == "tiled" }
+
+    /// A minimized layer may have no live pane title. Skip generated block names here too.
+    var fallbackPaneLabel: String? { blocks.lazy.compactMap(\.paneLabel).first }
 
     private enum CodingKeys: String, CodingKey {
         case layerId, kind, bounds, state, layout, blocks

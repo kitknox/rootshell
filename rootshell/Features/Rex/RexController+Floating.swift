@@ -38,7 +38,7 @@ extension RexController {
     func title(of layer: RexLayer) -> String {
         let pane = layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first
         return pane.flatMap { displayTitle(of: $0) }
-            ?? layer.blocks.lazy.compactMap { $0.label }.first { !$0.isEmpty }
+            ?? layer.fallbackPaneLabel
             ?? FloatingPanes.untitled
     }
 

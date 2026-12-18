@@ -18,6 +18,8 @@ struct BrowseSearchBar<FilterButton: View>: View {
     var onEscape: (() -> Void)?
     var onMoveUp: (() -> Void)?
     var onMoveDown: (() -> Void)?
+    var onTab: (() -> Void)? = nil
+    var onMoveToBoundary: ((Bool) -> Void)? = nil
     var onStopMoveUp: (() -> Void)? = nil
     var onStopMoveDown: (() -> Void)? = nil
     var onSubmit: (() -> Void)?
@@ -36,6 +38,8 @@ struct BrowseSearchBar<FilterButton: View>: View {
                 onEscape: onEscape,
                 onMoveUp: onMoveUp,
                 onMoveDown: onMoveDown,
+                onTab: onTab,
+                onMoveToBoundary: onMoveToBoundary,
                 onStopMoveUp: onStopMoveUp,
                 onStopMoveDown: onStopMoveDown,
                 onSubmit: onSubmit
@@ -86,11 +90,19 @@ private final class EscapeAwareTextField: UITextField {
     var onEscape: (() -> Void)?
     var onMoveUp: (() -> Void)?
     var onMoveDown: (() -> Void)?
+    var onTab: (() -> Void)? = nil
+    var onMoveToBoundary: ((Bool) -> Void)? = nil
     var onStopMoveUp: (() -> Void)?
     var onStopMoveDown: (() -> Void)?
 
     override var keyCommands: [UIKeyCommand]? {
         var commands: [UIKeyCommand] = []
+
+        if onTab != nil && markedTextRange == nil {
+            let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(handleTab))
+            tab.wantsPriorityOverSystemBehavior = true
+            commands.append(tab)
+        }
 
         if onEscape != nil {
             commands.append(
@@ -103,6 +115,10 @@ private final class EscapeAwareTextField: UITextField {
         }
 
         return commands.isEmpty ? nil : commands
+    }
+
+    @objc private func handleTab() {
+        if markedTextRange == nil { onTab?() }
     }
 
     @objc private func handleEscapeKey() {
@@ -137,8 +153,12 @@ private final class EscapeAwareTextField: UITextField {
     }
 
     private func handleKeyDown(_ press: UIPress) -> Bool {
-        guard let key = press.key, isPlain(key) else { return false }
+        guard markedTextRange == nil, let key = press.key, isPlain(key) else { return false }
         switch key.keyCode {
+        case .keyboardHome, .keyboardEnd:
+            guard let onMoveToBoundary else { return false }
+            onMoveToBoundary(key.keyCode == .keyboardHome)
+            return true
         case .keyboardUpArrow:
             guard let onMoveUp else { return false }
             onMoveUp()
@@ -153,14 +173,18 @@ private final class EscapeAwareTextField: UITextField {
     }
 
     private func handleKeyUp(_ press: UIPress) -> Bool {
-        guard let key = press.key, isPlain(key) else { return false }
+        guard let key = press.key else { return false }
         switch key.keyCode {
+        case .keyboardTab:
+            return isPlain(key) && markedTextRange == nil && onTab != nil
+        case .keyboardHome, .keyboardEnd:
+            return isPlain(key) && onMoveToBoundary != nil
         case .keyboardUpArrow:
             onStopMoveUp?()
-            return onMoveUp != nil || onStopMoveUp != nil
+            return isPlain(key) && (onMoveUp != nil || onStopMoveUp != nil)
         case .keyboardDownArrow:
             onStopMoveDown?()
-            return onMoveDown != nil || onStopMoveDown != nil
+            return isPlain(key) && (onMoveDown != nil || onStopMoveDown != nil)
         default:
             return false
         }
@@ -175,6 +199,8 @@ private struct FocusableSearchTextField: UIViewRepresentable {
     var onEscape: (() -> Void)?
     var onMoveUp: (() -> Void)?
     var onMoveDown: (() -> Void)?
+    var onTab: (() -> Void)? = nil
+    var onMoveToBoundary: ((Bool) -> Void)? = nil
     var onStopMoveUp: (() -> Void)?
     var onStopMoveDown: (() -> Void)?
     var onSubmit: (() -> Void)?
@@ -189,6 +215,8 @@ private struct FocusableSearchTextField: UIViewRepresentable {
         textField.onEscape = onEscape
         textField.onMoveUp = onMoveUp
         textField.onMoveDown = onMoveDown
+        textField.onTab = onTab
+        textField.onMoveToBoundary = onMoveToBoundary
         textField.onStopMoveUp = onStopMoveUp
         textField.onStopMoveDown = onStopMoveDown
         textField.placeholder = placeholder
@@ -214,6 +242,8 @@ private struct FocusableSearchTextField: UIViewRepresentable {
         uiView.onEscape = onEscape
         uiView.onMoveUp = onMoveUp
         uiView.onMoveDown = onMoveDown
+        uiView.onTab = onTab
+        uiView.onMoveToBoundary = onMoveToBoundary
         uiView.onStopMoveUp = onStopMoveUp
         uiView.onStopMoveDown = onStopMoveDown
         context.coordinator.onSubmit = onSubmit
