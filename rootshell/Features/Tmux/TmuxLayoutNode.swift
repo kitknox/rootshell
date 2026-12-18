@@ -470,6 +470,44 @@ nonisolated struct TmuxFloatingPane: Equatable, Sendable {
     /// Minimized by a client: a pane option of ours, as tmux has no hidden
     /// floating panes. Not in the layout tmux sends.
     var minimized = false
+
+    /// Moving between windows loses tmux's saved floating bounds. Its JSON
+    /// reports content cells, while break-pane includes a one-cell border.
+    var refloatCommand: String {
+        "break-pane -d -W -s %\(paneId) -x \(width + 2) -y \(height + 2) -X \(x - 1) -Y \(y - 1)"
+    }
+}
+
+/// Ask tmux for the window created by this particular break. Another
+/// client's window can appear in the reconcile stream before ours.
+nonisolated struct TmuxPaneBreak {
+    let paneID: Int
+    let sourceWindowID: Int
+    let appWindowID: String
+    private(set) var destinationWindowID: Int?
+
+    init(paneID: Int, sourceWindowID: Int, appWindowID: String) {
+        self.paneID = paneID
+        self.sourceWindowID = sourceWindowID
+        self.appWindowID = appWindowID
+    }
+
+    var command: String { "break-pane -d -PF \"#{window_id}\" -s %\(paneID)" }
+
+    /// A topology batch can precede the command reply. Only the new
+    /// window containing this pane can inherit the source's app window.
+    mutating func observePlacement(of pane: Int, in window: Int) {
+        guard pane == paneID, window != sourceWindowID, destinationWindowID == nil else { return }
+        destinationWindowID = window
+    }
+
+    mutating func confirm(_ reply: String) -> Int? {
+        let id = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard id.first == "@", let number = Int(id.dropFirst()), number >= 0, number != sourceWindowID,
+              destinationWindowID == nil || destinationWindowID == number else { return nil }
+        destinationWindowID = number
+        return number
+    }
 }
 
 /// One tmux window's layout: the tiled tree, when any pane is tiled, and the

@@ -11,6 +11,132 @@
 
 import SwiftUI
 
+#if !os(visionOS)
+/// Sample on touch-down, then immediately yield to the system's context
+/// menu, tab selection and reorder recognizers.
+private struct PaneMenuTouch: UIGestureRecognizerRepresentable {
+    let state: PaneMoveState
+
+    final class Probe: UIGestureRecognizer {
+        weak var move: PaneMoveState?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            move?.menuRevision &+= 1
+            state = .failed
+        }
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> Probe {
+        let probe = Probe()
+        probe.move = state
+        return probe
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: Probe, context: Context) {}
+}
+#endif
+
+extension View {
+    /// Refresh the cached tab menu before a secondary click or long press.
+    /// Live title observation would rebuild it while the user navigates it.
+    @ViewBuilder
+    func refreshPaneMenu(on tab: TabModel) -> some View {
+        if tab.isRexWindow {
+            self.onHover { inside in
+                if inside { tab.paneMove.menuRevision &+= 1 }
+            }
+            #if !os(visionOS)
+            .gesture(PaneMenuTouch(state: tab.paneMove))
+            #endif
+        } else {
+            self
+        }
+    }
+}
+
+private extension RexMergePlacement {
+    var title: String {
+        switch self {
+        case .right: String(localized: "Split Right")
+        case .down: String(localized: "Split Down")
+        case .floating: String(localized: "Float Pane")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .right: "rectangle.righthalf.inset.filled"
+        case .down: "rectangle.bottomhalf.inset.filled"
+        case .floating: "rectangle.on.rectangle"
+        }
+    }
+}
+
+/// A detached pane has no split handle. Offer the same destinations from
+/// its tab (even in the background) and from the terminal's context menu.
+@MainActor
+struct RexTabMerge {
+    private let tab: TabModel
+    private let controller: RexController
+    private let source: Ghostty.TerminalView.RexPaneBinding
+    private let choices: [PaneTabMove.Choice]
+
+    init?(tab: TabModel, controller: RexController) {
+        guard controller.isActive, let model = controller.tabsModel, model.fullScreenPaneID == nil,
+              tab.isRexWindow, tab.splitTree.paneCount == 1, PaneTabMove.available(tab),
+              let source = tab.tiledTerminal?.rexPaneBinding,
+              let window = tab.rexWindowId, let view = controller.views[source.sessionID],
+              view.movableLayer(for: source.blockID, in: window, merging: true) != nil else { return nil }
+        _ = tab.paneMove.menuRevision
+        let choices = PaneTabMove.choices(in: model) { target in
+            guard target !== tab, target.windowId == tab.windowId, target.isRexWindow,
+                  target.multiplexerWindowGroupID == tab.multiplexerWindowGroupID,
+                  PaneTabMove.available(target), let to = target.rexWindowId,
+                  let anchor = target.tiledTerminal?.rexPaneBinding, anchor.gatewayUUID == source.gatewayUUID,
+                  anchor.sessionID == source.sessionID else { return false }
+            return view.paneMove(source.blockID, from: window, beside: anchor.blockID, in: to,
+                                 mergingAs: .right) != nil
+        }
+        guard !choices.isEmpty else { return nil }
+        self.tab = tab
+        self.controller = controller
+        self.source = source
+        self.choices = choices
+    }
+
+    private func merge(into id: UUID, as placement: RexMergePlacement) {
+        guard let model = controller.tabsModel, model.fullScreenPaneID == nil,
+              let target = model.tab(withID: id), PaneTabMove.available(tab), PaneTabMove.available(target),
+              let anchor = target.tiledTerminal?.rexPaneBinding else { return }
+        controller.requestMerge(source, from: tab, beside: anchor, in: target, as: placement)
+    }
+
+    var tabMenu: some View {
+        Menu("Merge into Tab", systemImage: "rectangle.split.2x1") {
+            ForEach(choices) { choice in
+                Menu(choice.title) {
+                    ForEach(RexMergePlacement.allCases, id: \.self) { placement in
+                        Button(placement.title, systemImage: placement.symbol) {
+                            merge(into: choice.id, as: placement)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    var menu: UIMenu {
+        UIMenu(title: String(localized: "Merge into Tab"), image: UIImage(systemName: "rectangle.split.2x1"),
+               children: choices.map { choice in
+            UIMenu(title: choice.title, children: RexMergePlacement.allCases.map { placement in
+                UIAction(title: placement.title, image: UIImage(systemName: placement.symbol)) { _ in
+                    merge(into: choice.id, as: placement)
+                }
+            })
+        })
+    }
+}
+
 /// Rex section of a tab context menu. Renders nothing for other tabs.
 struct RexTabMenuItems: View {
     let tab: TabModel
@@ -27,6 +153,9 @@ struct RexTabMenuItems: View {
                     controller.requestNewWindow(near: tab)
                 } label: {
                     Label("New \(controller.serverKind.name) Tab", systemImage: "plus.rectangle.on.rectangle")
+                }
+                if let merge = RexTabMerge(tab: tab, controller: controller) {
+                    merge.tabMenu
                 }
                 if let pane = tab.focusedTerminal ?? tab.splitTree.terminalLeaves.first {
                     Button {

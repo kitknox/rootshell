@@ -872,6 +872,11 @@ struct VerticalTabSidebar: View {
                 headerButton("rectangle.grid.2x2", help: "Tab Exposé", action: onExposeRequested)
 
                 headerButton("plus", action: onNewTab)
+                    .background {
+                        if let previewAnchors {
+                            TabHoverPreviewAnchor(tabID: nil, source: .sidebar, registry: previewAnchors)
+                        }
+                    }
             }
 
             headerButton("xmark", action: onDismiss)
@@ -3663,6 +3668,7 @@ private struct SidebarTabRowItem: View, Equatable {
             previewAnchorTabID: previewAnchors == nil ? nil : tab.id,
             previewAnchors: previewAnchors
         )
+        .refreshPaneMenu(on: tab)
     }
 }
 

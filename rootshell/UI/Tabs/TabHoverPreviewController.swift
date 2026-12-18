@@ -42,6 +42,7 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
     private(set) var previewedTabID: UUID?
 
     let anchors = TabHoverPreviewAnchorRegistry()
+    @ObservationIgnored weak var paneDropPreview: PaneDropPreview?
     @ObservationIgnored weak var tabsModel: TabsModel?
 
     // MARK: Host hooks (closures read MainView state live)
@@ -187,7 +188,7 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
     /// A tab button / sidebar row's pointer hover changed.
     func handleHover(tabID: UUID, source: TabHoverPreviewSource, isHovered: Bool) {
         guard !Ghostty.isSecureDrawProhibitedAtomic else { return }
-        guard !isHandingOff else { return }
+        guard !isHandingOff, paneDropPreview == nil else { return }
         if isHovered {
             hideTask?.cancel()
             hideTask = nil

@@ -171,7 +171,19 @@ extension Ghostty {
 
         // MARK: Identity
 
-        // `uuid` and `containingTabID` are inherited from SplitPaneView.
+        // Reparenting keeps the same live surface. Both later configuration
+        // pushes and the current colors must follow its new tab.
+        override var containingTabID: UUID? {
+            didSet {
+                guard oldValue != containingTabID, let surface, let app = ghosttyAppRef else { return }
+                if let containingTabID {
+                    app.registerSurfaceTab(surface, tabId: containingTabID)
+                } else {
+                    app.unregisterSurfaceTab(surface)
+                }
+                app.refreshSurfaceTheme(surface, tabId: containingTabID, windowId: windowId)
+            }
+        }
 
         /// Window ID this terminal belongs to
         var windowId: String

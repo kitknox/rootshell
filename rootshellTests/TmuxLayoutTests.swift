@@ -2,6 +2,37 @@ import XCTest
 
 @MainActor
 final class TmuxLayoutTests: XCTestCase {
+    func testDetachedPaneBreakIdentifiesOnlyTheReturnedWindow() {
+        var request = TmuxPaneBreak(paneID: 27, sourceWindowID: 2, appWindowID: "transferred")
+        XCTAssertEqual(request.command, "break-pane -d -PF \"#{window_id}\" -s %27")
+        for reply in ["", "42", "%27", "@-1", "@23\n@42", "@2"] {
+            XCTAssertNil(request.confirm(reply))
+        }
+        XCTAssertNil(request.destinationWindowID)
+        XCTAssertEqual(request.confirm("@42\r\n"), 42)
+        request.observePlacement(of: 27, in: 19)
+        XCTAssertEqual(request.destinationWindowID, 42)
+    }
+
+    func testBreaksKeepTheirOwnHostWhenLayoutsArriveBeforeReplies() {
+        var first = TmuxPaneBreak(paneID: 27, sourceWindowID: 2, appWindowID: "left")
+        var second = TmuxPaneBreak(paneID: 9, sourceWindowID: 4, appWindowID: "right")
+        first.observePlacement(of: 27, in: 2)
+        first.observePlacement(of: 22, in: 11)
+        XCTAssertNil(first.destinationWindowID)
+        for (pane, window) in [(9, 7), (22, 8), (27, 0)] {
+            first.observePlacement(of: pane, in: window)
+            second.observePlacement(of: pane, in: window)
+        }
+        let requests = [first, second]
+        XCTAssertEqual(requests.first { $0.destinationWindowID == 0 }?.appWindowID, "left")
+        XCTAssertEqual(requests.first { $0.destinationWindowID == 7 }?.appWindowID, "right")
+        XCTAssertNil(requests.first { $0.destinationWindowID == 8 })
+        XCTAssertNil(first.confirm("@7"))
+        XCTAssertEqual(first.confirm("@0"), 0)
+        XCTAssertEqual(second.confirm("@7"), 7)
+    }
+
     private func pane(_ id: Int, width: Int = 20, height: Int = 24) -> TmuxLayoutNode {
         .pane(paneId: id, width: width, height: height, x: 0, y: 0)
     }
@@ -610,6 +641,13 @@ final class TmuxLayoutTests: XCTestCase {
     }
 
     // MARK: - tmux 3.8 JSON layouts (verbatim server output)
+
+    func testRefloatAfterWindowMoveRestoresContentBounds() {
+        let pane = TmuxFloatingPane(paneId: 2, x: 9, y: 6, width: 35, height: 19, z: 0)
+        XCTAssertEqual(pane.refloatCommand, "break-pane -d -W -s %2 -x 37 -y 21 -X 8 -Y 5")
+        let overhang = TmuxFloatingPane(paneId: 0, x: -3, y: 0, width: 50, height: 12, z: 0)
+        XCTAssertEqual(overhang.refloatCommand, "break-pane -d -W -s %0 -x 52 -y 14 -X -4 -Y -1")
+    }
 
     func testJSONLayoutLiftsFloatingPanesOutBackToFront() throws {
         let layout = try XCTUnwrap(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"h","w":120,"h":40,"x":0,"y":0,"c":[{"t":"p","w":60,"h":40,"x":0,"y":0,"l":2,"i":0,"I":"%0"},{"t":"p","w":59,"h":40,"x":61,"y":0,"l":1,"i":1,"I":"%1"},{"t":"p","w":38,"h":8,"x":6,"y":4,"l":0,"i":2,"z":1,"I":"%2"},{"t":"p","w":60,"h":10,"x":4,"y":2,"a":true,"i":3,"z":0,"I":"%3"}]}}"#))

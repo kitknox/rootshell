@@ -224,6 +224,17 @@ extension SplitTree {
         return try remove(source).insert(view: view, at: destination, direction: direction)
     }
 
+    /// Replace both leaves by their original paths. Resolving the second
+    /// path after the first replacement could match the newly inserted leaf.
+    func swapping(_ first: ViewType, with second: ViewType) throws -> Self {
+        guard first !== second, zoomed == nil, let root,
+              let a = root.path(to: .leaf(view: first)), let b = root.path(to: .leaf(view: second))
+        else { throw SplitError.invalidMove }
+        let exchanged = try root.replaceNode(at: a, with: .leaf(view: second))
+            .replaceNode(at: b, with: .leaf(view: first))
+        return .init(root: exchanged, zoomed: nil, floating: floating, minimized: minimized)
+    }
+
     /// Find a node containing a view with the specified ID.
     func find(id: ViewType.ID) -> Node? {
         if let found = root?.find(id: id) { return found }

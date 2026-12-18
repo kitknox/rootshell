@@ -519,6 +519,7 @@ nonisolated struct RexNewLayer: Encodable, Sendable {
 }
 
 nonisolated struct RexFloatBlock: Encodable, Sendable {
+    static let defaultBounds = [0.15, 0.12, 0.7, 0.7]
     let sessionId: String
     let blockId: String
     let bounds: [Double]

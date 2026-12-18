@@ -23,6 +23,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
     let tree: SplitTree<SplitPaneView>
     let onResize: (SplitTree<SplitPaneView>.Node, Double) -> Void
     var onMove: ((SplitPaneView, SplitPaneView, PaneDropZone) -> Void)?
+    var tabMove: PaneTabMove?
     var onZoom: ((SplitPaneView) -> Void)?
     var allowsPaneRearrangement: Bool = true
     /// Whether this tab is the visible one. Only the active tab drives the tmux
@@ -69,6 +70,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
             && (integratedTabJoin != nil || integratedTabSurface != nil || paneCardGaps != nil)
         uiView.onResize = onResize
         uiView.onMove = onMove
+        uiView.tabMove = tabMove
         uiView.onZoom = onZoom
         uiView.allowsPaneRearrangement = allowsPaneRearrangement
         let animateFocus = uiView.isActiveTab && isActive && !tracksSwipe
@@ -205,10 +207,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var minSplitSize: CGFloat = 100
     var onResize: ((SplitTree<SplitPaneView>.Node, Double) -> Void)?
     var onMove: ((SplitPaneView, SplitPaneView, PaneDropZone) -> Void)?
+    var tabMove: PaneTabMove?
     /// Zooms a pane of the layout, or ends the zoom.
     var onZoom: ((SplitPaneView) -> Void)?
     var allowsPaneRearrangement = true
-    private lazy var paneRearrangement = SplitPaneRearrangementController(host: self)
+    private(set) lazy var paneRearrangement = SplitPaneRearrangementController(host: self)
     private var paneZoomPicker: PaneZoomPickerView?
     private var paneZoomPickerPanes: [Ghostty.TerminalView] = []
     private var paneSwapSourceViewID: UUID?

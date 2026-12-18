@@ -316,6 +316,54 @@ nonisolated struct RexSessionView: Decodable, Equatable, Sendable {
     }
 }
 
+nonisolated enum RexMergePlacement: CaseIterable, Sendable {
+    case right, down, floating
+}
+
+extension RexSessionView {
+    func windowID(after source: String) -> String? {
+        guard let index = windows.firstIndex(where: { $0.windowId == source }),
+              index + 1 < windows.count else { return nil }
+        return windows[index + 1].windowId
+    }
+
+    /// Only an explicit merge can empty a window. It must have exactly
+    /// one tiled block and no other layers, including minimized ones.
+    func movableLayer(for block: String, in source: String, merging: Bool = false) -> RexLayer? {
+        guard let origin = windows.first(where: { $0.windowId == source }) else { return nil }
+        return origin.layers.first { layer in
+            guard !layer.isMinimized, layer.blocks.contains(where: { $0.blockId == block && $0.isTerminal }) else { return false }
+            if merging {
+                return origin.layers.count == 1 && layer.isTiled && layer.blocks.count == 1
+            }
+            // Only terminals have a client view. An unsupported block
+            // cannot keep the source's projected layout alive.
+            if !layer.isTiled && layer.blocks.count != 1 { return false }
+            let remaining = layer.isTiled ? layer.blocks : origin.blocks
+            return remaining.contains { $0.blockId != block && $0.isTerminal }
+        }
+    }
+
+    /// Both blocks must still occupy the windows the user chose.
+    func paneMove(_ block: String, from source: String, beside anchor: String, in destination: String,
+                  stacked: Bool = false, mergingAs placement: RexMergePlacement? = nil)
+        -> (move: RexMoveBlock, refloat: RexFloatBlock?)? {
+        guard source != destination, block != anchor,
+              let layer = movableLayer(for: block, in: source, merging: placement != nil),
+              let target = windows.first(where: { $0.windowId == destination }),
+              target.tiledLayer?.blocks.contains(where: { $0.blockId == anchor && $0.isTerminal }) == true else { return nil }
+        let vertical = placement.map { $0 == .down } ?? stacked
+        let move = RexMoveBlock(sessionId: sessionId, blockId: block, anchorBlockId: anchor,
+                                direction: vertical ? "vertical" : "horizontal", side: "after")
+        if placement == .floating {
+            return (move, RexFloatBlock(sessionId: sessionId, blockId: block, bounds: RexFloatBlock.defaultBounds))
+        }
+        if layer.isTiled { return (move, nil) }
+        let box = layer.bounds
+        return (move, RexFloatBlock(sessionId: sessionId, blockId: block, bounds: [box.x, box.y, box.width, box.height]))
+    }
+}
+
 nonisolated struct RexServerStatus: Decodable, Equatable, Sendable {
     struct Listener: Decodable, Equatable, Sendable {
         let endpoint: String?

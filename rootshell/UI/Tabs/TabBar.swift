@@ -1511,6 +1511,7 @@ struct TabBarItem: View, Equatable {
             usesTitlebarTabs: usesTitlebarTabs,
             position: position
         )
+        .refreshPaneMenu(on: tab)
     }
 }
 

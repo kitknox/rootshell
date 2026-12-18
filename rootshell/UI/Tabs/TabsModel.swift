@@ -528,6 +528,10 @@ final class TabModel: Identifiable {
     /// or "ghostty".
     var title: String = "Terminal"
 
+    /// A menu takes a copy at presentation. Reading the backing storage
+    /// avoids subscribing the entire open menu to every OSC title frame.
+    var menuTitleSnapshot: String { _title }
+
     /// Nil for non-SSH or pre-connect.
     var connectionHealth: ConnectionHealth?
 
@@ -983,6 +987,9 @@ final class TabModel: Identifiable {
 final class TabsModel {
     @ObservationIgnored weak var tabCloseEffectStage: TabCloseEffectStage?
     @ObservationIgnored private(set) var selectionRevision: UInt64 = 0
+    /// Local pane choices only. A server replacing the focused leaf as
+    /// part of a move must not cancel following that move.
+    @ObservationIgnored var userPaneFocusRevision: UInt64 = 0
     /// One projected destination per window. Its gateway occupies the
     /// selection until the first snapshot or a newer local selection.
     enum PendingProjection {

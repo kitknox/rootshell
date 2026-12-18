@@ -3115,6 +3115,10 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
         }
 
         // Floating panes (Rex, tmux 3.8, local tabs): float, dock, minimize, and bring them back.
+        // tmux and herdr already offer their own destination pickers here.
+        if tmuxPaneBinding == nil, herdrPaneBinding == nil {
+            menuItems.append(contentsOf: moveTabMenuElements())
+        }
         menuItems.append(contentsOf: floatingMenuElements())
 
         // Re-run multiplexer discovery. High in the menu because this is the only
@@ -3260,9 +3264,8 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
     }
 
     /// tmux pane manipulation section of the context menu: zoom toggle, swap,
-    /// break-out, move-to-window, rename, clear history. All fire-and-forget
-    /// sends; the resulting %layout-change / %window-* reconcile applies the
-    /// visual change on every attached client.
+    /// break-out, move-to-window, rename, clear history. The resulting
+    /// %layout-change / %window-* reconcile applies the visual change.
     private func buildTmuxPaneMenu(
         binding: TmuxPaneBinding,
         controller: TmuxController
@@ -3319,12 +3322,13 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
                 children: actions))
         }
 
-        if paneCount >= 2 {
+        if enclosingSplitHost?.tabMove?.route(for: self, to: .newTab) != nil {
             let breakOut = UIAction(
                 title: String(localized: "Break Pane to New Window"),
                 image: UIImage(systemName: "rectangle.badge.plus")
             ) { [weak self] _ in
-                self?.requestTmuxBreakPane()
+                guard let self else { return }
+                self.enclosingSplitHost?.tabMove?.perform(self, .newTab)
             }
             items.append(breakOut)
         }

@@ -138,14 +138,16 @@ extension RexController {
 
     private func applyLayout(of window: RexWindow, to tab: TabModel) {
         guard let tabsModel else { return }
+        // A window that survived a merge can accept local panes again.
+        tab.paneMove.awaitingMergeLayout = false
         let root = window.tiledLayer?.layout.flatMap { buildNode($0) }
         let floating = floatingGroups(of: window)
         let minimized = window.floatingLayers.filter(\.isMinimized).map {
             SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0), mark: mark(of: $0))
         }
-        // A window whose layout emptied keeps its floating panes, minimized
-        // ones too.
-        guard root != nil || !floating.isEmpty || !minimized.isEmpty else { return }
+        // Apply an empty server layout too. Another client may have moved
+        // the last terminal away, leaving only unsupported blocks. Keeping
+        // the old tree would mount that terminal in two tabs.
         var zoomed: SplitTree<SplitPaneView>.Node?
         if root != nil, let block = window.tiledZoomedBlockId, let view = paneViews[block] {
             zoomed = .leaf(view: view)
@@ -168,9 +170,20 @@ extension RexController {
         let serverFocus = window.focusedBlockId.flatMap { paneViews[$0] }.flatMap { tree.contains($0) ? $0 : nil }
         // A pane zoomed over the whole window is the only one showing.
         let fullScreen = tree.floating.first(where: \.fillsWindow)?.node.leftmostLeaf().asTerminal
-        if let view = requested ?? fullScreen ?? surviving ?? serverFocus
-            ?? tree.shownTerminalLeaves.first,
-           tab.focusedPane !== view || (structureChanged && tabsModel.selectedTabID == tab.id) {
+        guard let view = requested ?? fullScreen ?? surviving ?? serverFocus ?? tree.shownTerminalLeaves.first else {
+            // Only minimized layers may remain. The destination might have
+            // already received focus earlier in this same server view.
+            if let stale = tab.focusedPane, !tree.contains(stale) {
+                tab.focusedPane = nil
+                if stale.containingTabID == tab.id || tabsModel.selectedTabID == tab.id {
+                    stale.isLogicallyFocused = false
+                    stale.asTerminal?.shouldBecomeFirstResponderWhenReady = false
+                    stale.focusDidChange(false)
+                }
+            }
+            return
+        }
+        if tab.focusedPane !== view || (structureChanged && tabsModel.selectedTabID == tab.id) {
             focusPane(view, in: tab)
         }
     }
@@ -276,8 +289,20 @@ extension RexController {
         // The close effect draws a tab's last frame, so it starts while the
         // closing tab's panes still have their renderers.
         let staleTabs = tabs.filter { $0.value.rexSessionId == sessionID && !windows.contains($0.key) }
+        var mergedInto: UUID?
         for tab in staleTabs.values {
-            tab.playCloseEffect()
+            // A last-pane move retires the window, but its terminal is
+            // already in the destination. Follow it only if this tab is
+            // still selected when the server publishes the change.
+            if let pane = tab.tiledTerminal, let id = pane.containingTabID, id != tab.id,
+               let destination = tabsModel.tab(withID: id), destination.splitTree.contains(pane) {
+                if tabsModel.selectedTabID == tab.id {
+                    destination.focusedTerminal = pane
+                    mergedInto = id
+                }
+            } else {
+                tab.playCloseEffect()
+            }
             tab.closeMultiplexerLocalPanes()
         }
 
@@ -289,7 +314,7 @@ extension RexController {
         guard !staleTabs.isEmpty else { return }
         let removed = Set(staleTabs.values.map(\.id))
         let selected = tabsModel.selectedTabID
-        let successorID = tabsModel.selectionAfterRemovingTabs(removed)
+        let successorID = mergedInto ?? tabsModel.selectionAfterRemovingTabs(removed)
         tabsModel.tabs.removeAll { removed.contains($0.id) }
         for windowID in staleTabs.keys { tabs.removeValue(forKey: windowID) }
         if let selected, removed.contains(selected) {

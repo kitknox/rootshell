@@ -299,11 +299,15 @@ extension MainView {
         logLabel: String,
         profileThemeSourceID: UUID? = nil
     ) {
-        pane.containingTabID = terminals[tabIndex].id
+        let tab = terminals[tabIndex]
+        if tab.paneMove.isMerging {
+            insertPaneAsTab(pane, title: pane.presentation.title, profileThemeSourceID: profileThemeSourceID)
+            return
+        }
+        pane.containingTabID = tab.id
 
         // Insert the new split and set focus
         do {
-            let tab = terminals[tabIndex]
             if tab.isMultiplexerWindow, pane is any ConnectionPane {
                 tab.splitTree = try tab.splitTree.insertingMultiplexerPane(pane, beside: targetPane, direction: direction)
             } else {

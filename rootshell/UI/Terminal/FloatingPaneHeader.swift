@@ -74,7 +74,7 @@ final class FloatingPaneHeaderModel {
 
     static let height = TabMetrics.tabBarHeight
     static let controlWidth: CGFloat = 36
-    var controlCount: CGFloat { (canDock ? 1 : 0) + (canMinimize ? 1 : 0) }
+    var controlCount: CGFloat { 1 + (canDock ? 1 : 0) + (canMinimize ? 1 : 0) }
 
     /// An Integrated tab rises from the card with nothing beside it, as the
     /// selected tab rises from its pane; the other styles head a strip.
@@ -148,6 +148,9 @@ struct FloatingPaneHeaderView: View {
                 accessory: model.joinsTab ? AnyView(controls) : nil
             )
             .frame(width: width)
+            #if targetEnvironment(macCatalyst)
+            .catalystCursorRegion(.openHand)
+            #endif
             .background {
                 if style == .trough {
                     TroughWellBackground(segmentCount: 1, selectedSegment: 0, segmentWidth: width, theme: theme)
@@ -182,6 +185,8 @@ struct FloatingPaneHeaderView: View {
 
     private var controls: some View {
         HStack(spacing: 0) {
+            FloatingPaneOptions(model: model)
+                .frame(width: FloatingPaneHeaderModel.controlWidth, height: FloatingPaneHeaderModel.height)
             if model.canDock {
                 control("rectangle.split.2x1", label: String(localized: "Dock Pane",
                                                   comment: "Floating panes: put a floating pane back into the layout"),
@@ -199,6 +204,31 @@ struct FloatingPaneHeaderView: View {
             symbol: symbol, label: label,
             tint: model.isFocused ? model.look.theme.tabText : model.look.theme.tabSecondaryText,
             isLightTheme: model.look.theme.isLight, action: action)
+    }
+}
+
+/// The same ellipsis as a split handle. Build the menu at tap time so tabs
+/// opened or closed since the card was created are reflected immediately.
+private struct FloatingPaneOptions: UIViewRepresentable {
+    let model: FloatingPaneHeaderModel
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: "ellipsis", withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)), for: .normal)
+        button.accessibilityLabel = String(localized: "Pane Options")
+        button.accessibilityHint = String(localized: "You can also drag the title to another tab.")
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak model] completion in
+            guard let pane = model?.pane else { completion([]); return }
+            completion(pane.moveTabMenuElements() + pane.floatingMenuElements())
+        }])
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        let theme = model.look.theme
+        button.tintColor = UIColor(model.isFocused ? theme.tabText : theme.tabSecondaryText)
     }
 }
 

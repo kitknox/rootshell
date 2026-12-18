@@ -45,6 +45,11 @@ extension MainView {
         guard tabIndex < terminals.count else { return }
         let current = terminals[tabIndex].focusedPane
         if current == nil && pane == nil { return }
+        // Reconciliation updates TabModel.focusedPane directly. Count an
+        // explicit choice here, including a tap on the automatic fallback.
+        if pane != nil, terminals[tabIndex].id == tabsModel.selectedTabID {
+            tabsModel.userPaneFocusRevision &+= 1
+        }
         // A local floating pane comes forward, out of a minimized group too,
         // before it takes the keyboard.
         if let pane { LocalFloatingPanes.shared.bringForward(pane, in: terminals[tabIndex]) }

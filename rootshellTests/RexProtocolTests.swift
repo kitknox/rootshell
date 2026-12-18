@@ -444,6 +444,165 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertEqual(object["reconnect_token"] as? String, String(repeating: "t", count: 40))
     }
 
+    func testPaneMovesPreserveFloatingBoundsAndRequireLivePlacements() throws {
+        let json = #"""
+        {"revision":1,"session_id":"s","windows":[
+          {"window_id":"one","layers":[
+            {"kind":"tiled","blocks":[{"block_id":"a","creator_name":"com.superlogical.terminal"},{"block_id":"b","creator_name":"com.superlogical.terminal"}]},
+            {"kind":"floating","bounds":[0.12,0.18,0.6,0.5],"blocks":[{"block_id":"card","creator_name":"com.superlogical.terminal"}]},
+            {"kind":"floating","state":"minimized","blocks":[{"block_id":"hidden","creator_name":"com.superlogical.terminal"}]},
+            {"kind":"floating","blocks":[{"block_id":"c","creator_name":"com.superlogical.terminal"},{"block_id":"d","creator_name":"com.superlogical.terminal"}]}]},
+          {"window_id":"two","layers":[{"kind":"tiled","blocks":[{"block_id":"anchor","creator_name":"com.superlogical.terminal"}]}]}]}
+        """#
+        let view = try Rex.decoder.decode(RexSessionView.self, from: Data(json.utf8))
+        let card = try XCTUnwrap(view.paneMove("card", from: "one", beside: "anchor", in: "two"))
+        XCTAssertEqual(card.move.anchorBlockId, "anchor")
+        XCTAssertEqual(card.move.blockId, "card")
+        XCTAssertEqual(card.refloat?.blockId, "card")
+        XCTAssertEqual(card.refloat?.bounds, [0.12, 0.18, 0.6, 0.5])
+        XCTAssertEqual(card.move.direction, "horizontal")
+        let tile = try XCTUnwrap(view.paneMove("a", from: "one", beside: "anchor", in: "two", stacked: true))
+        XCTAssertNil(tile.refloat)
+        XCTAssertEqual(tile.move.direction, "vertical")
+        XCTAssertEqual(tile.move.side, "after")
+        for invalid in ["hidden", "c", "gone", "anchor"] {
+            XCTAssertNil(view.paneMove(invalid, from: "one", beside: "anchor", in: "two"))
+        }
+        XCTAssertNil(view.paneMove("card", from: "one", beside: "b", in: "two"))
+        XCTAssertNil(view.paneMove("anchor", from: "two", beside: "b", in: "one"))
+        XCTAssertNil(view.paneMove("a", from: "one", beside: "b", in: "one"))
+    }
+
+    func testMergeOnlyEmptiesAStandaloneTabAndKeepsTheOriginalBlock() throws {
+        let json = #"""
+        {"revision":1,"session_id":"s","windows":[
+          {"window_id":"solo","layers":[{"kind":"tiled","blocks":[{"block_id":"p","creator_name":"com.superlogical.terminal"}]}]},
+          {"window_id":"dest","layers":[{"kind":"tiled","blocks":[{"block_id":"a","creator_name":"com.superlogical.terminal"},{"block_id":"b","creator_name":"com.superlogical.terminal"}]}]},
+          {"window_id":"busy","layers":[{"kind":"tiled","blocks":[{"block_id":"t","creator_name":"com.superlogical.terminal"}]},
+            {"kind":"floating","state":"minimized","blocks":[{"block_id":"f","creator_name":"com.superlogical.terminal"}]}]}]}
+        """#
+        let view = try Rex.decoder.decode(RexSessionView.self, from: Data(json.utf8))
+        for placement in RexMergePlacement.allCases {
+            let plan = try XCTUnwrap(view.paneMove("p", from: "solo", beside: "b", in: "dest",
+                                                   stacked: true, mergingAs: placement))
+            XCTAssertEqual(plan.move.blockId, "p")
+            XCTAssertEqual(plan.move.anchorBlockId, "b")
+            XCTAssertEqual(plan.move.direction, placement == .down ? "vertical" : "horizontal")
+            XCTAssertEqual(plan.move.side, "after")
+            XCTAssertEqual(plan.refloat?.blockId, placement == .floating ? "p" : nil)
+            XCTAssertEqual(plan.refloat?.bounds, placement == .floating ? RexFloatBlock.defaultBounds : nil)
+        }
+        XCTAssertNil(view.paneMove("p", from: "solo", beside: "b", in: "dest"))
+        XCTAssertNil(view.paneMove("p", from: "solo", beside: "f", in: "busy", mergingAs: .down))
+        XCTAssertNil(view.paneMove("p", from: "solo", beside: "gone", in: "dest", mergingAs: .right))
+        for (block, source) in [("a", "dest"), ("t", "busy"), ("f", "busy"), ("gone", "solo")] {
+            XCTAssertNil(view.paneMove(block, from: source, beside: "p", in: "solo", mergingAs: .right))
+        }
+    }
+
+    func testOrdinaryMoveCannotEmptyAFloatingOnlyWindow() throws {
+        let json = #"""
+        {"revision":1,"session_id":"s","windows":[
+          {"window_id":"solo","layers":[{"kind":"tiled","blocks":[]},
+            {"kind":"floating","blocks":[{"block_id":"only","creator_name":"com.superlogical.terminal"}]}]},
+          {"window_id":"dest","layers":[{"kind":"tiled","blocks":[{"block_id":"a","creator_name":"com.superlogical.terminal"}]}]}]}
+        """#
+        let view = try Rex.decoder.decode(RexSessionView.self, from: Data(json.utf8))
+        XCTAssertNil(view.movableLayer(for: "only", in: "solo"))
+        XCTAssertNil(view.movableLayer(for: "only", in: "solo", merging: true))
+        XCTAssertNil(view.paneMove("only", from: "solo", beside: "a", in: "dest"))
+    }
+
+    func testUnsupportedBlocksCannotKeepAProjectedRexTabAlive() throws {
+        let json = #"""
+        {"revision":1,"session_id":"s","windows":[
+          {"window_id":"mixed","layers":[{"kind":"tiled","blocks":[
+            {"block_id":"a","creator_name":"com.superlogical.terminal"},
+            {"block_id":"other","creator_name":"other.creator"}]}]},
+          {"window_id":"float","layers":[{"kind":"tiled","blocks":[{"block_id":"unknown"}]},
+            {"kind":"floating","blocks":[{"block_id":"b","creator_name":"com.superlogical.terminal"}]}]},
+          {"window_id":"dest","layers":[{"kind":"tiled","blocks":[
+            {"block_id":"anchor","creator_name":"com.superlogical.terminal"}]}]}]}
+        """#
+        let view = try Rex.decoder.decode(RexSessionView.self, from: Data(json.utf8))
+        for (block, window) in [("a", "mixed"), ("other", "mixed"), ("b", "float")] {
+            XCTAssertNil(view.movableLayer(for: block, in: window))
+            XCTAssertNil(view.paneMove(block, from: window, beside: "anchor", in: "dest"))
+        }
+        XCTAssertNil(view.paneMove("anchor", from: "dest", beside: "other", in: "mixed", mergingAs: .right))
+    }
+
+    func testMovePaneToNewTabUsesOnlyTheTemporaryBlockForCleanup() async throws {
+        let json = #"""
+        {"revision":1,"session_id":"s","windows":[
+          {"window_id":"one","layers":[
+            {"kind":"tiled","blocks":[{"block_id":"a","creator_name":"com.superlogical.terminal"},{"block_id":"b","creator_name":"com.superlogical.terminal"}]},
+            {"kind":"floating","blocks":[{"block_id":"card","creator_name":"com.superlogical.terminal"}]}]},
+          {"window_id":"two","layers":[{"kind":"tiled","blocks":[{"block_id":"last","creator_name":"com.superlogical.terminal"}]}]}]}
+        """#
+        let view = try Rex.decoder.decode(RexSessionView.self, from: Data(json.utf8))
+        XCTAssertNil(view.movableLayer(for: "last", in: "two"))
+        XCTAssertNil(view.movableLayer(for: "a", in: "two"))
+        XCTAssertNil(view.windowID(after: "two"))
+
+        for (block, refused, malformed) in [("card", false, false), ("a", false, false),
+                                             ("a", true, false), ("a", false, true)] {
+            let (pipe, channel, offset) = try await openControlChannel()
+            defer { channel.close() }
+            async let moved = channel.movePaneToNewWindow(block, from: "one", in: view)
+            var cursor = offset
+            func answer(_ id: Int, _ method: String, _ result: String = #""payload":{}"#) async throws -> [String: Any] {
+                try await pipe.waitForWritten(cursor + 1)
+                let requests = try await sentRequests(pipe, from: cursor)
+                let request = try XCTUnwrap(requests.first)
+                XCTAssertEqual(request["method"] as? String, method)
+                let payload = try XCTUnwrap(request["payload"] as? [String: Any])
+                XCTAssertEqual(payload["session_id"] as? String, "s")
+                cursor = await pipe.written.count
+                await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"\#(id)","seq":\#(id),\#(result)}"#.utf8)))
+                return payload
+            }
+
+            let create = try await answer(1, "session.new_window", malformed
+                ? #""payload":{"window_id":"one","block_ids":["tmp"]}"#
+                : #""payload":{"window_id":"new","block_ids":["tmp"]}"#)
+            XCTAssertEqual(create["focus"] as? Bool, false)
+            let layout = try XCTUnwrap(create["layout"] as? [String: Any])
+            let placeholder = try XCTUnwrap(layout["block"] as? [String: Any])
+            let options = try XCTUnwrap(placeholder["options"] as? [String: Any])
+            XCTAssertEqual(options["shell"] as? String, "none")
+            XCTAssertEqual(options["command"] as? [String], ["sleep", "60"])
+            if malformed {
+                let close = try await answer(2, "block.close")
+                XCTAssertEqual(close["block_id"] as? String, "tmp")
+                XCTAssertEqual(close["undoable"] as? Bool, false)
+                do {
+                    _ = try await moved
+                    XCTFail("A reused window ID must never authorize a move")
+                } catch RexError.malformed {}
+                continue
+            }
+            let order = try await answer(2, "session.move_window")
+            XCTAssertEqual(order["window_id"] as? String, "new")
+            XCTAssertEqual(order["before_window_id"] as? String, "two")
+            let move = try await answer(3, "session.move_block", refused
+                ? #""error":{"code":"conflict","message":"busy","status":409}"# : #""payload":{}"#)
+            XCTAssertEqual(move["block_id"] as? String, block)
+            XCTAssertEqual(move["anchor_block_id"] as? String, "tmp")
+            let close = try await answer(4, "block.close")
+            XCTAssertEqual(close["block_id"] as? String, "tmp")
+            XCTAssertEqual(close["undoable"] as? Bool, false)
+            do {
+                let window = try await moved
+                XCTAssertFalse(refused)
+                XCTAssertEqual(window, "new")
+            } catch let error as RexRemoteError {
+                XCTAssertTrue(refused)
+                XCTAssertEqual(error.code, "conflict")
+            }
+        }
+    }
+
     func testViewDecodesItsSplitTree() throws {
         let json = #"""
         {"revision":7,"session_id":"session:s","label":"work","active_window_id":"window:1234abcd","future_field":1,

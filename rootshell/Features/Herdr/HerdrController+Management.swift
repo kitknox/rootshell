@@ -303,11 +303,27 @@ extension HerdrController {
         try await refreshAfterManagement()
     }
 
+    /// Local browser and screen sharing panes do not keep a herdr tab alive.
+    func canMovePane(_ id: String, from tab: TabModel) -> Bool {
+        guard let source = paneInfos[id], tabs[source.tab_id] === tab else { return false }
+        return paneInfos.values.contains {
+            $0.tab_id == source.tab_id && $0.terminal_id != source.terminal_id
+        }
+    }
+
     func movePane(_ id: String, destination: HerdrControl.PaneMoveParams.Destination) async throws {
-        guard let terminalID = paneInfos[id]?.terminal_id else {
+        guard let source = paneInfos[id] else {
             throw HerdrChannelError.remote(code: "pane_not_found", message: String(localized: "This pane is no longer available."))
         }
+        // The workspace manager can also initiate a move. Protect local
+        // companions there even when moving the last server pane is legal.
+        if let tab = tabs[source.tab_id], !canMovePane(id, from: tab),
+           tab.splitTree.contains(where: { $0 is any ConnectionPane }) {
+            throw HerdrChannelError.remote(code: "last_pane", message: String(localized: "Keep one terminal in this tab."))
+        }
+        let terminalID = source.terminal_id
         let moveID = UUID()
+        let focusRevision = tabsModel.userPaneFocusRevision
         pendingPaneMoveTerminals[moveID] = terminalID
         paneMoveSelectionRevision = tabsModel.selectionRevision
         defer {
@@ -331,6 +347,9 @@ extension HerdrController {
         paneDidMove(.init(pane: moved.pane, previous_pane_id: moved.previous_pane_id,
             previous_tab_id: moved.previous_tab_id, previous_workspace_id: moved.previous_workspace_id))
         try await refreshAfterManagement()
-        if tabsModel.selectionRevision == paneMoveSelectionRevision { selectManagementPane(moved.pane.pane_id) }
+        if tabsModel.selectionRevision == paneMoveSelectionRevision,
+           tabsModel.userPaneFocusRevision == focusRevision {
+            selectManagementPane(moved.pane.pane_id)
+        }
     }
 }

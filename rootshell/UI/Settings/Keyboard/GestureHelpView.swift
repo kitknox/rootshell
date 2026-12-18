@@ -232,8 +232,8 @@ struct GestureHelpView: View {
             helpRow(
                 .rearrangePanes,
                 "Rearrange panes",
-                "Move the pointer near the top of a pane to reveal its grab handle. Drag the handle toward another pane and follow the highlighted destination to move or swap it within the current tab.",
-                requirement: "Requires multiple panes that support rearrangement, with no pane zoomed or in fullscreen."
+                "Hover near the top of a split to reveal its ellipsis. Drag it to a pane’s edge to move or the center to swap. Drag the ellipsis or a floating pane’s title onto a tab or the + button for a new tab. You can also click the ellipsis and choose Move Pane to Tab.",
+                requirement: "Available destinations depend on the connection. Unzoom the panes and exit full screen first."
             )
             #else
             helpRow(
@@ -245,8 +245,8 @@ struct GestureHelpView: View {
             helpRow(
                 .rearrangePanes,
                 "Rearrange panes",
-                "Tap a split divider to reveal the pane grab handles. Drag a handle toward another pane and follow the highlighted destination to move or swap it within the current tab. With a pointer, hover near a pane's top edge to reveal its handle.",
-                requirement: "Requires multiple panes that support rearrangement, with no pane zoomed or in fullscreen."
+                "Tap a divider to show all handles. Drag a handle to a pane’s edge to move or the center to swap. Drag a handle or a floating pane’s title onto a tab or the + button for a new tab. You can also tap the ellipsis and choose Move Pane to Tab.",
+                requirement: "Available destinations depend on the connection. Unzoom the panes and exit full screen first."
             )
             #endif
             #endif

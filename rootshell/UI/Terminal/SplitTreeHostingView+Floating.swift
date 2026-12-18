@@ -254,8 +254,9 @@ extension SplitTreeHostingView {
 
     private func makeFloatingCard(id: String) -> FloatingPaneLayerView {
         let card = FloatingPaneLayerView()
-        card.onDrag = { [weak self, weak card] translation, phase in
+        card.onDrag = { [weak self, weak card] translation, point, phase in
             guard let self, let card else { return }
+            if self.paneRearrangement.dragCard(id, pane: card.header.pane, at: point, phase: phase) { return }
             self.dragFloating(id: id, card: card, phase: phase) { start in
                 Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: self.floatingBounds(for: id))
             }
@@ -277,9 +278,20 @@ extension SplitTreeHostingView {
             guard let self, let pane = self.dockTarget(ofLayer: id) else { return }
             self.floatingAction(id: id) { controller, _ in controller.requestDock(pane) }
         }
-        card.menuElements = { [weak card] in card?.header.pane?.floatingMenuElements() ?? [] }
+        card.menuElements = { [weak card] in
+            guard let pane = card?.header.pane else { return [] }
+            return pane.moveTabMenuElements() + pane.floatingMenuElements()
+        }
         floatingLayerViews[id] = card
         return card
+    }
+
+    func cancelFloatingDrag(id: String) {
+        guard let card = floatingLayerViews[id] else { return }
+        card.dragStart = nil
+        card.isLifted = false
+        floatingFrameOverrides.removeValue(forKey: id)
+        setNeedsLayout()
     }
 
     private func dragFloating(
@@ -317,10 +329,7 @@ extension SplitTreeHostingView {
                 }
             }
         default:
-            card.dragStart = nil
-            card.isLifted = false
-            floatingFrameOverrides.removeValue(forKey: id)
-            setNeedsLayout()
+            cancelFloatingDrag(id: id)
         }
     }
 
@@ -406,7 +415,7 @@ final class FloatingPaneLayerView: UIView {
         let width: CGFloat
     }
 
-    var onDrag: ((CGPoint, UIGestureRecognizer.State) -> Void)?
+    var onDrag: ((CGPoint, CGPoint, UIGestureRecognizer.State) -> Void)?
     var onResize: ((FloatingResizeEdges, CGPoint, UIGestureRecognizer.State) -> Void)?
     var menuElements: (() -> [UIMenuElement])?
     var dragStart: CGRect?
@@ -640,7 +649,7 @@ final class FloatingPaneLayerView: UIView {
     }
 
     @objc private func dragHeader(_ recognizer: UIPanGestureRecognizer) {
-        onDrag?(recognizer.translation(in: superview), recognizer.state)
+        onDrag?(recognizer.translation(in: superview), recognizer.location(in: superview), recognizer.state)
     }
 
     /// The resize handles reach past the card's edges.

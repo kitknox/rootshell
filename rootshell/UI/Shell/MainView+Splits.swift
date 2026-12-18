@@ -20,7 +20,7 @@ extension MainView {
               !tabExpose.isActive, tabsModel.fullScreenPaneID == nil else { return }
         let tab = terminals[index]
         guard !tab.paneMove.isPending, tab.splitTree.zoomed == nil,
-              tab.splitTree.contains(source), tab.splitTree.contains(destination),
+              tab.splitTree.root?.contains(source) == true, tab.splitTree.root?.contains(destination) == true,
               !tab.splitTree.contains(where: { $0.isDetachedForFullScreen }),
               PaneMoveEligibility.allows(source, destination) else { return }
 
@@ -107,12 +107,18 @@ extension MainView {
             return
         }
 
-        // A native tree may include terminals and nonterminal panes, but never
-        // edit a server-owned window or a mixed tree with bound tmux leaves.
-        guard !tab.isTmuxWindow, !tab.isHerdrWindow, !tab.isRexWindow,
-              !tab.splitTree.terminalLeaves.contains(where: { $0.isMultiplexerPane }) else { return }
+        // Local companions can exchange places around a server's viewport.
+        // The server's own subtree stays intact.
+        let localCompanions = source is any ConnectionPane && destination is any ConnectionPane
+        guard localCompanions || (!tab.isMultiplexerWindow && !tab.splitTree.terminalLeaves.contains(where: {
+            $0.isMultiplexerPane || $0.isRexPane || $0.isHerdrCorePane
+        })) else { return }
         do {
-            tab.splitTree = try tab.splitTree.moving(view: source, to: destination, direction: zone.direction)
+            if let direction = zone.direction {
+                tab.splitTree = try tab.splitTree.moving(view: source, to: destination, direction: direction)
+            } else {
+                tab.splitTree = try tab.splitTree.swapping(source, with: destination)
+            }
             setFocusedPane(source, inTab: index)
         } catch {
             Ghostty.logger.error("Invalid native pane move: \(error.localizedDescription)")

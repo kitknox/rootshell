@@ -20,7 +20,7 @@ enum BrowserPaneOptions {
     case tabOnly, floating, all
 
     init(in tab: TabModel) {
-        if tab.splitTree.isEmpty {
+        if tab.paneMove.isMerging || tab.splitTree.isEmpty {
             self = .tabOnly
         } else {
             self = tab.splitTree.root == nil && !tab.hasFocusedLocalPane ? .floating : .all

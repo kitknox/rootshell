@@ -135,10 +135,8 @@ extension RexController {
         let pane = tab?.focusedTerminal
         // The server appends a new window; the one after the source is
         // where it moves to. Nil when the source is last or not in this session.
-        let windows = views[sessionID]?.windows.map(\.windowId) ?? []
         let nextWindowID = tab?.rexSessionId == sessionID
-            ? tab?.rexWindowId.flatMap { windows.firstIndex(of: $0) }
-                .flatMap { $0 + 1 < windows.count ? windows[$0 + 1] : nil }
+            ? tab?.rexWindowId.flatMap { views[sessionID]?.windowID(after: $0) }
             : nil
         var directory = directory
         if directory == nil, let binding = pane?.rexPaneBinding {
@@ -326,14 +324,14 @@ extension RexController {
             sessionId: first.sessionID, blockId: first.blockID, otherBlockId: second.blockID)))
     }
 
-    /// Moves a block into a new split at one edge of another, the way a
-    /// dropped pane lands.
+    /// An edge inserts beside the anchor, the center exchanges blocks.
     func requestMove(
         _ binding: Ghostty.TerminalView.RexPaneBinding,
         beside anchor: Ghostty.TerminalView.RexPaneBinding,
         zone: PaneDropZone
     ) {
         guard isActive, let channel, binding.sessionID == anchor.sessionID, binding.blockID != anchor.blockID else { return }
+        if zone == .swap { return requestSwap(binding, with: anchor) }
         let horizontal = zone == .left || zone == .right
         let before = zone == .left || zone == .top
         report(channel.send("session.move_block", RexMoveBlock(
@@ -343,6 +341,77 @@ extension RexController {
             direction: horizontal ? "horizontal" : "vertical",
             side: before ? "before" : "after"
         )))
+    }
+
+    func requestMerge(_ source: Ghostty.TerminalView.RexPaneBinding, from tab: TabModel,
+                      beside anchor: Ghostty.TerminalView.RexPaneBinding, in target: TabModel,
+                      as placement: RexMergePlacement) {
+        guard let request = tab.paneMove.begin(merging: true) else { return }
+        Task { @MainActor in
+            do {
+                _ = try await movePane(source, from: tab, beside: anchor, in: target, mergingAs: placement)
+                tab.paneMove.finish(request)
+            } catch {
+                tab.paneMove.finish(request)
+                let message = error is PaneRefloatError
+                    ? error.localizedDescription
+                    : String(localized: "Couldn’t merge tab: \(error.localizedDescription)")
+                // The source may be in the background or gone altogether.
+                (tabsModel?.selectedTab ?? target).paneMove.showError(message)
+            }
+        }
+    }
+
+    /// Publish only the completed layout. A new tab gets the whole pane,
+    /// while an existing tab keeps an incoming float in its own layer.
+    func movePane(_ source: Ghostty.TerminalView.RexPaneBinding, from tab: TabModel,
+                  beside anchor: Ghostty.TerminalView.RexPaneBinding?, in target: TabModel?,
+                  mergingAs placement: RexMergePlacement? = nil) async throws -> TabModel {
+        guard isActive, let channel else { throw RexError.closed }
+        let session = source.sessionID
+        try await windowPlacements.acquire([session])
+        defer { finishPlacement([session], on: channel) }
+        let changed = RexActionFailure.refused(String(localized: "The pane layout changed."))
+        guard self.channel === channel, attachedSessionIDs.contains(session), source.gatewayUUID == gatewayUUID,
+              tab.rexSessionId == session, let from = tab.rexWindowId, tabs[from] === tab,
+              let view = views[session], paneViews[source.blockID]?.containingTabID == tab.id
+        else { throw changed }
+
+        if target == nil, anchor == nil, placement == nil {
+            viewRefetchWanted.insert(session)
+            let window = try await channel.movePaneToNewWindow(source.blockID, from: from, in: view)
+            try await readPlacedView(session, on: channel)
+            guard let newTab = tabs[window], paneViews[source.blockID]?.containingTabID == newTab.id
+            else { throw changed }
+            return newTab
+        }
+
+        // Closing the last server block's window would also retire any
+        // client-only panes. Check again after waiting for placement.
+        guard placement == nil || tab.splitTree.paneCount == 1,
+              let target, let anchor, anchor.gatewayUUID == gatewayUUID, anchor.sessionID == session,
+              target.rexSessionId == session, let to = target.rexWindowId, tabs[to] === target,
+              let terminal = paneViews[anchor.blockID], terminal.containingTabID == target.id,
+              let plan = view.paneMove(source.blockID, from: from, beside: anchor.blockID, in: to,
+                                       stacked: terminal.stackIncomingPane, mergingAs: placement)
+        else { throw changed }
+
+        try await outcome(of: channel.send("session.move_block", plan.move))
+        if placement != nil { tab.paneMove.awaitingMergeLayout = true }
+        // Even a failed second request must reconcile the successful move.
+        viewRefetchWanted.insert(session)
+        if let refloat = plan.refloat {
+            do {
+                try await outcome(of: channel.send("session.float_block", refloat))
+            } catch {
+                // Reconcile the successful move before choosing where to
+                // present an error, since a merge retires its source tab.
+                try? await readPlacedView(session, on: channel)
+                throw PaneRefloatError(reason: error.localizedDescription)
+            }
+        }
+        try await readPlacedView(session, on: channel)
+        return target
     }
 
     /// Evens out the tab's splits. The server has no call for it, so every

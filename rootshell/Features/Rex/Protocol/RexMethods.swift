@@ -14,6 +14,8 @@ nonisolated struct RexNewLayout: Encodable, Sendable {
     struct Block: Encodable, Sendable {
         struct Options: Encodable, Sendable {
             var cwd: String?
+            var shell: String?
+            var command: [String]?
         }
         var flavor = "com.superlogical.terminal.shell"
         var options: Options?
@@ -24,6 +26,11 @@ nonisolated struct RexNewLayout: Encodable, Sendable {
     static func shell(cwd: String?) -> RexNewLayout {
         RexNewLayout(block: Block(options: cwd.map { Block.Options(cwd: $0) }))
     }
+
+    /// No shell startup files. If the connection drops before cleanup,
+    /// the temporary process exits on its own.
+    static let temporaryAnchor = RexNewLayout(block: Block(
+        options: .init(shell: "none", command: ["sleep", "60"])))
 }
 
 nonisolated struct RexSessionRef: Encodable, Sendable {
@@ -91,6 +98,46 @@ nonisolated struct RexNewWindow: Encodable, Sendable {
 nonisolated struct RexNewWindowResult: Decodable, Sendable {
     let windowId: String?
     let blockIds: [String]?
+}
+
+extension RexControlChannel {
+    /// Rex requires a block to create a window. Move the original PTY
+    /// beside a short-lived anchor, then remove only that anchor from the
+    /// layout, even if the server refused the move.
+    func movePaneToNewWindow(_ block: String, from source: String, in view: RexSessionView) async throws -> String {
+        guard view.movableLayer(for: block, in: source) != nil else {
+            throw RexActionFailure.refused(String(localized: "The pane layout changed."))
+        }
+        let session = view.sessionId
+        let made = try await request("session.new_window",
+            RexNewWindow(sessionId: session, layout: .temporaryAnchor, focus: false),
+            as: RexNewWindowResult.self).value
+        // Never clean up an ambiguous ID or one that was already live.
+        guard let ids = made.blockIds, ids.count == 1, let anchor = ids.first, !anchor.isEmpty,
+              !view.windows.contains(where: { $0.blocks.contains { $0.blockId == anchor } })
+        else { throw RexError.malformed("session.new_window") }
+
+        let close = RexCloseBlock(sessionId: session, blockId: anchor, undoable: false)
+        let window: String
+        do {
+            guard let id = made.windowId, !id.isEmpty, !view.windows.contains(where: { $0.windowId == id })
+            else { throw RexError.malformed("session.new_window") }
+            window = id
+            if let next = view.windowID(after: source) {
+                _ = try await request("session.move_window",
+                    RexMoveWindow(sessionId: session, windowId: window, beforeWindowId: next),
+                    as: RexEmptyPayload.self)
+            }
+            _ = try await request("session.move_block",
+                RexMoveBlock(sessionId: session, blockId: block, anchorBlockId: anchor,
+                             direction: "horizontal", side: "after"), as: RexEmptyPayload.self)
+        } catch {
+            _ = try? await request("block.close", close, as: RexEmptyPayload.self)
+            throw error
+        }
+        _ = try await request("block.close", close, as: RexEmptyPayload.self)
+        return window
+    }
 }
 
 nonisolated struct RexNewSplit: Encodable, Sendable {

@@ -268,6 +268,7 @@ extension MainView {
             }
         }
         .frame(width: TabMetrics.tabBarHeight, height: TabMetrics.tabBarHeight)
+        .background(TabHoverPreviewAnchor(tabID: nil, source: .topBar, registry: tabHoverPreview.anchors))
         .fixedSize()
         .layoutPriority(1)
     }

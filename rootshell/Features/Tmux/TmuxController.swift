@@ -11,6 +11,7 @@
 
 import Foundation
 import GhosttyKit
+import Observation
 import os
 
 private extension SSHConfig {
@@ -274,6 +275,8 @@ final class TmuxController {
     private var windowTabs: [Int: TabModel] = [:]
     /// tmux window id -> rootshell app window id hosting that projected tab.
     private var windowHostIds: [Int: String] = [:]
+    /// Keyed by pane so simultaneous breaks in different scenes stay independent.
+    private var pendingPaneBreaks: [Int: TmuxPaneBreak] = [:]
     /// tmux pane id -> the pane view rendering it.
     private var paneViews: [Int: Ghostty.TerminalView] = [:]
     /// Throttles all-pane title queries; tmux only publishes the active pane's #T.
@@ -461,7 +464,12 @@ final class TmuxController {
     }
 
     private func hostWindowId(forWindowId windowId: Int) -> String {
-        windowHostIds[windowId] ?? windowTabs[windowId]?.windowId ?? baseWindowId
+        if let existing = windowHostIds[windowId] ?? windowTabs[windowId]?.windowId { return existing }
+        if let host = pendingPaneBreaks.values.first(where: { $0.destinationWindowID == windowId })?.appWindowID,
+           TmuxWindowRegistry.tabsModel(for: host) != nil || TerminalWindowRegistry.tabsModel(for: host) != nil {
+            return host
+        }
+        return baseWindowId
     }
 
     private func hostTabsModel(forWindowId windowId: Int) -> TabsModel {
@@ -639,6 +647,13 @@ final class TmuxController {
         if logging { dbg.event("RECONCILE", "apply begin ops=\(ops.count)") }
         var batchFailed = false
         var batchFocus: (windowId: Int, paneId: Int)?
+        // ensureWindow precedes ensurePane. Resolve the host before any
+        // new tab is published, including when the reply hasn't arrived.
+        if !pendingPaneBreaks.isEmpty {
+            for case let .ensurePane(window, pane, _, _) in ops where windowTabs[window] == nil {
+                pendingPaneBreaks[pane]?.observePlacement(of: pane, in: window)
+            }
+        }
         for op in ops {
             if logging { logApplyOp(op, dbg) }
             switch op {
@@ -886,7 +901,7 @@ final class TmuxController {
             return
         }
 
-        let tab = TabModel(windowId: baseWindowId)
+        let tab = TabModel(windowId: hostWindowId(forWindowId: windowId))
         tab.title = "tmux \(windowId)"
         tab.isTmuxWindow = true
         tab.tmuxWindowId = windowId
@@ -895,11 +910,12 @@ final class TmuxController {
         // Hidden windows never take selection. (id=tmux-hidden-windows)
         tab.isHiddenTmuxWindow = hiddenWindowIds.contains(windowId)
         windowTabs[windowId] = tab
-        setHostWindowId(baseWindowId, forWindowId: windowId)
+        setHostWindowId(tab.windowId, forWindowId: windowId)
         hostModel.tabs.append(tab)
         TmuxDebugLogger.shared.event("RESTORE", "new window tab win=\(windowId) hidden=\(tab.isHiddenTmuxWindow)")
         if !tab.isHiddenTmuxWindow {
-            if consumePendingSelectNewWindow() {
+            if !pendingPaneBreaks.values.contains(where: { $0.destinationWindowID == windowId }),
+               consumePendingSelectNewWindow() {
                 hostModel.selectedTabID = tab.id
                 hostModel.pendingScrollToTabID = tab.id
             } else if hostModel.selectedTabID == nil {
@@ -950,18 +966,28 @@ final class TmuxController {
                     viewerTerminal: viewerTerminal,
                     viewerPane: viewerPane)
                 let newTab = windowTabs[windowId]
-                if let newTab { existing.containingTabID = newTab.id }
+                if let newTab {
+                    if existing.windowId != newTab.windowId {
+                        existing.retargetWindow(to: newTab.windowId)
+                        existing.setOverlayOwnsKeyboard(hostTabsModel(forWindowId: windowId).overlayOwnsKeyboard)
+                    }
+                    existing.containingTabID = newTab.id
+                }
                 TmuxDebugLogger.shared.event("PANE", "re-bound pane=\(paneId) -> win=\(windowId)")
                 // Prune it from the old tab now: a view in two split trees is a
                 // SwiftUI "repeated view" fatal error.
                 if let previousWindowId,
                    let previousTab = windowTabs[previousWindowId],
-                   previousTab !== newTab,
-                   let previousRoot = previousTab.splitTree.root,
-                   let leafNode = previousRoot.node(view: existing) {
+                   previousTab !== newTab {
                     let hadFocus = previousTab.focusedPane === existing
-                    let nextFocus = previousRoot.findNeighbor(of: leafNode)?.leftmostLeaf()
-                    previousTab.splitTree = previousTab.splitTree.remove(leafNode)
+                    // A floating pane isn't in the root. A source layout
+                    // received first may already have removed either kind.
+                    let old = previousTab.splitTree
+                    let leaf = old.node(view: existing)
+                    let neighbor = leaf.flatMap { old.root?.findNeighbor(of: $0)?.leftmostLeaf() }
+                    if let leaf { previousTab.splitTree = old.remove(leaf) }
+                    let nextFocus = neighbor ?? previousTab.splitTree.shownTerminalLeaves.first
+                        ?? previousTab.splitTree.shownLeaves.first
                     // Disarm unconditionally: a stale ready flag would grab the
                     // keyboard on reparent. (id=tmux-focus-stale-flag)
                     existing.isLogicallyFocused = false
@@ -2202,6 +2228,54 @@ final class TmuxController {
     func paneView(paneId: Int) -> Ghostty.TerminalView? { paneViews[paneId] }
     /// The layout last applied to a window, from any reconcile.
     func windowLayout(windowId: Int) -> TmuxWindowLayout? { lastAppliedLayout[windowId] }
+
+    func breakPane(_ pane: SplitPaneView, request: TmuxPaneBreak) async throws -> TabModel {
+        let id = request.paneID
+        guard pendingPaneBreaks[id] == nil, paneViews[id] === pane,
+              pane.asTerminal?.tmuxPaneBinding?.windowId == request.sourceWindowID,
+              windowTabs[request.sourceWindowID]?.windowId == request.appWindowID,
+              paneCount(inWindow: request.sourceWindowID) > 1 else {
+            throw TmuxCommandError.serverError(String(localized: "The pane layout changed."))
+        }
+        pendingPaneBreaks[id] = request
+        defer { pendingPaneBreaks.removeValue(forKey: id) }
+        let reply = try await sendCommandWithReply(request.command)
+        guard let window = pendingPaneBreaks[id]?.confirm(reply) else {
+            throw TmuxCommandError.serverError(String(localized: "tmux didn’t identify the new window."))
+        }
+        return try await waitForPlacement(of: pane, inWindow: window, floating: false)
+    }
+
+    /// The command reply and the layout arrive independently. A float
+    /// can also pass through an intermediate tiled layout.
+    func waitForPlacement(of pane: SplitPaneView, inWindow windowID: Int, floating: Bool) async throws -> TabModel {
+        let (changes, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            signal.finish()
+        }
+        defer { timeout.cancel(); signal.finish() }
+        signal.yield()
+        for await _ in changes {
+            guard isActive, weakTabsModel != nil else {
+                throw TmuxCommandError.gatewayEnded
+            }
+            // A break can reply before even the destination tab exists.
+            let match = withObservationTracking { () -> TabModel? in
+                guard let tab = windowTabs[windowID] else {
+                    _ = hostTabsModel(forWindowId: windowID).tabs
+                    return nil
+                }
+                let tree = tab.splitTree
+                guard pane.containingTabID == tab.id, tree.contains(pane),
+                      (tree.floatingLayer(containing: pane) != nil) == floating else { return nil }
+                return tab
+            } onChange: { signal.yield() }
+            if let match { return match }
+        }
+        try Task.checkCancellation()
+        throw TmuxCommandError.serverError(String(localized: "tmux hasn’t confirmed the new layout."))
+    }
 
     /// A sole tiled pane drives the window size itself; the split container
     /// skips it. Floating panes never size the window.
@@ -3675,17 +3749,6 @@ extension Ghostty.TerminalView {
         sendTmuxCommand("swap-pane -d -s %\(binding.paneId) -t %\(targetPaneId)\n", to: binding.parentSurface)
     }
 
-    /// Needs 2+ panes, or the armed select flag could capture an unrelated window.
-    @MainActor
-    func requestTmuxBreakPane() {
-        guard let binding = tmuxPaneBinding,
-              let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
-              controller.isActive,
-              controller.paneCount(inWindow: binding.windowId) >= 2 else { return }
-        controller.noteNewWindowRequest()
-        sendTmuxCommand("break-pane -s %\(binding.paneId)\n", to: binding.parentSurface)
-    }
-
     /// "@N" resolves to that window's active pane.
     @MainActor
     func requestTmuxMovePane(toWindowId targetWindowId: Int) {
@@ -3693,7 +3756,7 @@ extension Ghostty.TerminalView {
               binding.windowId != targetWindowId,
               let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
               controller.isActive else { return }
-        sendTmuxCommand("move-pane -s %\(binding.paneId) -t @\(targetWindowId)\n", to: binding.parentSurface)
+        sendTmuxCommand("move-pane -d -s %\(binding.paneId) -t @\(targetWindowId)\n", to: binding.parentSurface)
     }
 
     /// An empty title restores tmux's automatic title.

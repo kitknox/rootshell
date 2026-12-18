@@ -115,7 +115,7 @@ extension RexController {
                     comment: "Rex: floating the only pane left in a tab's layout"))
             }
             try await outcome(of: channel.send("session.float_block", RexFloatBlock(
-                sessionId: binding.sessionID, blockId: binding.blockID, bounds: [0.15, 0.12, 0.7, 0.7])))
+                sessionId: binding.sessionID, blockId: binding.blockID, bounds: RexFloatBlock.defaultBounds)))
             return
         }
         let tab = tabs.values.first { $0.id == view.containingTabID }

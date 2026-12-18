@@ -1,31 +1,54 @@
 import UIKit
 
-/// Same normalized triangular edge regions as Ghostty's macOS split drops.
+/// The center swaps the two live panes. Edges insert on that side.
 enum PaneDropZone: CaseIterable, Equatable {
-    case left, right, top, bottom
+    case left, right, top, bottom, swap
 
     static func calculate(at point: CGPoint, in bounds: CGRect) -> Self? {
         guard bounds.width > 0, bounds.height > 0, bounds.contains(point) else { return nil }
         let x = (point.x - bounds.minX) / bounds.width
         let y = (point.y - bounds.minY) / bounds.height
         let distance = min(x, 1 - x, y, 1 - y)
+        if distance >= 0.32 { return .swap }
         if distance == x { return .left }
         if distance == 1 - x { return .right }
         if distance == y { return .top }
         return .bottom
     }
 
-    var direction: SplitTree<SplitPaneView>.NewDirection {
+    var symbol: String {
+        switch self {
+        case .left: "rectangle.lefthalf.filled"
+        case .right: "rectangle.righthalf.filled"
+        case .top: "rectangle.tophalf.filled"
+        case .bottom: "rectangle.bottomhalf.filled"
+        case .swap: "arrow.left.arrow.right"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .left: String(localized: "Move Left")
+        case .right: String(localized: "Move Right")
+        case .top: String(localized: "Move Above")
+        case .bottom: String(localized: "Move Below")
+        case .swap: String(localized: "Swap Panes")
+        }
+    }
+
+    var direction: SplitTree<SplitPaneView>.NewDirection? {
         switch self {
         case .left: .left
         case .right: .right
         case .top: .up
         case .bottom: .down
+        case .swap: nil
         }
     }
 
     func previewFrame(in bounds: CGRect) -> CGRect {
         switch self {
+        case .swap: bounds
         case .left: CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width / 2, height: bounds.height)
         case .right: CGRect(x: bounds.midX, y: bounds.minY, width: bounds.width / 2, height: bounds.height)
         case .top: CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height / 2)
@@ -38,6 +61,7 @@ enum PaneDropZone: CaseIterable, Equatable {
         guard source >= 0, destination >= 0, source != destination else { return nil }
         let flags: String
         switch self {
+        case .swap: return "swap-pane -d -s %\(source) -t %\(destination)"
         case .left: flags = "-h -b"
         case .right: flags = "-h"
         case .top: flags = "-v -b"
@@ -76,12 +100,10 @@ struct HerdrPaneMoveIdentity {
     }
 }
 
-/// How a drop commits. tmux and native trees insert the source at the dropped
-/// edge; herdr has no same-tab insert primitive, so a herdr drop exchanges the
-/// two panes and the zone is only a hit test.
+/// Which placements the pane pair supports within a tab.
 enum PaneMoveKind: Equatable {
-    case insert
-    case swap
+    case insertOrSwap
+    case swapOnly
 }
 
 /// Shared by drag previews and the commit path. Never move a native leaf into a
@@ -92,21 +114,20 @@ enum PaneMoveEligibility {
         kind(source, destination) != nil
     }
 
-    /// nil when the pair cannot be rearranged at all. herdr is resolved first:
-    /// a herdr pane has no tmux binding, so it would otherwise pass as native
-    /// and the drop would silently no-op against a server-owned tree.
+    /// Resolve each server binding before considering a pair local.
     static func kind(_ source: SplitPaneView, _ destination: SplitPaneView) -> PaneMoveKind? {
         guard source !== destination,
               !source.isDetachedForFullScreen, !destination.isDetachedForFullScreen else { return nil }
         let sourceTerminal = source.asTerminal
         let destinationTerminal = destination.asTerminal
+        guard sourceTerminal?.isHerdrCorePane != true, destinationTerminal?.isHerdrCorePane != true else { return nil }
         // A Rex block moves only when its server moves it, and only beside
         // a block of its own session.
         switch (sourceTerminal?.rexPaneBinding, destinationTerminal?.rexPaneBinding) {
         case let (from?, to?):
             guard from.gatewayUUID == to.gatewayUUID, from.sessionID == to.sessionID, from.blockID != to.blockID,
                   RexController.controller(forGateway: from.gatewayUUID)?.isActive == true else { return nil }
-            return .insert
+            return .insertOrSwap
         case (nil, nil):
             break
         default:
@@ -114,7 +135,7 @@ enum PaneMoveEligibility {
         }
         switch (sourceTerminal?.herdrPaneBinding, destinationTerminal?.herdrPaneBinding) {
         case let (from?, to?):
-            return allowsHerdrSwap(from, to) ? .swap : nil
+            return allowsHerdrSwap(from, to) ? .swapOnly : nil
         case (nil, nil):
             break
         // A herdr pane and a native or tmux pane never share a tree edit.
@@ -122,8 +143,8 @@ enum PaneMoveEligibility {
             return nil
         }
         switch (sourceTerminal?.tmuxPaneBinding, destinationTerminal?.tmuxPaneBinding) {
-        case (nil, nil): return .insert
-        case let (from?, to?): return allowsTmuxMove(from, to) ? .insert : nil
+        case (nil, nil): return .insertOrSwap
+        case let (from?, to?): return allowsTmuxMove(from, to) ? .insertOrSwap : nil
         default: return nil
         }
     }

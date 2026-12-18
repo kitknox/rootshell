@@ -21,6 +21,9 @@ extension RexController {
                   request.blockID.map({ paneViews[$0]?.containingTabID == tab.id }) ?? true else {
                 throw RexActionFailure.refused("The window is no longer available")
             }
+            if tab.paneMove.isMerging, action == .open || action == .openScreen {
+                throw RexActionFailure.refused("This window is being merged into another tab.")
+            }
         }
 
         try checkAccess()
