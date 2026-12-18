@@ -278,7 +278,7 @@
 		47F11E0000000000000000B7 /* rootshell/Features/FileManager/Editor/FileEditLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47F11E0000000000000000A7 /* rootshell/Features/FileManager/Editor/FileEditLogic.swift */; };
 		47F11E0000000000000000B8 /* rootshell/Features/FileManager/Editor/FileEditorSyntax.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47F11E0000000000000000A8 /* rootshell/Features/FileManager/Editor/FileEditorSyntax.swift */; };
 		47FF768D2F33DD6900DFD408 /* TrzszSSH in Frameworks */ = {isa = PBXBuildFile; platformFilter = maccatalyst; productRef = 47TSSH0112FC00000AABB0001 /* TrzszSSH */; };
-		47FLA0032FFA0000AABB0003 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, maccatalyst, ); productRef = 47FLA0012FFA0000AABB0001 /* FluidAudio */; };
+		47FLA0032FFA0000AABB0003 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, maccatalyst, xros, ); productRef = 47FLA0012FFA0000AABB0001 /* FluidAudio */; };
 		47FLA0042FFA0000AABB0004 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; platformFilter = maccatalyst; productRef = 47FLA0022FFA0000AABB0002 /* FluidAudio */; };
 		47FONT022ED92ABC009B57F8 /* fonts in CopyFiles */ = {isa = PBXBuildFile; fileRef = 47FONT012ED92ABC009B57F8 /* fonts */; };
 		47IOS0032FA00000AABB0003 /* ios_system in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47IOS0012FA00000AABB0001 /* ios_system */; };
@@ -7392,7 +7392,7 @@
 			repositoryURL = "https://github.com/kitknox/fluidaudio-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = "0.17.4-rootshell.2";
+				version = "0.17.4-rootshell.3";
 			};
 		};
 		47HLX0002FD00000AABB0000 /* XCRemoteSwiftPackageReference "helix-rootshell" */ = {

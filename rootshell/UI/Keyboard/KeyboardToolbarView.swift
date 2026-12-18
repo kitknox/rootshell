@@ -605,6 +605,9 @@ class KeyboardToolbarView: UIView {
     /// Callbacks for the pane zoom buttons
     var onChoosePaneToZoomRequested: (() -> Void)?
     var onTogglePaneZoomRequested: (() -> Void)?
+    var onDictationRequested: () -> Void = {
+        NotificationCenter.default.post(name: .toggleDictation, object: nil)
+    }
 
     /// Callback when new connection button is tapped
     var onNewConnectionRequested: (() -> Void)?
@@ -1639,6 +1642,7 @@ class KeyboardToolbarView: UIView {
         case .dictation:
             guard DictationSupport.isEnabled else { return nil }
             let button = KeyboardSymbolButton(key: keyID.keyValue, display: .icon("mic"), sizes: sizes)
+            button.accessibilityLabel = keyID.displayName
             button.delegate = self
             return button
         case .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff:
@@ -2672,7 +2676,7 @@ extension KeyboardToolbarView: KeyboardButtonDelegate {
             return
         }
         if key == KeyID.dictation.keyValue {
-            NotificationCenter.default.post(name: .toggleDictation, object: nil)
+            onDictationRequested()
             return
         }
         if key == "__arrowDrawer__" {

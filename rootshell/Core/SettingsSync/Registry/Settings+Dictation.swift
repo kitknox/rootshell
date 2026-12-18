@@ -3,12 +3,12 @@
 //  rootshell
 //
 //  On-device dictation (FluidAudio Parakeet and SenseVoice) keys. Registered in every build;
-//  the feature itself is compiled out of China and visionOS builds.
+//  the feature itself is compiled out of China builds.
 //
 
 import Foundation
 
-/// On-device dictation needs FluidAudio, which is not linked into China or visionOS builds.
+/// On-device dictation needs FluidAudio, which is not linked into China builds.
 nonisolated enum DictationSupport {
     #if canImport(FluidAudio) && !CHINA_BUILD
     static let isCompiled = true

@@ -60,6 +60,11 @@ struct DictationSettingsView: View {
             return String(localized: "Speech is recognized by \(model.displayName) on this Mac; audio never leaves it. Press \(chord) or choose Shell › Dictation.")
         }
         return String(localized: "Speech is recognized by \(model.displayName) on this Mac; audio never leaves it. Choose Shell › Dictation to start.")
+        #elseif os(visionOS)
+        if let chord {
+            return String(localized: "\(model.displayName) recognizes speech locally. Audio never leaves this device. Tap the Dictation mic in the toolbar, choose Dictation from the terminal context menu, or press \(chord) on a hardware keyboard.")
+        }
+        return String(localized: "\(model.displayName) recognizes speech locally. Audio never leaves this device. Tap the Dictation mic in the toolbar or choose Dictation from the terminal context menu.")
         #else
         if let chord {
             return String(localized: "Speech is recognized by \(model.displayName) on this device; audio never leaves it. Swipe left on the terminal keyboard, add the Dictation toolbar key, or press \(chord) on a hardware keyboard.")

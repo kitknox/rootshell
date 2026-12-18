@@ -43,6 +43,7 @@ struct KeyboardToolbarOrnament: View {
 // MARK: - UIViewRepresentable
 
 struct KeyboardToolbarRepresentable: UIViewRepresentable {
+    @Setting(Settings.Dictation.enabled) private var dictationEnabled
     let focusedTerminal: Ghostty.TerminalView?
     let focusedPane: SplitPaneView?
     let onDismiss: () -> Void
@@ -77,6 +78,10 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
 
         toolbar.onPasteRequested = { [weak coordinator] in
             coordinator?.focusedTerminal?.paste(nil)
+        }
+
+        toolbar.onDictationRequested = { [weak coordinator] in
+            coordinator?.focusedTerminal?.menuToggleDictation(nil)
         }
 
         toolbar.onToggleFullScreenRequested = { [weak toolbar] in
@@ -166,6 +171,10 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
         coordinator.focusedTerminal = terminal
         coordinator.focusedPane = focusedPane
         toolbar.context = (focusedPane as? any RemoteScreenPane)?.keyboardToolbarContext ?? .terminal
+        if coordinator.dictationEnabled != dictationEnabled {
+            coordinator.dictationEnabled = dictationEnabled
+            toolbar.rebuildForCurrentWidth()
+        }
 
         // Give the terminal a back-reference for clearOneShotModifiers
         terminal?.externalToolbar = toolbar
@@ -175,6 +184,7 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
     // MARK: - Coordinator
 
     class Coordinator: KeyboardButtonDelegate {
+        var dictationEnabled: Bool?
         weak var focusedTerminal: Ghostty.TerminalView?
         weak var focusedPane: SplitPaneView?
         weak var toolbar: KeyboardToolbarView?

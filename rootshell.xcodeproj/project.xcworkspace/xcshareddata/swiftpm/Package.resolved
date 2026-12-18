@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/fluidaudio-rootshell.git",
       "state" : {
-        "revision" : "bc3521103941a5e4b395604bc4402274210c68d8",
-        "version" : "0.17.4-rootshell.2"
+        "revision" : "942bd09058e151eb912f428a47ad384367c5c204",
+        "version" : "0.17.4-rootshell.3"
       }
     },
     {
