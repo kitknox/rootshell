@@ -84,7 +84,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
     }
 
     private var character: Bool { if case .text = key.action { return true }; return false }
-    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer: return true; default: return false } }
+    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer, .nextLayout: return true; default: return false } }
     private var role: Art.Role { small ? .toolbar : (character && !drawer ? .letter : .utility) }
     /// Neon Grid bends Return from its one warm tube.
     private var tone: Art.Neon.Tone {

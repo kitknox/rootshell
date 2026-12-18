@@ -815,6 +815,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     /// shows; nil follows the default. It travels in the presentation state
     /// and is never written to Settings.
     private var chosenLayout: Model.Layout?
+    /// A layout chosen while a finger holds a modifier, until that finger lifts.
+    private var pendingLayout = Model.PendingLayout()
     // English-only text models stay off for other layouts.
     private var suggestionsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchSuggestions)
         && SettingsStore.shared.value(Settings.Keyboard.touchLayout).usesEnglishTextModels
@@ -879,6 +881,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
     }
     private var contacts: [ObjectIdentifier: Contact] = [:]
+    /// A finger is on a modifier, or on a key that types when it lifts.
+    private var fingersDown: Bool { modifierState.isHolding || !contacts.isEmpty }
     private var lastTextDown = -TimeInterval.infinity
     private var lastRelease: (point: CGPoint, time: TimeInterval)?
     private var canSend: Bool {
@@ -1109,7 +1113,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         // The key types nothing, so it needs no terminal to send to.
         layoutMenuButton.addAction(UIAction { [weak self] _ in
             guard let self, !self.layoutMenuButton.showedMenu else { return }
-            self.selectLayout(self.layout.next(in: self.enabledLayouts))
+            self.selectLayout(self.pendingLayout.next(after: self.layout, in: self.enabledLayouts))
         }, for: .primaryActionTriggered)
         addSubview(layoutMenuButton)
         grabber.setImage(UIImage(systemName: "ellipsis"), for: .normal)
@@ -1381,6 +1385,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     /// The host or the field it types into changed, and with it whether
     /// only Latin letters belong.
     func hostInputDidChange() {
+        // A layout that waited was chosen for what the keyboard typed into before.
+        if pendingLayout.layout != nil {
+            pendingLayout.cancel()
+            layoutKeyCap?.selected = false
+        }
         guard (host?.touchKeyboardTakesLatinOnly == true) != latinOnly else { return }
         refreshSettings()
     }
@@ -2558,6 +2567,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 } else {
                     modifierState.end(mod, at: touch.timestamp, cancelled: cancelled || !releases(contact.initial, at: point))
                 }
+                if cancelled { pendingLayout.cancel() }
                 publishModifiers()
                 if let doublePress { onModifierDoublePress?(KeyModifiers(rawValue: doublePress.rawValue)) }
             } else if !cancelled, canSend {
@@ -2577,9 +2587,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 }
             }
         }
+        // A cancelled touch is no lift: with no modifier left to wait for, the
+        // layout that waited goes too.
+        if cancelled, !modifierState.isHolding { pendingLayout.cancel() }
         accents.isHidden = !contacts.values.contains { $0.accent }
         updateModifierAppearance()
         refreshContactFeedback()
+        showPendingLayoutIfIdle()
     }
 
     /// Hit frames are shifted from the visible caps, so accept either.
@@ -2608,6 +2622,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 } else {
                     modifierState.end(modifier, at: touch.timestamp, cancelled: true)
                 }
+                pendingLayout.cancel()
                 publishModifiers()
             }
             return false
@@ -2617,6 +2632,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
 
     func cancelInteraction(preservingModifiers: Bool = false, preservingSuggestions: Bool = false) {
         hidePageIndicator()
+        // Every hold ends here, and a layout that waited for one goes with it.
+        pendingLayout.cancel()
         let drawerContacts = contacts.values.filter { $0.drawerDrag != nil }
         contacts.values.forEach { $0.task?.cancel(); $0.initial.pressed = false; $0.current?.pressed = false }
         contacts.removeAll()
@@ -2674,6 +2691,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         for cap in controls + rows.flatMap({ $0 }) + allToolbarRowButtons.map(\.keycap) {
             if cap.key.action == .drawer { cap.selected = toolbarDrawerState != .closed }
+            // The layout key stays lit while its layout waits for a held modifier.
+            if cap.key.action == .nextLayout { cap.selected = pendingLayout.layout != nil }
             switch cap.key.action {
             case .key("\u{1b}"): cap.setSymbol(glyphsEnabled ? "escape" : nil)
             case .key("\t"): cap.setSymbol(glyphsEnabled ? "arrow.right.to.line" : nil)
@@ -2736,7 +2755,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             else if key.title == "123" { showKeyPage(.numbers) }
             else { showKeyPage(.letters) }
         case .switchKeyboard: cancelInteraction(); onSwitchKeyboard?()
-        case .nextLayout: selectLayout(layout.next(in: enabledLayouts))
+        case .nextLayout: selectLayout(pendingLayout.next(after: layout, in: enabledLayouts))
         case .drawer:
             toggleToolbarDrawer()
         case .dismiss: cancelInteraction(); onDismiss?()
@@ -3083,14 +3102,32 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
 
     /// Shows one of the enabled layouts, from the layout key or either menu.
     /// That is this keyboard's state, per tab or per window like its page:
-    /// Settings and the config file are not written.
+    /// Settings and the config file are not written. While a finger holds a
+    /// modifier the layout waits for it: the rebuild would end the hold, and
+    /// until then the keys go on sending what they show.
     private func selectLayout(_ layout: Model.Layout) {
+        let waited = pendingLayout.layout != nil
+        let shown = pendingLayout.request(layout, showing: self.layout, holding: modifierState.isHolding,
+                                          fingersDown: fingersDown)
+        // The layout key is lit while its layout waits.
+        if (pendingLayout.layout != nil) != waited { layoutKeyCap?.selected = !waited }
+        if let shown { showLayout(shown) }
+    }
+
+    private func showLayout(_ layout: Model.Layout) {
         guard layout != self.layout else { return }
         // A new layout opens on its letters, as Apple's keyboards do.
         if page != .letters { showKeyPage(.letters) }
         chosenLayout = layout
         refreshSettings()
         UIAccessibility.post(notification: .announcement, argument: layout.displayName)
+    }
+
+    /// Shows the layout that waited for a modifier, once every finger is up:
+    /// a letter still down was pressed on the layout it saw.
+    private func showPendingLayoutIfIdle() {
+        guard let layout = pendingLayout.release(fingersDown: fingersDown) else { return }
+        showLayout(layout)
     }
 
     /// What picking a layout outside the enabled ones would save; nil when
@@ -3532,6 +3569,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let touch = event.touches(for: button)?.first
         endMiddleSweep(from: button, cancelled: false, at: touch?.timestamp,
                        point: toolbarMiddleRow.flatMap { touch?.location(in: $0) })
+        showPendingLayoutIfIdle()
     }
 
     private func endMiddleSweep(from button: TerminalTouchDrawerButton, cancelled: Bool,
@@ -3546,6 +3584,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let dropped = cancelled || !onKey
         let doublePress = dropped ? nil : modifierState.heldSweepDoublePress(sweep.modifiers, holding: holding)
         modifierState.endSweep(sweep.modifiers, at: time, holding: holding, cancelled: dropped)
+        if cancelled { pendingLayout.cancel() }
         publishModifiers()
         if let doublePress { onModifierDoublePress?(KeyModifiers(rawValue: doublePress.rawValue)) }
     }

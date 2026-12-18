@@ -413,6 +413,36 @@ nonisolated extension TerminalTouchKeyboardModel {
             ],
         ]
     }
+
+    /// A layout chosen while a finger holds a modifier. It waits for that
+    /// finger: until then the keys go on sending what they show.
+    struct PendingLayout: Equatable, Sendable {
+        private(set) var layout: Layout?
+
+        /// The layout key's next step, from the layout that waits if one does.
+        func next(after showing: Layout, in layouts: [Layout]) -> Layout {
+            (layout ?? showing).next(in: layouts)
+        }
+
+        /// The layout to show now; nil when it waits, or is the one showing. It
+        /// waits for a held modifier, and once one waits, for every finger: a
+        /// letter still down was pressed on the layout it saw.
+        mutating func request(_ layout: Layout, showing: Layout, holding: Bool, fingersDown: Bool) -> Layout? {
+            let waits = holding || (self.layout != nil && fingersDown)
+            let changes = layout != showing
+            self.layout = waits && changes ? layout : nil
+            return waits || !changes ? nil : layout
+        }
+
+        /// The layout that waited, once no finger is down.
+        mutating func release(fingersDown: Bool) -> Layout? {
+            guard !fingersDown, let layout else { return nil }
+            self.layout = nil
+            return layout
+        }
+
+        mutating func cancel() { layout = nil }
+    }
 }
 
 nonisolated extension UIKeyboardType {

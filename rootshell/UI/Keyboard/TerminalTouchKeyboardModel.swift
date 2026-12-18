@@ -295,6 +295,8 @@ nonisolated enum TerminalTouchKeyboardModel {
 
         var rawValue: Int { oneShot.union(locked).union(held).reduce(0) { $0 | $1.rawValue } }
         func isActive(_ modifier: Modifier) -> Bool { rawValue & modifier.rawValue != 0 }
+        /// A finger is down on a modifier.
+        var isHolding: Bool { !held.isEmpty }
 
         mutating func begin(_ modifier: Modifier) {
             held.insert(modifier)

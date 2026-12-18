@@ -1039,6 +1039,174 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertTrue(modifiers.isActive(.alt))
     }
 
+    func testTheLayoutKeyWaitsForAHeldModifier() {
+        var pending = Model.PendingLayout()
+        // With no finger on a modifier the layout shows at once.
+        XCTAssertEqual(pending.request(.ukrainian, showing: .us, holding: false, fingersDown: false), .ukrainian)
+        XCTAssertNil(pending.layout)
+        XCTAssertNil(pending.request(.us, showing: .us, holding: false, fingersDown: false))
+        // With one it waits, through every finger still down.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        XCTAssertNil(pending.release(fingersDown: true))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        // The key steps on from the layout that waits, and a later choice
+        // replaces it. Back on the layout showing, nothing waits.
+        let layouts: [Model.Layout] = [.us, .ukrainian, .german]
+        XCTAssertEqual(pending.next(after: .us, in: layouts), .german)
+        XCTAssertNil(pending.request(.german, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.layout, .german)
+        XCTAssertEqual(pending.next(after: .us, in: layouts), .us)
+        XCTAssertNil(pending.request(.us, showing: .us, holding: true, fingersDown: true))
+        XCTAssertNil(pending.layout)
+        XCTAssertEqual(pending.next(after: .us, in: [.us, .ukrainian]), .ukrainian)
+        // It shows once, when the last finger lifts.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.release(fingersDown: false), .ukrainian)
+        XCTAssertNil(pending.release(fingersDown: false))
+        // A cancelled hold takes it along.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        pending.cancel()
+        XCTAssertNil(pending.release(fingersDown: false))
+        // A choice made with no finger left does not wait behind an older one.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertEqual(pending.request(.german, showing: .us, holding: false, fingersDown: false), .german)
+        XCTAssertNil(pending.layout)
+        // Once the modifier has lifted, a letter still down keeps a new choice
+        // waiting as it kept the first, and the layout showing ends the wait.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: true, fingersDown: true))
+        XCTAssertNil(pending.request(.german, showing: .us, holding: false, fingersDown: true))
+        XCTAssertEqual(pending.layout, .german)
+        XCTAssertNil(pending.release(fingersDown: true))
+        XCTAssertNil(pending.request(.us, showing: .us, holding: false, fingersDown: true))
+        XCTAssertNil(pending.layout)
+        // With nothing waiting, a finger on a letter holds no choice back.
+        XCTAssertEqual(pending.request(.ukrainian, showing: .us, holding: false, fingersDown: true), .ukrainian)
+        XCTAssertNil(pending.layout)
+    }
+
+    func testAChordTypedWhileALayoutWaitsLatchesNothing() {
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        // Alt latched and Shift locked. Neither is a finger on a key: the
+        // layout key does not wait for them.
+        modifiers.begin(.alt)
+        modifiers.end(.alt, at: 1)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2)
+        modifiers.begin(.shift)
+        modifiers.end(.shift, at: 2.2)
+        XCTAssertEqual(modifiers.oneShot, [.alt])
+        XCTAssertEqual(modifiers.locked, [.shift])
+        XCTAssertFalse(modifiers.isHolding)
+        XCTAssertEqual(
+            pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding),
+            .ukrainian)
+        XCTAssertNil(pending.layout)
+        // A finger on the toolbar's Ctrl.
+        modifiers.begin(.control)
+        XCTAssertTrue(modifiers.isHolding)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        // The layout key.
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        // A letter goes down and up on the layout still showing: one chord.
+        let captured = modifiers.rawValue
+        XCTAssertEqual(captured, 11)
+        modifiers.consume(captured)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        XCTAssertEqual(modifiers.rawValue, 9)
+        // Ctrl lifts after a rest. It made a chord, so it neither latches nor locks.
+        modifiers.endSweep(sweep.modifiers, at: 10.4, holding: sweep.holding(at: 10.4))
+        XCTAssertEqual(modifiers.rawValue, 8)
+        XCTAssertTrue(modifiers.oneShot.isEmpty)
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding), .ukrainian)
+        // Showing the layout cancels as any rebuild does.
+        modifiers.cancelHeld()
+        XCTAssertEqual(modifiers.locked, [.shift])
+        XCTAssertEqual(modifiers.rawValue, 8)
+    }
+
+    func testAModifierLiftedWithoutAChordLatchesBeforeItsLayoutShows() {
+        // A tap's worth of Ctrl on the toolbar latches for the next key.
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertEqual(modifiers.oneShot, [.control])
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding), .ukrainian)
+        modifiers.cancelHeld()
+        XCTAssertEqual(modifiers.oneShot, [.control])
+        modifiers.consume(modifiers.rawValue)
+        XCTAssertEqual(modifiers.rawValue, 0)
+        // A rest on it locks.
+        var rested = Model.Modifiers()
+        rested.begin(.control)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: rested.isHolding, fingersDown: rested.isHolding))
+        rested.endSweep(sweep.modifiers, at: 10.5, holding: sweep.holding(at: 10.5))
+        XCTAssertEqual(rested.locked, [.control])
+        XCTAssertEqual(pending.release(fingersDown: rested.isHolding), .ukrainian)
+        // Shift on the typing rows has no sweep.
+        var shift = Model.Modifiers()
+        shift.begin(.shift)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: shift.isHolding, fingersDown: shift.isHolding))
+        shift.end(.shift, at: 1)
+        XCTAssertEqual(shift.oneShot, [.shift])
+        XCTAssertEqual(pending.release(fingersDown: shift.isHolding), .ukrainian)
+    }
+
+    func testAWaitingLayoutLetsALetterStillDownFinishItsChord() {
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        let sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        // The letter goes down under Ctrl, and Ctrl lifts first.
+        let captured = modifiers.rawValue
+        var letterDown = true
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1))
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding || letterDown))
+        XCTAssertEqual(pending.layout, .ukrainian)
+        // The layout key again, before the letter lifts: the next layout
+        // waits for the letter as the first did.
+        XCTAssertFalse(modifiers.isHolding)
+        let next = pending.next(after: .us, in: [.us, .ukrainian, .german])
+        XCTAssertEqual(next, .german)
+        XCTAssertNil(pending.request(next, showing: .us, holding: modifiers.isHolding,
+                                     fingersDown: modifiers.isHolding || letterDown))
+        XCTAssertEqual(pending.layout, .german)
+        // The letter lifts as the chord it was pressed as, and then the layout shows.
+        modifiers.consume(captured)
+        letterDown = false
+        XCTAssertEqual(captured, 1)
+        XCTAssertEqual(modifiers.rawValue, 0)
+        XCTAssertEqual(pending.release(fingersDown: modifiers.isHolding || letterDown), .german)
+    }
+
+    func testACancelledModifierDropsItsWaitingLayout() {
+        // One touch swept across Ctrl and Alt, as in the toolbar's scrolling row.
+        var modifiers = Model.Modifiers()
+        var pending = Model.PendingLayout()
+        modifiers.begin(.control)
+        var sweep = Model.ModifierSweep("ctrl", modifier: .control, at: 10)
+        XCTAssertTrue(sweep.hover("alt", modifier: .alt, at: 10.05))
+        modifiers.begin(.alt)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        pending.cancel()
+        modifiers.endSweep(sweep.modifiers, at: 10.1, holding: sweep.holding(at: 10.1), cancelled: true)
+        XCTAssertEqual(modifiers.rawValue, 0)
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        // A rebuild that ends every hold.
+        modifiers.begin(.control)
+        XCTAssertNil(pending.request(.ukrainian, showing: .us, holding: modifiers.isHolding, fingersDown: modifiers.isHolding))
+        pending.cancel()
+        modifiers.cancelHeld()
+        XCTAssertNil(pending.release(fingersDown: modifiers.isHolding))
+        XCTAssertEqual(modifiers.rawValue, 0)
+    }
+
     func testKeyContrastAcrossAppearancePressedAndLockedStates() {
         func luminance(_ white: Double) -> Double {
             white <= 0.04045 ? white / 12.92 : pow((white + 0.055) / 1.055, 2.4)

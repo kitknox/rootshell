@@ -50,7 +50,7 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
     }
 
     private var character: Bool { if case .text = key.action { return true }; return false }
-    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer: return true; default: return false } }
+    private var supportsSelection: Bool { switch key.action { case .modifier, .drawer, .nextLayout: return true; default: return false } }
     private var role: Art.Role { small ? .toolbar : (character && !drawer ? .letter : .utility) }
     private var motionAllowed: Bool {
         !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
