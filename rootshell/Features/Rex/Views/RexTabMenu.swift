@@ -36,15 +36,21 @@ private struct PaneMenuTouch: UIGestureRecognizerRepresentable {
 }
 #endif
 
+extension TabModel {
+    /// Refresh the menu from the row's existing hover handler. A second
+    /// nested hover region can intercept the preview's enter/exit events.
+    func refreshPaneMenuOnHover(_ inside: Bool) {
+        if inside && isRexWindow { paneMove.menuRevision &+= 1 }
+    }
+}
+
 extension View {
-    /// Refresh the cached tab menu before a secondary click or long press.
+    /// Touch has no hover, so refresh on touch-down too.
     /// Live title observation would rebuild it while the user navigates it.
     @ViewBuilder
-    func refreshPaneMenu(on tab: TabModel) -> some View {
+    func refreshPaneMenuOnTouch(on tab: TabModel) -> some View {
         if tab.isRexWindow {
-            self.onHover { inside in
-                if inside { tab.paneMove.menuRevision &+= 1 }
-            }
+            self
             #if !os(visionOS)
             .gesture(PaneMenuTouch(state: tab.paneMove))
             #endif

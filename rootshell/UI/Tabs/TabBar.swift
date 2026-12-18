@@ -1489,7 +1489,10 @@ struct TabBarItem: View, Equatable {
             showHealthIndicator: sshHealthMonitoringEnabled
                 && tab.connectionHealth?.quality == .poor,
             keyboardShortcut: keyboardShortcut,
-            onHoverChange: onHover,
+            onHoverChange: { inside in
+                onHover(inside)
+                tab.refreshPaneMenuOnHover(inside)
+            },
             previewAnchors: previewAnchors,
             trackFrame: usesTitlebarTabs,
             hasThemeOverride: hasThemeOverride,
@@ -1511,7 +1514,7 @@ struct TabBarItem: View, Equatable {
             usesTitlebarTabs: usesTitlebarTabs,
             position: position
         )
-        .refreshPaneMenu(on: tab)
+        .refreshPaneMenuOnTouch(on: tab)
     }
 }
 

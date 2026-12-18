@@ -32,8 +32,6 @@ struct TabHoverPreviewExposeHandoff {
 @MainActor
 @Observable
 final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, PreviewRenderingParticipant {
-    /// First show waits; switching between tabs while up is instant.
-    static let showDelay: UInt64 = 380_000_000
     /// Grace to cross the gap from the tab into the card (and back).
     static let hideDelay: UInt64 = 140_000_000
 
@@ -74,9 +72,7 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
     // MARK: Private
 
     @ObservationIgnored private var card: TabHoverPreviewView?
-    @ObservationIgnored private var hoveredTabID: UUID?
-    @ObservationIgnored private var hoveredSource: TabHoverPreviewSource = .topBar
-    @ObservationIgnored private var hoverBeganAt: CFTimeInterval?
+    @ObservationIgnored private var hover: TabHoverInput?
     @ObservationIgnored private var previewedSource: TabHoverPreviewSource = .topBar
     @ObservationIgnored private var pointerInsideCard = false
     @ObservationIgnored private var isHandingOff = false
@@ -110,8 +106,11 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
     }
 
     func dismissPreviewForBackground() {
-        hoveredTabID = nil
-        hoverBeganAt = nil
+        resetHover()
+    }
+
+    func resetHover() {
+        hover = nil
         hide(animated: false)
     }
 
@@ -127,7 +126,7 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
         // scheduleShow preserves the original hover start time; scheduleHide
         // gives the pointer the normal grace period to return to the card.
         reevaluateActivation()
-        if hoveredTabID == nil, !pointerInsideCard { scheduleHide() }
+        if hover == nil, !pointerInsideCard { scheduleHide() }
         if isShowing { startDisplayLink() }
     }
 
@@ -162,11 +161,18 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
     /// MainView's host can appear more than once during its lifetime.
     func startObservingActivationInputs() {
         if modifierObservationTask == nil {
+            #if targetEnvironment(macCatalyst)
+            ModifierFlagsMonitor.installIfNeeded()
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(modifierFlagsChanged(_:)),
+                name: ModifierFlagsMonitor.didChange, object: nil
+            )
+            #endif
             let stream = KeyboardTracker.shared.hardwareModifierStateDidChangeStream()
             modifierObservationTask = Task { @MainActor [weak self] in
-                for await flags in stream {
+                for await _ in stream {
                     guard !Task.isCancelled, let self else { return }
-                    self.hardwareModifiersChanged(flags)
+                    self.refreshModifiers()
                 }
             }
         }
@@ -192,33 +198,13 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
         if isHovered {
             hideTask?.cancel()
             hideTask = nil
-            if hoveredTabID != tabID || hoveredSource != source {
-                hoverBeganAt = CACurrentMediaTime()
+            if hover?.matches(tabID, source) != true {
+                hover = TabHoverInput(tabID: tabID, source: source, beganAt: CACurrentMediaTime())
             }
-            hoveredTabID = tabID
-            hoveredSource = source
-            if previewedTabID == tabID, previewedSource == source {
-                showTask?.cancel()
-                showTask = nil
-                return
-            }
-            showTask?.cancel()
-            guard activationIsSatisfied else {
-                showTask = nil
-                if previewedTabID != nil { hide(animated: true) }
-                return
-            }
-            if previewedTabID != nil {
-                // Already up: slide to the neighbor without a delay.
-                showTask = nil
-                present(tabID, source: source)
-                return
-            }
-            scheduleShow(tabID: tabID, source: source)
+            reevaluateActivation()
         } else {
-            guard hoveredTabID == tabID, hoveredSource == source else { return }
-            hoveredTabID = nil
-            hoverBeganAt = nil
+            guard hover?.matches(tabID, source) == true else { return }
+            hover = nil
             showTask?.cancel()
             showTask = nil
             scheduleHide()
@@ -229,16 +215,25 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
         activation().isSatisfied(by: hardwareModifierFlags)
     }
 
-    private func hardwareModifiersChanged(_ flags: UIKeyModifierFlags) {
-        let wasSatisfied = activationIsSatisfied
-        hardwareModifierFlags = flags
-        guard wasSatisfied != activationIsSatisfied else { return }
-        reevaluateActivation()
+    #if targetEnvironment(macCatalyst)
+    @objc private func modifierFlagsChanged(_ notification: Notification) {
+        refreshModifiers()
+    }
+    #endif
+
+    private func refreshModifiers() {
+        guard hover != nil || isShowing else { return }
+        // A queued keyboard callback may predate a newer flagsChanged event.
+        // Treat both as a signal to read the current physical chord.
+        let flags = KeyboardTracker.previewModifierFlags
+        guard hardwareModifierFlags != flags else { return }
+        reevaluateActivation(flags: flags)
     }
 
-    private func reevaluateActivation() {
+    private func reevaluateActivation(flags: UIKeyModifierFlags? = nil) {
         guard !Ghostty.isSecureDrawProhibitedAtomic else { return }
-        guard !isHandingOff else { return }
+        guard !isHandingOff, paneDropPreview == nil else { return }
+        hardwareModifierFlags = flags ?? KeyboardTracker.previewModifierFlags
         guard isEnabled(), activationIsSatisfied else {
             showTask?.cancel()
             showTask = nil
@@ -246,28 +241,29 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
             return
         }
 
-        guard previewedTabID == nil, let tabID = hoveredTabID else { return }
-        scheduleShow(tabID: tabID, source: hoveredSource)
-    }
-
-    private func scheduleShow(tabID: UUID, source: TabHoverPreviewSource) {
+        guard let hover else { return }
         showTask?.cancel()
         showTask = nil
-        guard !Ghostty.isSecureDrawProhibitedAtomic,
-              isEnabled(), canPresent(source), activationIsSatisfied else { return }
-        let elapsed = hoverBeganAt.map { max(0, CACurrentMediaTime() - $0) } ?? 0
-        let delay = max(0, Double(Self.showDelay) / 1_000_000_000 - elapsed)
-        if delay == 0 {
-            present(tabID, source: source)
+        if previewedTabID == hover.tabID, previewedSource == hover.source { return }
+        guard canPresent(hover.source) else {
+            if isShowing { hide(animated: true) }
             return
         }
+        let delay = hover.showDelay(at: CACurrentMediaTime(), isShowing: isShowing)
+        if delay == 0 {
+            present(hover.tabID, source: hover.source)
+        } else {
+            scheduleShow(hover, after: UInt64(delay * 1_000_000_000), retries: 3)
+        }
+    }
+
+    private func scheduleShow(_ target: TabHoverInput, after delay: UInt64, retries: Int) {
         showTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let self,
+                  self.hover?.matches(target.tabID, target.source) == true else { return }
             self.showTask = nil
-            guard self.hoveredTabID == tabID, self.hoveredSource == source,
-                  self.activationIsSatisfied else { return }
-            self.present(tabID, source: source)
+            self.present(target.tabID, source: target.source, retries: retries)
         }
     }
 
@@ -278,7 +274,7 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
         if inside {
             hideTask?.cancel()
             hideTask = nil
-        } else if hoveredTabID == nil {
+        } else if hover == nil {
             scheduleHide()
         }
     }
@@ -291,19 +287,28 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
             try? await Task.sleep(nanoseconds: Self.hideDelay)
             guard !Task.isCancelled, let self else { return }
             self.hideTask = nil
-            guard self.hoveredTabID == nil, !self.pointerInsideCard, !self.pinchActive else { return }
+            guard self.hover == nil, !self.pointerInsideCard, !self.pinchActive else { return }
             self.hide(animated: true)
         }
     }
 
     // MARK: - Presentation
 
-    private func present(_ tabID: UUID, source: TabHoverPreviewSource) {
+    private func present(_ tabID: UUID, source: TabHoverPreviewSource, retries: Int = 3) {
         guard !Ghostty.isSecureDrawProhibitedAtomic else { return }
+        hardwareModifierFlags = KeyboardTracker.previewModifierFlags
         guard isEnabled(), activationIsSatisfied, canPresent(source),
               let tabsModel, let tab = tabsModel.tab(withID: tabID),
-              tabsModel.selectedTabID != tabID,
-              let anchor = anchors.windowFrame(for: tabID, source: source) else {
+              tabsModel.selectedTabID != tabID else {
+            if isShowing { hide(animated: true) }
+            return
+        }
+        guard let anchor = anchors.windowFrame(for: tabID, source: source) else {
+            // SwiftUI can deliver enter before the row's background has a window.
+            if retries > 0, let hover, hover.matches(tabID, source) {
+                scheduleShow(hover, after: 20_000_000, retries: retries - 1)
+                return
+            }
             if previewedTabID != nil, !isHandingOff { hide(animated: true) }
             return
         }
@@ -495,7 +500,7 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
             Self.storeZoom(zoom)
             card.showZoomReadout(zoom)
             card.hideZoomReadout(after: 1.0)
-            if hoveredTabID == nil, !pointerInsideCard { scheduleHide() }
+            if hover == nil, !pointerInsideCard { scheduleHide() }
         default:
             break
         }
@@ -518,17 +523,5 @@ final class TabHoverPreviewController: NSObject, UIGestureRecognizerDelegate, Pr
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
         true
-    }
-}
-
-private extension TabHoverPreviewActivation {
-    func isSatisfied(by flags: UIKeyModifierFlags) -> Bool {
-        switch self {
-        case .always: return true
-        case .shift: return flags == .shift
-        case .command: return flags == .command
-        case .option: return flags == .alternate
-        case .control: return flags == .control
-        }
     }
 }

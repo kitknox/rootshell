@@ -12,12 +12,6 @@
 import SwiftUI
 import UIKit
 
-/// Which tab surface a hover came from; each mounts its own anchor per tab.
-enum TabHoverPreviewSource: Hashable {
-    case topBar
-    case sidebar
-}
-
 @MainActor
 final class TabHoverPreviewAnchorRegistry {
     private struct Key: Hashable {
@@ -52,7 +46,7 @@ final class TabHoverPreviewAnchorRegistry {
     /// bottom tab bar. A scrolled-off button cannot receive a drop through
     /// the fixed controls at the ends of its scroll view.
     func dropTarget(at point: CGPoint, in window: UIWindow) -> (destination: PaneTabMove.Destination, source: TabHoverPreviewSource, frame: CGRect)? {
-        for (key, entries) in anchors {
+        for (key, entries) in anchors where key.source.acceptsPaneDrops {
             for entry in entries {
                 guard let view = entry.view, view.window === window, !view.bounds.isEmpty else { continue }
                 var rect = view.convert(view.bounds, to: window)

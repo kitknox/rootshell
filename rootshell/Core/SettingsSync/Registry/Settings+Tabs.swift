@@ -7,13 +7,7 @@
 
 import Foundation
 
-enum TabHoverPreviewActivation: String, CaseIterable, Sendable {
-    case always
-    case shift
-    case command
-    case option
-    case control
-
+extension TabHoverPreviewActivation {
     var displayName: String {
         switch self {
         case .always: return String(localized: "Always", comment: "Tab hover preview activation")

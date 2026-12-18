@@ -31,7 +31,7 @@ extension MainView {
         // The floating sidebar counts as a sheet, except to its own rows,
         // which are a preview surface; a top-bar card still yields to it.
         previews.canPresent = { source in
-            let sheetBlocks = source == .sidebar ? isSheetPresentedBesidesFloatingTabSidebar : isAnySheetPresented
+            let sheetBlocks = source != .topBar ? isSheetPresentedBesidesFloatingTabSidebar : isAnySheetPresented
             return !tabExpose.isActive && !sheetBlocks && appTabSwipeState == nil
                 && tabsModel.draggingTabID == nil && tabsModel.fullScreenPaneID == nil
         }

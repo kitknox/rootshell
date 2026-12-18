@@ -378,7 +378,7 @@ extension MainView {
         KeyboardTracker.shared.endOverlayKeyboardPreservation(owner: tabsModel)
         // The hover card lives in the window, not the view tree; take it down
         // with the window and release the tab it mirrors.
-        tabHoverPreview.hide(animated: false)
+        tabHoverPreview.resetHover()
         tabsModel.onWarmTabEvicted = nil
         tabsModel.onRapidTabSwitchSettled = nil
         tabsModel.clearWarmTabs()

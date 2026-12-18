@@ -187,8 +187,8 @@ extension MainView {
                 actions.dismissIfFloating()
                 actions.main.openAgentInbox()
             },
-            onTabHover: { id, isHovered in
-                actions.main.tabHoverPreview.handleHover(tabID: id, source: .sidebar, isHovered: isHovered)
+            onTabHover: { id, source, isHovered in
+                actions.main.tabHoverPreview.handleHover(tabID: id, source: source, isHovered: isHovered)
             },
             previewAnchors: tabHoverPreview.anchors
         )

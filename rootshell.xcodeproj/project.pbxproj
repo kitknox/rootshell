@@ -402,6 +402,7 @@
 		F95F66F45A2A58F968B83428 /* VimRuntime.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 47A51A922EEDC704000D76E0 /* VimRuntime.bundle */; platformFilters = (ios, xros, ); };
 		F9641A2175775B2B2284EFF2 /* AppIconRadicalDracula.icon in Resources */ = {isa = PBXBuildFile; fileRef = 478D16DE2F9FC42B007B574B /* AppIconRadicalDracula.icon */; };
 		FA804455DA96B007ACED884C /* network_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47NWPKG12FF10000AABB0001 /* network_ios */; };
+		FBD991A9CCD341A982AE45AA /* rootshell/UI/Tabs/TabHoverInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD991A9CCD341A982AE45BB /* rootshell/UI/Tabs/TabHoverInput.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -890,6 +891,7 @@
 		F210A5E40000000000000013 /* rootshell/Features/Herdr/HerdrControlChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Herdr/HerdrControlChannel.swift; sourceTree = SOURCE_ROOT; };
 		F21C4D500000000000000002 /* rootshell/Core/Networking/Ping/ICMPProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/Ping/ICMPProbe.swift; sourceTree = SOURCE_ROOT; };
 		F21C4D510000000000000002 /* rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VPN/Tailnet/InApp/TailnetProxyListener.swift; sourceTree = SOURCE_ROOT; };
+		FBD991A9CCD341A982AE45BB /* rootshell/UI/Tabs/TabHoverInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Tabs/TabHoverInput.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -1592,6 +1594,7 @@
 				ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */,
 				ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */,
 				6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */,
+				FBD991A9CCD341A982AE45BB /* rootshell/UI/Tabs/TabHoverInput.swift */,
 				4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */,
 				4B5A0C1E000000000000B06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift */,
 				47AF04960000000000000B01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift */,
@@ -2727,6 +2730,7 @@
 				ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */,
 				ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */,
 				6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */,
+				FBD991A9CCD341A982AE45AA /* rootshell/UI/Tabs/TabHoverInput.swift in Sources */,
 				4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */,
 				4B5A0C1E000000000000A06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift in Sources */,
 				47AF04960000000000000A01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift in Sources */,

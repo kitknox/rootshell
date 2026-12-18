@@ -33,7 +33,7 @@ final class PaneDropPreview {
     func begin(in host: SplitTreeHostingView) {
         previews = host.tabMove?.previews
         previews?.paneDropPreview = self
-        previews?.hide(animated: false)
+        previews?.resetHover()
         let color = host.highlightColor
         outline.layer.borderColor = color.cgColor
         outline.backgroundColor = color.withAlphaComponent(0.2)
@@ -101,7 +101,7 @@ final class PaneDropPreview {
         switch tab {
         case .topBar:
             center.y = area.midY < host.bounds.midY ? area.maxY + 14 + height / 2 : area.minY - 14 - height / 2
-        case .sidebar:
+        case .sidebar, .sidebarPane:
             center.x = area.midX < host.bounds.midX ? area.maxX + 14 + width / 2 : area.minX - 14 - width / 2
         case nil: break
         }

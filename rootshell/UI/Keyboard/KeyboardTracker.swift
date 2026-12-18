@@ -1222,6 +1222,17 @@ class KeyboardTracker {
         return findTerminalView(in: keyWindow)
     }
 
+    /// Sample at hover entry and presentation, even when a key transition
+    /// happened before this window started observing the keyboard.
+    @MainActor
+    static var previewModifierFlags: UIKeyModifierFlags {
+        #if targetEnvironment(macCatalyst) || os(visionOS)
+        return livePhysicalModifierFlags(input: nil)
+        #else
+        return livePhysicalModifierFlags(input: GCKeyboard.coalesced?.keyboardInput)
+        #endif
+    }
+
     /// Modifiers physically held right now. GCKeyboard's snapshot latches a
     /// modifier whose key-up landed while the app was inactive, so Catalyst
     /// reads the session-wide event flags instead.

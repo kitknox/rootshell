@@ -298,7 +298,7 @@ struct VerticalTabSidebar: View {
     let sheetColorScheme: ColorScheme?
     var onExposeRequested: () -> Void = {}
     var onOpenAgentInbox: () -> Void = {}
-    var onTabHover: ((UUID, Bool) -> Void)? = nil
+    var onTabHover: ((UUID, TabHoverPreviewSource, Bool) -> Void)? = nil
     /// Nil disables hover previews.
     var previewAnchors: TabHoverPreviewAnchorRegistry? = nil
 
@@ -1462,6 +1462,8 @@ struct VerticalTabSidebar: View {
                 let item = SidebarPaneRowItem(
                     tab: row.tab,
                     paneID: paneID,
+                    onHoverChange: onTabHover.map { hover in { hover(row.tab.id, .sidebarPane(paneID), $0) } },
+                    previewAnchors: previewAnchors,
                     attentionBadgesEnabled: attentionBadgesEnabled,
                     programIconsEnabled: programIconsEnabled,
                     isHiddenKind: row.isHiddenKind,
@@ -1496,7 +1498,7 @@ struct VerticalTabSidebar: View {
                     metrics: metrics,
                     accentTint: accentTint,
                     onClose: { onCloseTab(row.tab.id) },
-                    onHoverChange: onTabHover.map { hover in { hover(row.tab.id, $0) } },
+                    onHoverChange: onTabHover.map { hover in { hover(row.tab.id, .sidebar, $0) } },
                     previewAnchors: previewAnchors
                 )
                 SidebarContextMenuRow(identity: menuRowIdentity(for: row, presentation: item)) {
@@ -2844,7 +2846,7 @@ struct VerticalTabSidebar: View {
                     requestSearchFocus()
                 }
             },
-            onHoverChange: onTabHover.map { hover in { hover(row.tab.id, $0) } },
+            onHoverChange: onTabHover.map { hover in { hover(row.tab.id, .sidebar, $0) } },
             previewAnchors: previewAnchors
         )
     }
@@ -3812,11 +3814,14 @@ private struct SidebarTabRowItem: View, Equatable {
             accentTint: accentTint,
             showsCloseButton: true,
             onClose: onClose,
-            onHoverChange: onHoverChange,
+            onHoverChange: { inside in
+                onHoverChange?(inside)
+                tab.refreshPaneMenuOnHover(inside)
+            },
             previewAnchorTabID: previewAnchors == nil ? nil : tab.id,
             previewAnchors: previewAnchors
         )
-        .refreshPaneMenu(on: tab)
+        .refreshPaneMenuOnTouch(on: tab)
     }
 }
 
@@ -3824,6 +3829,8 @@ private struct SidebarTabRowItem: View, Equatable {
 private struct SidebarPaneRowItem: View, Equatable {
     let tab: TabModel
     let paneID: UUID
+    let onHoverChange: ((Bool) -> Void)?
+    let previewAnchors: TabHoverPreviewAnchorRegistry?
     let attentionBadgesEnabled: Bool
     let programIconsEnabled: Bool
     let isHiddenKind: Bool
@@ -3835,6 +3842,8 @@ private struct SidebarPaneRowItem: View, Equatable {
     static func == (lhs: SidebarPaneRowItem, rhs: SidebarPaneRowItem) -> Bool {
         lhs.tab === rhs.tab
             && lhs.paneID == rhs.paneID
+            && lhs.previewAnchors === rhs.previewAnchors
+            && (lhs.onHoverChange != nil) == (rhs.onHoverChange != nil)
             && lhs.attentionBadgesEnabled == rhs.attentionBadgesEnabled
             && lhs.programIconsEnabled == rhs.programIconsEnabled
             && lhs.isHiddenKind == rhs.isHiddenKind
@@ -3869,9 +3878,16 @@ private struct SidebarPaneRowItem: View, Equatable {
                 metrics: metrics,
                 accentTint: accentTint,
                 showsCloseButton: false,
-                onClose: {}
+                onClose: {},
+                onHoverChange: { inside in
+                    onHoverChange?(inside)
+                    tab.refreshPaneMenuOnHover(inside)
+                },
+                previewAnchorTabID: tab.id,
+                previewSource: .sidebarPane(paneID),
+                previewAnchors: previewAnchors
             )
-            .refreshPaneMenu(on: tab)
+            .refreshPaneMenuOnTouch(on: tab)
         }
     }
 }
@@ -4188,8 +4204,8 @@ private struct SidebarTabRow: View {
     var showsCloseButton: Bool = true
     let onClose: () -> Void
     var onHoverChange: ((Bool) -> Void)? = nil
-    /// Nil for pane rows, which have no hover preview.
     var previewAnchorTabID: UUID? = nil
+    var previewSource: TabHoverPreviewSource = .sidebar
     var previewAnchors: TabHoverPreviewAnchorRegistry? = nil
 
     @State private var isHovered = false
@@ -4233,7 +4249,7 @@ private struct SidebarTabRow: View {
         .background(
             Group {
                 if let previewAnchors, let previewAnchorTabID {
-                    TabHoverPreviewAnchor(tabID: previewAnchorTabID, source: .sidebar, registry: previewAnchors)
+                    TabHoverPreviewAnchor(tabID: previewAnchorTabID, source: previewSource, registry: previewAnchors)
                 }
             }
         )
