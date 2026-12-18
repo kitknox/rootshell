@@ -99,6 +99,7 @@ enum ConnectionInfo: Identifiable, Sendable {
         case .tmux(_, let transport), .herdr(_, let transport): return transport?.copyableHostname
         case .rex(let info, let transport):
             if let host = transport?.copyableHostname { return host }
+            if case .gateway(let host, _, _, _) = info.endpoint { return host }
             if case .tailnet(let url) = info.endpoint { return url.host }
             return nil
         case .ssh(let info), .mosh(let info), .trzsz(let info, _, _):

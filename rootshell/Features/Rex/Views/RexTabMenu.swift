@@ -313,6 +313,7 @@ struct RexServerMenuItems: View {
     let controller: RexController
 
     var body: some View {
+        HostAddressCopyActions(hostname: controller.connectionInfo().copyableHostname)
         Button {
             controller.showStatusTab()
         } label: {
