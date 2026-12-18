@@ -116,7 +116,6 @@ final class IOSLocalExecutor {
 
         // Set environment variables
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
-        let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
         // Deliberately pinned rather than reading TerminalTypeSettings.local:
         // this is a non-interactive harness whose output the agent parses, and
@@ -131,32 +130,23 @@ final class IOSLocalExecutor {
             ios_setenv("SSL_CERT_FILE", cacertPath, 1)
         }
 
-        // Configure PATH
-        let paths = [
-            documentsPath,
-            "\(documentsPath)/bin",
-            "/usr/bin",
-            "/bin",
-            "/usr/local/bin"
-        ]
+        // Search the dedicated tools directory, never the Documents root.
+        var paths = ["\(documentsPath)/bin"]
+        #if !targetEnvironment(simulator)
+        paths += ["/usr/bin", "/bin", "/usr/local/bin"]
+        #endif
         ios_setenv("PATH", paths.joined(separator: ":"), 1)
 
         // Set ios_system's mini root FIRST (resets CWD to miniroot)
         ios_setMiniRoot(documentsPath)
+        BookmarkedLocationsManager.shared.configureIOSSystem()
 
         // Set working directory — use provided CWD if valid, otherwise Documents
-        let cwdPath: String
-        if let wd = workingDirectory, FileManager.default.fileExists(atPath: wd) {
-            cwdPath = wd
+        if let wd = workingDirectory, wd.hasPrefix("/") {
             ios_setDirectoryURL(URL(fileURLWithPath: wd))
-        } else {
-            cwdPath = documentsPath
-            ios_setDirectoryURL(documentsURL)
         }
+        let cwdPath = (ios_getLogicalPWD(ptr) as String?) ?? documentsPath
         ios_setenv("PWD", cwdPath, 1)
-
-        // Configure bookmarked external locations
-        BookmarkedLocationsManager.shared.configureIOSSystem()
 
         // Set window size for the session
         ios_setWindowSize(200, 50, ptr)

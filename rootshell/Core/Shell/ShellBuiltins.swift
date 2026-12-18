@@ -403,7 +403,7 @@ nonisolated enum ShellBuiltins {
     static func builtinTest(_ args: [String], _ env: ShellEnvironment,
                              _ interp: ShellInterpreter) throws -> Int32 {
         try interp.checkCancelled()
-        return evaluateTestExpression(args) ? 0 : 1
+        return evaluateTestExpression(args, in: env) ? 0 : 1
     }
 
     static func builtinBracket(_ args: [String], _ env: ShellEnvironment,
@@ -414,17 +414,17 @@ nonisolated enum ShellBuiltins {
         if testArgs.last == "]" {
             testArgs.removeLast()
         }
-        return evaluateTestExpression(testArgs) ? 0 : 1
+        return evaluateTestExpression(testArgs, in: env) ? 0 : 1
     }
 
     /// Evaluate a `test` expression. Also reused by the `[[ ]]` evaluator for
     /// unary and non-pattern binary operators.
-    static func evaluateTestExpression(_ args: [String]) -> Bool {
+    static func evaluateTestExpression(_ args: [String], in env: ShellEnvironment) -> Bool {
         if args.isEmpty { return false }
 
         // Unary: ! EXPR
         if args.first == "!" {
-            return !evaluateTestExpression(Array(args.dropFirst()))
+            return !evaluateTestExpression(Array(args.dropFirst()), in: env)
         }
 
         // Single arg: true if non-empty
@@ -434,24 +434,24 @@ nonisolated enum ShellBuiltins {
 
         // Binary with logical operators: EXPR -a EXPR, EXPR -o EXPR
         if let idx = args.firstIndex(of: "-o") {
-            let left = evaluateTestExpression(Array(args[..<idx]))
-            let right = evaluateTestExpression(Array(args[(idx + 1)...]))
+            let left = evaluateTestExpression(Array(args[..<idx]), in: env)
+            let right = evaluateTestExpression(Array(args[(idx + 1)...]), in: env)
             return left || right
         }
         if let idx = args.firstIndex(of: "-a") {
-            let left = evaluateTestExpression(Array(args[..<idx]))
-            let right = evaluateTestExpression(Array(args[(idx + 1)...]))
+            let left = evaluateTestExpression(Array(args[..<idx]), in: env)
+            let right = evaluateTestExpression(Array(args[(idx + 1)...]), in: env)
             return left && right
         }
 
         // Two args: unary operators
         if args.count == 2 {
             let op = args[0]
-            let operand = args[1]
+            if op == "-z" { return args[1].isEmpty }
+            if op == "-n" { return !args[1].isEmpty }
+            let operand = env.resolveFileOperand(args[1])
 
             switch op {
-            case "-z": return operand.isEmpty
-            case "-n": return !operand.isEmpty
             case "-e": return FileManager.default.fileExists(atPath: operand)
             case "-f":
                 var isDir: ObjCBool = false
@@ -500,8 +500,8 @@ nonisolated enum ShellBuiltins {
             case "-ge": return (Int(left) ?? 0) >= (Int(right) ?? 0)
 
             // File comparisons
-            case "-nt": return fileNewer(left, than: right)
-            case "-ot": return fileNewer(right, than: left)
+            case "-nt": return fileNewer(env.resolveFileOperand(left), than: env.resolveFileOperand(right))
+            case "-ot": return fileNewer(env.resolveFileOperand(right), than: env.resolveFileOperand(left))
 
             default: return false
             }
@@ -934,25 +934,23 @@ nonisolated enum ShellBuiltins {
             return 0
         }
 
-        // Use ios_system's chdir
+        // Select the session's logical directory without calling Darwin.chdir.
         let sessionPtr = IOSSystemSessionKey.key(for: env.sessionID)
         ios_switchSession(sessionPtr)
-        let result = chdir(target)
-
-        if result == 0 {
-            // Update PWD and OLDPWD
-            if let newDir = ios_getLogicalPWD(sessionPtr) {
-                let newPath = newDir as String
-                env.setVariable("PWD", value: newPath)
-                env.exportVariable("PWD", value: newPath)
-            }
-            env.setVariable("OLDPWD", value: oldPwd)
-            env.exportVariable("OLDPWD", value: oldPwd)
-            return 0
-        } else {
-            interp.writeErrorLine("cd: \(target): No such file or directory")
+        guard let resolved = realpath(env.resolveFileOperand(target), nil) else {
+            interp.writeErrorLine("cd: \(target): \(String(cString: strerror(errno)))")
             return 1
         }
+        defer { free(resolved) }
+        let path = String(cString: resolved)
+        ios_setDirectoryURL(URL(fileURLWithPath: path))
+        guard ios_getLogicalPWD(sessionPtr) as String? == path else {
+            interp.writeErrorLine("cd: \(target): cannot enter directory")
+            return 1
+        }
+        env.exportVariable("PWD", value: path)
+        env.exportVariable("OLDPWD", value: oldPwd)
+        return 0
     }
 
     // MARK: - pwd

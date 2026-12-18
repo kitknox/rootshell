@@ -559,6 +559,13 @@ nonisolated enum ShellConformanceTest {
              script: "f() { echo inner; }; f > \"$SHELLTEST_TMP/f\"; read y < \"$SHELLTEST_TMP/f\"; echo \"got:$y\"",
              expect: .exact("got:inner\n"), expectedExit: 0, xfail: true),
 
+        Case(id: "isolation.relative-operations",
+             script: #"PWD=$SHELLTEST_TMP; echo ok > 'a b'; test -f 'a b' && [[ -s 'a b' ]] && echo a*"#,
+             expect: .exact("a b\n"), expectedExit: 0),
+        Case(id: "isolation.filename-loop",
+             script: #"PWD=$SHELLTEST_TMP; echo ok > "a\\'b;echo WRONG;c"; for f in *; do result=$(cat "$PWD/$f"); echo "$result"; done"#,
+             expect: .exact("ok\n"), expectedExit: 0, tier: .external),
+
         // --- External tier (needs ios_system; `shelltest external`) ---
         // Known limits of externals inside `eval`/`source` with redirections.
         // This harness has no streaming executor, so these can't XPASS here

@@ -255,31 +255,18 @@ extension LocalShellSession {
         // Set ios_system's mini root FIRST — ios_setMiniRoot resets the session's
         // currentDir to the mini root path, so it must be called before ios_setDirectoryURL.
         ios_setMiniRoot(documentsPath)
-
-        // Set current working directory via ios_setDirectoryURL (updates both the OS CWD
-        // and the per-session currentDir in ios_system's sessionParameters struct).
-        let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        var initialCwd = documentsPath
-        if let savedCwd = currentWorkingDirectory {
-            if FileManager.default.fileExists(atPath: savedCwd) {
-                ios_setDirectoryURL(URL(fileURLWithPath: savedCwd))
-                initialCwd = savedCwd
-            } else if let resolved = Self.resolveContainerPath(savedCwd, currentDocumentsPath: documentsPath),
-                      FileManager.default.fileExists(atPath: resolved) {
-                // Container UUID changed between launches — rewrite path prefix
-                ios_setDirectoryURL(URL(fileURLWithPath: resolved))
-                initialCwd = resolved
-                currentWorkingDirectory = resolved
-            } else {
-                ios_setDirectoryURL(documentsURL)
-            }
-        } else {
-            ios_setDirectoryURL(documentsURL)
-        }
-        ios_setenv("PWD", initialCwd, 1)
-
-        // Configure bookmarked external locations for shell access
         BookmarkedLocationsManager.shared.configureIOSSystem()
+
+        // Restore the session directory after registering bookmarked locations.
+        if let savedCwd = currentWorkingDirectory {
+            let path = FileManager.default.fileExists(atPath: savedCwd)
+                ? savedCwd
+                : Self.resolveContainerPath(savedCwd, currentDocumentsPath: documentsPath)
+            if let path { ios_setDirectoryURL(URL(fileURLWithPath: path)) }
+        }
+        let initialCwd = (ios_getLogicalPWD(sessionPtr) as String?) ?? documentsPath
+        currentWorkingDirectory = initialCwd
+        ios_setenv("PWD", initialCwd, 1)
 
         // Set initial window size
         let size = pty.windowSize
@@ -289,23 +276,10 @@ extension LocalShellSession {
         ios_setenv("COLUMNS", String(size.cols), 1)
         ios_setenv("LINES", String(size.rows), 1)
 
-        // ios_system resolves bundled commands from its command dictionary;
-        // PATH is only needed to find user-installed scripts and tools.
-        var paths = [
-            documentsPath,
-            "\(documentsPath)/bin"
-        ]
-        // The simulator can read the Mac's /usr/bin/cd (a #!/bin/sh script).
-        // ios_system gives PATH scripts precedence over its builtins and tries
-        // to launch that script with dash, which we don't bundle. Keep host
-        // tools out of the simulator's PATH so cd and other builtins resolve
-        // exactly as they do on a device.
+        // Search the dedicated tools directory, never the Documents root.
+        var paths = ["\(documentsPath)/bin"]
         #if !targetEnvironment(simulator)
-        paths += [
-            "/usr/bin",
-            "/bin",
-            "/usr/local/bin"
-        ]
+        paths += ["/usr/bin", "/bin", "/usr/local/bin"]
         #endif
         ios_setenv("PATH", paths.joined(separator: ":"), 1)
     }

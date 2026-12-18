@@ -269,7 +269,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
                 let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
                 ios_switchSession(sessionPtr)
-                chdir(pwd)
+                ios_setDirectoryURL(URL(fileURLWithPath: pwd))
                 environment.setVariable("PWD", value: pwd)
             }
             throw error
@@ -285,7 +285,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
             let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
             ios_switchSession(sessionPtr)
-            chdir(pwd)
+            ios_setDirectoryURL(URL(fileURLWithPath: pwd))
             environment.setVariable("PWD", value: pwd)
         }
         environment.setLastExitCode(exitCode)
@@ -396,7 +396,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                 if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
                     let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
                     ios_switchSession(sessionPtr)
-                    chdir(pwd)
+                    ios_setDirectoryURL(URL(fileURLWithPath: pwd))
                     environment.setVariable("PWD", value: pwd)
                 }
                 throw error
@@ -411,7 +411,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
                 let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
                 ios_switchSession(sessionPtr)
-                chdir(pwd)
+                ios_setDirectoryURL(URL(fileURLWithPath: pwd))
                 environment.setVariable("PWD", value: pwd)
             }
             return code
@@ -853,9 +853,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     }
 
     private func resolveRedirectionPath(_ expanded: String) -> String {
-        if expanded.hasPrefix("/") { return expanded }
-        let pwd = environment.getVariable("PWD") ?? FileManager.default.currentDirectoryPath
-        return (pwd as NSString).appendingPathComponent(expanded)
+        environment.resolveFileOperand(expanded)
     }
 
     /// Write all of `data` to `fd`, retrying partial writes and EINTR.
@@ -1560,7 +1558,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         }
         defer { try? FileManager.default.removeItem(atPath: tempFile) }
         // Shell-escape the temp file path to handle spaces in NSTemporaryDirectory
-        let escaped = "'" + tempFile.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let escaped = "'" + tempFile.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
         let redirectedCommand = "\(command) < \(escaped)"
         return captureExternal(redirectedCommand)
     }
@@ -1967,10 +1965,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     // MARK: - Glob Expansion
 
     private func expandGlob(_ pattern: String) -> [String] {
-        // Use POSIX glob for file expansion
+        // glob() has no directory argument. Escape the literal base directory
+        // and strip it from results so a relative pattern yields relative names.
+        let pwd = environment.workingDirectory
+        let base = pattern.hasPrefix("/") ? "" : (pwd.hasSuffix("/") ? pwd : pwd + "/")
         var gt = glob_t()
-        let flags = GLOB_TILDE | GLOB_MARK
-        let result = glob(pattern, flags, nil, &gt)
+        let result = glob(ShellGlob.escape(base) + pattern, GLOB_MARK, nil, &gt)
 
         defer { globfree(&gt) }
 
@@ -1979,7 +1979,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         var matches: [String] = []
         for i in 0..<gt.gl_matchc {
             if let path = gt.gl_pathv[Int(i)] {
-                matches.append(String(cString: path))
+                let match = String(cString: path)
+                if match.hasPrefix(base) { matches.append(String(match.dropFirst(base.count))) }
             }
         }
         return matches
@@ -2057,6 +2058,11 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     /// Escape a string for safe inclusion in a command passed to ios_system.
     private func shellEscape(_ s: String) -> String {
+        Self.posixShellEscapeForIOSSystem(s)
+    }
+
+    static func posixShellEscapeForIOSSystem(_ s: String) -> String {
+        if s.isEmpty { return "''" }
         // If the string contains no special characters, return as-is
         let specials = CharacterSet(charactersIn: " \t\n\"'\\|&;<>()$`!{}*?[]#~")
         if s.unicodeScalars.allSatisfy({ !specials.contains($0) }) {
@@ -2070,17 +2076,17 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             let name = String(s[s.startIndex..<eqIdx])
             let value = String(s[s.index(after: eqIdx)...])
             if isValidShellIdentifier(name) {
-                let escapedValue = "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+                let escapedValue = "'" + value.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
                 return name + "=" + escapedValue
             }
         }
         // Wrap in single quotes, escaping any internal single quotes
-        return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return "'" + s.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
     }
 
     /// Check if a string is a valid POSIX shell identifier (letters, digits, underscores;
     /// must start with letter or underscore).
-    private func isValidShellIdentifier(_ s: String) -> Bool {
+    private static func isValidShellIdentifier(_ s: String) -> Bool {
         guard let first = s.unicodeScalars.first else { return false }
         guard first == "_" || (first >= "A" && first <= "Z") || (first >= "a" && first <= "z") else {
             return false

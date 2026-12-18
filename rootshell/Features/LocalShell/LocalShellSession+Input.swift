@@ -1834,41 +1834,8 @@ extension LocalShellSession {
         return result
     }
 
-    /// POSIX single-quote escaping for ios_system. Mirrors the behaviour of
-    /// `ShellInterpreter.shellEscape` — simple strings round-trip unchanged,
-    /// `name=value` words only quote the value, and any embedded `'` becomes
-    /// `'\''`. ios_system's POSIX tokeniser handles this encoding.
     nonisolated static func posixShellEscapeForIOSSystem(_ s: String) -> String {
-        let specials: Set<Character> = [
-            " ", "\t", "\n", "\"", "'", "\\", "|", "&", ";", "<", ">",
-            "(", ")", "$", "`", "!", "{", "}", "*", "?", "[", "]", "#", "~"
-        ]
-        if !s.contains(where: { specials.contains($0) }) { return s }
-        if let eqIdx = s.firstIndex(of: "=") {
-            let name = String(s[s.startIndex..<eqIdx])
-            if isValidShellIdentifier(name) {
-                let value = String(s[s.index(after: eqIdx)...])
-                let escapedValue = "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
-                return name + "=" + escapedValue
-            }
-        }
-        return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    /// POSIX shell identifier rules: starts with letter/underscore, then
-    /// letters/digits/underscores. Matches
-    /// `ShellInterpreter.isValidShellIdentifier`.
-    nonisolated static func isValidShellIdentifier(_ s: String) -> Bool {
-        guard let first = s.unicodeScalars.first else { return false }
-        guard first == "_" ||
-              (first >= "A" && first <= "Z") ||
-              (first >= "a" && first <= "z") else { return false }
-        return s.unicodeScalars.dropFirst().allSatisfy { c in
-            c == "_" ||
-            (c >= "A" && c <= "Z") ||
-            (c >= "a" && c <= "z") ||
-            (c >= "0" && c <= "9")
-        }
+        ShellInterpreter.posixShellEscapeForIOSSystem(s)
     }
 
     /// argv-based twin of `LocalShellSession+Git.gitCommandNeedsInterception`.

@@ -288,8 +288,19 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
             return (home as NSString).appendingPathComponent(String(path.dropFirst(2)))
         }
 
-        let pwd = getVariable("PWD") ?? FileManager.default.currentDirectoryPath
-        return (pwd as NSString).appendingPathComponent(path)
+        return resolveFileOperand(path)
+    }
+
+    /// Filename expansion has already happened. Preserve quoted tildes and
+    /// empty arguments, and never resolve a relative path in another tab.
+    func resolveFileOperand(_ path: String) -> String {
+        guard !path.isEmpty, !path.hasPrefix("/") else { return path }
+        return (workingDirectory as NSString).appendingPathComponent(path)
+    }
+
+    var workingDirectory: String {
+        if let pwd = getVariable("PWD"), pwd.hasPrefix("/") { return pwd }
+        return (ios_getLogicalPWD(IOSSystemSessionKey.key(for: sessionID)) as String?) ?? NSHomeDirectory()
     }
 
     // MARK: - Special Variable Resolution

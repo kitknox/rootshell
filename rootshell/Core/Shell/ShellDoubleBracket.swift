@@ -55,7 +55,8 @@ nonisolated extension ShellInterpreter {
     /// are handled here (delegating them would silently return false, and
     /// `-o` would be misread as test's binary OR).
     private func evaluateDBUnary(_ op: String, _ word: ShellWord) throws -> Bool {
-        let operand = try dbString(word)
+        let value = try dbString(word)
+        let operand = ["-v", "-o", "-t", "-z", "-n"].contains(op) ? value : environment.resolveFileOperand(value)
         let fm = FileManager.default
 
         func fileType(_ path: String) -> FileAttributeType? {
@@ -108,7 +109,7 @@ nonisolated extension ShellInterpreter {
             // Single-user sandbox: everything reachable is ours
             return fm.fileExists(atPath: operand)
         default:
-            return ShellBuiltins.evaluateTestExpression([op, operand])
+            return ShellBuiltins.evaluateTestExpression([op, value], in: environment)
         }
     }
 
@@ -131,7 +132,8 @@ nonisolated extension ShellInterpreter {
         case ">":
             return try dbString(lhs) > (try dbString(rhs))
         case "-ef":
-            let a = try dbString(lhs), b = try dbString(rhs)
+            let a = environment.resolveFileOperand(try dbString(lhs))
+            let b = environment.resolveFileOperand(try dbString(rhs))
             let fm = FileManager.default
             guard let ai = try? fm.attributesOfItem(atPath: a)[.systemFileNumber] as? Int,
                   let bi = try? fm.attributesOfItem(atPath: b)[.systemFileNumber] as? Int else {
@@ -140,7 +142,7 @@ nonisolated extension ShellInterpreter {
             return ai == bi
         default:
             // Numeric comparisons, -nt/-ot, and string =/!=: shared with `test`
-            return ShellBuiltins.evaluateTestExpression([try dbString(lhs), op, try dbString(rhs)])
+            return ShellBuiltins.evaluateTestExpression([try dbString(lhs), op, try dbString(rhs)], in: environment)
         }
     }
 

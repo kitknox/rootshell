@@ -29,7 +29,7 @@ extension LocalShellSession {
                     if let dir = finalDirectory {
                         let sessionPtr = IOSSystemSessionKey.key(for: self.sessionID)
                         ios_switchSession(sessionPtr)
-                        chdir(dir)
+                        ios_setDirectoryURL(URL(fileURLWithPath: dir))
                         let oldPwd = self.sharedShellEnvironment.getVariable("PWD") ?? ""
                         self.sharedShellEnvironment.setVariable("PWD", value: dir)
                         self.sharedShellEnvironment.exportVariable("PWD", value: dir)
@@ -175,7 +175,7 @@ extension LocalShellSession {
     private func dropToShellFromRF(directory: String) {
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_switchSession(sessionPtr)
-        chdir(directory)
+        ios_setDirectoryURL(URL(fileURLWithPath: directory))
         let oldPwd = sharedShellEnvironment.getVariable("PWD") ?? ""
         sharedShellEnvironment.setVariable("PWD", value: directory)
         sharedShellEnvironment.exportVariable("PWD", value: directory)

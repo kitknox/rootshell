@@ -508,7 +508,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     var sessionCurrentDirectory: String {
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         return (ios_getLogicalPWD(sessionPtr) as String?)
-            ?? FileManager.default.currentDirectoryPath
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
     }
 
     /// Creates a new local shell session with the given PTY
