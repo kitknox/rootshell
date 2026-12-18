@@ -60,6 +60,11 @@ enum Ghostty {
         // On iOS/visionOS, these are handled by LocalShellSession via ios_setenv().
         #if targetEnvironment(macCatalyst)
         setupCatalystEnvironment()
+        #elseif DEBUG
+        // Joe 0.1.6 reads TERM via libc in both termcap and color setup.
+        // ios_setenv only updates the shell session. Supply a process default
+        // once before Ghostty starts its threads, preserving any launch value.
+        setenv("TERM", TerminalTypeSettings.local, 0)
         #endif
 
         // Call ghostty_init with empty arguments
