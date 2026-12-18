@@ -217,7 +217,7 @@ extension RexController {
         return groups
     }
 
-    /// The pane a floating-layer request asked to focus, once the view has it.
+    /// The pane a local pane request asked to focus, once the view has it.
     private func takeRequestedFocus(in window: RexWindow, tree: SplitTree<SplitPaneView>) -> Ghostty.TerminalView? {
         switch requestedFocus {
         case .block(let blockID):

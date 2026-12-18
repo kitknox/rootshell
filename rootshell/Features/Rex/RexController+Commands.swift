@@ -277,13 +277,32 @@ extension RexController {
             directory = await refreshWorkingDirectory(for: binding) ?? view.rexWorkingDirectory
         }
         guard self.generation == generation, isActive else { throw RexActionFailure.refused("rootshell is not connected") }
-        try await outcome(of: channel.send("session.new_split", RexNewSplit(
+        let response = channel.send("session.new_split", RexNewSplit(
             sessionId: binding.sessionID,
             anchorId: binding.blockID,
             direction: horizontal ? "horizontal" : "vertical",
             side: before ? "before" : "after",
             layout: .shell(cwd: directory)
-        )))
+        ))
+        try await focusNewPane(from: response, in: binding.sessionID)
+    }
+
+    /// A split or floating shell creates one block. Its view can arrive
+    /// before the reply, or the next layout can consume the focus request.
+    func focusNewPane(from response: RexPendingResponse, in sessionID: String) async throws {
+        let generation = self.generation
+        try await outcome(of: response)
+        guard let blockID = try? await response.decoded(RexNewWindowResult.self).value.blockIds?.first,
+              self.generation == generation else { return }
+        if let view = paneViews[blockID],
+           let tab = tabs.values.first(where: { $0.id == view.containingTabID }),
+           tab.splitTree.contains(view) {
+            requestedFocus = nil
+            focusPane(view, in: tab)
+        } else {
+            requestedFocus = .block(blockID)
+            try? await showCurrentView(sessionID)
+        }
     }
 
     /// Waits for a request's answer; a refusal is the server's own message.
