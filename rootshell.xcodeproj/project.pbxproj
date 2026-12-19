@@ -235,7 +235,6 @@
 		47CD00001C00000000000000 /* curl_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47CURL0012FE0000AABB0001 /* curl_ios */; };
 		47CD00001D00000000000000 /* xz_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47XZPKG12FF00000AABB0001 /* xz_ios */; };
 		47CD00001E00000000000000 /* network_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47NWPKG12FF10000AABB0001 /* network_ios */; };
-		47CD00002400000000000000 /* SwiftOpenAI in Frameworks */ = {isa = PBXBuildFile; productRef = 47280D7A2EEEFF6200624984 /* SwiftOpenAI */; };
 		47CD00002600000000000000 /* bat_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47BTP0012F680000AABB0001 /* bat_ios */; };
 		47CD00002700000000000000 /* HelixKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47HLX0012FD00000AABB0001 /* HelixKit */; };
 		47CD00002800000000000000 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = 4739D0592ED3A4F4000EE57A /* Citadel */; };
@@ -1270,7 +1269,6 @@
 				47CD00001D00000000000000 /* xz_ios in Frameworks */,
 				47CD00001E00000000000000 /* network_ios in Frameworks */,
 				47JOE0042FA00000AABB0004 /* joe in Frameworks */,
-				47CD00002400000000000000 /* SwiftOpenAI in Frameworks */,
 				47CD00002600000000000000 /* bat_ios in Frameworks */,
 				47CD00002700000000000000 /* HelixKit in Frameworks */,
 				47CD00002800000000000000 /* Citadel in Frameworks */,
@@ -1836,7 +1834,6 @@
 				4739D0592ED3A4F4000EE57A /* Citadel */,
 				477408922ED51B9F0035CE92 /* Yams */,
 				477408A42ED5F6B60035CE92 /* SwiftkubeClient */,
-				47280D7A2EEEFF6200624984 /* SwiftOpenAI */,
 				4747A10A2F2ADF800080DE63 /* YubiKit */,
 				47S3PKG12FF40000AABB0001 /* SotoS3 */,
 				47564E4300000000000000B1 /* rootshellVNC */,
@@ -2472,7 +2469,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "#!/bin/bash\n# Strip joe text editor from Release (distribution) builds.\n# Joe is GPL-licensed and only available in Debug builds.\n\nset -e\n\nif [ \"$CONFIGURATION\" = \"DebugAppStore\" ] || [ \"$CONFIGURATION\" = \"DebugStandalone\" ]; then\n    echo \"Debug build - keeping joe\"\n    exit 0\nfi\n\necho \"Release build - weak-linking and stripping joe\"\n\n# SwiftPM binary products ignore Xcode's optional-link flag. Convert joe's\n# load command before removing it so distribution builds still launch.\nJOE_EXECUTABLE=\"${TARGET_BUILD_DIR}/${EXECUTABLE_PATH}\"\nJOE_EXECUTABLE_DIR=\"$(dirname \"$JOE_EXECUTABLE\")\"\n/usr/bin/python3 \"${SRCROOT}/scripts/weak-link-joe.py\" \\\n    \"$JOE_EXECUTABLE\" \\\n    \"${JOE_EXECUTABLE_DIR}/${PRODUCT_NAME}.debug.dylib\"\n\n# Remove joe.framework from embedded frameworks\nJOE_FRAMEWORK=\"${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/joe.framework\"\nif [ -d \"$JOE_FRAMEWORK\" ]; then\n    rm -rf \"$JOE_FRAMEWORK\"\n    echo \"Removed joe.framework\"\nfi\n\n# Remove joe resource folder from app bundle\nJOE_RESOURCES=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/joe\"\nif [ -d \"$JOE_RESOURCES\" ]; then\n    rm -rf \"$JOE_RESOURCES\"\n    echo \"Removed joe resources\"\nfi\n";
+			shellScript = "#!/bin/bash\n# Strip joe text editor from Release (distribution) builds.\n# Joe is GPL-licensed and only available in Debug builds.\n\nset -e\n\nif [ \"$CONFIGURATION\" = \"DebugChina\" ] || [ \"$CONFIGURATION\" = \"DebugStandalone\" ]; then\n    echo \"Debug build - keeping joe\"\n    exit 0\nfi\n\necho \"Release build - weak-linking and stripping joe\"\n\n# SwiftPM binary products ignore Xcode's optional-link flag. Convert joe's\n# load command before removing it so distribution builds still launch.\nJOE_EXECUTABLE=\"${TARGET_BUILD_DIR}/${EXECUTABLE_PATH}\"\nJOE_EXECUTABLE_DIR=\"$(dirname \"$JOE_EXECUTABLE\")\"\n/usr/bin/python3 \"${SRCROOT}/scripts/weak-link-joe.py\" \\\n    \"$JOE_EXECUTABLE\" \\\n    \"${JOE_EXECUTABLE_DIR}/${PRODUCT_NAME}.debug.dylib\"\n\n# Remove joe.framework from embedded frameworks\nJOE_FRAMEWORK=\"${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/joe.framework\"\nif [ -d \"$JOE_FRAMEWORK\" ]; then\n    rm -rf \"$JOE_FRAMEWORK\"\n    echo \"Removed joe.framework\"\nfi\n\n# Remove joe resource folder from app bundle\nJOE_RESOURCES=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/joe\"\nif [ -d \"$JOE_RESOURCES\" ]; then\n    rm -rf \"$JOE_RESOURCES\"\n    echo \"Removed joe resources\"\nfi\n";
 		};
 		47CWP0602F560000DDEE0060 /* Remove Root Info.plist */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -5433,7 +5430,6 @@
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -5672,7 +5668,6 @@
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Optional diary of the places you use rootshell, and location data for solar background.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Rootshell uses the microphone for dictation, which is transcribed on this device, and for voice agent mode, allowing you to speak naturally with the AI terminal assistant.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -7360,7 +7355,7 @@
 			repositoryURL = "https://github.com/kitknox/vim-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.2.4;
+				version = 0.2.5;
 			};
 		};
 		47A810B02EE40000005A0B9C /* XCRemoteSwiftPackageReference "Sparkle-rootshell" */ = {
@@ -7416,7 +7411,7 @@
 			repositoryURL = "https://github.com/kitknox/helix-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.1.8;
+				version = 0.1.9;
 			};
 		};
 		47IOS0002FA00000AABB0000 /* XCRemoteSwiftPackageReference "ios_system-rootshell" */ = {

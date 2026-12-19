@@ -104,6 +104,16 @@ struct RootShellApp: App {
                     // window open and made new windows slow.
                     guard !Self.didRunAppStartupTasks else { return }
                     Self.didRunAppStartupTasks = true
+                    #if DEBUG && ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+                    if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_HELIX_WORKSPACE"] == "1" {
+                        Task { await HelixWorkspaceTest.run() }
+                    }
+                    #endif
+                    #if DEBUG && ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+                    if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_DEVTOOLS"] == "1" {
+                        Task.detached { await WasmToolTests.run() }
+                    }
+                    #endif
                     LaunchSignposts.event("app.startupTask.begin")
 
                     // Bring back the VPN a reboot or app update took down, early

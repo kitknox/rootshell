@@ -1,18 +1,15 @@
-// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
-#if ENABLE_WASM
+#if ENABLE_WASM || (ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst))
 
 import Foundation
 import WebKit
 import OSLog
 
 /// Hosts a hidden WKWebView whose page bootstraps a Web Worker that runs WASM
-/// against a from-scratch WASI Preview 1 implementation plus our custom
-/// `rootshell_socket_*` ABI. One runtime per shell session — at any moment
-/// there is at most one active `WasmProcess`, which mirrors the single-active-
-/// command shape the rest of `LocalShellSession` already uses (ssh/ping/mtr/…).
+/// against a WASI Preview 1 implementation. Each runtime hosts one active
+/// process. Only the legacy ENABLE_WASM build includes the socket broker.
 ///
 /// The cross-origin-isolation needed for `SharedArrayBuffer` + `Atomics.wait`
-/// is achieved by serving the host page through a custom `WKURLSchemeHandler`
+/// is achieved by serving the host page through a loopback HTTP server
 /// that returns `Cross-Origin-Opener-Policy: same-origin` and
 /// `Cross-Origin-Embedder-Policy: require-corp`. `loadFileURL` is not enough
 /// because file:// URLs don't get isolation headers.
@@ -20,6 +17,7 @@ import OSLog
 final class WasmRuntime: NSObject {
     nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "WasmRuntime")
 
+    var onListening: ((UUID) -> Void)?
     private var webView: WKWebView?
     private var localServer: WasmLocalServer?
     private(set) var current: WasmProcess?
@@ -28,7 +26,9 @@ final class WasmRuntime: NSObject {
     private var lastBootstrapError: String?
 
     private let fsBroker = WasmFilesystemBroker()
+    #if ENABLE_WASM
     private let socketBroker = WasmSocketBroker()
+    #endif
 
     /// Dedicated serial queue for the CPU-bound parts of message marshaling
     /// (base64 + JSONSerialization). Keeping this off the main actor matters
@@ -46,17 +46,21 @@ final class WasmRuntime: NSObject {
     /// not-yet-loaded WKWebView.
     private var readyContinuation: CheckedContinuation<Bool, Never>?
     private var hostReady: Bool = false
+    var reusable: Bool { hostReady && webView != nil && current == nil }
 
     /// Used by control messages from JS to mark a process complete.
     func processExit(processID: UUID, code: Int32) {
         guard let proc = current, proc.id == processID else { return }
         current = nil
+        #if ENABLE_WASM
         socketBroker.closeAll(for: proc)
+        #endif
         proc.onExit?(code)
     }
 
     // MARK: - Public API
 
+    #if ENABLE_WASM
     /// Run a `.wasm` file end-to-end. Returns once the WASM process has
     /// exited (or has been cancelled). `onStdout` / `onStderr` are called on
     /// the main actor for each chunk produced by the WASM module.
@@ -142,6 +146,73 @@ final class WasmRuntime: NSObject {
         }
     }
 
+    #else
+    /// Only the manager can select executable bytes. Workspace paths never reach the loader.
+    func runTool(_ tool: WasmTool, arguments: [String], workspace: URL, input: Data,
+                 server: Bool, overlay: [String: String], stdout: @escaping (Data) -> Void, stderr: @escaping (Data) -> Void) async throws -> Int32 {
+        guard current == nil else { throw ToolError("Runtime busy") }
+        let linker = (tool == .go && arguments.first == "link") || (tool == .swift && arguments.first == "wasm-ld")
+        let checker = tool == .go && arguments.first == "go-check"
+        let assets = try await WasmToolchainManager.shared.load(tool, linker: linker, checker: checker)
+        guard await ensureWebViewReady(timeout: 12), let localServer else {
+            throw ToolError(lastBootstrapError ?? "WebKit host did not start")
+        }
+        defer { localServer.clearAssets() }
+        try Task.checkCancellation()
+        var argv = tool == .typescript || tool == .esbuild ? ["/__tools/" + tool.command] + arguments : arguments
+        if tool == .swift && linker && assets.splitSDK {
+            argv.insert(contentsOf: CompilerPlan.swiftLibraries, at: 1)
+        }
+        var env = ["PWD": server ? workspace.path : "/", "HOME": "/", "GOMAXPROCS": "1", "GOMEMLIMIT": "256MiB"]
+        if tool == .rust {
+            env["RUST_MIN_STACK"] = "16777216"
+            env["RUSTC_SYSROOT"] = "/usr"
+            env["TMPDIR"] = "/"
+        }
+        if tool == .go {
+            env["GOOS"] = "wasip1"
+            env["GOARCH"] = "wasm"
+            env["GOROOT"] = "/usr/go"
+        }
+        let proc = WasmProcess(wasmURL: tool.file, argv: argv, env: env, cwd: workspace, sandboxRoot: workspace)
+        proc.fsHandles[3] = .init(url: workspace, handle: nil, isDirectory: true, isPreopen: true, preopenName: "/")
+        proc.onStdout = stdout
+        proc.onStderr = stderr
+        var launch: [String: Any] = [
+            "processID": proc.id.uuidString, "argv": argv, "env": env, "cwd": "/", "sandboxRoot": server ? workspace.path : "/",
+            "toolURL": localServer.publish(assets.module, extension: "wasm"), "digest": assets.digest, "rustThreads": tool == .rust,
+            "server": server, "overlay": overlay, "input": input.base64EncodedString()
+        ]
+        if tool == .swift && !linker {
+            launch["moduleCacheKey"] = workspace.path + ":" + assets.digest
+        }
+        if let sdk = assets.sdk { launch["sdkURL"] = localServer.publish(sdk, extension: tool == .typescript ? "json" : "bin") }
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: launch), as: UTF8.self)
+        current = proc
+        return await withCheckedContinuation { continuation in
+            proc.onExit = { continuation.resume(returning: $0) }
+            webView?.evaluateJavaScript("void rootshellWasm.run(\(json))") { [weak self] _, error in
+                if let error {
+                    stderr(Data((error.localizedDescription + "\n").utf8))
+                    self?.processExit(processID: proc.id, code: 1)
+                }
+            }
+        }
+    }
+
+    func terminate() {
+        if let proc = current {
+            cancel(processID: proc.id)
+            processExit(processID: proc.id, code: 130)
+        }
+        webView?.stopLoading()
+        webView = nil
+        hostReady = false
+        localServer?.stop()
+        localServer = nil
+    }
+    #endif
+
     /// Forward bytes (e.g. keystrokes) to the running WASM process's stdin.
     /// Base64 encoding runs off-main so a large paste doesn't hitch the UI.
     func write(stdin data: Data, processID: UUID) {
@@ -220,12 +291,15 @@ final class WasmRuntime: NSObject {
         // per-channel logging.
         ucc.add(MessageProxy(runtime: self, channel: .stdio), name: "wasmStdio")
         ucc.add(MessageProxy(runtime: self, channel: .fs), name: "wasmFs")
+        #if ENABLE_WASM
         ucc.add(MessageProxy(runtime: self, channel: .socket), name: "wasmSocket")
+        #endif
         ucc.add(MessageProxy(runtime: self, channel: .control), name: "wasmControl")
 
         cfg.suppressesIncrementalRendering = true
 
         let view = WKWebView(frame: .zero, configuration: cfg)
+        view.navigationDelegate = self
         view.isHidden = true
         self.webView = view
 
@@ -248,6 +322,7 @@ final class WasmRuntime: NSObject {
 
     // MARK: - JS bridge
 
+    #if ENABLE_WASM
     private func postRunMessage(proc: WasmProcess, wasmBytes: Data) {
         // Snapshot the process metadata under the main actor, then push the
         // marshaling work (base64 + JSON + JS-string-escape — all CPU-bound
@@ -286,6 +361,8 @@ final class WasmRuntime: NSObject {
             }
         }
     }
+
+    #endif
 
     private func evalOnMain(_ js: String) {
         webView?.evaluateJavaScript(js) { _, err in
@@ -335,13 +412,19 @@ final class WasmRuntime: NSObject {
         case .fs:
             fsBroker.handle(dict, process: current, runtime: self)
         case .socket:
+            #if ENABLE_WASM
             socketBroker.handle(dict, process: current, runtime: self)
+            #else
+            break
+            #endif
         }
     }
 
     private func handleControl(_ dict: [String: Any]) {
         guard let kind = dict["kind"] as? String else { return }
         switch kind {
+        case "listening":
+            if let id = current?.id, dict["processID"] as? String == id.uuidString { onListening?(id) }
         case "ready":
             hostReady = true
             readyContinuation?.resume(returning: true)
@@ -378,7 +461,9 @@ final class WasmRuntime: NSObject {
             if let proc = current {
                 proc.onStderr?(Data("wasm: \(msg)\n".utf8))
                 current = nil
+                #if ENABLE_WASM
                 socketBroker.closeAll(for: proc)
+                #endif
                 proc.onExit?(1)
             } else {
                 lastBootstrapError = msg
@@ -425,6 +510,20 @@ final class WasmRuntime: NSObject {
     }
 }
 
+extension WasmRuntime: WKNavigationDelegate {
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        guard view === webView else { return }
+        hostReady = false
+        webView = nil
+        localServer?.stop()
+        localServer = nil
+        if let proc = current {
+            proc.onStderr?(Data("WebKit terminated the tool process. Retry the command.\n".utf8))
+            processExit(processID: proc.id, code: 1)
+        }
+    }
+}
+
 // MARK: - WKScriptMessageHandler proxy
 
 /// Holds a weak reference to `WasmRuntime` and tags incoming messages with
@@ -455,4 +554,4 @@ private final class MessageProxy: NSObject, WKScriptMessageHandler {
 // always false and SharedArrayBuffer unavailable. See `WasmLocalServer`
 // for the loopback HTTP path that replaces it.
 
-#endif // ENABLE_WASM
+#endif

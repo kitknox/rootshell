@@ -1636,6 +1636,9 @@ extension LocalShellSession {
                 continue
             case .word(let raw) where commandPosition:
                 let name = Self.stripPUAMarkers(raw)
+                #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+                if WasmToolRunner.names.contains(name) || name == "which" || name == "command" { return true }
+                #endif
                 if ShellBuiltins.isInterpreterOnly(name) || sharedShellEnvironment.getFunction(name) != nil {
                     return true
                 }

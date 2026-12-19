@@ -1,5 +1,4 @@
-// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
-#if ENABLE_WASM
+#if ENABLE_WASM || (ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst))
 
 import Foundation
 
@@ -131,4 +130,4 @@ final class WasmProcess {
     }
 }
 
-#endif // ENABLE_WASM
+#endif

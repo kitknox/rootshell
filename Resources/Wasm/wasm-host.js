@@ -22,6 +22,8 @@ function jsLog(message)   { postControl({ kind: "log", message: String(message) 
  * room for parallel WASM processes in v2. */
 const workers = new Map();        // processID -> { worker, sab, view, callIDs:Set, stdinQueue:Uint8Array[] }
 
+let cachedTool = null;
+let swiftCache = null;
 let cachedWorkerURL = null;
 
 /* Fetch the worker source and wrap it as a Blob URL. Some WebKit versions
@@ -58,9 +60,28 @@ window.rootshellWasm = {
         const sab = new SharedArrayBuffer(64 * 1024);  // sync syscall reply slot
         const view = new Int32Array(sab);
 
-        let worker;
+        let worker, tool;
+        const readiness = new Int32Array(new SharedArrayBuffer(4));
         try {
             const workerURL = await getWorkerURL();
+            if (launch.toolURL) {
+                if (cachedTool?.digest !== launch.digest) {
+                    const module = await WebAssembly.compileStreaming(fetch(launch.toolURL));
+                    const sdk = launch.sdkURL ? await fetch(launch.sdkURL) : null;
+                    if (sdk && !sdk.ok) throw new Error("Could not load verified SDK");
+                    if (launch.sdkURL?.endsWith(".bin")) {
+                        const image = await sdk.arrayBuffer();
+                        const length = new DataView(image).getUint32(0, true);
+                        const index = JSON.parse(new TextDecoder().decode(new Uint8Array(image, 4, length)));
+                        const bytes = new SharedArrayBuffer(image.byteLength - 4 - length);
+                        new Uint8Array(bytes).set(new Uint8Array(image, 4 + length));
+                        cachedTool = { module, index, bytes, digest: launch.digest };
+                    } else {
+                        cachedTool = { module, sdk: sdk ? await sdk.json() : {}, digest: launch.digest };
+                    }
+                }
+                tool = cachedTool;
+            }
             worker = new Worker(workerURL);
         } catch (e) {
             postControl({ kind: "error", message: "failed to spawn worker: " + (e && e.message || e) });
@@ -68,11 +89,14 @@ window.rootshellWasm = {
         }
 
         const ctx = {
-            worker, sab, view,
-            stdinQueue: [],
-            stdinClosed: false,
+            worker, sab, view, threads: new Map(),
+            readiness,
+            stdinQueue: launch.input ? [b64ToBytes(launch.input)] : [],
+            stdinClosed: !!tool && !launch.server,
         };
+        Atomics.store(readiness, 0, Number(ctx.stdinClosed || ctx.stdinQueue.length > 0));
         workers.set(processID, ctx);
+        if (launch.server) postControl({ kind: "listening", processID });
 
         worker.onmessage = (ev) => onWorkerMessage(processID, ev.data);
         worker.onerror = (err) => {
@@ -80,11 +104,29 @@ window.rootshellWasm = {
             cleanup(processID);
         };
 
-        worker.postMessage({
-            kind: "start",
-            processID, wasm, argv, env, cwd, sandboxRoot,
-            sab,
-        });
+        const start = {
+            kind: "start", processID, wasm, argv, env, cwd, sandboxRoot,
+            sab, tool, readiness, overlay: launch.overlay,
+        };
+        if (launch.moduleCacheKey && tool) {
+            if (swiftCache?.key !== launch.moduleCacheKey) {
+                swiftCache = {key: launch.moduleCacheKey, files: new Map(), size: 0};
+            }
+            ctx.swiftCache = swiftCache;
+            start.modules = swiftCache.files;
+        }
+        if (launch.rustThreads && tool) {
+            try {
+                // rustc requires shared memory even for a single codegen unit.
+                start.linear = new WebAssembly.Memory({ initial: 3072, maximum: 12288, shared: true });
+                start.threadIDs = new Int32Array(new SharedArrayBuffer(4));
+                ctx.threadTemplate = start;
+            } catch (err) {
+                worker.onerror(err);
+                return;
+            }
+        }
+        worker.postMessage(start);
     },
 
     /* Swift calls this with arbitrary opaque payload that should be written
@@ -101,7 +143,10 @@ window.rootshellWasm = {
         const ctx = workers.get(processID);
         if (!ctx) return;
         const bytes = b64ToBytes(base64);
-        ctx.stdinQueue.push(bytes);
+        if (bytes.length) ctx.stdinQueue.push(bytes);
+        else ctx.stdinClosed = true;
+        Atomics.store(ctx.readiness, 0, 1);
+        Atomics.notify(ctx.readiness, 0);
         // If the Worker is parked waiting for stdin, wake it.
         if (ctx.pendingStdin) {
             const next = ctx.pendingStdin;
@@ -132,6 +177,12 @@ function findContextForCall(callID) {
             ctx.pendingCallID = null;
             return ctx;
         }
+        for (const thread of ctx.threads.values()) {
+            if (thread.pendingCallID === callID) {
+                thread.pendingCallID = null;
+                return thread;
+            }
+        }
         if (ctx.pendingCallID === callID) {
             ctx.pendingCallID = null;
             return ctx;
@@ -140,11 +191,42 @@ function findContextForCall(callID) {
     return null;
 }
 
-function onWorkerMessage(processID, msg) {
+function onWorkerMessage(processID, msg, thread = null) {
     const ctx = workers.get(processID);
     if (!ctx) return;
 
     switch (msg.kind) {
+        case "moduleFile": {
+            const cache = ctx.swiftCache;
+            if (!cache) break;
+            const size = cache.size - (cache.files.get(msg.path)?.length || 0) + msg.bytes.length;
+            if (size <= 48 * 1024 * 1024) {
+                cache.files.set(msg.path, msg.bytes);
+                cache.size = size;
+            }
+            break;
+        }
+        case "spawn": {
+            // Child workers can instantiate only this launch's verified compiler.
+            if (!ctx.threadTemplate || msg.id < 1 || msg.id > 8 || ctx.threads.has(msg.id)) {
+                ctx.worker.onerror(new Error("Invalid compiler thread request"));
+                return;
+            }
+            try {
+                const worker = new Worker(cachedWorkerURL);
+                const sab = new SharedArrayBuffer(65536);
+                const child = { worker, sab, view: new Int32Array(sab) };
+                ctx.threads.set(msg.id, child);
+                worker.onmessage = e => onWorkerMessage(processID, e.data, child);
+                worker.onerror = ctx.worker.onerror;
+                worker.postMessage({ ...ctx.threadTemplate, sab, tid: msg.id, argument: msg.argument });
+            } catch (err) { ctx.worker.onerror(err); }
+            break;
+        }
+        case "threadDone":
+            thread?.worker.terminate();
+            ctx.threads.delete(msg.id);
+            break;
         case "stdout":
         case "stderr":
             postStdio({
@@ -155,7 +237,7 @@ function onWorkerMessage(processID, msg) {
             break;
 
         case "fs":
-            ctx.pendingCallID = msg.callID;
+            (thread || ctx).pendingCallID = msg.callID;
             postFs({ ...msg.payload, callID: msg.callID });
             break;
 
@@ -201,6 +283,10 @@ function satisfyStdinRead(ctx, msg) {
             writeStdinReplyAndNotify(ctx, msg.callID, new Uint8Array(0));
             return;
         }
+        if (msg.nonblocking) {
+            writeReplyAndNotify(ctx, {callID: msg.callID, errno: 6});
+            return;
+        }
         ctx.pendingStdin = msg;
         return;
     }
@@ -217,6 +303,7 @@ function satisfyStdinRead(ctx, msg) {
             ctx.stdinQueue[0] = head.subarray(take);
         }
     }
+    Atomics.store(ctx.readiness, 0, Number(ctx.stdinClosed || ctx.stdinQueue.length > 0));
     writeStdinReplyAndNotify(ctx, msg.callID, collected.subarray(0, off));
 }
 
@@ -254,6 +341,7 @@ function cleanup(processID) {
     const ctx = workers.get(processID);
     if (!ctx) return;
     try { ctx.worker.terminate(); } catch (_) {}
+    for (const child of ctx.threads.values()) child.worker.terminate();
     workers.delete(processID);
 }
 

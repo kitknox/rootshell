@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/helix-rootshell.git",
       "state" : {
-        "revision" : "581415db2e63b09ee61bc5981f704683e0443651",
-        "version" : "0.1.8"
+        "revision" : "d2e25f22f32715a8deaf89233b50df671062193d",
+        "version" : "0.1.9"
       }
     },
     {
@@ -419,8 +419,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/vim-rootshell.git",
       "state" : {
-        "revision" : "0d4b47f3126ede5966d4f7020bac324e7a955654",
-        "version" : "0.2.4"
+        "revision" : "837e9f4a578a6981f7551e16abe82f2b6d6162cc",
+        "version" : "0.2.5"
       }
     },
     {

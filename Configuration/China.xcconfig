@@ -24,9 +24,14 @@ CODE_SIGN_ENTITLEMENTS = rootshell/Entitlements/China.entitlements
 PRODUCT_BUNDLE_IDENTIFIER = $(ROOTSHELL_ORG_IDENTIFIER).rootshell.cn
 ROOTSHELL_APP_GROUP = $(ROOTSHELL_DEFAULT_APP_GROUP).cn
 
+// Local compilers and editor services are independent of AI and VPN.
+ROOTSHELL_ENABLE_DEVTOOLS[sdk=iphone*] = YES
+
 // Source exclusions
 //
 //   - rootshell-helper.app: private helper app, AppStore-excluded
+//   - rootshellvpn.app: prebuilt macOS VPN host and system extension
+//   - *Merry*.swift: AI coding agent and its local shell command
 //   - UpdateManager.swift: Sparkle integration, Standalone-only
 //   - AIAgent tree: every Swift file under rootshell/Features/AIAgent/ (including Voice/).
 //     Path glob plus a filename-pattern fallback. Individual AIAgent files also
@@ -40,8 +45,8 @@ ROOTSHELL_APP_GROUP = $(ROOTSHELL_DEFAULT_APP_GROUP).cn
 //   - AIAgentSettingsView.swift: the one AI Agent settings view that lives under
 //     Settings/ rather than AIAgent/.
 //   - ROOTSHELL_WASM_EXCLUDED_RESOURCES: the Wasm resource folder, unless
-//     ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
-EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app UpdateManager.swift rootshell/Features/AIAgent/**/*.swift rootshell/Features/VPN/*.swift rootshell/Features/VPN/**/*.swift *VPN*.swift AIAgentSettingsView.swift $(ROOTSHELL_WASM_EXCLUDED_RESOURCES)
+//     a WASM build flag is enabled (see Base.xcconfig).
+EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app rootshellvpn.app UpdateManager.swift rootshell/Features/AIAgent/**/*.swift *Merry*.swift rootshell/Features/VPN/*.swift rootshell/Features/VPN/**/*.swift *VPN*.swift AIAgentSettingsView.swift $(ROOTSHELL_WASM_EXCLUDED_RESOURCES)
 
 // Swift conditional compilation flags
 //   - CHINA_BUILD: gates cross-reference sites in mixed files

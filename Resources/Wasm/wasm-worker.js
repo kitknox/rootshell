@@ -21,7 +21,11 @@ let env = {};
 let cwdPath = "/";
 let rootPath = "/";
 
+let tool = null;
+let readiness;
+let nonblocking = false;
 let nextCallID = 1;
+let threadID = 0;
 
 // Dedicated SAB for sleep waits. Always zero — Atomics.wait will block until
 // the timeout expires since nobody ever writes to it. Keeps poll_oneoff
@@ -46,17 +50,43 @@ self.onmessage = (ev) => {
     rootPath = msg.sandboxRoot;
 
     try {
-        const bytes = b64ToBytes(msg.wasm);
-        const mod = new WebAssembly.Module(bytes);
-        const imports = buildImports();
-        // Auto-stub any `env` imports we don't explicitly provide. Without this
-        // a single missing libc shim aborts module instantiation before we get
-        // any visibility into what's wrong. Stubs return 0 and log their first
-        // call so unported syscalls surface as a stderr line at runtime rather
-        // than a cryptic LinkError at startup.
-        stubMissingEnvImports(mod, imports);
+        tool = msg.tool;
+        if (msg.modules) {
+            moduleFiles = new Map();
+            for (const [name, bytes] of msg.modules) {
+                moduleFiles.set(name, {bytes, size: bytes.length, ino: nextDeclaration++});
+                moduleDirs.add(name.slice(0, name.lastIndexOf("/")));
+                moduleSize += bytes.length;
+            }
+        }
+        if (tool) tool.overlay = msg.overlay || {};
+        readiness = msg.readiness;
+        const mod = tool ? tool.module : new WebAssembly.Module(b64ToBytes(msg.wasm));
+        const imports = tool ? { wasi_snapshot_preview1: wasiPreview1Imports() } : buildImports();
+        if (!tool) stubMissingEnvImports(mod, imports);
+        if (msg.linear && tool) {
+            threadID = msg.tid || 0;
+            imports.env = { memory: msg.linear };
+            imports.wasix_32v1 = { fd_pipe: () => 52, proc_spawn3: () => 52 };
+            imports.wasi = { "thread-spawn": argument => {
+                const id = Atomics.add(msg.threadIDs, 0, 1) + 1;
+                if (id > 8) return -1;
+                self.postMessage({kind: "spawn", id, argument});
+                return id;
+            }};
+        }
         const inst = new WebAssembly.Instance(mod, imports);
-        memory = inst.exports.memory;
+        memory = msg.linear || inst.exports.memory;
+        if (msg.tid) {
+            try {
+                inst.exports.wasi_thread_start(msg.tid, msg.argument);
+                self.postMessage({ kind: "threadDone", id: msg.tid });
+            } catch (e) {
+                if (e?.wasiExit === undefined) throw e;
+                self.postMessage({kind: "exit", code: e.wasiExit});
+            }
+            return;
+        }
         if (typeof inst.exports._start === "function") {
             try {
                 inst.exports._start();
@@ -182,9 +212,200 @@ function awaitReply(expectedCallID) {
     }
 }
 
+// Signed read-only SDK. File handles keep slices of shared bytes, including
+// library archives, so large reads never cross the JSON syscall channel.
+const declarations = new Map();
+const sdkDirs = new Map();
+// Clang deduplicates include directories and headers by (device, inode).
+const sdkInodes = new Map();
+let nextDeclaration = 0x40000000;
+function indexDirectories() {
+    if (Object.hasOwn(tool.index, "usr/local/lib/python3.15/encodings/__init__.py")) {
+        sdkDirs.set("usr/local/lib/python3.15/lib-dynload", new Map());
+    }
+    for (const name of Object.keys(tool.index)) {
+        const parts = name.split("/");
+        let dir = "";
+        for (let i = 0; i < parts.length; i++) {
+            if (!sdkDirs.has(dir)) sdkDirs.set(dir, new Map());
+            sdkDirs.get(dir).set(parts[i], i + 1 < parts.length);
+            dir += (dir ? "/" : "") + parts[i];
+        }
+    }
+}
+
+// Clang's transient PCM cache belongs to the Swift frontend. Keep it out of
+// the project and off the native IPC path. Only completed .pcm renames are
+// passed back to the host to reuse until the runtime or workspace changes.
+let moduleFiles = null;
+let moduleSize = 0;
+const moduleDirs = new Set(["__swift_modules"]);
+const moduleDescriptors = new Map();
+
+function resizeModule(file, size) {
+    if (!Number.isSafeInteger(size) || size < 0 || moduleSize - file.size + size > 64 * 1024 * 1024) return false;
+    if (size > file.bytes.length) {
+        const grown = new Uint8Array(Math.max(size, file.bytes.length * 2));
+        grown.set(file.bytes);
+        file.bytes = grown;
+    }
+    if (size < file.size) file.bytes.fill(0, size, file.size);
+    moduleSize += size - file.size;
+    file.size = size;
+    return true;
+}
+
+function moduleWrite(handle, data, offset) {
+    const start = offset ?? handle.position;
+    const file = handle.file;
+    if (start < 0 || !resizeModule(file, Math.max(file.size, start + data.length))) return {errno: 51};
+    file.bytes.set(data, start);
+    if (offset === undefined) handle.position += data.length;
+    return {errno: 0, written: data.length};
+}
+
+function moduleCall(op, p) {
+    const path = (name, fd) => {
+        const parent = moduleDescriptors.get(fd);
+        return parent ? parent.name + "/" + name : name.replace(/^\/?(?:\.\/)?/, "").replace(/\/+$/, "");
+    };
+    const owns = name => name === "__swift_modules" || name.startsWith("__swift_modules/");
+    const stat = file => ({errno: 0, type: file.directory ? 3 : 4, size: file.size, ino: file.ino});
+    if (op === "path_rename") {
+        const old = path(p.oldPath, p.oldDirfd), next = path(p.newPath, p.newDirfd);
+        if (!owns(old) && !owns(next)) return null;
+        if (!owns(old) || !owns(next)) return {errno: 2};
+        const file = moduleFiles.get(old);
+        if (!file) return {errno: 44};
+        moduleFiles.delete(old);
+        moduleFiles.set(next, file);
+        if (next.endsWith(".pcm")) {
+            self.postMessage({kind: "moduleFile", path: next, bytes: file.bytes.subarray(0, file.size)});
+        }
+        return {errno: 0};
+    }
+    if (p.path !== undefined) {
+        const name = path(p.path, p.dirfd);
+        if (!owns(name)) return null;
+        const directory = moduleDirs.has(name);
+        if (op === "path_create_directory") {
+            moduleDirs.add(name);
+            return {errno: directory ? 20 : 0};
+        }
+        let file = directory ? {directory, size: 0, ino: 0x30000000} : moduleFiles.get(name);
+        if (!file && op === "path_open" && (p.oflags & 1)) {
+            file = {bytes: new Uint8Array(), size: 0, ino: nextDeclaration++};
+            moduleFiles.set(name, file);
+        } else if (!file) return {errno: 44};
+        else if (op === "path_open" && (p.oflags & 5) === 5) return {errno: 20};
+        if (op === "path_filestat_get") return stat(file);
+        if (op === "path_unlink_file") {
+            moduleSize -= file.size;
+            moduleFiles.delete(name);
+            return {errno: 0};
+        }
+        if (op === "path_filestat_set_times") return {errno: 0};
+        if (op !== "path_open") return {errno: 52};
+        if (p.oflags & 8) resizeModule(file, 0);
+        const fd = nextDeclaration++;
+        moduleDescriptors.set(fd, {file, position: 0, name});
+        return {errno: 0, fd};
+    }
+    const handle = moduleDescriptors.get(p.fd);
+    if (!handle) return null;
+    const file = handle.file;
+    switch (op) {
+        case "fd_close": moduleDescriptors.delete(p.fd); return {errno: 0};
+        case "fd_filestat_get": return stat(file);
+        case "fd_filestat_set_size": return {errno: resizeModule(file, p.size) ? 0 : 51};
+        case "fd_seek":
+            handle.position = (p.whence === 1 ? handle.position : p.whence === 2 ? file.size : 0) + p.offset;
+            return {errno: 0, offset: handle.position};
+        case "fd_read": case "fd_pread": {
+            const pos = p.offset ?? handle.position;
+            const bytes = file.bytes.subarray(pos, Math.min(pos + p.length, file.size));
+            if (op === "fd_read") handle.position += bytes.length;
+            return {errno: 0, bytes};
+        }
+        case "fd_readdir": return {errno: 0, entries: []};
+        case "fd_sync": case "fd_filestat_set_times": return {errno: 0};
+        default: return {errno: 52};
+    }
+}
+
+function sdkCall(op, p) {
+    if (p.path !== undefined) {
+        let name = p.path.replace(/^\/?(?:\.\/)?/, "").replace(/\/+$/, "");
+        const base = declarations.get(p.dirfd);
+        if (base) name = base.name + "/" + name;
+        let directory, bytes;
+        if (Object.hasOwn(tool.overlay, name)) {
+            directory = false;
+            bytes = new TextEncoder().encode(tool.overlay[name]);
+        } else if (tool.index) {
+            if (name !== "usr" && !name.startsWith("usr/")) return null;
+            if (sdkDirs.size === 0) indexDirectories();
+            directory = sdkDirs.has(name);
+            const range = tool.index[name];
+            if (!directory && !range) return { errno: 44 };
+            bytes = directory ? new Uint8Array() : new Uint8Array(tool.bytes, range[0], range[1]);
+        } else {
+            if (name !== "__tools" && !name.startsWith("__tools/")) return null;
+            directory = name === "__tools";
+            if (!directory && !Object.hasOwn(tool.sdk, name.slice(8))) return { errno: 44 };
+            bytes = new TextEncoder().encode(directory ? "" : tool.sdk[name.slice(8)]);
+        }
+        if (!sdkInodes.has(name)) sdkInodes.set(name, sdkInodes.size + 2);
+        const ino = sdkInodes.get(name);
+        if (op === "path_filestat_get") return { errno: 0, ino, type: directory ? 3 : 4, size: bytes.length };
+        if (op !== "path_open" || (p.oflags & 13)) return { errno: 2 };
+        const fd = nextDeclaration++;
+        declarations.set(fd, { name, bytes, directory, position: 0, ino });
+        return { errno: 0, fd };
+    }
+    const file = declarations.get(p.fd);
+    if (!file) return null;
+    switch (op) {
+        case "fd_close": declarations.delete(p.fd); return { errno: 0 };
+        case "fd_filestat_get": return { errno: 0, ino: file.ino, type: file.directory ? 3 : 4, size: file.bytes.length };
+        case "fd_readdir": {
+            const children = sdkDirs.get(file.name) || [];
+            return { errno: 0, entries: Array.from(children, ([name, isDir]) => ({ name, isDir })).slice(p.cookie) };
+        }
+        case "fd_read":
+        case "fd_pread": {
+            const start = p.offset ?? file.position;
+            const chunk = file.bytes.subarray(start, start + p.length);
+            if (op === "fd_read") file.position += chunk.length;
+            return { errno: 0, bytes: chunk };
+        }
+        case "fd_seek":
+            file.position = (p.whence === 1 ? file.position : p.whence === 2 ? file.bytes.length : 0) + p.offset;
+            return { errno: 0, offset: file.position };
+        default: return { errno: 2 };
+    }
+}
+
 function callFs(op, params) {
+    if (tool) {
+        if (params.fd <= 2) {
+            if (op === "fd_filestat_get") return { errno: 0, type: 2, size: 0 };
+            if (op === "fd_seek") return { errno: 70 }; // ESPIPE
+        }
+        // Helix LSP messages use absolute file URIs. Present the same project
+        // under its absolute name while keeping the broker rooted inside it.
+        if (rootPath !== "/" && params.path !== undefined) {
+            const path = "/" + params.path.replace(/^\/+/, "");
+            if (path === rootPath) params.path = ".";
+            else if (path.startsWith(rootPath + "/")) params.path = path.slice(rootPath.length + 1);
+            else if (!path.startsWith("/__tools")) return { errno: 44 };
+        }
+        const result = (moduleFiles && moduleCall(op, params)) || sdkCall(op, params);
+        if (result) return result;
+        if (op === "fd_read" || op === "fd_pread") params.length = Math.min(params.length, 32768);
+    }
     if (cancelled) return { errno: 27 };
-    const callID = "fs-" + (nextCallID++);
+    const callID = processID + "-fs-" + threadID + "-" + (nextCallID++);
     self.postMessage({
         kind: "fs",
         callID,
@@ -307,7 +528,16 @@ function wasiPreview1Imports() {
         // ---- random ----
         random_get(ptr, len) {
             const out = new Uint8Array(memory.buffer, ptr, len);
-            crypto.getRandomValues(out);
+            // WebKit's Web Crypto API rejects views over shared WASM memory.
+            // Fill an ordinary view first, preserving the 64 KiB API limit.
+            for (let i = 0; i < len; i += 65536) {
+                const chunk = out.subarray(i, i + 65536);
+                if (out.buffer instanceof SharedArrayBuffer) {
+                    chunk.set(crypto.getRandomValues(new Uint8Array(chunk.length)));
+                } else {
+                    crypto.getRandomValues(chunk);
+                }
+            }
             return 0;
         },
 
@@ -323,7 +553,7 @@ function wasiPreview1Imports() {
                 new DataView(memory.buffer).setUint32(writtenPtr, data.length, true);
                 return 0;
             }
-            const r = callFs("fd_write", { fd, data: bytesToB64(data) });
+            const r = writeFileChunks(fd, data);
             if (r.errno !== 0) return r.errno;
             new DataView(memory.buffer).setUint32(writtenPtr, r.written, true);
             return 0;
@@ -332,16 +562,24 @@ function wasiPreview1Imports() {
             const c = checkCancelled(); if (c) return c;
             const wantTotal = iovTotalLen(iovsPtr, iovsLen);
             let bytes;
-            if (fd === 0) {
+            if (fd === 0 && threadID) {
+                bytes = new Uint8Array();
+            } else if (fd === 0) {
+                // Go retries reads on idle stdio. Avoid flooding the page with
+                // empty read requests and yield briefly on this worker only.
+                if (tool && nonblocking && !Atomics.load(readiness, 0)) {
+                    Atomics.wait(readiness, 0, 0, 4);
+                    if (!Atomics.load(readiness, 0)) return 6; // EAGAIN
+                }
                 const callID = "stdin-" + (nextCallID++);
-                self.postMessage({ kind: "stdinRead", callID, maxLen: wantTotal });
+                self.postMessage({ kind: "stdinRead", callID, nonblocking, maxLen: Math.min(wantTotal, 32768) });
                 const reply = awaitReply(callID);
                 if (reply.errno !== 0) return reply.errno;
                 bytes = b64ToBytes(reply.data || "");
             } else {
                 const r = callFs("fd_read", { fd, length: wantTotal });
                 if (r.errno !== 0) return r.errno;
-                bytes = b64ToBytes(r.data || "");
+                bytes = r.bytes ?? b64ToBytes(r.data || "");
             }
             scatterIntoIovs(iovsPtr, iovsLen, bytes);
             new DataView(memory.buffer).setUint32(readPtr, bytes.length, true);
@@ -373,13 +611,16 @@ function wasiPreview1Imports() {
         fd_fdstat_get(fd, ptr) {
             // type=4 regular, type=3 dir, rights=all bits set
             const dv = new DataView(memory.buffer);
-            dv.setUint8(ptr, fd <= 2 ? 2 /* char dev */ : 4 /* regular */);
+            dv.setUint8(ptr, fd <= 2 ? 2 : (fd === 3 || declarations.get(fd)?.directory ? 3 : 4));
             dv.setUint16(ptr + 2, 0, true);   // flags
             dv.setBigUint64(ptr + 8, 0xFFFFFFFFFFFFFFFFn, true);
             dv.setBigUint64(ptr + 16, 0xFFFFFFFFFFFFFFFFn, true);
             return 0;
         },
-        fd_fdstat_set_flags(_fd, _flags) { return 0; },
+        fd_fdstat_set_flags(fd, flags) {
+            if (tool && fd === 0) nonblocking = !!(flags & 4);
+            return 0;
+        },
 
         // ---- fd: positioned I/O + sync + truncate ----
         //
@@ -398,7 +639,7 @@ function wasiPreview1Imports() {
                 fd, offset: Number(offset), length: wantTotal,
             });
             if (r.errno !== 0) return r.errno;
-            const bytes = b64ToBytes(r.data || "");
+            const bytes = r.bytes ?? b64ToBytes(r.data || "");
             scatterIntoIovs(iovsPtr, iovsLen, bytes);
             new DataView(memory.buffer).setUint32(nreadPtr, bytes.length, true);
             return 0;
@@ -407,9 +648,7 @@ function wasiPreview1Imports() {
             const c = checkCancelled(); if (c) return c;
             if (fd <= 2) return 8;
             const data = gatherIovs(iovsPtr, iovsLen);
-            const r = callFs("fd_pwrite", {
-                fd, offset: Number(offset), data: bytesToB64(data),
-            });
+            const r = writeFileChunks(fd, data, Number(offset));
             if (r.errno !== 0) return r.errno;
             new DataView(memory.buffer).setUint32(nwrittenPtr, r.written, true);
             return 0;
@@ -579,6 +818,7 @@ function wasiPreview1Imports() {
             const c = checkCancelled(); if (c) return c;
             const dv = new DataView(memory.buffer);
 
+            if (tool) return pollTool(dv, inPtr, outPtr, nsubs, nevPtr);
             let userdata = 0n;
             let timeoutNs = 0n;
             let flagsAbstime = false;
@@ -670,7 +910,7 @@ function rootshellSocketImports() {
         rootshell_socket_recv(fd, bufPtr, bufLen, recvOutPtr) {
             const r = callSocket("recv", { fd, maxLen: bufLen });
             if (r.errno !== 0) return r.errno;
-            const bytes = b64ToBytes(r.data || "");
+            const bytes = r.bytes ?? b64ToBytes(r.data || "");
             new Uint8Array(memory.buffer).set(bytes, bufPtr);
             new DataView(memory.buffer).setUint32(recvOutPtr, bytes.length, true);
             return 0;
@@ -687,7 +927,7 @@ function rootshellSocketImports() {
         rootshell_socket_recvfrom(fd, bufPtr, bufLen, addrPtr, addrLenIO, recvOutPtr) {
             const r = callSocket("recvfrom", { fd, maxLen: bufLen });
             if (r.errno !== 0) return r.errno;
-            const bytes = b64ToBytes(r.data || "");
+            const bytes = r.bytes ?? b64ToBytes(r.data || "");
             new Uint8Array(memory.buffer).set(bytes, bufPtr);
             new DataView(memory.buffer).setUint32(recvOutPtr, bytes.length, true);
             // Materialize the datagram's sender the BSD way. addrLenIO is
@@ -806,7 +1046,25 @@ function rootshellSocketImports() {
 
 function readString(ptr, len) {
     const bytes = new Uint8Array(memory.buffer, ptr, len);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder().decode(bytes.buffer instanceof SharedArrayBuffer ? bytes.slice() : bytes);
+}
+
+// LLD can submit a whole linked program in one write. Bound each message
+// so a large Foundation data section never becomes one giant Base64 string.
+function writeFileChunks(fd, bytes, offset) {
+    const handle = moduleDescriptors.get(fd);
+    if (handle) return moduleWrite(handle, bytes, offset);
+    let written = 0;
+    while (written < bytes.length) {
+        const chunk = bytes.subarray(written, written + 256 * 1024);
+        const data = bytesToB64(chunk);
+        const reply = offset === undefined ? callFs("fd_write", { fd, data }) :
+            callFs("fd_pwrite", { fd, offset: offset + written, data });
+        if (reply.errno) return written ? { errno: 0, written } : reply;
+        written += reply.written;
+        if (reply.written !== chunk.length) break;
+    }
+    return { errno: 0, written };
 }
 
 function gatherIovs(iovsPtr, iovsLen) {
@@ -819,6 +1077,7 @@ function gatherIovs(iovsPtr, iovsLen) {
         ranges.push([p, l]);
         total += l;
     }
+    if (ranges.length === 1) return new Uint8Array(memory.buffer, ranges[0][0], total);
     const out = new Uint8Array(total);
     let off = 0;
     for (const [p, l] of ranges) {
@@ -853,7 +1112,7 @@ function scatterIntoIovs(iovsPtr, iovsLen, bytes) {
 function writeFilestat(ptr, r) {
     const dv = new DataView(memory.buffer);
     dv.setBigUint64(ptr + 0, 1n, true);                  // dev
-    dv.setBigUint64(ptr + 8, 1n, true);                  // ino
+    dv.setBigUint64(ptr + 8, BigInt(r.ino || 1), true); // ino
     dv.setUint8(ptr + 16, r.type | 0);                    // filetype
     dv.setBigUint64(ptr + 24, 1n, true);                  // nlink
     dv.setBigUint64(ptr + 32, BigInt(r.size || 0), true); // size
@@ -963,7 +1222,44 @@ function b64ToBytes(b64) {
     return out;
 }
 function bytesToB64(bytes) {
+    if (typeof bytes.toBase64 === "function") return bytes.toBase64();
     let s = "";
     for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
     return btoa(s);
+}
+
+// WASI Preview 1 subscriptions. Go needs stdin readiness and timeouts together.
+function pollTool(dv, input, output, count, result) {
+    const events = [];
+    let wait = Infinity;
+    for (let i = 0; i < count; i++) {
+        const at = input + i * 48, type = dv.getUint8(at + 8);
+        const fd = dv.getUint32(at + 16, true);
+        let delay = 0;
+        if (type === 0) {
+            delay = Number(dv.getBigUint64(at + 24, true)) / 1e6;
+            if (dv.getUint16(at + 40, true) & 1) delay -= Date.now();
+            wait = Math.min(wait, Math.max(0, delay));
+        } else if (type === 2 || fd !== 0) wait = 0;
+        events.push({ id: dv.getBigUint64(at, true), type, fd, delay });
+    }
+    if (!events.length) return 28;
+    const stdin = events.some(e => e.type === 1 && e.fd === 0);
+    let n = 0;
+    const start = performance.now();
+    do {
+        const remaining = Math.max(0, wait - (performance.now() - start));
+        Atomics.wait(stdin ? readiness : sleepView, 0, 0, remaining);
+        for (const e of events) {
+            if (!e.type && e.delay > performance.now() - start) continue;
+            if (e.type === 1 && !e.fd && !Atomics.load(readiness, 0)) continue;
+            const out = output + 32 * n++;
+            new Uint8Array(memory.buffer, out, 32).fill(0);
+            dv.setBigUint64(out, e.id, true);
+            dv.setUint8(out + 10, e.type);
+            if (e.type) dv.setBigUint64(out + 16, 1n, true);
+        }
+    } while (!n);
+    dv.setUint32(result, n, true);
+    return 0;
 }

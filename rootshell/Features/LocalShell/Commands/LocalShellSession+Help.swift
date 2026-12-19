@@ -53,6 +53,11 @@ extension LocalShellSession {
         #else
         let merryEntry = ""
         #endif
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        let toolsEntry = "\n  toolchain - Manage developer tools (toolchain available)"
+        #else
+        let toolsEntry = ""
+        #endif
         // say command disabled - crashes app (ios_system AVSpeechSynthesizer issue)
         #if CHINA_BUILD
         let vpnEntry = ""
@@ -88,7 +93,7 @@ extension LocalShellSession {
   git       - \(gitDesc)
   bat       - \(batDesc)
   jq        - \(jqDesc)
-  rg        - \(rgDesc)\(merryEntry)
+  rg        - \(rgDesc)\(toolsEntry)\(merryEntry)
 
 \(mediaHeader)
   imgcat    - \(imgcatDesc)
