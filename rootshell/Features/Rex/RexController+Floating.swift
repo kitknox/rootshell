@@ -11,6 +11,7 @@
 
 import CoreGraphics
 import Foundation
+import UIKit
 
 extension RexController {
 
