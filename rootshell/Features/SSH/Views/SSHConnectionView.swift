@@ -210,8 +210,9 @@ struct SSHConnectionView: View {
     // Cached console-capable accounts (computed once on appear, invalidated on account changes)
     @State private var cachedConsoleCapableAccounts: [CloudAccount]? = nil
     
-    /// Optional initial configuration for retry scenarios
+    /// Deep links also prefill the form. Only a failed pane supplies a reason.
     let initialConfig: SSHConfig?
+    let retryFailure: SSHConnectionFailure?
     
     /// Optional initial browse selection (from MainView CMD+B)
     let initialBrowseSelection: BrowseHostSelection?
@@ -273,6 +274,7 @@ struct SSHConnectionView: View {
     /// Custom initializer with default values for optional callbacks
     init(
         initialConfig: SSHConfig? = nil,
+        retryFailure: SSHConnectionFailure? = nil,
         initialBrowseSelection: BrowseHostSelection? = nil,
         onConnect: @escaping (SSHConfig?, SplitOption) -> Void,
         onMoshConnect: ((MoshConfig, SplitOption) -> Void)? = nil,
@@ -292,6 +294,7 @@ struct SSHConnectionView: View {
         sectionRequest: ConnectionSectionRequest? = nil
     ) {
         self.initialConfig = initialConfig
+        self.retryFailure = retryFailure
         self.initialBrowseSelection = initialBrowseSelection
         self.onConnect = onConnect
         self.onMoshConnect = onMoshConnect
@@ -315,7 +318,9 @@ struct SSHConnectionView: View {
         // during the sidebar's slide-in animation.
         let lastRaw = SettingsStore.shared.get(Settings.Connections.lastConnectionType) ?? "Profiles"
         let defaultType = ConnectionType(rawValue: lastRaw) ?? .profiles
-        if let initialTab {
+        if initialConfig != nil {
+            _connectionType = State(initialValue: .ssh)
+        } else if let initialTab {
             switch initialTab {
             case .lastUsed: _connectionType = State(initialValue: defaultType)
             case .ssh: _connectionType = State(initialValue: .ssh)
@@ -452,7 +457,7 @@ struct SSHConnectionView: View {
     }
     
     private var navigationTitleForConnectionType: String {
-        if let _ = initialConfig {
+        if retryFailure != nil {
             return String(localized: "Retry SSH Connection")
         }
         switch connectionType {
@@ -510,7 +515,7 @@ struct SSHConnectionView: View {
             if !choices.contains(splitOption) { splitOption = .newTab }
         }
         .onChange(of: sectionRequest) { _, request in
-            if let type = request?.destination(in: visibleConnectionTypes, current: connectionType) {
+            if retryFailure == nil, let type = request?.destination(in: visibleConnectionTypes, current: connectionType) {
                 selectConnectionType(type)
             }
         }
@@ -558,6 +563,11 @@ struct SSHConnectionView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { connectionToolbar }
+            .onChange(of: [hostname, port, username]) { old, _ in
+                if let config = initialConfig, old == [config.host, String(config.port), config.username] {
+                    password = ""
+                }
+            }
             .onChange(of: jumpHops.isEmpty) { _, isEmpty in
                 if !isEmpty {
                     isJumpHostExpanded = true
@@ -623,7 +633,7 @@ struct SSHConnectionView: View {
     private var connectionToolbar: some ToolbarContent {
         if !preventDismissal {
             ToolbarItem(placement: .topBarLeading) {
-                Button(onClose != nil ? "Done" : "Cancel") {
+                Button(onClose != nil && retryFailure == nil ? "Done" : "Cancel") {
                     if let onClose {
                         onClose()
                     } else {
@@ -648,7 +658,7 @@ struct SSHConnectionView: View {
             } else if isConnecting {
                 ProgressView()
             } else {
-                Button(connectionType == .local ? "Open" : "Connect") {
+                Button(retryFailure != nil ? "Retry" : (connectionType == .local ? "Open" : "Connect")) {
                     connect()
                 }
                 .disabled(!isFormValid)
@@ -659,9 +669,10 @@ struct SSHConnectionView: View {
     @ViewBuilder
     private var connectionContent: some View {
         VStack(spacing: 0) {
-            connectionTypeSwitcher
-            
-            Divider()
+            if retryFailure == nil {
+                connectionTypeSwitcher
+                Divider()
+            }
             
             switch connectionType {
             case .ssh:
@@ -712,8 +723,12 @@ struct SSHConnectionView: View {
 
     private var sshConnectionContent: some View {
         VStack(spacing: 0) {
-            sshQuickConnectSection
-            compactOpenAsHeader
+            // A retry replaces an existing SSH pane. Other destinations,
+            // protocols and placement choices cannot apply to this request.
+            if retryFailure == nil {
+                sshQuickConnectSection
+                compactOpenAsHeader
+            }
             DeferredSSHContent { sshFormContent }
         }
     }
@@ -798,14 +813,16 @@ struct SSHConnectionView: View {
     private var sshServerSection: some View {
         Section("Server") {
             Group {
-                // Screen Sharing has its own connection tab; the terminal
-                // protocols are the only valid choices here.
-                Picker("Protocol", selection: $connectionProtocol) {
-                    ForEach(ConnectionProtocol.allCases.filter { $0 != .vnc && $0 != .kvm && $0 != .local && $0 != .browser }, id: \.self) { proto in
-                        Label(proto.displayName, systemImage: proto.iconName).tag(proto)
+                if retryFailure == nil {
+                    // Screen Sharing has its own connection tab; the terminal
+                    // protocols are the only valid choices here.
+                    Picker("Protocol", selection: $connectionProtocol) {
+                        ForEach(ConnectionProtocol.allCases.filter { $0 != .vnc && $0 != .kvm && $0 != .local && $0 != .browser }, id: \.self) { proto in
+                            Label(proto.displayName, systemImage: proto.iconName).tag(proto)
+                        }
                     }
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
 
                 TextField("Hostname or IP", text: $hostname)
                     .autocapitalization(.none)
@@ -1896,7 +1913,7 @@ struct SSHConnectionView: View {
         guard !hasInitialized else { return }
         hasInitialized = true
         
-        isQuickConnectFocused = true
+        isQuickConnectFocused = initialConfig == nil
         
         if let defaultKeyID = sshKeyManager.primaryDefaultKeyID,
            sshKeyManager.findKey(id: defaultKeyID) != nil {
@@ -1910,15 +1927,13 @@ struct SSHConnectionView: View {
             username = config.username
             
             switch config.authMethod {
-            case .password:
-                authMethod = .password
-                password = ""
-            case .savedPassword:
+            case .password, .savedPassword:
                 authMethod = .password
                 password = ""
             case .key(let keyID):
                 authMethod = .key
-                selectedKeyID = keyID
+                let hint = config.keyResolutionHints?[keyID.uuidString]
+                selectedKeyID = sshKeyManager.resolveKey(id: keyID, hint: hint)?.id ?? keyID
             case .keyboardInteractive:
                 authMethod = .keyboardInteractive
             case .none:
@@ -1929,30 +1944,17 @@ struct SSHConnectionView: View {
                 authMethod = .none
             }
             
-            enableTmux = config.tmuxAutoEnable
-            tmuxAutoMode = config.tmuxAutoMode
-            enableHerdr = config.herdrAutoEnable
-            herdrAutoMode = config.herdrAutoMode
-            enableZmx = config.zmxAutoEnable
-            enableHerdrCore = config.herdrCoreAutoEnable
-            enableRex = config.rexAutoEnable
-            rexServerKind = config.rexServerKind ?? .rex
-            rexSessionJoinMode = config.rexSessionJoinMode ?? .server
-            launchCommand = config.launchCommand ?? ""
-            launchCommandMode = config.launchCommandMode
-            restoreCarriedOverrides(terminalType: config.terminalType,
-                                    multiplexerSessionName: config.multiplexerSessionName,
-                                    host: config.host,
-                                    username: config.username,
-                                    port: config.port)
-            errorMessage = "Authentication failed. Please check your credentials."
+            restoreSSHOptions(from: config)
+            if let retryFailure {
+                errorMessage = "\(retryFailure.title). \(retryFailure.guidance)"
+            }
         }
-        
-        if let selection = initialBrowseSelection {
+
+        if retryFailure == nil, let selection = initialBrowseSelection {
             applyBrowseSelection(selection)
         }
     }
-    
+
     private func handleConnectionViewTask() async {
 #if targetEnvironment(macCatalyst)
         await withCheckedContinuation { continuation in
@@ -1974,6 +1976,10 @@ struct SSHConnectionView: View {
                     port: config.port,
                     username: config.username
                 )
+                // The lookup can finish after the user starts editing.
+                guard !Task.isCancelled, authMethod == .password, password.isEmpty,
+                      hostname == config.host, port == String(config.port),
+                      username == config.username else { return }
                 password = savedPassword
             } catch {
                 // No saved password or load failed - leave empty for user to enter
@@ -2832,7 +2838,11 @@ struct SSHConnectionView: View {
             }
         }
         
-        // Set jump host settings if present; saved hop passwords stay in the Keychain
+        restoreSSHOptions(from: config)
+    }
+
+    private func restoreSSHOptions(from config: SSHConfig) {
+        // Saved hop passwords stay in the Keychain.
         jumpHops = config.jumpChain.map { JumpHostDraft(config: $0, hints: config.keyResolutionHints) }
         
         // Set agent forwarding settings

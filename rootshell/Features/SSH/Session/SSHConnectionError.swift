@@ -26,7 +26,7 @@ enum SSHConnectionError: LocalizedError {
     case connectionLost(host: String)
 
     /// TCP connection failed (Happy Eyeballs / DNS / connection refused)
-    case connectionFailed(host: String, port: Int, detail: String)
+    case connectionFailed(host: String, port: Int, detail: String, reason: SSHConnectionFailure)
 
     /// Catch-all for other NIOSSHError types
     case sshError(host: String, detail: String)
@@ -41,7 +41,7 @@ enum SSHConnectionError: LocalizedError {
             return "Unsupported SSH version on \(host)"
         case .connectionLost(let host):
             return "Connection to \(host) was lost"
-        case .connectionFailed(let host, let port, let detail):
+        case .connectionFailed(let host, let port, let detail, _):
             return "Could not connect to \(host):\(port) — \(detail)"
         case .sshError(let host, let detail):
             return "SSH error with \(host): \(detail)"
@@ -69,15 +69,15 @@ enum SSHConnectionError: LocalizedError {
     init(nioConnectionError: NIOConnectionError, host: String) {
         let port = nioConnectionError.port
 
-        // Build a human-readable detail from the underlying failures
-        if let dnsError = nioConnectionError.dnsAError ?? nioConnectionError.dnsAAAAError {
-            self = .connectionFailed(host: host, port: port, detail: "DNS resolution failed: \(dnsError)")
-        } else if let firstFailure = nioConnectionError.connectionErrors.first {
-            // Use the first connection error's underlying reason
-            let reason = String(describing: firstFailure.error)
-            self = .connectionFailed(host: host, port: port, detail: reason)
+        let detail: String
+        if let failure = nioConnectionError.connectionErrors.first {
+            detail = String(describing: failure.error)
+        } else if let dnsError = nioConnectionError.dnsAError ?? nioConnectionError.dnsAAAAError {
+            detail = "DNS resolution failed: \(dnsError)"
         } else {
-            self = .connectionFailed(host: host, port: port, detail: String(describing: nioConnectionError))
+            detail = String(describing: nioConnectionError)
         }
+        self = .connectionFailed(host: host, port: port, detail: detail,
+                                 reason: SSHConnectionFailure(nioConnectionError))
     }
 }
