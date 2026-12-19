@@ -606,7 +606,7 @@ struct ConnectionProfile: Codable, Identifiable, Hashable, SyncableRecord {
         case .mosh:
             return "mosh \(displayString)"
         case .trzsz:
-            return "trzsz \(displayString)"
+            return "tssh \(displayString)"
         case .vnc:
             return "vnc \(displayString)"
         case .kvm:
