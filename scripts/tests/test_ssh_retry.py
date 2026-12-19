@@ -35,6 +35,7 @@ enum SSHConnectionError: Error {
 source += session[session.index("enum SSHError:"):session.index("// MARK: - Authentication Delegates")]
 source += (ssh / "Session/SSHJumpError.swift").read_text()
 source += failure[failure.index("enum SSHConnectionFailure:"):]
+source += (ssh / "Config/SSHConfig+Location.swift").read_text()
 source += """
 let refused = NWError.posix(.ECONNREFUSED)
 let dns = NIOConnectionError(dnsAError: POSIXError(.ENOENT))
@@ -59,21 +60,23 @@ struct SSHConfig: Equatable {
         case password(String), savedPassword, key(UUID), keyboardInteractive, none, unknown
         var isSavedPassword: Bool { self == .savedPassword }
     }
-    struct Hop: Equatable {
-        let host: String
+    struct JumpHostConfig: Equatable {
+        var host: String
+        var port = 22, username = "ops"
         var authMethod: Auth = .savedPassword
     }
     var host = "app.example", port = 2222, username = "deploy"
+    var cachedIP: String?
     var authMethod: Auth
     var keyResolutionHints: [String: String]?
-    var jumpChain = [Hop(host: "gateway"), Hop(host: "bastion")]
+    var jumpChain = [JumpHostConfig(host: "gateway"), JumpHostConfig(host: "bastion")]
     var initialDirectory: String?, launchCommand: String?, muxResumeTarget: String?, multiplexerSessionName: String?
     var rexAutoEnable = false, herdrCoreAutoEnable = false, zmxAutoEnable = false
     var tmuxAutoEnable = false, herdrAutoEnable = false
     var tmuxAutoMode = "regular", herdrAutoMode = "regular"
 }
 struct JumpHostDraft {
-    let config: SSHConfig.Hop
+    let config: SSHConfig.JumpHostConfig
     let hints: [String: String]?
 }
 struct Keys {
@@ -161,6 +164,7 @@ source += tabs[tabs.index("struct SSHRetryRequest {"):tabs.index("/// Snapshot t
 source += """
 let pane = Ghostty.TerminalView(), neighbor = Ghostty.TerminalView()
 var saved = config
+saved.cachedIP = "192.0.2.1"
 saved.initialDirectory = "/work"
 saved.muxResumeTarget = "session"
 let request = SSHRetryRequest(terminal: pane, config: saved, failure: .refused)
@@ -180,6 +184,36 @@ edited.port = 22
 precondition(request.sourceProfileID(for: edited) == nil)
 precondition(request.restorationConfig(for: edited) == nil)
 print("PASS: reordered tabs, exact split, closed pane and source profile identity")
+
+func checkRouteChange(_ change: String, _ edit: (inout SSHConfig) -> Void) {
+    var retry = config
+    edit(&retry)
+    let keptProfile = request.sourceProfileID(for: retry) != nil
+    let keptRestore = request.restorationConfig(for: retry) != nil
+    guard !keptProfile && !keptRestore else {
+        print("FAIL: \\(change) kept profile=\\(keptProfile), restoration=\\(keptRestore)")
+        exit(1)
+    }
+}
+checkRouteChange("direct retry") { $0.jumpChain = [] }
+checkRouteChange("remove last hop") { $0.jumpChain.removeLast() }
+checkRouteChange("add hop") { $0.jumpChain.append(.init(host: "proxy")) }
+checkRouteChange("reorder hops") { $0.jumpChain.reverse() }
+checkRouteChange("change first host") { $0.jumpChain[0].host = "proxy" }
+checkRouteChange("change second port") { $0.jumpChain[1].port = 2222 }
+checkRouteChange("change second user") { $0.jumpChain[1].username = "Ops" }
+checkRouteChange("change destination user") { $0.username = "other" }
+checkRouteChange("switch to cached IP") { $0.host = "192.0.2.1" }
+print("PASS: changed routes drop the source profile and restoration state")
+
+var credentials = config
+credentials.jumpChain[0].authMethod = .key(key)
+credentials.jumpChain[1].authMethod = .password("test")
+precondition(request.sourceProfileID(for: credentials) == pane.sourceProfileID)
+let restored = request.restorationConfig(for: credentials)
+precondition(restored?.jumpChain == credentials.jumpChain)
+precondition(restored?.initialDirectory == "/work" && restored?.muxResumeTarget == "session")
+print("PASS: jump credential edits retain the profile, directory and detached session")
 
 let replacement = Ghostty.TerminalView(), root = Ghostty.TerminalView()
 let old = Tree.Node.leaf(view: pane), new = Tree.Node.leaf(view: replacement)

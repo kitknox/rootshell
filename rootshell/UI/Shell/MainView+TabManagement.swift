@@ -1315,9 +1315,9 @@ struct SSHRetryRequest {
     }
 
     /// Keep the same terminal and restore-only settings for credential edits.
-    /// A changed endpoint must never inherit another connection's scrollback.
+    /// A changed route must never inherit another connection's scrollback.
     func restorationConfig(for edited: SSHConfig) -> SSHConfig? {
-        guard matchesEndpoint(edited) else { return nil }
+        guard matchesRoute(edited) else { return nil }
         var restored = edited
         restored.initialDirectory = config.initialDirectory
         // An explicit startup change takes precedence over the detached session.
@@ -1331,12 +1331,14 @@ struct SSHRetryRequest {
         return restored
     }
 
-    private func matchesEndpoint(_ edited: SSHConfig) -> Bool {
-        config.host == edited.host && config.port == edited.port && config.username == edited.username
+    private func matchesRoute(_ edited: SSHConfig) -> Bool {
+        // Account matching checks every jump host in order but accepts cached IP
+        // aliases. A retry also requires the exact host the user entered.
+        config.host == edited.host && config.reachesSameAccount(as: edited)
     }
 
     func sourceProfileID(for edited: SSHConfig) -> UUID? {
-        matchesEndpoint(edited) ? sourceProfileID : nil
+        matchesRoute(edited) ? sourceProfileID : nil
     }
 }
 
