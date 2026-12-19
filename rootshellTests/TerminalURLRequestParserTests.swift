@@ -46,6 +46,34 @@ nonisolated final class TerminalURLRequestParserTests: XCTestCase {
         XCTAssertTrue(parser.consume(Data("more output".utf8)).isEmpty)
     }
 
+    func testRequestsAmongLongRunsOfOutputInASlice() {
+        let log = Data(repeating: 0x61, count: 64 * 1024)
+        let outside = request("https://outside.example")
+        var bytes = outside
+        bytes += log
+        bytes += Data("\u{1b}[32mOK\u{1b}[0m\r\n".utf8)
+        bytes += request("https://first.example")
+        bytes += log
+        bytes += tmux(request("https://second.example"))
+        bytes += log
+        bytes += outside
+
+        var parser = TerminalURLRequestParser()
+        let slice = bytes.dropFirst(outside.count).dropLast(outside.count)
+        XCTAssertEqual(parser.consume(slice).map(\.host), ["first.example", "second.example"])
+    }
+
+    func testEscapeAtEndOfLogAndPayloadWithoutEscapes() {
+        var parser = TerminalURLRequestParser()
+        let bytes = request("https://example.com")
+        var log = Data(repeating: 0x61, count: 4095)
+        log.append(0x1b)
+        XCTAssertTrue(parser.consume(log).isEmpty)
+        XCTAssertTrue(parser.consume(Data()).isEmpty)
+        XCTAssertTrue(parser.consume(bytes.dropFirst().dropLast()).isEmpty)
+        XCTAssertEqual(parser.consume(bytes.suffix(1)).map(\.host), ["example.com"])
+    }
+
     func testITermArgumentsAndOtherOSC1337Commands() {
         let encoded = Data("https://example.com".utf8).base64EncodedString()
         var parser = TerminalURLRequestParser()
