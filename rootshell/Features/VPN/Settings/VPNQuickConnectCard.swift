@@ -26,20 +26,19 @@ struct VPNQuickConnectCard: View {
     static func lastTarget() -> Target? {
         guard let id = VPNManager.shared.lastVPNProfileID else { return nil }
         if id == VPNTailnetProfile.id {
-            // In rootshell Only mode Tailscale isn't a VPN to reconnect.
-            return tailscaleAvailable && TailnetModeSettings.load().effectiveMode == .wholeDevice ? .tailscale : nil
+            // Reconnects in whichever mode Tailscale is set to now.
+            return switch TailnetModeSettings.load().effectiveMode {
+            case .wholeDevice: .tailscale
+            case .rootshellOnly: TailnetGo.isSupported ? .tailscale : nil
+            }
         }
         return ConnectionProfileManager.shared.profiles
             .first { $0.id == id && $0.isVPNCapable }
             .map(Target.profile)
     }
 
-    private static var tailscaleAvailable: Bool {
-        #if os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE)
-        true
-        #else
-        false
-        #endif
+    private static var isRootshellOnly: Bool {
+        TailnetModeSettings.load().effectiveMode == .rootshellOnly
     }
 
     var body: some View {
@@ -108,7 +107,10 @@ struct VPNQuickConnectCard: View {
         case .profile(let profile):
             return "\(profile.displayString) · \(profile.vpnTransportName)"
         case .tailscale:
-            return VPNTailnetProfile.summary()
+            guard Self.isRootshellOnly else { return VPNTailnetProfile.summary() }
+            return TailnetPlatform.supportsWholeDevice
+                ? String(localized: "Tailnet · rootshell Only", comment: "VPN quick connect: Tailscale running inside rootshell")
+                : String(localized: "Tailnet only", comment: "VPN quick connect: Tailscale without SSH egress")
         }
     }
 
@@ -138,6 +140,9 @@ struct VPNQuickConnectCard: View {
                 switch target {
                 case .profile(let profile):
                     try await vpnManager.startVPN(for: profile)
+                case .tailscale where Self.isRootshellOnly:
+                    // Shows the login page itself if it needs one.
+                    try await TailnetInAppEngine.shared.turnOn()
                 case .tailscale:
                     try await vpnManager.startTailnetVPN()
                     // Outlives this card, which hides once the tunnel starts.

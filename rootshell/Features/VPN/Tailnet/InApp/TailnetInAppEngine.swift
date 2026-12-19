@@ -202,6 +202,9 @@ final class TailnetInAppEngine {
         } catch is CancellationError {
             return // Turned off again before it finished starting.
         }
+        // So VPN settings offers it back after a disconnect.
+        VPNLastConnected.record(VPNTailnetProfile.id)
+        VPNManager.shared.reloadLastVPN()
         await updateShellProxy()
         TailnetLoginCoordinator.shared.watch()
     }

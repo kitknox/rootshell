@@ -119,10 +119,11 @@ struct VPNSettingsView: View {
     #if !CHINA_BUILD
     // MARK: - Quick Connect
 
-    /// One-tap reconnect to the last VPN, while nothing is connected.
+    /// One-tap reconnect to the last VPN or Tailscale, while nothing is connected.
     @ViewBuilder
     private var quickConnectSection: some View {
         if !vpnManager.status.isActive && vpnManager.status != .disconnecting,
+           !tailnetEngine.isStarted, !TailnetModeSettings.load().inAppEnabled,
            let target = VPNQuickConnectCard.lastTarget() {
             Section {
                 VPNQuickConnectCard(target: target)
