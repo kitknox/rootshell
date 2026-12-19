@@ -35,7 +35,7 @@ struct ReconnectionOverlayView: View {
         case .connectingFromRestore:
             ProgressView()
                 .scaleEffect(1.5)
-        case .needsPassword:
+        case .needsPassword, .needsAuthentication:
             Image(systemName: "key.fill")
                 .font(.system(size: 48))
                 .foregroundColor(.orange)
@@ -58,6 +58,8 @@ struct ReconnectionOverlayView: View {
             return String(localized: "Reconnecting...", comment: "Reconnection overlay: in progress")
         case .needsPassword:
             return String(localized: "Password Required", comment: "Reconnection overlay: needs auth")
+        case .needsAuthentication:
+            return SSHConnectionFailure.authentication.title
         case .failed:
             return String(localized: "Reconnection Failed", comment: "Reconnection overlay: failed")
         case .none:
@@ -91,6 +93,13 @@ struct ReconnectionOverlayView: View {
                 prompt: passwordPrompt(for: config),
                 onSubmit: { password, _ in onEnterPassword(password) }
             )
+
+        case .needsAuthentication:
+            Button(action: onReconnect) {
+                Label("Edit & Retry", systemImage: "pencil")
+            }
+            .buttonStyle(.borderedProminent)
+            Button("Close Pane", role: .destructive, action: onClose)
 
         case .failed(let errorMessage):
             VStack(spacing: 16) {

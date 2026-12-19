@@ -2159,7 +2159,10 @@ private struct TerminalReconnectionOverlayHost: View {
                     state: focusedTerminal.state.restorationState,
                     connectionConfig: focusedTerminal.connectionConfig,
                     onReconnect: {
-                        if focusedTerminal.state.isLiveDisconnectionOverlay {
+                        if focusedTerminal.state.restorationState == .needsAuthentication,
+                           case .ssh(let config) = focusedTerminal.connectionConfig {
+                            focusedTerminal.terminalRequestAuthentication(config)
+                        } else if focusedTerminal.state.isLiveDisconnectionOverlay {
                             focusedTerminal.state.isLiveDisconnectionOverlay = false
                             focusedTerminal.state.restorationState = .none
                             focusedTerminal.manualReconnect()

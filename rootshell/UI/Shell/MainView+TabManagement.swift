@@ -1261,6 +1261,12 @@ extension MainView {
             Ghostty.logger.info("SSH retry source is no longer in this window")
             return
         }
+        if previous.state.restorationState == .needsAuthentication,
+           let restored = request.restorationConfig(for: config) {
+            previous.connectionConfig = .ssh(restored)
+            TerminalRestorationReconnector.initiateReconnection(previous)
+            return
+        }
         let sourceProfileID = request.sourceProfileID(for: config)
         let terminalView = makeConnectedTerminalView(app: app, config: .ssh(config), sourceProfileID: sourceProfileID)
         let tab = terminals[index]
@@ -1308,9 +1314,29 @@ struct SSHRetryRequest {
         return nil
     }
 
-    func sourceProfileID(for edited: SSHConfig) -> UUID? {
+    /// Keep the same terminal and restore-only settings for credential edits.
+    /// A changed endpoint must never inherit another connection's scrollback.
+    func restorationConfig(for edited: SSHConfig) -> SSHConfig? {
+        guard matchesEndpoint(edited) else { return nil }
+        var restored = edited
+        restored.initialDirectory = config.initialDirectory
+        // An explicit startup change takes precedence over the detached session.
+        if edited.launchCommand == nil, !edited.rexAutoEnable, !edited.herdrCoreAutoEnable,
+           edited.tmuxAutoEnable == config.tmuxAutoEnable, edited.tmuxAutoMode == config.tmuxAutoMode,
+           edited.herdrAutoEnable == config.herdrAutoEnable, edited.herdrAutoMode == config.herdrAutoMode,
+           edited.zmxAutoEnable == config.zmxAutoEnable,
+           edited.multiplexerSessionName == config.multiplexerSessionName {
+            restored.muxResumeTarget = config.muxResumeTarget
+        }
+        return restored
+    }
+
+    private func matchesEndpoint(_ edited: SSHConfig) -> Bool {
         config.host == edited.host && config.port == edited.port && config.username == edited.username
-            ? sourceProfileID : nil
+    }
+
+    func sourceProfileID(for edited: SSHConfig) -> UUID? {
+        matchesEndpoint(edited) ? sourceProfileID : nil
     }
 }
 

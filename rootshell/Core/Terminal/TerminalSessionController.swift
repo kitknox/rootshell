@@ -335,7 +335,8 @@ final class TerminalSessionController {
         if host.terminalRestorationState == .pendingReconnection || host.terminalRestorationState == .connectingFromRestore {
             host.terminalRestorationState = .needsPassword(fallbackConfig)
         } else {
-            host.terminalClearProgressAndSpinner()
+            // Keep recovery available if the editor is busy or dismissed.
+            host.terminalShowSSHFailure(.authentication)
             host.terminalRequestAuthentication(fallbackConfig)
         }
     }
@@ -1086,7 +1087,9 @@ final class TerminalSessionController {
                         host.terminalShowSSHFailure(failure)
                         host.terminalWriteToGhostty("\r\n\(SSHBanner.terminalSafe(error.localizedDescription))\r\n")
                     } else if failure == .authentication {
+                        host.terminalOutputPipeline.cancelScrollbackRestoreGate()
                         host.terminalClearProgressAndSpinner()
+                        host.terminalRestorationState = .needsAuthentication
                         host.terminalRequestAuthentication(config)
                     } else {
                         host.terminalHandleSessionError(error, prefix: "SSH Error")

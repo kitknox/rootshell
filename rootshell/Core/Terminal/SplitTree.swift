@@ -276,18 +276,26 @@ extension SplitTree {
         return .init(root: newRoot, zoomed: newZoomed, floating: floating, minimized: minimized)
     }
 
-    /// Replace a node in the tree with a new node.
+    /// Replace a node wherever it lives, preserving its group's geometry and order.
     func replace(node: Node, with newNode: Node) throws -> Self {
-        guard let root else { throw SplitError.viewNotFound }
-
-        guard let path = root.path(to: node) else {
-            throw SplitError.viewNotFound
+        if let root, let path = root.path(to: node) {
+            let newRoot = try root.replaceNode(at: path, with: newNode)
+            let newZoomed = (zoomed == node) ? newNode : zoomed
+            return .init(root: newRoot, zoomed: newZoomed, floating: floating, minimized: minimized)
         }
 
-        let newRoot = try root.replaceNode(at: path, with: newNode)
-        let newZoomed = (zoomed == node) ? newNode : zoomed
-
-        return .init(root: newRoot, zoomed: newZoomed, floating: floating, minimized: minimized)
+        var tree = self
+        for (index, layer) in floating.enumerated() where LocalFloatingPanes.isLocalLayer(layer.id) {
+            guard let path = layer.node.path(to: node) else { continue }
+            tree.floating[index].node = try layer.node.replaceNode(at: path, with: newNode)
+            return tree
+        }
+        for (index, entry) in minimized.enumerated() {
+            guard let layer = entry.layer, let path = layer.node.path(to: node) else { continue }
+            tree.minimized[index].layer?.node = try layer.node.replaceNode(at: path, with: newNode)
+            return tree
+        }
+        throw SplitError.viewNotFound
     }
 
     /// Find the next view to focus based on the current focused node and direction.
