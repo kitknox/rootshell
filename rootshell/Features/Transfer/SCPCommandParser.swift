@@ -78,7 +78,10 @@ struct SCPCommandParser {
     /// - Parameter command: Full command string (e.g., "scp -r file.txt user@host:/path/")
     /// - Returns: ParseResult with success, needsPassword, help, or error
     static func parse(command: String) -> ParseResult {
-        let tokens = tokenize(command)
+        parse(argv: tokenize(command))
+    }
+
+    static func parse(argv tokens: [String]) -> ParseResult {
 
         guard !tokens.isEmpty else {
             return .error("Empty command")
@@ -109,96 +112,53 @@ struct SCPCommandParser {
         var sshOptions: [String: String] = [:]
         var fileArgs: [String] = []
 
-        var i = 1
-        while i < tokens.count {
-            let token = tokens[i]
-
-            if token.hasPrefix("-") && !token.hasPrefix("--") {
-                // Handle flags
-                switch token {
-                case "-r":
-                    recursive = true
-
-                case "-p":
-                    preserveTimestamps = true
-
-                case "-q":
-                    quiet = true
-
-                case "-v":
-                    verbose = true
-
-                case "-C":
-                    compress = true
-
-                case "-P":
-                    // Port (note: scp uses uppercase P, unlike ssh's lowercase p)
-                    i += 1
-                    guard i < tokens.count, let p = Int(tokens[i]), p > 0, p <= 65535 else {
-                        return .error("Invalid port number")
-                    }
-                    port = p
-
-                case "-i":
-                    // Identity file
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing identity file after -i")
-                    }
-                    identityFile = tokens[i]
-
-                case "-J":
-                    // Jump host
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing jump host after -J")
-                    }
-                    jumpHostString = tokens[i]
-
-                case "-o":
-                    // SSH option
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing option after -o")
-                    }
-                    if let (key, value) = parseOption(tokens[i]) {
-                        sshOptions[key] = value
-                    }
-
-                case "-l":
-                    // Bandwidth limit
-                    i += 1
-                    guard i < tokens.count, let limit = Int(tokens[i]), limit > 0 else {
-                        return .error("Invalid bandwidth limit")
-                    }
-                    bandwidthLimit = limit
-
-                default:
-                    // Handle combined flags like -rp, -rv, etc.
-                    if token.count > 2 {
-                        for char in token.dropFirst() {
-                            switch char {
-                            case "r": recursive = true
-                            case "p": preserveTimestamps = true
-                            case "q": quiet = true
-                            case "v": verbose = true
-                            case "C": compress = true
-                            default: break // Ignore unknown flags
-                            }
-                        }
-                    }
-                    // Otherwise ignore unknown flags
-                }
-            } else {
-                // Non-flag argument - file specification
-                fileArgs.append(token)
+        var remaining = tokens.dropFirst()
+        while let token = remaining.popFirst() {
+            if token == "--" {
+                fileArgs.append(contentsOf: remaining)
+                break
             }
-
-            i += 1
+            guard token.hasPrefix("-"), token != "-" else {
+                fileArgs.append(token)
+                continue
+            }
+            var flags = token.dropFirst()
+            while let flag = flags.popFirst() {
+                switch flag {
+                case "r": recursive = true
+                case "p": preserveTimestamps = true
+                case "q": quiet = true
+                case "v": verbose = true
+                case "C": compress = true
+                case "P", "i", "J", "l", "o":
+                    // An option taking a value consumes the rest of a bundle
+                    // or the next argument, including a leading hyphen.
+                    let argument = flags.isEmpty ? remaining.popFirst() : String(flags)
+                    flags = ""
+                    guard let value = argument, !value.isEmpty else {
+                        return .error("Missing argument after -\(flag)")
+                    }
+                    switch flag {
+                    case "P":
+                        guard let p = Int(value), (1...65535).contains(p) else { return .error("Invalid port number") }
+                        port = p
+                    case "i": identityFile = value
+                    case "J": jumpHostString = value
+                    case "l":
+                        guard let limit = Int(value), limit > 0 else { return .error("Invalid bandwidth limit") }
+                        bandwidthLimit = limit
+                    default:
+                        guard let (key, setting) = parseOption(value) else { return .error("Use -o Name=value") }
+                        sshOptions[key] = setting
+                    }
+                default:
+                    return .error("Unsupported scp option: -\(flag)")
+                }
+            }
         }
 
-        // Apply -o options that we recognize
-        if let optPort = sshOptions["Port"], let p = Int(optPort) {
+        if let optPort = sshOptions["Port"] {
+            guard let p = Int(optPort), (1...65535).contains(p) else { return .error("Invalid port number") }
             port = p
         }
         if let optJump = sshOptions["ProxyJump"] {
@@ -270,9 +230,11 @@ struct SCPCommandParser {
             direction = .upload
             remoteSpec = destination
         } else {
+            guard sources.allSatisfy(\.isRemote), let first = sources.first else {
+                return .error("Cannot mix local and remote sources")
+            }
             direction = .download
-            // Get the first remote source for connection info
-            remoteSpec = sources.first { $0.isRemote }!
+            remoteSpec = first
         }
 
         // Extract connection info from remote spec

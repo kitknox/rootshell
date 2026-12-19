@@ -461,6 +461,8 @@ extension LocalShellSession {
         }
 
         // Execute command asynchronously
+        nativeCommands.begin()
+        defer { nativeCommands.end(session: sessionPtr) }
         let cmdHandle = ios_system_async(command, &options)
 
         // Store command handle and PID for interruption support
@@ -791,8 +793,12 @@ extension LocalShellSession {
 extension LocalShellSession {
     /// Refresh the selected session's proxy before running a command.
     nonisolated func refreshTailnetProxyEnvironment() {
+        Self.refreshTailnetProxyEnvironment(owned: tailnetProxyOwned)
+    }
+
+    nonisolated static func refreshTailnetProxyEnvironment(owned: OSAllocatedUnfairLock<[String: String]>) {
         TailnetGo.prepareShellProxy()
-        tailnetProxyOwned.withLock { owned in
+        owned.withLock { owned in
             // Another pane may have replaced the listener while we waited.
             let wanted = TailnetRouting.shared.state.shellProxy.environment
             for name in ["ALL_PROXY", "NO_PROXY"] {

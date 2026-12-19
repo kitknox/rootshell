@@ -654,7 +654,24 @@ nonisolated enum ShellBuiltins {
 
             let enable = arg.hasPrefix("-")
 
-            if arg == "-o" || arg == "+o" {
+            // A final o consumes the next word even in a flag bundle
+            // (e.g. set -euo pipefail).
+            let namedOption = arg.hasSuffix("o")
+            for flag in arg.dropFirst().dropLast(namedOption ? 1 : 0) {
+                switch flag {
+                case "e": env.updateOptions { $0.errexit = enable }
+                case "u": env.updateOptions { $0.nounset = enable }
+                case "x": env.updateOptions { $0.xtrace = enable }
+                // Recognized POSIX options we don't implement — accept
+                // silently so `set -f` etc. don't abort real scripts.
+                case "a", "b", "C", "f", "h", "m", "n", "v":
+                    break
+                default:
+                    interp.writeErrorLine("sh: set: \(arg.hasPrefix("-") ? "-" : "+")\(flag): invalid option")
+                    return 2
+                }
+            }
+            if namedOption {
                 i += 1
                 guard i < args.count else {
                     // `set -o` alone: list option states
@@ -672,23 +689,6 @@ nonisolated enum ShellBuiltins {
                 case "pipefail": env.updateOptions { $0.pipefail = enable }
                 default:
                     interp.writeErrorLine("sh: set: \(args[i]): invalid option name")
-                    return 2
-                }
-                i += 1
-                continue
-            }
-
-            for flag in arg.dropFirst() {
-                switch flag {
-                case "e": env.updateOptions { $0.errexit = enable }
-                case "u": env.updateOptions { $0.nounset = enable }
-                case "x": env.updateOptions { $0.xtrace = enable }
-                // Recognized POSIX options we don't implement — accept
-                // silently so `set -f` etc. don't abort real scripts.
-                case "a", "b", "C", "f", "h", "m", "n", "v":
-                    break
-                default:
-                    interp.writeErrorLine("sh: set: \(arg.hasPrefix("-") ? "-" : "+")\(flag): invalid option")
                     return 2
                 }
             }
@@ -852,7 +852,8 @@ nonisolated enum ShellBuiltins {
 
         let resolvedPath = env.resolvePath(path)
 
-        guard let content = try? String(contentsOfFile: resolvedPath, encoding: .utf8) else {
+        guard interp.canOpenFile(resolvedPath),
+              let content = try? String(contentsOfFile: resolvedPath, encoding: .utf8) else {
             interp.writeErrorLine("source: \(path): No such file or directory")
             return 1
         }

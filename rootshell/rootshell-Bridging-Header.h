@@ -16,6 +16,30 @@
 // directly would ask for submodules the module map doesn't declare.
 #if !TARGET_OS_MACCATALYST
 #import <ios_system/ios_system.h>
+// Exported by ios_system. Its ios_error.h declaration also remaps libc
+// calls for ported C commands, so don't import that header into Swift.
+bool ios_command_path_allowed(const char *path);
+
+// Exported by the pinned ios_system, declared in its non-umbrella
+// ios_session_manager.h. Borrow the opaque session only while waking it.
+struct _ios_session_ref;
+struct _sessionParameters;
+struct _ios_session_ref *ios_session_get(const void *key);
+struct _sessionParameters *ios_session_get_params(struct _ios_session_ref *ref);
+int ios_session_request_cancel(struct _sessionParameters *session);
+void ios_session_release(struct _ios_session_ref *ref);
+
+static inline void rootshell_cancel_command(ios_command_t *command, const void *key) {
+    // Sets the handle's stop bit, including while waiting to acquire cwd.
+    // A concurrent consumer can own and clear the session root thread
+    // before this producer exits. In that case wake the session directly.
+    if (ios_command_kill(command) == 0) return;
+    struct _ios_session_ref *ref = ios_session_get(key);
+    if (ref) {
+        ios_session_request_cancel(ios_session_get_params(ref));
+        ios_session_release(ref);
+    }
+}
 #endif
 
 // Import Helix editor FFI (iOS/visionOS only, not Catalyst)

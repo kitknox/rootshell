@@ -20,6 +20,11 @@ final class PingCommand {
         worker = PingWorker(config: config, output: output)
     }
 
+    nonisolated static func run(config: PingCommandParser.PingConfig,
+                                output: @escaping @Sendable (String) -> Void) async -> Int32 {
+        await PingWorker(config: config, output: output).run()
+    }
+
     func start() {
         let worker = self.worker
         NetworkReachabilityMonitor.shared.networkPathUpdated

@@ -48,7 +48,7 @@ nonisolated enum ShellConformanceTest {
     /// Real ios_system hooks for the external tier.
     struct ExternalHooks {
         let executeExternal: @Sendable (String) -> Int32
-        let captureExternal: @Sendable (String) -> (Int32, String)
+        let captureExternal: ShellInterpreter.CaptureExternal
     }
 
     struct Summary {
@@ -136,9 +136,10 @@ nonisolated enum ShellConformanceTest {
         let environment = ShellEnvironment(sessionID: Self.suiteSessionID, allowProcessEnvWrites: false)
         environment.setPositionalParams([], scriptName: "shelltest")
 
-        // Per-case scratch directory for redirection cases, removed afterwards.
-        let scratch = (NSTemporaryDirectory() as NSString)
-            .appendingPathComponent("shelltest-\(UUID().uuidString)")
+        // Real commands enforce the shell's allowed roots. Keep their fixtures
+        // in Documents, since the app's temporary directory is outside it.
+        let base = c.tier == .external ? URL.documentsDirectory : URL.temporaryDirectory
+        let scratch = base.appending(path: ".shelltest-\(UUID())").path
         try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: scratch) }
         environment.setVariable("SHELLTEST_TMP", value: scratch)
@@ -153,7 +154,7 @@ nonisolated enum ShellConformanceTest {
             environment: environment,
             cancellationToken: token,
             executeExternal: hooks?.executeExternal ?? { @Sendable _ in 127 },
-            captureExternal: hooks?.captureExternal ?? { @Sendable _ in (127, "") },
+            captureExternal: hooks?.captureExternal ?? { @Sendable _, _ in 127 },
             isLocallyCancelled: { isCancelled?() ?? false },
             writeOutput: { data in
                 outputLock.withLock { captured.append(data) }
@@ -287,6 +288,19 @@ nonisolated enum ShellConformanceTest {
         Case(id: "base.printf-s",
              script: "printf '%s-%s' one two",
              expect: .exact("one-two"), expectedExit: 0),
+        Case(id: "base.subshell-exit",
+             script: "(exit 7) || echo recovered:$?; echo done",
+             expect: .exact("recovered:7\ndone\n"), expectedExit: 0),
+        Case(id: "base.subshell-exit-errexit",
+             script: "set -e; (exit 7); echo wrong",
+             expect: .exact(""), expectedExit: 7),
+        Case(id: "base.subshell-exit-local-errexit",
+             script: "(set -e; false; echo wrong); echo status:$?",
+             expect: .exact("status:1\n"), expectedExit: 0),
+        Case(id: "base.empty-script",
+             script: "", expect: .exact(""), expectedExit: 0),
+        Case(id: "base.comment-only",
+             script: " # comment\n\n# second\n", expect: .exact(""), expectedExit: 0),
         Case(id: "base.subshell-isolation",
              script: "x=1; (x=2); echo $x",
              expect: .exact("1\n"), expectedExit: 0),
@@ -555,9 +569,15 @@ nonisolated enum ShellConformanceTest {
         Case(id: "redir.ampersand-gt-names-file",
              script: "PWD=$SHELLTEST_TMP; echo hi &>3; read y < 3; echo \"got:$y\"",
              expect: .exact("got:hi\n"), expectedExit: 0),
+        Case(id: "redir.pipeline-input",
+             script: #"eval 'echo pipe | read x' < /dev/null; echo "$x""#,
+             expect: .exact("pipe\n"), expectedExit: 0),
+        Case(id: "redir.function-pipeline",
+             script: #"f() { echo pipe | { read x; echo "$x"; }; }; f < /dev/null"#,
+             expect: .exact("pipe\n"), expectedExit: 0),
         Case(id: "redir.function-out",
              script: "f() { echo inner; }; f > \"$SHELLTEST_TMP/f\"; read y < \"$SHELLTEST_TMP/f\"; echo \"got:$y\"",
-             expect: .exact("got:inner\n"), expectedExit: 0, xfail: true),
+             expect: .exact("got:inner\n"), expectedExit: 0),
 
         Case(id: "isolation.relative-operations",
              script: #"PWD=$SHELLTEST_TMP; echo ok > 'a b'; test -f 'a b' && [[ -s 'a b' ]] && echo a*"#,

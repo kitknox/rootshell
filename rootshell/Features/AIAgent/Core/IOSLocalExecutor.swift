@@ -111,46 +111,7 @@ final class IOSLocalExecutor {
 
         Self.logger.info("Connecting IOSLocalExecutor")
 
-        let ptr = sessionPtr
-        ios_switchSession(ptr)
-
-        // Set environment variables
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
-
-        // Deliberately pinned rather than reading TerminalTypeSettings.local:
-        // this is a non-interactive harness whose output the agent parses, and
-        // it already fixes COLUMNS/LINES for the same reason.
-        ios_setenv("TERM", "xterm-256color", 1)
-        ios_setenv("HOME", documentsPath, 1)
-        ios_setenv("COLUMNS", "200", 1)
-        ios_setenv("LINES", "50", 1)
-
-        // Set SSL certificate file path for curl HTTPS support
-        if let cacertPath = CurlResourceManager.shared.cacertPath {
-            ios_setenv("SSL_CERT_FILE", cacertPath, 1)
-        }
-
-        // Search the dedicated tools directory, never the Documents root.
-        var paths = ["\(documentsPath)/bin"]
-        #if !targetEnvironment(simulator)
-        paths += ["/usr/bin", "/bin", "/usr/local/bin"]
-        #endif
-        ios_setenv("PATH", paths.joined(separator: ":"), 1)
-
-        // Set ios_system's mini root FIRST (resets CWD to miniroot)
-        ios_setMiniRoot(documentsPath)
-        BookmarkedLocationsManager.shared.configureIOSSystem()
-
-        // Set working directory — use provided CWD if valid, otherwise Documents
-        if let wd = workingDirectory, wd.hasPrefix("/") {
-            ios_setDirectoryURL(URL(fileURLWithPath: wd))
-        }
-        let cwdPath = (ios_getLogicalPWD(ptr) as String?) ?? documentsPath
-        ios_setenv("PWD", cwdPath, 1)
-
-        // Set window size for the session
-        ios_setWindowSize(200, 50, ptr)
-
+        IOSSystemCommand.configureNoninteractiveSession(sessionID, workingDirectory: workingDirectory)
         isConnected = true
         Self.logger.info("IOSLocalExecutor connected")
     }

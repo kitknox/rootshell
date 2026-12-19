@@ -196,9 +196,8 @@ extension LocalShellSession {
                 guard let self else { return 127 }
                 return self.executeRCExternalCommand(command)
             },
-            captureExternal: { [weak self] command -> (Int32, String) in
-                guard let self else { return (127, "") }
-                return self.captureCommandOutput(command)
+            captureExternal: { [weak self] command, sink in
+                self?.captureCommandOutput(command, outputSink: sink) ?? 127
             },
             canStreamExternalCommand: { [weak self] command -> Bool in
                 guard let self else { return false }
@@ -331,10 +330,11 @@ extension LocalShellSession {
     private func executeRCCommand(_ command: String, lineNumber: Int, filePath: String) {
         // Streams while the command runs (no 64KB pipe-buffer deadlock);
         // stderr reaches the terminal via streamExternalCommand's sink.
-        let (exitCode, output) = captureCommandOutput(command)
-
-        if !output.isEmpty {
-            onOutput?(normalizeLineEndings(output))
+        let batcher = outputBatcher
+        let normalizer = LFNormalizer()
+        let exitCode = captureCommandOutput(command) { data in
+            batcher.enqueue(normalizer.normalize(data))
+            return true
         }
 
         if exitCode != 0 {

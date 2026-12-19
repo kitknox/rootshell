@@ -138,6 +138,10 @@ final class SCPTransfer {
     private var transferTask: Task<Void, Never>?
     private var progress: SCPTransferProgress = .initial
 
+    /// Enforce the invoking session's roots for expanded transfer paths,
+    /// including members of recursive uploads and download destinations.
+    var validateLocalPath: ((String) throws -> Void)?
+
     // Callbacks
     var onOutput: (@Sendable (String) -> Void)?
     var onComplete: ((Result<Void, Error>) -> Void)?
@@ -151,48 +155,34 @@ final class SCPTransfer {
         self.config = config
     }
 
-    /// Start the file transfer
+    /// Start the file transfer with terminal callbacks.
     func start() async {
         do {
-            // Connect SSH
-            updateProgress(.connecting)
-            try await connectSSH()
-
-            try Task.checkCancellation()
-
-            // Open SFTP
-            updateProgress(.authenticating)
-            guard let client = sshClient else {
-                throw SCPError.connectionFailed(host: config.host, underlying: nil)
-            }
-            sftpClient = try await client.openSFTP()
-
-            try Task.checkCancellation()
-
-            // Perform transfer
-            try await performTransfer()
-
-            // Success
-            updateProgress(.completed)
-            cleanup()
+            try await run()
             onComplete?(.success(()))
-
-        } catch is CancellationError {
-            // Task was cancelled via cancel()
-            updateProgress(.failed(SCPError.cancelled))
-            cleanup()
-            onComplete?(.failure(SCPError.cancelled))
         } catch {
-            let finalError: Error
-            if isCancelled {
-                finalError = SCPError.cancelled
-            } else {
-                finalError = error
-            }
-            updateProgress(.failed(finalError))
-            cleanup()
-            onComplete?(.failure(finalError))
+            let failure: Error = isCancelled || error is CancellationError ? SCPError.cancelled : error
+            updateProgress(.failed(failure))
+            onComplete?(.failure(failure))
         }
+    }
+
+    /// Awaitable transfer for clients without a terminal or progress UI.
+    func run() async throws {
+        defer { cleanup() }
+        try Task.checkCancellation()
+        updateProgress(.connecting)
+        try await connectSSH()
+        try Task.checkCancellation()
+
+        updateProgress(.authenticating)
+        guard let client = sshClient else {
+            throw SCPError.connectionFailed(host: config.host, underlying: nil)
+        }
+        sftpClient = try await client.openSFTP()
+        try Task.checkCancellation()
+        try await performTransfer()
+        updateProgress(.completed)
     }
 
     /// Start the transfer asynchronously in a cancellable Task
@@ -277,6 +267,8 @@ final class SCPTransfer {
             remoteIsDirectory = false
         }
 
+        try Self.requireDirectory(sourceCount: command.sources.count, isDirectory: remoteIsDirectory)
+
         // Collect all files to upload
         var filesToUpload: [(localPath: String, remotePath: String)] = []
 
@@ -297,7 +289,7 @@ final class SCPTransfer {
                     throw SCPError.recursiveRequiredForDirectory(path: localPath)
                 }
                 // Enumerate directory recursively
-                let files = try enumerateLocalDirectory(expandedPath)
+                let files = try Self.enumerateLocalDirectory(expandedPath, validate: validateLocalPath)
                 let baseName = (expandedPath as NSString).lastPathComponent
                 for file in files {
                     let relativePath = String(file.dropFirst(expandedPath.count))
@@ -316,6 +308,8 @@ final class SCPTransfer {
         guard !filesToUpload.isEmpty else {
             throw SCPError.noMatchingFiles(pattern: command.sources.first?.path ?? "")
         }
+
+        try Self.requireUniqueTargets(filesToUpload.map(\.remotePath))
 
         // Calculate total size
         let fileManager = FileManager.default
@@ -349,6 +343,10 @@ final class SCPTransfer {
 
         let expandedLocalPath = expandLocalPath(localPath)
 
+        var isDir: ObjCBool = false
+        let destinationIsDirectory = FileManager.default.fileExists(atPath: expandedLocalPath, isDirectory: &isDir) && isDir.boolValue
+        try Self.requireDirectory(sourceCount: command.sources.count, isDirectory: destinationIsDirectory)
+
         // Collect all files to download
         var filesToDownload: [(remotePath: String, localPath: String, size: UInt64)] = []
 
@@ -370,6 +368,7 @@ final class SCPTransfer {
                 paths = [expandedRemotePath]
             }
 
+            try Self.requireDirectory(sourceCount: paths.count, isDirectory: destinationIsDirectory)
             for path in paths {
                 try Task.checkCancellation()
 
@@ -401,10 +400,7 @@ final class SCPTransfer {
                     // Single file
                     let fileName = (path as NSString).lastPathComponent
                     var destPath: String
-                    var destIsDir: ObjCBool = false
-                    if FileManager.default.fileExists(atPath: expandedLocalPath, isDirectory: &destIsDir), destIsDir.boolValue {
-                        destPath = joinLocalPath(expandedLocalPath, fileName)
-                    } else if expandedLocalPath.hasSuffix("/") {
+                    if destinationIsDirectory || expandedLocalPath.hasSuffix("/") {
                         destPath = joinLocalPath(expandedLocalPath, fileName)
                     } else {
                         destPath = expandedLocalPath
@@ -417,6 +413,9 @@ final class SCPTransfer {
         guard !filesToDownload.isEmpty else {
             throw SCPError.noMatchingFiles(pattern: command.sources.first?.path ?? "")
         }
+
+        try Self.requireUniqueTargets(filesToDownload.map(\.localPath))
+        for file in filesToDownload { try validateLocalPath?(file.localPath) }
 
         // Calculate total size
         progress.totalFiles = filesToDownload.count
@@ -435,6 +434,18 @@ final class SCPTransfer {
         }
     }
 
+    static func requireDirectory(sourceCount: Int, isDirectory: Bool) throws {
+        if sourceCount > 1 && !isDirectory {
+            throw SCPError.invalidPath("Multiple sources require an existing destination directory")
+        }
+    }
+
+    private static func requireUniqueTargets(_ targets: [String]) throws {
+        guard Set(targets).count == targets.count else {
+            throw SCPError.invalidPath("Multiple sources have the same destination")
+        }
+    }
+
     // MARK: - Single File Transfer
 
     private func uploadFile(sftp: SFTPClient, localPath: String, remotePath: String) async throws {
@@ -446,7 +457,8 @@ final class SCPTransfer {
             try await createRemoteDirectoryIfNeeded(sftp: sftp, path: remoteDir)
         }
 
-        // Open local file for reading
+        // Directory creation may have suspended since enumeration.
+        try validateLocalPath?(localPath)
         let fileURL = URL(fileURLWithPath: localPath)
         let handle: FileHandle
         do {
@@ -504,17 +516,14 @@ final class SCPTransfer {
             try FileManager.default.createDirectory(atPath: localDir, withIntermediateDirectories: true)
         }
 
-        // Create local file for writing
-        let fileURL = URL(fileURLWithPath: localPath)
-        FileManager.default.createFile(atPath: localPath, contents: nil)
-
-        let handle: FileHandle
-        do {
-            handle = try FileHandle(forWritingTo: fileURL)
-            try handle.truncate(atOffset: 0)
-        } catch {
-            throw SCPError.localIOError(path: localPath, underlying: error)
+        // Do not follow a destination symlink even if the leaf changed
+        // after preflight. Opening and truncating must be one operation.
+        try validateLocalPath?(localPath)
+        let fd = Darwin.open(localPath, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard fd >= 0 else {
+            throw SCPError.localIOError(path: localPath, underlying: POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO))
         }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
 
         defer {
             try? handle.close()
@@ -562,7 +571,7 @@ final class SCPTransfer {
         try await SFTPOperations.createDirectoryIfNeeded(sftp: sftp, path: path)
     }
 
-    private func enumerateLocalDirectory(_ path: String) throws -> [String] {
+    static func enumerateLocalDirectory(_ path: String, validate: ((String) throws -> Void)?) throws -> [String] {
         var results: [String] = []
         let fileManager = FileManager.default
 
@@ -571,7 +580,10 @@ final class SCPTransfer {
         }
 
         while let relativePath = enumerator.nextObject() as? String {
-            let fullPath = joinLocalPath(path, relativePath)
+            try Task.checkCancellation()
+            let fullPath = (path as NSString).appendingPathComponent(relativePath)
+            // Validate every member before following links or sending any data.
+            try validate?(fullPath)
             var isDir: ObjCBool = false
             if fileManager.fileExists(atPath: fullPath, isDirectory: &isDir), !isDir.boolValue {
                 results.append(fullPath)
@@ -712,7 +724,7 @@ final class SCPTransfer {
     }
 
     private func cleanup() {
-        Task {
+        Task { [sftpClient, sshClient, jumpClient] in
             try? await sftpClient?.close()
             try? await sshClient?.close()
             try? await jumpClient?.close()

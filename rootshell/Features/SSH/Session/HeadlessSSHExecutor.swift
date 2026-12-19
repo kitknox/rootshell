@@ -230,6 +230,90 @@ enum HeadlessSSHExecutor {
             }
         }
 
+        #if !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        /// A single exec channel with no PTY. The caller owns the connection
+        /// and closes it (including any jump client) on every exit path.
+        func stream(command: String, io: ShellCommandIO) async throws -> Int32 {
+            guard !closed else { throw ExecError.connectionFailed("closed") }
+            return try await Self.pump(client: clientBox, command: command, io: io)
+        }
+
+        // Keep channel setup and draining independent of UI actor load.
+        @concurrent
+        private static func pump(client: CancellationSSHClientBox, command: String, io: ShellCommandIO) async throws -> Int32 {
+            let (channel, stream) = try await client.client.executeCommandBidirectional(command)
+            let reads = SSHExecReadGate()
+            do {
+                try await channel.pipeline.addHandler(reads, position: .first).get()
+            } catch {
+                // A short command can close before installation. Its finite
+                // output and status are already in the stream.
+                if channel.isActive {
+                    channel.close(promise: nil)
+                    throw error
+                }
+            }
+
+            // A remote command can exit without ever reading its input.
+            // Stop on exit-status, then join before releasing the shell cursor.
+            let writer = Task<ShellError?, Never> {
+                defer { channel.close(mode: .output, promise: nil) }
+                do {
+                    try await io.stdin?.forward { bytes in
+                        try await channel.writeAndFlush(SSHChannelData(
+                            type: .channel, data: .byteBuffer(ByteBuffer(bytes: bytes))
+                        ))
+                    }
+                } catch let inputFailure as ShellError {
+                    return inputFailure
+                } catch {
+                    // A rejected write must not discard buffered output or
+                    // the remote exit status. Close only the sending half.
+                }
+                return nil
+            }
+
+            var streamFailure: Error?
+            var code: Int?
+            do {
+                for try await event in stream {
+                    try Task.checkCancellation()
+                    let sink: @Sendable (Data) -> Void
+                    let bytes: Data
+                    switch event {
+                    case .stdout(let buffer):
+                        sink = io.stdout
+                        bytes = Data(buffer.readableBytesView)
+                    case .stderr(let buffer):
+                        sink = io.stderr
+                        bytes = Data(buffer.readableBytesView)
+                    case .exitStatus(let status):
+                        writer.cancel()
+                        code = status
+                        continue
+                    }
+                    // Return read credit only after the blocking sink drains.
+                    await io.deliver(bytes, to: sink)
+                    if io.isCancelled() { code = 141; break }
+                    reads.consumed(bytes.count, on: channel)
+                }
+            } catch let failure as SSHClient.CommandFailed {
+                code = failure.exitCode
+            } catch {
+                streamFailure = error
+            }
+            writer.cancel()
+            // Resolve any write still waiting for remote window credit.
+            channel.close(promise: nil)
+            let inputFailure = await writer.value
+            try Task.checkCancellation()
+            if let streamFailure { throw streamFailure }
+            if let inputFailure { throw inputFailure }
+            guard let code else { throw ExecError.commandFailed("SSH channel closed without an exit status") }
+            return Int32(clamping: code)
+        }
+        #endif
+
         func close() async {
             guard !closed else { return }
             closed = true
@@ -531,3 +615,44 @@ enum HeadlessSSHExecutor {
         }
     }
 }
+
+#if !targetEnvironment(macCatalyst) && !CHINA_BUILD
+/// Citadel uses an unbounded stream and may coalesce or split a read into
+/// several events. Count bytes in front of its handler, not events. With
+/// autoRead off, NIOSSH stops replenishing the remote window until we read
+/// again. At most one new delivery batch can queue behind a blocked sink.
+private nonisolated final class SSHExecReadGate: ChannelInboundHandler, @unchecked Sendable {
+    typealias InboundIn = SSHChannelData
+    private var pending = 0 // confined to the child channel's event loop
+
+    func handlerAdded(context: ChannelHandlerContext) {
+        let channel = context.channel
+        channel.setOption(ChannelOptions.autoRead, value: false).whenComplete { result in
+            switch result {
+            case .success: channel.read()
+            case .failure(let error):
+                channel.pipeline.fireErrorCaught(error)
+                channel.close(promise: nil)
+            }
+        }
+    }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        pending += unwrapInboundIn(data).data.readableBytes
+        context.fireChannelRead(data)
+    }
+
+    func channelReadComplete(context: ChannelHandlerContext) {
+        context.fireChannelReadComplete()
+        if pending == 0 { context.read() }
+    }
+
+    func consumed(_ count: Int, on channel: Channel) {
+        channel.eventLoop.execute {
+            // Some bytes may already have been queued before handlerAdded.
+            self.pending = max(0, self.pending - count)
+            if self.pending == 0, channel.isActive { channel.read() }
+        }
+    }
+}
+#endif

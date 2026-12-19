@@ -21,6 +21,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     var vpnTask: Task<Void, Never>?
     // Set once in init and never mutated, safe to access from any thread
     nonisolated(unsafe) var sessionID: UUID
+    nonisolated let nativeCommands = IOSSystemCommand()
 
     #if !CHINA_BUILD
     /// Values this tab last supplied, so refreshes preserve user overrides.

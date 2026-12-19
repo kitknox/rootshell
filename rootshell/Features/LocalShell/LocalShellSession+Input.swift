@@ -515,80 +515,14 @@ extension LocalShellSession {
         // Route sh/bash invocations with proper flag and quote handling
         if lowerCommand.hasPrefix("sh ") || lowerCommand.hasPrefix("bash ") ||
            lowerCommand == "sh" || lowerCommand == "bash" {
-            let words = Self.tokenizeToWords(trimmedCommand)
-
-            // Bare sh/bash with no arguments — already in a shell
-            guard words.count > 1 else {
-                displayPrompt()
-                return
-            }
-
-            // Parse flags and find -c or script path
-            var hasDashC = false
-            var dashCArgIndex: Int?
-            var scriptPathIndex: Int?
-
-            var i = 1 // skip "sh"/"bash"
-            while i < words.count {
-                let arg = words[i]
-                if arg == "--" {
-                    // End of options — next arg is script path
-                    i += 1
-                    if i < words.count {
-                        scriptPathIndex = i
-                    }
-                    break
-                }
-                if arg.hasPrefix("-") && arg != "-" {
-                    // Parse flag characters
-                    let flags = arg.dropFirst()
-                    if flags.contains("c") {
-                        hasDashC = true
-                        dashCArgIndex = i + 1
-                        break
-                    }
-                    // Other flags (-l, -i, -x, -e, -u, -n, -v, -s) — skip
-                    i += 1
-                } else {
-                    // First non-flag argument is script path
-                    scriptPathIndex = i
-                    break
-                }
-            }
-
-            if hasDashC {
-                // sh -c 'command string' [name [args...]]
-                if let argIdx = dashCArgIndex, argIdx < words.count {
-                    let commandString = words[argIdx]
-                    let scriptName = argIdx + 1 < words.count ? words[argIdx + 1] : "sh"
-                    let args = argIdx + 2 < words.count ? Array(words[(argIdx + 2)...]) : []
-                    executeInteractiveScript(commandString, scriptName: scriptName, arguments: args)
-                } else {
-                    lastCommandSucceeded = false
-                    onOutput?(normalizeLineEndings("sh: -c: option requires an argument\n"))
-                    displayPrompt()
-                }
-                return
-            }
-
-            if let pathIdx = scriptPathIndex {
-                let scriptPath = words[pathIdx]
-                let args = pathIdx + 1 < words.count
-                    ? Array(words[(pathIdx + 1)...])
-                    : []
-                executeScript(at: scriptPath, arguments: args)
-                return
-            }
-
-            // Only flags, no -c, no script path (e.g., "sh -l") — no-op
-            displayPrompt()
+            guard let words = tokenizeSubmittedWords(trimmedCommand) else { return }
+            handleShellInvocation(words)
             return
         }
 
         // Route ./script.sh or /path/to/script.sh execution
         if trimmedCommand.hasPrefix("./") || trimmedCommand.hasPrefix("/") {
-            let words = Self.tokenizeToWords(trimmedCommand)
-            guard !words.isEmpty else { return }
+            guard let words = tokenizeSubmittedWords(trimmedCommand), !words.isEmpty else { return }
             let scriptPath = words[0]
             let resolvedPath = resolveScriptPath(scriptPath)
             if FileManager.default.fileExists(atPath: resolvedPath) && isShellScript(at: resolvedPath) {
@@ -613,19 +547,9 @@ extension LocalShellSession {
             return
         }
 
-        // Route shell builtins that aren't available in ios_system (sleep, printf, test, etc.)
-        // Extract the command name (first word) and check against our builtins table
-        let firstWord = trimmedCommand.split(separator: " ", maxSplits: 1).first.map(String.init) ?? trimmedCommand
-        if ShellBuiltins.isInterpreterOnly(firstWord) {
-            executeInteractiveScript(trimmedCommand)
-            return
-        }
-
-        // Function names need shell tokenization: quotes and escapes don't
-        // change the name, and operators can immediately follow it (f|cat).
-        let functionTokenizer = ShellTokenizer(source: trimmedCommand)
-        if case .word(let functionWord) = functionTokenizer.next(),
-           sharedShellEnvironment.getFunction(Self.stripPUAMarkers(functionWord)) != nil {
+        // A later stage or list entry may be a Swift-only builtin or
+        // function even if the first command is supplied by ios_system.
+        if needsInterpreterForCommandList(trimmedCommand) {
             executeInteractiveScript(trimmedCommand)
             return
         }
@@ -1443,27 +1367,14 @@ extension LocalShellSession {
         // that's inside bash comments / single-quoted literals — corrupting
         // the heap on long inputs (Homebrew `install.sh` repro).
         let normalizedName = (commandName as NSString).lastPathComponent.lowercased()
-        if (normalizedName == "bash" || normalizedName == "sh"),
-           let script = Self.dashCScript(argv: argv) {
+        if normalizedName == "bash" || normalizedName == "sh" {
             Task { @MainActor [weak self] in
                 await publishedThrowaway.value
-                guard let self else { return }
+                guard let self, self.isRunning else { return }
                 self.activeShellInterpreter = nil
                 self.sessionMode = .localShell
-                if self.isRunning { self.scriptCancellationToken.reset() }
-                self.executeInteractiveScript(script.body, scriptName: script.name, arguments: script.arguments)
-            }
-            return
-        }
-        if (normalizedName == "bash" || normalizedName == "sh"),
-           let script = Self.shScriptFile(argv: argv) {
-            Task { @MainActor [weak self] in
-                await publishedThrowaway.value
-                guard let self else { return }
-                self.activeShellInterpreter = nil
-                self.sessionMode = .localShell
-                if self.isRunning { self.scriptCancellationToken.reset() }
-                self.executeScript(at: script.path, arguments: script.arguments)
+                self.scriptCancellationToken.reset()
+                self.handleShellInvocation(argv)
             }
             return
         }
@@ -1713,45 +1624,26 @@ extension LocalShellSession {
         "rex"
     ]).union(vpnCommandNames)
 
-    /// If `argv` is a `bash`/`sh -c <body> [name [args…]]` invocation, return
-    /// the body, `$0` (default `sh`) and the positional parameters. Skips POSIX
-    /// flag bundles (`-eu`, `-l`, etc.) up to the `-c`. Mirrors the flag
-    /// handling in `handleCommandSubmission`.
-    nonisolated static func dashCScript(argv: [String]) -> (body: String, name: String, arguments: [String])? {
-        var i = 1
-        while i < argv.count {
-            let arg = argv[i]
-            if arg == "--" { return nil }
-            if arg.hasPrefix("-"), arg != "-" {
-                if arg.dropFirst().contains("c") {
-                    let bodyIdx = i + 1
-                    guard bodyIdx < argv.count else { return nil }
-                    let name = bodyIdx + 1 < argv.count ? argv[bodyIdx + 1] : "sh"
-                    let arguments = bodyIdx + 2 < argv.count ? Array(argv[(bodyIdx + 2)...]) : []
-                    return (argv[bodyIdx], name, arguments)
-                }
-                i += 1
+    private func needsInterpreterForCommandList(_ command: String) -> Bool {
+        let tokenizer = ShellTokenizer(source: command)
+        var commandPosition = true
+        while true {
+            switch tokenizer.next() {
+            case .eof: return false
+            case .semicolon, .newline, .andIf, .orIf, .pipe:
+                commandPosition = true
+            case .assignmentWord, .redirect, .heredoc:
                 continue
+            case .word(let raw) where commandPosition:
+                let name = Self.stripPUAMarkers(raw)
+                if ShellBuiltins.isInterpreterOnly(name) || sharedShellEnvironment.getFunction(name) != nil {
+                    return true
+                }
+                commandPosition = false
+            default:
+                commandPosition = false
             }
-            return nil
         }
-        return nil
-    }
-
-    /// `sh [flags] script [args...]` without `-c`: the script path and its
-    /// arguments, for the same `executeScript(at:arguments:)` route as the
-    /// unexpanded form.
-    nonisolated static func shScriptFile(argv: [String]) -> (path: String, arguments: [String])? {
-        var i = 1
-        while i < argv.count {
-            let arg = argv[i]
-            if arg == "--" { i += 1; break }
-            guard arg.hasPrefix("-"), arg != "-" else { break }
-            if arg.dropFirst().contains("c") { return nil }
-            i += 1
-        }
-        guard i < argv.count else { return nil }
-        return (argv[i], Array(argv[(i + 1)...]))
     }
 
     /// Subcommands that route through `bat` for auto-paging when the output
@@ -1909,13 +1801,12 @@ extension LocalShellSession {
                 guard let self else { return 127 }
                 return self.runScriptExternalCommand(command)
             },
-            captureExternal: { [weak self] command -> (Int32, String) in
-                guard let self else { return (127, "") }
-                return self.captureCommandOutput(command)
+            captureExternal: { [weak self] command, sink in
+                self?.captureCommandOutput(command, outputSink: sink) ?? 127
             },
-            streamExternal: { [weak self] command, inputProvider, outputSink -> Int32 in
+            streamExternal: { [weak self] command, inputProvider, readerClosed, outputSink -> Int32 in
                 guard let self else { return 127 }
-                return self.streamExternalCommand(command, inputProvider: inputProvider, outputSink: outputSink)
+                return self.streamExternalCommand(command, inputProvider: inputProvider, stdoutReaderClosed: readerClosed, outputSink: outputSink)
             },
             canStreamExternalCommand: { [weak self] command -> Bool in
                 guard let self else { return false }
@@ -1933,18 +1824,25 @@ extension LocalShellSession {
         )
     }
 
-    /// Tokenize a command string into plain-text words using quote-aware splitting.
-    private static func tokenizeToWords(_ command: String) -> [String] {
+    /// Never hand partially tokenized script arguments to the launcher.
+    private func tokenizeSubmittedWords(_ command: String) -> [String]? {
         let tokenizer = ShellTokenizer(source: command)
         var words: [String] = []
         while true {
             let token = tokenizer.next()
             switch token {
             case .word(let text):
-                words.append(stripPUAMarkers(text))
+                words.append(Self.stripPUAMarkers(text))
             case .assignmentWord(let name, let value):
-                words.append("\(name)=\(stripPUAMarkers(value))")
+                words.append("\(name)=\(Self.stripPUAMarkers(value))")
             case .eof:
+                if let error = tokenizer.syntaxError {
+                    lastCommandSucceeded = false
+                    scriptCommandExitCode = 2
+                    onOutput?(normalizeLineEndings("sh: \(error.localizedDescription)\n"))
+                    displayPrompt()
+                    return nil
+                }
                 return words
             default:
                 break

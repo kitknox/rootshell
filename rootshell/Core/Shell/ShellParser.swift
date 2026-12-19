@@ -27,12 +27,30 @@ nonisolated final class ShellParser: @unchecked Sendable {
     /// Parse the entire input and return the top-level command.
     func parse() throws -> ShellCommand {
         skipNewlines()
+        if tokenizer.peek() == .eof {
+            if let error = tokenizer.syntaxError { throw error }
+            return .sequence([])
+        }
         let cmd = try parseList()
         let tok = tokenizer.peek()
+        if let error = tokenizer.syntaxError { throw error }
         if tok != .eof {
             throw ShellError.syntaxError(line: tokenizer.currentLine, "unexpected token: \(tok)")
         }
         return cmd
+    }
+
+    /// Check the entire script without expanding words or running commands.
+    /// Balanced substitutions still need their own shell grammar checked.
+    /// Use a worklist so nested substitutions do not recurse on the stack.
+    static func checkSyntax(_ source: String) throws {
+        var pending = [source]
+        while let body = pending.popLast() {
+            let scanner = ShellTokenizer(source: body)
+            scanner.substitutionBodies = []
+            _ = try ShellParser(tokenizer: scanner).parse()
+            pending.append(contentsOf: scanner.substitutionBodies ?? [])
+        }
     }
 
     // MARK: - List (sequence of and_or separated by ; or newline)

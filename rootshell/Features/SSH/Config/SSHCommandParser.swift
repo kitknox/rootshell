@@ -87,12 +87,58 @@ struct SSHCommandParser {
     static func parse(command: String) -> ParseResult {
         let tokens = tokenize(command)
 
+        return parse(tokens: tokens.map(\.text)) { index in
+            String(command[tokens[index].range.lowerBound...])
+        }
+    }
+
+    /// The local shell has already removed local quotes. OpenSSH joins the
+    /// remaining words with spaces for the remote shell, without re-quoting.
+    static func parseExec(argv: [String]) -> (result: ParseResult, nullStdin: Bool) {
+        var nullStdin = false
+        // Split attached option values (-p2222, -oBatchMode=yes) only
+        // before the destination. Remote arguments must stay verbatim.
+        var tokens = Array(argv.prefix(1))
+        var remaining = argv.dropFirst()
+        while let option = remaining.first, option.hasPrefix("-") {
+            remaining = remaining.dropFirst()
+            if option == "--" {
+                tokens.append(option)
+                break
+            }
+            // Consume local switches only until a value-taking flag. The
+            // rest of a bundle like -nTp2222 is the port, not more flags.
+            var flags = option.dropFirst()
+            while let flag = flags.first, "nTq".contains(flag) {
+                flags.removeFirst()
+                if flag == "n" { nullStdin = true }
+                else { tokens.append("-" + String(flag)) }
+            }
+            if let flag = flags.first, "ilpJo".contains(flag) {
+                tokens.append("-" + String(flag))
+                flags.removeFirst()
+                if !flags.isEmpty {
+                    tokens.append(String(flags))
+                } else if let value = remaining.popFirst() {
+                    tokens.append(value)
+                }
+            } else if !flags.isEmpty || option == "-" {
+                tokens.append("-" + flags)
+            }
+        }
+        tokens.append(contentsOf: remaining)
+        let result = parse(tokens: tokens, headless: true) { tokens[$0...].joined(separator: " ") }
+        return (result, nullStdin)
+    }
+
+    private static func parse(tokens: [String], headless: Bool = false,
+                              remoteCommandAt: (Int) -> String) -> ParseResult {
         guard !tokens.isEmpty else {
             return .error("Empty command")
         }
 
         // First token should be "ssh"
-        guard tokens[0].text.lowercased() == "ssh" else {
+        guard tokens[0].lowercased() == "ssh" else {
             return .error("Not an ssh command")
         }
 
@@ -100,7 +146,7 @@ struct SSHCommandParser {
         if tokens.count == 1 {
             return .help
         }
-        if tokens.count == 2 && (tokens[1].text == "-h" || tokens[1].text == "--help") {
+        if tokens.count == 2 && (tokens[1] == "-h" || tokens[1] == "--help") {
             return .help
         }
 
@@ -121,17 +167,26 @@ struct SSHCommandParser {
         var remoteCommand: String?
         var remoteCommandPolicy: SSHConfig.RemoteCommandPolicy = .verbatim
 
+        var endOptions = false
         var i = 1
         while i < tokens.count {
-            let token = tokens[i].text
+            let token = tokens[i]
 
             // Once we have a destination, all remaining tokens are the remote command
             if host != nil {
-                remoteCommand = String(command[tokens[i].range.lowerBound...])
+                remoteCommand = remoteCommandAt(i)
                 break
             }
 
-            if token.hasPrefix("-") {
+            if headless && !endOptions && token == "--" {
+                endOptions = true
+                i += 1
+                continue
+            }
+            if !endOptions && token.hasPrefix("-") {
+                if headless, !["-p", "-l", "-i", "-o", "-J", "-T", "-q", prependPATHFlag].contains(token) {
+                    return .error("Unsupported option for noninteractive SSH: \(token)")
+                }
                 // Handle flags
                 switch token {
                 case "-L":
@@ -140,8 +195,8 @@ struct SSHCommandParser {
                     guard i < tokens.count else {
                         return .error("Missing argument after -L")
                     }
-                    guard let forward = PortForwardConfig.PortForward.parse(tokens[i].text, direction: .local) else {
-                        return .error("Invalid local forward specification: \(tokens[i].text)")
+                    guard let forward = PortForwardConfig.PortForward.parse(tokens[i], direction: .local) else {
+                        return .error("Invalid local forward specification: \(tokens[i])")
                     }
                     localForwards.append(forward)
 
@@ -151,15 +206,15 @@ struct SSHCommandParser {
                     guard i < tokens.count else {
                         return .error("Missing argument after -R")
                     }
-                    guard let forward = PortForwardConfig.PortForward.parse(tokens[i].text, direction: .remote) else {
-                        return .error("Invalid remote forward specification: \(tokens[i].text)")
+                    guard let forward = PortForwardConfig.PortForward.parse(tokens[i], direction: .remote) else {
+                        return .error("Invalid remote forward specification: \(tokens[i])")
                     }
                     remoteForwards.append(forward)
 
                 case "-p":
                     // Port
                     i += 1
-                    guard i < tokens.count, let p = Int(tokens[i].text), p > 0, p <= 65535 else {
+                    guard i < tokens.count, let p = Int(tokens[i]), p > 0, p <= 65535 else {
                         return .error("Invalid port number")
                     }
                     port = p
@@ -170,7 +225,7 @@ struct SSHCommandParser {
                     guard i < tokens.count else {
                         return .error("Missing username after -l")
                     }
-                    username = tokens[i].text
+                    username = tokens[i]
 
                 case "-J":
                     // Jump host
@@ -178,7 +233,7 @@ struct SSHCommandParser {
                     guard i < tokens.count else {
                         return .error("Missing jump host after -J")
                     }
-                    jumpHostString = tokens[i].text
+                    jumpHostString = tokens[i]
 
                 case "-i":
                     // Identity file
@@ -186,7 +241,7 @@ struct SSHCommandParser {
                     guard i < tokens.count else {
                         return .error("Missing identity file after -i")
                     }
-                    identityFile = tokens[i].text
+                    identityFile = tokens[i]
 
                 case "-AA":
                     // Agent forwarding with auto-approval
@@ -203,8 +258,30 @@ struct SSHCommandParser {
                     guard i < tokens.count else {
                         return .error("Missing option after -o")
                     }
-                    if let (key, value) = parseOption(tokens[i].text) {
-                        sshOptions[key] = value
+                    if let (key, value) = parseOption(tokens[i]) {
+                        if headless {
+                            switch key.lowercased() {
+                            case "port":
+                                guard let p = Int(value), (1...65535).contains(p) else {
+                                    return .error("Invalid port number")
+                                }
+                                sshOptions["Port"] = value
+                            case "user": sshOptions["User"] = value
+                            case "proxyjump": sshOptions["ProxyJump"] = value
+                            case "identityfile": sshOptions["IdentityFile"] = value
+                            case "preferredauthentications" where value.lowercased() == "none":
+                                sshOptions["PreferredAuthentications"] = value
+                            case "batchmode", "stricthostkeychecking":
+                                guard value.lowercased() == "yes" else {
+                                    return .error("Noninteractive SSH requires batch mode and strict host key checking")
+                                }
+                            default: return .error("Unsupported SSH option: \(key)")
+                            }
+                        } else {
+                            sshOptions[key] = value
+                        }
+                    } else if headless {
+                        return .error("Use -o Name=value")
                     }
 
                 case "--tmux":
@@ -279,6 +356,13 @@ struct SSHCommandParser {
             return .error("Missing hostname")
         }
 
+        if headless {
+            guard let remoteCommand, !remoteCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .error("A remote command is required. Use ssh user@host 'command'.")
+            }
+            guard (1...65535).contains(port) else { return .error("Invalid port number") }
+        }
+
         // Default username to current user if not specified
         let finalUsername = username ?? UserPreferences.effectiveUsername
 
@@ -340,6 +424,9 @@ struct SSHCommandParser {
         // First try explicit identity file
         if let identity = identityFile {
             keyID = findKeyByIdentityPath(identity)
+            if headless, keyID == nil {
+                return .error("No matching rootshell identity for -i")
+            }
         }
 
         // If no explicit key, try to find from history

@@ -32,6 +32,13 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
 
     /// Names that have been exported (exist in both shell dict and ios env).
     private var exportedNames: Set<String> = []
+    // A child starts with the host's defaults. Preserve explicit removals
+    // so creating a fresh session cannot silently reintroduce them.
+    private var removedExports: Set<String> = []
+
+    /// One undo log per nested subshell. A stored nil means the name was
+    /// absent, which is different from an inherited empty string.
+    private var subshellWrites: [[String: String?]] = []
 
     /// Scope stack for function-local variables (`local`).
     /// Each entry maps variable names to values for that scope level.
@@ -111,7 +118,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
             if let val = variables[name] { return val }
 
             // Check the selected session environment
-            return getEnvVar(name)
+            return removedExports.contains(name) ? nil : getEnvVar(name)
         }
     }
 
@@ -147,7 +154,8 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
             // Use provided value, or shell variable, or EXISTING ios_system env value.
             // The ios_system env fallback prevents clobbering inherited vars like PATH
             // when `export PATH` is called without a value.
-            let finalValue = value ?? variables[name] ?? getEnvVar(name) ?? ""
+            let inherited = removedExports.remove(name) == nil ? getEnvVar(name) : nil
+            let finalValue = value ?? variables[name] ?? inherited ?? ""
             if allowProcessEnvWrites {
                 setEnvVar(name, value: finalValue)
             }
@@ -167,6 +175,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
 
             // Remove from exported set and ios env
             exportedNames.remove(name)
+            removedExports.insert(name)
             if allowProcessEnvWrites {
                 unsetEnvVar(name)
             }
@@ -658,50 +667,39 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
         lock.withLock { exportedNames = snapshot }
     }
 
-    /// Snapshot exported variable names AND their values for full ios_system env restoration.
-    ///
-    /// In addition to capturing values for all currently exported names, this also
-    /// captures the ios_system env values for any shell variables that aren't yet
-    /// exported. A subshell may `export` these variables and change them; capturing
-    /// their pre-subshell ios_system values ensures we can restore them correctly.
+    /// The shell's explicit exports for export -p and pipeline copies.
+    /// Inherited session values stay private to the subshell undo log.
     func snapshotExportedState() -> (names: Set<String>, values: [String: String]) {
         lock.withLock {
             var values: [String: String] = [:]
-            // Capture values for all exported names
             for name in exportedNames {
                 values[name] = variables[name] ?? getEnvVar(name) ?? ""
-            }
-            // Also capture ios_system env values for shell variables that might
-            // get exported during the subshell (e.g. PATH that only lives in env)
-            for name in variables.keys {
-                if values[name] == nil, let envVal = getEnvVar(name) {
-                    values[name] = envVal
-                }
             }
             return (exportedNames, values)
         }
     }
 
-    /// Restore exported variable state, syncing both the tracking set and ios_system env.
-    func restoreExportedState(_ snapshot: (names: Set<String>, values: [String: String])) {
+    /// Caller holds lock. Capture the session value before the first
+    /// Swift write, even for variables initialized directly by ios_system.
+    private func recordSubshellWrite(_ name: String) {
+        guard let index = subshellWrites.indices.last,
+              subshellWrites[index][name] == nil else { return }
+        let value = getEnvVar(name)
+        subshellWrites[index].updateValue(value, forKey: name)
+    }
+
+    private func restoreSubshellExports(_ names: Set<String>, removed: Set<String>) {
         lock.withLock {
-            guard allowProcessEnvWrites else {
-                exportedNames = snapshot.names
-                return
+            exportedNames = names
+            removedExports = removed
+            guard allowProcessEnvWrites else { return }
+            ios_switchSession(IOSSystemSessionKey.key(for: sessionID))
+            // Restore directly so rolling back a child is never recorded as
+            // the first change in an enclosing subshell.
+            for (name, value) in subshellWrites.removeLast() {
+                if let value { ios_setenv(name, value, 1) }
+                else { ios_unsetenv(name) }
             }
-
-            // Remove vars that were added during subshell
-            let added = exportedNames.subtracting(snapshot.names)
-            for name in added {
-                unsetEnvVar(name)
-            }
-
-            // Restore original values for vars that were in the snapshot
-            for (name, value) in snapshot.values {
-                setEnvVar(name, value: value)
-            }
-
-            exportedNames = snapshot.names
         }
     }
 
@@ -714,6 +712,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     func unexportVariable(_ name: String) {
         lock.withLock {
             exportedNames.remove(name)
+            removedExports.insert(name)
             if allowProcessEnvWrites {
                 unsetEnvVar(name)
             }
@@ -736,12 +735,59 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
         }
     }
 
+    func snapshotRemovedExports() -> Set<String> {
+        lock.withLock { removedExports }
+    }
+
     func snapshotCommandAssignments() -> [String: String] {
         lock.withLock { commandAssignments }
     }
 
     func setCommandAssignments(_ values: [String: String]) {
         lock.withLock { commandAssignments = values }
+    }
+
+    /// A substitution or parenthesized group shares the foreground session.
+    /// Save the actual session directory separately from PWD, which can be
+    /// assigned independently. Isolated pipeline stages only change logical PWD.
+    func withSubshellState(_ body: () throws -> Int32) throws -> Int32 {
+        let key = IOSSystemSessionKey.key(for: sessionID)
+        let directory = isIsolatedContext ? nil : ios_getLogicalPWD(key) as String?
+        let vars = snapshotVariables()
+        let funcs = snapshotFunctions()
+        let exports = snapshotExportedNames()
+        let removed = snapshotRemovedExports()
+        let params = getAllPositionalParams()
+        let name = getScriptName()
+        let traps = trapRegistry.snapshot()
+        let savedOptions = options
+        let scopes = snapshotScopeStack()
+        let assignments = snapshotCommandAssignments()
+
+        if allowProcessEnvWrites {
+            lock.withLock {
+                subshellWrites.append([:])
+                // cd changes the session's PWD before calling exportVariable.
+                recordSubshellWrite("PWD")
+            }
+        }
+        defer { restoreSubshellExports(exports, removed: removed) }
+        let result = Result { try body() }
+        restoreScopeStack(scopes)
+        setCommandAssignments(assignments)
+        restoreVariables(vars)
+        restoreFunctions(funcs)
+        setPositionalParams(params, scriptName: name)
+        trapRegistry.restore(traps)
+        updateOptions { $0 = savedOptions }
+        if let directory, ios_getLogicalPWD(key) as String? != directory {
+            ios_switchSession(key)
+            ios_setDirectoryURL(URL(fileURLWithPath: directory, isDirectory: true))
+            guard ios_getLogicalPWD(key) as String? == directory else {
+                throw ShellError.ioError("cannot restore the working directory after a subshell")
+            }
+        }
+        return try result.get()
     }
 
     /// Create an isolated environment copy for subshell/pipeline stages.
@@ -763,6 +809,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
         copy.restoreScopeStack(scopes)
         copy.restoreFunctions(funcs)
         copy.restoreExportedNames(exports.names)
+        copy.removedExports = snapshotRemovedExports()
 
         // Preserve inherited exported values that may only exist in ios_system env.
         for (exportedName, value) in exports.values where vars[exportedName] == nil {
@@ -789,12 +836,14 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     }
 
     private func setEnvVar(_ name: String, value: String) {
+        recordSubshellWrite(name)
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_switchSession(sessionPtr)
         ios_setenv(name, value, 1)
     }
 
     private func unsetEnvVar(_ name: String) {
+        recordSubshellWrite(name)
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_switchSession(sessionPtr)
         ios_unsetenv(name)

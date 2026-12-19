@@ -76,6 +76,10 @@ usage: merry [options]
 Merry coding agent by Locez (https://github.com/locez/merry)
 Uses the model selected in Settings > AI Assistant.
 
+Shell tools start in this workspace. Use help or command -v to
+discover commands. SSH needs a trusted host, saved authentication
+and a remote command, for example ssh user@host 'pwd'.
+
 Options:
   -m, --model <id>   Use this model instead of the selected one
   -r, --resume       Pick a previous session to resume

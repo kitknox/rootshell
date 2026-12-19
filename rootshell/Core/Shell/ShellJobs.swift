@@ -115,7 +115,7 @@ nonisolated extension ShellInterpreter {
         let jobOutput = writeOutput
         let jobExecuteExternal: @Sendable (String) -> Int32 = { command in
             guard let stream else { return 127 }
-            return stream(command, nil) { chunk in
+            return stream(command, nil, nil) { chunk in
                 jobOutput(chunk)
                 return true
             }

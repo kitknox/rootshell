@@ -3,6 +3,31 @@
 import Foundation
 import OSLog
 
+/// Blocking byte streams for a noninteractive shell command. A nil input
+/// means immediate EOF. Sinks can be redirected to files or the next stage.
+nonisolated struct ShellCommandIO: Sendable {
+    var stdin: ShellInput?
+    let stdout: @Sendable (Data) -> Void
+    let stderr: @Sendable (Data) -> Void
+    let isCancelled: @Sendable () -> Bool
+    /// A concurrent peer may need ios_system's process-wide cwd.
+    var sharesNativeSession = false
+    /// Wake a native producer blocked between writes when its pipe closes.
+    /// This is distinct from cancelling the whole stage (e.g. echo >&2).
+    var stdoutReaderClosed: CancellationToken?
+
+    /// Native async handlers must not park the UI or the cooperative pool
+    /// while a pipe is full. Await the write to preserve ordering and pressure.
+    func deliver(_ data: Data, to sink: @escaping @Sendable (Data) -> Void) async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                if !isCancelled() { sink(data) }
+                continuation.resume()
+            }
+        }
+    }
+}
+
 /// Walks the shell AST and executes commands.
 ///
 /// Runs entirely on `commandQueue` (never MainActor). Individual external commands
@@ -17,15 +42,22 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     let environment: ShellEnvironment
     let cancellationToken: CancellationToken
 
+    /// A process host receives fully expanded argv and already redirected
+    /// streams. The interactive terminal uses the string callbacks below.
+    typealias ProcessHost = @Sendable ([String], ShellEnvironment, ShellCommandIO) throws -> Int32
+    private let processHost: ProcessHost?
+    private let sharesNativeSession: Bool
+    private let stdoutReaderClosed: CancellationToken?
+
     /// Execute an external command via ios_system. Returns exit code.
     let executeExternal: @Sendable (String) -> Int32
 
     /// Execute an external command with content piped to its stdin (for here-documents).
     let executeExternalWithStdin: @Sendable (String, String) -> Int32
 
-    /// Execute an external command and capture its stdout. Returns (exit code, captured output).
-    /// Used by `$(...)` command substitution.
-    let captureExternal: @Sendable (String) -> (Int32, String)
+    /// Stream external stdout directly into the caller's bounded capture.
+    typealias CaptureExternal = @Sendable (String, @escaping @Sendable (Data) -> Bool) -> Int32
+    let captureExternal: CaptureExternal
 
     /// Write output to the terminal (→ OutputBatcher.enqueue).
     /// Swapped while a builtin's redirections are in effect.
@@ -45,7 +77,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             case sink(@Sendable (Data) -> Void)
         }
         var stdoutRedirected = false
-        var stdin: (@Sendable () -> Data?)?
+        var stdin: ShellInput?
         var stderr: Stderr?
         var files: [RedirectFile] = []
 
@@ -58,10 +90,14 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     /// Returns the line, or nil on EOF/cancellation.
     private(set) var readLine: @Sendable (String?, Bool) -> String?
 
+    typealias StreamExternal = @Sendable (
+        String, ShellInput?, CancellationToken?, @escaping @Sendable (Data) -> Bool
+    ) -> Int32
+
     /// Execute an external command with streaming I/O for pipeline stages.
     /// Parameters: command string, optional stdin provider, output sink (returns false to stop/SIGPIPE).
     /// Returns exit code. When the sink returns false, the command should be killed.
-    let streamExternal: (@Sendable (String, (@Sendable () -> Data?)?, @escaping @Sendable (Data) -> Bool) -> Int32)?
+    let streamExternal: StreamExternal?
 
     /// Reports whether a rendered external command can safely participate in a streamed pipeline.
     let canStreamExternalCommand: (@Sendable (String) -> Bool)?
@@ -78,7 +114,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     /// but with native app-command routing disabled and wasm refused, so a
     /// dynamically-named command (`c=ssh; $c host &`) can never reach an
     /// interactive handler from a detached job. nil = jobs can't run externals.
-    let backgroundStreamExternal: (@Sendable (String, (@Sendable () -> Data?)?, @escaping @Sendable (Data) -> Bool) -> Int32)?
+    let backgroundStreamExternal: StreamExternal?
 
     /// Additional stage-local cancellation signal used by concurrent shell-native pipelines.
     let isLocallyCancelled: (@Sendable () -> Bool)?
@@ -126,12 +162,17 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
          cancellationToken: CancellationToken,
          executeExternal: @escaping @Sendable (String) -> Int32,
          executeExternalWithStdin: (@Sendable (String, String) -> Int32)? = nil,
-         captureExternal: (@Sendable (String) -> (Int32, String))? = nil,
-         streamExternal: (@Sendable (String, (@Sendable () -> Data?)?, @escaping @Sendable (Data) -> Bool) -> Int32)? = nil,
+         captureExternal: CaptureExternal? = nil,
+         streamExternal: StreamExternal? = nil,
          canStreamExternalCommand: (@Sendable (String) -> Bool)? = nil,
          requiresOwnExternalPipelineStage: (@Sendable (String) -> Bool)? = nil,
-         backgroundStreamExternal: (@Sendable (String, (@Sendable () -> Data?)?, @escaping @Sendable (Data) -> Bool) -> Int32)? = nil,
+         backgroundStreamExternal: StreamExternal? = nil,
          isLocallyCancelled: (@Sendable () -> Bool)? = nil,
+         processHost: ProcessHost? = nil,
+         sharesNativeSession: Bool = false,
+         stdoutReaderClosed: CancellationToken? = nil,
+         stdin: ShellInput? = nil,
+         writeErrorOutput: (@Sendable (Data) -> Void)? = nil,
          writeOutput: @escaping @Sendable (Data) -> Void,
          readLine: @escaping @Sendable (String?, Bool) -> String?) {
         self.environment = environment
@@ -151,17 +192,37 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return executeExternal(fullCommand)
         }
         // Default: fall back to executeExternal (output goes to terminal, returns empty)
-        self.captureExternal = captureExternal ?? { command in
-            let exitCode = executeExternal(command)
-            return (exitCode, "")
-        }
+        self.captureExternal = captureExternal ?? { command, _ in executeExternal(command) }
         self.streamExternal = streamExternal
         self.canStreamExternalCommand = canStreamExternalCommand
         self.requiresOwnExternalPipelineStage = requiresOwnExternalPipelineStage
         self.backgroundStreamExternal = backgroundStreamExternal
         self.isLocallyCancelled = isLocallyCancelled
         self.writeOutput = writeOutput
+        self.processHost = processHost
+        self.sharesNativeSession = sharesNativeSession
+        self.stdoutReaderClosed = stdoutReaderClosed
+        self.writeErrorOutput = writeErrorOutput
         self.readLine = readLine
+        if let stdin { installInput(stdin) }
+    }
+
+    /// Process hosts have no terminal input or string command fallback.
+    convenience init(environment: ShellEnvironment, cancellationToken: CancellationToken,
+                     io: ShellCommandIO, host: @escaping ProcessHost) {
+        self.init(environment: environment, cancellationToken: cancellationToken,
+                  executeExternal: { _ in 127 }, isLocallyCancelled: io.isCancelled,
+                  processHost: host, sharesNativeSession: io.sharesNativeSession,
+                  stdoutReaderClosed: io.stdoutReaderClosed, stdin: io.stdin, writeErrorOutput: io.stderr,
+                  writeOutput: io.stdout, readLine: { _, _ in nil })
+    }
+
+    /// Swift opens process redirects and scripts itself. Apply the same
+    /// Documents/bookmark checks that ios_system uses for checked opens.
+    func canOpenFile(_ path: String) -> Bool {
+        guard processHost != nil else { return true }
+        ios_switchSession(IOSSystemSessionKey.key(for: environment.sessionID))
+        return !path.utf8.contains(0) && ios_command_path_allowed(path)
     }
 
     // MARK: - Cancellation
@@ -200,6 +261,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     // MARK: - Command Substitution
 
+    /// An assignment-only command returns its last substitution's status.
+    private var lastSubstitutionStatus: Int32?
+
     /// Execute a command and capture its stdout as a string.
     /// Used for `$(cmd)` expansion.
     ///
@@ -213,84 +277,55 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         let tokenizer = ShellTokenizer(source: command)
         let parser = ShellParser(tokenizer: tokenizer)
 
+        let capture = ShellCommandCapture()
+        let inherited = isLocallyCancelled
+        let stopped: @Sendable () -> Bool = { capture.exceededLimit || inherited?() == true }
+        let collect: @Sendable (Data) -> Bool = { data in
+            !stopped() && capture.append(data)
+        }
+        let captureCallback = captureExternal
         let ast: ShellCommand
         do {
             ast = try parser.parse()
         } catch {
-            // Fall back to external execution for unparseable commands
-            let (exitCode, output) = captureExternal(command)
+            // A malformed quote must never fall through to a different parser.
+            if processHost != nil || tokenizer.syntaxError != nil { throw error }
+            let exitCode = captureCallback(command, collect)
+            lastSubstitutionStatus = exitCode
             environment.setLastExitCode(exitCode)
-            var result = normalizeCommandSubstitutionOutput(output)
+            var result = normalizeCommandSubstitutionOutput(try capture.text())
             while result.hasSuffix("\n") { result.removeLast() }
             return result
         }
 
-        // Only ever touched from this interpreter's own execution thread.
-        nonisolated(unsafe) var captured = Data()
-        let captureCallback = self.captureExternal
-
-        // Snapshot environment to prevent side-effect leakage (POSIX: command substitution runs in a subshell)
-        let savedVars = environment.snapshotVariables()
-        let savedFuncs = environment.snapshotFunctions()
-        let savedExports = environment.snapshotExportedState()
-        let savedParams = environment.getAllPositionalParams()
-        let savedName = environment.getScriptName()
-        let savedPwd = environment.getVariable("PWD")
-        let savedTraps = environment.trapRegistry.snapshot()
-        let savedOptions = environment.options
-
         let subInterp = ShellInterpreter(
             environment: environment,
             cancellationToken: cancellationToken,
-            executeExternal: { cmd in
-                // Route external commands through capture so output is collected
-                let (exitCode, output) = captureCallback(cmd)
-                captured.append(Data(output.utf8))
-                return exitCode
-            },
+            executeExternal: { cmd in captureCallback(cmd, collect) },
             captureExternal: captureExternal,
             canStreamExternalCommand: canStreamExternalCommand,
             requiresOwnExternalPipelineStage: requiresOwnExternalPipelineStage,
-            writeOutput: { data in captured.append(data) },
+            isLocallyCancelled: stopped,
+            processHost: processHost,
+            sharesNativeSession: sharesNativeSession,
+            stdin: activeRedirect.stdin,
+            writeErrorOutput: writeErrorOutput,
+            writeOutput: { data in _ = collect(data) },
             readLine: { _, _ -> String? in nil }
         )
 
-        let exitCode: Int32
-        do {
-            exitCode = try subInterp.execute(ast)
-        } catch {
-            // Restore on error too
-            environment.restoreVariables(savedVars)
-            environment.restoreFunctions(savedFuncs)
-            environment.restoreExportedState(savedExports)
-            environment.setPositionalParams(savedParams, scriptName: savedName)
-            environment.trapRegistry.restore(savedTraps)
-            environment.updateOptions { $0 = savedOptions }
-            if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
-                let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
-                ios_switchSession(sessionPtr)
-                ios_setDirectoryURL(URL(fileURLWithPath: pwd))
-                environment.setVariable("PWD", value: pwd)
+        let exitCode = try environment.withSubshellState {
+            do {
+                return try subInterp.execute(ast)
+            } catch ShellError.exitSignal(let status) {
+                return status
+            } catch ShellError.cancelled where capture.exceededLimit {
+                throw ShellCommandCapture.overflow
             }
-            throw error
         }
-
-        // Restore environment (only keep the exit code from the subshell)
-        environment.restoreVariables(savedVars)
-        environment.restoreFunctions(savedFuncs)
-        environment.restoreExportedState(savedExports)
-        environment.setPositionalParams(savedParams, scriptName: savedName)
-        environment.trapRegistry.restore(savedTraps)
-        environment.updateOptions { $0 = savedOptions }
-        if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
-            let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
-            ios_switchSession(sessionPtr)
-            ios_setDirectoryURL(URL(fileURLWithPath: pwd))
-            environment.setVariable("PWD", value: pwd)
-        }
+        var result = normalizeCommandSubstitutionOutput(try capture.text())
         environment.setLastExitCode(exitCode)
-
-        var result = normalizeCommandSubstitutionOutput(String(data: captured, encoding: .utf8) ?? "")
+        lastSubstitutionStatus = exitCode
         // POSIX: strip trailing newlines from command substitution
         while result.hasSuffix("\r\n") { result.removeLast(2) }
         while result.hasSuffix("\n") { result.removeLast() }
@@ -369,52 +404,17 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return 0
 
         case .subshell(let cmd):
-            // On iOS, subshells run in the same process (no fork).
-            // Simulate full isolation by snapshotting variables, functions,
-            // exported names, traps, positional params, and PWD, then
-            // restoring them after the subshell exits.
-            let savedVars = environment.snapshotVariables()
-            let savedFuncs = environment.snapshotFunctions()
-            let savedExports = environment.snapshotExportedState()
-            let savedParams = environment.getAllPositionalParams()
-            let savedName = environment.getScriptName()
-            let savedPwd = environment.getVariable("PWD")
-            let savedTraps = environment.trapRegistry.snapshot()
-            let savedOptions = environment.options
-            environment.pushScope()
-            let code: Int32
-            do {
-                code = try execute(cmd)
-            } catch {
-                environment.popScope()
-                environment.restoreVariables(savedVars)
-                environment.restoreFunctions(savedFuncs)
-                environment.restoreExportedState(savedExports)
-                environment.setPositionalParams(savedParams, scriptName: savedName)
-                environment.trapRegistry.restore(savedTraps)
-                environment.updateOptions { $0 = savedOptions }
-                if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
-                    let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
-                    ios_switchSession(sessionPtr)
-                    ios_setDirectoryURL(URL(fileURLWithPath: pwd))
-                    environment.setVariable("PWD", value: pwd)
+            let status = try environment.withSubshellState {
+                environment.pushScope()
+                do {
+                    return try execute(cmd)
+                } catch ShellError.exitSignal(let code) {
+                    return code
                 }
-                throw error
             }
-            environment.popScope()
-            environment.restoreVariables(savedVars)
-            environment.restoreFunctions(savedFuncs)
-            environment.restoreExportedState(savedExports)
-            environment.setPositionalParams(savedParams, scriptName: savedName)
-            environment.trapRegistry.restore(savedTraps)
-            environment.updateOptions { $0 = savedOptions }
-            if let pwd = savedPwd, pwd != environment.getVariable("PWD") {
-                let sessionPtr = IOSSystemSessionKey.key(for: environment.sessionID)
-                ios_switchSession(sessionPtr)
-                ios_setDirectoryURL(URL(fileURLWithPath: pwd))
-                environment.setVariable("PWD", value: pwd)
-            }
-            return code
+            environment.setLastExitCode(status)
+            try errexitCheck(status)
+            return status
 
         case .braceGroup(let cmd):
             return try execute(cmd)
@@ -432,6 +432,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return code
 
         case .background(let cmd):
+            if processHost != nil {
+                throw ShellError.unsupported("detached jobs in a process request. Use the host's background option instead of &")
+            }
             return try launchBackgroundJob(cmd)
         }
     }
@@ -458,13 +461,13 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         return try body()
     }
 
-    private func commandPrefix(_ values: [String: String]) throws -> String {
+    static func commandPrefix(_ values: [String: String]) throws -> String {
         var prefix = ""
         for name in values.keys.sorted() {
             guard Self.isValidShellIdentifier(name), let value = values[name] else {
                 throw ShellError.unsupported("invalid environment variable name")
             }
-            prefix += "\(name)=\(shellEscape(value)) "
+            prefix += "\(name)=\(posixShellEscapeForIOSSystem(value)) "
         }
         return prefix
     }
@@ -474,6 +477,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         // If no words, just process assignments
         if cmd.words.isEmpty {
+            lastSubstitutionStatus = nil
             for (name, rawValue) in cmd.assignments {
                 let value = try environment.expandScalarWord(
                     ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
@@ -481,42 +485,73 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                 )
                 environment.setVariable(name, value: value)
             }
-            environment.setLastExitCode(0)
-            return 0
+            let status = lastSubstitutionStatus ?? 0
+            environment.setLastExitCode(status)
+            return status
         }
 
-        let expandedWords = try expandCommandWords(cmd.words)
+        var expandedWords = try expandCommandWords(cmd.words)
 
-        guard let commandName = expandedWords.first, !commandName.isEmpty else {
+        guard var commandName = expandedWords.first, !commandName.isEmpty else {
             environment.setLastExitCode(0)
             return 0
         }
 
         // `set -x` trace
         if environment.options.xtrace {
-            writeLine("+ " + expandedWords.joined(separator: " "))
+            writeErrorLine("+ " + expandedWords.joined(separator: " "))
         }
 
         // Check for shell functions
         if let funcBody = environment.getFunction(commandName) {
-            return try withCommandAssignments(cmd.assignments) {
-                try executeFunction(commandName, args: Array(expandedWords.dropFirst()), body: funcBody)
+            let status = try withBuiltinRedirections(cmd, commandName: commandName) {
+                try withCommandAssignments(cmd.assignments) {
+                    try executeFunction(commandName, args: Array(expandedWords.dropFirst()), body: funcBody)
+                }
+            }
+            environment.setLastExitCode(status)
+            return status
+        }
+
+        // command bypasses functions but still uses the current interpreter
+        // for builtins (notably cd and read). -v is a host discovery query.
+        if processHost != nil {
+            while commandName == "command", expandedWords.dropFirst().first != "-v" {
+                let args = expandedWords.dropFirst()
+                let words = args.first == "--" ? args.dropFirst() : args
+                guard let name = words.first, !name.isEmpty, !name.hasPrefix("-") else {
+                    environment.setLastExitCode(2)
+                    return 2
+                }
+                expandedWords = Array(words)
+                commandName = name
             }
         }
 
-        // Check for builtins
-        if let builtin = ShellBuiltins.lookup(commandName) {
+        // A byte-stream host can use the same redirects as builtins, even
+        // for commands that never pass through ios_system (e.g. SSH).
+        let builtin = ShellBuiltins.lookup(commandName)
+        if builtin != nil || processHost != nil {
             let args = Array(expandedWords.dropFirst())
 
             let exitCode = try withBuiltinRedirections(cmd, commandName: commandName) { () throws -> Int32 in
                 try withCommandAssignments(cmd.assignments) {
-                    try builtin(args, environment, self)
+                    if let builtin { return try builtin(args, environment, self) }
+                    guard let processHost else { return 127 }
+                    let token = cancellationToken
+                    let local = isLocallyCancelled
+                    let io = ShellCommandIO(
+                        stdin: activeRedirect.stdin, stdout: writeOutput, stderr: writeErrorOutput ?? writeOutput,
+                        isCancelled: { token.isCancelled || local?() == true }, sharesNativeSession: sharesNativeSession,
+                        stdoutReaderClosed: activeRedirect.stdoutRedirected ? nil : stdoutReaderClosed
+                    )
+                    return try processHost(expandedWords, environment, io)
                 }
             }
 
             environment.setLastExitCode(exitCode)
 
-            // Fire ERR trap on non-zero exit from builtins (with reentrancy guard)
+            // Fire ERR trap on non-zero exit (with reentrancy guard)
             if exitCode != 0, !inErrTrap, let errTrap = trapRegistry.getHandler(for: .err) {
                 inErrTrap = true
                 _ = try? execute(errTrap)
@@ -573,7 +608,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         // Foreground exports already live in this tab. Isolated jobs pass
         // their own exports alongside the temporary assignments.
         let prefix = try withCommandAssignments(cmd.assignments) {
-            try commandPrefix(environment.isIsolatedContext
+            try Self.commandPrefix(environment.isIsolatedContext
                 ? environment.snapshotChildProcessEnvironment()
                 : environment.snapshotCommandAssignments())
         }
@@ -616,31 +651,6 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         case external([ShellCommand])
     }
 
-    /// Execute a pipeline of commands connected by `|`.
-    ///
-    /// Pure shell-native pipelines run concurrently with bounded in-memory pipes.
-    /// External-command stages also run concurrently, streaming their stdout into
-    /// the same bounded pipes so downstream stages see data as it is produced.
-    ///
-    /// Non-last stages always run with isolated environments so shell-side
-    /// effects do not leak. The final stage inherits the parent environment,
-    /// matching shell behavior such as `cmd | while read line; do VAR=val; done`.
-    /// Single-shot Sendable wrapper for a heredoc payload feeding stdin
-    /// through an `inputProvider` callback. Returns the payload once, then
-    /// nil — matching POSIX semantics for a closed stdin after the heredoc.
-    private final class HeredocStdinBox: @unchecked Sendable {
-        private let lock = UnfairLock()
-        private var data: Data?
-        init(data: Data) { self.data = data }
-        func take() -> Data? {
-            lock.withLock {
-                let out = data
-                data = nil
-                return out
-            }
-        }
-    }
-
     /// Execute an isolated external command (e.g. WASM) whose redirections
     /// must be honoured inside the interpreter — the host's `streamExternal`
     /// callback can't see `> file` in the command string because the
@@ -653,10 +663,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         redirections: [Redirection],
         heredocContent: String?,
         heredocQuoted: Bool?,
-        streamExternal: @Sendable (String, (@Sendable () -> Data?)?, @escaping @Sendable (Data) -> Bool) -> Int32
+        streamExternal: StreamExternal
     ) throws -> Int32 {
         let prefix = try withCommandAssignments(assignments) {
-            try commandPrefix(environment.snapshotChildProcessEnvironment())
+            try Self.commandPrefix(environment.snapshotChildProcessEnvironment())
         }
 
         // Resolve & open redirection targets.
@@ -705,7 +715,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         // Build inputProvider: heredoc (single-shot) takes precedence over
         // `<` file redirection, matching the ordering in the existing path.
-        let inputProvider: (@Sendable () -> Data?)?
+        let inputProvider: ShellInput?
         if let heredocContent {
             let expanded: String
             if heredocQuoted == true {
@@ -713,11 +723,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             } else {
                 expanded = try expandHeredocContent(heredocContent)
             }
-            let pending = HeredocStdinBox(data: Data(expanded.utf8))
-            inputProvider = { pending.take() }
+            inputProvider = ShellInput(Data(expanded.utf8))
         } else if inputFD >= 0 {
             let capturedFD = inputFD
-            inputProvider = {
+            inputProvider = ShellInput {
                 var buf = [UInt8](repeating: 0, count: 8192)
                 let n = buf.withUnsafeMutableBufferPointer { bp -> Int in
                     guard let base = bp.baseAddress else { return -1 }
@@ -748,7 +757,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             }
         }
 
-        let exitCode = streamExternal(prefix + bareCommand, inputProvider, outputSink)
+        let exitCode = streamExternal(prefix + bareCommand, inputProvider, outputFD >= 0 ? nil : stdoutReaderClosed, outputSink)
         environment.setLastExitCode(exitCode)
 
         if exitCode != 0, !inErrTrap, let errTrap = trapRegistry.getHandler(for: .err) {
@@ -819,35 +828,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         }
     }
 
-    /// Line reader over a chunked byte source, standing in for `readLine`
-    /// while a builtin's stdin is redirected.
-    private final class ChunkLineReader: @unchecked Sendable {
-        private let lock = UnfairLock()
-        private let next: @Sendable () -> Data?
-        private var buffer = Data()
-        private var atEOF = false
-        init(next: @escaping @Sendable () -> Data?) { self.next = next }
-
-        func readLine() -> String? {
-            lock.withLock {
-                while true {
-                    if let nl = buffer.firstIndex(of: 0x0A) {
-                        let line = buffer[buffer.startIndex..<nl]
-                        buffer.removeSubrange(buffer.startIndex...nl)
-                        return String(decoding: line, as: UTF8.self)
-                    }
-                    if !atEOF, let chunk = next(), !chunk.isEmpty {
-                        buffer.append(chunk)
-                        continue
-                    }
-                    atEOF = true
-                    guard !buffer.isEmpty else { return nil }
-                    let rest = buffer
-                    buffer = Data()
-                    return String(decoding: rest, as: UTF8.self)
-                }
-            }
-        }
+    private func installInput(_ input: ShellInput) {
+        activeRedirect.stdin = input
+        readLine = { _, _ in input.readLine() }
     }
 
     /// Run a builtin with its redirections applied to the interpreter's
@@ -863,7 +846,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         var stdout = writeOutput
         var stderr = writeErrorOutput ?? writeOutput
-        var stdin: (@Sendable () -> Data?)?
+        var stdin: ShellInput?
         var state = activeRedirect
 
         let discard: @Sendable (Data) -> Void = { _ in }
@@ -875,6 +858,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return 1
         }
         func openPath(_ path: String, _ flags: Int32) -> RedirectFile? {
+            guard canOpenFile(path) else {
+                _ = fail("\(path): cannot open in the local shell")
+                return nil
+            }
             let fd = open(path, flags, 0o644)
             guard fd >= 0 else {
                 _ = fail("\(path): \(String(cString: strerror(errno)))")
@@ -893,9 +880,22 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             stdout = sink
             state.stdoutRedirected = true
         }
+        func outputTarget(_ path: String, flags: Int32) -> (@Sendable (Data) -> Void)? {
+            // Device aliases duplicate the descriptor as it stands at this
+            // point in the redirect list. Never open the app's own stdio.
+            if processHost != nil {
+                switch path {
+                case "/dev/stdout", "/dev/fd/1": return stdout
+                case "/dev/stderr", "/dev/fd/2": return stderr
+                default: break
+                }
+            }
+            guard let file = openPath(path, flags) else { return nil }
+            return fileSink(file)
+        }
         func redirectStdoutToFile(_ path: String, bothStreams: Bool) -> Bool {
-            guard let file = openPath(path, O_WRONLY | O_CREAT | O_TRUNC) else { return false }
-            setStdout(fileSink(file))
+            guard let sink = outputTarget(path, flags: O_WRONLY | O_CREAT | O_TRUNC) else { return false }
+            setStdout(sink)
             if bothStreams {
                 stderr = stdout
                 state.stderr = .native("2>&1")
@@ -911,12 +911,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                 let append = redir.op == .appendTo || redir.op == .errorAppendTo
                 let flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC)
                 let path = try expandRedirectionTarget(redir.target)
-                guard let file = openPath(path, flags) else { return 1 }
+                guard let sink = outputTarget(path, flags: flags) else { return 1 }
                 if redir.op == .errorTo || redir.op == .errorAppendTo {
-                    stderr = fileSink(file)
+                    stderr = sink
                     state.stderr = .sink(stderr)
                 } else {
-                    setStdout(fileSink(file))
+                    setStdout(sink)
                 }
             case .mergeStderrStdout:
                 switch redir.target {
@@ -944,7 +944,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             case .inputFrom:
                 let path = try expandRedirectionTarget(redir.target)
                 guard let file = openPath(path, O_RDONLY) else { return 1 }
-                stdin = { file.readChunk() }
+                stdin = ShellInput { file.readChunk() }
             case .duplicateInput:
                 guard redir.target == "0" else {
                     return fail("\(commandName): unsupported redirection <&\(redir.target)")
@@ -954,10 +954,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         if let heredocContent = cmd.heredocContent {
             let expanded = cmd.heredocQuoted == true ? heredocContent : try expandHeredocContent(heredocContent)
-            let pending = HeredocStdinBox(data: Data(expanded.utf8))
-            stdin = { pending.take() }
+            stdin = ShellInput(Data(expanded.utf8))
         }
-        if let stdin { state.stdin = stdin }
 
         let savedOutput = writeOutput
         let savedErrorOutput = writeErrorOutput
@@ -972,10 +970,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         writeOutput = stdout
         writeErrorOutput = stderr
         activeRedirect = state
-        if let stdin {
-            let reader = ChunkLineReader(next: stdin)
-            readLine = { _, _ in reader.readLine() }
-        }
+        if let stdin { installInput(stdin) }
         let status = try body()
         if status == 0, state.files.contains(where: \.writeFailed) {
             (savedErrorOutput ?? savedOutput)(Data("sh: \(commandName): write error\n".utf8))
@@ -1022,10 +1017,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         }
 
         let routeStdout = state.stdoutRedirected && !ownsStdout
-        let stdinSource: (@Sendable () -> Data?)?
+        let stdinSource: ShellInput?
         if let stdinText {
-            let pending = HeredocStdinBox(data: Data(stdinText.utf8))
-            stdinSource = { pending.take() }
+            stdinSource = ShellInput(Data(stdinText.utf8))
         } else {
             stdinSource = ownsStdin ? nil : state.stdin
         }
@@ -1041,19 +1035,26 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return !files.contains(where: \.writeFailed)
         }
         if let streamExternal, canStreamExternalCommand?(command) ?? true {
-            return streamExternal(command, stdinSource, forward)
+            return streamExternal(command, stdinSource, state.stdoutRedirected ? nil : stdoutReaderClosed, forward)
         }
         // Native handlers (ssh, …) can't stream; the background executor runs
         // them without native routing and still forwards stdin and raw bytes.
         if let backgroundStreamExternal {
-            return backgroundStreamExternal(command, stdinSource, forward)
+            return backgroundStreamExternal(command, stdinSource, state.stdoutRedirected ? nil : stdoutReaderClosed, forward)
         }
         if let stdinText { return executeExternalWithStdin(command, stdinText) }
-        let (status, output) = captureExternal(command)
-        sink(Data(output.utf8))
-        return status
+        return captureExternal(command, forward)
     }
 
+    /// Execute a pipeline of commands connected by `|`.
+    ///
+    /// Pure shell-native pipelines run concurrently with bounded in-memory pipes.
+    /// External-command stages also run concurrently, streaming their stdout into
+    /// the same bounded pipes so downstream stages see data as it is produced.
+    ///
+    /// Non-last stages always run with isolated environments so shell-side
+    /// effects do not leak. The final stage inherits the parent environment,
+    /// matching shell behavior such as `cmd | while read line; do VAR=val; done`.
     private func executePipeline(_ commands: [ShellCommand]) throws -> Int32 {
         try checkCancelled()
 
@@ -1082,6 +1083,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     }
 
     private func buildPipelineStages(_ commands: [ShellCommand]) -> [PipelineStage]? {
+        // Each stage expands exactly once and dispatches through the same
+        // argv host. Never flatten native commands into an ios_system pipe.
+        if processHost != nil { return commands.map { .shell($0) } }
         var stages: [PipelineStage] = []
         var pendingExternal: [ShellCommand] = []
 
@@ -1124,10 +1128,11 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     private func executeConcurrentPipeline(
         _ stages: [PipelineStage]
     ) throws -> Int32 {
+        let inherited = isLocallyCancelled
         let stageCount = stages.count
         var pipes: [BlockingPipeBuffer] = []
         for _ in 0..<(stageCount - 1) {
-            pipes.append(BlockingPipeBuffer(cancellationToken: cancellationToken))
+            pipes.append(BlockingPipeBuffer(cancellationToken: cancellationToken, isLocallyCancelled: inherited))
         }
 
         // Each stage writes only its own index and group.wait() below is the
@@ -1141,11 +1146,27 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         let outerCaptureExternal = self.captureExternal
         let outerWriteOutput = self.writeOutput
         let outerReadLine = self.readLine
+        let processHost = self.processHost
+        let outerError = writeErrorOutput
+        let outerInput = activeRedirect.stdin
+        let outerReaderClosed = activeRedirect.stdoutRedirected ? nil : stdoutReaderClosed
         let env = self.environment
         let token = self.cancellationToken
         let streamExternal = self.streamExternal
         let canStreamExternalCommand = self.canStreamExternalCommand
         let requiresOwnExternalPipelineStage = self.requiresOwnExternalPipelineStage
+
+        // A child shell may use a private cwd when its peers are simple
+        // builtins. Treat dynamic names, eval, source and compound stages
+        // conservatively. Never expand commands while classifying them.
+        let nativeStages = stages.indices.filter { index in
+            guard processHost != nil else { return false }
+            guard case .shell(.simple(let simple)) = stages[index],
+                  let first = simple.words.first, let name = staticWordText(first),
+                  !["eval", "source", "."].contains(name), environment.getFunction(name) == nil,
+                  ShellBuiltins.lookup(name) != nil else { return true }
+            return !canRunWithoutExternal(.simple(simple))
+        }
 
         let group = DispatchGroup()
 
@@ -1157,6 +1178,11 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             let downstream: BlockingPipeBuffer? = isLast ? nil : pipes[index]
             let stageEnvironment = isLast ? env : env.makeIsolatedCopy()
             let stageCancellation = CancellationToken()
+            let stageStopped: @Sendable () -> Bool = {
+                stageCancellation.isCancelled || inherited?() == true
+            }
+            let sharesSession = sharesNativeSession || nativeStages.count > 1
+                || (nativeStages.first != nil && nativeStages.first != index)
 
             group.enter()
             let stageQueue = DispatchQueue(
@@ -1166,6 +1192,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
             stageQueue.async {
                 defer {
+                    if processHost != nil { ios_releaseCurrentSession() }
                     // Signal pipe ends so peers can unblock
                     downstream?.closeWrite()
                     upstream?.closeRead()
@@ -1173,6 +1200,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                 }
 
                 do {
+                    let input = upstream.map { pipe in ShellInput { pipe.read(upTo: 8192) } } ?? outerInput
                     switch stage {
                     case .shell(let command):
                         let stageInterp = ShellInterpreter(
@@ -1185,7 +1213,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                             captureExternal: outerCaptureExternal,
                             canStreamExternalCommand: canStreamExternalCommand,
                             requiresOwnExternalPipelineStage: requiresOwnExternalPipelineStage,
-                            isLocallyCancelled: { stageCancellation.isCancelled },
+                            isLocallyCancelled: stageStopped,
+                            processHost: processHost,
+                            sharesNativeSession: sharesSession,
+                            stdoutReaderClosed: downstream?.readerClosed ?? outerReaderClosed,
+                            stdin: input,
+                            writeErrorOutput: outerError,
                             writeOutput: { [downstream] data in
                                 if isLast {
                                     outerWriteOutput(data)
@@ -1193,12 +1226,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                                     stageCancellation.cancel()
                                 }
                             },
-                            readLine: { [upstream] prompt, silent in
-                                if !isFirst, let upstream = upstream {
-                                    return upstream.readLine()
-                                }
-                                return outerReadLine(prompt, silent)
-                            }
+                            readLine: outerReadLine
                         )
                         exitCodes[index] = try stageInterp.execute(command)
 
@@ -1212,10 +1240,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                             cancellationToken: token,
                             executeExternal: { _ in 1 },
                             executeExternalWithStdin: { _, _ in 1 },
-                            captureExternal: { _ in (1, "") },
+                            captureExternal: { _, _ in 1 },
                             canStreamExternalCommand: canStreamExternalCommand,
                             requiresOwnExternalPipelineStage: requiresOwnExternalPipelineStage,
-                            isLocallyCancelled: { stageCancellation.isCancelled },
+                            isLocallyCancelled: stageStopped,
                             writeOutput: { _ in },
                             readLine: { _, _ -> String? in nil }
                         )
@@ -1224,13 +1252,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                             segment,
                             inheritedEnvironment: childEnvironment
                         )
-                        let inputProvider: (@Sendable () -> Data?)?
-                        if let upstream {
-                            inputProvider = { upstream.read(upTo: 8192) }
-                        } else {
-                            inputProvider = nil
-                        }
-                        exitCodes[index] = streamExternal(commandString, inputProvider) { chunk in
+                        exitCodes[index] = streamExternal(commandString, input, downstream?.readerClosed ?? outerReaderClosed) { chunk in
+                            if stageStopped() { return false }
                             if let downstream {
                                 if !downstream.write(chunk) {
                                     stageCancellation.cancel()
@@ -1239,12 +1262,15 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                             } else {
                                 outerWriteOutput(chunk)
                             }
-                            return true
+                            return !stageStopped()
                         }
                     }
                 } catch ShellError.cancelled {
                     exitCodes[index] = stageCancellation.isCancelled ? 141 : 130
+                } catch ShellError.exitSignal(let status) {
+                    exitCodes[index] = status
                 } catch {
+                    outerError?(Data("sh: \(error.localizedDescription)\n".utf8))
                     exitCodes[index] = 1
                 }
             }
@@ -1317,7 +1343,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         let prefix = try withCommandAssignments(cmd.assignments) {
             let values = inheritedEnvironment.merging(environment.snapshotCommandAssignments()) { _, new in new }
-            return try commandPrefix(values)
+            return try Self.commandPrefix(values)
         }
         parts.append(contentsOf: expandedWords.map(shellEscape))
 
@@ -1452,28 +1478,6 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return nil
         }
         return commandName
-    }
-
-    /// Run an external command with piped stdin data and capture its stdout.
-    /// Writes stdin to a temp file, redirects it into the command, and captures output.
-    /// Static so it can be called from `@Sendable` closures without capturing `self`.
-    private static func captureExternalWithStdin(
-        _ command: String,
-        stdinData: String,
-        captureExternal: @Sendable (String) -> (Int32, String)
-    ) -> (Int32, String) {
-        let tempFile = NSTemporaryDirectory()
-            + "pipe_stdin_\(ProcessInfo.processInfo.processIdentifier)_\(Int.random(in: 0...999999))"
-        do {
-            try stdinData.write(toFile: tempFile, atomically: true, encoding: .utf8)
-        } catch {
-            return (1, "")
-        }
-        defer { try? FileManager.default.removeItem(atPath: tempFile) }
-        // Shell-escape the temp file path to handle spaces in NSTemporaryDirectory
-        let escaped = "'" + tempFile.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
-        let redirectedCommand = "\(command) < \(escaped)"
-        return captureExternal(redirectedCommand)
     }
 
     // MARK: - And/Or
@@ -2387,17 +2391,20 @@ private nonisolated final class BlockingPipeBuffer: @unchecked Sendable {
     private var buffer = Data()
     private let capacity: Int
     private var writeClosed = false
-    private var readClosed = false
+    let readerClosed = CancellationToken()
     private let cancellationToken: CancellationToken
+    private let isLocallyCancelled: (@Sendable () -> Bool)?
 
     /// Semaphores for blocking coordination. Signaled under lock changes,
     /// waited on with short timeouts for cancellation responsiveness.
     private let dataAvailable = DispatchSemaphore(value: 0)
     private let spaceAvailable = DispatchSemaphore(value: 0)
 
-    init(capacity: Int = 65_536, cancellationToken: CancellationToken) {
+    init(capacity: Int = 65_536, cancellationToken: CancellationToken,
+         isLocallyCancelled: (@Sendable () -> Bool)?) {
         self.capacity = capacity
         self.cancellationToken = cancellationToken
+        self.isLocallyCancelled = isLocallyCancelled
     }
 
     /// Write data to the buffer. Blocks if buffer is full.
@@ -2407,10 +2414,10 @@ private nonisolated final class BlockingPipeBuffer: @unchecked Sendable {
 
         var offset = 0
         while offset < data.count {
-            if cancellationToken.isCancelled { return false }
+            if cancellationToken.isCancelled || isLocallyCancelled?() == true { return false }
 
             let accepted: Int = lock.withLock {
-                if readClosed { return -1 }
+                if readerClosed.isCancelled { return -1 }
                 let available = capacity - buffer.count
                 if available <= 0 { return 0 }
                 let chunk = min(available, data.count - offset)
@@ -2434,7 +2441,7 @@ private nonisolated final class BlockingPipeBuffer: @unchecked Sendable {
     /// Returns `nil` at EOF (write end closed and buffer drained) or on cancellation.
     func read(upTo maxBytes: Int) -> Data? {
         while true {
-            if cancellationToken.isCancelled { return nil }
+            if cancellationToken.isCancelled || isLocallyCancelled?() == true { return nil }
 
             let result: Data? = lock.withLock {
                 if !buffer.isEmpty {
@@ -2443,7 +2450,7 @@ private nonisolated final class BlockingPipeBuffer: @unchecked Sendable {
                     buffer.removeFirst(count)
                     return Data(chunk)
                 }
-                if writeClosed { return nil }
+                if writeClosed || readerClosed.isCancelled { return nil }
                 return Data() // sentinel: empty but not nil = keep waiting
             }
 
@@ -2460,53 +2467,6 @@ private nonisolated final class BlockingPipeBuffer: @unchecked Sendable {
         }
     }
 
-    /// Consume one line (up to `\n`) from the buffer. Blocks if needed.
-    /// Returns `nil` at EOF or on cancellation.
-    func readLine() -> String? {
-        var accumulated = Data()
-        while true {
-            if cancellationToken.isCancelled { return nil }
-
-            let result: ReadLineResult = lock.withLock {
-                if let nlIdx = buffer.firstIndex(of: 0x0A) {
-                    // Found newline — consume up to and including it
-                    let lineData = buffer[buffer.startIndex..<nlIdx]
-                    buffer.removeFirst(buffer.distance(from: buffer.startIndex, to: buffer.index(after: nlIdx)))
-                    return .line(Data(lineData))
-                }
-                if writeClosed {
-                    // No newline, writer done — return remaining buffer
-                    if buffer.isEmpty && accumulated.isEmpty { return .eof }
-                    let remaining = buffer
-                    buffer = Data()
-                    return .line(remaining)
-                }
-                // No newline yet, writer still open — drain buffer and wait
-                if !buffer.isEmpty {
-                    let partial = buffer
-                    buffer = Data()
-                    return .partial(partial)
-                }
-                return .wait
-            }
-
-            switch result {
-            case .eof:
-                return nil
-            case .line(let data):
-                spaceAvailable.signal()
-                accumulated.append(data)
-                return String(data: accumulated, encoding: .utf8) ?? ""
-            case .partial(let data):
-                spaceAvailable.signal()
-                accumulated.append(data)
-                // Continue reading for the newline
-            case .wait:
-                _ = dataAvailable.wait(timeout: .now() + .milliseconds(10))
-            }
-        }
-    }
-
     /// Signal EOF to readers. Called when the upstream stage finishes.
     func closeWrite() {
         lock.withLock { writeClosed = true }
@@ -2515,17 +2475,12 @@ private nonisolated final class BlockingPipeBuffer: @unchecked Sendable {
 
     /// Signal SIGPIPE to writers. Called when the downstream stage finishes.
     func closeRead() {
-        lock.withLock { readClosed = true }
+        readerClosed.cancel()
+        dataAvailable.signal()
         spaceAvailable.signal()
     }
 
-    /// Internal result type for readLine state machine.
-    private enum ReadLineResult {
-        case eof
-        case line(Data)
-        case partial(Data)
-        case wait
-    }
+
 }
 
 // MARK: - Trap Registry

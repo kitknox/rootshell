@@ -8,6 +8,7 @@ import Foundation
 ///
 /// Usage:
 ///   shelltest              — pure-interpreter tier (deterministic, no ios_system)
+///   shelltest process      — noninteractive process host including SSH routing
 ///   shelltest external     — also run cases that exercise real ios_system commands
 ///   shelltest <id-prefix>  — run only cases whose id starts with the prefix
 extension LocalShellSession {
@@ -16,6 +17,26 @@ extension LocalShellSession {
         sessionMode = .scriptRunning
         onTitleChange?("shelltest")
         let arguments = command.split(separator: " ").dropFirst().map(String.init)
+        #if !CHINA_BUILD
+        if arguments == ["process"] {
+            let batcher = outputBatcher
+            Task { [weak self] in
+                let success: Bool
+                do {
+                    success = try await LocalShellProcessConformance.run { line in
+                        batcher.enqueue(Data(line.replacingOccurrences(of: "\n", with: "\r\n").utf8))
+                    }
+                } catch {
+                    batcher.enqueue(Data("shelltest process: \(error.localizedDescription)\r\n".utf8))
+                    success = false
+                }
+                self?.lastCommandSucceeded = success
+                self?.scriptCommandExitCode = success ? 0 : 1
+                self?.recoverFromScriptExecution()
+            }
+            return
+        }
+        #endif
         commandQueue.async { [weak self] in
             self?.runShellConformanceSuite(arguments: arguments)
         }
@@ -86,8 +107,8 @@ extension LocalShellSession {
                 executeExternal: { [weak self] cmd in
                     self?.runScriptExternalCommand(cmd) ?? 127
                 },
-                captureExternal: { [weak self] cmd in
-                    self?.captureCommandOutput(cmd) ?? (127, "")
+                captureExternal: { [weak self] cmd, sink in
+                    self?.captureCommandOutput(cmd, outputSink: sink) ?? 127
                 }
             )
         }

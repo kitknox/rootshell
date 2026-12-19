@@ -9,8 +9,34 @@ extension LocalShellSession {
 
     // MARK: - Script Execution Entry Points
 
+    /// Use the same shell options for direct and pre-expanded terminal
+    /// invocations as the noninteractive process host.
+    func handleShellInvocation(_ argv: [String]) {
+        do {
+            guard let script = try ShellInvocation(argv, forTerminal: true) else {
+                displayPrompt()
+                return
+            }
+            switch script.source {
+            case .file(let path):
+                executeScript(at: path, arguments: script.arguments, invocation: script)
+            case .command(let body):
+                onTitleChange?(String(body.prefix(30)))
+                sessionMode = .scriptRunning
+                commandQueue.async { [weak self] in
+                    self?.runScript(body, name: script.name, arguments: script.arguments, invocation: script)
+                }
+            }
+        } catch {
+            lastCommandSucceeded = false
+            scriptCommandExitCode = 2
+            onOutput?(normalizeLineEndings("sh: \(error.localizedDescription)\n"))
+            displayPrompt()
+        }
+    }
+
     /// Execute a shell script file through the interpreter.
-    func executeScript(at path: String, arguments: [String] = []) {
+    func executeScript(at path: String, arguments: [String] = [], invocation: ShellInvocation? = nil) {
         let resolvedPath = resolveScriptPath(path)
 
         guard FileManager.default.fileExists(atPath: resolvedPath) else {
@@ -30,19 +56,19 @@ extension LocalShellSession {
 
         sessionMode = .scriptRunning
         commandQueue.async { [weak self] in
-            self?.runScript(content, name: resolvedPath, arguments: arguments)
+            self?.runScript(content, name: resolvedPath, arguments: arguments, invocation: invocation)
         }
     }
 
     /// Execute a compound command string through the interpreter.
     /// Uses the shared session environment so variables/functions persist.
-    func executeInteractiveScript(_ command: String, scriptName: String = "sh", arguments: [String] = []) {
+    func executeInteractiveScript(_ command: String) {
         let truncated = String(command.prefix(30))
         onTitleChange?(truncated)
 
         sessionMode = .scriptRunning
         commandQueue.async { [weak self] in
-            self?.runScript(command, name: scriptName, arguments: arguments, useSharedEnvironment: true)
+            self?.runScript(command, name: "sh", arguments: [], useSharedEnvironment: true)
         }
     }
 
@@ -65,21 +91,28 @@ extension LocalShellSession {
     /// so variables, functions, and traps persist across interactive commands.
     /// Script files (`sh script.sh`) use a fresh environment (POSIX correct).
     nonisolated func runScript(_ source: String, name: String, arguments: [String],
-                               useSharedEnvironment: Bool = false) {
+                               useSharedEnvironment: Bool = false, invocation: ShellInvocation? = nil) {
         // A script queued behind teardown must not start (its token reset
         // below would erase stop()'s cancellation and resurrect the session)
         guard !hasStopped else { return }
 
-        // Parse
-        let tokenizer = ShellTokenizer(source: source)
-        let parser = ShellParser(tokenizer: tokenizer)
-
         let ast: ShellCommand
         do {
-            ast = try parser.parse()
+            if invocation?.noExec == true {
+                try ShellParser.checkSyntax(source)
+                Task { @MainActor [weak self] in
+                    self?.lastCommandSucceeded = true
+                    self?.scriptCommandExitCode = 0
+                    self?.recoverFromScriptExecution()
+                }
+                return
+            }
+            ast = try ShellParser(tokenizer: ShellTokenizer(source: source)).parse()
         } catch {
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.lastCommandSucceeded = false
+                self.scriptCommandExitCode = 2
                 self.onOutput?(self.normalizeLineEndings("sh: \(error.localizedDescription)\n"))
                 self.recoverFromScriptExecution()
             }
@@ -92,6 +125,7 @@ extension LocalShellSession {
             environment = sharedShellEnvironment
         } else {
             environment = ShellEnvironment(sessionID: sessionID)
+            if let invocation { environment.updateOptions { $0 = invocation.options } }
         }
         environment.setPositionalParams(arguments, scriptName: name)
 
@@ -115,13 +149,12 @@ extension LocalShellSession {
                 guard let self else { return 127 }
                 return self.runScriptExternalCommand(command)
             },
-            captureExternal: { [weak self] command -> (Int32, String) in
-                guard let self else { return (127, "") }
-                return self.captureCommandOutput(command)
+            captureExternal: { [weak self] command, sink in
+                self?.captureCommandOutput(command, outputSink: sink) ?? 127
             },
-            streamExternal: { [weak self] command, inputProvider, outputSink -> Int32 in
+            streamExternal: { [weak self] command, inputProvider, readerClosed, outputSink -> Int32 in
                 guard let self else { return 127 }
-                return self.streamExternalCommand(command, inputProvider: inputProvider, outputSink: outputSink)
+                return self.streamExternalCommand(command, inputProvider: inputProvider, stdoutReaderClosed: readerClosed, outputSink: outputSink)
             },
             canStreamExternalCommand: { [weak self] command -> Bool in
                 guard let self else { return false }
@@ -706,6 +739,8 @@ extension LocalShellSession {
         options.timeout_ms = -1
 
         // Execute
+        nativeCommands.begin()
+        defer { nativeCommands.end(session: sessionPtr) }
         let cmdHandle = ios_system_async(command, &options)
 
         // Store for interruption support
@@ -769,26 +804,11 @@ extension LocalShellSession {
 
     // MARK: - Command Output Capture (for $(...) substitution)
 
-    /// Execute a command via ios_system and capture its stdout as a string.
-    /// Unlike `runScriptExternalCommand`, output is collected into a buffer
-    /// instead of being sent to the terminal output batcher.
-    ///
-    /// Built on `streamExternalCommand`: output is drained concurrently while
-    /// the command runs (the old synchronous-`ios_system` version deadlocked
-    /// once output exceeded the 64KB pipe buffer), the handle is registered
-    /// for Ctrl-C kill, stdin is immediate-EOF so `$(cat)` can't wedge, and
-    /// stderr goes to the terminal per POSIX substitution semantics.
-    nonisolated func captureCommandOutput(_ command: String) -> (Int32, String) {
-        // captureLock is what serializes access; the compiler can't see that.
-        nonisolated(unsafe) var captured = Data()
-        let captureLock = UnfairLock()
-        let exitCode = streamExternalCommand(command, inputProvider: nil,
-                                             allowAppCommandRouting: false) { chunk in
-            captureLock.withLock { captured.append(chunk) }
-            return true
-        }
-        let output = captureLock.withLock { String(data: captured, encoding: .utf8) ?? "" }
-        return (exitCode, output)
+    /// Send raw stdout to the interpreter's capture. Returning false stops
+    /// the producer before it can build a second unbounded buffer here.
+    nonisolated func captureCommandOutput(_ command: String,
+                                          outputSink: @escaping @Sendable (Data) -> Bool) -> Int32 {
+        streamExternalCommand(command, inputProvider: nil, allowAppCommandRouting: false, outputSink: outputSink)
     }
 
     // MARK: - Streaming Command Output (for pipeline stages)
@@ -804,7 +824,8 @@ extension LocalShellSession {
     /// native SSH path. `.wasm` still streams either way.
     nonisolated func streamExternalCommand(
         _ command: String,
-        inputProvider: (@Sendable () -> Data?)?,
+        inputProvider: ShellInput?,
+        stdoutReaderClosed: CancellationToken? = nil,
         allowAppCommandRouting: Bool = true,
         outputSink: @escaping @Sendable (Data) -> Bool
     ) -> Int32 {
@@ -821,8 +842,11 @@ extension LocalShellSession {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         switch interceptedAppCommand(in: trimmed) {
         case .wasm:
+            let read: (@Sendable () -> Data?)? = inputProvider.map { input in
+                { @Sendable in input.readChunk() }
+            }
             return streamWasmCommand(trimmed,
-                                     inputProvider: inputProvider,
+                                     inputProvider: read,
                                      outputSink: outputSink)
         case nil, .rex:
             // `rex_main` writes to the pipe ios_system gives it.
@@ -843,202 +867,19 @@ extension LocalShellSession {
         refreshTailnetProxyEnvironment()
         #endif
 
-        // Create pipes
-        var stdoutPipe: [Int32] = [-1, -1]
-        var stderrPipe: [Int32] = [-1, -1]
-        var stdinPipe: [Int32] = [-1, -1]
-
-        guard pipe(&stdoutPipe) == 0, pipe(&stderrPipe) == 0, pipe(&stdinPipe) == 0 else {
-            return 1
-        }
-
-        guard let stdinFile = fdopen(stdinPipe[0], "r"),
-              let stdoutFile = fdopen(stdoutPipe[1], "w"),
-              let stderrFile = fdopen(stderrPipe[1], "w") else {
-            close(stdinPipe[0]); close(stdinPipe[1])
-            close(stdoutPipe[0]); close(stdoutPipe[1])
-            close(stderrPipe[0]); close(stderrPipe[1])
-            return 1
-        }
-
-        setvbuf(stdinFile, nil, _IONBF, 0)
-        setvbuf(stdoutFile, nil, _IONBF, 0)
-        setvbuf(stderrFile, nil, _IONBF, 0)
-
-        let stdinWriteFd = stdinPipe[1]
-        let stdoutReadFd = stdoutPipe[0]
-        let stderrReadFd = stderrPipe[0]
-        _ = fcntl(stdinWriteFd, F_SETNOSIGPIPE, 1)
-        let cancellationToken = scriptCancellationToken
-        let terminalOutputSink = self.outputSink
-        let writerGroup = DispatchGroup()
-        var filesClosed = false
-        var readEndsClosed = false
-        var releasedHandle: OpaquePointer?
-
-        func closeCommandFilesIfNeeded() {
-            guard !filesClosed else { return }
-            filesClosed = true
-            fflush(stdoutFile)
-            fflush(stderrFile)
-            fclose(stdinFile)
-            fclose(stdoutFile)
-            fclose(stderrFile)
-        }
-
-        func closeReadEndsIfNeeded() {
-            guard !readEndsClosed else { return }
-            readEndsClosed = true
-            close(stdoutReadFd)
-            close(stderrReadFd)
-        }
-
-        defer {
-            closeReadEndsIfNeeded()
-            closeCommandFilesIfNeeded()
-            if let releasedHandle {
-                pidLock.withLock {
-                    activeScriptCommandHandles.removeAll { $0 == releasedHandle }
-                }
-                ios_command_release(releasedHandle)
+        let terminal = self.outputSink
+        return nativeCommands.stream(
+            command, session: sessionPtr, cancellationToken: scriptCancellationToken,
+            stdoutReaderClosed: stdoutReaderClosed,
+            inputProvider: inputProvider, outputSink: outputSink,
+            errorSink: { terminal.emit($0) },
+            didStart: { handle in
+                self.pidLock.withLock { self.activeScriptCommandHandles.append(handle) }
+            },
+            willRelease: { handle in
+                self.pidLock.withLock { self.activeScriptCommandHandles.removeAll { $0 == handle } }
             }
-            _ = writerGroup.wait(timeout: .now() + 1.0)
-        }
-
-        // Configure async execution
-        var options = ios_async_default_options()
-        options.input = stdinFile
-        options.output = stdoutFile
-        options.error = stderrFile
-        options.session = UnsafeMutableRawPointer(mutating: sessionPtr)
-        options.timeout_ms = -1
-
-        guard let cmdHandle = ios_system_async(command, &options) else {
-            close(stdinWriteFd)
-            return 1
-        }
-        releasedHandle = cmdHandle
-
-        // Stream stdout to sink
-        _ = fcntl(stdoutReadFd, F_SETFL, fcntl(stdoutReadFd, F_GETFL) | O_NONBLOCK)
-        _ = fcntl(stderrReadFd, F_SETFL, fcntl(stderrReadFd, F_GETFL) | O_NONBLOCK)
-        let readBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: 8192)
-        defer { readBuf.deallocate() }
-
-        pidLock.withLock {
-            activeScriptCommandHandles.append(cmdHandle)
-        }
-
-        if let inputProvider {
-            writerGroup.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                defer {
-                    close(stdinWriteFd)
-                    writerGroup.leave()
-                }
-
-                while !cancellationToken.isCancelled, let chunk = inputProvider(), !chunk.isEmpty {
-                    let writeResult = chunk.withUnsafeBytes { rawBuffer -> Bool in
-                        guard let baseAddress = rawBuffer.baseAddress else { return true }
-                        var remaining = rawBuffer.count
-                        var offset = 0
-                        while remaining > 0 {
-                            let written = Darwin.write(stdinWriteFd, baseAddress.advanced(by: offset), remaining)
-                            if written > 0 {
-                                offset += written
-                                remaining -= written
-                                continue
-                            }
-                            if written == -1 && errno == EINTR {
-                                continue
-                            }
-                            return false
-                        }
-                        return true
-                    }
-
-                    if !writeResult {
-                        return
-                    }
-                }
-            }
-        } else {
-            close(stdinWriteFd)
-        }
-
-        var sinkClosed = false
-        var wasCancelled = false
-        var stdoutEOF = false
-        var stderrEOF = false
-
-        func drain(_ fd: Int32, sink: ((Data) -> Bool)? = nil, eofFlag: inout Bool) -> Bool {
-            var didRead = false
-            while true {
-                let bytesRead = read(fd, readBuf, 8192)
-                if bytesRead > 0 {
-                    didRead = true
-                    if let sink {
-                        let chunk = Data(bytes: readBuf, count: bytesRead)
-                        if !sink(chunk) {
-                            sinkClosed = true
-                            ios_command_kill(cmdHandle)
-                            return true
-                        }
-                    }
-                    continue
-                }
-
-                if bytesRead == 0 {
-                    eofFlag = true
-                    return didRead
-                }
-
-                let err = errno
-                if err == EAGAIN || err == EWOULDBLOCK {
-                    return didRead
-                }
-                if err == EINTR {
-                    continue
-                }
-                eofFlag = true
-                return didRead
-            }
-        }
-
-        while true {
-            var didWork = false
-
-            if !stdoutEOF {
-                didWork = drain(stdoutReadFd, sink: outputSink, eofFlag: &stdoutEOF) || didWork
-            }
-            if !stderrEOF {
-                didWork = drain(stderrReadFd, sink: { chunk in
-                    terminalOutputSink.emit(chunk)
-                    return true
-                }, eofFlag: &stderrEOF) || didWork
-            }
-
-            if cancellationToken.isCancelled && !wasCancelled {
-                wasCancelled = true
-                ios_command_kill(cmdHandle)
-            }
-
-            if ios_command_try_wait(cmdHandle, nil) {
-                closeCommandFilesIfNeeded()
-            }
-
-            if filesClosed && stdoutEOF && stderrEOF {
-                break
-            }
-
-            if !didWork {
-                Thread.sleep(forTimeInterval: 0.01)
-            }
-        }
-
-        // Wait for command completion
-        let result = ios_command_wait(cmdHandle)
-        return wasCancelled ? 130 : (sinkClosed ? 141 : result)  // 141 = 128 + SIGPIPE(13)
+        )
     }
 
     /// Streaming executor for background jobs: routing to native app-command
@@ -1048,15 +889,15 @@ extension LocalShellSession {
     /// the execution-time backstop behind the static launch gate, catching
     /// dynamically-named commands like `c=ssh; $c host &`.
     nonisolated func makeBackgroundStreamExternal()
-        -> @Sendable (String, (@Sendable () -> Data?)?, @escaping @Sendable (Data) -> Bool) -> Int32 {
-        { [weak self] command, inputProvider, outputSink in
+        -> ShellInterpreter.StreamExternal {
+        { [weak self] command, inputProvider, readerClosed, outputSink in
             guard let self else { return 127 }
             if self.requiresOwnExternalPipelineStage(command) {
                 self.outputSink.emitString("sh: cannot background wasm programs\r\n")
                 return 127
             }
             return self.streamExternalCommand(command, inputProvider: inputProvider,
-                                              allowAppCommandRouting: false,
+                                              stdoutReaderClosed: readerClosed, allowAppCommandRouting: false,
                                               outputSink: outputSink)
         }
     }

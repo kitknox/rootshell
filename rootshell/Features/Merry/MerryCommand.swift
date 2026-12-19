@@ -12,7 +12,6 @@ final class MerryCommand {
 
     private var session: TuiSession?
     private var waitTask: Task<Void, Never>?
-    private let processRunner = MerryProcessRunner()
     private let onOutput: @Sendable (Data) -> Void
     private let onComplete: () -> Void
 
@@ -53,7 +52,7 @@ final class MerryCommand {
         let session = try TuiSession(
             configuration: configuration,
             terminal: terminal,
-            processRunner: processRunner,
+            processRunner: MerryProcessRunner(workspace: workspace),
             bearerTokenProvider: bearerTokenProvider,
             onOutput: onOutput
         )
@@ -69,7 +68,6 @@ final class MerryCommand {
             }
             guard let self else { return }
             self.session = nil
-            await self.processRunner.disconnect()
             self.onComplete()
         }
     }
@@ -117,79 +115,19 @@ final class MerryCommand {
     }
 }
 
-/// Runs Merry's shell tool calls through ios_system via the AI agent's executor.
-/// Commands run one at a time on the executor's serial queue.
-nonisolated final class MerryProcessRunner: ProcessRunner {
-    private static let timeout: TimeInterval = 600
-
-    private let slot = ExecutorSlot()
+/// Merry owns permission review, deadlines, background jobs and bounded
+/// capture. Return empty buffers so Rust keeps the bytes already streamed.
+nonisolated struct MerryProcessRunner: ProcessRunner {
+    let workspace: String
 
     func run(_ request: ProcessRequest, output: ProcessOutputPipe) async throws -> ProcessOutput {
-        let command = Self.shellCommand(for: request.argv)
-        guard !command.isEmpty else { return .failedToStart }
-
-        let executor = try await slot.connected(cwd: request.cwd)
-        if let cwd = request.cwd {
-            _ = try await executor.execute(command: "cd \(Self.quote(cwd))")
-        }
-        let result = try await withTaskCancellationHandler {
-            try await executor.executeStreaming(command: command, timeout: Self.timeout) { _ in }
-        } onCancel: {
-            Task { @MainActor in executor.cancel() }
-        }
-        return .exited(Int32(result.exitCode ?? 0), stdout: result.output)
-    }
-
-    func disconnect() async {
-        await slot.disconnect()
-    }
-
-    /// `sh -c CMD` and `bash -lc CMD` unwrap to CMD (ios_system has no login
-    /// shell); any other argv is quoted back into one command line.
-    private static func shellCommand(for argv: [String]) -> String {
-        if argv.count == 3,
-           ["sh", "bash", "zsh", "dash"].contains((argv[0] as NSString).lastPathComponent),
-           ["-c", "-lc"].contains(argv[1]) {
-            return argv[2]
-        }
-        return argv.map(quote).joined(separator: " ")
-    }
-
-    private static func quote(_ word: String) -> String {
-        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "@%+=:,./-_"))
-        if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) { return word }
-        return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-}
-
-/// Lazily connected executor, created on the first tool call.
-@MainActor
-private final class ExecutorSlot {
-    // A shared task so parallel tool calls connect once.
-    private var connecting: Task<IOSLocalExecutor, Error>?
-
-    nonisolated init() {}
-
-    func connected(cwd: String?) async throws -> IOSLocalExecutor {
-        let task = connecting ?? Task {
-            let executor = IOSLocalExecutor()
-            try await executor.connect(workingDirectory: cwd)
-            return executor
-        }
-        connecting = task
-        do {
-            return try await task.value
-        } catch {
-            connecting = nil
-            throw error
-        }
-    }
-
-    func disconnect() async {
-        guard let task = connecting else { return }
-        connecting = nil
-        task.cancel()
-        await (try? task.value)?.disconnect()
+        guard let executable = request.argv.first, !executable.isEmpty else { return .failedToStart }
+        let process = LocalShellProcess(workspace: workspace)
+        let status = try await process.run(
+            argv: request.argv, cwd: request.cwd, stdin: request.stdinText.map { Data($0.utf8) },
+            stdout: { output.stdout($0) }, stderr: { output.stderr($0) }
+        )
+        return .exited(status)
     }
 }
 
