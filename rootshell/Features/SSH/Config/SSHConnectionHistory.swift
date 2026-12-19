@@ -90,12 +90,6 @@ enum SSHAuthType: Codable, Hashable {
     }
 }
 
-/// Matching mode for autocomplete suggestions
-enum MatchingMode {
-    case prefix      // Match from beginning (default)
-    case substring   // Match anywhere in the string (double-tab)
-}
-
 /// A single entry in SSH connection history
 struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecord {
     let id: UUID

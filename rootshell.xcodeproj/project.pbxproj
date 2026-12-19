@@ -140,6 +140,9 @@
 		47AC7E57000000000000DC01 /* rootshell/Features/Dictation/Core/DictationFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */; };
 		47AC7E57000000000000DC03 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */; };
 		47AC7E57000000000000E6A1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */; };
+		149DA211D091C6B995E80101 /* rootshell/Features/SSH/Config/SSHCommandLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 149DA211D091C6B995E80201 /* rootshell/Features/SSH/Config/SSHCommandLine.swift */; };
+		149DA211D091C6B995E80102 /* rootshell/Features/PortForwarding/PortForwardConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 149DA211D091C6B995E80202 /* rootshell/Features/PortForwarding/PortForwardConfig.swift */; };
+		149DA211D091C6B995E80103 /* rootshell/Features/QuickConnect/QuickConnectSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 149DA211D091C6B995E80203 /* rootshell/Features/QuickConnect/QuickConnectSuggestion.swift */; };
 		47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */; };
 		47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */; };
 		47AC7E57000000000000F7A1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7B1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift */; };
@@ -747,6 +750,9 @@
 		47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationFormatter.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationVocabulary.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/ProxyJumpSpec.swift; sourceTree = SOURCE_ROOT; };
+		149DA211D091C6B995E80201 /* rootshell/Features/SSH/Config/SSHCommandLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/SSHCommandLine.swift; sourceTree = SOURCE_ROOT; };
+		149DA211D091C6B995E80202 /* rootshell/Features/PortForwarding/PortForwardConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/PortForwarding/PortForwardConfig.swift; sourceTree = SOURCE_ROOT; };
+		149DA211D091C6B995E80203 /* rootshell/Features/QuickConnect/QuickConnectSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/QuickConnect/QuickConnectSuggestion.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHHostResolution.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHConfigParser.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F7B1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Model/LightningSchedule.swift; sourceTree = SOURCE_ROOT; };
@@ -1548,6 +1554,9 @@
 				47AC7E57000000000000F7BC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift */,
 				47AC7E57000000000000F7BD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift */,
 				47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */,
+				149DA211D091C6B995E80201 /* rootshell/Features/SSH/Config/SSHCommandLine.swift */,
+				149DA211D091C6B995E80202 /* rootshell/Features/PortForwarding/PortForwardConfig.swift */,
+				149DA211D091C6B995E80203 /* rootshell/Features/QuickConnect/QuickConnectSuggestion.swift */,
 				47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */,
 				47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */,
 				47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */,
@@ -2685,6 +2694,9 @@
 				47AC7E57000000000000F7AC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift in Sources */,
 				47AC7E57000000000000F7AD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift in Sources */,
 				47AC7E57000000000000E6A1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift in Sources */,
+				149DA211D091C6B995E80101 /* rootshell/Features/SSH/Config/SSHCommandLine.swift in Sources */,
+				149DA211D091C6B995E80102 /* rootshell/Features/PortForwarding/PortForwardConfig.swift in Sources */,
+				149DA211D091C6B995E80103 /* rootshell/Features/QuickConnect/QuickConnectSuggestion.swift in Sources */,
 				47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */,
 				47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */,
 				47AC7E57000000000000F8A1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift in Sources */,

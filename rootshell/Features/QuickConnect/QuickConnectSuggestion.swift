@@ -7,6 +7,12 @@
 
 import Foundation
 
+/// Matching mode for autocomplete suggestions
+enum MatchingMode {
+    case prefix      // Match from beginning (default)
+    case substring   // Match anywhere in the string (double-tab)
+}
+
 /// Source type for suggestions (for grouping/display)
 enum SuggestionSourceType: String, CaseIterable {
     case profile = "Profiles"      // Highest priority
@@ -48,4 +54,58 @@ protocol QuickConnectSuggestion: Identifiable, Hashable {
 extension QuickConnectSuggestion {
     var detailText: String? { nil }
     var sortPriority: Int { 0 }
+}
+
+/// Keep keyboard completion and the profile picker in the same order. The
+/// shell uses the same sources but can only insert an address.
+enum QuickConnectResults {
+    enum Context {
+        case connectionLauncher
+        case sshDestination
+    }
+
+    static func ranked<S: QuickConnectSuggestion>(
+        _ suggestions: [S], query: String, context: Context, limit: Int
+    ) -> [S] {
+        let query = query.lowercased()
+        let priority: [SuggestionSourceType: Int] = [
+            .profile: 0, .history: 1, .localNetwork: 2, .cloudInstance: 3
+        ]
+        // Compute the string keys once, not on each sort comparison.
+        let candidates = suggestions.indices.map { index in
+            let item = suggestions[index]
+            let address = item.completionString.lowercased()
+            let exact = !query.isEmpty && (address == query || item.displayString.lowercased() == query)
+            return (index: index, address: address, exact: exact,
+                    source: priority[item.sourceType] ?? 4, rank: item.sortPriority)
+        }.sorted { a, b in
+            if a.exact != b.exact { return a.exact }
+            if a.source != b.source { return a.source < b.source }
+            return a.rank < b.rank
+        }
+
+        var addresses = Set<String>()
+        var profileIDs = Set<UUID>()
+        var results: [S] = []
+        for candidate in candidates {
+            guard results.count < limit else { break }
+            let item = suggestions[candidate.index]
+            let firstAddress = addresses.insert(candidate.address).inserted
+            if context == .connectionLauncher, item.sourceType == .profile {
+                guard profileIDs.insert(item.id).inserted else { continue }
+            } else if !firstAddress {
+                continue
+            }
+            results.append(item)
+        }
+        return results
+    }
+
+    static func moving(_ selection: UUID?, by step: Int, in ids: [UUID]) -> UUID? {
+        guard !ids.isEmpty else { return nil }
+        guard let selection, let index = ids.firstIndex(of: selection) else {
+            return step > 0 ? ids.first : ids.last
+        }
+        return ids[(index + step + ids.count) % ids.count]
+    }
 }

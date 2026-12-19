@@ -61,6 +61,10 @@ struct SSHConnectionView: View {
     /// Bumped by the Web chip's top-bar Open.
     @State private var browserOpenRequest = 0
     @State private var isQuickConnectFocused: Bool = false
+    @State private var commandError: String?
+    @State private var importedSSHCommand: QuickConnectSSHCommand?
+    @State private var showSaveAndConnect = false
+    @State private var newProfileName = ""
     
     // Split option for how to open the connection
     // (internal: shared with the Screen Sharing form extension)
@@ -553,9 +557,6 @@ struct SSHConnectionView: View {
     private var navigationStackContent: some View {
         connectionContent
             .background(sheetThemeColors?.background ?? Color(.systemGroupedBackground))
-            .onChange(of: quickConnectText) { _, newValue in
-                updateFieldsFromQuickConnect(newValue)
-            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { connectionToolbar }
             .onChange(of: jumpHops.isEmpty) { _, isEmpty in
@@ -724,16 +725,14 @@ struct SSHConnectionView: View {
                 .padding(.top, 8)
                 .padding(.horizontal, 16)
             
-            QuickConnectField(
-                text: $quickConnectText,
+            QuickConnectPicker(
+                text: Binding(get: { quickConnectText }, set: updateFieldsFromQuickConnect),
                 isFocused: $isQuickConnectFocused,
-                placeholder: String(localized: "user@host, !alias, or VM name", comment: "Quick connect: placeholder text"),
                 suggestionProvider: suggestionProvider,
                 onCommit: handleQuickConnect,
-                onSuggestionAccepted: handleUnifiedSuggestionAccepted,
-                containerBackgroundColor: sheetThemeColors.map { UIColor($0.rowBackground) }
+                onOpenProfile: openQuickConnectProfile,
+                onSuggestionAccepted: handleUnifiedSuggestionAccepted
             )
-            .frame(height: 44)
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
             
@@ -744,7 +743,7 @@ struct SSHConnectionView: View {
     
     private var sshFormContent: some View {
         Form {
-            if let errorMessage {
+            if let errorMessage = formError {
                 Section {
                     Group {
                         HStack(alignment: .top, spacing: 10) {
@@ -1627,6 +1626,26 @@ struct SSHConnectionView: View {
                 .truncationMode(.tail)
             
             Spacer(minLength: 0)
+            if canSaveAsProfile && onProfileConnect != nil {
+                Button("Save & Connect…") {
+                    isQuickConnectFocused = false
+                    newProfileName = connectionPreviewText
+                    showSaveAndConnect = true
+                }
+                .font(.subheadline)
+                .fixedSize()
+                .disabled(!isFormValid || isConnecting)
+                .alert("Save & Connect", isPresented: $showSaveAndConnect) {
+                    TextField("Profile Name", text: $newProfileName)
+                    Button("Cancel", role: .cancel) {}
+                    Button("Save & Connect") {
+                        connect(savingAs: newProfileName.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                    .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } message: {
+                    Text("Create a new profile for \(connectionPreviewText).")
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1693,7 +1712,7 @@ struct SSHConnectionView: View {
     }
     
     private var statusLineSymbolName: String {
-        if let errorMessage, !errorMessage.isEmpty {
+        if let errorMessage = formError, !errorMessage.isEmpty {
             return "exclamationmark.triangle.fill"
         }
         
@@ -1728,8 +1747,16 @@ struct SSHConnectionView: View {
         return "Complete the remaining connection details."
     }
     
+    private var formError: String? {
+        if let commandError { return commandError }
+        if authMethod == .key, selectedKeyID == nil, importedSSHCommand?.identityFile != nil {
+            return String(localized: "No matching identity found. Select an SSH key to continue.")
+        }
+        return errorMessage
+    }
+
     private var compactReadinessText: String {
-        if let errorMessage, !errorMessage.isEmpty {
+        if let errorMessage = formError, !errorMessage.isEmpty {
             return errorMessage
         }
         
@@ -1974,6 +2001,7 @@ struct SSHConnectionView: View {
                     port: config.port,
                     username: config.username
                 )
+                guard canFillPassword(host: config.host, user: config.username, port: config.port) else { return }
                 password = savedPassword
             } catch {
                 // No saved password or load failed - leave empty for user to enter
@@ -1985,7 +2013,7 @@ struct SSHConnectionView: View {
     
     /// Whether the form has enough data to save as a profile (host and username minimum)
     private var canSaveAsProfile: Bool {
-        !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        commandError == nil && !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     
@@ -2011,6 +2039,7 @@ struct SSHConnectionView: View {
         }
 
         // SSH target validation
+        guard commandError == nil else { return false }
         let basicValid = !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         isPortValid
@@ -2139,7 +2168,8 @@ struct SSHConnectionView: View {
     
     // MARK: - Actions
     
-    private func connect() {
+    private func connect(savingAs profileName: String? = nil) {
+        guard !isConnecting, connectionType != .ssh || commandError == nil else { return }
         // Clear previous errors
         errorMessage = nil
         
@@ -2334,36 +2364,33 @@ struct SSHConnectionView: View {
             return
         }
         
-        // Start connecting
+        // A regular connection is still usable if a Keychain write fails.
+        // A new profile must never point to a password we failed to save.
+        do {
+            try saveRequestedPasswords(required: profileName != nil)
+            if let profileName, let onProfileConnect {
+                var profile = try ConnectionProfileManager.shared.createProfile(
+                    name: profileName, sshConfig: profileConfig(from: config), connectionProtocol: connectionProtocol
+                )
+                // Keep one-time credentials only for this connection.
+                profile.sshConfig = config
+                isConnecting = true
+                onProfileConnect(profile, splitOption)
+                close()
+                return
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+
         isConnecting = true
-        
-        // Save passwords to Keychain if requested
-        if authMethod == .password && savePassword && !password.isEmpty {
-            // Don't block connection on password save failure
-            _ = try? SSHPasswordManager.shared.savePassword(
-                password,
-                host: trimmedHost,
-                port: portNum,
-                username: trimmedUsername
-            )
-        }
-        
-        // Save jump host passwords if requested
-        for hop in jumpHops where hop.authMethod == .password && hop.savePassword && !hop.password.isEmpty {
-            guard let hopPort = hop.portNumber else { continue }
-            // Don't block connection on password save failure
-            _ = try? SSHPasswordManager.shared.savePassword(
-                hop.password,
-                host: hop.trimmedHost,
-                port: hopPort,
-                username: hop.trimmedUsername
-            )
-        }
-        
+
         // Preserve the profile's theme and provenance when its populated form opens.
         if var profile = quickConnectProfile,
            profile.sshConfig.host == config.host,
            profile.sshConfig.username == config.username,
+           profile.sshConfig.port == config.port,
            profile.connectionProtocol == connectionProtocol,
            let onProfileConnect {
             profile.sshConfig = config
@@ -2390,9 +2417,52 @@ struct SSHConnectionView: View {
         close()
     }
     
+    private func saveRequestedPasswords(required: Bool) throws {
+        func save(_ password: String, host: String, port: Int, username: String) throws {
+            do {
+                try SSHPasswordManager.shared.savePassword(password, host: host, port: port, username: username)
+            } catch {
+                if required { throw error }
+            }
+        }
+        if authMethod == .password && savePassword && !password.isEmpty, let port = Int(port) {
+            try save(password, host: hostname.trimmingCharacters(in: .whitespacesAndNewlines), port: port,
+                     username: username.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        for hop in jumpHops where hop.authMethod == .password && hop.savePassword && !hop.password.isEmpty {
+            guard let port = hop.portNumber else { continue }
+            try save(hop.password, host: hop.trimmedHost, port: port, username: hop.trimmedUsername)
+        }
+    }
+
+    private func profileConfig(from config: SSHConfig) -> SSHConfig {
+        var saved = config
+        if case .password = config.authMethod {
+            saved.authMethod = savePassword ? .savedPassword : .password("")
+        }
+        saved.jumpChain = zip(config.jumpChain, jumpHops).map { hop, draft in
+            var savedHop = hop
+            if case .password = hop.authMethod {
+                savedHop.authMethod = draft.savePassword ? .savedPassword : .password("")
+            }
+            return savedHop
+        }
+        saved.keyResolutionHints = KeyResolutionHint.hints(for: saved)
+        return saved
+    }
+
+    private func openQuickConnectProfile(_ profile: ConnectionProfile) {
+        guard !isConnecting, let onProfileConnect,
+              let current = ConnectionProfileManager.shared.profiles.first(where: { $0.id == profile.id }),
+              current.isAvailableOnCurrentPlatform else { return }
+        isConnecting = true
+        isQuickConnectFocused = false
+        onProfileConnect(current, splitOption)
+        close()
+    }
+
     private func handleQuickConnect() {
-        // Fields are already filled by real-time parsing from .onChange
-        // Just validate and connect
+        guard commandError == nil else { return }
 
         // vnc:// text already switched to the Screen Sharing form
         if connectionType == .vnc {
@@ -2415,7 +2485,7 @@ struct SSHConnectionView: View {
         }
         
         // Try to restore auth method from history if not already set by Tab completion
-        if authMethod == .password && password.isEmpty {
+        if importedSSHCommand == nil && quickConnectProfile == nil && authMethod == .password && password.isEmpty {
             // Look for matching entry to restore auth method
             let portNum = Int(port) ?? 22
             let matchingEntry = historyManager.entries.first {
@@ -2518,11 +2588,80 @@ struct SSHConnectionView: View {
         carriedOverrideEndpoint = nil
     }
 
+    /// A password request can finish after a different suggestion or command
+    /// has replaced the endpoint, or after the user typed a password.
+    private func canFillPassword(host: String, user: String, port: Int) -> Bool {
+        importedSSHCommand == nil && authMethod == .password && password.isEmpty &&
+        currentEndpointIdentity == endpointIdentity(host: host, username: user, port: port)
+    }
+
+    /// A new command must never inherit credentials, startup commands or
+    /// forwarding permissions from a previous connection.
+    private func resetQuickConnectSettings() {
+        quickConnectProfile = nil
+        importedSSHCommand = nil
+        connectionProtocol = .ssh
+        currentHSSShorthand = nil
+        password = ""
+        selectedKeyID = sshKeyManager.primaryDefaultKeyID
+        authMethod = selectedKeyID == nil ? .password : .key
+        jumpHops = []
+        enableAgentForwarding = false
+        agentForwardAllKeys = true
+        agentSelectedKeyIDs = []
+        agentApprovalMode = .perRequest
+        enableGPGAgentForwarding = false
+        enableAskpass = false
+        portForwards = []
+        launchCommand = ""
+        enableTmux = false
+        enableHerdr = false
+        enableZmx = false
+        enableHerdrCore = false
+        enableRex = false
+        dropCarriedOverridesIfNotFor(nil)
+    }
+
+    private func applySSHCommand(_ command: QuickConnectSSHCommand) {
+        importedSSHCommand = command
+        hostname = command.destination.host
+        username = command.destination.username ?? UserPreferences.effectiveUsername
+        port = String(command.destination.portOrDefault)
+        if let identity = command.identityFile {
+            selectedKeyID = SSHCommandParser.findKeyByIdentityPath(identity, exactOnly: true)
+            authMethod = .key
+        }
+        let jumpKey = sshKeyManager.primaryDefaultKeyID
+        jumpHops = command.hops.map { hop in
+            JumpHostDraft(hostname: hop.host, port: String(hop.portOrDefault), username: hop.username ?? username,
+                          authMethod: jumpKey == nil ? .password : .key, selectedKeyID: jumpKey)
+        }
+        enableAgentForwarding = command.forwardAgent
+        portForwards = command.forwards
+    }
+
+    /// Apply edits before the next Tab or Return. A deferred text observer
+    /// could overwrite the settings just restored by a profile selection.
     private func updateFieldsFromQuickConnect(_ text: String) {
-        // Clear suggestion detail and cloud label when user types (unless Tab-completed)
-        // These will be set again if a suggestion is accepted
+        quickConnectText = text
         selectedSuggestionDetail = nil
         selectedCloudInstanceLabel = nil
+        commandError = nil
+        errorMessage = nil
+
+        do {
+            let command = try QuickConnectSSHCommand.parse(text)
+            if command != nil || importedSSHCommand != nil || quickConnectProfile != nil {
+                resetQuickConnectSettings()
+            }
+            if let command {
+                applySSHCommand(command)
+                return
+            }
+        } catch {
+            commandError = error.localizedDescription
+            return
+        }
 
         // vnc://host[:port] switches to the Screen Sharing form
         if let vncTarget = Self.parseVNCQuickConnect(text) {
@@ -2702,6 +2841,7 @@ struct SSHConnectionView: View {
                         port: entry.port,
                         username: entry.username
                     )
+                    guard canFillPassword(host: entry.host, user: entry.username, port: entry.port) else { return }
                     password = savedPassword
                 } catch {
                     // No saved password or load failed - leave empty for user to enter
@@ -2788,11 +2928,11 @@ struct SSHConnectionView: View {
         // Set protocol from profile
         connectionProtocol = profile.connectionProtocol
         
-        // Set basic connection fields
-        quickConnectText = config.port == 22
-        ? "\(config.username)@\(config.host)"
-        : "\(config.username)@\(config.host):\(config.port)"
-        
+        // Use the stored endpoint directly, including unbracketed IPv6 hosts.
+        hostname = config.host
+        username = config.username
+        port = String(config.port)
+
         // Set auth method
         switch config.authMethod {
         case .password, .savedPassword:
@@ -2825,6 +2965,7 @@ struct SSHConnectionView: View {
                         port: port,
                         username: username
                     )
+                    guard canFillPassword(host: host, user: username, port: port) else { return }
                     password = savedPassword
                 } catch {
                     // No saved password or load failed - leave empty for user to enter
@@ -2876,115 +3017,49 @@ struct SSHConnectionView: View {
 
     }
     
-    /// Handle unified suggestion acceptance (history or cloud instance)
+    /// The field has already applied the completion text. Now restore the
+    /// details that are specific to the chosen suggestion.
     private func handleUnifiedSuggestionAccepted(_ suggestion: AnyQuickConnectSuggestion) {
-        quickConnectProfile = nil
-        // Defer setting suggestion detail and cloud label until after SwiftUI's update cycle
-        // processes the text change. This prevents updateFieldsFromQuickConnect (triggered by
-        // .onChange) from immediately clearing these values after we set them.
-        Task { @MainActor in
-            // Update detail text display
-            selectedSuggestionDetail = suggestion.detailText
-            
-            switch suggestion.sourceType {
-            case .history:
-                // Clear cloud instance label for history entries
-                selectedCloudInstanceLabel = nil
-                // Find the original history entry and restore auth settings
-                if let entry = historyManager.entries.first(where: { $0.id == suggestion.id }) {
-                    handleSuggestionAccepted(entry)
-                }
-                
-            case .cloudInstance:
-                // Store the cloud instance label for use in tab name
-                // displayString is the VM label (e.g., "gpu1")
+        selectedSuggestionDetail = suggestion.detailText
+        switch suggestion.sourceType {
+        case .profile:
+            guard let profile = ConnectionProfileManager.shared.profiles.first(where: { $0.id == suggestion.id }),
+                  profile.isAvailableOnCurrentPlatform else { return }
+            switch profile.connectionProtocol {
+            case .local, .browser: openQuickConnectProfile(profile)
+            case .vnc: applyVNCProfile(profile)
+            case .kvm: applyKVMProfile(profile)
+            case .ssh, .mosh, .trzsz: handleProfileAccepted(profile)
+            }
+        case .history:
+            if let entry = historyManager.entries.first(where: { $0.id == suggestion.id }) {
+                handleSuggestionAccepted(entry)
+            }
+        case .cloudInstance, .localNetwork:
+            let isCloud = suggestion.sourceType == .cloudInstance
+            if isCloud {
                 selectedCloudInstanceLabel = suggestion.displayString
-                
-                // Try to find a matching history entry for this cloud instance's host
-                // to restore saved auth settings (key, agent forwarding, jump host, etc.)
-                let parsed = QuickConnectParser.parse(suggestion.completionString)
-                if let host = parsed.host {
-                    // Look for history entries with the same host (IP address)
-                    // entries is sorted by lastUsed descending, so first match is most recent
-                    // Prefer entries with connectionProtocol set (newer format) over legacy nil entries
-                    let matchingEntries = historyManager.entries.filter { $0.host == host }
-                    let matchingEntry = matchingEntries.first(where: { $0.connectionProtocol != nil })
-                    ?? matchingEntries.first
-                    if let matchingEntry {
-                        handleSuggestionAccepted(matchingEntry)
-                        return
-                    }
-                }
-                
-                // No matching history - fall back to default key if available
-                if selectedKeyID != nil {
-                    authMethod = .key
-                }
-                
-            case .localNetwork:
-                // Clear cloud instance label for local network entries
-                selectedCloudInstanceLabel = nil
-
-                // Discovered Screen Sharing hosts complete to vnc:// — the
-                // text change already populated the VNC form; SSH history
-                // restoration doesn't apply.
-                if Self.parseVNCQuickConnect(suggestion.completionString) != nil {
-                    return
-                }
-
-                // Local network suggestions may have a matched history entry embedded
-                // Try to find matching history by hostname to restore auth settings
-                let parsed = QuickConnectParser.parse(suggestion.completionString)
-                if let host = parsed.host {
-                    // Look for history entries with the same host (hostname or IP)
-                    // entries is sorted by lastUsed descending, so first match is most recent
-                    // Prefer entries with connectionProtocol set (newer format) over legacy nil entries
-                    let hostLower = host.lowercased()
-                    let hostWithoutLocal = hostLower.replacingOccurrences(of: ".local", with: "")
-                    
-                    let matchingEntries = historyManager.entries.filter {
-                        $0.host.lowercased() == hostLower ||
-                        $0.host.lowercased() == hostWithoutLocal
-                    }
-                    let matchingEntry = matchingEntries.first(where: { $0.connectionProtocol != nil })
-                    ?? matchingEntries.first
-                    if let matchingEntry {
-                        handleSuggestionAccepted(matchingEntry)
-                        return
-                    }
-                }
-                
-                // No matching history - fall back to default key if available
-                if selectedKeyID != nil {
-                    authMethod = .key
-                }
-                
-            case .profile:
-                // Clear cloud instance label for profile entries
-                selectedCloudInstanceLabel = nil
-
-                // Find the profile and apply its config (VNC profiles switch
-                // to the Screen Sharing form instead of the SSH fields)
-                if let profile = ConnectionProfileManager.shared.profiles.first(where: { $0.id == suggestion.id }) {
-                    if profile.connectionProtocol == .local {
-                        guard profile.isAvailableOnCurrentPlatform else { return }
-                        onProfileConnect?(profile, splitOption)
-                        close()
-                    } else if profile.connectionProtocol == .vnc {
-                        applyVNCProfile(profile)
-                    } else if profile.connectionProtocol == .kvm {
-                        applyKVMProfile(profile)
-                    } else {
-                        handleProfileAccepted(profile)
-                    }
-                }
+            } else if Self.parseVNCQuickConnect(suggestion.completionString) != nil {
+                return
+            }
+            guard let host = QuickConnectParser.parse(suggestion.completionString).host else { return }
+            let hostLower = host.lowercased()
+            let hostWithoutLocal = hostLower.replacingOccurrences(of: ".local", with: "")
+            let entries = historyManager.entries.filter {
+                if isCloud { return $0.host == host }
+                return $0.host.lowercased() == hostLower || $0.host.lowercased() == hostWithoutLocal
+            }
+            // History is newest first. Prefer entries with a recorded protocol.
+            if let entry = entries.first(where: { $0.connectionProtocol != nil }) ?? entries.first {
+                handleSuggestionAccepted(entry)
+            } else if selectedKeyID != nil {
+                authMethod = .key
             }
         }
     }
-    
+
     /// Apply selection from the host browse sheet
     private func applyBrowseSelection(_ selection: BrowseHostSelection) {
-        quickConnectProfile = nil
         // Discovered Screen Sharing hosts go straight to the VNC form; the
         // SSH auth/username restoration below doesn't apply to them.
         if selection.serviceKind == .vnc {
@@ -2994,17 +3069,6 @@ struct SSHConnectionView: View {
 
         // Switch to SSH mode to show the populated form
         connectionType = .ssh
-        
-        // Populate basic fields
-        hostname = selection.hostname
-        if let user = selection.username {
-            username = user
-        }
-        if let p = selection.port {
-            port = "\(p)"
-        } else {
-            port = "22"
-        }
         
         // Build and set quick connect string
         var quickConnect = ""
@@ -3016,36 +3080,14 @@ struct SSHConnectionView: View {
         if let p = selection.port, p != 22 {
             quickConnect += ":\(p)"
         }
-        quickConnectText = quickConnect
-        
-        // Clear HSS tracking since this is a direct selection
-        currentHSSShorthand = nil
-        
-        // Clear suggestion detail
-        selectedSuggestionDetail = nil
-
-        // Deferred until after SwiftUI's update cycle runs
-        // .onChange(of: quickConnectText) -> updateFieldsFromQuickConnect, which
-        // clears the label for the previous destination. Setting it
-        // synchronously means that clear lands last and wins, so a browse
-        // selection lost its cloud instance label. Same reasoning, and same
-        // shape, as handleUnifiedSuggestionAccepted. (The carried overrides
-        // don't depend on this ordering — dropCarriedOverridesIfNotFor keys off
-        // the destination identity.)
-        Task { @MainActor in
-            // Set cloud instance label for tab naming
-            selectedCloudInstanceLabel = selection.cloudInstanceLabel
-
-            // Handle auth restoration from history (this also restores the
-            // connection's TERM override)
-            if let entry = selection.historyEntry {
-                handleSuggestionAccepted(entry)
-            } else if let defaultKeyID = sshKeyManager.primaryDefaultKeyID,
-                      sshKeyManager.findKey(id: defaultKeyID) != nil {
-                // No history match - fall back to primary default key if available
-                authMethod = .key
-                selectedKeyID = defaultKeyID
-            }
+        updateFieldsFromQuickConnect(quickConnect)
+        selectedCloudInstanceLabel = selection.cloudInstanceLabel
+        if let entry = selection.historyEntry {
+            handleSuggestionAccepted(entry)
+        } else if let defaultKeyID = sshKeyManager.primaryDefaultKeyID,
+                  sshKeyManager.findKey(id: defaultKeyID) != nil {
+            authMethod = .key
+            selectedKeyID = defaultKeyID
         }
     }
     

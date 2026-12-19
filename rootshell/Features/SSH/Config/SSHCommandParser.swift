@@ -85,7 +85,7 @@ struct SSHCommandParser {
     /// - Parameter command: Full command string (e.g., "ssh -p 2222 user@host")
     /// - Returns: ParseResult with success, needsPassword, help, or error
     static func parse(command: String) -> ParseResult {
-        let tokens = tokenize(command)
+        let tokens = SSHCommandLine.tokenize(command).tokens
 
         return parse(tokens: tokens.map(\.text)) { index in
             String(command[tokens[index].range.lowerBound...])
@@ -95,38 +95,7 @@ struct SSHCommandParser {
     /// The local shell has already removed local quotes. OpenSSH joins the
     /// remaining words with spaces for the remote shell, without re-quoting.
     static func parseExec(argv: [String]) -> (result: ParseResult, nullStdin: Bool) {
-        var nullStdin = false
-        // Split attached option values (-p2222, -oBatchMode=yes) only
-        // before the destination. Remote arguments must stay verbatim.
-        var tokens = Array(argv.prefix(1))
-        var remaining = argv.dropFirst()
-        while let option = remaining.first, option.hasPrefix("-") {
-            remaining = remaining.dropFirst()
-            if option == "--" {
-                tokens.append(option)
-                break
-            }
-            // Consume local switches only until a value-taking flag. The
-            // rest of a bundle like -nTp2222 is the port, not more flags.
-            var flags = option.dropFirst()
-            while let flag = flags.first, "nTq".contains(flag) {
-                flags.removeFirst()
-                if flag == "n" { nullStdin = true }
-                else { tokens.append("-" + String(flag)) }
-            }
-            if let flag = flags.first, "ilpJo".contains(flag) {
-                tokens.append("-" + String(flag))
-                flags.removeFirst()
-                if !flags.isEmpty {
-                    tokens.append(String(flags))
-                } else if let value = remaining.popFirst() {
-                    tokens.append(value)
-                }
-            } else if !flags.isEmpty || option == "-" {
-                tokens.append("-" + flags)
-            }
-        }
-        tokens.append(contentsOf: remaining)
+        let (tokens, nullStdin) = SSHCommandLine.splitOptions(argv)
         let result = parse(tokens: tokens, headless: true) { tokens[$0...].joined(separator: " ") }
         return (result, nullStdin)
     }
@@ -258,7 +227,7 @@ struct SSHCommandParser {
                     guard i < tokens.count else {
                         return .error("Missing option after -o")
                     }
-                    if let (key, value) = parseOption(tokens[i]) {
+                    if let (key, value) = SSHCommandLine.parseOption(tokens[i]) {
                         if headless {
                             switch key.lowercased() {
                             case "port":
@@ -531,65 +500,6 @@ struct SSHCommandParser {
 
     // MARK: - Private Helpers
 
-    private struct Token {
-        let text: String
-        let range: Range<String.Index>
-    }
-
-    /// Tokenize command string, respecting quotes and preserving source ranges.
-    private static func tokenize(_ command: String) -> [Token] {
-        var tokens: [Token] = []
-        var current = ""
-        var inQuote: Character?
-        var tokenStart: String.Index?
-
-        var index = command.startIndex
-        while index < command.endIndex {
-            let char = command[index]
-            if let quote = inQuote {
-                if char == quote {
-                    inQuote = nil
-                } else {
-                    current.append(char)
-                }
-            } else if char == "\"" || char == "'" {
-                if tokenStart == nil {
-                    tokenStart = index
-                }
-                inQuote = char
-            } else if char.isWhitespace {
-                if let start = tokenStart {
-                    tokens.append(Token(text: current, range: start..<index))
-                    current = ""
-                    tokenStart = nil
-                }
-            } else {
-                if tokenStart == nil {
-                    tokenStart = index
-                }
-                current.append(char)
-            }
-
-            index = command.index(after: index)
-        }
-
-        if let tokenStart {
-            tokens.append(Token(text: current, range: tokenStart..<command.endIndex))
-        }
-
-        return tokens
-    }
-
-    /// Parse -o option string (key=value or key value)
-    private static func parseOption(_ option: String) -> (String, String)? {
-        if let eqIndex = option.firstIndex(of: "=") {
-            let key = String(option[..<eqIndex])
-            let value = String(option[option.index(after: eqIndex)...])
-            return (key, value)
-        }
-        return nil
-    }
-
     /// Parse [user@]host[:port] destination string
     /// Builds one jump host per `-J` / `ProxyJump` hop; `none` yields an empty chain.
     /// Each hop gets a matching key (plus default-key fallbacks) or an empty password.
@@ -649,7 +559,7 @@ struct SSHCommandParser {
 
     /// Find an SSH key by identity file path
     /// Matches the filename against key names in the key manager
-    static func findKeyByIdentityPath(_ path: String) -> UUID? {
+    static func findKeyByIdentityPath(_ path: String, exactOnly: Bool = false) -> UUID? {
         // Extract filename from path
         let filename = (path as NSString).lastPathComponent
         // Remove common extensions
@@ -664,6 +574,8 @@ struct SSHCommandParser {
             logger.info("Found exact key match for identity '\(baseName)': \(key.name)")
             return key.id
         }
+
+        guard !exactOnly else { return nil }
 
         // Try prefix match
         if let key = keys.first(where: { $0.name.lowercased().hasPrefix(baseName.lowercased()) }) {
