@@ -1,21 +1,43 @@
 #!/usr/bin/env python3
-"""Check which callback Quick Connect uses after editing a saved profile."""
+"""Check the route, profile association and transport settings sent by Quick Connect."""
 from pathlib import Path
 import subprocess
 import tempfile
 
-ssh = Path(__file__).resolve().parents[2] / "rootshell/Features/SSH"
+app = Path(__file__).resolve().parents[2] / "rootshell"
+ssh = app / "Features/SSH"
 view = (ssh / "Views/SSHConnectionView.swift").read_text()
-start = view.index("        if var profile = quickConnectProfile,")
+start = view.index("\n        isConnecting = true\n", view.index("// SSH connection handling"))
 end = view.index("\n    }", start)
+profile = (app / "Features/Profiles/ConnectionProfile.swift").read_text()
+modes = profile[profile.index("enum ConnectionProtocol:"):profile.index("struct ConnectionProfile:")]
 
-# Run the form's dispatch and the app's account comparison without a UI or Keychain.
+# Compile the real transport configs with fixed preferences and no UI or Keychain.
 source = r"""
 import Foundation
 
-struct SSHConfig: Equatable {
-    enum Auth: Equatable { case savedPassword, password(String), key(UUID) }
-    struct JumpHostConfig: Equatable {
+struct SettingsStore {
+    static let shared = SettingsStore()
+    func value<T>(_ value: T) -> T { value }
+}
+enum Settings {
+    enum Roam {
+        static let moshUDPPorts = "60100:60199", moshAltScreen = true
+        static let predictionMode = MoshConfig.PredictionMode.adaptive
+        static let predictOverwrite = false, holePunch = false, trzszKeepPendingInput = false
+        static let trzszTransportMode = TrzszConfig.TransportMode.quic
+        static let trzszUDPPortMin = 61100, trzszUDPPortMax = 61199
+    }
+}
+struct HolePunchConfig: Codable, Hashable { let enabled: Bool }
+enum LocaleHelper { static let effectiveLocale: String? = nil }
+struct ResumeDebugLogger {
+    static let shared = ResumeDebugLogger()
+    let isEnabled = false
+}
+struct SSHConfig: Codable, Hashable {
+    enum Auth: Codable, Hashable { case savedPassword, password(String), key(UUID) }
+    struct JumpHostConfig: Codable, Hashable {
         var host: String
         var port = 22, username = "ops"
         var authMethod: Auth = .savedPassword
@@ -24,46 +46,72 @@ struct SSHConfig: Equatable {
     var cachedIP: String? = "192.0.2.1"
     var authMethod: Auth = .savedPassword
     var jumpChain: [JumpHostConfig] = []
+    var displayName: String { host }
+    var effectiveMoshSessionCommand: String { "$SHELL" }
+    var effectiveTerminalType: String { "xterm-256color" }
+    static let remoteExecPathPrefix = ""
+    static func shellSingleQuote(_ s: String) -> String { LoginShellCommand.singleQuoted(s) }
 }
-enum ConnectionProtocol { case ssh, mosh, trzsz }
-struct ConnectionProfile {
+""" + modes + r"""
+struct ConnectionProfile: Equatable {
     let id = UUID()
     var sshConfig: SSHConfig
     var connectionProtocol: ConnectionProtocol = .ssh
+    var moshUDPPorts: MoshPortRange?
+    var trzszTransportMode: ProfileTransportMode = .default
+    var trzszPortMin: Int?, trzszPortMax: Int?, trzszMTU: Int?
+    var trzszServerPath: String?, trzszConnectTimeoutSec: Int?
 }
-struct MoshConfig { let sshConfig: SSHConfig }
-struct TrzszConfig {
-    enum Mode { case preferred }
-    let sshConfig: SSHConfig
-    let transportMode: Mode
-}
+var transportFailures: [String] = []
 
-func check(_ name: String, _ saved: ConnectionProfile, keepsProfile: Bool,
+func check(_ name: String, _ saved: ConnectionProfile?, keepsProfile: Bool,
+           keepOverrides: Bool = false,
            switchTo: ConnectionProtocol? = nil,
            edit: (inout SSHConfig) -> Void = { _ in }) {
-    var edited = saved.sshConfig
+    var edited = saved?.sshConfig ?? SSHConfig()
     edit(&edited)
-    let quickConnectProfile: ConnectionProfile? = saved
-    let connectionProtocol = switchTo ?? saved.connectionProtocol
+    let quickConnectProfile = saved
+    let connectionProtocol = switchTo ?? saved?.connectionProtocol ?? .ssh
     let splitOption = 1
+    var isConnecting = false
     var opened: [(UUID?, SSHConfig, ConnectionProtocol)] = []
     let onProfileConnect: ((ConnectionProfile, Int) -> Void)? = { profile, _ in
         opened.append((profile.id, profile.sshConfig, profile.connectionProtocol))
+        var expected = saved
+        expected?.sshConfig = edited
+        if profile != expected { transportFailures.append("\(name) changed the profile's settings") }
     }
-    let onMoshConnect: ((MoshConfig, Int) -> Void)? = { config, _ in opened.append((nil, config.sshConfig, .mosh)) }
-    let onTrzszConnect: ((TrzszConfig, Int) -> Void)? = { config, _ in opened.append((nil, config.sshConfig, .trzsz)) }
+    let onMoshConnect: ((MoshConfig, Int) -> Void)? = { config, _ in
+        opened.append((nil, config.sshConfig, .mosh))
+        let ports = keepOverrides ? "60060:60069" : "60100:60199"
+        if !config.serverCommand().contains(" -p \(ports) ") {
+            transportFailures.append("\(name) Mosh used \(config.udpPorts.rawValue), expected \(ports)")
+        }
+    }
+    let onTrzszConnect: ((TrzszConfig, Int) -> Void)? = { config, _ in
+        opened.append((nil, config.sshConfig, .trzsz))
+        let expected = keepOverrides
+            ? TrzszConfig(sshConfig: edited, transportMode: .kcp, udpPortMin: 62000, udpPortMax: 62009,
+                          serverPath: "/opt/test/tsshd", mtu: 1280, connectTimeoutSec: 17)
+            : TrzszConfig(sshConfig: edited, transportMode: .preferred)
+        if config != expected {
+            let timeout = config.connectTimeoutSec.map(String.init) ?? "default"
+            transportFailures.append("\(name) tssh used \(config.transportMode) \(config.udpPortRange), "
+                + "MTU \(config.mtu), path \(config.serverPath ?? "default"), timeout \(timeout)")
+        }
+    }
     func onConnect(_ config: SSHConfig, _ split: Int) { opened.append((nil, config, .ssh)) }
     func close() {}
     func connect(_ config: SSHConfig) {
 """ + view[start:end] + r"""
     }
     connect(edited)
-    guard opened.count == 1, let (id, config, kind) = opened.first,
+    guard isConnecting, opened.count == 1, let (id, config, kind) = opened.first,
           config == edited, kind == connectionProtocol else {
         print("FAIL: \(name) did not open the edited connection exactly once")
         exit(1)
     }
-    guard id == (keepsProfile ? saved.id : nil) else {
+    guard id == (keepsProfile ? saved?.id : nil) else {
         print("FAIL: \(name) kept profile=\(id != nil)")
         exit(1)
     }
@@ -86,14 +134,6 @@ check("cached IP", routed, keepsProfile: false) { $0.host = "192.0.2.1" }
 check("destination case", routed, keepsProfile: false) { $0.host = "APP.local" }
 check("destination port", routed, keepsProfile: false) { $0.port = 22 }
 check("destination user", routed, keepsProfile: false) { $0.username = "Deploy" }
-for kind in [ConnectionProtocol.mosh, .trzsz] {
-    check("switch protocol", routed, keepsProfile: false, switchTo: kind)
-    let other = ConnectionProfile(sshConfig: routed.sshConfig, connectionProtocol: kind)
-    check("same protocol", other, keepsProfile: true)
-    check("remove hops", other, keepsProfile: false) { $0.jumpChain = [] }
-}
-print("PASS: the destination and protocol must still match exactly")
-
 check("direct", direct, keepsProfile: true)
 check("unchanged route", routed, keepsProfile: true)
 check("jump host case", routed, keepsProfile: true) { $0.jumpChain[0].host = "GATEWAY" }
@@ -103,11 +143,47 @@ check("new credentials", routed, keepsProfile: true) {
     $0.jumpChain[1].authMethod = .password("test")
 }
 print("PASS: matching routes keep the profile and use the edited credentials")
+
+for kind in [ConnectionProtocol.mosh, .trzsz] {
+    check("no profile", nil, keepsProfile: false, switchTo: kind)
+    check("switch from SSH", routed, keepsProfile: false, switchTo: kind)
+    var other = ConnectionProfile(sshConfig: routed.sshConfig, connectionProtocol: kind)
+    check("inherited settings", other, keepsProfile: false) { $0.jumpChain = [] }
+    other.moshUDPPorts = MoshPortRange(rawValue: "60060:60069")
+    other.trzszTransportMode = .kcp
+    other.trzszPortMin = 62000
+    other.trzszPortMax = 62009
+    other.trzszMTU = 1280
+    other.trzszServerPath = "/opt/test/tsshd"
+    other.trzszConnectTimeoutSec = 17
+    check("same protocol", other, keepsProfile: true)
+    check("password", other, keepsProfile: true) { $0.authMethod = .password("test") }
+    check("remove hops", other, keepsProfile: false, keepOverrides: true) { $0.jumpChain = [] }
+    check("replace hop", other, keepsProfile: false, keepOverrides: true) {
+        $0.jumpChain[0].host = "proxy"
+        $0.authMethod = .key(UUID())
+    }
+    check("cached IP", other, keepsProfile: false) { $0.host = "192.0.2.1" }
+    check("change host", other, keepsProfile: false) { $0.host = "APP.local" }
+    check("change port", other, keepsProfile: false) { $0.port = 22 }
+    check("change user", other, keepsProfile: false) { $0.username = "Deploy" }
+    check("switch protocol", other, keepsProfile: false, switchTo: kind == .mosh ? .trzsz : .mosh)
+}
+if !transportFailures.isEmpty {
+    for failure in transportFailures { print("FAIL: \(failure)") }
+    exit(1)
+}
+print("PASS: route edits preserve Mosh ports and tssh mode, ports, MTU, server path and timeout")
+print("PASS: new destinations, protocol switches and profiles without overrides use preferences")
 """
 
 with tempfile.TemporaryDirectory() as tmp:
     test = Path(tmp) / "main.swift"
     test.write_text(source)
     program = Path(tmp) / "test"
-    subprocess.run(["swiftc", ssh / "Config/SSHConfig+Location.swift", test, "-o", program], check=True)
+    mosh = app / "Features/Mosh/Config"
+    tssh = app / "Features/TSSH/Config"
+    subprocess.run(["swiftc", ssh / "Config/SSHConfig+Location.swift", app / "Core/Shell/LoginShellCommand.swift",
+                    mosh / "MoshPortRange.swift", mosh / "MoshConfig.swift",
+                    tssh / "TsshdServerCommand.swift", tssh / "TSSHConfig.swift", test, "-o", program], check=True)
     raise SystemExit(subprocess.run([program]).returncode)

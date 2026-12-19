@@ -2399,11 +2399,20 @@ struct SSHConnectionView: View {
 
         isConnecting = true
 
-        // Account matching checks the ordered jump hosts but accepts cached IP
-        // aliases. Keep the profile only for the exact destination the user chose.
-        if var profile = quickConnectProfile,
+        // Transport overrides belong to the exact destination, even after a hop edit.
+        let destinationProfile: ConnectionProfile?
+        if let profile = quickConnectProfile,
            profile.connectionProtocol == connectionProtocol,
            profile.sshConfig.host == config.host,
+           profile.sshConfig.port == config.port,
+           profile.sshConfig.username == config.username {
+            destinationProfile = profile
+        } else {
+            destinationProfile = nil
+        }
+
+        // Only the original route counts as a session of the saved profile.
+        if var profile = destinationProfile,
            profile.sshConfig.reachesSameAccount(as: config),
            let onProfileConnect {
             profile.sshConfig = config
@@ -2412,14 +2421,22 @@ struct SSHConnectionView: View {
             return
         }
 
-        // Call the appropriate connection callback based on connection type
         if connectionProtocol == .mosh, let moshCallback = onMoshConnect {
-            // Create MoshConfig from SSHConfig
-            let moshConfig = MoshConfig(sshConfig: config)
+            let moshConfig = MoshConfig(
+                sshConfig: config,
+                udpPorts: destinationProfile?.moshUDPPorts ?? MoshConfig.preferredUDPPorts
+            )
             moshCallback(moshConfig, splitOption)
         } else if connectionProtocol == .trzsz, let trzszCallback = onTrzszConnect {
-            // Create TrzszConfig from SSHConfig
-            let trzszConfig = TrzszConfig(sshConfig: config, transportMode: .preferred)
+            let trzszConfig = TrzszConfig(
+                sshConfig: config,
+                transportMode: destinationProfile?.trzszTransportMode.resolved ?? .preferred,
+                udpPortMin: destinationProfile?.trzszPortMin ?? TrzszConfig.preferredUDPPortMin,
+                udpPortMax: destinationProfile?.trzszPortMax ?? TrzszConfig.preferredUDPPortMax,
+                serverPath: destinationProfile?.trzszServerPath,
+                mtu: destinationProfile?.trzszMTU ?? 0,
+                connectTimeoutSec: destinationProfile?.trzszConnectTimeoutSec
+            )
             trzszCallback(trzszConfig, splitOption)
         } else {
             // Standard SSH connection
