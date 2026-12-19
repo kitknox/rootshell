@@ -98,6 +98,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     /// Parameters: command string, optional stdin provider, output sink (returns false to stop/SIGPIPE).
     /// Returns exit code. When the sink returns false, the command should be killed.
     let streamExternal: StreamExternal?
+    private let stdoutIsTerminal: Bool
 
     /// Reports whether a rendered external command can safely participate in a streamed pipeline.
     let canStreamExternalCommand: (@Sendable (String) -> Bool)?
@@ -164,6 +165,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
          executeExternalWithStdin: (@Sendable (String, String) -> Int32)? = nil,
          captureExternal: CaptureExternal? = nil,
          streamExternal: StreamExternal? = nil,
+         stdoutIsTerminal: Bool = false,
          canStreamExternalCommand: (@Sendable (String) -> Bool)? = nil,
          requiresOwnExternalPipelineStage: (@Sendable (String) -> Bool)? = nil,
          backgroundStreamExternal: StreamExternal? = nil,
@@ -194,6 +196,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         // Default: fall back to executeExternal (output goes to terminal, returns empty)
         self.captureExternal = captureExternal ?? { command, _ in executeExternal(command) }
         self.streamExternal = streamExternal
+        self.stdoutIsTerminal = stdoutIsTerminal
         self.canStreamExternalCommand = canStreamExternalCommand
         self.requiresOwnExternalPipelineStage = requiresOwnExternalPipelineStage
         self.backgroundStreamExternal = backgroundStreamExternal
@@ -1149,6 +1152,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         let processHost = self.processHost
         let outerError = writeErrorOutput
         let outerInput = activeRedirect.stdin
+        let terminalOutput = stdoutIsTerminal && !activeRedirect.stdoutRedirected
         let outerReaderClosed = activeRedirect.stdoutRedirected ? nil : stdoutReaderClosed
         let env = self.environment
         let token = self.cancellationToken
@@ -1250,7 +1254,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                         let childEnvironment = stageEnvironment.snapshotChildProcessEnvironment()
                         let commandString = try renderer.renderExternalPipelineSegment(
                             segment,
-                            inheritedEnvironment: childEnvironment
+                            inheritedEnvironment: childEnvironment,
+                            terminalOutput: terminalOutput && downstream == nil
                         )
                         exitCodes[index] = streamExternal(commandString, input, downstream?.readerClosed ?? outerReaderClosed) { chunk in
                             if stageStopped() { return false }
@@ -1317,32 +1322,46 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     private func renderExternalPipelineSegment(
         _ commands: [ShellCommand],
-        inheritedEnvironment: [String: String] = [:]
+        inheritedEnvironment: [String: String] = [:],
+        terminalOutput: Bool
     ) throws -> String {
-        try commands.map { try renderExternalSimpleCommand($0, inheritedEnvironment: inheritedEnvironment) }
+        try commands.enumerated().map { index, command in
+            try renderExternalSimpleCommand(command, inheritedEnvironment: inheritedEnvironment,
+                                            terminalOutput: terminalOutput && index == commands.count - 1)
+        }
             .joined(separator: " | ")
     }
 
     // Internal: also used by the background-job gate (ShellJobs.swift).
     func renderExternalSimpleCommand(
         _ command: ShellCommand,
-        inheritedEnvironment: [String: String] = [:]
+        inheritedEnvironment: [String: String] = [:],
+        terminalOutput: Bool = false
     ) throws -> String {
         guard case .simple(let simple) = command else {
             throw ShellError.unsupported("external pipeline stage")
         }
-        return try renderExternalSimpleCommand(simple, inheritedEnvironment: inheritedEnvironment)
+        return try renderExternalSimpleCommand(simple, inheritedEnvironment: inheritedEnvironment, terminalOutput: terminalOutput)
     }
 
     private func renderExternalSimpleCommand(
         _ cmd: SimpleCommand,
-        inheritedEnvironment: [String: String] = [:]
+        inheritedEnvironment: [String: String] = [:],
+        terminalOutput: Bool = false
     ) throws -> String {
-        let expandedWords = try expandCommandWords(cmd.words)
+        var expandedWords = try expandCommandWords(cmd.words)
         var parts: [String] = []
 
         let prefix = try withCommandAssignments(cmd.assignments) {
             let values = inheritedEnvironment.merging(environment.snapshotCommandAssignments()) { _, new in new }
+            // The streamed pipeline uses a pipe even for the final display
+            // sink, so jq's ios_isatty check cannot see the terminal. Its
+            // explicit -M/--monochrome-output takes precedence over -C.
+            if terminalOutput, expandedWords.first == "jq",
+               !cmd.redirections.contains(where: { [.outputTo, .appendTo, .duplicateOutput, .outputAndError].contains($0.op) }),
+               (values["NO_COLOR"] ?? environment.getVariable("NO_COLOR") ?? "").isEmpty {
+                expandedWords.insert("-C", at: 1)
+            }
             return try Self.commandPrefix(values)
         }
         parts.append(contentsOf: expandedWords.map(shellEscape))

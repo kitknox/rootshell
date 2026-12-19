@@ -128,10 +128,7 @@ private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled:
     }
 
     // Get terminal width from environment (set by ios_system session)
-    let cols: UInt16 = UInt16(
-        ProcessInfo.processInfo.environment["COLUMNS"]
-            .flatMap(UInt16.init) ?? 80
-    )
+    let cols = ios_getenv("COLUMNS").flatMap { UInt16(String(cString: $0)) } ?? 80
 
     let exitCode: Int32
     do {

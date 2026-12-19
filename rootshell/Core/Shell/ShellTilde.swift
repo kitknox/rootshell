@@ -4,6 +4,16 @@ import Foundation
 /// `name` is a bookmarked location. The map is the same UserDefaults dictionary
 /// ios_system reads, so both expansion paths agree.
 nonisolated enum ShellTilde {
+    // UI callbacks may run without a selected ios_system session. The app
+    // process HOME points at the sandbox root, outside the shell's home.
+    static var defaultHome: String {
+        #if targetEnvironment(macCatalyst)
+        return ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        #else
+        return URL.documentsDirectory.path
+        #endif
+    }
+
     static let bookmarkDefaultsKey = "ghosttyBookmarkNames"
 
     static func bookmarks() -> [String: String] {

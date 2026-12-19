@@ -43,6 +43,8 @@ nonisolated enum ShellConformanceTest {
         /// Non-nil = never run (e.g. would hang until a later phase lands).
         var skip: String? = nil
         var tier: Tier = .pure
+        /// Echo the rendered pipeline instead of running external commands.
+        var pipelineTerminal: Bool? = nil
     }
 
     /// Real ios_system hooks for the external tier.
@@ -150,11 +152,22 @@ nonisolated enum ShellConformanceTest {
         nonisolated(unsafe) var captured = Data()
         nonisolated(unsafe) var stdinLines = c.stdin
 
+        var renderPipeline: ShellInterpreter.StreamExternal?
+        if c.pipelineTerminal != nil {
+            environment.setVariable("NO_COLOR", value: "")
+            renderPipeline = { command, input, _, sink in
+                while input?.readChunk() != nil {}
+                return sink(Data(command.utf8)) ? 0 : 1
+            }
+        }
+
         let interpreter = ShellInterpreter(
             environment: environment,
             cancellationToken: token,
             executeExternal: hooks?.executeExternal ?? { @Sendable _ in 127 },
             captureExternal: hooks?.captureExternal ?? { @Sendable _, _ in 127 },
+            streamExternal: renderPipeline,
+            stdoutIsTerminal: c.pipelineTerminal == true,
             isLocallyCancelled: { isCancelled?() ?? false },
             writeOutput: { data in
                 outputLock.withLock { captured.append(data) }
@@ -578,6 +591,17 @@ nonisolated enum ShellConformanceTest {
         Case(id: "redir.function-out",
              script: "f() { echo inner; }; f > \"$SHELLTEST_TMP/f\"; read y < \"$SHELLTEST_TMP/f\"; echo \"got:$y\"",
              expect: .exact("got:inner\n"), expectedExit: 0),
+
+        Case(id: "pipeline.jq-terminal",
+             script: "curl example | jq .", expect: .exact("curl example | jq -C ."), pipelineTerminal: true),
+        Case(id: "pipeline.jq-noninteractive",
+             script: "echo true | jq .", expect: .exact("jq ."), pipelineTerminal: false),
+        Case(id: "pipeline.jq-redirect",
+             script: "echo true | jq . > out", expect: .exact("jq . > out"), pipelineTerminal: true),
+        Case(id: "pipeline.jq-intermediate",
+             script: "echo true | jq . | cat", expect: .exact("jq . | cat"), pipelineTerminal: true),
+        Case(id: "pipeline.jq-no-color",
+             script: "echo true | NO_COLOR=1 jq .", expect: .exact("NO_COLOR=1 jq ."), pipelineTerminal: true),
 
         Case(id: "isolation.relative-operations",
              script: #"PWD=$SHELLTEST_TMP; echo ok > 'a b'; test -f 'a b' && [[ -s 'a b' ]] && echo a*"#,

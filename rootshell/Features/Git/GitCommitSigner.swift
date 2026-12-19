@@ -374,7 +374,7 @@ enum GitCommitSigner {
     }
 
     private static func homeDirectory() -> String {
-        ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        ShellTilde.defaultHome
     }
 
     /// Decode the SSH wire-format public-key blob from an OpenSSH public

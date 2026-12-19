@@ -12,6 +12,10 @@ final class CurlResourceManager {
 
     private init() {}
 
+    private var bundledCA: URL? {
+        Bundle.main.url(forResource: "cacert", withExtension: "pem", subdirectory: "curl")
+    }
+
     /// Sets up curl resources
     /// This copies the bundled cacert.pem to ~/.curl/cacert.pem for TLS/HTTPS support
     func setupResources() {
@@ -20,6 +24,11 @@ final class CurlResourceManager {
         Self.logger.debug("Skipping curl resource setup on Mac Catalyst")
         return
         #else
+
+        guard let cacertSource = bundledCA else {
+            Self.logger.warning("cacert.pem not found in bundle")
+            return
+        }
 
         let fileManager = FileManager.default
         guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
@@ -42,37 +51,29 @@ final class CurlResourceManager {
 
         // Refresh ~/.curl/cacert.pem whenever it differs from the bundle, so app updates carry CA distrusts
         let cacertDest = curlDir.appendingPathComponent("cacert.pem")
-        if let cacertSource = Bundle.main.url(forResource: "cacert", withExtension: "pem", subdirectory: "curl") {
-            if !fileManager.contentsEqual(atPath: cacertSource.path, andPath: cacertDest.path) {
-                do {
-                    if fileManager.fileExists(atPath: cacertDest.path) {
-                        try fileManager.removeItem(at: cacertDest)
-                    }
-                    try fileManager.copyItem(at: cacertSource, to: cacertDest)
-                    Self.logger.info("Copied cacert.pem to \(cacertDest.path)")
-                } catch {
-                    Self.logger.error("Failed to copy cacert.pem: \(error.localizedDescription)")
+        if !fileManager.contentsEqual(atPath: cacertSource.path, andPath: cacertDest.path) {
+            do {
+                if fileManager.fileExists(atPath: cacertDest.path) {
+                    try fileManager.removeItem(at: cacertDest)
                 }
+                try fileManager.copyItem(at: cacertSource, to: cacertDest)
+                Self.logger.info("Copied cacert.pem to \(cacertDest.path)")
+            } catch {
+                Self.logger.error("Failed to copy cacert.pem: \(error.localizedDescription)")
             }
-        } else {
-            Self.logger.warning("cacert.pem not found in bundle")
         }
 
         Self.logger.info("Curl resource setup complete")
         #endif
     }
 
-    /// Returns the path to the CA certificate file, or nil if not set up
+    /// Use the signed resource as the session default even if the shell copy
+    /// could not be refreshed. Explicit curl options and user exports still win.
     var cacertPath: String? {
         #if targetEnvironment(macCatalyst)
         return nil
         #else
-        let fileManager = FileManager.default
-        guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        let path = documentsURL.appendingPathComponent(".curl/cacert.pem").path
-        return fileManager.fileExists(atPath: path) ? path : nil
+        return bundledCA?.path
         #endif
     }
 }

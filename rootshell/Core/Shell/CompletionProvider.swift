@@ -280,9 +280,7 @@ class CompletionProvider {
 
     private func completePath(_ context: CompletionContext, workingDirectory: String? = nil) -> [CompletionMatch] {
         let prefix = context.matchPrefix
-        // Use HOME env var (set to Documents by LocalShellSession) rather than
-        // NSHomeDirectory() which returns the app sandbox root on iOS.
-        let homeDir = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        let homeDir = ShellTilde.defaultHome
         var expandedPrefix = prefix
 
         // Expand a leading ~ (home) or ~name (bookmarked location). A quoted or

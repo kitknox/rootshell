@@ -1807,6 +1807,7 @@ extension LocalShellSession {
                 guard let self else { return 127 }
                 return self.streamExternalCommand(command, inputProvider: inputProvider, stdoutReaderClosed: readerClosed, outputSink: outputSink)
             },
+            stdoutIsTerminal: true,
             canStreamExternalCommand: { [weak self] command -> Bool in
                 guard let self else { return false }
                 return self.canStreamExternalPipelineCommand(command)

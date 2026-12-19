@@ -200,7 +200,7 @@ enum HelixCommandParser {
     /// Expand leading `~` to the user's home directory (Documents on iOS)
     private static func expandTilde(_ path: String) -> String {
         guard path.hasPrefix("~/") || path == "~" else { return path }
-        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        let home = ShellTilde.defaultHome
         return home + path.dropFirst()
     }
 
