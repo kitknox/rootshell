@@ -8,6 +8,7 @@ struct QuickConnectPicker: View {
     let suggestionProvider: QuickConnectSuggestionProvider
     let onCommit: () -> Void
     let onOpenProfile: (ConnectionProfile) -> Void
+    let onSwitchSession: (UUID) -> Void
     let onSuggestionAccepted: (AnyQuickConnectSuggestion) -> Void
 
     @Environment(\.sheetThemeColors) private var colors
@@ -90,13 +91,18 @@ struct QuickConnectPicker: View {
                 LazyVStack(spacing: 0) {
                     ForEach(profiles) { profile in
                         let selected = profile.id == highlightedID
-                        Button { onOpenProfile(profile) } label: {
-                            row(profile)
-                                .padding(.horizontal, 12)
-                                .frame(height: rowHeight)
-                                .contentShape(Rectangle())
+                        HStack(spacing: 6) {
+                            Button { onOpenProfile(profile) } label: {
+                                row(profile)
+                                    .frame(maxHeight: .infinity)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            ProfileSessionButton(profileID: profile.id, profileName: profile.displayStringWithFolder,
+                                                 onSwitch: onSwitchSession)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 12)
+                        .frame(height: rowHeight)
                         .background(selected ? (colors?.accentColor ?? .accentColor).opacity(0.16) : .clear)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(profile.id)
@@ -122,7 +128,9 @@ struct QuickConnectPicker: View {
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(profile.name).font(.subheadline.weight(.medium))
+                    Text(profile.displayStringWithFolder)
+                        .font(.subheadline.weight(.medium))
+                        .truncationMode(.middle)
                     Spacer(minLength: 4)
                     Text(profile.connectionProtocol.displayName).font(.caption).foregroundStyle(.secondary)
                 }

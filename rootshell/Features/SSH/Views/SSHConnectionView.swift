@@ -500,7 +500,9 @@ struct SSHConnectionView: View {
     
     // Internal (not private) so the +VNC extension file can switch forms.
     @State var connectionType: ConnectionType = .ssh
-    @State private var inlineProfilesPath: [ProfileFolderRoute] = []
+    @State private var inlineProfilesPath: [ProfileRoute] = []
+    @State private var sessionChoices: [ProfileSession] = []
+    @State private var sessionUnavailable = false
 #if targetEnvironment(macCatalyst)
     @State private var helperAvailable: Bool = false
 #endif
@@ -519,6 +521,20 @@ struct SSHConnectionView: View {
             }
         }
         .profileShortcutEditorHost()
+        .confirmationDialog("Switch to Session", isPresented: Binding(
+            get: { !sessionChoices.isEmpty },
+            set: { if !$0 { sessionChoices = [] } }
+        ), titleVisibility: .visible, presenting: sessionChoices) { choices in
+            ForEach(choices) { session in
+                Button(session.title) { switchToSession(session) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Session No Longer Open", isPresented: $sessionUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Select the profile to start a new connection.")
+        }
         .overlay {
             // Single Esc handler for the entire connection view.
             // Navigates back through profile folders first, then closes.
@@ -731,6 +747,7 @@ struct SSHConnectionView: View {
                 suggestionProvider: suggestionProvider,
                 onCommit: handleQuickConnect,
                 onOpenProfile: openQuickConnectProfile,
+                onSwitchSession: chooseSession,
                 onSuggestionAccepted: handleUnifiedSuggestionAccepted
             )
             .padding(.horizontal, 16)
@@ -1345,12 +1362,13 @@ struct SSHConnectionView: View {
 
             ProfilesBrowser(
                 splitOption: $splitOption,
-                folderPath: $inlineProfilesPath,
+                navigationPath: $inlineProfilesPath,
                 embedded: true,
                 onProfileSelected: { profile, selectedSplitOption in
                     onProfileConnect?(profile, selectedSplitOption)
                 },
                 onProfileNewWindow: allowsNewWindow ? { profile in onProfileConnect?(profile, .newWindow) } : nil,
+                onSwitchSession: chooseSession,
                 onCancel: {
                     if let onClose {
                         onClose()
@@ -2449,6 +2467,27 @@ struct SSHConnectionView: View {
         }
         saved.keyResolutionHints = KeyResolutionHint.hints(for: saved)
         return saved
+    }
+
+    private func chooseSession(for profileID: UUID) {
+        let sessions = ProfileSession.open(for: profileID)
+        if sessions.isEmpty {
+            sessionUnavailable = true
+        } else if sessions.count == 1 {
+            switchToSession(sessions[0])
+        } else {
+            sessionChoices = sessions
+        }
+    }
+
+    private func switchToSession(_ session: ProfileSession) {
+        guard let current = ProfileSession.open(for: session.profileID).first(where: { $0.id == session.id }) else {
+            sessionUnavailable = true
+            return
+        }
+        isQuickConnectFocused = false
+        close()
+        PushNotificationRouter.navigate(to: current.target)
     }
 
     private func openQuickConnectProfile(_ profile: ConnectionProfile) {
