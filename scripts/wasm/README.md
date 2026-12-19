@@ -93,7 +93,12 @@ scripts/wasm/build-helix.sh iphoneos
 
 The scripts link a local xcconfig for each SDK so Xcode uses that archive
 on the next build. Without an override Xcode uses the stock framework.
-Trust only known workspaces. Helix uses a private socket pair, with no
+Trust only known workspaces. The editor uses the same home as the local shell
+for `~/.config/helix` and `~/.local/share/helix`. In a second pane, run
+`toolchain servers` to see active editor connections, the last file checked
+and the diagnostic count or startup error. Tab completes toolchain commands,
+package names and installed tools, including after install or removal.
+Helix uses a private socket pair, with no
 TCP listener for language-server requests. TypeScript uses tsc --lsp.
 The other frontends provide single-document diagnostics through the same
 protocol. They do not provide clangd, gopls or ty semantic features.

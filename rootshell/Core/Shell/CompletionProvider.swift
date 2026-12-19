@@ -58,6 +58,7 @@ class CompletionProvider {
         let range: Range<Int>       // Buffer range to replace (includes quotes/escapes)
         let quoteChar: Character?   // nil, '"', or '\'' if inside a quote
         let type: CompletionType    // .command or .path
+        let choices: [String]?
         let unquotedTilde: Bool     // Argument starts with a `~` the shell expands
     }
 
@@ -217,11 +218,26 @@ class CompletionProvider {
             type = argIndex == 0 ? .command : .path
         }
 
+        var choices: [String]?
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        let words = String(chars.prefix(argStart)).split(whereSeparator: \.isWhitespace).map(String.init)
+        if words == ["toolchain"] {
+            choices = ["available", "doctor", "help", "info", "install", "list", "remove", "search", "servers", "update"]
+        } else if words.first == "toolchain", words.count > 1 {
+            let verb = words[1]
+            let all = WasmTool.allCases
+            let tools = ["install", "search"].contains(verb) ? all : all.filter(\.installed)
+            choices = tools.map(\.rawValue).filter { !words.dropFirst(2).contains($0) }.sorted()
+        } else if words == ["go"], WasmTool.go.installed {
+            choices = ["build", "check", "version"]
+        }
+        #endif
         return CompletionContext(
             matchPrefix: matchPrefix,
             range: argStart..<cursorPosition,
             quoteChar: inQuote,
             type: type,
+            choices: choices,
             unquotedTilde: rawArg.hasPrefix("~")
         )
     }
@@ -269,17 +285,22 @@ class CompletionProvider {
     // MARK: - Command Completion
 
     private func completeCommand(prefix: String) -> [String] {
-        if prefix.isEmpty {
-            return availableCommands
-        }
-
-        return availableCommands.filter { $0.hasPrefix(prefix) }
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        // Packages can be installed and removed after this pane caches ios_system.
+        let commands = Set(availableCommands).subtracting(["rs-lsp"]).union(WasmToolRunner.commands).sorted()
+        #else
+        let commands = availableCommands
+        #endif
+        return commands.filter { $0.hasPrefix(prefix) }
     }
 
     // MARK: - Path Completion
 
     private func completePath(_ context: CompletionContext, workingDirectory: String? = nil) -> [CompletionMatch] {
         let prefix = context.matchPrefix
+        if let choices = context.choices {
+            return choices.filter { $0.hasPrefix(prefix) }.map { CompletionMatch(relativePath: $0, isDirectory: false) }
+        }
         let homeDir = ShellTilde.defaultHome
         var expandedPrefix = prefix
 

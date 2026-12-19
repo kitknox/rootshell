@@ -105,7 +105,7 @@ nonisolated enum WasmToolRunner {
         let verb = args.first ?? "help"
         let all = WasmTool.allCases
         let names = args.dropFirst()
-        if verb == "servers" { return await WasmToolHost.shared.report }
+        if verb == "servers" { return EditorServices.report }
         if verb == "search" {
             let needle = names.joined(separator: " ")
             return all.map { "\($0.rawValue)  \($0.command)  \($0.summary)\n" }
@@ -166,9 +166,6 @@ final class WasmToolHost {
         warm?.runtime.terminate()
         warm = nil
     }
-
-    var lastEditorEvent = "No editor requests"
-    var report: String { "Active TypeScript servers: \(servers.count)\n\(lastEditorEvent)\n" }
 
     func evict(_ tool: WasmTool) {
         if tool == .typescript {

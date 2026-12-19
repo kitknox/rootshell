@@ -25,6 +25,7 @@ nonisolated enum CompilerLanguageServer {
                         if method == "exit" { return }
                         if let id = message["id"] {
                             var response: [String: Any] = ["jsonrpc": "2.0", "id": id]
+                            if method == "initialize" { pipe.status("initialized") }
                             switch method {
                             case "initialize":
                                 response["result"] = ["capabilities": ["textDocumentSync": 1, "positionEncoding": "utf-16"]]
@@ -43,9 +44,15 @@ nonisolated enum CompilerLanguageServer {
                         }
                         guard method == "textDocument/didChange" || method == "textDocument/didOpen",
                               let url = URL(string: uri), url.isFileURL,
-                              let path = WasmPathSandbox(root: workspace, cwd: workspace).virtualPath(for: url),
                               let source = document["text"] as? String ??
                                 (params["contentChanges"] as? [[String: Any]])?.last?["text"] as? String else { continue }
+                        guard let path = WasmPathSandbox(root: workspace, cwd: workspace).virtualPath(for: url) else {
+                            pipe.status("File outside project root", file: url.lastPathComponent)
+                            send(["jsonrpc": "2.0", "method": "window/showMessage",
+                                  "params": ["type": 1, "message": "Open Helix from the file’s project directory"]])
+                            continue
+                        }
+                        pipe.status("checking", file: url.lastPathComponent)
                         let version = document["version"] as? Int ?? 0
                         jobs[uri]?.cancel()
                         jobs[uri] = Task {
@@ -53,11 +60,13 @@ nonisolated enum CompilerLanguageServer {
                                 try await Task.sleep(for: .milliseconds(350))
                                 let diagnostics = try await check(tool, workspace, String(path.dropFirst()), source, pipe)
                                 try Task.checkCancellation()
+                                pipe.status("\(diagnostics.count) diagnostics", file: url.lastPathComponent)
                                 let body: [String: Any] = ["uri": uri, "version": version, "diagnostics": diagnostics]
                                 send(["jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": body])
                             } catch {
                                 if !Task.isCancelled {
-                                    send(["jsonrpc": "2.0", "method": "window/logMessage",
+                                    pipe.status(error.localizedDescription, file: url.lastPathComponent)
+                                    send(["jsonrpc": "2.0", "method": "window/showMessage",
                                           "params": ["type": 1, "message": error.localizedDescription]])
                                 }
                             }
