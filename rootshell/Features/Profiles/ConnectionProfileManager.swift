@@ -324,11 +324,19 @@ final class ConnectionProfileManager {
 
     /// Delete a profile (soft delete for sync)
     func deleteProfile(id: UUID) throws {
+        // The profile may have changed or disappeared while confirmation was open.
+        guard let profile = store.record(for: id), !profile.isDeleted else { return }
         try store.softDelete(id: id)
         KeybindManager.shared.clearProfileShortcut(profileID: id)
-        // Deleting here reaches every device through iCloud Keychain.
-        deleteKVMHostPassword(profileID: id)
-        BrowserSessions.removeData(forProfile: id)
+        if profile.connectionProtocol == .kvm {
+            // Deleting here reaches every device through iCloud Keychain.
+            deleteKVMHostPassword(profileID: id)
+        }
+        // Only browser profiles own website data. Deleting an SSH route must
+        // not start WebKit, even if a browser used that route.
+        if profile.connectionProtocol == .browser {
+            BrowserSessions.removeData(forProfile: id)
+        }
         pruneRemoteScreenSnapshots()
         updateProfilesFromStore()
 
