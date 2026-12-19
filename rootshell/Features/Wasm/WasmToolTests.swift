@@ -15,14 +15,15 @@ nonisolated enum WasmToolTests {
                 try? bytes.write(to: log, options: .atomic)
             }
         }
-        func command(_ args: [String], input: Data? = nil, expected: Int32 = 0, contains: String? = nil) async throws {
+        @Sendable func command(_ args: [String], input: Data? = nil, expected: Int32 = 0, contains: String? = nil) async throws {
             report("$ " + args.joined(separator: " "))
             let output = OSAllocatedUnfairLock(initialState: Data())
+            let started = ContinuousClock.now
             let code = try await shell.run(argv: args, cwd: nil, stdin: input,
                 stdout: { data in output.withLock { $0.append(data) } },
                 stderr: { data in output.withLock { $0.append(data) } })
             let text = output.withLock { String(decoding: $0, as: UTF8.self) }
-            report("[\(code)] \(text.prefix(1400))")
+            report("[\(code), \(started.duration(to: .now))] \(text.prefix(1400))")
             guard code == expected, contains.map({ text.contains($0) }) ?? true else {
                 throw ToolError("Unexpected result from \(args[0])")
             }
@@ -33,10 +34,21 @@ nonisolated enum WasmToolTests {
             if !WasmTool.allCases.allSatisfy(\.installed) {
                 try await command(["toolchain", "install", "esbuild", "typescript"])
             }
+            if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_TOOL_UPDATE"] == "1" {
+                let before = try Data(contentsOf: WasmTool.esbuild.file)
+                try await command(["toolchain", "update", "esbuild"], expected: 1)
+                guard try Data(contentsOf: WasmTool.esbuild.file) == before else {
+                    throw ToolError("Failed update replaced the working package")
+                }
+                try await command(["esbuild", "--version"], contains: "0.28.2")
+                try await command(["toolchain", "update", "esbuild"])
+                report("Kept installed bytes through truncated update and recovered on retry")
+            }
             try await WasmToolchainManager.shared.checkIntegrityRejection(.esbuild)
             report("Rejected modified archive and signature")
             try await command(["sh", "-c", "command -v esbuild tsc"])
             try await command(["toolchain", "install", "unknown"], expected: 1, contains: "Unknown tool")
+            try await command(["esbuild", "--version"], contains: "0.28.2")
             try await command(["esbuild", "--version"], contains: "0.28.2")
             try await command(["sh", "-c", "printf 'let y: number = 3' | esbuild --loader=ts"], contains: "y = 3")
             let source = root.appending(path: "sample file.ts")
@@ -52,6 +64,20 @@ nonisolated enum WasmToolTests {
             try await command(["tsc", "--noEmit", "sample file.ts"])
             try "const x: number = 'bad'".write(to: source, atomically: true, encoding: .utf8)
             try await command(["tsc", "--noEmit", "sample file.ts"], expected: 2, contains: "TS2322")
+            let cancelled = Task {
+                try await shell.run(argv: ["tsc", "--noEmit", "sample file.ts"], cwd: nil, stdin: nil,
+                                    stdout: { _ in }, stderr: { _ in })
+            }
+            try await Task.sleep(for: .milliseconds(150))
+            cancelled.cancel()
+            do {
+                _ = try await cancelled.value
+                throw ToolError("Cancelled command returned normally")
+            } catch is CancellationError { report("Cancelled TypeScript check") }
+            async let left: Void = command(["esbuild", "--version"], contains: "0.28.2")
+            async let right: Void = command(["tsc", "--version"], contains: "7.1.2")
+            _ = try await (left, right)
+            report("Concurrent compiler runs passed")
             try testLSP(root: root, source: source, report: report)
             report("PASS")
         } catch { report("FAIL \(error.localizedDescription)") }

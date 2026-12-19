@@ -100,3 +100,21 @@ installed so the same launch can be repeated with the package server stopped.
 The test also checks rejection of a changed catalog signature, modified ZIP,
 unknown package and symlink to the tool store.
 Check Library/Caches/devtools-test.log in the app data container for PASS.
+
+The log includes wall time per invocation, successive esbuild launches, a
+cancelled type check, and overlapping esbuild and TypeScript requests. The
+timings measure the complete shell operation. They do not identify a JIT tier.
+
+To exercise update recovery, first install both packages in a dedicated test
+simulator. Run `python3 scripts/wasm/test-update-server.py` on the Mac, then
+launch the app with all three environment variables set.
+
+```text
+ROOTSHELL_TEST_DEVTOOLS=1
+ROOTSHELL_TEST_TOOL_UPDATE=1
+ROOTSHELL_DEVTOOLS_URL=http://127.0.0.1:8081/wasm/
+```
+
+The server cuts off the first esbuild ZIP after 4 KiB. The test checks that
+the installed file remains byte-for-byte unchanged, runs the old version,
+then retries the update. Restart the fixture before each run.
