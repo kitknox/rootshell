@@ -526,7 +526,8 @@ struct ProfilesBrowser: View {
                 ForEach(profiles) { profile in
                     HStack(spacing: 8) {
                         Button { selectProfile(profile) } label: {
-                            ProfileRow(profile: profile, showContext: !searchQuery.isEmpty || !selectedTags.isEmpty)
+                            ProfileRow(profile: profile, showContext: !searchQuery.isEmpty || !selectedTags.isEmpty,
+                                       currentFolder: activeFolder)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -765,17 +766,37 @@ struct FolderRow: View {
 
             Text("\(folder.totalProfileCount)")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .themedDetail()
         }
     }
 }
 
 // MARK: - Profile Row
 
+/// A pill sets a tag apart from the address and folder text.
+private struct ProfileTagChip: View {
+    let text: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let fill = colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05)
+        Text(text)
+            .themedDetail()
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .themedSurface(fill)
+            .background(Capsule().fill(fill))
+    }
+}
+
 struct ProfileRow: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Environment(\.themeLabels) private var labels
     let profile: ConnectionProfile
     let showContext: Bool
+    /// The folder being browsed. Results inside it don't repeat its path.
+    let currentFolder: String?
 
     @ObservedObject private var keybindManager = KeybindManager.shared
 
@@ -785,41 +806,18 @@ struct ProfileRow: View {
             profileIcon
 
             // Title + subtitle
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(profile.name)
                     .foregroundColor(.primary)
 
-                if profile.connectionProtocol == .local {
-                    Text(profile.localConfig?.platform.displayName ?? String(localized: "Unavailable"))
+                route
+                if profile.connectionProtocol == .local && !profile.isAvailableOnCurrentPlatform {
+                    Text("Unavailable on this device · Tap to edit")
                         .font(.caption)
-                        .foregroundStyle(profile.isAvailableOnCurrentPlatform ? Color.secondary : Color.orange)
-                    if !profile.isAvailableOnCurrentPlatform {
-                        Text("Unavailable on this device · Tap to edit")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                        .themedDetail()
                 }
-                if showContext && (!profile.folderPath.isEmpty || !profile.tags.isEmpty) {
-                    HStack(spacing: 10) {
-                        if !profile.folderPath.isEmpty {
-                            Label(profile.folderPath, systemImage: "folder")
-                                .truncationMode(.middle)
-                        }
-                        if !profile.tags.isEmpty {
-                            Label(profile.tags.sorted().joined(separator: ", "), systemImage: "tag")
-                        }
-                    }
-                    .lineLimit(1)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                Text(profile.displayStringWithProtocol)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if let chain = profile.sshConfig.jumpChainDisplayName {
-                    Text("via \(chain)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if showContext {
+                    contextLine
                 }
             }
 
@@ -835,7 +833,7 @@ struct ProfileRow: View {
             if let shortcut = keybindManager.shortcutDescription(forProfileID: profile.id) {
                 Text(shortcut)
                     .font(.system(.title3, design: .monospaced))
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .layoutPriority(1)
@@ -846,15 +844,74 @@ struct ProfileRow: View {
         }
     }
 
+    /// The address and its jump hosts share a line wherever both fit.
+    private var route: some View {
+        let address = summary
+        let jump = profile.sshConfig.jumpChainDisplayName.map { Text("via \($0)") }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                address
+                jump
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                address
+                jump
+            }
+        }
+        .font(.caption)
+        .themedDetail()
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+
+    /// A local shell has no address. Name the devices it runs on instead.
+    private var summary: Text {
+        let kind = Text(profile.displayStringWithProtocol)
+        guard profile.connectionProtocol == .local else { return kind }
+        let platform = Text(profile.localConfig?.platform.displayName ?? String(localized: "Unavailable"))
+        let warning = labels?.adjusted(.orange) ?? .orange
+        return Text("\(kind) · \(profile.isAvailableOnCurrentPlatform ? platform : platform.foregroundStyle(warning))")
+    }
+
+    @ViewBuilder
+    private var contextLine: some View {
+        let folder = profile.folderPath == currentFolder ? "" : profile.folderPath
+        let tags = profile.tags.sorted()
+        if !folder.isEmpty || !tags.isEmpty {
+            HStack(spacing: 6) {
+                if !folder.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "folder")
+                            .imageScale(.small)
+                        Text(folder)
+                            .truncationMode(.middle)
+                    }
+                    .themedDetail()
+                    .padding(.trailing, 2)
+                }
+                ForEach(tags.prefix(3), id: \.self) { tag in
+                    ProfileTagChip(text: tag)
+                }
+                if tags.count > 3 {
+                    ProfileTagChip(text: "+\(tags.count - 3)")
+                }
+            }
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .padding(.top, 2)
+        }
+    }
+
     @ViewBuilder
     private var profileIcon: some View {
         let iconColor: Color = if let colorTag = profile.colorTag {
             color(for: colorTag)
         } else {
-            sheetThemeColors?.accentColor ?? .accentColor
+            sheetThemeColors?.rowAccent ?? .accentColor
         }
 
-        ProfileIconView(storageString: profile.iconName, tint: iconColor, host: profile.sshConfig.host)
+        ProfileIconView(storageString: profile.iconName, tint: labels?.adjusted(iconColor, minimum: 3) ?? iconColor,
+                        host: profile.sshConfig.host)
             .frame(width: 24)
     }
 
@@ -887,9 +944,17 @@ private struct ProfileRowBackground: ViewModifier {
     let selected: Bool
 
     func body(content: Content) -> some View {
+        let accent = colors?.rowAccent ?? .accentColor
+        // Row text resolves its contrast against the row, not the sheet.
+        let row = content
+            .themedSurface(selected ? accent.opacity(0.12) : .clear)
+            .environment(\.themeLabels, colors?.rowLabels)
+            .transformEnvironment(\.colorScheme) { scheme in
+                if let labels = colors?.rowLabels { scheme = labels.scheme }
+            }
+            .tint(colors?.rowAccent)
         if selected {
-            let accent = colors?.accentColor ?? .accentColor
-            content.listRowBackground(
+            row.listRowBackground(
                 ZStack(alignment: .leading) {
                     colors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
                     accent.opacity(0.12)
@@ -897,7 +962,7 @@ private struct ProfileRowBackground: ViewModifier {
                 }
             )
         } else {
-            content.listRowBackground(colors?.rowBackground)
+            row.listRowBackground(colors?.rowBackground)
         }
     }
 }

@@ -57,22 +57,31 @@ struct ProfileSessionButton: View {
     let profileName: String
     let onSwitch: ((UUID) -> Void)?
     @ObservedObject private var tracker = SessionTracker.shared
+    @Environment(\.sheetThemeColors) private var colors
+    @Environment(\.themeLabels) private var labels
 
     var body: some View {
         let count = tracker.openPaneCount(for: profileID)
+        let accent = colors?.rowAccent ?? .accentColor
+        let fill = accent.opacity(0.12)
         if let onSwitch, count > 0 {
             Button {
                 onSwitch(profileID)
             } label: {
-                Label("\(count) open", systemImage: "rectangle.on.rectangle")
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(.tint.opacity(0.12), in: Capsule())
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                // A Label drops its title inside a list row.
+                HStack(spacing: 4) {
+                    Image(systemName: "rectangle.on.rectangle")
+                    Text("\(count) open")
+                }
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(labels?.adding(fill).adjusted(accent) ?? accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(fill, in: Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(count == 1 ? "Switch to open session" : "Choose an open session")
@@ -82,7 +91,7 @@ struct ProfileSessionButton: View {
             // The tunnel settings picker selects a profile, never a tab.
             Text("\(total)")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .themedDetail()
         }
     }
 }
