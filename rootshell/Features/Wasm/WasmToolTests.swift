@@ -1,11 +1,11 @@
-#if DEBUG && ENABLE_DEVTOOLS && os(iOS) && targetEnvironment(simulator) && !CHINA_BUILD
+#if DEBUG && ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
 import Foundation
 import os
 #if canImport(Merry)
 import Merry
 #endif
 
-/// Opt-in simulator smoke test through the same process API as Merry.
+/// Opt-in device or simulator smoke test through the same process API as Merry.
 nonisolated enum WasmToolTests {
     static func run() async {
         let root = URL.documentsDirectory.appending(path: "devtools-test-\(UUID())")
@@ -51,6 +51,40 @@ nonisolated enum WasmToolTests {
                 try await command(["toolchain", "available"], contains: "llvm")
                 try await command(["toolchain", "update", "esbuild"])
                 report("Production catalog and package reachable")
+            }
+            if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_LANGUAGES"] == "1" {
+                for (name, file, check, compile, good, bad) in [
+                    ("go", "main.go", ["go", "check"], ["go", "build"], "package main\nimport \"fmt\"\nfunc main() { fmt.Println(42) }", "package main\nvar bad int = \"str\""),
+                    ("rust", "main.rs", ["rustc", "--emit=metadata"], ["rustc"], "fn main() { println!(\"hello\"); }", "fn main() { let bad: u32 = \"str\"; }"),
+                    ("swift", "main.swift", ["swiftc", "-typecheck"], ["swiftc"], "print(\"hello\")", "let bad: Int = \"str\"")
+                ] {
+                    do {
+                        report("Testing " + name)
+                        try await command(["toolchain", "install", name])
+                        if name == "go" {
+                            let module = root.appending(path: "example")
+                            try FileManager.default.createDirectory(at: module, withIntermediateDirectories: true)
+                            try "module local.test/app\n".write(to: module.appending(path: "go.mod"), atomically: true, encoding: .utf8)
+                            try "package example; const shared = 42".write(to: module.appending(path: "shared.go"), atomically: true, encoding: .utf8)
+                            let source = module.appending(path: "server.go")
+                            try "package example; import \"net/http\"; var code = http.StatusOK + shared".write(to: source, atomically: true, encoding: .utf8)
+                            try await command(["go", "check", "example/server.go"])
+                        }
+                        let url = root.appending(path: file)
+                        try good.write(to: url, atomically: true, encoding: .utf8)
+                        try await command(check + [file])
+                        let artifact = name + ".wasm"
+                        try await command(compile + [file, "-o", artifact])
+                        let data = try Data(contentsOf: root.appending(path: artifact))
+                        guard data.count > 16 && data.starts(with: [0,97,115,109]) else { throw ToolError("Bad artifact") }
+                        report("Verified \(artifact) (\(data.count) bytes)")
+                        try bad.write(to: url, atomically: true, encoding: .utf8)
+                        try await command(check + [file], expected: 1, contains: file + ":")
+                        try FileManager.default.removeItem(at: url)
+                    } catch { report("FAILED \(name) \(error)") }
+                }
+                if !messages.withLock({ String(decoding: $0, as: UTF8.self).contains("FAILED") }) { report("PASS") }
+                return
             }
             if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_COMPILERS"] == "1" {
                 for (package, driver, file, program, artifact) in [
@@ -136,7 +170,7 @@ nonisolated enum WasmToolTests {
         setsockopt(pair[0], SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
         var noPipe: Int32 = 1
         setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &noPipe, socklen_t(MemoryLayout.size(ofValue: noPipe)))
-        guard root.path.withCString({ rootshellStartTypeScriptLSP($0, pair[1]) }) else {
+        guard startEditorServer(.typescript, workspace: root, descriptor: pair[1]) else {
             throw ToolError("Editor bridge rejected workspace")
         }
         func send(_ method: String, _ params: [String: Any], id: Int? = nil) throws {

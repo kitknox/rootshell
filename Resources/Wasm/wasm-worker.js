@@ -25,6 +25,7 @@ let tool = null;
 let readiness;
 let nonblocking = false;
 let nextCallID = 1;
+let threadID = 0;
 
 // Dedicated SAB for sleep waits. Always zero — Atomics.wait will block until
 // the timeout expires since nobody ever writes to it. Keeps poll_oneoff
@@ -55,8 +56,29 @@ self.onmessage = (ev) => {
         const mod = tool ? tool.module : new WebAssembly.Module(b64ToBytes(msg.wasm));
         const imports = tool ? { wasi_snapshot_preview1: wasiPreview1Imports() } : buildImports();
         if (!tool) stubMissingEnvImports(mod, imports);
+        if (msg.linear && tool) {
+            threadID = msg.tid || 0;
+            imports.env = { memory: msg.linear };
+            imports.wasix_32v1 = { fd_pipe: () => 52, proc_spawn3: () => 52 };
+            imports.wasi = { "thread-spawn": argument => {
+                const id = Atomics.add(msg.threadIDs, 0, 1) + 1;
+                if (id > 8) return -1;
+                self.postMessage({kind: "spawn", id, argument});
+                return id;
+            }};
+        }
         const inst = new WebAssembly.Instance(mod, imports);
-        memory = inst.exports.memory;
+        memory = msg.linear || inst.exports.memory;
+        if (msg.tid) {
+            try {
+                inst.exports.wasi_thread_start(msg.tid, msg.argument);
+                self.postMessage({ kind: "threadDone", id: msg.tid });
+            } catch (e) {
+                if (e?.wasiExit === undefined) throw e;
+                self.postMessage({kind: "exit", code: e.wasiExit});
+            }
+            return;
+        }
         if (typeof inst.exports._start === "function") {
             try {
                 inst.exports._start();
@@ -276,7 +298,7 @@ function callFs(op, params) {
         if (op === "fd_read" || op === "fd_pread") params.length = Math.min(params.length, 32768);
     }
     if (cancelled) return { errno: 27 };
-    const callID = "fs-" + (nextCallID++);
+    const callID = processID + "-fs-" + threadID + "-" + (nextCallID++);
     self.postMessage({
         kind: "fs",
         callID,
@@ -399,7 +421,16 @@ function wasiPreview1Imports() {
         // ---- random ----
         random_get(ptr, len) {
             const out = new Uint8Array(memory.buffer, ptr, len);
-            for (let i = 0; i < len; i += 65536) crypto.getRandomValues(out.subarray(i, i + 65536));
+            // WebKit's Web Crypto API rejects views over shared WASM memory.
+            // Fill an ordinary view first, preserving the 64 KiB API limit.
+            for (let i = 0; i < len; i += 65536) {
+                const chunk = out.subarray(i, i + 65536);
+                if (out.buffer instanceof SharedArrayBuffer) {
+                    chunk.set(crypto.getRandomValues(new Uint8Array(chunk.length)));
+                } else {
+                    crypto.getRandomValues(chunk);
+                }
+            }
             return 0;
         },
 
@@ -424,7 +455,9 @@ function wasiPreview1Imports() {
             const c = checkCancelled(); if (c) return c;
             const wantTotal = iovTotalLen(iovsPtr, iovsLen);
             let bytes;
-            if (fd === 0) {
+            if (fd === 0 && threadID) {
+                bytes = new Uint8Array();
+            } else if (fd === 0) {
                 // Go retries reads on idle stdio. Avoid flooding the page with
                 // empty read requests and yield briefly on this worker only.
                 if (tool && nonblocking && !Atomics.load(readiness, 0)) {
@@ -908,7 +941,7 @@ function rootshellSocketImports() {
 
 function readString(ptr, len) {
     const bytes = new Uint8Array(memory.buffer, ptr, len);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder().decode(bytes.buffer instanceof SharedArrayBuffer ? bytes.slice() : bytes);
 }
 
 function gatherIovs(iovsPtr, iovsLen) {

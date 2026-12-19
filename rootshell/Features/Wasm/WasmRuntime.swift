@@ -151,8 +151,9 @@ final class WasmRuntime: NSObject {
     func runTool(_ tool: WasmTool, arguments: [String], workspace: URL, input: Data,
                  server: Bool, overlay: [String: String], stdout: @escaping (Data) -> Void, stderr: @escaping (Data) -> Void) async throws -> Int32 {
         guard current == nil else { throw ToolError("Runtime busy") }
-        let linker = tool == .go && arguments.first == "link"
-        let assets = try await WasmToolchainManager.shared.load(tool, linker: linker)
+        let linker = (tool == .go && arguments.first == "link") || (tool == .swift && arguments.first == "wasm-ld")
+        let checker = tool == .go && arguments.first == "go-check"
+        let assets = try await WasmToolchainManager.shared.load(tool, linker: linker, checker: checker)
         guard await ensureWebViewReady(timeout: 12), let localServer else {
             throw ToolError(lastBootstrapError ?? "WebKit host did not start")
         }
@@ -160,6 +161,11 @@ final class WasmRuntime: NSObject {
         try Task.checkCancellation()
         let argv = tool == .typescript || tool == .esbuild ? ["/__tools/" + tool.command] + arguments : arguments
         var env = ["PWD": server ? workspace.path : "/", "HOME": "/", "GOMAXPROCS": "1", "GOMEMLIMIT": "256MiB"]
+        if tool == .rust {
+            env["RUST_MIN_STACK"] = "16777216"
+            env["RUSTC_SYSROOT"] = "/usr"
+            env["TMPDIR"] = "/"
+        }
         if tool == .go {
             env["GOOS"] = "wasip1"
             env["GOARCH"] = "wasm"
@@ -171,7 +177,7 @@ final class WasmRuntime: NSObject {
         proc.onStderr = stderr
         var launch: [String: Any] = [
             "processID": proc.id.uuidString, "argv": argv, "env": env, "cwd": "/", "sandboxRoot": server ? workspace.path : "/",
-            "toolURL": localServer.publish(assets.module, extension: "wasm"), "digest": linker ? tool.linkerDigest! : tool.moduleDigest,
+            "toolURL": localServer.publish(assets.module, extension: "wasm"), "digest": assets.digest, "rustThreads": tool == .rust,
             "server": server, "overlay": overlay, "input": input.base64EncodedString()
         ]
         if let sdk = assets.sdk { launch["sdkURL"] = localServer.publish(sdk, extension: tool == .typescript ? "json" : "bin") }

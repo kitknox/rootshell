@@ -20,12 +20,16 @@ struct DeveloperToolsSettingsView: View {
                             if busy == tool {
                                 ProgressView()
                             } else if tool.installed {
+                                if let remote, remote.digest != local?.digest {
+                                    Button("Update") { change(tool, remove: false) }
+                                }
                                 Button("Remove", role: .destructive) { change(tool, remove: true) }
                             } else {
                                 Button("Install") { change(tool, remove: false) }
                                     .disabled(remote == nil)
                             }
                         }
+                        .buttonStyle(.borderless)
                         Text(tool.summary)
                         if let info = local ?? remote {
                             Text("v\(info.version) · \(Int64(info.size), format: .byteCount(style: .file))")

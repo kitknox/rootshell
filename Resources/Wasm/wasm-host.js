@@ -88,7 +88,7 @@ window.rootshellWasm = {
         }
 
         const ctx = {
-            worker, sab, view,
+            worker, sab, view, threads: new Map(),
             readiness,
             stdinQueue: launch.input ? [b64ToBytes(launch.input)] : [],
             stdinClosed: !!tool && !launch.server,
@@ -103,11 +103,22 @@ window.rootshellWasm = {
             cleanup(processID);
         };
 
-        worker.postMessage({
-            kind: "start",
-            processID, wasm, argv, env, cwd, sandboxRoot,
+        const start = {
+            kind: "start", processID, wasm, argv, env, cwd, sandboxRoot,
             sab, tool, readiness, overlay: launch.overlay,
-        });
+        };
+        if (launch.rustThreads && tool) {
+            try {
+                // rustc requires shared memory even for a single codegen unit.
+                start.linear = new WebAssembly.Memory({ initial: 3072, maximum: 12288, shared: true });
+                start.threadIDs = new Int32Array(new SharedArrayBuffer(4));
+                ctx.threadTemplate = start;
+            } catch (err) {
+                worker.onerror(err);
+                return;
+            }
+        }
+        worker.postMessage(start);
     },
 
     /* Swift calls this with arbitrary opaque payload that should be written
@@ -158,6 +169,12 @@ function findContextForCall(callID) {
             ctx.pendingCallID = null;
             return ctx;
         }
+        for (const thread of ctx.threads.values()) {
+            if (thread.pendingCallID === callID) {
+                thread.pendingCallID = null;
+                return thread;
+            }
+        }
         if (ctx.pendingCallID === callID) {
             ctx.pendingCallID = null;
             return ctx;
@@ -166,11 +183,32 @@ function findContextForCall(callID) {
     return null;
 }
 
-function onWorkerMessage(processID, msg) {
+function onWorkerMessage(processID, msg, thread = null) {
     const ctx = workers.get(processID);
     if (!ctx) return;
 
     switch (msg.kind) {
+        case "spawn": {
+            // Child workers can instantiate only this launch's verified compiler.
+            if (!ctx.threadTemplate || msg.id < 1 || msg.id > 8 || ctx.threads.has(msg.id)) {
+                ctx.worker.onerror(new Error("Invalid compiler thread request"));
+                return;
+            }
+            try {
+                const worker = new Worker(cachedWorkerURL);
+                const sab = new SharedArrayBuffer(65536);
+                const child = { worker, sab, view: new Int32Array(sab) };
+                ctx.threads.set(msg.id, child);
+                worker.onmessage = e => onWorkerMessage(processID, e.data, child);
+                worker.onerror = ctx.worker.onerror;
+                worker.postMessage({ ...ctx.threadTemplate, sab, tid: msg.id, argument: msg.argument });
+            } catch (err) { ctx.worker.onerror(err); }
+            break;
+        }
+        case "threadDone":
+            thread?.worker.terminate();
+            ctx.threads.delete(msg.id);
+            break;
         case "stdout":
         case "stderr":
             postStdio({
@@ -181,7 +219,7 @@ function onWorkerMessage(processID, msg) {
             break;
 
         case "fs":
-            ctx.pendingCallID = msg.callID;
+            (thread || ctx).pendingCallID = msg.callID;
             postFs({ ...msg.payload, callID: msg.callID });
             break;
 
@@ -285,6 +323,7 @@ function cleanup(processID) {
     const ctx = workers.get(processID);
     if (!ctx) return;
     try { ctx.worker.terminate(); } catch (_) {}
+    for (const child of ctx.threads.values()) child.worker.terminate();
     workers.delete(processID);
 }
 

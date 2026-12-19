@@ -12,9 +12,9 @@ uses the same tools without a separate installation.
 
 ```sh
 toolchain available
-toolchain install esbuild typescript llvm python go
+toolchain install esbuild typescript llvm python go swift rust
 toolchain list
-command -v esbuild tsc clang clang++ python-check py_compile go
+command -v esbuild tsc clang clang++ python-check py_compile go swiftc rustc
 esbuild main.ts --bundle --outfile=out.js
 tsc --noEmit main.ts
 clang -Wall main.c -o app.wasm
@@ -23,6 +23,10 @@ python-check main.py
 py_compile main.py -o main.pyc
 go check main.go
 go build -o main.wasm main.go
+swiftc -typecheck main.swift
+swiftc main.swift -o swift.wasm
+rustc --emit=metadata main.rs
+rustc --edition=2024 main.rs -o rust.wasm
 toolchain doctor
 toolchain remove esbuild
 ```
@@ -32,10 +36,44 @@ virtual filesystem rooted at that directory. SDK files are read-only. C
 and C++ target WASI Preview 1. The driver supports explicit input files, -c,
 -fsyntax-only, -o, -std=, joined -I/-D/-U flags and common warning and
 optimization options. The C++ library requires exceptions disabled. The
-Python commands compile source without importing or running it. Go accepts
-explicit files from a single main package with the fmt dependency closure
-from Go 1.27.4. Module downloads, cgo, go run and go test are unavailable.
-Artifacts can be exported. The developer toolchain cannot execute them.
+Python commands compile source without importing or running it. Artifacts
+can be exported. The developer toolchain cannot execute them.
+
+### Swift and Rust
+
+The [Swift frontend distribution](https://www.npmjs.com/package/@live-codes/swift-wasm)
+includes Swift 6.3.3, the core WASI SDK and wasm-ld. Supply explicit source
+files. The driver supports parsing, type checking, object emission, linking
+and basic optimization flags. Multi-file checks use the whole input list.
+Editor checks cover the open file. Foundation, Apple platform frameworks,
+SwiftPM and macro plugins are outside this SDK.
+
+The [Rust compiler distribution](https://www.npmjs.com/package/@ai-ecoverse/wasi-rustc)
+includes rustc 1.98.1 with its built-in linker and WASI standard library.
+Supply one crate root. Rust modules can refer to local files. Supported
+options include --edition=2015/2018/2021/2024, --crate-type=rlib, -O,
+--emit=metadata and -o. Without -o, metadata checks discard their temporary
+output. Rust compiler threads can instantiate only the pinned compiler
+with its own shared linear memory. No Cargo, build scripts, external
+proc-macro executables, or arbitrary process spawning are exposed.
+
+### Go
+
+After upgrading rootshell, run `toolchain update go` or use Update in
+Settings. The checker in package 1.27.4.1 uses Go 1.27.4 with Linux ARM64
+build selection, sibling Go files, standard library type metadata, local
+module source and vendored packages. Test files are included when checking
+a test file. It reports a partial syntax check if imports are unavailable.
+Go build still targets WASI and accepts explicit main-package files with
+the fmt dependency closure. No downloads, cgo, go run or go test.
+
+Open a common workspace containing both modules to resolve a local
+replacement like `../rootshell/push`. With the two repos side by side,
+run `go check rootshell-push/internal/api/handlers.go` from their parent.
+Open that file from the same parent in Vim or from a trusted common
+workspace in Helix. The checker never walks above its workspace root.
+Run `python3 scripts/wasm/test-go-check.py` with Wasmtime installed to
+exercise these cases against the packaged checker.
 
 The CLI accepts 8 MiB of stdin and 32 MiB combined output. Commands time
 out after 120 seconds. Go's heap target is advisory. Installation writes
@@ -59,7 +97,7 @@ of Apple code signing. The signer refuses to silently rotate a checked-in
 public key. Preserve the Keychain entry across cache cleanups.
 
 Use macOS with Python 3, Xcode command line tools and Go 1.27.4. Build all
-five packages under `~/Library/Caches/rootshell/wasm-tools/public/wasm/`.
+seven packages under `~/Library/Caches/rootshell/wasm-tools/public/wasm/`.
 The default without --all packages only esbuild and TypeScript for a small
 local test catalog. Do not publish that subset over the full catalog.
 
@@ -71,7 +109,7 @@ scripts/wasm/serve-packages.sh
 The server binds to loopback by default. Supply a LAN address to test a
 physical device. Publish only versioned package ZIPs and the two catalog
 files. Verify the ZIPs first and publish catalog.json and catalog.sig last.
-Keep versions immutable. Distribution via App Store review is separate
+Publish only the latest package for each language during development. Distribution via App Store review is separate
 from publishing these files.
 
 ## Editors
@@ -100,8 +138,8 @@ and the diagnostic count or startup error. Tab completes toolchain commands,
 package names and installed tools, including after install or removal.
 Helix uses a private socket pair, with no
 TCP listener for language-server requests. TypeScript uses tsc --lsp.
-The other frontends provide single-document diagnostics through the same
-protocol. They do not provide clangd, gopls or ty semantic features.
+The other frontends provide compiler-backed diagnostics through the same
+protocol. They do not provide clangd, gopls, ty, SourceKit-LSP or rust-analyzer semantic features.
 
 ## Cleaning up
 
@@ -141,3 +179,8 @@ then retries the update. Restart the fixture before each run.
 Set ROOTSHELL_TEST_COMPILERS=1 to test C, C++, Python and Go artifacts.
 Set ROOTSHELL_TEST_FALLBACK=1 with ROOTSHELL_DEVTOOLS_URL=http://127.0.0.1:1/wasm/
 to check catalog lookup and package update through production fallback.
+
+
+Set ROOTSHELL_TEST_LANGUAGES=1 together with ROOTSHELL_TEST_DEVTOOLS=1 to
+install Go, Rust and Swift and check valid builds and invalid diagnostics
+on a Debug device or simulator. The results are in Library/Caches/devtools-test.log.

@@ -59,7 +59,16 @@ nonisolated final class VimLanguageService: Sendable {
            let file = request["file"] as? String, file.hasPrefix("/") {
             guard sessions.withLock({ $0.count < 8 }) else { throw ToolError("Too many Vim servers") }
             let document = URL(fileURLWithPath: file).standardizedFileURL
-            let root = document.deletingLastPathComponent()
+            var root = document.deletingLastPathComponent()
+            // An explicitly opened parent can also contain a sibling go.mod
+            // replacement. Never walk above Vim's chosen working directory.
+            if tool == .go, let cwd = request["cwd"] as? String, cwd.hasPrefix("/") {
+                let candidate = URL(fileURLWithPath: cwd, isDirectory: true)
+                if WasmToolRunner.allowedWorkspace(candidate),
+                   WasmPathSandbox(root: candidate, cwd: candidate).virtualPath(for: document) != nil {
+                    root = candidate
+                }
+            }
             var pair: [Int32] = [-1, -1]
             guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw ToolError("Cannot open editor transport") }
             let session = VimLanguageService(EditorConnection(pair[0]))

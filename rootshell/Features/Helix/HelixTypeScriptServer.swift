@@ -17,12 +17,6 @@ nonisolated func rootshellStartLanguageServer(_ name: UnsafePointer<CChar>, _ pa
     return startEditorServer(tool, workspace: URL(fileURLWithPath: String(cString: path), isDirectory: true), descriptor: descriptor)
 }
 
-#if DEBUG && targetEnvironment(simulator)
-nonisolated func rootshellStartTypeScriptLSP(_ path: UnsafePointer<CChar>, _ descriptor: Int32) -> Bool {
-    startEditorServer(.typescript, workspace: URL(fileURLWithPath: String(cString: path), isDirectory: true), descriptor: descriptor)
-}
-#endif
-
 nonisolated func startEditorServer(_ tool: WasmTool, workspace: URL, descriptor: Int32) -> Bool {
     let connection = EditorConnection(descriptor)
     guard tool != .esbuild, tool.installed else {

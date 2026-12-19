@@ -84,6 +84,8 @@ nonisolated enum CompilerLanguageServer {
         case .llvm:
             let cpp = !path.hasSuffix(".c") && !path.hasSuffix(".h")
             argv = [cpp ? "clang++" : "clang", "-fsyntax-only", path]
+        case .swift: argv = ["swiftc", "-typecheck", path]
+        case .rust: argv = ["rustc", "--crate-type=lib", "--emit=metadata", path]
         case .go: argv = ["go", "check", path]
         case .python: argv = ["python-check", path]
         default: throw ToolError("No compiler for document")
@@ -104,10 +106,15 @@ nonisolated enum CompilerLanguageServer {
         let lines = source.components(separatedBy: "\n")
         let log = output.withLock { String(decoding: $0, as: UTF8.self) }
         var result = [[String: Any]]()
+        var siblingDiagnostic = false
         for line in log.split(separator: "\n") {
             let fields = line.split(separator: ":", maxSplits: 3)
-            guard fields.count == 4, fields[0] == path || fields[0] == "/" + path,
-                  let row = Int(fields[1]), row > 0, row <= lines.count, let column = Int(fields[2]) else { continue }
+            guard fields.count == 4, let row = Int(fields[1]), row > 0, let column = Int(fields[2]) else { continue }
+            guard fields[0] == path || fields[0] == "/" + path else {
+                if tool == .go && fields[0].hasSuffix(".go") { siblingDiagnostic = true }
+                continue
+            }
+            guard row <= lines.count else { continue }
             let text = lines[row - 1]
             let offset = max(0, column - 1)
             let prefix = tool == .python ? String(text.unicodeScalars.prefix(offset)) :
@@ -118,7 +125,7 @@ nonisolated enum CompilerLanguageServer {
             result.append(["range": ["start": start, "end": end], "message": message,
                            "source": argv[0], "severity": message.hasPrefix("warning:") ? 2 : 1])
         }
-        if result.isEmpty && status != 0 {
+        if result.isEmpty && status != 0 && !siblingDiagnostic {
             throw ToolError("Compiler could not check this buffer (status \(status))")
         }
         return result

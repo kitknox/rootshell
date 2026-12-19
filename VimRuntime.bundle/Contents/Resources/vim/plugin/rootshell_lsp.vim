@@ -6,7 +6,7 @@ if exists('g:loaded_rootshell_lsp') || $ROOTSHELL_DEVTOOLS !=# '1' || !has('time
   finish
 endif
 let g:loaded_rootshell_lsp = 1
-let s:tools = {'c':'llvm', 'cpp':'llvm', 'python':'python', 'go':'go',
+let s:tools = {'c':'llvm', 'cpp':'llvm', 'python':'python', 'go':'go', 'swift':'swift', 'rust':'rust',
       \ 'javascript':'typescript', 'typescript':'typescript',
       \ 'typescriptreact':'typescript', 'javascriptreact':'typescript'}
 
@@ -142,10 +142,10 @@ function! s:start() abort
   let lang = &filetype
   let tool = get(s:tools, lang, '')
   if empty(tool) || empty(expand('%:p'))
-    echoerr 'Open a named C, C++, Python, Go, JavaScript or TypeScript file first'
+    echoerr 'Open a supported source file first'
     return
   endif
-  let ctx = s:exchange({'start':tool, 'file':expand('%:p')})
+  let ctx = s:exchange({'start':tool, 'file':expand('%:p'), 'cwd':getcwd()})
   let ctx.buf = bufnr()
   let ctx.tool = tool
   let ctx.lang = lang

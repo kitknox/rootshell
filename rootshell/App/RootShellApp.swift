@@ -109,7 +109,7 @@ struct RootShellApp: App {
                         Task { await HelixWorkspaceTest.run() }
                     }
                     #endif
-                    #if DEBUG && ENABLE_DEVTOOLS && os(iOS) && targetEnvironment(simulator) && !CHINA_BUILD
+                    #if DEBUG && ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
                     if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_DEVTOOLS"] == "1" {
                         Task.detached { await WasmToolTests.run() }
                     }

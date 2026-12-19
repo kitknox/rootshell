@@ -8,7 +8,7 @@ import Compression
 #endif
 
 nonisolated enum WasmTool: String, CaseIterable, Sendable {
-    case esbuild, typescript, llvm, python, go
+    case esbuild, typescript, llvm, python, go, swift, rust
 
     var commands: [String] {
         switch self {
@@ -17,6 +17,8 @@ nonisolated enum WasmTool: String, CaseIterable, Sendable {
         case .llvm: ["clang", "clang++", "wasm-ld"]
         case .python: ["python-check", "py_compile"]
         case .go: ["go"]
+        case .swift: ["swiftc"]
+        case .rust: ["rustc"]
         }
     }
     var command: String { commands.joined(separator: ", ") }
@@ -33,11 +35,20 @@ nonisolated enum WasmTool: String, CaseIterable, Sendable {
         case .esbuild: "JavaScript, TypeScript and CSS bundler"
         case .llvm: "Clang C/C++ and LLD for WASI"
         case .python: "Python syntax checks and bytecode compilation"
-        case .go: "Single-package Go builds for WASI with fmt and its dependencies"
+        case .go: "Package-aware Go checking and single-package WASI builds"
+        case .swift: "Swift frontend, core standard library and WASI linker"
+        case .rust: "Rust compiler and WASI standard library"
         }
     }
     var linkerDigest: String? {
-        self == .go ? "2e22aeec20665c9477917e418c281cdbdfd9a06e63be5cf389ce02efb06a4cec" : nil
+        switch self {
+        case .go: "2e22aeec20665c9477917e418c281cdbdfd9a06e63be5cf389ce02efb06a4cec"
+        case .swift: "00a8d674564664c694dbdc958b915744862a7751a9b1ed48fd68ac2b3c41ec12"
+        default: nil
+        }
+    }
+    var checkerDigest: String? {
+        self == .go ? "6281bc8531c10d427448668cfef0ab73531b331000d858969c34bbe368031e39" : nil
     }
     var file: URL { URL.applicationSupportDirectory.appending(path: "WasmTools/\(rawValue).plist") }
     var installed: Bool { FileManager.default.fileExists(atPath: file.path) }
@@ -45,6 +56,8 @@ nonisolated enum WasmTool: String, CaseIterable, Sendable {
     // Only reviewed module bytes can execute, even with a different development catalog.
     var moduleDigest: String {
         switch self {
+        case .swift: "5e0b98037d684cf8c336d806021f82c4be69c7b992016d49c260c99efe4ca427"
+        case .rust: "7fd87263b969ea907aff9876860ba6adfad226dbe2fc62237f62cfd524935a53"
         case .llvm: "543493113384141ee3a5a0007ed1064b9bce7e2db9636d0286c601d7d2c6af60"
         case .python: "2b7e7e868a882c0ab926ff1c08ac0928c1185764267a56076588e6bdbac7c091"
         case .go: "662fca430e8b355578ebfa746ba329809a9317b373050c9c854a2d68ae7b788f"
@@ -70,7 +83,7 @@ nonisolated struct WasmPackage: Decodable, Sendable {
     // Read only the exact deflate ranges described by the authenticated index.
     // No archive paths or symlinks ever reach the filesystem.
     func extract(_ name: String, from zip: Data) throws -> Data {
-        guard let e = entries[name], (1...80_000_000).contains(e.size),
+        guard let e = entries[name], (1...160_000_000).contains(e.size),
               e.offset >= 0, e.length > 0, e.offset <= zip.count - e.length else {
             throw ToolError("Invalid package entry \(name)")
         }
@@ -177,7 +190,7 @@ actor WasmToolchainManager {
         return Catalog(json: json, signature: signature)
     }
 
-    #if DEBUG && targetEnvironment(simulator)
+    #if DEBUG
     func checkIntegrityRejection(_ tool: WasmTool) throws {
         let stored = try read(tool)
         var archive = stored.archive
@@ -206,8 +219,8 @@ actor WasmToolchainManager {
     private func install(_ tool: WasmTool, from origin: URL) async throws -> String {
         let catalog = try await downloadCatalog(origin)
         guard let meta = try catalog.verified()[tool.rawValue],
-              meta.version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
-              (1...40_000_000).contains(meta.size),
+              meta.version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$"#, options: .regularExpression) != nil,
+              (1...80_000_000).contains(meta.size),
               meta.entries["module.wasm"]?.digest == tool.moduleDigest else { throw ToolError("No approved version") }
         let data = try await fetch("\(tool.rawValue)/\(meta.version)/package.zip", from: origin, limit: meta.size)
         let install = Installation(catalog: catalog, archive: data)
@@ -215,6 +228,10 @@ actor WasmToolchainManager {
         _ = try meta.extract("module.wasm", from: data)
         if let sdk = tool.sdkName { _ = try meta.extract(sdk, from: data) }
         if tool.linkerDigest != nil { _ = try meta.extract("link.wasm", from: data) }
+        if let expected = tool.checkerDigest {
+            guard meta.entries["check.wasm"]?.digest == expected else { throw ToolError("No approved checker in this package") }
+            _ = try meta.extract("check.wasm", from: data)
+        }
         var root = tool.file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -240,11 +257,16 @@ actor WasmToolchainManager {
         try read(tool).package(tool)
     }
 
-    func load(_ tool: WasmTool, linker: Bool) throws -> (module: Data, sdk: Data?) {
+    func load(_ tool: WasmTool, linker: Bool, checker: Bool) throws -> (module: Data, digest: String, sdk: Data?) {
         let installation = try read(tool)
         let meta = try installation.package(tool)
         if linker && tool.linkerDigest == nil { throw ToolError("Unsupported linker") }
-        return (try meta.extract(linker ? "link.wasm" : "module.wasm", from: installation.archive),
+        let name = checker ? "check.wasm" : linker ? "link.wasm" : "module.wasm"
+        let expected = checker ? tool.checkerDigest : linker ? tool.linkerDigest : tool.moduleDigest
+        guard let expected, meta.entries[name]?.digest == expected else {
+            throw ToolError("Update the installed tool with: toolchain update \(tool.rawValue)")
+        }
+        return (try meta.extract(name, from: installation.archive), expected,
                 try tool.sdkName.map { try meta.extract($0, from: installation.archive) })
     }
 }
