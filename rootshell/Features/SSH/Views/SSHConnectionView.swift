@@ -2399,12 +2399,12 @@ struct SSHConnectionView: View {
 
         isConnecting = true
 
-        // Preserve the profile's theme and provenance when its populated form opens.
+        // Account matching checks the ordered jump hosts but accepts cached IP
+        // aliases. Keep the profile only for the exact destination the user chose.
         if var profile = quickConnectProfile,
-           profile.sshConfig.host == config.host,
-           profile.sshConfig.username == config.username,
-           profile.sshConfig.port == config.port,
            profile.connectionProtocol == connectionProtocol,
+           profile.sshConfig.host == config.host,
+           profile.sshConfig.reachesSameAccount(as: config),
            let onProfileConnect {
             profile.sshConfig = config
             onProfileConnect(profile, splitOption)
