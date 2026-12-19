@@ -7375,7 +7375,7 @@
 			repositoryURL = "https://github.com/kitknox/merry-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.1.8;
+				version = 0.2.0;
 			};
 		};
 		47B617022FF30000AABB0000 /* XCRemoteSwiftPackageReference "libgit2-rootshell" */ = {
