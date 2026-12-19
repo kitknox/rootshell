@@ -223,8 +223,17 @@ final class TerminalPaneState {
     /// Whether the current overlay is from a live disconnection (vs state restoration).
     var isLiveDisconnectionOverlay: Bool = false
 
+    /// A fresh connection that never established a session. Keep this
+    /// separate from restoration and live reconnect (neither can edit a host).
+    var initialSSHFailure: SSHConnectionFailure? {
+        didSet {
+            if oldValue != initialSSHFailure { onSurfaceOverlayActivityChanged?() }
+        }
+    }
+
     /// Whether this terminal shows a reconnection overlay.
     var showsReconnectionOverlay: Bool {
+        if initialSSHFailure != nil { return true }
         switch restorationState {
         case .pendingReconnection, .needsPassword, .failed:
             return true

@@ -168,7 +168,7 @@ struct MainView: View {
     @State var muxDetachBanner: MuxDetachBannerState?
     @State var muxDetachBannerDismissTask: Task<Void, Never>?
     @State var unavailableNewTabRequest: NewTabRequest?
-    @State var authenticationRetryRequest: SSHAuthenticationRetryRequest?
+    @State var sshRetryRequest: SSHRetryRequest?
     @State var reconnectConfig: SSHConfig?
     /// Source-compat shim around `tabsModel.draggingTabID`.
     var draggingTab: TerminalTab? {

@@ -175,9 +175,12 @@ extension MainView {
     }
 
     /// Rejects everything a closing pane left waiting in this window: its
-    /// keyboard-interactive challenge and its host-key or certificate prompts.
+    /// retry editor, keyboard-interactive challenge and host-key or certificate prompts.
     @MainActor
     func withdrawPendingPrompts(for pane: SplitPaneView) {
+        if sshRetryRequest?.terminalID == pane.uuid {
+            showConnectionSidebar = false
+        }
         if let terminalView = pane.asTerminal {
             withdrawKeyboardInteractive(for: terminalView)
         }

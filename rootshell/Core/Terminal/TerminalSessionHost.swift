@@ -81,6 +81,7 @@ protocol TerminalSessionControllerHost: TerminalSessionHost, TerminalResponsePip
     func terminalNotifyConnectionConfigChanged()
     func terminalHandleSessionError(_ error: Error, prefix: String?)
     func terminalClearProgressAndSpinner()
+    func terminalShowSSHFailure(_ failure: SSHConnectionFailure)
     func terminalRequestAuthentication(_ config: SSHConfig)
     func terminalValidateHostKey(_ request: HostKeyValidationRequest) async -> HostKeyValidationResult
     func terminalHandleKeyboardInteractive(_ challenge: KeyboardInteractiveChallenge) async -> [String]?
