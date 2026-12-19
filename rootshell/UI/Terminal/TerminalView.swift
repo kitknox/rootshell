@@ -486,6 +486,7 @@ extension Ghostty {
             set { state.previousSessionShellReports = newValue }
         }
         var foregroundProgramCardTask: Task<Void, Never>?
+        var localForegroundProbeTask: Task<Void, Never>?
         /// Last resolved local foreground group; a new one means a new job.
         var localForegroundProcessGroup: Int32?
         var loginShellProbeTask: Task<Void, Never>?
