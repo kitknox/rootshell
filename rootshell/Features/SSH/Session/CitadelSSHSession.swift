@@ -180,6 +180,10 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     var onSessionEnd: (() -> Void)?
     var onReady: (() -> Void)?
 
+    /// A target can reject authentication after every jump succeeded.
+    /// Track the hop being dialed until we start the target handshake.
+    private var connectingJumpHost: String?
+
     // Error callback for connection issues
     var onError: ((Error) -> Void)?
 
@@ -555,6 +559,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             )
 
             // Signal connecting to jump host
+            connectingJumpHost = jumpConfig.host
             transition(to: .connecting(host: jumpConfig.host, isJumpHost: true))
 
             // Step 1: Connect to jump host
@@ -647,6 +652,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             let lastHop = try await SSHConnectionHelper.jumpThrough(
                 config.extraJumpHosts ?? [], from: jumpClientConnection,
                 auth: { hop in
+                    self.connectingJumpHost = hop.host
                     self.transition(to: .connecting(host: hop.host, isJumpHost: true))
                     SSHDebugLogger.shared.event("CONN", "dialing jump host \(hop.username)@\(hop.host):\(hop.port)")
                     return try await self.buildAuthMethod(for: hop)
@@ -664,6 +670,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
 
             // Step 2: Jump to target host through the tunnel
             // Signal connecting to target
+            connectingJumpHost = nil
             transition(to: .connectingToTarget(host: config.host))
 
             let targetAuth = try await buildAuthMethod(for: config)
@@ -1763,15 +1770,11 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             case .allAuthenticationOptionsFailed,
                  .unsupportedPasswordAuthentication,
                  .unsupportedPrivateKeyAuthentication,
-                 .unsupportedKeyboardInteractiveAuthentication:
+                 .unsupportedKeyboardInteractiveAuthentication,
+                 .unsupportedHostBasedAuthentication:
                 return SSHJumpError.authenticationFailed(
-                    host: config.usesJumpHost ? config.jumpHost!.host : config.host,
-                    isJumpHost: config.usesJumpHost
-                )
-            case .unsupportedHostBasedAuthentication:
-                return SSHJumpError.authenticationFailed(
-                    host: config.usesJumpHost ? config.jumpHost!.host : config.host,
-                    isJumpHost: config.usesJumpHost
+                    host: connectingJumpHost ?? config.host,
+                    isJumpHost: connectingJumpHost != nil
                 )
             case .channelCreationFailed:
                 return SSHConnectionError.sshError(host: config.host, detail: "Failed to open SSH channel")
@@ -1783,8 +1786,8 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         // Check for host key rejection
         if error is HostKeyRejectedError || error is InvalidHostKey {
             return SSHJumpError.hostKeyRejected(
-                host: config.usesJumpHost ? config.jumpHost!.host : config.host,
-                isJumpHost: config.usesJumpHost
+                host: connectingJumpHost ?? config.host,
+                isJumpHost: connectingJumpHost != nil
             )
         }
 

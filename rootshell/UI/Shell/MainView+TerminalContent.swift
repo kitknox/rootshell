@@ -63,7 +63,7 @@ extension MainView {
     /// Returns the reconnection overlay if needed for the current focused terminal.
     @ViewBuilder
     var reconnectionOverlay: some View {
-        TerminalReconnectionOverlayHost(tabsModel: tabsModel, windowId: windowId)
+        TerminalReconnectionOverlayHost(tabsModel: tabsModel, windowId: windowId, onSSHRetry: handleSSHRetry)
     }
 
     /// Returns the search overlay if the focused terminal has search active.
@@ -207,8 +207,10 @@ extension MainView {
     @ViewBuilder
     func terminalOverlays() -> some View {
         Group {
-            // Reconnection overlay for restored sessions
-            reconnectionOverlay
+            // The editor owns the retry controls while it is open.
+            if sshRetryRequest == nil {
+                reconnectionOverlay
+            }
 
             multiplexerRestoreOverlay
 
@@ -2139,33 +2141,41 @@ private func overlayFocusedTerminal(in tabsModel: TabsModel) -> Ghostty.Terminal
 private struct TerminalReconnectionOverlayHost: View {
     let tabsModel: TabsModel
     let windowId: String
+    let onSSHRetry: (Ghostty.TerminalView, SSHRetryAction) -> Void
 
     var body: some View {
         if let focusedTerminal = overlayFocusedTerminal(in: tabsModel),
            focusedTerminal.state.showsReconnectionOverlay {
-            ReconnectionOverlayView(
-                state: focusedTerminal.state.restorationState,
-                connectionConfig: focusedTerminal.connectionConfig,
-                onReconnect: {
-                    if focusedTerminal.state.isLiveDisconnectionOverlay {
-                        focusedTerminal.state.isLiveDisconnectionOverlay = false
-                        focusedTerminal.state.restorationState = .none
-                        focusedTerminal.manualReconnect()
-                    } else {
-                        TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
-                    }
-                },
-                onEnterPassword: { password in
-                    TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
-                },
-                onClose: {
-                    NotificationCenter.default.post(
-                        name: .closeSplit,
-                        object: focusedTerminal,
-                        userInfo: ["windowId": windowId]
-                    )
-                }
-            )
+            let close = {
+                NotificationCenter.default.post(
+                    name: .closeSplit, object: focusedTerminal, userInfo: ["windowId": windowId])
+            }
+            if let failure = focusedTerminal.state.initialSSHFailure,
+               case .ssh(let config) = focusedTerminal.connectionConfig {
+                SSHFailureOverlay(failure: failure, config: config,
+                                  onRetry: { onSSHRetry(focusedTerminal, $0) }, onClose: close)
+            } else {
+                ReconnectionOverlayView(
+                    state: focusedTerminal.state.restorationState,
+                    connectionConfig: focusedTerminal.connectionConfig,
+                    onReconnect: {
+                        if focusedTerminal.state.restorationState == .needsAuthentication,
+                           case .ssh(let config) = focusedTerminal.connectionConfig {
+                            focusedTerminal.terminalRequestAuthentication(config)
+                        } else if focusedTerminal.state.isLiveDisconnectionOverlay {
+                            focusedTerminal.state.isLiveDisconnectionOverlay = false
+                            focusedTerminal.state.restorationState = .none
+                            focusedTerminal.manualReconnect()
+                        } else {
+                            TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
+                        }
+                    },
+                    onEnterPassword: { password in
+                        TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
+                    },
+                    onClose: close
+                )
+            }
         }
     }
 }

@@ -68,8 +68,10 @@ enum TerminalRestorationReconnector {
         terminalView.startRestoredSession { result in
             switch result {
             case .success:
-                ResumeDebugLogger.shared.log("performReconnection SUCCESS: uuid=\(terminalView.uuid.uuidString.prefix(8))")
-                terminalView.restorationState = Ghostty.TerminalView.RestorationState.none
+                // Success here only schedules startup. SSH still has to resolve
+                // saved passwords and connect. sessionDidBecomeReady clears it.
+                if case .ssh = terminalView.connectionConfig { return }
+                terminalView.restorationState = .none
             case .failure(let error):
                 ResumeDebugLogger.shared.log("performReconnection FAILED: uuid=\(terminalView.uuid.uuidString.prefix(8)), error=\(error.localizedDescription)")
                 Ghostty.logger.error("Reconnection failed: \(error.localizedDescription)")

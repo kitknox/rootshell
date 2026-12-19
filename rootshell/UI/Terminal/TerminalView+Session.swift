@@ -159,6 +159,13 @@ extension Ghostty.TerminalView {
     /// Start a restored session after the terminal was loaded from persistence
     /// This is called when the user initiates reconnection for a restored terminal
     func startRestoredSession(completion: @escaping (Result<Void, Error>) -> Void) {
+        // A quick retry can beat the previous failure animation's final frame.
+        // Its completion must not print the old error over the new session.
+        if let failureAnimator {
+            failureAnimator.stop()
+            self.failureAnimator = nil
+            writeToGhostty(string: failureAnimator.getCleanupSequence())
+        }
         completion(sessionController.startRestoredSession())
     }
 }

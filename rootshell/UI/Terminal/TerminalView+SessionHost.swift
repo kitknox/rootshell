@@ -40,6 +40,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
     }
 
     func terminalSessionWillChange() {
+        state.initialSSHFailure = nil
         resetTypingPrediction()
         invalidateWritingAssistance(resetDocument: true)
         outputPipeline.resetURLRequestObserver()
@@ -278,6 +279,13 @@ extension Ghostty.TerminalView {
 
     func terminalClearProgressAndSpinner() {
         clearProgressAndSpinner()
+    }
+
+    func terminalShowSSHFailure(_ failure: SSHConnectionFailure) {
+        TmuxWindowRegistry.tabsModel(for: windowId)?.revealRestoringGateway(owner: uuid)
+        outputPipeline.cancelScrollbackRestoreGate()
+        clearProgressAndSpinner()
+        state.initialSSHFailure = failure
     }
 
     func terminalRequestAuthentication(_ config: SSHConfig) {

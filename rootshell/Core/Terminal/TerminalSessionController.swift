@@ -335,7 +335,8 @@ final class TerminalSessionController {
         if host.terminalRestorationState == .pendingReconnection || host.terminalRestorationState == .connectingFromRestore {
             host.terminalRestorationState = .needsPassword(fallbackConfig)
         } else {
-            host.terminalClearProgressAndSpinner()
+            // Keep recovery available if the editor is busy or dismissed.
+            host.terminalShowSSHFailure(.authentication)
             host.terminalRequestAuthentication(fallbackConfig)
         }
     }
@@ -560,22 +561,6 @@ final class TerminalSessionController {
         case .ssh(let sshConfig):
             let sshSession = SSHSessionFactory.createSession(
                 pty: newPTY, config: sshConfig, paneToken: host.terminalUUID.uuidString)
-
-            sshSession.onError = { [weak self] error in
-                Task { @MainActor in
-                    guard let self, let host = self.host else { return }
-                    let isAuthError = (error as? SSHError)?.isAuthenticationRelated == true ||
-                        ((error as? SSHJumpError)?.isJumpHostError == false &&
-                         error.localizedDescription.lowercased().contains("authentication"))
-
-                    if isAuthError {
-                        host.terminalClearProgressAndSpinner()
-                        host.terminalRequestAuthentication(sshConfig)
-                    } else {
-                        host.terminalHandleSessionError(error, prefix: "SSH Error")
-                    }
-                }
-            }
 
             if let sshTerminalSession = sshSession as? SSHTerminalSession {
                 sshTerminalSession.onHostKeyValidation = { [weak self] request in
@@ -1042,14 +1027,15 @@ final class TerminalSessionController {
         Task { @MainActor [weak self, weak session] in
             try? await Task.sleep(nanoseconds: 100_000_000)
 
-            guard let self, let session, let host = self.host else { return }
+            guard let self, let session, self.session === session, let host = self.host else { return }
             guard host.terminalSurfaceAvailable else {
                 Ghostty.logger.error("Surface not ready, cannot start session")
                 return
             }
 
+            let restoring = host.terminalRestorationState == .connectingFromRestore
             do {
-                if host.terminalRestorationState == .connectingFromRestore {
+                if restoring {
                     if let moshSession = session as? MoshSession {
                         try await moshSession.start(restoringFromTerminalId: host.terminalUUID)
                     } else if let trzszSession = session as? TrzszSession {
@@ -1064,6 +1050,12 @@ final class TerminalSessionController {
                     }
                 } else {
                     try await session.start()
+                }
+                guard self.session === session else { return }
+                if case .ssh = connectionConfig {
+                    // Both SSH backends call onError and throw on startup. Let
+                    // catch own that failure and only listen for later errors here.
+                    self.wireStandardError(on: session, prefix: "SSH Error")
                 }
                 if case .local = connectionConfig {
                     let command = host.terminalPendingStartupCommand
@@ -1085,10 +1077,24 @@ final class TerminalSessionController {
             } catch is CancellationError {
                 Ghostty.logger.info("Session start cancelled (tab closing)")
             } catch {
+                guard self.session === session, !Task.isCancelled else { return }
                 Ghostty.logger.error("Failed to start session: \(error)")
                 host.terminalSetError(error)
 
-                if let sshError = error as? SSHError, sshError.isAuthenticationRelated,
+                if case .ssh(let config) = connectionConfig {
+                    let failure = SSHConnectionFailure(error)
+                    if !restoring {
+                        host.terminalShowSSHFailure(failure)
+                        host.terminalWriteToGhostty("\r\n\(SSHBanner.terminalSafe(error.localizedDescription))\r\n")
+                    } else if failure == .authentication {
+                        host.terminalOutputPipeline.cancelScrollbackRestoreGate()
+                        host.terminalClearProgressAndSpinner()
+                        host.terminalRestorationState = .needsAuthentication
+                        host.terminalRequestAuthentication(config)
+                    } else {
+                        host.terminalHandleSessionError(error, prefix: "SSH Error")
+                    }
+                } else if let sshError = error as? SSHError, sshError.isAuthenticationRelated,
                    let config = connectionConfig.sshConfig {
                     host.terminalRequestAuthentication(config)
                 } else {

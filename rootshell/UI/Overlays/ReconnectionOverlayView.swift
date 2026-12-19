@@ -35,7 +35,7 @@ struct ReconnectionOverlayView: View {
         case .connectingFromRestore:
             ProgressView()
                 .scaleEffect(1.5)
-        case .needsPassword:
+        case .needsPassword, .needsAuthentication:
             Image(systemName: "key.fill")
                 .font(.system(size: 48))
                 .foregroundColor(.orange)
@@ -58,6 +58,8 @@ struct ReconnectionOverlayView: View {
             return String(localized: "Reconnecting...", comment: "Reconnection overlay: in progress")
         case .needsPassword:
             return String(localized: "Password Required", comment: "Reconnection overlay: needs auth")
+        case .needsAuthentication:
+            return SSHConnectionFailure.authentication.title
         case .failed:
             return String(localized: "Reconnection Failed", comment: "Reconnection overlay: failed")
         case .none:
@@ -91,6 +93,13 @@ struct ReconnectionOverlayView: View {
                 prompt: passwordPrompt(for: config),
                 onSubmit: { password, _ in onEnterPassword(password) }
             )
+
+        case .needsAuthentication:
+            Button(action: onReconnect) {
+                Label("Edit & Retry", systemImage: "pencil")
+            }
+            .buttonStyle(.borderedProminent)
+            Button("Close Pane", role: .destructive, action: onClose)
 
         case .failed(let errorMessage):
             VStack(spacing: 16) {
@@ -177,4 +186,48 @@ extension View {
         onEnterPassword: { _ in },
         onClose: {}
     )
+}
+
+enum SSHRetryAction {
+    case retry, edit
+}
+
+/// Initial SSH failures can be corrected without leaving the failed pane.
+struct SSHFailureOverlay: View {
+    let failure: SSHConnectionFailure
+    let config: SSHConfig
+    let onRetry: (SSHRetryAction) -> Void
+    let onClose: () -> Void
+
+    private var endpoint: String {
+        let host = config.host.contains(":") ? "[\(config.host)]" : config.host
+        return "\(config.username)@\(host):\(config.port)"
+    }
+
+    var body: some View {
+        ReconnectPromptCard(title: failure.title, subtitle: endpoint) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.largeTitle)
+                .foregroundStyle(.orange)
+        } content: {
+            VStack(spacing: 16) {
+                Text(failure.guidance)
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 300)
+                HStack(spacing: 12) {
+                    Button { onRetry(.retry) } label: {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    Button { onRetry(.edit) } label: {
+                        Label("Edit & Retry", systemImage: "pencil")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Button("Close Pane", role: .destructive, action: onClose)
+            }
+        }
+    }
 }

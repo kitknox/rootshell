@@ -1233,30 +1233,41 @@ extension MainView {
 extension MainView {
 
     func handleAuthenticationRequired(for terminal: Ghostty.TerminalView, config: SSHConfig) {
+        editSSHConnection(for: terminal, config: config, failure: .authentication)
+    }
+
+    func handleSSHRetry(for terminal: Ghostty.TerminalView, action: SSHRetryAction) {
+        guard case .ssh(let config) = terminal.connectionConfig,
+              let failure = terminal.state.initialSSHFailure else { return }
+        switch action {
+        case .retry:
+            let request = SSHRetryRequest(terminal: terminal, config: config, failure: failure)
+            reconnectTerminal(for: request, with: config)
+        case .edit:
+            editSSHConnection(for: terminal, config: config, failure: failure)
+        }
+    }
+
+    private func editSSHConnection(for terminal: Ghostty.TerminalView, config: SSHConfig, failure: SSHConnectionFailure) {
         guard terminals.contains(where: { $0.splitTree.contains { $0 === terminal } }),
-              authenticationRetryRequest == nil else { return }
-        // Snapshot the failing pane before focus, topology, or profile changes.
-        // A second callback must not retarget the picker already on screen.
-        authenticationRetryRequest = SSHAuthenticationRetryRequest(
-            terminalID: terminal.uuid, sourceProfileID: terminal.sourceProfileID, config: config)
-        reconnectConfig = config
+              sshRetryRequest == nil, !showConnectionSidebar else { return }
+        // Snapshot the failed pane before focus, topology, or profile changes.
+        sshRetryRequest = SSHRetryRequest(terminal: terminal, config: config, failure: failure)
         showConnectionSidebar = true
     }
 
-    func reconnectTerminal(for request: SSHAuthenticationRetryRequest, with config: SSHConfig) {
-        guard let index = terminals.firstIndex(where: { tab in
-            tab.splitTree.terminalLeaves.contains { $0.uuid == request.terminalID }
-        }), let previous = terminals[index].splitTree.terminalLeaves.first(where: { $0.uuid == request.terminalID }),
-              let app = ghosttyApp.app else {
-            Ghostty.logger.info("Authentication retry source is no longer in this window")
+    func reconnectTerminal(for request: SSHRetryRequest, with config: SSHConfig) {
+        guard let (index, previous) = request.target(in: terminals), let app = ghosttyApp.app else {
+            Ghostty.logger.info("SSH retry source is no longer in this window")
             return
         }
-
-        // Preserve captured provenance for credential edits, but not when the
-        // user chooses a different endpoint in the connection picker.
-        let sourceProfileID = request.config.host == config.host &&
-            request.config.port == config.port && request.config.username == config.username
-            ? request.sourceProfileID : nil
+        if previous.state.restorationState == .needsAuthentication,
+           let restored = request.restorationConfig(for: config) {
+            previous.connectionConfig = .ssh(restored)
+            TerminalRestorationReconnector.initiateReconnection(previous)
+            return
+        }
+        let sourceProfileID = request.sourceProfileID(for: config)
         let terminalView = makeConnectedTerminalView(app: app, config: .ssh(config), sourceProfileID: sourceProfileID)
         let tab = terminals[index]
         terminalView.containingTabID = tab.id
@@ -1264,7 +1275,7 @@ extension MainView {
             tab.splitTree = try tab.splitTree.replace(node: .leaf(view: previous), with: .leaf(view: terminalView))
         } catch {
             terminalView.prepareForClose()
-            Ghostty.logger.error("Cannot replace authentication retry pane: \(error)")
+            Ghostty.logger.error("Cannot replace SSH retry pane: \(error)")
             return
         }
         if previous.isFirstResponder { previous.resignFirstResponder() }
@@ -1278,11 +1289,55 @@ extension MainView {
     }
 }
 
-/// Stable authentication retry context; tab indexes and focus are transient.
-struct SSHAuthenticationRetryRequest {
+/// Stable retry context. Never fall back to the current tab if the pane closed.
+struct SSHRetryRequest {
     let terminalID: UUID
-    let sourceProfileID: UUID?
+    private let sourceProfileID: UUID?
     let config: SSHConfig
+    let failure: SSHConnectionFailure
+
+    @MainActor
+    init(terminal: Ghostty.TerminalView, config: SSHConfig, failure: SSHConnectionFailure) {
+        terminalID = terminal.uuid
+        sourceProfileID = terminal.sourceProfileID
+        self.config = config
+        self.failure = failure
+    }
+
+    @MainActor
+    func target(in tabs: [TerminalTab]) -> (Int, Ghostty.TerminalView)? {
+        for (index, tab) in tabs.enumerated() {
+            if let terminal = tab.splitTree.terminalLeaves.first(where: { $0.uuid == terminalID }) {
+                return (index, terminal)
+            }
+        }
+        return nil
+    }
+
+    /// Keep the same terminal and restore-only settings for credential edits.
+    /// A changed endpoint must never inherit another connection's scrollback.
+    func restorationConfig(for edited: SSHConfig) -> SSHConfig? {
+        guard matchesEndpoint(edited) else { return nil }
+        var restored = edited
+        restored.initialDirectory = config.initialDirectory
+        // An explicit startup change takes precedence over the detached session.
+        if edited.launchCommand == nil, !edited.rexAutoEnable, !edited.herdrCoreAutoEnable,
+           edited.tmuxAutoEnable == config.tmuxAutoEnable, edited.tmuxAutoMode == config.tmuxAutoMode,
+           edited.herdrAutoEnable == config.herdrAutoEnable, edited.herdrAutoMode == config.herdrAutoMode,
+           edited.zmxAutoEnable == config.zmxAutoEnable,
+           edited.multiplexerSessionName == config.multiplexerSessionName {
+            restored.muxResumeTarget = config.muxResumeTarget
+        }
+        return restored
+    }
+
+    private func matchesEndpoint(_ edited: SSHConfig) -> Bool {
+        config.host == edited.host && config.port == edited.port && config.username == edited.username
+    }
+
+    func sourceProfileID(for edited: SSHConfig) -> UUID? {
+        matchesEndpoint(edited) ? sourceProfileID : nil
+    }
 }
 
 /// Snapshot taken before showing the chooser so a later focus change cannot
