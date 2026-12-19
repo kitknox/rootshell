@@ -201,6 +201,7 @@
 		47AF05A00000000000000A03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift */; };
 		47AF05A00000000000000A04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift */; };
 		47AF05A00000000000000A05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift */; };
+		47AF05A00000000000000A06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift */; };
 		47AF06430000000000000B01 /* rootshell/Features/ListeningPorts/RemotePort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06430000000000000A01 /* rootshell/Features/ListeningPorts/RemotePort.swift */; };
 		47AF06430000000000000B02 /* rootshell/Features/ListeningPorts/RemotePortScanCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06430000000000000A02 /* rootshell/Features/ListeningPorts/RemotePortScanCommand.swift */; };
 		47AF06500000000000000A01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06500000000000000B01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift */; };
@@ -802,6 +803,7 @@
 		47AF05A00000000000000B03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/ProgramCatalog.swift; sourceTree = SOURCE_ROOT; };
 		47AF05A00000000000000B04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/ShellProgramReports.swift; sourceTree = SOURCE_ROOT; };
 		47AF05A00000000000000B05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift; sourceTree = SOURCE_ROOT; };
+		47AF05A00000000000000B06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift; sourceTree = SOURCE_ROOT; };
 		47AF06430000000000000A01 /* rootshell/Features/ListeningPorts/RemotePort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ListeningPorts/RemotePort.swift; sourceTree = SOURCE_ROOT; };
 		47AF06430000000000000A02 /* rootshell/Features/ListeningPorts/RemotePortScanCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ListeningPorts/RemotePortScanCommand.swift; sourceTree = SOURCE_ROOT; };
 		47AF06500000000000000B01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Tmux/TmuxLocalFocusGate.swift; sourceTree = SOURCE_ROOT; };
@@ -1588,6 +1590,7 @@
 				47AF05A00000000000000B03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift */,
 				47AF05A00000000000000B04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift */,
 				47AF05A00000000000000B05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift */,
+				47AF05A00000000000000B06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift */,
 				47AF04310000000000000B01 /* rootshell/Features/Tmux/TmuxWindowCloseState.swift */,
 				47AF06500000000000000B01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift */,
 				47AF06510000000000000B01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift */,
@@ -2728,6 +2731,7 @@
 				47AF05A00000000000000A03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift in Sources */,
 				47AF05A00000000000000A04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift in Sources */,
 				47AF05A00000000000000A05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift in Sources */,
+				47AF05A00000000000000A06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift in Sources */,
 				47AF04310000000000000A01 /* rootshell/Features/Tmux/TmuxWindowCloseState.swift in Sources */,
 				47AF06500000000000000A01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift in Sources */,
 				47AF06510000000000000A01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift in Sources */,

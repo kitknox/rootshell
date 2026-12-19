@@ -73,10 +73,9 @@ extension Ghostty.TerminalView {
         shellProgramReports = ShellProgramReports()
         loginShellProbeTask?.cancel()
         loginShellProbeTask = nil
-        localForegroundPollTask?.cancel()
-        localForegroundPollTask = nil
-        localForegroundProbeTask?.cancel()
-        localForegroundProbeTask = nil
+        #if targetEnvironment(macCatalyst)
+        Self.localForegroundPoller.remove(self)
+        #endif
         localForegroundProcessGroup = nil
         setForegroundProgram(nil, from: .localProcess)
     }
@@ -140,40 +139,27 @@ extension Ghostty.TerminalView {
 
     // MARK: - Local PTY
 
-    /// Content events flow only while agent detection or a tmux controller
-    /// wants them, so local panes also poll: one ioctl a second, and a full
-    /// lookup every few seconds to catch `exec` within a group.
-    private static let localForegroundPollInterval: Duration = .seconds(1)
-    private static let localForegroundRevalidateEvery = 5
+    #if targetEnvironment(macCatalyst)
+    private static let localForegroundPoller = LocalForegroundPoller<Ghostty.TerminalView> { pane, revalidate in
+        guard let session = pane.session as? CatalystLocalShellSession, session.isRunning else { return false }
+        if !Ghostty.isAppBackgroundedAtomic {
+            pane.probeLocalForeground(revalidate: revalidate)
+        }
+        return true
+    }
+    #endif
 
     private func startLocalForegroundPolling() {
-        localForegroundPollTask?.cancel()
-        localForegroundPollTask = nil
         #if targetEnvironment(macCatalyst)
         guard session is CatalystLocalShellSession else { return }
-        localForegroundPollTask = Task { @MainActor [weak self] in
-            var tick = 0
-            while (try? await Task.sleep(for: Self.localForegroundPollInterval)) != nil {
-                guard let self, let session = self.session as? CatalystLocalShellSession,
-                      session.isRunning else { return }
-                guard !Ghostty.isAppBackgroundedAtomic else { continue }
-                tick += 1
-                self.probeLocalForeground(revalidate: tick % Self.localForegroundRevalidateEvery == 0)
-            }
-        }
+        Self.localForegroundPoller.register(self)
         #endif
     }
 
-    /// Output speeds the poll up: one probe per 300ms burst, revalidating,
-    /// since output in an unchanged group is how `exec htop` shows itself.
     func noteLocalForegroundMayHaveChanged() {
         #if targetEnvironment(macCatalyst)
-        guard localForegroundProbeTask == nil, session is CatalystLocalShellSession else { return }
-        localForegroundProbeTask = Task { @MainActor [weak self] in
-            guard (try? await Task.sleep(for: .milliseconds(300))) != nil, let self else { return }
-            self.localForegroundProbeTask = nil
-            self.probeLocalForeground(revalidate: true)
-        }
+        guard session is CatalystLocalShellSession else { return }
+        Self.localForegroundPoller.noteOutput(self)
         #endif
     }
 
