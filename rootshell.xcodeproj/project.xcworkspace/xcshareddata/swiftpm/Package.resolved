@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/bat-rootshell.git",
       "state" : {
-        "revision" : "127204dd49a76d65490d7b3c70c5a16e2c2732d8",
-        "version" : "0.1.1"
+        "revision" : "86e17d92014abbf64cd00429a36736980b247aa1",
+        "version" : "0.1.2"
       }
     },
     {
