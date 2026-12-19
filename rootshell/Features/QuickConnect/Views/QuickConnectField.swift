@@ -12,6 +12,7 @@ import UIKit
 class QuickConnectTextField: UITextField, KeyboardButtonDelegate {
     var onTab: ((QuickConnectTextField) -> Void)?
     var onEnter: (() -> Void)?
+    var onMove: ((Int) -> Void)?
 
     private var keyboardAccessory: KeyboardAccessoryView?
     private var activeKeyboardModifiers: KeyModifiers = []
@@ -188,7 +189,19 @@ class QuickConnectTextField: UITextField, KeyboardButtonDelegate {
 
     // MARK: - KeyboardButtonDelegate
 
+    /// The accessory bar and rootshell's touch keyboard send terminal sequences.
+    func moveProfileSelection(for key: String, modifiers: KeyModifiers) -> Bool {
+        guard let onMove, modifiers.isEmpty, markedTextRange == nil else { return false }
+        switch key {
+        case "\u{1b}[A": onMove(-1)
+        case "\u{1b}[B": onMove(1)
+        default: return false
+        }
+        return true
+    }
+
     func keyPressed(_ key: String, modifiers: KeyModifiers) {
+        if moveProfileSelection(for: key, modifiers: modifiers) { return }
         // Handle Tab key for auto-completion
         if key == "\t" {
             onTab?(self)
@@ -207,10 +220,13 @@ class QuickConnectTextField: UITextField, KeyboardButtonDelegate {
         var handled = false
 
         for press in presses {
-            guard let key = press.key else { continue }
+            guard markedTextRange == nil, let key = press.key else { continue }
 
-            // Handle Tab key
-            if key.keyCode == .keyboardTab {
+            if let onMove, key.modifierFlags.intersection([.command, .control, .alternate, .shift]).isEmpty,
+               key.keyCode == .keyboardUpArrow || key.keyCode == .keyboardDownArrow {
+                onMove(key.keyCode == .keyboardDownArrow ? 1 : -1)
+                handled = true
+            } else if key.keyCode == .keyboardTab {
                 onTab?(self)
                 handled = true
             }
@@ -235,12 +251,12 @@ struct QuickConnectField: UIViewRepresentable {
     let placeholder: String
     let suggestionProvider: QuickConnectSuggestionProvider
     let onCommit: () -> Void
+    let onMove: ((Int) -> Void)?
+    let highlightedProfileID: UUID?
     let onSuggestionAccepted: ((AnyQuickConnectSuggestion) -> Void)?
 
     /// Optional themed background color for the container (overrides .systemBackground)
     var containerBackgroundColor: UIColor?
-
-    @State private var currentSuggestionIndex = 0
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
@@ -256,7 +272,8 @@ struct QuickConnectField: UIViewRepresentable {
         suggestionLabel.textColor = .systemGray3
         suggestionLabel.translatesAutoresizingMaskIntoConstraints = false
         suggestionLabel.isUserInteractionEnabled = false // Don't block touches to text field
-        suggestionLabel.lineBreakMode = .byTruncatingMiddle
+        // The start has to stay under the typed text.
+        suggestionLabel.lineBreakMode = .byTruncatingTail
         suggestionLabel.tag = 100 // Tag for lookup
         container.addSubview(suggestionLabel)
 
@@ -267,9 +284,11 @@ struct QuickConnectField: UIViewRepresentable {
         textField.autocapitalizationType = .none
         textField.autocorrectionType = .no
         textField.spellCheckingType = .no
-        textField.keyboardType = .URL
+        // Keep @, dot and space available for both logins and SSH commands.
+        textField.keyboardType = .emailAddress
+        textField.smartQuotesType = .no
+        textField.smartDashesType = .no
         textField.returnKeyType = .go
-        textField.textContentType = .URL
         textField.delegate = context.coordinator
         textField.translatesAutoresizingMaskIntoConstraints = false
         textField.backgroundColor = .clear
@@ -290,13 +309,13 @@ struct QuickConnectField: UIViewRepresentable {
         ])
 
         // Tab key handler
-        textField.onTab = { textField in
-            context.coordinator.handleTab(textField: textField)
+        textField.onTab = { [weak coordinator = context.coordinator] textField in
+            coordinator?.handleTab(textField: textField)
         }
 
         // Enter key handler
-        textField.onEnter = {
-            onCommit()
+        textField.onEnter = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onCommit()
         }
 
         // Tap gesture on container to ensure field gets focus when tapped
@@ -316,13 +335,19 @@ struct QuickConnectField: UIViewRepresentable {
 
         // Update parent reference so coordinator has access to latest state/suggestions
         context.coordinator.parent = self
+        textField.onMove = onMove
+        container.viewWithTag(100)?.isHidden = onMove != nil
 
         // Update container background color for theme changes
         container.backgroundColor = containerBackgroundColor ?? .systemBackground
 
         // Update text if different (avoid loops)
         if textField.text != text {
+            context.coordinator.isUpdatingProgrammatically = true
             textField.text = text
+            context.coordinator.isUpdatingProgrammatically = false
+            context.coordinator.cachedSuggestions = []
+            context.coordinator.lastTabTime = nil
 
             // Clear suggestion label when text is set programmatically
             // This prevents stale suggestions from browse selections or other programmatic updates
@@ -359,6 +384,7 @@ struct QuickConnectField: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ container: UIView, coordinator: Coordinator) {
+        coordinator.debounceTimer?.invalidate()
         guard let textField = container.viewWithTag(101) as? QuickConnectTextField else { return }
         textField.setFocusRequested(false)
     }
@@ -391,11 +417,9 @@ struct QuickConnectField: UIViewRepresentable {
 
             let newText = textField.text ?? ""
 
-            // Update binding
-            parent.text = newText
-
             // Track user-typed text and reset completion state when it changes
             if newText != lastUserTypedText {
+                parent.text = newText
                 lastUserTypedText = newText
                 currentSuggestionIndex = 0
                 cachedSuggestions = []
@@ -441,7 +465,7 @@ struct QuickConnectField: UIViewRepresentable {
             let now = Date()
             if let lastTime = lastTabTime, now.timeIntervalSince(lastTime) < doubleTabThreshold {
                 // Double-tab detected!
-                if matchingMode == .prefix {
+                if matchingMode == .prefix && cachedSuggestions.first?.sourceType != .profile {
                     // Switch to substring mode
                     matchingMode = .substring
                     // Clear cache to force rebuild with new mode
@@ -458,8 +482,9 @@ struct QuickConnectField: UIViewRepresentable {
             }
             lastTabTime = now
 
-            // Build cache on first Tab press (when cache is empty)
-            if cachedSuggestions.isEmpty {
+            // Tab on a highlighted profile edits that profile's settings.
+            // Subsequent Tabs continue cycling from that position.
+            if cachedSuggestions.isEmpty || parent.highlightedProfileID != nil {
                 cachedFilterPrefix = currentFieldText
 
                 // Get suggestions from provider with the current matching mode
@@ -469,7 +494,12 @@ struct QuickConnectField: UIViewRepresentable {
                     mode: matchingMode
                 )
 
-                currentSuggestionIndex = 0
+                if let highlighted = parent.highlightedProfileID {
+                    guard let index = cachedSuggestions.firstIndex(where: { $0.id == highlighted }) else { return }
+                    currentSuggestionIndex = index
+                } else {
+                    currentSuggestionIndex = 0
+                }
             }
 
             guard !cachedSuggestions.isEmpty else {
@@ -484,10 +514,9 @@ struct QuickConnectField: UIViewRepresentable {
             let selectedSuggestion = cachedSuggestions[currentSuggestionIndex]
 
             // Final safety check: ensure selected suggestion matches the original filter
-            if !currentFieldText.isEmpty && !selectedSuggestion.matches(cachedFilterPrefix, mode: matchingMode) {
-                // Cache is corrupted somehow, rebuild it
+            if !cachedFilterPrefix.isEmpty && !selectedSuggestion.matches(cachedFilterPrefix, mode: matchingMode) {
+                // Rebuild on the next Tab without recursively accepting a stale result.
                 cachedSuggestions = []
-                handleTab(textField: textField) // Retry
                 return
             }
 
@@ -522,7 +551,7 @@ struct QuickConnectField: UIViewRepresentable {
         func updateSuggestion(textField: UITextField, suggestionLabel: UILabel) {
             let currentText = parent.text
 
-            guard !currentText.isEmpty else {
+            guard parent.onMove == nil, !currentText.isEmpty else {
                 suggestionLabel.text = ""
                 return
             }
@@ -550,16 +579,27 @@ struct QuickConnectField: UIViewRepresentable {
                 currentSuggestionIndex = 0
             }
 
-            // Show current suggestion
-            let suggestion = matchingSuggestions[currentSuggestionIndex]
-            let suggestionText = suggestion.displayString
+            suggestionLabel.text = ghostText(for: matchingSuggestions[currentSuggestionIndex],
+                                             typed: textField.text ?? "", in: suggestionLabel)
+        }
 
-            // Display the full suggestion text (with mode indicator if in substring mode)
-            if matchingMode == .substring {
-                suggestionLabel.text = suggestionText + " [substring]"
-            } else {
-                suggestionLabel.text = suggestionText
+        /// The label lies under the field's own text, so it repeats what was
+        /// typed and only adds to it. A profile matched by name, or any
+        /// substring match, follows the typed text instead of overlapping it.
+        private func ghostText(for suggestion: AnyQuickConnectSuggestion, typed: String, in label: UILabel) -> String {
+            // A field scrolling its text no longer lines up with the label.
+            let typedWidth = (typed as NSString).size(withAttributes: [.font: label.font as Any]).width
+            guard typedWidth < label.bounds.width else { return "" }
+
+            var rest = "  " + suggestion.completionString
+            for candidate in [suggestion.completionString, suggestion.displayString] {
+                if let prefix = candidate.range(of: typed, options: [.caseInsensitive, .anchored]) {
+                    rest = String(candidate[prefix.upperBound...])
+                    break
+                }
             }
+            if matchingMode == .substring { rest += " [substring]" }
+            return typed + rest
         }
 
         /// Update suggestion label for HSS shorthand input

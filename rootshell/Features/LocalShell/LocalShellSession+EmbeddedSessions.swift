@@ -2269,7 +2269,7 @@ extension LocalShellSession {
                 self.inlineFailureAnimator = nil
 
                 // Show error message and prompt below the animation
-                let errorMessage = "\r\n\r\ntrzsz: \(error.localizedDescription)\r\n"
+                let errorMessage = "\r\n\r\ntssh: \(error.localizedDescription)\r\n"
                 self.onOutput?(self.normalizeLineEndings(errorMessage))
                 self.displayPrompt()
             }

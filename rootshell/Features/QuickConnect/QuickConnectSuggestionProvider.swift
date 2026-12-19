@@ -65,26 +65,35 @@ class QuickConnectSuggestionProvider: ObservableObject {
 
     // MARK: - Public API
 
-    enum Context {
-        case connectionLauncher
-        case sshDestination
+    /// The picker needs only saved profiles. Avoid scanning history, Bonjour
+    /// and cloud accounts on every keystroke.
+    func matchingProfiles(_ query: String) -> [ConnectionProfile] {
+        let profiles = profileSuggestions(matching: query, mode: .prefix, context: .connectionLauncher)
+        return QuickConnectResults.ranked(profiles, query: query, context: .connectionLauncher, limit: maxSuggestions)
+            .map(\.profile)
+    }
+
+    private func profileSuggestions(matching text: String, mode: MatchingMode,
+                                    context: QuickConnectResults.Context) -> [ProfileSuggestion] {
+        profileManager.profiles.compactMap { profile in
+            guard profile.isAvailableOnCurrentPlatform, !profile.isDeleted,
+                  context == .connectionLauncher || profile.isSSHBased else { return nil }
+            let suggestion = ProfileSuggestion(profile: profile)
+            return suggestion.matches(text, mode: mode) ? suggestion : nil
+        }
     }
 
     /// Get unified suggestions matching search text
     func getSuggestions(
         matching searchText: String,
         mode: MatchingMode = .prefix,
-        context: Context = .connectionLauncher
+        context: QuickConnectResults.Context = .connectionLauncher
     ) -> [AnyQuickConnectSuggestion] {
         var all: [AnyQuickConnectSuggestion] = []
 
         // Profile suggestions (highest priority)
-        let profiles = profileManager.availableProfiles
-            .filter { !$0.isDeleted && (context == .connectionLauncher || $0.isSSHBased) }
-            .map { ProfileSuggestion(profile: $0) }
-            .filter { searchText.isEmpty || $0.matches(searchText, mode: mode) }
-            .map { AnyQuickConnectSuggestion($0) }
-        all.append(contentsOf: profiles)
+        let profiles = profileSuggestions(matching: searchText, mode: mode, context: context)
+        all.append(contentsOf: profiles.map { AnyQuickConnectSuggestion($0) })
 
         // History suggestions
         let history = historyManager.entries
@@ -107,7 +116,7 @@ class QuickConnectSuggestionProvider: ObservableObject {
             .map { AnyQuickConnectSuggestion($0) }
         all.append(contentsOf: cloud)
 
-        return sortAndDeduplicate(all, searchText: searchText)
+        return QuickConnectResults.ranked(all, query: searchText, context: context, limit: maxSuggestions)
     }
 
     // MARK: - Private
@@ -154,50 +163,5 @@ class QuickConnectSuggestionProvider: ObservableObject {
         case "tailscale": return "Tailscale"
         default: return id.capitalized
         }
-    }
-
-    private func sortAndDeduplicate(
-        _ suggestions: [AnyQuickConnectSuggestion],
-        searchText: String
-    ) -> [AnyQuickConnectSuggestion] {
-        let query = searchText.lowercased()
-
-        // Priority order: profile > history > localNetwork > cloud
-        let sourceTypePriority: [SuggestionSourceType: Int] = [
-            .profile: -1,
-            .history: 0,
-            .localNetwork: 1,
-            .cloudInstance: 2
-        ]
-
-        let sorted = suggestions.sorted { a, b in
-            // Exact matches first
-            let aExact = a.displayString.lowercased() == query ||
-                         a.completionString.lowercased() == query
-            let bExact = b.displayString.lowercased() == query ||
-                         b.completionString.lowercased() == query
-            if aExact != bExact { return aExact }
-
-            // Sort by source type priority: history > localNetwork > cloud
-            if a.sourceType != b.sourceType {
-                let aPriority = sourceTypePriority[a.sourceType] ?? 99
-                let bPriority = sourceTypePriority[b.sourceType] ?? 99
-                return aPriority < bPriority
-            }
-
-            // By priority within type
-            return a.sortPriority < b.sortPriority
-        }
-
-        // Dedupe by completionString (avoid duplicate connections)
-        var seen = Set<String>()
-        let deduped = sorted.filter { s in
-            let key = s.completionString.lowercased()
-            if seen.contains(key) { return false }
-            seen.insert(key)
-            return true
-        }
-
-        return Array(deduped.prefix(maxSuggestions))
     }
 }
