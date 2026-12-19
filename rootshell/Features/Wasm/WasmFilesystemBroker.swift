@@ -1,5 +1,4 @@
-// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
-#if ENABLE_WASM
+#if ENABLE_WASM || (ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD)
 
 import Foundation
 import OSLog
@@ -23,6 +22,26 @@ final class WasmFilesystemBroker {
         }
 
         let sandbox = WasmPathSandbox(root: proc.sandboxRoot, cwd: proc.cwd)
+        #if !ENABLE_WASM
+        // Reject symlinks, including dangling links, for every tool path
+        // operand. A compiler has no reason to traverse into app storage.
+        for key in ["path", "oldPath", "newPath"] {
+            guard let path = dict[key] as? String else { continue }
+            let fdKey = key == "path" ? "dirfd" : key == "oldPath" ? "oldDirfd" : "newDirfd"
+            let fd = (dict[fdKey] as? NSNumber)?.int32Value ?? 3
+            var base = path.hasPrefix("/") ? sandbox.root : proc.fsHandles[fd]?.url ?? sandbox.root
+            for component in path.split(separator: "/") {
+                base.appendPathComponent(String(component))
+                var st = stat()
+                if component == ".." || component == "~" ||
+                    (lstat(base.path, &st) == 0 && ((st.st_mode & S_IFMT) == S_IFLNK ||
+                        ((st.st_mode & S_IFMT) == S_IFREG && st.st_nlink > 1))) {
+                    runtime.replyToJS(callID: callID, payload: ["errno": Errno.EACCES])
+                    return
+                }
+            }
+        }
+        #endif
 
         switch op {
         case "path_open":
@@ -829,4 +848,4 @@ struct FdFlags: OptionSet {
     static let sync = FdFlags(rawValue: 1 << 4)
 }
 
-#endif // ENABLE_WASM
+#endif

@@ -27,3 +27,9 @@ OTHER_SWIFT_FLAGS = $(inherited) -D APPSTORE -D DISABLE_MFI_LIGHTNING
 // is broken on the current SDK so we forward-declare the C entry points in
 // InputSourceCarbonShim.swift instead of importing Carbon.HIToolbox.
 OTHER_LDFLAGS[sdk=macosx*] = $(inherited) -framework Carbon
+
+// Optional local HelixKit override for the iOS language server transport.
+// See scripts/wasm/build-helix.sh. Empty for stock builds.
+ROOTSHELL_TOOL_HELIX_YES_rootshell = $(ROOTSHELL_DEVTOOLS_HELIX_ARCHIVE)
+OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) $(ROOTSHELL_TOOL_HELIX_$(ROOTSHELL_ENABLE_DEVTOOLS)_$(TARGET_NAME))
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) $(ROOTSHELL_TOOL_HELIX_$(ROOTSHELL_ENABLE_DEVTOOLS)_$(TARGET_NAME))

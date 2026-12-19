@@ -1,0 +1,122 @@
+#if DEBUG && ENABLE_DEVTOOLS && os(iOS) && targetEnvironment(simulator) && !CHINA_BUILD
+import Foundation
+import os
+
+/// Opt-in simulator smoke test through the same process API as Merry.
+nonisolated enum WasmToolTests {
+    static func run() async {
+        let root = URL.documentsDirectory.appending(path: "devtools-test-\(UUID())")
+        let log = URL.cachesDirectory.appending(path: "devtools-test.log")
+        let shell = LocalShellProcess(workspace: root.path)
+        let messages = OSAllocatedUnfairLock(initialState: Data())
+        @Sendable func report(_ line: String) {
+            messages.withLock { bytes in
+                bytes.append(Data((line + "\n").utf8))
+                try? bytes.write(to: log, options: .atomic)
+            }
+        }
+        func command(_ args: [String], input: Data? = nil, expected: Int32 = 0, contains: String? = nil) async throws {
+            report("$ " + args.joined(separator: " "))
+            let output = OSAllocatedUnfairLock(initialState: Data())
+            let code = try await shell.run(argv: args, cwd: nil, stdin: input,
+                stdout: { data in output.withLock { $0.append(data) } },
+                stderr: { data in output.withLock { $0.append(data) } })
+            let text = output.withLock { String(decoding: $0, as: UTF8.self) }
+            report("[\(code)] \(text.prefix(1400))")
+            guard code == expected, contains.map({ text.contains($0) }) ?? true else {
+                throw ToolError("Unexpected result from \(args[0])")
+            }
+        }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            if !WasmTool.allCases.allSatisfy(\.installed) {
+                try await command(["toolchain", "install", "esbuild", "typescript"])
+            }
+            try await WasmToolchainManager.shared.checkIntegrityRejection(.esbuild)
+            report("Rejected modified archive and signature")
+            try await command(["sh", "-c", "command -v esbuild tsc"])
+            try await command(["toolchain", "install", "unknown"], expected: 1, contains: "Unknown tool")
+            try await command(["esbuild", "--version"], contains: "0.28.2")
+            try await command(["sh", "-c", "printf 'let y: number = 3' | esbuild --loader=ts"], contains: "y = 3")
+            let source = root.appending(path: "sample file.ts")
+            try "export const x: number = 5".write(to: source, atomically: true, encoding: .utf8)
+            try await command(["esbuild", "sample file.ts", "--bundle", "--outfile=out.js"])
+            guard try String(contentsOf: root.appending(path: "out.js"), encoding: .utf8).contains("5") else {
+                throw ToolError("Missing output")
+            }
+            try FileManager.default.createSymbolicLink(at: root.appending(path: "outside.ts"),
+                                                      withDestinationURL: WasmTool.esbuild.file)
+            try await command(["esbuild", "outside.ts", "--outfile=blocked.js"], expected: 1)
+            try await command(["tsc", "--version"])
+            try await command(["tsc", "--noEmit", "sample file.ts"])
+            try "const x: number = 'bad'".write(to: source, atomically: true, encoding: .utf8)
+            try await command(["tsc", "--noEmit", "sample file.ts"], expected: 2, contains: "TS2322")
+            try testLSP(root: root, source: source, report: report)
+            report("PASS")
+        } catch { report("FAIL \(error.localizedDescription)") }
+    }
+    private static func testLSP(root: URL, source: URL, report: @Sendable (String) -> Void) throws {
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw ToolError("socketpair") }
+        let peer = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
+        defer { try? peer.close() }
+        var timeout = timeval(tv_sec: 30, tv_usec: 0)
+        setsockopt(pair[0], SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
+        var noPipe: Int32 = 1
+        setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &noPipe, socklen_t(MemoryLayout.size(ofValue: noPipe)))
+        guard root.path.withCString({ rootshellStartTypeScriptLSP($0, pair[1]) }) else {
+            throw ToolError("Editor bridge rejected workspace")
+        }
+        func send(_ method: String, _ params: [String: Any], id: Int? = nil) throws {
+            var request: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": params]
+            if let id { request["id"] = id }
+            let data = try JSONSerialization.data(withJSONObject: request)
+            try peer.write(contentsOf: Data("Content-Length: \(data.count)\r\n\r\n".utf8) + data)
+        }
+        var buffer = Data()
+        func receive(_ id: Int) throws -> String {
+            while buffer.count < 1024 * 1024 {
+                if let header = buffer.range(of: Data("\r\n\r\n".utf8)),
+                   let length = Int(String(decoding: buffer[..<header.lowerBound], as: UTF8.self)
+                    .split(separator: "\r\n")[0].dropFirst("Content-Length: ".count)),
+                   buffer.endIndex - header.upperBound >= length {
+                    let body = buffer[header.upperBound..<(header.upperBound + length)]
+                    let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+                    buffer = Data(buffer.dropFirst(header.upperBound + length))
+                    if let requestID = json?["id"], json?["method"] as? String == "client/registerCapability" {
+                        let response = try JSONSerialization.data(withJSONObject: [
+                            "jsonrpc": "2.0", "id": requestID, "result": NSNull()
+                        ])
+                        try peer.write(contentsOf: Data("Content-Length: \(response.count)\r\n\r\n".utf8) + response)
+                        continue
+                    }
+                    if json?["id"] as? Int == id { return String(decoding: body, as: UTF8.self) }
+                    continue
+                }
+                var bytes = [UInt8](repeating: 0, count: 16384)
+                let n = recv(pair[0], &bytes, 16384, 0)
+                guard n > 0 else { throw ToolError("LSP stopped or timed out on request \(id)") }
+                buffer.append(contentsOf: bytes.prefix(n))
+            }
+            throw ToolError("LSP response too large")
+        }
+        report("Starting TypeScript LSP")
+        try send("initialize", ["processId": NSNull(), "rootUri": root.absoluteString,
+                                "capabilities": ["textDocument": ["diagnostic": [String: Bool]()]]], id: 1)
+        guard try receive(1).contains("capabilities") else { throw ToolError("LSP initialize") }
+        report("LSP initialized")
+        try send("initialized", [:])
+        try send("textDocument/didOpen", ["textDocument": ["uri": source.absoluteString, "version": 1,
+             "languageId": "typescript", "text": "const bad: string = 5;"]])
+        try send("textDocument/diagnostic", ["textDocument": ["uri": source.absoluteString]], id: 2)
+        let diagnostics = try receive(2)
+        report(String(diagnostics.prefix(450)))
+        guard diagnostics.contains("2322") else { throw ToolError("Missing live diagnostic") }
+        try send("shutdown", [:], id: 3)
+        _ = try receive(3)
+        try send("exit", [:])
+    }
+
+}
+#endif

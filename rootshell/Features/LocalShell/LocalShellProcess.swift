@@ -64,7 +64,12 @@ nonisolated struct LocalShellProcess: Sendable {
         let proxy = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
 
         static let shells: Set<String> = ["sh", "bash", "dash", "zsh"]
-        static let native: Set<String> = ["ssh", "scp", "ping", "ping6", "command", "which", "help"]
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        static var native: Set<String> { baseCommands.union(WasmToolRunner.commands) }
+        #else
+        static var native: Set<String> { baseCommands }
+        #endif
+        static let baseCommands: Set<String> = ["ssh", "scp", "ping", "ping6", "command", "which", "help"]
         static let interactive: Set<String> = [
             "merry", "vim", "vi", "joe", "less", "hx", "rf", "mosh", "roam", "tssh", "trzsz",
             "sftp", "ssh-copy-id", "editrc", "editprompt", "reset", "clear", "say"
@@ -179,6 +184,11 @@ nonisolated struct LocalShellProcess: Sendable {
                 return 127
             }
             let name = (argv[0] as NSString).lastPathComponent
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+            if WasmToolRunner.names.contains(argv[0]) {
+                return WasmToolRunner.dispatch(argv, environment: environment, io: io)
+            }
+            #endif
             switch name {
             case "ssh":
                 return wait(io) { await LocalShellProcess.sshCommand(argv, io: io, run: ssh) }

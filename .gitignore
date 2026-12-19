@@ -13,3 +13,6 @@ rootshell/Resources/rootshellvpn.app/
 # Developer ID provisioning profiles (account-specific, place locally)
 scripts/*.provisionprofile
 .DS_Store
+
+# Generated WASI development public key
+/Resources/Wasm/devtools-debug.pub

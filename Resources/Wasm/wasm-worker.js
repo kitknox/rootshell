@@ -21,6 +21,9 @@ let env = {};
 let cwdPath = "/";
 let rootPath = "/";
 
+let tool = null;
+let readiness;
+let nonblocking = false;
 let nextCallID = 1;
 
 // Dedicated SAB for sleep waits. Always zero — Atomics.wait will block until
@@ -46,15 +49,11 @@ self.onmessage = (ev) => {
     rootPath = msg.sandboxRoot;
 
     try {
-        const bytes = b64ToBytes(msg.wasm);
-        const mod = new WebAssembly.Module(bytes);
-        const imports = buildImports();
-        // Auto-stub any `env` imports we don't explicitly provide. Without this
-        // a single missing libc shim aborts module instantiation before we get
-        // any visibility into what's wrong. Stubs return 0 and log their first
-        // call so unported syscalls surface as a stderr line at runtime rather
-        // than a cryptic LinkError at startup.
-        stubMissingEnvImports(mod, imports);
+        tool = msg.tool;
+        readiness = msg.readiness;
+        const mod = tool ? tool.module : new WebAssembly.Module(b64ToBytes(msg.wasm));
+        const imports = tool ? { wasi_snapshot_preview1: wasiPreview1Imports() } : buildImports();
+        if (!tool) stubMissingEnvImports(mod, imports);
         const inst = new WebAssembly.Instance(mod, imports);
         memory = inst.exports.memory;
         if (typeof inst.exports._start === "function") {
@@ -182,7 +181,56 @@ function awaitReply(expectedCallID) {
     }
 }
 
+// Read-only bundled declarations. Keep repeated library reads out of the Swift IPC path.
+const declarations = new Map();
+let nextDeclaration = 0x40000000;
+function sdkCall(op, p) {
+    if (p.path !== undefined) {
+        const path = p.path.replace(/^\/?(?:\.\/)?/, "");
+        if (path !== "__tools" && !path.startsWith("__tools/")) return null;
+        const name = path.slice(8);
+        const directory = !name;
+        if (!directory && !Object.hasOwn(tool.sdk, name)) return { errno: 44 };
+        const bytes = new TextEncoder().encode(directory ? "" : tool.sdk[name]);
+        if (op === "path_filestat_get") return { errno: 0, type: directory ? 3 : 4, size: bytes.length };
+        if (op !== "path_open" || (p.oflags & 13)) return { errno: 2 };
+        const fd = nextDeclaration++;
+        declarations.set(fd, { bytes, directory, position: 0 });
+        return { errno: 0, fd };
+    }
+    const file = declarations.get(p.fd);
+    if (!file) return null;
+    switch (op) {
+        case "fd_close": declarations.delete(p.fd); return { errno: 0 };
+        case "fd_filestat_get": return { errno: 0, type: file.directory ? 3 : 4, size: file.bytes.length };
+        case "fd_read":
+        case "fd_pread": {
+            const start = p.offset ?? file.position;
+            const chunk = file.bytes.subarray(start, start + p.length);
+            if (op === "fd_read") file.position += chunk.length;
+            return { errno: 0, data: bytesToB64(chunk) };
+        }
+        case "fd_seek":
+            file.position = (p.whence === 1 ? file.position : p.whence === 2 ? file.bytes.length : 0) + p.offset;
+            return { errno: 0, offset: file.position };
+        default: return { errno: 2 };
+    }
+}
+
 function callFs(op, params) {
+    if (tool) {
+        // Helix LSP messages use absolute file URIs. Present the same project
+        // under its absolute name while keeping the broker rooted inside it.
+        if (rootPath !== "/" && params.path !== undefined) {
+            const path = "/" + params.path.replace(/^\/+/, "");
+            if (path === rootPath) params.path = ".";
+            else if (path.startsWith(rootPath + "/")) params.path = path.slice(rootPath.length + 1);
+            else if (!path.startsWith("/__tools")) return { errno: 44 };
+        }
+        const result = sdkCall(op, params);
+        if (result) return result;
+        if (op === "fd_read" || op === "fd_pread") params.length = Math.min(params.length, 32768);
+    }
     if (cancelled) return { errno: 27 };
     const callID = "fs-" + (nextCallID++);
     self.postMessage({
@@ -333,8 +381,14 @@ function wasiPreview1Imports() {
             const wantTotal = iovTotalLen(iovsPtr, iovsLen);
             let bytes;
             if (fd === 0) {
+                // Go retries reads on idle stdio. Avoid flooding the page with
+                // empty read requests and yield briefly on this worker only.
+                if (tool && nonblocking && !Atomics.load(readiness, 0)) {
+                    Atomics.wait(readiness, 0, 0, 4);
+                    if (!Atomics.load(readiness, 0)) return 6; // EAGAIN
+                }
                 const callID = "stdin-" + (nextCallID++);
-                self.postMessage({ kind: "stdinRead", callID, maxLen: wantTotal });
+                self.postMessage({ kind: "stdinRead", callID, nonblocking, maxLen: Math.min(wantTotal, 32768) });
                 const reply = awaitReply(callID);
                 if (reply.errno !== 0) return reply.errno;
                 bytes = b64ToBytes(reply.data || "");
@@ -379,7 +433,10 @@ function wasiPreview1Imports() {
             dv.setBigUint64(ptr + 16, 0xFFFFFFFFFFFFFFFFn, true);
             return 0;
         },
-        fd_fdstat_set_flags(_fd, _flags) { return 0; },
+        fd_fdstat_set_flags(fd, flags) {
+            if (tool && fd === 0) nonblocking = !!(flags & 4);
+            return 0;
+        },
 
         // ---- fd: positioned I/O + sync + truncate ----
         //
@@ -579,6 +636,7 @@ function wasiPreview1Imports() {
             const c = checkCancelled(); if (c) return c;
             const dv = new DataView(memory.buffer);
 
+            if (tool) return pollTool(dv, inPtr, outPtr, nsubs, nevPtr);
             let userdata = 0n;
             let timeoutNs = 0n;
             let flagsAbstime = false;
@@ -966,4 +1024,40 @@ function bytesToB64(bytes) {
     let s = "";
     for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
     return btoa(s);
+}
+
+// WASI Preview 1 subscriptions. Go needs stdin readiness and timeouts together.
+function pollTool(dv, input, output, count, result) {
+    const events = [];
+    let wait = Infinity;
+    for (let i = 0; i < count; i++) {
+        const at = input + i * 48, type = dv.getUint8(at + 8);
+        const fd = dv.getUint32(at + 16, true);
+        let delay = 0;
+        if (type === 0) {
+            delay = Number(dv.getBigUint64(at + 24, true)) / 1e6;
+            if (dv.getUint16(at + 40, true) & 1) delay -= Date.now();
+            wait = Math.min(wait, Math.max(0, delay));
+        } else if (type === 2 || fd !== 0) wait = 0;
+        events.push({ id: dv.getBigUint64(at, true), type, fd, delay });
+    }
+    if (!events.length) return 28;
+    const stdin = events.some(e => e.type === 1 && e.fd === 0);
+    let n = 0;
+    const start = performance.now();
+    do {
+        const remaining = Math.max(0, wait - (performance.now() - start));
+        Atomics.wait(stdin ? readiness : sleepView, 0, 0, remaining);
+        for (const e of events) {
+            if (!e.type && e.delay > performance.now() - start) continue;
+            if (e.type === 1 && !e.fd && !Atomics.load(readiness, 0)) continue;
+            const out = output + 32 * n++;
+            new Uint8Array(memory.buffer, out, 32).fill(0);
+            dv.setBigUint64(out, e.id, true);
+            dv.setUint8(out + 10, e.type);
+            if (e.type) dv.setBigUint64(out + 16, 1n, true);
+        }
+    } while (!n);
+    dv.setUint32(result, n, true);
+    return 0;
 }

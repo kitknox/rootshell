@@ -104,6 +104,11 @@ struct RootShellApp: App {
                     // window open and made new windows slow.
                     guard !Self.didRunAppStartupTasks else { return }
                     Self.didRunAppStartupTasks = true
+                    #if DEBUG && ENABLE_DEVTOOLS && os(iOS) && targetEnvironment(simulator) && !CHINA_BUILD
+                    if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_DEVTOOLS"] == "1" {
+                        Task.detached { await WasmToolTests.run() }
+                    }
+                    #endif
                     LaunchSignposts.event("app.startupTask.begin")
 
                     // Bring back the VPN a reboot or app update took down, early
