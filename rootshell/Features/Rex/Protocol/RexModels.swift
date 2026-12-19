@@ -246,6 +246,7 @@ nonisolated struct RexLayer: Decodable, Equatable, Sendable {
     let layerId: String
     let kind: String
     let bounds: RexRect
+    let simulatorAspect: Double?
     let isMinimized: Bool
     let layout: RexLayoutNode?
     let blocks: [RexBlock]
@@ -257,7 +258,7 @@ nonisolated struct RexLayer: Decodable, Equatable, Sendable {
     var fallbackPaneLabel: String? { blocks.lazy.compactMap(\.paneLabel).first }
 
     private enum CodingKeys: String, CodingKey {
-        case layerId, kind, bounds, state, layout, blocks
+        case layerId, kind, bounds, simulatorAspect, state, layout, blocks
     }
 
     init(from decoder: Decoder) throws {
@@ -265,6 +266,7 @@ nonisolated struct RexLayer: Decodable, Equatable, Sendable {
         layerId = try container.decodeIfPresent(String.self, forKey: .layerId) ?? ""
         kind = try container.decode(String.self, forKey: .kind)
         bounds = RexRect(try container.decodeIfPresent([Double].self, forKey: .bounds))
+        simulatorAspect = try? container.decode(Double.self, forKey: .simulatorAspect)
         isMinimized = try container.decodeIfPresent(String.self, forKey: .state) == "minimized"
         layout = try container.decodeIfPresent(RexLayoutNode.self, forKey: .layout)
         blocks = try container.decodeIfPresent([RexBlock].self, forKey: .blocks) ?? []

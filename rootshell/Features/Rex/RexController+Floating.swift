@@ -242,7 +242,15 @@ extension RexController: FloatingPaneController {
 
     /// The server places a layer by fractions of the window.
     func cardFrame(for layer: SplitTree<SplitPaneView>.Floating, in tab: TabModel, bounds: CGRect) -> CGRect {
-        SplitTreeHostingView.floatingFrame(layer.frame, in: bounds)
+        if let aspect = layer.simulatorAspect, case .leaf(let pane) = layer.node,
+           let terminal = pane.asTerminal, let metrics = terminal.surfaceSize,
+           let frame = RexGridPolicy.simulatorFrame(
+               aspect: aspect, bounds: bounds, chrome: terminal.herdrLayoutChrome,
+               rowHeight: CGFloat(metrics.cell_height_px) / max(1, terminal.contentScaleFactor),
+               header: FloatingPaneHeaderModel.height, minimum: FloatingPaneLayerView.minimumSize) {
+            return frame
+        }
+        return SplitTreeHostingView.floatingFrame(layer.frame, in: bounds)
     }
 
     func requestMoveLayer(_ layerID: String, in tab: TabModel, from start: CGRect, to cardFrame: CGRect,

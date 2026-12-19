@@ -47,6 +47,8 @@ struct SplitTree<ViewType: UIView & Identifiable> {
         var fillsWindow = false
         /// What the card is called when none of its panes has a title.
         var title = ""
+        /// Original display width divided by height, until manually placed.
+        var simulatorAspect: Double? = nil
     }
 
     /// A single node in the tree is either a leaf node (a view) or a split (has a

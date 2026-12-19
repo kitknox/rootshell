@@ -332,6 +332,30 @@ final class RexSessionManagementTests: XCTestCase {
 }
 
 final class RexProtocolTests: XCTestCase {
+    func testSimulatorFloatSizing() throws {
+        let layer = try Rex.decoder.decode(RexLayer.self, from: Data(#"{"kind":"floating","simulator_aspect":0.5}"#.utf8))
+        XCTAssertEqual(layer.simulatorAspect, 0.5)
+        let legacy = try Rex.decoder.decode(RexLayer.self, from: Data(#"{"kind":"floating"}"#.utf8))
+        XCTAssertNil(legacy.simulatorAspect)
+        let bounds = CGRect(x: 10, y: 20, width: 1200, height: 800)
+        func fit(_ aspect: Double, in area: CGRect) -> CGRect? {
+            RexGridPolicy.simulatorFrame(aspect: aspect, bounds: area, chrome: CGSize(width: 12, height: 8),
+                                         rowHeight: 18, header: 34, minimum: CGSize(width: 220, height: 120))
+        }
+        for aspect in [0.46, 0.75, 1, 1.33, 2.17] {
+            let card = try XCTUnwrap(fit(aspect, in: bounds))
+            XCTAssertEqual(card.maxX, 1186)
+            XCTAssertEqual(card.midY, bounds.midY, accuracy: 0.5)
+            XCTAssertEqual((card.width - 12) / (card.height - 60), aspect, accuracy: 0.01)
+            XCTAssertTrue(card.width == 720 || card.height == 720)
+            XCTAssertTrue(bounds.contains(card))
+        }
+        let small = CGRect(x: 0, y: 0, width: 180, height: 100)
+        XCTAssertEqual(fit(0.46, in: small), small)
+        XCTAssertNil(fit(0, in: bounds))
+        XCTAssertNil(fit(.infinity, in: bounds))
+    }
+
 
     // MARK: - Stream parser
 

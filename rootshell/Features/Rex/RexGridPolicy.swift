@@ -43,6 +43,20 @@ nonisolated struct RexResizeQueue {
 }
 
 nonisolated enum RexGridPolicy {
+    /// Reserve the card header, terminal padding and the viewer's toolbar row.
+    static func simulatorFrame(aspect: Double, bounds: CGRect, chrome: CGSize, rowHeight: CGFloat,
+                               header: CGFloat, minimum: CGSize) -> CGRect? {
+        let overhead = chrome.height + header + rowHeight
+        let width = max(minimum.width, bounds.width * 0.6) - chrome.width
+        let height = max(minimum.height, bounds.height * 0.9) - overhead
+        guard aspect.isFinite, aspect > 0, rowHeight > 0, width > 0, height > 0,
+              bounds.width > 0, bounds.height > 0 else { return nil }
+        let w = min(bounds.width, max(minimum.width, ceil(min(width, height * aspect) + chrome.width)))
+        let h = min(bounds.height, max(minimum.height, ceil(min(height, width / aspect) + overhead)))
+        return CGRect(x: max(bounds.minX, floor(bounds.maxX - bounds.width * 0.02 - w)),
+                      y: max(bounds.minY, floor(bounds.midY - h / 2)), width: w, height: h)
+    }
+
     typealias Grid = (cols: Int, rows: Int)
 
     /// While pinned, the surface can be smaller than its slot. Only the

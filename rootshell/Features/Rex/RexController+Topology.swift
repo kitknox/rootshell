@@ -210,7 +210,8 @@ extension RexController {
                 id: layer.layerId,
                 frame: CGRect(x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height),
                 node: node,
-                title: title(of: layer)
+                title: title(of: layer),
+                simulatorAspect: layer.simulatorAspect
             ))
         }
         if let zoomedGroup { groups.append(zoomedGroup) }
