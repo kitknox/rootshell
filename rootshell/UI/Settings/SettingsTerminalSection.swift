@@ -504,7 +504,7 @@ struct SettingsTerminalSection: View {
 
             localeRow
             terminalTypeRow
-            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
             NavigationLink(value: SettingsSearchDestination.developerTools) {
                 Label("Developer Tools", systemImage: "hammer")
             }

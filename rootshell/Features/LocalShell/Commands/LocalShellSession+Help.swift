@@ -53,7 +53,7 @@ extension LocalShellSession {
         #else
         let merryEntry = ""
         #endif
-        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
         let toolsEntry = "\n  toolchain - Manage developer tools (toolchain available)"
         #else
         let toolsEntry = ""

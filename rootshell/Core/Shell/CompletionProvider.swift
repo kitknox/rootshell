@@ -219,7 +219,7 @@ class CompletionProvider {
         }
 
         var choices: [String]?
-        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
         let words = String(chars.prefix(argStart)).split(whereSeparator: \.isWhitespace).map(String.init)
         if words == ["toolchain"] {
             choices = ["available", "doctor", "help", "info", "install", "list", "remove", "search", "servers", "update"]
@@ -292,7 +292,7 @@ class CompletionProvider {
     // MARK: - Command Completion
 
     private func completeCommand(prefix: String) -> [String] {
-        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
         // Packages can be installed and removed after this pane caches ios_system.
         let commands = Set(availableCommands).subtracting(["rs-lsp"]).union(WasmToolRunner.commands).sorted()
         #else

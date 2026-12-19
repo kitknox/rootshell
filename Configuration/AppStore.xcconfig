@@ -14,7 +14,7 @@ CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = rootshell/Entitlements/AppStore-MacCatalys
 
 // Exclude the bundled rootshell-helper app for App Store builds.
 // Also exclude UpdateManager.swift (Sparkle integration - Standalone only)
-// and the Wasm resources unless ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+// and omit the Wasm resources when both WASM build flags are off (see Base.xcconfig).
 EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app UpdateManager.swift rootshellvpn.app $(ROOTSHELL_WASM_EXCLUDED_RESOURCES)
 
 // Swift conditional compilation flag
@@ -30,11 +30,3 @@ OTHER_LDFLAGS[sdk=macosx*] = $(inherited) -framework Carbon
 
 // Reviewed developer tools only. The generic WASM command stays disabled.
 ROOTSHELL_ENABLE_DEVTOOLS[sdk=iphone*] = YES
-#include? "../.devtools-helix-iphonesimulator.xcconfig"
-#include? "../.devtools-helix-iphoneos.xcconfig"
-
-// Optional local HelixKit override for the iOS language server transport.
-// See scripts/wasm/build-helix.sh. Empty for stock builds.
-ROOTSHELL_TOOL_HELIX_YES_rootshell = $(ROOTSHELL_DEVTOOLS_HELIX_ARCHIVE)
-OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) $(ROOTSHELL_TOOL_HELIX_$(ROOTSHELL_ENABLE_DEVTOOLS)_$(TARGET_NAME))
-OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) $(ROOTSHELL_TOOL_HELIX_$(ROOTSHELL_ENABLE_DEVTOOLS)_$(TARGET_NAME))

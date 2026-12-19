@@ -1,19 +1,14 @@
-#if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+#if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
 import Foundation
 import os
 
-/// Rust runs outside the ios_system session and cannot use process HOME.
-/// Give it the same base as shell tilde expansion without changing other tabs.
-@_cdecl("rootshell_helix_home")
-nonisolated func rootshellHelixHome() -> UnsafeMutablePointer<CChar>? {
-    strdup(ShellTilde.defaultHome)
-}
-
 /// Entry point for the iOS Helix transport. The Unix socket is a private
 /// socketpair endpoint, never a listener. Ownership transfers on every call.
-@_cdecl("rootshell_start_language_server")
-nonisolated func rootshellStartLanguageServer(_ name: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>, _ descriptor: Int32) -> Bool {
-    guard let tool = WasmTool(rawValue: String(cString: name)) else { close(descriptor); return false }
+nonisolated func rootshellStartLanguageServer(_ name: UnsafePointer<CChar>?, _ path: UnsafePointer<CChar>?, _ descriptor: Int32) -> Bool {
+    guard let name, let path, let tool = WasmTool(rawValue: String(cString: name)) else {
+        close(descriptor)
+        return false
+    }
     return startEditorServer(tool, workspace: URL(fileURLWithPath: String(cString: path), isDirectory: true), descriptor: descriptor)
 }
 

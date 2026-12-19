@@ -48,7 +48,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case bookmarkedLocations
     case locale
     case terminalType
-    #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+    #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
     case developerTools
     #endif
     case localShell
@@ -279,7 +279,7 @@ extension SettingsSearchDestination {
         case .locale:
             Meta(section: .terminal, title: String(localized: "Locale"), systemImage: "globe",
                  keywords: ["lang", "language", "environment", "automatic", "custom", "don't send"])
-        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
         case .developerTools:
             Meta(section: .terminal, title: String(localized: "Developer Tools"), systemImage: "hammer",
                  keywords: ["esbuild", "tsc", "typescript", "wasm", "toolchain", "compiler"])
@@ -1397,7 +1397,7 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         #endif
     case .locale:
         LocaleSettingsView()
-    #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+    #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
     case .developerTools:
         DeveloperToolsSettingsView()
     #endif

@@ -1,6 +1,6 @@
 # Local developer tools
 
-The iPhone and iPad App Store scheme includes the restricted WASI host in
+The iPhone and iPad App Store and China schemes include the restricted WASI host in
 Debug and Release. Build normally in Xcode. The app contains the catalog's
 public verification key and the WebKit host. It contains no compilers.
 Keep `ROOTSHELL_ENABLE_WASM=NO` so arbitrary modules remain disabled.
@@ -8,7 +8,8 @@ Keep `ROOTSHELL_ENABLE_WASM=NO` so arbitrary modules remain disabled.
 ## Use in rootshell
 
 Open Settings → Terminal → Developer Tools, or use the local shell. Merry
-uses the same tools without a separate installation.
+uses the same tools in the regular App Store build. The China build offers
+local shell and editor support without VPN or AI features, including Merry.
 
 ```sh
 toolchain available
@@ -136,18 +137,11 @@ in a named buffer, `:LspDiagnostics` to view diagnostics and `:LspStop`
 to stop. TypeScript and JavaScript support `:LspHover` and the insert-mode
 mapping `imap <C-Space> <Plug>(RootshellComplete)`.
 
-The stock HelixKit 0.1.8 binary predates host language services. Build the
-sibling Helix fork with its optional host-lsp feature. The script reads
-`../helix` (or `HELIX_CHECKOUT`) with its fetched grammars and uses Rust
-nightly-2026-02-12 with rust-src. Run the matching script before Xcode.
+Xcode resolves HelixKit 0.1.9 and Vim 0.2.5 through Swift Package Manager.
+No sibling checkouts, local framework pins or linker overrides are needed.
+HelixKit registers the shell home and optional host transport on startup.
+The Vim plugin ships in the app's VimRuntime.bundle.
 
-```sh
-scripts/wasm/build-helix.sh iphonesimulator
-scripts/wasm/build-helix.sh iphoneos
-```
-
-The scripts link a local xcconfig for each SDK so Xcode uses that archive
-on the next build. Without an override Xcode uses the stock framework.
 Trust only known workspaces. The editor uses the same home as the local shell
 for `~/.config/helix` and `~/.local/share/helix`. In a second pane, run
 `toolchain servers` to see active editor connections, the last file checked
@@ -162,11 +156,23 @@ protocol. They do not provide clangd, gopls, ty, SourceKit-LSP or rust-analyzer 
 
 Stop the package server and builds before deleting
 `~/Library/Caches/rootshell/wasm-tools`. All contents are disposable.
-Rebuild the Helix override and packages as needed. Signing keys and app
-installations survive cache cleanup.
+Rebuild the packages as needed. Signing keys and app installations survive cache cleanup.
+
 ## Smoke test
 
-On a dedicated simulator, install the debug app and launch it with
+After building the China scheme, run
+`python3 scripts/wasm/test-china-build.py /path/to/rootshell.app /path/to/xcodebuild.log`
+with the full log of that build. This checks the target graph and bundle
+for editor resources, unwanted AI dependencies and embedded VPN components.
+
+For either DebugAppStore or DebugChina, run `toolchain install go typescript`
+in the local shell on a dedicated simulator. Relaunch with
+`ROOTSHELL_TEST_HELIX_WORKSPACE=1` to check shell completions, Helix trust
+across editor launches, and live Go and TypeScript diagnostics. DebugChina
+also checks that Merry and VPN are absent from command completion. Look for
+PASS in Library/Caches/helix-workspace-test.log in the app data container.
+
+For the remaining tests, install DebugAppStore and launch it with
 `ROOTSHELL_TEST_DEVTOOLS=1`. The test installs missing packages, exercises
 LocalShellProcess, a pipe, a filename with spaces, file output, good and bad
 type checks and the editor's JSON-RPC transport. It leaves the packages

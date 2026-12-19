@@ -1,4 +1,4 @@
-#if DEBUG && ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+#if DEBUG && ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
 import Foundation
 import os
 
@@ -53,6 +53,13 @@ enum HelixWorkspaceTest {
         }
         report("Started")
         let completion = CompletionProvider()
+        #if CHINA_BUILD
+        for name in ["merry", "vpn"] {
+            if completion.getMatches(line: name, cursorPosition: name.count).contains(name) {
+                report("FAIL unexpected China shell command \(name)")
+            }
+        }
+        #endif
         for (prefix, match) in [("toolch", "toolchain"), ("toolchain ins", "install"),
                                 ("toolchain install g", "go"), ("tsc", "tsc"), ("go ch", "check")] {
             if !completion.getMatches(line: prefix, cursorPosition: prefix.count).contains(match) {

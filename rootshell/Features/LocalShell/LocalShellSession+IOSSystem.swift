@@ -242,7 +242,7 @@ extension LocalShellSession {
             ios_setenv("SSL_CERT_FILE", cacertPath, 1)
         }
 
-        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
         ios_setenv("ROOTSHELL_DEVTOOLS", "1", 1)
         ios_setenv("ROOTSHELL_LSP_TMP", URL.documentsDirectory.path, 1)
         #endif

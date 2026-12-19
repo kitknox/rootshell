@@ -13,6 +13,3 @@ rootshell/Resources/rootshellvpn.app/
 # Developer ID provisioning profiles (account-specific, place locally)
 scripts/*.provisionprofile
 .DS_Store
-
-# Optional Helix build settings linked to the local cache
-/.devtools-helix-*.xcconfig

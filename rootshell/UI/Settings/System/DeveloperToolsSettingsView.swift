@@ -1,4 +1,4 @@
-#if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+#if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
 import SwiftUI
 
 struct DeveloperToolsSettingsView: View {
@@ -40,7 +40,11 @@ struct DeveloperToolsSettingsView: View {
                     .themedRow()
                 }
             } footer: {
+                #if CHINA_BUILD
+                Text("Installed tools work offline in the local shell. Generated programs cannot run through this toolchain.")
+                #else
                 Text("Tools are shared by local shells and Merry. Once installed, they work offline. Generated programs cannot run through this toolchain.")
+                #endif
             }
             if let failure { Text(failure).foregroundStyle(.secondary).themedRow() }
         }
