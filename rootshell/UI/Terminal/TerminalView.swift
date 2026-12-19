@@ -1600,6 +1600,9 @@ extension Ghostty {
         var writingAssistanceSource: String?
         var lastWritingAssistanceInputMode: UITextInputMode?
         var writingAssistanceRequeryPending = false
+        #if targetEnvironment(macCatalyst)
+        var pendingHardwareTextRequery: (document: UInt64, delegate: ObjectIdentifier)?
+        #endif
         /// A document notification skipped under the secure-draw latch;
         /// replayed on didBecomeActive.
         var writingAssistanceRequeryDeferred = false
@@ -1645,8 +1648,8 @@ extension Ghostty {
         var floatingCursorSpeedScale: CGFloat = 1
 
         /// Notifies iOS's text input system that our document changed externally.
-        /// Must wrap every mutation of documentBuffer that happens OUTSIDE of
-        /// insertText/deleteBackward/replace (iOS already brackets those).
+        /// UIKit brackets insertText/deleteBackward/replace itself. Mac hardware
+        /// text can also request a single requery after a burst of edits.
         func notifyInputDelegateOfExternalChange(_ mutation: () -> Void) {
             // The keyboard redraws in response, which lands in the lock
             // snapshot (FrontBoard 0x2BAD45EC). Replay once unlocked.

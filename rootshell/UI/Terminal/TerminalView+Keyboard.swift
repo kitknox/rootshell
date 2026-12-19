@@ -1011,7 +1011,7 @@ extension Ghostty.TerminalView {
                 // Notify that input was received (for scroll-to-bottom behavior)
                 NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
 
-                notifyInputDelegateOfExternalChange {
+                mutateHardwareText(characters) {
                     sendUserInput(data, documentMutation: .text(characters, eligible: false))
                 }
 
@@ -1125,12 +1125,42 @@ extension Ghostty.TerminalView {
         specialKeyPressModifiers.removeAll()
     }
 
+    /// Catalyst has no QuickType source. Its synchronous textDidChange can
+    /// keep the main thread busy even after the shell has echoed the key.
+    /// Update the document and send bytes now. Give the echo one 60 Hz frame
+    /// to render, then let UIKit read the latest document once per burst.
+    private func mutateHardwareText(_ text: String, _ mutation: () -> Void) {
+        #if targetEnvironment(macCatalyst)
+        if TerminalCorrectionContext.isPrintable(text), markedTextString == nil,
+           !hasActiveKoreanComposition, correctionContext.dictation == nil,
+           !Ghostty.isSecureDrawProhibitedAtomic {
+            mutation()
+            guard let delegate = inputDelegate else { return }
+            let request = (document: correctionContext.documentGeneration, delegate: ObjectIdentifier(delegate))
+            if let pending = pendingHardwareTextRequery, pending == request { return }
+            pendingHardwareTextRequery = request
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self, weak delegate] in
+                guard let self, let pending = self.pendingHardwareTextRequery, pending == request else { return }
+                self.pendingHardwareTextRequery = nil
+                // A focus change, document reset or new composition owns its own update.
+                guard self.isFirstResponder, self.window != nil, let delegate, self.inputDelegate === delegate,
+                      self.correctionContext.documentGeneration == request.document,
+                      self.markedTextString == nil, !self.hasActiveKoreanComposition,
+                      self.correctionContext.dictation == nil else { return }
+                self.notifyInputDelegateOfExternalChange { }
+            }
+            return
+        }
+        #endif
+        notifyInputDelegateOfExternalChange(mutation)
+    }
+
     func startKeyRepeat(for press: UIPress, sequence: String) {
         let data = Data(sequence.utf8)
         let isBackspace = (sequence == "\u{7F}")
         keyRepeatManager.start(for: press) { [weak self] in
             guard let self, let timer = self.keyRepeatManager.timer else { return }
-            self.notifyInputDelegateOfExternalChange {
+            self.mutateHardwareText(sequence) {
                 // A will-change callback can end this repeat before the send.
                 guard timer.isValid else { return }
                 if isBackspace {
