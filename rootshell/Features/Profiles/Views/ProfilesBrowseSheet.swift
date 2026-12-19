@@ -30,15 +30,15 @@ struct ProfilesBrowseSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var splitOption: SSHConnectionView.SplitOption = .newTab
-    @State private var folderPath: [ProfileFolderRoute] = []
+    @State private var navigationPath: [ProfileRoute] = []
 
     var onProfileSelected: ((ProfileSelection) -> Void)? = nil
 
     var body: some View {
-        NavigationStack(path: $folderPath) {
+        NavigationStack(path: $navigationPath) {
             ProfilesBrowser(
                 splitOption: $splitOption,
-                folderPath: $folderPath,
+                navigationPath: $navigationPath,
                 embedded: false,
                 onProfileSelected: { profile, option in
                     onProfileSelected?(ProfileSelection(profile: profile, splitOption: option))
@@ -50,7 +50,7 @@ struct ProfilesBrowseSheet: View {
         .profileShortcutEditorHost()
         .overlay {
             Button("") {
-                if folderPath.isEmpty { dismiss() } else { folderPath.removeLast() }
+                if navigationPath.isEmpty { dismiss() } else { navigationPath.removeLast() }
             }
             .keyboardShortcut(.escape, modifiers: [])
             .opacity(0)
@@ -59,21 +59,30 @@ struct ProfilesBrowseSheet: View {
     }
 }
 
-struct ProfileFolderRoute: Hashable {
-    let path: String
+/// Push editors on the same stack as folders so dismissing an editor
+/// returns to the folder where the action began.
+enum ProfileRoute: Hashable {
+    case folder(String)
+    case create(in: String)
+    indirect case edit(ConnectionProfile)
+    indirect case duplicate(ConnectionProfile)
 }
 
 struct ProfilesBrowser: View {
-    @Environment(\.sheetThemeColors) private var sheetThemeColors
     @Binding var splitOption: SSHConnectionView.SplitOption
-    @Binding var folderPath: [ProfileFolderRoute]
+    @Binding var navigationPath: [ProfileRoute]
     let embedded: Bool
     let onProfileSelected: (ConnectionProfile, SSHConnectionView.SplitOption) -> Void
     var onProfileNewWindow: ((ConnectionProfile) -> Void)? = nil
+    var onSwitchSession: ((UUID) -> Void)? = nil
     let onCancel: () -> Void
 
     private var showsKeys: Bool { KeyboardTracker.shared.isHardwareKeyboard || navigatedByKey }
-    private var activeFolder: String { folderPath.last?.path ?? "" }
+    private var activeFolder: String? {
+        guard let last = navigationPath.last else { return "" }
+        guard case .folder(let folder) = last else { return nil }
+        return folder
+    }
     private var profileManager: ConnectionProfileManager { ConnectionProfileManager.shared }
     private var availableTags: [ProfileTag] {
         profileManager.tags(showAllPlatforms: showAllPlatforms)
@@ -83,11 +92,15 @@ struct ProfilesBrowser: View {
     @State private var searchQuery: String = ""
     @State private var selectedTags: Set<String> = []
     @State private var showAllPlatforms = false
-    @State private var showTagFilter: Bool = false
     @Setting(Settings.Connections.profilesSortOrder) private var sortOrder
-    @State private var showingNewProfileSheet: Bool = false
-    @State private var editingProfile: ConnectionProfile?
     @State private var profileToDelete: ConnectionProfile?
+    @State private var deletionFailure: DeletionFailure?
+
+    private struct DeletionFailure {
+        let profile: ConnectionProfile
+        let message: String
+    }
+
     // Focus state for search field
     @State private var isSearchFocused: Bool = false
     @State private var searchBarFrame: CGRect = .zero
@@ -116,34 +129,43 @@ struct ProfilesBrowser: View {
         }
     }
 
-    private func navigableItems(in folder: String) -> [NavigableItem] {
-        var items: [NavigableItem] = []
-        if searchQuery.isEmpty && selectedTags.isEmpty {
-            items.append(contentsOf: filteredFolders(in: folder).map { .folder($0) })
-        }
-        items.append(contentsOf: filteredProfiles(in: folder).map { .profile($0) })
-        return items
+    private func results(in folder: String) -> ProfileBrowseResults {
+        ProfileBrowseResults(profileManager.profiles, in: folder, query: searchQuery,
+                             tags: selectedTags, showAllPlatforms: showAllPlatforms, order: sortOrder)
+    }
+
+    private func navigableItems(_ results: ProfileBrowseResults) -> [NavigableItem] {
+        results.folders.map(NavigableItem.folder) + results.profiles.map(NavigableItem.profile)
     }
 
     var body: some View {
         profileListView(folder: "")
-            .navigationDestination(for: ProfileFolderRoute.self) { route in
-                profileListView(folder: route.path)
+            .navigationDestination(for: ProfileRoute.self) { route in
+                switch route {
+                case .folder(let path):
+                    profileListView(folder: path)
+                case .create(let folder):
+                    ProfileEditorSheet(folderPath: folder, embedded: true)
+                case .edit(let profile):
+                    ProfileEditorSheet(profile: profile, embedded: true)
+                case .duplicate(let profile):
+                    ProfileEditorSheet(duplicating: profile, embedded: true)
+                }
             }
             .onDisappear {
                 arrowKeyRepeatManager.stop()
                 pendingFocusTask?.cancel()
                 pendingFocusTask = nil
             }
-            .onChange(of: folderPath) { _, _ in
+            .onChange(of: navigationPath) { _, _ in
                 resetSelection()
                 isSearchFocused = false
-                scheduleSearchFocus(for: activeFolder)
+                if let activeFolder { scheduleSearchFocus(for: activeFolder) }
             }
             .onChange(of: KeyboardTracker.shared.isHardwareKeyboard) { _, connected in
                 navigatedByKey = false
                 arrowKeyRepeatManager.stop()
-                if connected { scheduleSearchFocus(for: activeFolder) }
+                if connected, let activeFolder { scheduleSearchFocus(for: activeFolder) }
             }
             .onChange(of: isSearchFocused) { _, _ in arrowKeyRepeatManager.stop() }
             .onChange(of: searchQuery) { _, _ in
@@ -154,7 +176,6 @@ struct ProfilesBrowser: View {
             }
             .onChange(of: Set(availableTags.map(\.name))) { _, names in
                 selectedTags.formIntersection(names)
-                if names.isEmpty { showTagFilter = false }
             }
             .onChange(of: profileManager.hasUnavailableProfiles) { _, hasUnavailable in
                 if !hasUnavailable { showAllPlatforms = false }
@@ -165,22 +186,15 @@ struct ProfilesBrowser: View {
             .onChange(of: sortOrder) { _, _ in
                 resetSelection()
             }
-            .navigationDestination(isPresented: $showingNewProfileSheet) {
-                ProfileEditorSheet(folderPath: activeFolder, embedded: true)
-            }
-            .navigationDestination(item: $editingProfile) { profile in
-                ProfileEditorSheet(profile: profile, embedded: true)
-            }
     }
 
     // MARK: - Profile List View
 
     @ViewBuilder
     private func profileListView(folder: String) -> some View {
-        let filtering = !searchQuery.isEmpty || !selectedTags.isEmpty
-        let folders = filtering ? [] : filteredFolders(in: folder)
-        let profiles = filteredProfiles(in: folder)
-        let ids = folders.map { NavigableItem.folder($0).id } + profiles.map { NavigableItem.profile($0).id }
+        let results = results(in: folder)
+        let ids = results.folders.map { NavigableItem.folder($0).id }
+            + results.profiles.map { NavigableItem.profile($0).id }
         let showSelection = folder == activeFolder && showsKeys
         let selectedID = showSelection ? (highlightedID ?? ids.first) : nil
 
@@ -199,13 +213,13 @@ struct ProfilesBrowser: View {
                 searchSection(in: folder)
 
                 // Folders in current location
-                foldersSection(folders, selectedID: selectedID)
+                foldersSection(results.folders, selectedID: selectedID)
 
                 // Profiles in current location
-                profilesSection(profiles, selectedID: selectedID)
+                profilesSection(results.profiles, selectedID: selectedID)
 
                 // No results message
-                if ids.isEmpty { noResultsSection }
+                if ids.isEmpty { noResultsSection(in: folder) }
             }
             .themedList()
             .listStyle(.insetGrouped)
@@ -259,6 +273,17 @@ struct ProfilesBrowser: View {
         } message: { profile in
             Text("Are you sure you want to delete \"\(profile.name)\"?")
         }
+        .alert("Couldn’t Delete Profile", isPresented: Binding(
+            get: { activeFolder == folder && deletionFailure != nil },
+            set: { if !$0 { deletionFailure = nil } }
+        ), presenting: deletionFailure) { failure in
+            Button("Retry", role: .destructive) {
+                Task { @MainActor in deleteProfile(failure.profile) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { failure in
+            Text("“\(failure.profile.name)” is still in Profiles. \(failure.message)")
+        }
         .navigationTitle(folder.isEmpty ? "Profiles" : folderName(from: folder))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -280,7 +305,7 @@ struct ProfilesBrowser: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    showingNewProfileSheet = true
+                    navigationPath.append(.create(in: folder))
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -290,8 +315,8 @@ struct ProfilesBrowser: View {
 
     #if !os(visionOS)
     private func handleListKey(_ press: KeyPress, in folder: String, scrollProxy: ScrollViewProxy) -> KeyPress.Result {
-        guard folder == activeFolder, !isSearchFocused, !showTagFilter,
-              profileToDelete == nil, editingProfile == nil, !showingNewProfileSheet else { return .ignored }
+        guard folder == activeFolder, !isSearchFocused,
+              profileToDelete == nil, deletionFailure == nil else { return .ignored }
         let modifiers = press.modifiers.intersection([.command, .control, .option, .shift])
         let backTab = press.key == .tab && modifiers == .shift
         let slash = (press.characters == "/" || press.key == "/") && modifiers.subtracting(.shift).isEmpty
@@ -401,31 +426,8 @@ struct ProfilesBrowser: View {
             onStopMoveDown: { arrowKeyRepeatManager.stop(direction: .down) },
             onSubmit: { activateHighlightedItem() }
         ) {
-            // Tag filter button (only show if tags exist)
             if !availableTags.isEmpty {
-                Button {
-                    isSearchFocused = false
-                    showTagFilter = true
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: "tag")
-                            .font(.title3)
-                        if !selectedTags.isEmpty {
-                            Circle()
-                                .fill(.tint)
-                                .frame(width: 8, height: 8)
-                                .offset(x: 2, y: -2)
-                        }
-                    }
-                }
-                .accessibilityLabel("Filter by Tag")
-                .popover(isPresented: $showTagFilter, arrowEdge: .top) {
-                    TagFilterPopover(
-                        tags: availableTags,
-                        selectedTags: $selectedTags
-                    )
-                    .themedSubSheet(sheetThemeColors)
-                }
+                tagFilterMenu
             }
 
             MenuWithIcons {
@@ -456,7 +458,32 @@ struct ProfilesBrowser: View {
         }
     }
 
-    // MARK: - Active Tag Chips
+    // MARK: - Tag Filters
+
+    private var tagFilterMenu: some View {
+        MenuWithIcons {
+            Button("Clear") { selectedTags.removeAll() }
+                .disabled(selectedTags.isEmpty)
+            Divider()
+            ForEach(availableTags) { tag in
+                Toggle("\(tag.name) (\(tag.usageCount))", isOn: Binding(
+                    get: { selectedTags.contains(tag.name) },
+                    set: { selected in
+                        if selected {
+                            selectedTags.insert(tag.name)
+                        } else {
+                            selectedTags.remove(tag.name)
+                        }
+                    }
+                ))
+            }
+        } label: {
+            Label("Filter by Tag", systemImage: selectedTags.isEmpty ? "tag" : "tag.fill")
+                .labelStyle(.iconOnly)
+                .font(.title3)
+        }
+        .menuActionDismissBehavior(.disabled)
+    }
 
     private var activeTagChips: some View {
         FilterChipBar(
@@ -480,7 +507,7 @@ struct ProfilesBrowser: View {
                     Button {
                         navigateIntoFolder(folder.path)
                     } label: {
-                        FolderRow(folder: folder)
+                        FolderRow(folder: folder, showPath: !searchQuery.isEmpty)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -497,38 +524,43 @@ struct ProfilesBrowser: View {
         if !profiles.isEmpty {
             Section(searchQuery.isEmpty && selectedTags.isEmpty ? "Profiles" : "Results") {
                 ForEach(profiles) { profile in
-                    ProfileRow(profile: profile)
-                        .prefetchesDNS(for: profile)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                profileToDelete = profile
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
+                    HStack(spacing: 8) {
+                        Button { selectProfile(profile) } label: {
+                            ProfileRow(profile: profile, showContext: !searchQuery.isEmpty || !selectedTags.isEmpty,
+                                       currentFolder: activeFolder)
+                                .contentShape(Rectangle())
                         }
-                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                            Button {
-                                editingProfile = profile
-                            } label: {
-                                Label("Edit", systemImage: "pencil")
-                            }
-                            .tint(.blue)
+                        .buttonStyle(.plain)
+                        ProfileSessionButton(profileID: profile.id, profileName: profile.displayStringWithFolder,
+                                             onSwitch: onSwitchSession)
+                    }
+                    .prefetchesDNS(for: profile)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            profileToDelete = profile
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        Button {
+                            navigationPath.append(.edit(profile))
+                        } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                        .tint(.blue)
 
-                            Button {
-                                duplicateProfile(profile)
-                            } label: {
-                                Label("Duplicate", systemImage: "doc.on.doc")
-                            }
-                            .tint(.orange)
+                        Button {
+                            navigationPath.append(.duplicate(profile))
+                        } label: {
+                            Label("Duplicate & Edit", systemImage: "doc.on.doc")
                         }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            selectProfile(profile)
-                        }
-                        .contextMenuWithIcons {
-                            profileContextMenu(profile)
-                        }
-                        .profileBrowserRow(id: NavigableItem.profile(profile).id, selectedID: selectedID)
+                        .tint(.orange)
+                    }
+                    .contextMenuWithIcons {
+                        profileContextMenu(profile)
+                    }
+                    .profileBrowserRow(id: NavigableItem.profile(profile).id, selectedID: selectedID)
                 }
             }
         }
@@ -537,7 +569,7 @@ struct ProfilesBrowser: View {
     // MARK: - No Results Section
 
     @ViewBuilder
-    private var noResultsSection: some View {
+    private func noResultsSection(in folder: String) -> some View {
         Section {
             Group {
                 if !searchQuery.isEmpty || !selectedTags.isEmpty {
@@ -545,7 +577,7 @@ struct ProfilesBrowser: View {
                 } else {
                     NoResultsRow(icon: "star", message: "No profiles yet")
                     Button {
-                        showingNewProfileSheet = true
+                        navigationPath.append(.create(in: folder))
                     } label: {
                         Label("Create Profile", systemImage: "plus")
                     }
@@ -577,15 +609,15 @@ struct ProfilesBrowser: View {
         }
 
         Button {
-            editingProfile = profile
+            navigationPath.append(.edit(profile))
         } label: {
             Label("Edit", systemImage: "pencil")
         }
 
         Button {
-            duplicateProfile(profile)
+            navigationPath.append(.duplicate(profile))
         } label: {
-            Label("Duplicate", systemImage: "doc.on.doc")
+            Label("Duplicate & Edit", systemImage: "doc.on.doc")
         }
 
         Divider()
@@ -599,37 +631,12 @@ struct ProfilesBrowser: View {
         }
     }
 
-    // MARK: - Filtering
-
-    private func filteredFolders(in parentPath: String) -> [ProfileFolder] {
-        profileManager.subfolders(of: parentPath, showAllPlatforms: showAllPlatforms)
-    }
-
-    private func filteredProfiles(in folder: String) -> [ConnectionProfile] {
-        var profiles: [ConnectionProfile]
-
-        if !searchQuery.isEmpty {
-            // Search across all profiles
-            profiles = profileManager.profiles(matching: searchQuery)
-        } else if !selectedTags.isEmpty {
-            // Filter by tags across all profiles
-            profiles = profileManager.profiles.filter { profile in
-                !selectedTags.isDisjoint(with: profile.tags)
-            }
-        } else {
-            // Show profiles in current folder only
-            profiles = profileManager.profiles(inFolder: folder)
-        }
-
-        return profiles.filter { showAllPlatforms || $0.isAvailableOnCurrentPlatform }
-            .sorted(by: sortOrder.compare)
-    }
-
     // MARK: - Actions
 
     @discardableResult
     private func activateHighlightedItem() -> Bool {
-        let items = navigableItems(in: activeFolder)
+        guard let activeFolder else { return false }
+        let items = navigableItems(results(in: activeFolder))
         arrowKeyRepeatManager.stop()
         guard let item = items.first(where: { $0.id == highlightedID }) ?? items.first else { return false }
         switch item {
@@ -643,18 +650,18 @@ struct ProfilesBrowser: View {
 
     private func selectProfile(_ profile: ConnectionProfile) {
         guard profile.isAvailableOnCurrentPlatform else {
-            editingProfile = profile
+            navigationPath.append(.edit(profile))
             return
         }
         onProfileSelected(profile, splitOption)
     }
 
-    private func duplicateProfile(_ profile: ConnectionProfile) {
-        _ = try? profileManager.duplicateProfile(id: profile.id)
-    }
-
     private func deleteProfile(_ profile: ConnectionProfile) {
-        try? profileManager.deleteProfile(id: profile.id)
+        do {
+            try profileManager.deleteProfile(id: profile.id)
+        } catch {
+            deletionFailure = DeletionFailure(profile: profile, message: ProfileWriteError.message(for: error))
+        }
     }
 
     private func folderName(from path: String) -> String {
@@ -665,7 +672,7 @@ struct ProfilesBrowser: View {
     }
 
     private func handleEscapeKey() {
-        if !folderPath.isEmpty {
+        if !navigationPath.isEmpty {
             navigateToParentFolder()
             return
         }
@@ -699,7 +706,8 @@ struct ProfilesBrowser: View {
     private enum Movement { case up, down, first, last }
 
     private func move(_ movement: Movement) {
-        let items = navigableItems(in: activeFolder)
+        guard let activeFolder else { return }
+        let items = navigableItems(results(in: activeFolder))
         guard !items.isEmpty else { return }
         let current = items.firstIndex { $0.id == highlightedID } ?? 0
         let index: Int
@@ -722,13 +730,21 @@ struct ProfilesBrowser: View {
 
     private func navigateIntoFolder(_ path: String) {
         isSearchFocused = false
-        folderPath.append(ProfileFolderRoute(path: path))
+        if searchQuery.isEmpty {
+            navigationPath.append(.folder(path))
+        } else {
+            // A search result can be anywhere in the tree. Back should go
+            // to its parent even if the search started in another folder.
+            searchQuery = ""
+            let parts = path.split(separator: "/")
+            navigationPath = parts.indices.map { .folder(parts[...$0].joined(separator: "/")) }
+        }
     }
 
     private func navigateToParentFolder() {
-        guard !folderPath.isEmpty else { return }
+        guard !navigationPath.isEmpty else { return }
         isSearchFocused = false
-        folderPath.removeLast()
+        navigationPath.removeLast()
     }
 }
 
@@ -736,6 +752,7 @@ struct ProfilesBrowser: View {
 
 struct FolderRow: View {
     let folder: ProfileFolder
+    let showPath: Bool
 
     var body: some View {
         HStack {
@@ -743,55 +760,65 @@ struct FolderRow: View {
                 .foregroundStyle(.tint)
                 .frame(width: 24)
 
-            Text(folder.name)
+            Text(showPath ? folder.path : folder.name)
 
             Spacer()
 
             Text("\(folder.totalProfileCount)")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .themedDetail()
         }
     }
 }
 
 // MARK: - Profile Row
 
+/// A pill sets a tag apart from the address and folder text.
+private struct ProfileTagChip: View {
+    let text: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let fill = colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05)
+        Text(text)
+            .themedDetail()
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .themedSurface(fill)
+            .background(Capsule().fill(fill))
+    }
+}
+
 struct ProfileRow: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Environment(\.themeLabels) private var labels
     let profile: ConnectionProfile
-    var action: (() -> Void)? = nil
+    let showContext: Bool
+    /// The folder being browsed. Results inside it don't repeat its path.
+    let currentFolder: String?
 
-    @ObservedObject private var sessionTracker = SessionTracker.shared
     @ObservedObject private var keybindManager = KeybindManager.shared
 
     var body: some View {
-        rowContent
-    }
-
-    @ViewBuilder
-    private var rowContent: some View {
         HStack(alignment: .center, spacing: 12) {
             // Icon
             profileIcon
 
             // Title + subtitle
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(profile.name)
                     .foregroundColor(.primary)
 
-                if profile.connectionProtocol == .local {
-                    Text(profile.localConfig?.platform.displayName ?? String(localized: "Unavailable"))
+                route
+                if profile.connectionProtocol == .local && !profile.isAvailableOnCurrentPlatform {
+                    Text("Unavailable on this device · Tap to edit")
                         .font(.caption)
-                        .foregroundStyle(profile.isAvailableOnCurrentPlatform ? Color.secondary : Color.orange)
-                    if !profile.isAvailableOnCurrentPlatform {
-                        Text("Unavailable on this device · Tap to edit")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                        .themedDetail()
                 }
-                Text(profile.displayString)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                if showContext {
+                    contextLine
+                }
             }
 
             Spacer(minLength: 8)
@@ -806,7 +833,7 @@ struct ProfileRow: View {
             if let shortcut = keybindManager.shortcutDescription(forProfileID: profile.id) {
                 Text(shortcut)
                     .font(.system(.title3, design: .monospaced))
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .layoutPriority(1)
@@ -814,13 +841,64 @@ struct ProfileRow: View {
 
             // Key availability warning badge
             ProfileKeyAvailabilityBadge(profile: profile)
+        }
+    }
 
-            // Active session count
-            if let count = sessionTracker.profileSessionCounts[profile.id], count > 0 {
-                Text("\(count)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+    /// The address and its jump hosts share a line wherever both fit.
+    private var route: some View {
+        let address = summary
+        let jump = profile.sshConfig.jumpChainDisplayName.map { Text("via \($0)") }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                address
+                jump
             }
+            VStack(alignment: .leading, spacing: 2) {
+                address
+                jump
+            }
+        }
+        .font(.caption)
+        .themedDetail()
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+
+    /// A local shell has no address. Name the devices it runs on instead.
+    private var summary: Text {
+        let kind = Text(profile.displayStringWithProtocol)
+        guard profile.connectionProtocol == .local else { return kind }
+        let platform = Text(profile.localConfig?.platform.displayName ?? String(localized: "Unavailable"))
+        let warning = labels?.adjusted(.orange) ?? .orange
+        return Text("\(kind) · \(profile.isAvailableOnCurrentPlatform ? platform : platform.foregroundStyle(warning))")
+    }
+
+    @ViewBuilder
+    private var contextLine: some View {
+        let folder = profile.folderPath == currentFolder ? "" : profile.folderPath
+        let tags = profile.tags.sorted()
+        if !folder.isEmpty || !tags.isEmpty {
+            HStack(spacing: 6) {
+                if !folder.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "folder")
+                            .imageScale(.small)
+                        Text(folder)
+                            .truncationMode(.middle)
+                    }
+                    .themedDetail()
+                    .padding(.trailing, 2)
+                }
+                ForEach(tags.prefix(3), id: \.self) { tag in
+                    ProfileTagChip(text: tag)
+                }
+                if tags.count > 3 {
+                    ProfileTagChip(text: "+\(tags.count - 3)")
+                }
+            }
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .padding(.top, 2)
         }
     }
 
@@ -829,10 +907,11 @@ struct ProfileRow: View {
         let iconColor: Color = if let colorTag = profile.colorTag {
             color(for: colorTag)
         } else {
-            sheetThemeColors?.accentColor ?? .accentColor
+            sheetThemeColors?.rowAccent ?? .accentColor
         }
 
-        ProfileIconView(storageString: profile.iconName, tint: iconColor, host: profile.sshConfig.host)
+        ProfileIconView(storageString: profile.iconName, tint: labels?.adjusted(iconColor, minimum: 3) ?? iconColor,
+                        host: profile.sshConfig.host)
             .frame(width: 24)
     }
 
@@ -846,70 +925,6 @@ struct ProfileRow: View {
         case .purple: return .purple
         case .pink: return .pink
         case .gray: return .gray
-        }
-    }
-}
-
-// MARK: - Tag Filter Popover
-
-struct TagFilterPopover: View {
-    let tags: [ProfileTag]
-    @Binding var selectedTags: Set<String>
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Button("Clear") { selectedTags.removeAll() }
-                    .disabled(selectedTags.isEmpty)
-                    .themedRow()
-
-                ForEach(tags) { tag in
-                    Button {
-                        toggleTag(tag.name)
-                    } label: {
-                        HStack {
-                            Image(systemName: "tag.fill")
-                                .foregroundStyle(.tint)
-
-                            Text(tag.name)
-                                .foregroundColor(.primary)
-
-                            Spacer()
-
-                            Text("\(tag.usageCount)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-
-                            if selectedTags.contains(tag.name) {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(.tint)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .themedRow()
-                }
-            }
-            .themedList()
-            .navigationTitle("Filter by Tag")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .frame(idealWidth: 320, idealHeight: 360)
-    }
-
-    private func toggleTag(_ name: String) {
-        if selectedTags.contains(name) {
-            selectedTags.remove(name)
-        } else {
-            selectedTags.insert(name)
         }
     }
 }
@@ -929,9 +944,17 @@ private struct ProfileRowBackground: ViewModifier {
     let selected: Bool
 
     func body(content: Content) -> some View {
+        let accent = colors?.rowAccent ?? .accentColor
+        // Row text resolves its contrast against the row, not the sheet.
+        let row = content
+            .themedSurface(selected ? accent.opacity(0.12) : .clear)
+            .environment(\.themeLabels, colors?.rowLabels)
+            .transformEnvironment(\.colorScheme) { scheme in
+                if let labels = colors?.rowLabels { scheme = labels.scheme }
+            }
+            .tint(colors?.rowAccent)
         if selected {
-            let accent = colors?.accentColor ?? .accentColor
-            content.listRowBackground(
+            row.listRowBackground(
                 ZStack(alignment: .leading) {
                     colors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
                     accent.opacity(0.12)
@@ -939,7 +962,7 @@ private struct ProfileRowBackground: ViewModifier {
                 }
             )
         } else {
-            content.listRowBackground(colors?.rowBackground)
+            row.listRowBackground(colors?.rowBackground)
         }
     }
 }

@@ -149,7 +149,7 @@ struct ProfileEditorSheet: View {
     @State private var username: String = ""
     @State private var authMethod: AuthMethodType = .key
     @State private var selectedKeyID: UUID?
-    @State private var hasExistingPassword: Bool = false
+    @State private var savedPasswordKey: String?
     @State private var isChangingPassword: Bool = false  // true when editing existing password
     @State private var newPassword: String = ""
 
@@ -231,6 +231,7 @@ struct ProfileEditorSheet: View {
     @State private var showingFolderPicker: Bool = false
     @State private var showingShortcutEditor: Bool = false
     @State private var errorMessage: String?
+    @State private var saveFailure: String?
 
     /// Draft keyboard shortcut for this profile. nil = no shortcut (the default).
     /// Applied to KeybindManager only when the profile is saved.
@@ -239,6 +240,8 @@ struct ProfileEditorSheet: View {
 
     // Existing profile (nil for new)
     private let existingProfile: ConnectionProfile?
+    /// Seeds the form only. All save paths still create a fresh profile.
+    private var duplicateSource: ConnectionProfile?
     private let initialFolderPath: String
     private let historyEntry: SSHConnectionHistoryEntry?
 
@@ -296,6 +299,16 @@ struct ProfileEditorSheet: View {
         self.embedded = embedded
     }
 
+    init(duplicating profile: ConnectionProfile, embedded: Bool = false) {
+        self.init(folderPath: profile.folderPath, embedded: embedded)
+        duplicateSource = profile
+    }
+
+    private var editorTitle: LocalizedStringKey {
+        if duplicateSource != nil { return "Duplicate Profile" }
+        return existingProfile == nil ? "New Profile" : "Edit Profile"
+    }
+
     /// Create a profile from a history entry
     init(historyEntry: SSHConnectionHistoryEntry, embedded: Bool = false) {
         self.existingProfile = nil
@@ -337,7 +350,7 @@ struct ProfileEditorSheet: View {
             #if !os(visionOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
-            .navigationTitle(existingProfile == nil ? "New Profile" : "Edit Profile")
+            .navigationTitle(editorTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !embedded {
@@ -358,6 +371,15 @@ struct ProfileEditorSheet: View {
                         Button("Save") { attemptSave(using: proxy) }
                     }
                 }
+            }
+            .alert(duplicateSource == nil ? "Couldn’t Save Profile" : "Couldn’t Save Copy", isPresented: Binding(
+                get: { saveFailure != nil },
+                set: { if !$0 { saveFailure = nil } }
+            )) {
+                Button("Retry") { Task { @MainActor in attemptSave(using: proxy) } }
+                Button("Keep Editing", role: .cancel) {}
+            } message: {
+                Text(saveFailure ?? "")
             }
         }
         .alert("Error", isPresented: Binding(
@@ -637,6 +659,7 @@ struct ProfileEditorSheet: View {
                 hasSavedPassword: hasExistingKVMPassword,
                 showsHostPassword: true,
                 hasSavedHostPassword: hasExistingKVMHostPassword
+                    && (duplicateSource == nil || sameComputerAsSource(try? kvmForm.buildConfig()))
             )
         case .browser:
             BrowserProfileFormSections(config: $browserConfig)
@@ -856,9 +879,11 @@ struct ProfileEditorSheet: View {
                         .buttonStyle(.borderless)
                     }
                     .themedRow()
-                    Button("Remove Saved Password", role: .destructive, action: removeTargetPassword)
-                        .font(.subheadline)
-                        .themedRow()
+                    if duplicateSource == nil {
+                        Button("Remove Saved Password", role: .destructive, action: removeTargetPassword)
+                            .font(.subheadline)
+                            .themedRow()
+                    }
                 } else {
                     Button {
                         isChangingPassword = true
@@ -1046,7 +1071,7 @@ struct ProfileEditorSheet: View {
         Section {
             JumpHostListSection(
                 hops: $jumpHops,
-                mode: .profile,
+                mode: duplicateSource == nil ? .profile : .duplicate,
                 showsRelay: connectionProtocol == .trzsz,
                 targetName: trimmedHost,
                 defaultDraft: {
@@ -1678,10 +1703,18 @@ struct ProfileEditorSheet: View {
 
     private var targetKeyHint: KeyResolutionHint? {
         guard let keyID = selectedKeyID else { return nil }
-        return existingProfile?.sshConfig.keyResolutionHints?[keyID.uuidString]
+        return (existingProfile ?? duplicateSource)?.sshConfig.keyResolutionHints?[keyID.uuidString]
     }
 
     // MARK: - Password Actions
+
+    // A copied or edited profile can point to a different account. Keep
+    // the saved marker only while the draft still names that account.
+    private var hasExistingPassword: Bool {
+        guard let savedPasswordKey, let port = resolvedPort else { return false }
+        return savedPasswordKey == SSHSavedPassword.makeConnectionKey(
+            host: trimmedHost, port: port, username: trimmedUsername)
+    }
 
     private func startEditingPassword() {
         isChangingPassword = true
@@ -1703,7 +1736,7 @@ struct ProfileEditorSheet: View {
             username: trimmedUsername
         )
         try? SSHPasswordManager.shared.deletePassword(connectionKey: key)
-        hasExistingPassword = false
+        savedPasswordKey = nil
         isChangingPassword = false
         newPassword = ""
     }
@@ -1931,15 +1964,16 @@ struct ProfileEditorSheet: View {
         guard !didLoadProfile else { return }
         didLoadProfile = true
 
-        // Check for existing profile first
-        if let profile = existingProfile {
-            name = profile.name
+        if let profile = existingProfile ?? duplicateSource {
+            name = duplicateSource == nil ? profile.name : String(localized: "\(profile.name) (Copy)")
             notes = profile.notes ?? ""
             iconName = profile.iconName ?? "star.fill"
             colorTag = profile.colorTag
             folderPath = profile.folderPath
             tags = profile.tags
-            draftShortcut = KeybindManager.shared.keybind(forProfileID: profile.id)?.sequence
+            if existingProfile != nil {
+                draftShortcut = KeybindManager.shared.keybind(forProfileID: profile.id)?.sequence
+            }
 
             // Load connection protocol and transport mode
             connectionProtocol = profile.connectionProtocol
@@ -1953,8 +1987,10 @@ struct ProfileEditorSheet: View {
             if profile.connectionProtocol == .vnc {
                 if let vncConfig = profile.vncConfig {
                     vncForm = VNCFormState(config: vncConfig)
-                    loadedPasswordRoute = vncConfig.currentRoute
-                    hasExistingVNCPassword = VNCPasswordManager.shared.savedState(for: vncConfig) == .saved
+                    if existingProfile != nil {
+                        loadedPasswordRoute = vncConfig.currentRoute
+                        hasExistingVNCPassword = VNCPasswordManager.shared.savedState(for: vncConfig) == .saved
+                    }
                 }
                 return
             }
@@ -1965,8 +2001,10 @@ struct ProfileEditorSheet: View {
             if profile.connectionProtocol == .kvm {
                 if let kvmConfig = profile.kvmConfig {
                     kvmForm = KVMFormState(config: kvmConfig)
-                    loadedPasswordRoute = kvmConfig.currentRoute
-                    hasExistingKVMPassword = VNCPasswordManager.kvm.savedState(for: kvmConfig) == .saved
+                    if existingProfile != nil {
+                        loadedPasswordRoute = kvmConfig.currentRoute
+                        hasExistingKVMPassword = VNCPasswordManager.kvm.savedState(for: kvmConfig) == .saved
+                    }
                     hasExistingKVMHostPassword = VNCPasswordManager.kvmHost.hasPassword(
                         for: KVMConnectionConfig.hostPasswordKey(profileID: profile.id))
                 }
@@ -1997,11 +2035,9 @@ struct ProfileEditorSheet: View {
             case .savedPassword:
                 authMethod = .password
                 // Check if password actually exists in Keychain
-                hasExistingPassword = SSHPasswordManager.shared.hasPassword(
-                    host: config.host,
-                    port: config.port,
-                    username: config.username
-                )
+                savedPasswordKey = SSHPasswordManager.shared.findPassword(
+                    host: config.host, port: config.port, username: config.username
+                )?.connectionKey
             case .key(let keyID):
                 authMethod = .key
                 if let resolved = sshKeyManager.resolveKey(
@@ -2021,8 +2057,9 @@ struct ProfileEditorSheet: View {
 
             jumpHops = config.jumpChain.map { JumpHostDraft(config: $0, hints: config.keyResolutionHints) }
 
-            // Load device override
-            deviceOverride = DeviceKeyOverrideManager.shared.override(forProfile: profile.id)
+            if existingProfile != nil {
+                deviceOverride = DeviceKeyOverrideManager.shared.override(forProfile: profile.id)
+            }
 
             // Load agent forwarding
             enableAgentForwarding = config.agentConfig.enabled
@@ -2087,11 +2124,9 @@ struct ProfileEditorSheet: View {
             case .savedPassword:
                 authMethod = .password
                 // Check if password actually exists in Keychain
-                hasExistingPassword = SSHPasswordManager.shared.hasPassword(
-                    host: entry.host,
-                    port: entry.port,
-                    username: entry.username
-                )
+                savedPasswordKey = SSHPasswordManager.shared.findPassword(
+                    host: entry.host, port: entry.port, username: entry.username
+                )?.connectionKey
             case .key(let keyID, _):
                 authMethod = .key
                 selectedKeyID = keyID
@@ -2409,7 +2444,7 @@ struct ProfileEditorSheet: View {
             }
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            saveFailure = ProfileWriteError.message(for: error)
         }
     }
 
@@ -2450,7 +2485,7 @@ struct ProfileEditorSheet: View {
             }
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            saveFailure = ProfileWriteError.message(for: error)
         }
     }
 
@@ -2496,7 +2531,7 @@ struct ProfileEditorSheet: View {
             }
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            saveFailure = ProfileWriteError.message(for: error)
         }
     }
 
@@ -2567,8 +2602,13 @@ struct ProfileEditorSheet: View {
             }
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            saveFailure = ProfileWriteError.message(for: error)
         }
+    }
+
+    private func sameComputerAsSource(_ config: KVMConnectionConfig?) -> Bool {
+        guard let endpoint = config?.currentRoute.snapshotEndpoint else { return false }
+        return endpoint == duplicateSource?.kvmConfig?.currentRoute.snapshotEndpoint
     }
 
     /// Save a KVM profile like `saveVNCProfile`: config in the envelope, a
@@ -2611,7 +2651,15 @@ struct ProfileEditorSheet: View {
             if !kvmForm.hostPassword.isEmpty {
                 try hostPasswords.savePassword(kvmForm.hostPassword, for: hostPasswordKey)
                 savedNewHostPassword = existingProfile == nil
-            } else if kvmForm.removeSavedHostPassword {
+            } else if let source = duplicateSource, hasExistingKVMHostPassword,
+                      !kvmForm.removeSavedHostPassword, sameComputerAsSource(config) {
+                // A computer password is per profile. Copy it only on Save,
+                // and never carry it to another computer or jump route.
+                let key = KVMConnectionConfig.hostPasswordKey(profileID: source.id)
+                let password = try hostPasswords.loadPassword(for: key)
+                try hostPasswords.savePassword(password, for: hostPasswordKey)
+                savedNewHostPassword = true
+            } else if existingProfile != nil, kvmForm.removeSavedHostPassword {
                 try hostPasswords.deletePassword(for: hostPasswordKey)
             }
         } catch {
@@ -2660,7 +2708,7 @@ struct ProfileEditorSheet: View {
             if savedNewHostPassword {
                 try? hostPasswords.deletePassword(for: hostPasswordKey)
             }
-            errorMessage = error.localizedDescription
+            saveFailure = ProfileWriteError.message(for: error)
         }
     }
 

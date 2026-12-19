@@ -20,8 +20,16 @@ struct JumpHostDraft: Identifiable, Hashable {
     var password = ""
     var savePassword = true
     var selectedKeyID: UUID?
-    /// The Keychain already holds this hop's password; used while `password` is empty.
-    var hasSavedPassword = false
+    // Editing a hop must not carry a saved-password marker to another account.
+    private var savedPasswordKey: String?
+    private var connectionKey: String? {
+        guard let portNumber else { return nil }
+        return SSHSavedPassword.makeConnectionKey(host: trimmedHost, port: portNumber, username: trimmedUsername)
+    }
+    var hasSavedPassword: Bool {
+        get { savedPasswordKey != nil && savedPasswordKey == connectionKey }
+        set { savedPasswordKey = newValue ? connectionKey : nil }
+    }
     var tsshRelay: TSSHRelaySettings?
 
     init(hostname: String = "", port: String = "22", username: String = "",
@@ -220,6 +228,8 @@ struct JumpHostListSection: View {
         case connection
         /// Saved profile: a typed password is always saved; an empty one is prompted on connect.
         case profile
+        /// A draft copy must not offer to delete the source hop’s password.
+        case duplicate
     }
 
     @Binding var hops: [JumpHostDraft]
@@ -389,7 +399,7 @@ struct JumpHostEditorSheet: View {
             )
             .themedRow()
         } footer: {
-            if mode == .profile && draft.authMethod == .password {
+            if mode != .connection && draft.authMethod == .password {
                 if draft.hasSavedPassword {
                     Text("Jump host password stored securely in Keychain.")
                 } else {

@@ -87,6 +87,14 @@ enum WindowSessionCensus {
         }.count
     }
 
+    /// Counts and the switcher must agree on which panes own a connection.
+    static func profileID(for pane: SplitPaneView) -> UUID? {
+        if let terminal = pane.asTerminal {
+            return terminal.isTmuxPane ? nil : terminal.sourceProfileID
+        }
+        return (pane as? any ConnectionPane)?.sourceProfileID
+    }
+
     /// Independent profile-associated connections, not tmux display panes.
     static func profileCounts(in tabs: [TabModel]) -> [UUID: Int] {
         var profileCounts: [UUID: Int] = [:]
@@ -95,13 +103,7 @@ enum WindowSessionCensus {
         // in tabs; their tmux display panes share the connection and add nothing.
         var countedPaneIDs: Set<UUID> = []
         for pane in tabs.flatMap({ Array($0.splitTree) }) where countedPaneIDs.insert(pane.uuid).inserted {
-            let profileID: UUID?
-            if let terminal = pane.asTerminal {
-                profileID = terminal.isTmuxPane ? nil : terminal.sourceProfileID
-            } else {
-                profileID = (pane as? any ConnectionPane)?.sourceProfileID
-            }
-            if let profileID {
+            if let profileID = profileID(for: pane) {
                 profileCounts[profileID, default: 0] += 1
             }
         }

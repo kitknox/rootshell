@@ -221,6 +221,10 @@ final class TextInputTouchKeyboardHost: TerminalTouchKeyboardHost {
 
     func touchKeyboardSend(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
         guard touchKeyboardCanSend, let target else { return }
+        if let field = target as? QuickConnectTextField, field.moveProfileSelection(for: key, modifiers: modifiers) {
+            selectionAnchor = nil
+            return
+        }
         let extending = modifiers.contains(.shift)
         switch key {
         case "\u{7f}":
