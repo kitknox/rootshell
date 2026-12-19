@@ -7,6 +7,7 @@ import tempfile
 app = Path(__file__).resolve().parents[2] / "rootshell"
 ssh = app / "Features/SSH"
 view = (ssh / "Views/SSHConnectionView.swift").read_text()
+settings = (ssh / "Config/SSHConfig.swift").read_text()
 tabs = (app / "UI/Shell/MainView+TabManagement.swift").read_text()
 session = (ssh / "Session/SSHSession.swift").read_text()
 failure = (ssh / "Session/SSHConnectionFailure.swift").read_text()
@@ -35,6 +36,8 @@ enum SSHConnectionError: Error {
 source += session[session.index("enum SSHError:"):session.index("// MARK: - Authentication Delegates")]
 source += (ssh / "Session/SSHJumpError.swift").read_text()
 source += failure[failure.index("enum SSHConnectionFailure:"):]
+source += (ssh / "Config/SSHConfig+Location.swift").read_text()
+source += settings[settings.index("enum TmuxLaunchSelection:"):settings.index("struct SSHConfig:")]
 source += """
 let refused = NWError.posix(.ECONNREFUSED)
 let dns = NIOConnectionError(dnsAError: POSIXError(.ENOENT))
@@ -59,21 +62,23 @@ struct SSHConfig: Equatable {
         case password(String), savedPassword, key(UUID), keyboardInteractive, none, unknown
         var isSavedPassword: Bool { self == .savedPassword }
     }
-    struct Hop: Equatable {
-        let host: String
+    struct JumpHostConfig: Equatable {
+        var host: String
+        var port = 22, username = "ops"
         var authMethod: Auth = .savedPassword
     }
     var host = "app.example", port = 2222, username = "deploy"
+    var cachedIP: String?
     var authMethod: Auth
     var keyResolutionHints: [String: String]?
-    var jumpChain = [Hop(host: "gateway"), Hop(host: "bastion")]
+    var jumpChain = [JumpHostConfig(host: "gateway"), JumpHostConfig(host: "bastion")]
     var initialDirectory: String?, launchCommand: String?, muxResumeTarget: String?, multiplexerSessionName: String?
     var rexAutoEnable = false, herdrCoreAutoEnable = false, zmxAutoEnable = false
     var tmuxAutoEnable = false, herdrAutoEnable = false
     var tmuxAutoMode = "regular", herdrAutoMode = "regular"
 }
 struct JumpHostDraft {
-    let config: SSHConfig.Hop
+    let config: SSHConfig.JumpHostConfig
     let hints: [String: String]?
 }
 struct Keys {
@@ -81,6 +86,9 @@ struct Keys {
     func findKey(id: UUID) -> UUID? { nil }
     func resolveKey(id: UUID, hint: String?) -> (id: UUID, name: String)? { nil }
 }
+enum TmuxAutoMode { case regular, control }
+enum HerdrAutoMode { case regular, control }
+enum RexServerKind { case rex, rootplex }
 final class Form {
     let sshKeyManager = Keys()
     var initialConfig: SSHConfig?, retryFailure: SSHConnectionFailure?, initialBrowseSelection: String?
@@ -89,8 +97,18 @@ final class Form {
     var authMethod = Method.none, selectedKeyID: UUID?, errorMessage: String?
     var hostname = "", port = "", username = "", password = ""
     var jumpHops: [JumpHostDraft] = []
+    var onRetryAutoStartEdit: (() -> Void)?
+    var multiplexerSessionName = ""
+    var enableTmux = false, enableHerdr = false, enableZmx = false, enableHerdrCore = false, enableRex = false
+    var tmuxAutoMode = TmuxAutoMode.regular, herdrAutoMode = HerdrAutoMode.regular
+    var rexServerKind = RexServerKind.rex
     func applyBrowseSelection(_ selection: String) { fatalError() }
 """
+# Exercise the picker's actual setter without constructing a SwiftUI binding.
+setter = "            set: { sel in"
+start = view.index(setter, view.index("    private var tmuxLaunchSelection:")) + len(setter)
+source += "    func pick(_ sel: TmuxLaunchSelection) {"
+source += view[start:view.index("\n            }\n        )", start)] + "\n    }\n"
 # Use the actual first appearance and hop restoration, omitting unrelated forwarding controls.
 source += view[view.index("    private func handleConnectionViewAppear()"):view.index("    private func handleConnectionViewTask()")]
 start = view.index("    private func restoreSSHOptions(")
@@ -100,7 +118,9 @@ source += r"""
     func appear() { handleConnectionViewAppear() }
 }
 let key = UUID()
-let config = SSHConfig(authMethod: .key(key), keyResolutionHints: ["hop": "hint"])
+// The retry form carries auto-start and the detached name, but no resume target.
+let config = SSHConfig(authMethod: .key(key), keyResolutionHints: ["hop": "hint"],
+                       multiplexerSessionName: "session", tmuxAutoEnable: true)
 let form = Form()
 form.initialConfig = config
 form.appear()
@@ -161,6 +181,7 @@ source += tabs[tabs.index("struct SSHRetryRequest {"):tabs.index("/// Snapshot t
 source += """
 let pane = Ghostty.TerminalView(), neighbor = Ghostty.TerminalView()
 var saved = config
+saved.cachedIP = "192.0.2.1"
 saved.initialDirectory = "/work"
 saved.muxResumeTarget = "session"
 let request = SSHRetryRequest(terminal: pane, config: saved, failure: .refused)
@@ -171,15 +192,118 @@ precondition(target?.0 == 1 && target?.1 === pane)
 precondition(request.target(in: [TerminalTab(splitTree: Tree(view: neighbor))]) == nil)
 var edited = config
 edited.authMethod = .password("test")
-precondition(request.sourceProfileID(for: edited) == pane.sourceProfileID)
+precondition(request.replacement(for: edited).sourceProfileID == pane.sourceProfileID)
 let corrected = request.restorationConfig(for: edited)
 precondition(corrected?.initialDirectory == "/work" && corrected?.muxResumeTarget == "session")
 edited.launchCommand = "pwd"
 precondition(request.restorationConfig(for: edited)?.muxResumeTarget == nil)
 edited.port = 22
-precondition(request.sourceProfileID(for: edited) == nil)
+precondition(request.replacement(for: edited).sourceProfileID == nil)
 precondition(request.restorationConfig(for: edited) == nil)
 print("PASS: reordered tabs, exact split, closed pane and source profile identity")
+
+func checkRouteChange(_ change: String, _ edit: (inout SSHConfig) -> Void) {
+    var retry = config
+    edit(&retry)
+    let replacement = request.replacement(for: retry)
+    let keptProfile = replacement.sourceProfileID != nil
+    let keptRestore = request.restorationConfig(for: retry) != nil
+    guard !keptProfile && !keptRestore else {
+        print("FAIL: \\(change) kept profile=\\(keptProfile), restoration=\\(keptRestore)")
+        exit(1)
+    }
+    var expected = retry
+    expected.tmuxAutoEnable = false
+    expected.multiplexerSessionName = nil
+    precondition(replacement.config == expected, change)
+}
+checkRouteChange("direct retry") { $0.jumpChain = [] }
+checkRouteChange("remove last hop") { $0.jumpChain.removeLast() }
+checkRouteChange("add hop") { $0.jumpChain.append(.init(host: "proxy")) }
+checkRouteChange("reorder hops") { $0.jumpChain.reverse() }
+checkRouteChange("change first host") { $0.jumpChain[0].host = "proxy" }
+checkRouteChange("change second port") { $0.jumpChain[1].port = 2222 }
+checkRouteChange("change second user") { $0.jumpChain[1].username = "Ops" }
+checkRouteChange("change destination user") { $0.username = "other" }
+checkRouteChange("switch to cached IP") { $0.host = "192.0.2.1" }
+checkRouteChange("destination edit drops the carried name") {
+    $0.host = "other.example"
+    $0.multiplexerSessionName = nil
+}
+print("PASS: changed routes drop the source profile and restoration state")
+
+// A previously resumed connection can also carry the restore-only fields.
+for mux in ["tmux", "herdr", "zmx"] {
+    var detached = saved
+    detached.tmuxAutoEnable = mux == "tmux"
+    detached.herdrAutoEnable = mux == "herdr"
+    detached.zmxAutoEnable = mux == "zmx"
+    let resume = SSHRetryRequest(terminal: pane, config: detached, failure: .authentication)
+    detached.jumpChain = []
+    let fresh = resume.replacement(for: detached).config
+    precondition(fresh.initialDirectory == nil && fresh.muxResumeTarget == nil)
+    precondition(fresh.multiplexerSessionName == nil)
+    precondition(!fresh.tmuxAutoEnable && !fresh.herdrAutoEnable && !fresh.zmxAutoEnable, mux)
+}
+print("PASS: changed routes cannot auto-attach the detached tmux, herdr or zmx session")
+
+var direct = config
+direct.jumpChain = []
+direct.launchCommand = "pwd"
+let command = request.replacement(for: direct).config
+precondition(command.launchCommand == "pwd" && !command.tmuxAutoEnable)
+direct.tmuxAutoEnable = false
+direct.herdrAutoEnable = true
+let switched = request.replacement(for: direct).config
+precondition(switched.herdrAutoEnable && switched.multiplexerSessionName == nil)
+direct.multiplexerSessionName = "other"
+precondition(request.replacement(for: direct).config == direct)
+let ordinary = SSHRetryRequest(terminal: pane, config: config, failure: .refused)
+var profileEdit = config
+profileEdit.jumpChain = []
+precondition(ordinary.replacement(for: profileEdit).config == profileEdit)
+print("PASS: changed routes preserve explicit startup edits and ordinary profile settings")
+
+var credentials = config
+credentials.jumpChain[0].authMethod = .key(key)
+credentials.jumpChain[1].authMethod = .password("test")
+let sameRoute = request.replacement(for: credentials)
+var expectedRetry = credentials
+expectedRetry.muxResumeTarget = saved.muxResumeTarget
+precondition(sameRoute.sourceProfileID == pane.sourceProfileID && sameRoute.config == expectedRetry)
+let restored = request.restorationConfig(for: credentials)
+precondition(restored?.jumpChain == credentials.jumpChain)
+precondition(restored?.initialDirectory == "/work" && restored?.muxResumeTarget == "session")
+print("PASS: jump credential edits retain the profile, directory and detached session")
+
+// The replacement fails again. The next form still omits the target, and this
+// time the user removes the jump hosts without touching the picker.
+let second = SSHRetryRequest(terminal: Ghostty.TerminalView(), config: sameRoute.config, failure: .refused)
+var secondEdit = credentials
+secondEdit.jumpChain = []
+let secondRetry = second.replacement(for: secondEdit)
+precondition(secondRetry.sourceProfileID == nil && secondRetry.config.muxResumeTarget == nil)
+precondition(!secondRetry.config.tmuxAutoEnable && secondRetry.config.multiplexerSessionName == nil)
+print("PASS: a failed credential retry keeps enough context to drop the session on the next route change")
+
+// Off -> tmux leaves the picker at its initial value but drops the carried name.
+var reselected = second
+let picker = Form()
+picker.initialConfig = second.config
+picker.retryFailure = second.failure
+picker.enableTmux = true
+picker.multiplexerSessionName = "session"
+picker.onRetryAutoStartEdit = { reselected.didEditAutoStart = true }
+picker.pick(.off)
+picker.pick(.regular)
+precondition(reselected.didEditAutoStart && picker.enableTmux && picker.multiplexerSessionName.isEmpty)
+secondEdit.tmuxAutoEnable = picker.enableTmux
+secondEdit.multiplexerSessionName = nil
+let explicit = reselected.replacement(for: secondEdit)
+precondition(explicit.config.tmuxAutoEnable && explicit.config.multiplexerSessionName == nil)
+precondition(explicit.sourceProfileID == nil && explicit.config.muxResumeTarget == nil)
+precondition(reselected.restorationConfig(for: credentials)?.muxResumeTarget == nil)
+print("PASS: explicitly reselecting tmux keeps auto-start without restoring the detached session")
 
 let replacement = Ghostty.TerminalView(), root = Ghostty.TerminalView()
 let old = Tree.Node.leaf(view: pane), new = Tree.Node.leaf(view: replacement)

@@ -1267,8 +1267,10 @@ extension MainView {
             TerminalRestorationReconnector.initiateReconnection(previous)
             return
         }
-        let sourceProfileID = request.sourceProfileID(for: config)
-        let terminalView = makeConnectedTerminalView(app: app, config: .ssh(config), sourceProfileID: sourceProfileID)
+        let replacement = request.replacement(for: config)
+        let terminalView = makeConnectedTerminalView(
+            app: app, config: .ssh(replacement.config), sourceProfileID: replacement.sourceProfileID
+        )
         let tab = terminals[index]
         terminalView.containingTabID = tab.id
         do {
@@ -1295,6 +1297,7 @@ struct SSHRetryRequest {
     private let sourceProfileID: UUID?
     let config: SSHConfig
     let failure: SSHConnectionFailure
+    var didEditAutoStart = false
 
     @MainActor
     init(terminal: Ghostty.TerminalView, config: SSHConfig, failure: SSHConnectionFailure) {
@@ -1315,28 +1318,57 @@ struct SSHRetryRequest {
     }
 
     /// Keep the same terminal and restore-only settings for credential edits.
-    /// A changed endpoint must never inherit another connection's scrollback.
+    /// A changed route must never inherit another connection's scrollback.
     func restorationConfig(for edited: SSHConfig) -> SSHConfig? {
-        guard matchesEndpoint(edited) else { return nil }
-        var restored = edited
+        guard matchesRoute(edited) else { return nil }
+        var restored = sameRouteConfig(for: edited)
         restored.initialDirectory = config.initialDirectory
-        // An explicit startup change takes precedence over the detached session.
-        if edited.launchCommand == nil, !edited.rexAutoEnable, !edited.herdrCoreAutoEnable,
-           edited.tmuxAutoEnable == config.tmuxAutoEnable, edited.tmuxAutoMode == config.tmuxAutoMode,
-           edited.herdrAutoEnable == config.herdrAutoEnable, edited.herdrAutoMode == config.herdrAutoMode,
-           edited.zmxAutoEnable == config.zmxAutoEnable,
-           edited.multiplexerSessionName == config.multiplexerSessionName {
-            restored.muxResumeTarget = config.muxResumeTarget
-        }
         return restored
     }
 
-    private func matchesEndpoint(_ edited: SSHConfig) -> Bool {
-        config.host == edited.host && config.port == edited.port && config.username == edited.username
+    // The form omits the resume target. A replacement can fail again, so it
+    // needs the same record of where its auto-start settings came from.
+    private func sameRouteConfig(for edited: SSHConfig) -> SSHConfig {
+        var retry = edited
+        if !didEditAutoStart, edited.launchCommand == nil, matchesAutoStart(edited),
+           edited.multiplexerSessionName == config.multiplexerSessionName {
+            retry.muxResumeTarget = config.muxResumeTarget
+        } else {
+            retry.muxResumeTarget = nil
+        }
+        return retry
     }
 
-    func sourceProfileID(for edited: SSHConfig) -> UUID? {
-        matchesEndpoint(edited) ? sourceProfileID : nil
+    private func matchesRoute(_ edited: SSHConfig) -> Bool {
+        // Account matching checks every jump host in order but accepts cached IP
+        // aliases. A retry also requires the exact host the user entered.
+        config.host == edited.host && config.reachesSameAccount(as: edited)
+    }
+
+    private func matchesAutoStart(_ edited: SSHConfig) -> Bool {
+        !edited.rexAutoEnable && !edited.herdrCoreAutoEnable
+            && edited.tmuxAutoEnable == config.tmuxAutoEnable && edited.tmuxAutoMode == config.tmuxAutoMode
+            && edited.herdrAutoEnable == config.herdrAutoEnable && edited.herdrAutoMode == config.herdrAutoMode
+            && edited.zmxAutoEnable == config.zmxAutoEnable
+    }
+
+    func replacement(for edited: SSHConfig) -> (config: SSHConfig, sourceProfileID: UUID?) {
+        if matchesRoute(edited) { return (sameRouteConfig(for: edited), sourceProfileID) }
+        var fresh = edited
+        fresh.initialDirectory = nil
+        fresh.muxResumeTarget = nil
+        // resumingMultiplexer also populates the form's auto-start picker and
+        // session name. Clearing only the name lets tmux recall the last session.
+        if config.muxResumeTarget != nil,
+           edited.multiplexerSessionName == nil || edited.multiplexerSessionName == config.multiplexerSessionName {
+            fresh.multiplexerSessionName = nil
+            if !didEditAutoStart, matchesAutoStart(edited) {
+                fresh.tmuxAutoEnable = false
+                fresh.herdrAutoEnable = false
+                fresh.zmxAutoEnable = false
+            }
+        }
+        return (fresh, nil)
     }
 }
 
