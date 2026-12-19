@@ -216,6 +216,18 @@ class QuickConnectTextField: UITextField, KeyboardButtonDelegate {
         }
     }
 
+    // Claim plain Tab before UIKit can use it for focus traversal.
+    override var keyCommands: [UIKeyCommand]? {
+        guard onTab != nil, markedTextRange == nil else { return super.keyCommands }
+        let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(completeWithTab))
+        tab.wantsPriorityOverSystemBehavior = true
+        return [tab] + (super.keyCommands ?? [])
+    }
+
+    @objc private func completeWithTab() {
+        onTab?(self)
+    }
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var handled = false
 
@@ -491,7 +503,8 @@ struct QuickConnectField: UIViewRepresentable {
                 // The provider will filter by searchText and mode internally
                 cachedSuggestions = parent.suggestionProvider.getSuggestions(
                     matching: currentFieldText,
-                    mode: matchingMode
+                    mode: matchingMode,
+                    context: .formCompletion(highlightedProfileID: parent.highlightedProfileID)
                 )
 
                 if let highlighted = parent.highlightedProfileID {
@@ -565,7 +578,8 @@ struct QuickConnectField: UIViewRepresentable {
             // Get suggestions from provider with current matching mode
             let matchingSuggestions = parent.suggestionProvider.getSuggestions(
                 matching: currentText,
-                mode: matchingMode
+                mode: matchingMode,
+                context: .formCompletion()
             )
 
             guard !matchingSuggestions.isEmpty else {

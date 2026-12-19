@@ -181,6 +181,13 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
     // Connection protocol (SSH or Mosh) - nil defaults to SSH for backward compatibility
     var connectionProtocol: ConnectionProtocol?
 
+    var isSSHDestination: Bool {
+        switch connectionProtocol {
+        case nil, .ssh, .mosh, .trzsz: return true
+        case .local, .browser, .vnc, .kvm: return false
+        }
+    }
+
     // Key resolution hints for cross-device key matching (keyed by UUID string)
     // Covers both target and jump host key UUIDs in the same dict
     var keyResolutionHints: [String: KeyResolutionHint]?

@@ -3110,6 +3110,7 @@ struct SSHConnectionView: View {
             let hostLower = host.lowercased()
             let hostWithoutLocal = hostLower.replacingOccurrences(of: ".local", with: "")
             let entries = historyManager.entries.filter {
+                guard $0.isSSHDestination else { return false }
                 if isCloud { return $0.host == host }
                 return $0.host.lowercased() == hostLower || $0.host.lowercased() == hostWithoutLocal
             }

@@ -77,7 +77,7 @@ class QuickConnectSuggestionProvider: ObservableObject {
                                     context: QuickConnectResults.Context) -> [ProfileSuggestion] {
         profileManager.profiles.compactMap { profile in
             guard profile.isAvailableOnCurrentPlatform, !profile.isDeleted,
-                  context == .connectionLauncher || profile.isSSHBased else { return nil }
+                  context.allowsProfile(id: profile.id, isSSHBased: profile.isSSHBased) else { return nil }
             let suggestion = ProfileSuggestion(profile: profile)
             return suggestion.matches(text, mode: mode) ? suggestion : nil
         }
@@ -87,7 +87,7 @@ class QuickConnectSuggestionProvider: ObservableObject {
     func getSuggestions(
         matching searchText: String,
         mode: MatchingMode = .prefix,
-        context: QuickConnectResults.Context = .connectionLauncher
+        context: QuickConnectResults.Context
     ) -> [AnyQuickConnectSuggestion] {
         var all: [AnyQuickConnectSuggestion] = []
 
@@ -97,7 +97,7 @@ class QuickConnectSuggestionProvider: ObservableObject {
 
         // History suggestions
         let history = historyManager.entries
-            .filter { context == .connectionLauncher || ($0.connectionProtocol != .vnc && $0.connectionProtocol != .kvm && $0.connectionProtocol != .local) }
+            .filter { context == .connectionLauncher || $0.isSSHDestination }
             .map { HistorySuggestion(entry: $0) }
             .filter { searchText.isEmpty || $0.matches(searchText, mode: mode) }
             .map { AnyQuickConnectSuggestion($0) }
@@ -138,6 +138,7 @@ class QuickConnectSuggestionProvider: ObservableObject {
             let matchedEntry: SSHConnectionHistoryEntry?
             if host.kind == .ssh {
                 matchedEntry = historyManager.entries.first { entry in
+                    guard entry.isSSHDestination else { return false }
                     let entryHost = entry.host.lowercased()
                     let discoveredHost = host.hostname.lowercased()
                     let discoveredWithoutLocal = host.hostname.lowercased()

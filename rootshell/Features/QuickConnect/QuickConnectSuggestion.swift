@@ -59,9 +59,19 @@ extension QuickConnectSuggestion {
 /// Keep keyboard completion and the profile picker in the same order. The
 /// shell uses the same sources but can only insert an address.
 enum QuickConnectResults {
-    enum Context {
+    enum Context: Equatable {
         case connectionLauncher
+        case formCompletion(highlightedProfileID: UUID? = nil)
         case sshDestination
+
+        // Only an explicit picker selection may take Tab out of the SSH form.
+        func allowsProfile(id: UUID, isSSHBased: Bool) -> Bool {
+            switch self {
+            case .connectionLauncher: return true
+            case .formCompletion(let highlighted): return isSSHBased || highlighted == id
+            case .sshDestination: return isSSHBased
+            }
+        }
     }
 
     static func ranked<S: QuickConnectSuggestion>(
@@ -91,7 +101,7 @@ enum QuickConnectResults {
             guard results.count < limit else { break }
             let item = suggestions[candidate.index]
             let firstAddress = addresses.insert(candidate.address).inserted
-            if context == .connectionLauncher, item.sourceType == .profile {
+            if context != .sshDestination, item.sourceType == .profile {
                 guard profileIDs.insert(item.id).inserted else { continue }
             } else if !firstAddress {
                 continue

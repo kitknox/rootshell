@@ -93,7 +93,19 @@ final class QuickConnectTests: XCTestCase {
         XCTAssertEqual(QuickConnectResults.ranked(all, query: address, context: .connectionLauncher, limit: 15), [jump, direct])
         XCTAssertEqual(QuickConnectResults.ranked(all, query: "", context: .connectionLauncher, limit: 2), [jump, direct])
         XCTAssertEqual(QuickConnectResults.ranked(all, query: "direct", context: .connectionLauncher, limit: 1), [direct])
+        XCTAssertEqual(QuickConnectResults.ranked(all, query: address, context: .formCompletion(), limit: 15), [jump, direct])
         XCTAssertEqual(QuickConnectResults.ranked(all, query: address, context: .sshDestination, limit: 15), [jump])
+    }
+
+    func testTabOnlyAllowsScreenSharingWhenExplicitlyHighlighted() {
+        let desktop = UUID()
+        let tab = QuickConnectResults.Context.formCompletion()
+        XCTAssertFalse(tab.allowsProfile(id: desktop, isSSHBased: false))
+        XCTAssertTrue(tab.allowsProfile(id: UUID(), isSSHBased: true))
+        let selected = QuickConnectResults.Context.formCompletion(highlightedProfileID: desktop)
+        XCTAssertTrue(selected.allowsProfile(id: desktop, isSSHBased: false))
+        XCTAssertFalse(selected.allowsProfile(id: UUID(), isSSHBased: false))
+        XCTAssertTrue(QuickConnectResults.Context.connectionLauncher.allowsProfile(id: desktop, isSSHBased: false))
     }
 
     func testKeyboardWrapsAndToleratesProfileRemoval() {
