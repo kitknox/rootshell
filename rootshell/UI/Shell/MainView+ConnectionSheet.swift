@@ -26,6 +26,7 @@ extension MainView {
         SSHConnectionView(
             initialConfig: sshRetryRequest?.config ?? reconnectConfig,
             retryFailure: sshRetryRequest?.failure,
+            onRetryAutoStartEdit: { sshRetryRequest?.didEditAutoStart = true },
             initialBrowseSelection: pendingBrowseSelection,
             onConnect: { (config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) in
                 pendingBrowseSelection = nil
@@ -84,6 +85,7 @@ extension MainView {
         SSHConnectionView(
             initialConfig: sshRetryRequest?.config ?? reconnectConfig,
             retryFailure: sshRetryRequest?.failure,
+            onRetryAutoStartEdit: { sshRetryRequest?.didEditAutoStart = true },
             initialBrowseSelection: pendingBrowseSelection,
             onConnect: { (config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) in
                 pendingBrowseSelection = nil  // Clear after use

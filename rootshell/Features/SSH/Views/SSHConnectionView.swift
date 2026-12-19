@@ -217,6 +217,7 @@ struct SSHConnectionView: View {
     /// Deep links also prefill the form. Only a failed pane supplies a reason.
     let initialConfig: SSHConfig?
     let retryFailure: SSHConnectionFailure?
+    let onRetryAutoStartEdit: (() -> Void)?
     
     /// Optional initial browse selection (from MainView CMD+B)
     let initialBrowseSelection: BrowseHostSelection?
@@ -279,6 +280,7 @@ struct SSHConnectionView: View {
     init(
         initialConfig: SSHConfig? = nil,
         retryFailure: SSHConnectionFailure? = nil,
+        onRetryAutoStartEdit: (() -> Void)? = nil,
         initialBrowseSelection: BrowseHostSelection? = nil,
         onConnect: @escaping (SSHConfig?, SplitOption) -> Void,
         onMoshConnect: ((MoshConfig, SplitOption) -> Void)? = nil,
@@ -299,6 +301,7 @@ struct SSHConnectionView: View {
     ) {
         self.initialConfig = initialConfig
         self.retryFailure = retryFailure
+        self.onRetryAutoStartEdit = onRetryAutoStartEdit
         self.initialBrowseSelection = initialBrowseSelection
         self.onConnect = onConnect
         self.onMoshConnect = onMoshConnect
@@ -1272,6 +1275,12 @@ struct SSHConnectionView: View {
                                        rexEnabled: enableRex && connectionProtocol != .mosh,
                                        rexServerKind: rexServerKind) },
             set: { sel in
+                // Prefill writes the fields directly. Only the picker can turn
+                // a detached session's auto-start into an explicit selection.
+                if retryFailure != nil, initialConfig?.muxResumeTarget != nil {
+                    multiplexerSessionName = ""
+                    onRetryAutoStartEdit?()
+                }
                 enableTmux = sel.tmuxEnabled
                 enableHerdr = sel.herdrEnabled
                 enableZmx = sel.zmxEnabled
@@ -3939,5 +3948,5 @@ extension SSHConnectionView {
 }
 
 #Preview {
-    SSHConnectionView(initialConfig: nil) { _, _ in }
+    SSHConnectionView(onConnect: { _, _ in })
 }
