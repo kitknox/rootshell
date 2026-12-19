@@ -41,6 +41,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
 
     func terminalSessionWillChange() {
         state.initialSSHFailure = nil
+        muxAutoStartFallback = .init(saved: muxAutoStartFallback.persistedValue)
         resetTypingPrediction()
         invalidateWritingAssistance(resetDocument: true)
         outputPipeline.resetURLRequestObserver()
@@ -56,7 +57,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
     /// `outputHandler` did. Runs on the session's background queue — no main
     /// actor hop on the hot output path.
     func makeSessionOutputSink() -> @Sendable (Data) -> Void {
-        outputPipeline.makeSessionOutputSink(
+        let base = outputPipeline.makeSessionOutputSink(
             useOutputCoalescer: shouldUseOutputCoalescer,
             keepsReplaysWhole: isRexPane,
             terminalUUID: uuid,
@@ -68,6 +69,23 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
                 }
             }
         )
+        let isMosh = connectionConfig.isMosh
+        guard let session,
+              let expected = connectionConfig.sshConfigForHistory?.muxAutoStart(isMosh: isMosh)?.fallback else {
+            return base
+        }
+        let sessionID = ObjectIdentifier(session)
+        let scanner = OSAllocatedUnfairLock(initialState: MuxAutoStartFallbackScanner(expected: expected, isMosh: isMosh))
+        return { [weak self] data in
+            let fellBack = scanner.withLock { $0.consume(data) }
+            base(data)
+            guard fellBack else { return }
+            Task { @MainActor [weak self] in
+                // A reconnect may have adopted another session since this read.
+                guard let self, let current = self.session, ObjectIdentifier(current) == sessionID else { return }
+                self.noteMuxAutoStartFallback(expected)
+            }
+        }
     }
 
     func sessionDidChangeTitle(_ title: String) {
