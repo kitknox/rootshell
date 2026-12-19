@@ -701,11 +701,20 @@ struct SSHConnectionView: View {
         }
     }
     
+    // Resigning terminal focus can synchronously build this sheet on iPad.
+    // Give the form and advanced options separate body evaluations so their
+    // large SwiftUI temporaries don't share the navigation builders' stack.
+    private struct DeferredSSHContent<Content: View>: View {
+        let content: () -> Content
+
+        var body: some View { content() }
+    }
+
     private var sshConnectionContent: some View {
         VStack(spacing: 0) {
             sshQuickConnectSection
             compactOpenAsHeader
-            sshFormContent
+            DeferredSSHContent { sshFormContent }
         }
     }
     
@@ -754,7 +763,7 @@ struct SSHConnectionView: View {
             
             sshServerSection
             sshAuthenticationSection
-            sshAdvancedSection
+            DeferredSSHContent { sshAdvancedSection }
             
             if canSaveAsProfile {
                 Section {
