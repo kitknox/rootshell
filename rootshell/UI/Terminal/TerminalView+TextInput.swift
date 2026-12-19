@@ -153,6 +153,7 @@ extension Ghostty.TerminalView {
     /// their absence only settles it. The settle deadline is liveness, never
     /// authority: replace validation is stamped, not timed.
     func syncDictationSessionWithSignals() {
+        finishHardwareTextChange()
         let session = correctionContext.dictation
         if hasLiveDictationSignal {
             if session?.phase != .receiving { mutateInputDocument(.dictationBegan) }

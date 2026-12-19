@@ -1011,7 +1011,7 @@ extension Ghostty.TerminalView {
                 // Notify that input was received (for scroll-to-bottom behavior)
                 NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
 
-                notifyInputDelegateOfExternalChange {
+                mutateHardwareText(characters) {
                     sendUserInput(data, documentMutation: .text(characters, eligible: false))
                 }
 
@@ -1125,12 +1125,60 @@ extension Ghostty.TerminalView {
         specialKeyPressModifiers.removeAll()
     }
 
+    /// On Catalyst, textDidChange can occupy the main thread for longer
+    /// than the shell round trip. Bracket the whole burst as one edit so
+    /// UIKit sees the old caret before typing and the new one after the echo.
+    private func mutateHardwareText(_ text: String, _ mutation: () -> Void) {
+        #if targetEnvironment(macCatalyst)
+        if TerminalCorrectionContext.isPrintable(text), markedTextString == nil,
+           !hasActiveKoreanComposition, correctionContext.dictation == nil,
+           isFirstResponder, window != nil, !Ghostty.isSecureDrawProhibitedAtomic,
+           let delegate = inputDelegate {
+            if pendingHardwareTextChange == nil {
+                delegate.textWillChange(self)
+                delegate.selectionWillChange(self)
+                // A will-change callback may itself hand off the responder.
+                // Never queue the matching completion on the new delegate.
+                guard inputDelegate === delegate, isFirstResponder, window != nil else {
+                    mutation()
+                    delegate.selectionDidChange(self)
+                    delegate.textDidChange(self)
+                    return
+                }
+                let completion = DispatchWorkItem { [weak self] in self?.finishHardwareTextChange() }
+                pendingHardwareTextChange = completion
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60, execute: completion)
+            }
+            mutation()
+            return
+        }
+        #endif
+        notifyInputDelegateOfExternalChange(mutation)
+    }
+
+    /// Finish before another input operation or a delegate handoff. Clear
+    /// the pending work first because UIKit can call back into the view.
+    func finishHardwareTextChange() {
+        #if targetEnvironment(macCatalyst)
+        guard let completion = pendingHardwareTextChange else { return }
+        pendingHardwareTextChange = nil
+        completion.cancel()
+        guard !Ghostty.isSecureDrawProhibitedAtomic else {
+            writingAssistanceRequeryDeferred = true
+            return
+        }
+        guard let delegate = inputDelegate else { return }
+        delegate.selectionDidChange(self)
+        delegate.textDidChange(self)
+        #endif
+    }
+
     func startKeyRepeat(for press: UIPress, sequence: String) {
         let data = Data(sequence.utf8)
         let isBackspace = (sequence == "\u{7F}")
         keyRepeatManager.start(for: press) { [weak self] in
             guard let self, let timer = self.keyRepeatManager.timer else { return }
-            self.notifyInputDelegateOfExternalChange {
+            self.mutateHardwareText(sequence) {
                 // A will-change callback can end this repeat before the send.
                 guard timer.isValid else { return }
                 if isBackspace {
@@ -1181,7 +1229,7 @@ extension Ghostty.TerminalView {
               deleting || TerminalCorrectionContext.isPrintable(text) else { return true }
         return acceptTerminalKey(deleting ? .keyboardDeleteOrBackspace : nil, text: text) { terminal in
             guard let timer = terminal.keyRepeatManager.timer else { return }
-            terminal.notifyInputDelegateOfExternalChange {
+            terminal.mutateHardwareText(text) {
                 guard timer.isValid else { return }
                 terminal.sendUserInput(Data(text.utf8), documentMutation: deleting
                     ? .backspace(eligible: false) : .text(text, eligible: false))
