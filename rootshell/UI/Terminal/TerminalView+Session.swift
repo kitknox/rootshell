@@ -567,6 +567,20 @@ extension Ghostty.TerminalView {
 // MARK: - Post-Ready Session Behavior
 
 extension Ghostty.TerminalView {
+    /// The PTY is a shell. Drop only the binding installed for this launch.
+    func noteMuxAutoStartFallback(_ type: MultiplexerType) {
+        let tssh = TmuxController.gatewayTrzszSession(for: session)
+        guard tssh?.wasResumed != true, (session as? MoshSession)?.wasResumed != true else { return }
+        multiplexerAutoStartFellBack = true
+        if rawMultiplexer?.type == type { rawMultiplexer = nil }
+        if passthroughMultiplexer?.type == type { passthroughMultiplexer = nil }
+        if type == .tmux, connectionConfig.sshConfigForHistory?.tmuxAutoMode == .control {
+            tssh?.disableControlModeKeepPendingInput()
+        }
+        AgentAttentionCenter.shared.topologyDidChange()
+        NotificationCenter.default.post(name: .muxAutoStartDidFallback, object: self, userInfo: ["type": type])
+    }
+
     /// Records a multiplexer this connection is configured to start, so agent
     /// detection can stand down on a surface that will hold many logical
     /// windows. Deliberately separate from `sendLaunchCommandIfConfigured`,
@@ -574,6 +588,7 @@ extension Ghostty.TerminalView {
     /// multiplexer is still running, so the binding must survive those paths.
     /// (id=agent-attention-raw-mux)
     func applyConfiguredMultiplexerBinding() {
+        guard !multiplexerAutoStartFellBack else { return }
         guard let sshConfig = connectionConfig.sshConfigForHistory else { return }
 
         if let target = sshConfig.muxResumeTarget {

@@ -755,7 +755,7 @@ struct SSHConfig: Codable, Hashable {
         if let custom = tmuxGlobalCustomCommand {
             return custom
         }
-        return tmuxExecCommandLine(sessionName: tmuxGlobalSessionName, controlMode: false)
+        return MuxAutoStart.tmux(sessionName: tmuxGlobalSessionName, controlMode: false).command
     }
 
     /// Non-empty "tmuxCustomCommand" setting, else nil.
@@ -777,15 +777,6 @@ struct SSHConfig: Codable, Hashable {
             return name
         }
         return "main"
-    }
-
-    /// Builds the `sh -c '...'` line that attaches to (or creates) a tmux
-    /// session, optionally in control mode (`-CC`), falling back to `$SHELL`
-    /// when tmux is missing. The session name must already be validated as
-    /// embeddable in the single-quoted command (see TmuxGatewaySessionStore).
-    static func tmuxExecCommandLine(sessionName: String, controlMode: Bool) -> String {
-        let cc = controlMode ? "-CC " : ""
-        return "sh -c '\(remoteExecPathPrefix)command -v tmux >/dev/null && exec tmux \(cc)new-session -A -s \(sessionName) || exec $SHELL'"
     }
 
     /// Session name to attach to for this connection. The profile's explicit
@@ -811,17 +802,6 @@ struct SSHConfig: Codable, Hashable {
     /// otherwise the global remote default from Settings.
     var effectiveTerminalType: String {
         TerminalTypeSettings.resolveRemote(terminalType)
-    }
-
-    /// Per-connection variant of `tmuxExecCommand`: uses the per-connection
-    /// session name and the connection's `tmuxAutoMode` (regular vs `-CC`
-    /// control mode). A custom "tmuxCustomCommand" still wins.
-    var tmuxExecCommandForConnection: String {
-        if let custom = Self.tmuxGlobalCustomCommand {
-            return custom
-        }
-        return Self.tmuxExecCommandLine(sessionName: tmuxSessionNameForConnection,
-                                        controlMode: tmuxAutoMode == .control)
     }
 
     /// Globally-configured herdr session name. Empty means the default
@@ -852,14 +832,6 @@ struct SSHConfig: Codable, Hashable {
 
     static func isEmbeddableZmxSessionName(_ name: String) -> Bool {
         isEmbeddableMultiplexerSessionName(name) && !name.hasPrefix("-")
-    }
-
-    /// Builds the `sh -c '...'` line that attaches to (or creates) a herdr
-    /// session, falling back to `$SHELL` when herdr is missing. herdr's bare
-    /// launch is attach-or-create, so no `-A` analogue is needed.
-    static func herdrExecCommandLine(sessionName: String) -> String {
-        let arg = isEmbeddableHerdrSessionName(sessionName) ? " --session \(sessionName)" : ""
-        return "sh -c '\(remoteExecPathPrefix)command -v herdr >/dev/null && exec herdr\(arg) || exec $SHELL'"
     }
 
     /// Builds the `sh -c '...'` line a control-mode exec channel runs: the
@@ -912,7 +884,8 @@ struct SSHConfig: Codable, Hashable {
         if let custom = herdrGlobalCustomCommand {
             return LoginShellCommand.runInLoginShell(custom, prependPATH: true)
         }
-        return herdrExecCommandLine(sessionName: herdrGlobalSessionName)
+        let name = herdrGlobalSessionName
+        return MuxAutoStart.herdr(sessionName: isEmbeddableHerdrSessionName(name) ? name : nil).command
     }
 
     /// Session name herdr auto-attach targets, for display and for the
@@ -936,15 +909,6 @@ struct SSHConfig: Codable, Hashable {
         return Self.isEmbeddableHerdrSessionName(raw) ? raw : "default"
     }
 
-    /// Per-connection variant of `herdrExecCommand`. A custom
-    /// "herdrCustomCommand" still wins.
-    var herdrExecCommandForConnection: String {
-        if let custom = Self.herdrGlobalCustomCommand {
-            return LoginShellCommand.runInLoginShell(custom, prependPATH: true)
-        }
-        return Self.herdrExecCommandLine(sessionName: herdrRawSessionNameForConnection)
-    }
-
     // MARK: - zmx auto-start
 
     /// zmx has no default-session concept: `zmx attach` with no name is an
@@ -964,21 +928,13 @@ struct SSHConfig: Codable, Hashable {
         return custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : custom
     }
 
-    /// Builds the attach-or-create command, falling back to `$SHELL`.
-    static func zmxExecCommandLine(sessionName: String) -> String {
-        let name = isEmbeddableZmxSessionName(sessionName) ? sessionName : zmxDefaultSessionName
-        // Listed names already contain any configured session prefix.
-        return "sh -c '\(remoteExecPathPrefix)command -v zmx >/dev/null"
-            + " && ZMX_SESSION_PREFIX= exec zmx attach \(name)"
-            + " || exec $SHELL'"
-    }
-
     /// Shared zmx exec command used by all session types.
     static var zmxExecCommand: String {
         if let custom = zmxGlobalCustomCommand {
             return custom
         }
-        return zmxExecCommandLine(sessionName: zmxGlobalSessionName)
+        let name = zmxGlobalSessionName
+        return MuxAutoStart.zmx(sessionName: isEmbeddableZmxSessionName(name) ? name : zmxDefaultSessionName).command
     }
 
     /// The auto-start session, or nil when a custom command makes it unknowable.
@@ -988,15 +944,6 @@ struct SSHConfig: Codable, Hashable {
         }
         let raw = multiplexerSessionNameOverride ?? Self.zmxGlobalSessionName
         return Self.isEmbeddableZmxSessionName(raw) ? raw : Self.zmxDefaultSessionName
-    }
-
-    /// Per-connection variant of `zmxExecCommand`. A custom "zmxCustomCommand"
-    /// still wins.
-    var zmxExecCommandForConnection: String {
-        if let custom = Self.zmxGlobalCustomCommand {
-            return custom
-        }
-        return Self.zmxExecCommandLine(sessionName: multiplexerSessionNameOverride ?? Self.zmxGlobalSessionName)
     }
 
     /// Session name the given picker selection would attach to, for the editor
@@ -1075,32 +1022,38 @@ struct SSHConfig: Codable, Hashable {
         return InitialDirectoryCommand.moshSessionCommand(directory: initialDirectory, wrapping: baseMoshSessionCommand)
     }
 
-    /// Remote command takes precedence over profile launch command and
-    /// multiplexer auto-start; precedence among multiplexers is tmux, then
-    /// herdr, then zmx.
+    /// Resolve the command and its fallback together. An explicit attachment,
+    /// remote command or initial PTY command replaces auto-start altogether.
+    func muxAutoStart(isMosh: Bool) -> MuxAutoStart? {
+        guard muxResumeTarget == nil, remoteCommand?.isEmpty != false, initialLaunchCommand == nil else { return nil }
+        if tmuxAutoEnable {
+            if let custom = Self.tmuxGlobalCustomCommand { return MuxAutoStart(custom: custom) }
+            // Mosh cannot carry a tmux control stream.
+            return .tmux(sessionName: tmuxSessionNameForConnection, controlMode: !isMosh && tmuxAutoMode == .control)
+        }
+        if herdrAutoEnable {
+            // SSH control mode runs beside the shell on a separate exec channel.
+            guard isMosh || !herdrControlModeEnabled else { return nil }
+            if let custom = Self.herdrGlobalCustomCommand {
+                return MuxAutoStart(custom: LoginShellCommand.runInLoginShell(custom, prependPATH: true))
+            }
+            let name = herdrRawSessionNameForConnection
+            return .herdr(sessionName: Self.isEmbeddableHerdrSessionName(name) ? name : nil)
+        }
+        if zmxAutoEnable {
+            if let custom = Self.zmxGlobalCustomCommand { return MuxAutoStart(custom: custom) }
+            let name = multiplexerSessionNameOverride ?? Self.zmxGlobalSessionName
+            return .zmx(sessionName: Self.isEmbeddableZmxSessionName(name) ? name : Self.zmxDefaultSessionName)
+        }
+        return nil
+    }
+
     private var baseExecCommand: String? {
         if let muxResumeTarget { return muxResumeTarget.execCommand }
         if let remoteCommand, !remoteCommand.isEmpty {
             return Self.command(remoteCommand, applying: remoteCommandPolicy)
         }
-        if let initialLaunchCommand {
-            return initialLaunchCommand
-        }
-        if tmuxAutoEnable {
-            return tmuxExecCommandForConnection
-        }
-        if herdrAutoEnable {
-            // Control mode leaves the pty on the user's shell; the control
-            // channel is opened separately once the session is ready.
-            if herdrControlModeEnabled {
-                return nil
-            }
-            return herdrExecCommandForConnection
-        }
-        if zmxAutoEnable {
-            return zmxExecCommandForConnection
-        }
-        return nil
+        return initialLaunchCommand ?? muxAutoStart(isMosh: false)?.command
     }
 
     private var baseMoshSessionCommand: String {
@@ -1112,22 +1065,7 @@ struct SSHConfig: Codable, Hashable {
         if let initialLaunchCommand {
             return "sh -lc \(Self.shellSingleQuote(initialLaunchCommand))"
         }
-        if tmuxAutoEnable {
-            // Control mode (`-CC`) can't survive Mosh's state-sync transport, so
-            // always launch a regular session here regardless of the stored mode.
-            if let custom = Self.tmuxGlobalCustomCommand {
-                return custom
-            }
-            return Self.tmuxExecCommandLine(sessionName: tmuxSessionNameForConnection, controlMode: false)
-        }
-        if herdrAutoEnable {
-            // herdr has no control mode; the same exec line works under Mosh.
-            return herdrExecCommandForConnection
-        }
-        if zmxAutoEnable {
-            return zmxExecCommandForConnection
-        }
-        return "$SHELL -l"
+        return muxAutoStart(isMosh: true)?.command ?? "$SHELL -l"
     }
 }
 
