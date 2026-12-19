@@ -129,10 +129,12 @@ nonisolated struct QuickConnectSSHCommand {
         if (3...4).contains(tokens.count), !tokens[1].text.hasPrefix("-"),
            tokens[2].text.lowercased() == "via" { return nil }
         var args = SSHCommandLine.splitOptions(tokens.map(\.text), switches: "A", options: "ilpJoLRD").tokens.dropFirst()
+        // Like OpenSSH, the first value given for an option wins, and options
+        // override the user and port written in the destination.
         var user: String?
         var port: Int?
         var identity: String?
-        var hops: [ProxyJumpSpec] = []
+        var hops: [ProxyJumpSpec]?
         var agent = false
         var forwards: [PortForwardConfig.PortForward] = []
         while let flag = args.first, flag.hasPrefix("-") {
@@ -161,13 +163,21 @@ nonisolated struct QuickConnectSSHCommand {
                 guard let number = Int(value), (1...65535).contains(number) else {
                     throw ParseError(String(localized: "Enter a port between 1 and 65535."))
                 }
-                port = number
+                port = port ?? number
             case "-l", "user":
-                user = value
+                user = user ?? value
             case "-i", "identityfile":
+                // OpenSSH offers every identity. The form holds one key.
+                guard identity == nil || identity == value else {
+                    throw ParseError(String(localized: "Quick Connect imports one identity file. Remove the others."))
+                }
                 identity = value
             case "-J", "proxyjump":
-                if value.lowercased() == "none" {
+                if hops != nil {
+                    guard flag == "-o" else {
+                        throw ParseError(String(localized: "Use one -J and separate jump hosts with commas."))
+                    }
+                } else if value.lowercased() == "none" {
                     hops = []
                 } else if let chain = ProxyJumpSpec.parseList(value) {
                     hops = chain
@@ -190,8 +200,8 @@ nonisolated struct QuickConnectSSHCommand {
         guard args.isEmpty else {
             throw ParseError(String(localized: "Remove the remote command or add it under Terminal Options."))
         }
-        destination.username = destination.username ?? user
-        destination.port = destination.port ?? port
-        return Self(destination: destination, hops: hops, identityFile: identity, forwardAgent: agent, forwards: forwards)
+        destination.username = user ?? destination.username
+        destination.port = port ?? destination.port
+        return Self(destination: destination, hops: hops ?? [], identityFile: identity, forwardAgent: agent, forwards: forwards)
     }
 }

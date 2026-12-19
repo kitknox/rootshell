@@ -32,6 +32,25 @@ final class QuickConnectTests: XCTestCase {
         XCTAssertEqual(parsed.forwards.map(\.specString), ["8080:app:80", "9000:db:90", "1080"])
     }
 
+    func testRepeatedOptionsResolveLikeOpenSSH() throws {
+        let ports = try XCTUnwrap(QuickConnectSSHCommand.parse("ssh -p 2222 -p 2200 -o Port=2201 deploy@app.example"))
+        XCTAssertEqual(ports.destination.port, 2222)
+
+        let users = try XCTUnwrap(QuickConnectSSHCommand.parse("ssh -l bob -o User=carol -p 2222 ssh://alice@app.example:2200"))
+        XCTAssertEqual(users.destination, ProxyJumpSpec(host: "app.example", port: 2222, username: "bob"))
+
+        let jump = try XCTUnwrap(QuickConnectSSHCommand.parse("ssh -J ops@first -o ProxyJump=ops@second host"))
+        XCTAssertEqual(jump.hops.map(\.host), ["first"])
+        let direct = try XCTUnwrap(QuickConnectSSHCommand.parse("ssh -o ProxyJump=none -o ProxyJump=ops@second host"))
+        XCTAssertTrue(direct.hops.isEmpty)
+
+        XCTAssertEqual(try XCTUnwrap(QuickConnectSSHCommand.parse("ssh -i work -o IdentityFile=work host")).identityFile, "work")
+        for input in ["ssh -J ops@first -J ops@second host", "ssh -o ProxyJump=ops@first -J ops@second host",
+                      "ssh -i work -i home host"] {
+            XCTAssertThrowsError(try QuickConnectSSHCommand.parse(input), input)
+        }
+    }
+
     func testOtherQuickConnectSyntaxStaysWithOriginalParser() throws {
         for input in ["!work", "ssh !work", "ssh user@host via ops@jump", "user@host:2222",
                       "ssh://user@host", "vnc://desktop", "tssh user@host", "mosh user@host"] {
