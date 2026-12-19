@@ -1582,7 +1582,11 @@ extension Ghostty {
         var markedTextSelectedRange: NSRange = NSRange(location: NSNotFound, length: 0)
         var markedTextStyle: [NSAttributedString.Key: Any]?
         var koreanCompositionModel = TerminalKoreanCompositionModel()
-        var inputDelegate: (any UITextInputDelegate)?
+        var inputDelegate: (any UITextInputDelegate)? {
+            willSet {
+                if inputDelegate !== newValue { finishHardwareTextChange() }
+            }
+        }
         lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
 
         /// Tracks what iOS thinks the editable text contains, so UITextInput
@@ -1601,7 +1605,7 @@ extension Ghostty {
         var lastWritingAssistanceInputMode: UITextInputMode?
         var writingAssistanceRequeryPending = false
         #if targetEnvironment(macCatalyst)
-        var pendingHardwareTextRequery: (document: UInt64, delegate: ObjectIdentifier)?
+        var pendingHardwareTextChange: DispatchWorkItem?
         #endif
         /// A document notification skipped under the secure-draw latch;
         /// replayed on didBecomeActive.
@@ -1649,8 +1653,9 @@ extension Ghostty {
 
         /// Notifies iOS's text input system that our document changed externally.
         /// UIKit brackets insertText/deleteBackward/replace itself. Mac hardware
-        /// text can also request a single requery after a burst of edits.
+        /// edits share one pair of notifications per burst.
         func notifyInputDelegateOfExternalChange(_ mutation: () -> Void) {
+            finishHardwareTextChange()
             // The keyboard redraws in response, which lands in the lock
             // snapshot (FrontBoard 0x2BAD45EC). Replay once unlocked.
             guard !Ghostty.isSecureDrawProhibitedAtomic else {
@@ -4142,6 +4147,13 @@ extension Ghostty {
         // Ghostty's Metal renderer creates and manages its own CAMetalLayer,
         // which it adds as a sublayer to our view's default layer (per Metal.zig iOS path)
         
+        #if targetEnvironment(macCatalyst)
+        override func willMove(toWindow newWindow: UIWindow?) {
+            if newWindow !== window { finishHardwareTextChange() }
+            super.willMove(toWindow: newWindow)
+        }
+        #endif
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
 

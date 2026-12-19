@@ -144,6 +144,11 @@ extension Ghostty.TerminalView {
     }
 
     func requestWritingAssistanceRequery() {
+        #if targetEnvironment(macCatalyst)
+        // Trimming a long append changes documentGeneration too. The
+        // pending did-change callbacks already cover the new document.
+        guard pendingHardwareTextChange == nil else { return }
+        #endif
         guard !writingAssistanceRequeryPending else { return }
         writingAssistanceRequeryPending = true
         DispatchQueue.main.async { [weak self] in
@@ -154,6 +159,12 @@ extension Ghostty.TerminalView {
             // input session; notifying the old delegate starts unnecessary
             // keyboard work and can query the wrong document during the switch.
             guard self.isFirstResponder, self.window != nil else { return }
+            #if targetEnvironment(macCatalyst)
+            // A requery queued by an earlier edit (for example Backspace)
+            // can run after the next burst starts. Its completion will
+            // already report the latest document.
+            guard self.pendingHardwareTextChange == nil else { return }
+            #endif
             // Suggestion rebuilds draw into the keyboard window (0x2BAD45EC).
             guard !Ghostty.isSecureDrawProhibitedAtomic else {
                 self.writingAssistanceRequeryDeferred = true
@@ -185,6 +196,18 @@ extension Ghostty.TerminalView {
 
     @discardableResult
     func mutateInputDocument(_ mutation: TerminalCorrectionContext.Mutation, requery: Bool = true) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        if pendingHardwareTextChange != nil {
+            switch mutation {
+            case .text, .invalidate, .dictationEnded:
+                // A raw press revokes assistance and ends dictation before
+                // appending. Neither changes a hardware-only document.
+                break
+            default:
+                finishHardwareTextChange()
+            }
+        }
+        #endif
         let generation = correctionContext.generation
         let documentGeneration = correctionContext.documentGeneration
         let hadSelection = writingAssistanceSelection != nil
