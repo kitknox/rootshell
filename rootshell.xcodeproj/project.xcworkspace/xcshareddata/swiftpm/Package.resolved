@@ -78,8 +78,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/ios_system-rootshell.git",
       "state" : {
-        "revision" : "c18ebd2f69c3a22f379875832bac37970548a6ba",
-        "version" : "0.1.5"
+        "revision" : "a68aa1add118d0836c8a3b0913a675dad2075f67",
+        "version" : "0.1.6"
       }
     },
     {
@@ -96,8 +96,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/joe-rootshell.git",
       "state" : {
-        "revision" : "fcbf4fd0ed6df9aa9f780b94481380f8957982e0",
-        "version" : "0.1.6"
+        "revision" : "4430348a1f63ab1a31d873da64fadf771dc5661b",
+        "version" : "0.1.7"
       }
     },
     {
