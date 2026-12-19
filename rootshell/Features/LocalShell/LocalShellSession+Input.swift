@@ -1505,7 +1505,7 @@ extension LocalShellSession {
             return
         }
 
-        // Non-intercepted git: apply `--color=always` injection and `bat`
+        // Non-intercepted git: apply `--color=always` injection and Git
         // auto-paging directly on argv, POSIX-escape each field for ios_system,
         // and dispatch via `runExternalCommand` — same behaviour as the
         // top-level git branch, minus the naive-split hazard.
@@ -1646,14 +1646,13 @@ extension LocalShellSession {
         }
     }
 
-    /// Subcommands that route through `bat` for auto-paging when the output
-    /// would otherwise go to the terminal. Must stay in sync with
-    /// `LocalShellSession+Git.pagedSubcommands`.
+    /// Subcommands that route through `git-pager` for auto-paging when the output
+    /// would otherwise go to the terminal.
     nonisolated static let gitPagedSubcommands: Set<String> = ["diff", "log", "blame", "reflog"]
 
     /// argv-based twin of `LocalShellSession+Git.prepareGitForIOSSystem`.
     /// Injects `--color=always` (unless the user already specified a colour
-    /// flag), pipes paged subcommands through `bat`, and POSIX-escapes each
+    /// flag), pipes paged subcommands through `git-pager`, and POSIX-escapes each
     /// field for ios_system's own tokeniser. Called from `preExpandAndRoute`
     /// where we already have argv; avoids the naive space-split that corrupts
     /// rebuilt strings containing quoted whitespace.
@@ -1720,7 +1719,7 @@ extension LocalShellSession {
            gitPagedSubcommands.contains(sub),
            !hasNoPager,
            !hasPipeOrRedirect {
-            result += " | bat --paging=always --color=never --style=plain --wrap=never"
+            result += " | git-pager"
         }
 
         return result

@@ -79,6 +79,19 @@ extension LocalShellSession {
                     failures.append("non-output shell operator disabled Git terminal options")
                 }
             }
+            for subcommand in ["log", "diff", "blame", "reflog"] {
+                let argv = ["git", subcommand]
+                let raw = Self.preparedGitCommandForIOSSystem(argv.joined(separator: " "))
+                let expanded = Self.prepareGitArgvForIOSSystem(argv)
+                if !raw.hasSuffix(" | git-pager") || !expanded.hasSuffix(" | git-pager") {
+                    failures.append("git \(subcommand) did not select the session-sized pager")
+                }
+            }
+            for command in ["git --no-pager log", "git log | cat", "git log > history"] {
+                if Self.preparedGitCommandForIOSSystem(command).contains("git-pager") {
+                    failures.append("unexpected pager for \(command)")
+                }
+            }
             let succeeded = failures.isEmpty
             let lines: [String]
             if succeeded {

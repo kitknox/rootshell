@@ -548,6 +548,13 @@
 		<string></string>
 		<string>file</string>
 	</array>
+	<key>git-pager</key>
+	<array>
+		<string>MAIN</string>
+		<string>git_pager_main</string>
+		<string></string>
+		<string>file</string>
+	</array>
 	<key>rg</key>
 	<array>
 		<string>ripgrep_ios.framework/ripgrep_ios</string>

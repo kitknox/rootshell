@@ -183,7 +183,7 @@ extension LocalShellSession {
 
     // MARK: - Pager
 
-    /// Launch bat as a pager for buffered git output.
+    /// Launch the pager for buffered git output.
     private func launchPagerForGitOutput(_ output: String) {
         // Normalize line endings for file storage
         let normalized = output.replacingOccurrences(of: "\r\n", with: "\n")
@@ -202,7 +202,7 @@ extension LocalShellSession {
             return
         }
 
-        // Switch to localShell mode so commandStdin routing works for bat (q, space, arrows)
+        // Switch to localShell mode so commandStdin routing works for the pager (q, space, arrows)
         sessionMode = .localShell
         onTitleChange?("git (pager)")
 
@@ -212,9 +212,9 @@ extension LocalShellSession {
                 return
             }
 
-            self.runExternalCommand("bat --paging=always --color=never --style=plain --wrap=never \"\(tempPath)\"")
+            self.runExternalCommand("git-pager \"\(tempPath)\"")
 
-            // Clean up temp file after bat exits
+            // Clean up temp file after the pager exits
             try? FileManager.default.removeItem(atPath: tempPath)
         }
     }
@@ -738,14 +738,13 @@ extension LocalShellSession {
         // whitespace (for example '/tmp/source  repo').
         var result = Self.injectGitOptions(injectedOptions, into: command)
 
-        // Auto-paging: append bat for paged subcommands when output goes to terminal
-        let pagedSubcommands: Set<String> = ["diff", "log", "blame", "reflog"]
+        // Auto-paging: append the pager for paged subcommands when output goes to terminal
         let hasNoPager = tokens.contains("--no-pager")
         if let sub = subcommand,
-           pagedSubcommands.contains(sub),
+           gitPagedSubcommands.contains(sub),
            !hasNoPager,
            !hasPipeOrRedirect {
-            result += " | bat --paging=always --color=never --style=plain --wrap=never"
+            result += " | git-pager"
         }
 
         return result
