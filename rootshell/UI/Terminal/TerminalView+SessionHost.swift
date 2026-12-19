@@ -41,7 +41,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
 
     func terminalSessionWillChange() {
         state.initialSSHFailure = nil
-        multiplexerAutoStartFellBack = false
+        muxAutoStartFallback = .init(saved: muxAutoStartFallback.persistedValue)
         resetTypingPrediction()
         invalidateWritingAssistance(resetDocument: true)
         outputPipeline.resetURLRequestObserver()

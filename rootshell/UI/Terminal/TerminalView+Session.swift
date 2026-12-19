@@ -571,7 +571,7 @@ extension Ghostty.TerminalView {
     func noteMuxAutoStartFallback(_ type: MultiplexerType) {
         let tssh = TmuxController.gatewayTrzszSession(for: session)
         guard tssh?.wasResumed != true, (session as? MoshSession)?.wasResumed != true else { return }
-        multiplexerAutoStartFellBack = true
+        muxAutoStartFallback = .shell
         if rawMultiplexer?.type == type { rawMultiplexer = nil }
         if passthroughMultiplexer?.type == type { passthroughMultiplexer = nil }
         if type == .tmux, connectionConfig.sshConfigForHistory?.tmuxAutoMode == .control {
@@ -588,7 +588,9 @@ extension Ghostty.TerminalView {
     /// multiplexer is still running, so the binding must survive those paths.
     /// (id=agent-attention-raw-mux)
     func applyConfiguredMultiplexerBinding() {
-        guard !multiplexerAutoStartFellBack else { return }
+        let resumed = TmuxController.gatewayTrzszSession(for: session)?.wasResumed == true
+            || (session as? MoshSession)?.wasResumed == true
+        muxAutoStartFallback.sessionReady(resumed: resumed)
         guard let sshConfig = connectionConfig.sshConfigForHistory else { return }
 
         if let target = sshConfig.muxResumeTarget {
@@ -602,6 +604,8 @@ extension Ghostty.TerminalView {
             }
             return
         }
+
+        guard muxAutoStartFallback != .shell else { return }
 
         // Keep zmx's transparent identity separate from raw multiplexer
         // bindings, since raw bindings also suppress agent attention.

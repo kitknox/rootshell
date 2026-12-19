@@ -646,6 +646,7 @@ extension MainView {
             terminalView.setWindowActive(isWindowFocused)
             terminalView.userOverrideTitle = leafData.userOverrideTitle
             terminalView.restoredTrzszLastConnectedAt = leafData.trzszLastConnectedAt
+            terminalView.muxAutoStartFallback = .init(saved: leafData.muxAutoStartFellBack)
             // Remember if this leaf was a live tmux -CC gateway so the session
             // resume path can re-enter control mode (maybeResumeTmuxControlMode).
             terminalView.restoredWasTmuxGateway = (leafData.wasTmuxGateway ?? false) && connectionConfig.isTrzsz

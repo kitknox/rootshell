@@ -721,8 +721,7 @@ extension Ghostty {
         /// attention or depend on alternate-screen ownership.
         var passthroughMultiplexer: RawMultiplexerBinding?
 
-        /// The missing-binary notice can arrive before the session-ready callback.
-        var multiplexerAutoStartFellBack = false
+        var muxAutoStartFallback = MuxAutoStartFallbackState()
 
         nonisolated(unsafe) var tmuxDetachInProgressAtomic: Bool = false
 
