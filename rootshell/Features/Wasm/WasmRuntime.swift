@@ -46,6 +46,7 @@ final class WasmRuntime: NSObject {
     /// not-yet-loaded WKWebView.
     private var readyContinuation: CheckedContinuation<Bool, Never>?
     private var hostReady: Bool = false
+    var reusable: Bool { hostReady && webView != nil && current == nil }
 
     /// Used by control messages from JS to mark a process complete.
     func processExit(processID: UUID, code: Int32) {
@@ -148,26 +149,32 @@ final class WasmRuntime: NSObject {
     #else
     /// Only the manager can select executable bytes. Workspace paths never reach the loader.
     func runTool(_ tool: WasmTool, arguments: [String], workspace: URL, input: Data,
-                 server: Bool, stdout: @escaping (Data) -> Void, stderr: @escaping (Data) -> Void) async throws -> Int32 {
+                 server: Bool, overlay: [String: String], stdout: @escaping (Data) -> Void, stderr: @escaping (Data) -> Void) async throws -> Int32 {
         guard current == nil else { throw ToolError("Runtime busy") }
-        let assets = try await WasmToolchainManager.shared.load(tool)
+        let linker = tool == .go && arguments.first == "link"
+        let assets = try await WasmToolchainManager.shared.load(tool, linker: linker)
         guard await ensureWebViewReady(timeout: 12), let localServer else {
             throw ToolError(lastBootstrapError ?? "WebKit host did not start")
         }
         defer { localServer.clearAssets() }
         try Task.checkCancellation()
-        let argv = ["/__tools/" + tool.command] + arguments
-        let env = ["PWD": server ? workspace.path : "/", "HOME": "/", "GOMAXPROCS": "1", "GOMEMLIMIT": "256MiB"]
+        let argv = tool == .typescript || tool == .esbuild ? ["/__tools/" + tool.command] + arguments : arguments
+        var env = ["PWD": server ? workspace.path : "/", "HOME": "/", "GOMAXPROCS": "1", "GOMEMLIMIT": "256MiB"]
+        if tool == .go {
+            env["GOOS"] = "wasip1"
+            env["GOARCH"] = "wasm"
+            env["GOROOT"] = "/usr/go"
+        }
         let proc = WasmProcess(wasmURL: tool.file, argv: argv, env: env, cwd: workspace, sandboxRoot: workspace)
         proc.fsHandles[3] = .init(url: workspace, handle: nil, isDirectory: true, isPreopen: true, preopenName: "/")
         proc.onStdout = stdout
         proc.onStderr = stderr
         var launch: [String: Any] = [
             "processID": proc.id.uuidString, "argv": argv, "env": env, "cwd": "/", "sandboxRoot": server ? workspace.path : "/",
-            "toolURL": localServer.publish(assets.module, extension: "wasm"), "digest": tool.moduleDigest,
-            "server": server, "input": input.base64EncodedString()
+            "toolURL": localServer.publish(assets.module, extension: "wasm"), "digest": linker ? tool.linkerDigest! : tool.moduleDigest,
+            "server": server, "overlay": overlay, "input": input.base64EncodedString()
         ]
-        if let sdk = assets.sdk { launch["sdkURL"] = localServer.publish(sdk, extension: "json") }
+        if let sdk = assets.sdk { launch["sdkURL"] = localServer.publish(sdk, extension: tool == .typescript ? "json" : "bin") }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: launch), as: UTF8.self)
         current = proc
         return await withCheckedContinuation { continuation in
@@ -498,7 +505,10 @@ extension WasmRuntime: WKNavigationDelegate {
         webView = nil
         localServer?.stop()
         localServer = nil
-        if let proc = current { processExit(processID: proc.id, code: 1) }
+        if let proc = current {
+            proc.onStderr?(Data("WebKit terminated the tool process. Retry the command.\n".utf8))
+            processExit(processID: proc.id, code: 1)
+        }
     }
 }
 

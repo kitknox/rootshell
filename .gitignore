@@ -14,5 +14,5 @@ rootshell/Resources/rootshellvpn.app/
 scripts/*.provisionprofile
 .DS_Store
 
-# Generated WASI development public key
-/Resources/Wasm/devtools-debug.pub
+# Optional Helix build settings linked to the local cache
+/.devtools-helix-*.xcconfig

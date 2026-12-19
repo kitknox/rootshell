@@ -28,6 +28,11 @@ OTHER_SWIFT_FLAGS = $(inherited) -D APPSTORE -D DISABLE_MFI_LIGHTNING
 // InputSourceCarbonShim.swift instead of importing Carbon.HIToolbox.
 OTHER_LDFLAGS[sdk=macosx*] = $(inherited) -framework Carbon
 
+// Reviewed developer tools only. The generic WASM command stays disabled.
+ROOTSHELL_ENABLE_DEVTOOLS[sdk=iphone*] = YES
+#include? "../.devtools-helix-iphonesimulator.xcconfig"
+#include? "../.devtools-helix-iphoneos.xcconfig"
+
 // Optional local HelixKit override for the iOS language server transport.
 // See scripts/wasm/build-helix.sh. Empty for stock builds.
 ROOTSHELL_TOOL_HELIX_YES_rootshell = $(ROOTSHELL_DEVTOOLS_HELIX_ARCHIVE)

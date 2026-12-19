@@ -50,6 +50,7 @@ self.onmessage = (ev) => {
 
     try {
         tool = msg.tool;
+        if (tool) tool.overlay = msg.overlay || {};
         readiness = msg.readiness;
         const mod = tool ? tool.module : new WebAssembly.Module(b64ToBytes(msg.wasm));
         const imports = tool ? { wasi_snapshot_preview1: wasiPreview1Imports() } : buildImports();
@@ -181,34 +182,73 @@ function awaitReply(expectedCallID) {
     }
 }
 
-// Read-only bundled declarations. Keep repeated library reads out of the Swift IPC path.
+// Signed read-only SDK. File handles keep slices of shared bytes, including
+// library archives, so large reads never cross the JSON syscall channel.
 const declarations = new Map();
+const sdkDirs = new Map();
+// Clang deduplicates include directories and headers by (device, inode).
+const sdkInodes = new Map();
 let nextDeclaration = 0x40000000;
+function indexDirectories() {
+    if (Object.hasOwn(tool.index, "usr/local/lib/python3.15/encodings/__init__.py")) {
+        sdkDirs.set("usr/local/lib/python3.15/lib-dynload", new Map());
+    }
+    for (const name of Object.keys(tool.index)) {
+        const parts = name.split("/");
+        let dir = "";
+        for (let i = 0; i < parts.length; i++) {
+            if (!sdkDirs.has(dir)) sdkDirs.set(dir, new Map());
+            sdkDirs.get(dir).set(parts[i], i + 1 < parts.length);
+            dir += (dir ? "/" : "") + parts[i];
+        }
+    }
+}
+
 function sdkCall(op, p) {
     if (p.path !== undefined) {
-        const path = p.path.replace(/^\/?(?:\.\/)?/, "");
-        if (path !== "__tools" && !path.startsWith("__tools/")) return null;
-        const name = path.slice(8);
-        const directory = !name;
-        if (!directory && !Object.hasOwn(tool.sdk, name)) return { errno: 44 };
-        const bytes = new TextEncoder().encode(directory ? "" : tool.sdk[name]);
-        if (op === "path_filestat_get") return { errno: 0, type: directory ? 3 : 4, size: bytes.length };
+        let name = p.path.replace(/^\/?(?:\.\/)?/, "").replace(/\/+$/, "");
+        const base = declarations.get(p.dirfd);
+        if (base) name = base.name + "/" + name;
+        let directory, bytes;
+        if (Object.hasOwn(tool.overlay, name)) {
+            directory = false;
+            bytes = new TextEncoder().encode(tool.overlay[name]);
+        } else if (tool.index) {
+            if (name !== "usr" && !name.startsWith("usr/")) return null;
+            if (sdkDirs.size === 0) indexDirectories();
+            directory = sdkDirs.has(name);
+            const range = tool.index[name];
+            if (!directory && !range) return { errno: 44 };
+            bytes = directory ? new Uint8Array() : new Uint8Array(tool.bytes, range[0], range[1]);
+        } else {
+            if (name !== "__tools" && !name.startsWith("__tools/")) return null;
+            directory = name === "__tools";
+            if (!directory && !Object.hasOwn(tool.sdk, name.slice(8))) return { errno: 44 };
+            bytes = new TextEncoder().encode(directory ? "" : tool.sdk[name.slice(8)]);
+        }
+        if (!sdkInodes.has(name)) sdkInodes.set(name, sdkInodes.size + 2);
+        const ino = sdkInodes.get(name);
+        if (op === "path_filestat_get") return { errno: 0, ino, type: directory ? 3 : 4, size: bytes.length };
         if (op !== "path_open" || (p.oflags & 13)) return { errno: 2 };
         const fd = nextDeclaration++;
-        declarations.set(fd, { bytes, directory, position: 0 });
+        declarations.set(fd, { name, bytes, directory, position: 0, ino });
         return { errno: 0, fd };
     }
     const file = declarations.get(p.fd);
     if (!file) return null;
     switch (op) {
         case "fd_close": declarations.delete(p.fd); return { errno: 0 };
-        case "fd_filestat_get": return { errno: 0, type: file.directory ? 3 : 4, size: file.bytes.length };
+        case "fd_filestat_get": return { errno: 0, ino: file.ino, type: file.directory ? 3 : 4, size: file.bytes.length };
+        case "fd_readdir": {
+            const children = sdkDirs.get(file.name) || [];
+            return { errno: 0, entries: Array.from(children, ([name, isDir]) => ({ name, isDir })).slice(p.cookie) };
+        }
         case "fd_read":
         case "fd_pread": {
             const start = p.offset ?? file.position;
             const chunk = file.bytes.subarray(start, start + p.length);
             if (op === "fd_read") file.position += chunk.length;
-            return { errno: 0, data: bytesToB64(chunk) };
+            return { errno: 0, bytes: chunk };
         }
         case "fd_seek":
             file.position = (p.whence === 1 ? file.position : p.whence === 2 ? file.bytes.length : 0) + p.offset;
@@ -219,6 +259,10 @@ function sdkCall(op, p) {
 
 function callFs(op, params) {
     if (tool) {
+        if (params.fd <= 2) {
+            if (op === "fd_filestat_get") return { errno: 0, type: 2, size: 0 };
+            if (op === "fd_seek") return { errno: 70 }; // ESPIPE
+        }
         // Helix LSP messages use absolute file URIs. Present the same project
         // under its absolute name while keeping the broker rooted inside it.
         if (rootPath !== "/" && params.path !== undefined) {
@@ -355,7 +399,7 @@ function wasiPreview1Imports() {
         // ---- random ----
         random_get(ptr, len) {
             const out = new Uint8Array(memory.buffer, ptr, len);
-            crypto.getRandomValues(out);
+            for (let i = 0; i < len; i += 65536) crypto.getRandomValues(out.subarray(i, i + 65536));
             return 0;
         },
 
@@ -395,7 +439,7 @@ function wasiPreview1Imports() {
             } else {
                 const r = callFs("fd_read", { fd, length: wantTotal });
                 if (r.errno !== 0) return r.errno;
-                bytes = b64ToBytes(r.data || "");
+                bytes = r.bytes ?? b64ToBytes(r.data || "");
             }
             scatterIntoIovs(iovsPtr, iovsLen, bytes);
             new DataView(memory.buffer).setUint32(readPtr, bytes.length, true);
@@ -427,7 +471,7 @@ function wasiPreview1Imports() {
         fd_fdstat_get(fd, ptr) {
             // type=4 regular, type=3 dir, rights=all bits set
             const dv = new DataView(memory.buffer);
-            dv.setUint8(ptr, fd <= 2 ? 2 /* char dev */ : 4 /* regular */);
+            dv.setUint8(ptr, fd <= 2 ? 2 : (fd === 3 || declarations.get(fd)?.directory ? 3 : 4));
             dv.setUint16(ptr + 2, 0, true);   // flags
             dv.setBigUint64(ptr + 8, 0xFFFFFFFFFFFFFFFFn, true);
             dv.setBigUint64(ptr + 16, 0xFFFFFFFFFFFFFFFFn, true);
@@ -455,7 +499,7 @@ function wasiPreview1Imports() {
                 fd, offset: Number(offset), length: wantTotal,
             });
             if (r.errno !== 0) return r.errno;
-            const bytes = b64ToBytes(r.data || "");
+            const bytes = r.bytes ?? b64ToBytes(r.data || "");
             scatterIntoIovs(iovsPtr, iovsLen, bytes);
             new DataView(memory.buffer).setUint32(nreadPtr, bytes.length, true);
             return 0;
@@ -728,7 +772,7 @@ function rootshellSocketImports() {
         rootshell_socket_recv(fd, bufPtr, bufLen, recvOutPtr) {
             const r = callSocket("recv", { fd, maxLen: bufLen });
             if (r.errno !== 0) return r.errno;
-            const bytes = b64ToBytes(r.data || "");
+            const bytes = r.bytes ?? b64ToBytes(r.data || "");
             new Uint8Array(memory.buffer).set(bytes, bufPtr);
             new DataView(memory.buffer).setUint32(recvOutPtr, bytes.length, true);
             return 0;
@@ -745,7 +789,7 @@ function rootshellSocketImports() {
         rootshell_socket_recvfrom(fd, bufPtr, bufLen, addrPtr, addrLenIO, recvOutPtr) {
             const r = callSocket("recvfrom", { fd, maxLen: bufLen });
             if (r.errno !== 0) return r.errno;
-            const bytes = b64ToBytes(r.data || "");
+            const bytes = r.bytes ?? b64ToBytes(r.data || "");
             new Uint8Array(memory.buffer).set(bytes, bufPtr);
             new DataView(memory.buffer).setUint32(recvOutPtr, bytes.length, true);
             // Materialize the datagram's sender the BSD way. addrLenIO is
@@ -911,7 +955,7 @@ function scatterIntoIovs(iovsPtr, iovsLen, bytes) {
 function writeFilestat(ptr, r) {
     const dv = new DataView(memory.buffer);
     dv.setBigUint64(ptr + 0, 1n, true);                  // dev
-    dv.setBigUint64(ptr + 8, 1n, true);                  // ino
+    dv.setBigUint64(ptr + 8, BigInt(r.ino || 1), true); // ino
     dv.setUint8(ptr + 16, r.type | 0);                    // filetype
     dv.setBigUint64(ptr + 24, 1n, true);                  // nlink
     dv.setBigUint64(ptr + 32, BigInt(r.size || 0), true); // size

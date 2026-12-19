@@ -66,8 +66,18 @@ window.rootshellWasm = {
             if (launch.toolURL) {
                 if (cachedTool?.digest !== launch.digest) {
                     const module = await WebAssembly.compileStreaming(fetch(launch.toolURL));
-                    const sdk = launch.sdkURL ? await (await fetch(launch.sdkURL)).json() : {};
-                    cachedTool = { module, sdk, digest: launch.digest };
+                    const sdk = launch.sdkURL ? await fetch(launch.sdkURL) : null;
+                    if (sdk && !sdk.ok) throw new Error("Could not load verified SDK");
+                    if (launch.sdkURL?.endsWith(".bin")) {
+                        const image = await sdk.arrayBuffer();
+                        const length = new DataView(image).getUint32(0, true);
+                        const index = JSON.parse(new TextDecoder().decode(new Uint8Array(image, 4, length)));
+                        const bytes = new SharedArrayBuffer(image.byteLength - 4 - length);
+                        new Uint8Array(bytes).set(new Uint8Array(image, 4 + length));
+                        cachedTool = { module, index, bytes, digest: launch.digest };
+                    } else {
+                        cachedTool = { module, sdk: sdk ? await sdk.json() : {}, digest: launch.digest };
+                    }
                 }
                 tool = cachedTool;
             }
@@ -96,7 +106,7 @@ window.rootshellWasm = {
         worker.postMessage({
             kind: "start",
             processID, wasm, argv, env, cwd, sandboxRoot,
-            sab, tool, readiness,
+            sab, tool, readiness, overlay: launch.overlay,
         });
     },
 

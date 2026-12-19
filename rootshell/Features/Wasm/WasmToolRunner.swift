@@ -1,12 +1,13 @@
 #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
 import Foundation
 import os
+import UIKit
 
 /// Same argv and redirected byte streams for terminal, script and Merry processes.
 nonisolated enum WasmToolRunner {
-    static let names: Set<String> = ["toolchain", "esbuild", "tsc"]
+    static let names = Set(["toolchain"] + WasmTool.allCases.flatMap(\.commands))
     static var commands: Set<String> {
-        Set(["toolchain"] + WasmTool.allCases.filter(\.installed).map(\.command))
+        Set(["toolchain"] + WasmTool.allCases.filter(\.installed).flatMap(\.commands))
     }
 
     static func handles(_ argv: [String]) -> Bool {
@@ -45,7 +46,7 @@ nonisolated enum WasmToolRunner {
                     await io.deliver(Data(output.utf8), to: io.stdout)
                     status = 0
                 } else {
-                    guard let tool = WasmTool.allCases.first(where: { $0.command == argv[0] }) else { return }
+                    guard let tool = WasmTool.allCases.first(where: { $0.commands.contains(argv[0]) }) else { return }
                     let root = WasmPathSandbox.canonical(cwd)
                     guard allowedWorkspace(root) else {
                         throw ToolError("Change to a project inside Documents")
@@ -60,7 +61,15 @@ nonisolated enum WasmToolRunner {
                         throw ToolError("Unsupported background mode")
                     }
                     let input = server ? Data() : try await collect(io)
-                    status = try await WasmToolHost.shared.run(tool, args, root, input, server, io)
+                    let plan = try CompilerPlan(tool, argv, root)
+                    defer { plan.clean() }
+                    var last: Int32 = 0
+                    for step in plan.steps {
+                        try Task.checkCancellation()
+                        last = try await WasmToolHost.shared.run(tool, step, root, input, server, io)
+                        if last != 0 { break }
+                    }
+                    status = last
                 }
                 result.withLock { $0 = status }
             } catch {
@@ -141,6 +150,23 @@ final class WasmToolHost {
     static let shared = WasmToolHost()
     private var warm: (tool: WasmTool, runtime: WasmRuntime)?
     private var servers: [UUID: WasmRuntime] = [:]
+    private var eviction: Task<Void, Never>?
+    private var warning: NSObjectProtocol?
+
+    private init() {
+        warning = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                                        object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.discardWarmRuntime() }
+        }
+    }
+
+    func discardWarmRuntime() {
+        eviction?.cancel()
+        eviction = nil
+        warm?.runtime.terminate()
+        warm = nil
+    }
+
     var lastEditorEvent = "No editor requests"
     var report: String { "Active TypeScript servers: \(servers.count)\n\(lastEditorEvent)\n" }
 
@@ -148,16 +174,19 @@ final class WasmToolHost {
         if tool == .typescript {
             for runtime in servers.values { runtime.terminate() }
         }
-        if warm?.tool == tool { warm?.runtime.terminate(); warm = nil }
+        if warm?.tool == tool { discardWarmRuntime() }
     }
 
     func run(_ tool: WasmTool, _ args: [String], _ workspace: URL, _ input: Data,
-             _ server: Bool, _ io: ShellCommandIO) async throws -> Int32 {
+             _ server: Bool, _ io: ShellCommandIO, overlay: [String: String] = [:]) async throws -> Int32 {
         let runtime: WasmRuntime
         if !server, let cached = warm, cached.tool == tool {
             runtime = cached.runtime
             warm = nil
-        } else { runtime = WasmRuntime() }
+        } else {
+            if !server { discardWarmRuntime() }
+            runtime = WasmRuntime()
+        }
         let id = UUID()
         if server { servers[id] = runtime }
         var keep = false
@@ -165,12 +194,10 @@ final class WasmToolHost {
             servers.removeValue(forKey: id)
             if keep && !server && warm == nil && tool.installed {
                 warm = (tool, runtime)
-                Task { [weak runtime] in
+                eviction?.cancel()
+                eviction = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(45))
-                    if let runtime, self.warm?.runtime === runtime {
-                        runtime.terminate()
-                        self.warm = nil
-                    }
+                    if !Task.isCancelled { self?.discardWarmRuntime() }
                 }
             } else { runtime.terminate() }
         }
@@ -212,7 +239,7 @@ final class WasmToolHost {
                 }
             }
         }
-        let status = try await runtime.runTool(tool, arguments: args, workspace: workspace, input: input, server: server,
+        let status = try await runtime.runTool(tool, arguments: args, workspace: workspace, input: input, server: server, overlay: overlay,
                                                stdout: { emit($0, io.stdout) }, stderr: { emit($0, io.stderr) })
         await withCheckedContinuation { continuation in queue.async { continuation.resume() } }
         if timedOut {
@@ -223,7 +250,7 @@ final class WasmToolHost {
             await io.deliver(Data("Tool output limit exceeded\n".utf8), to: io.stderr)
             return 1
         }
-        keep = status != 130 && status != 1
+        keep = status != 130 && runtime.reusable
         return status
     }
 }

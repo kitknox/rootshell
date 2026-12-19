@@ -577,6 +577,7 @@ final class WasmFilesystemBroker {
         }()
         runtime.replyToJS(callID: callID, payload: [
             "errno": 0,
+            "ino": (attrs?[.systemFileNumber] as? NSNumber)?.stringValue ?? "1",
             "size": NSNumber(value: size),
             "mtime": NSNumber(value: UInt64(mtime * 1_000_000_000)),
             "type": isDir ? 3 : 4   // WASI: 3 = dir, 4 = regular file

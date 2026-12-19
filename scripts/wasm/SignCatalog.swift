@@ -55,6 +55,9 @@ func sign() throws {
         }
     }
     if try readKey() == nil {
+        guard legacy != nil || !FileManager.default.fileExists(atPath: publicURL.path) else {
+            throw SigningFailure("The catalog signing key is missing from Keychain. Refusing to replace the shared public key.")
+        }
         let key = legacy ?? CatalogKey()
         var record = item
         record[kSecAttrLabel as String] = "rootshell WASM developer catalog"
@@ -63,12 +66,18 @@ func sign() throws {
         guard status == errSecSuccess else { throw SigningFailure(status) }
     }
     guard let key = try readKey() else { throw SigningFailure("Could not read the new Keychain entry") }
+    if FileManager.default.fileExists(atPath: publicURL.path),
+       try Data(contentsOf: publicURL) != key.publicKey.rawRepresentation {
+        throw SigningFailure("Catalog public key does not match Keychain")
+    }
     let bytes = try Data(contentsOf: catalog)
     let signature = try key.signature(for: bytes)
     let verifier = legacy?.publicKey ?? key.publicKey
     guard verifier.isValidSignature(signature, for: bytes) else { throw SigningFailure("Keychain signature mismatch") }
     try signature.write(to: catalog.deletingPathExtension().appendingPathExtension("sig"), options: .atomic)
-    try verifier.rawRepresentation.write(to: publicURL, options: .atomic)
+    if !FileManager.default.fileExists(atPath: publicURL.path) {
+        try verifier.rawRepresentation.write(to: publicURL, options: .atomic)
+    }
     if legacy != nil { try FileManager.default.removeItem(at: legacyURL) }
 }
 

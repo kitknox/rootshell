@@ -8,11 +8,36 @@ import Compression
 #endif
 
 nonisolated enum WasmTool: String, CaseIterable, Sendable {
-    case esbuild, typescript
+    case esbuild, typescript, llvm, python, go
 
-    var command: String { self == .typescript ? "tsc" : "esbuild" }
+    var commands: [String] {
+        switch self {
+        case .esbuild: ["esbuild"]
+        case .typescript: ["tsc"]
+        case .llvm: ["clang", "clang++", "wasm-ld"]
+        case .python: ["python-check", "py_compile"]
+        case .go: ["go"]
+        }
+    }
+    var command: String { commands.joined(separator: ", ") }
+    var sdkName: String? {
+        switch self {
+        case .esbuild: nil
+        case .typescript: "sdk.json"
+        default: "sdk.bin"
+        }
+    }
     var summary: String {
-        self == .typescript ? "TypeScript compiler and language server" : "JavaScript, TypeScript and CSS bundler"
+        switch self {
+        case .typescript: "TypeScript compiler and language server"
+        case .esbuild: "JavaScript, TypeScript and CSS bundler"
+        case .llvm: "Clang C/C++ and LLD for WASI"
+        case .python: "Python syntax checks and bytecode compilation"
+        case .go: "Single-package Go builds for WASI with fmt and its dependencies"
+        }
+    }
+    var linkerDigest: String? {
+        self == .go ? "2e22aeec20665c9477917e418c281cdbdfd9a06e63be5cf389ce02efb06a4cec" : nil
     }
     var file: URL { URL.applicationSupportDirectory.appending(path: "WasmTools/\(rawValue).plist") }
     var installed: Bool { FileManager.default.fileExists(atPath: file.path) }
@@ -20,6 +45,9 @@ nonisolated enum WasmTool: String, CaseIterable, Sendable {
     // Only reviewed module bytes can execute, even with a different development catalog.
     var moduleDigest: String {
         switch self {
+        case .llvm: "543493113384141ee3a5a0007ed1064b9bce7e2db9636d0286c601d7d2c6af60"
+        case .python: "2b7e7e868a882c0ab926ff1c08ac0928c1185764267a56076588e6bdbac7c091"
+        case .go: "662fca430e8b355578ebfa746ba329809a9317b373050c9c854a2d68ae7b788f"
         case .esbuild: "ef695441267511cc3b2fb3eac5edba363a8d284e0389c9756ab4df0c3af56f77"
         case .typescript: "7ced7522c4c085a939ae98c8ebc0c5ca4b182f05f56bf33eba8f71b797c7c8ed"
         }
@@ -76,35 +104,49 @@ actor WasmToolchainManager {
     private var installing = Set<WasmTool>()
     private let session = URLSession(configuration: .ephemeral, delegate: ToolDownloadPolicy(), delegateQueue: nil)
 
+    private static let production = URL(string: "https://www.rootshell.com/wasm/")!
+
     private var repository: URL {
         #if DEBUG
         if let override = ProcessInfo.processInfo.environment["ROOTSHELL_DEVTOOLS_URL"],
            let url = URL(string: override), ["http", "https"].contains(url.scheme) { return url }
+        #if targetEnvironment(simulator)
         return URL(string: "http://127.0.0.1:8080/wasm/")!
         #else
-        return URL(string: "https://www.rootshell.com/wasm/")!
+        return Self.production
+        #endif
+        #else
+        return Self.production
         #endif
     }
 
-    private func fetch(_ path: String, limit: Int) async throws -> Data {
-        let (url, response) = try await session.download(from: repository.appending(path: path))
+    private func fetch(_ path: String, from origin: URL, limit: Int) async throws -> Data {
+        var request = URLRequest(url: origin.appending(path: path))
+        request.timeoutInterval = origin == Self.production ? 60 : 4
+        let (url, response) = try await session.download(for: request)
         defer { try? FileManager.default.removeItem(at: url) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size <= limit else { throw ToolError("Invalid download for \(path)") }
         return try Data(contentsOf: url)
+    }
+
+    // Retry the whole operation against one origin. Signature, pin and integrity
+    // errors are not transport failures and must remain visible to the caller.
+    private func withOrigin<T: Sendable>(_ operation: (URL) async throws -> T) async throws -> T {
+        let primary = repository
+        do { return try await operation(primary) }
+        catch let error as URLError where primary != Self.production && error.code != .cancelled {
+            try Task.checkCancellation()
+            return try await operation(Self.production)
+        }
     }
 
     private nonisolated struct Catalog: Codable, Sendable {
         let json, signature: Data
 
         func verified() throws -> [String: WasmPackage] {
-            #if DEBUG
-            let keyName = "devtools-debug"
-            #else
-            // Deliberately absent until production distribution is approved.
-            let keyName = "devtools-release"
-            #endif
+            let keyName = "devtools-catalog"
             guard let url = Bundle.main.url(forResource: keyName, withExtension: "pub", subdirectory: "Wasm") else {
                 throw ToolError("No trusted catalog key in this build")
             }
@@ -121,16 +163,17 @@ actor WasmToolchainManager {
         func package(_ tool: WasmTool) throws -> WasmPackage {
             guard let metadata = try catalog.verified()[tool.rawValue], metadata.size == archive.count,
                   metadata.digest == WasmPackage.hash(archive),
-                  metadata.entries["module.wasm"]?.digest == tool.moduleDigest else {
+                  metadata.entries["module.wasm"]?.digest == tool.moduleDigest,
+                  metadata.entries["link.wasm"]?.digest == tool.linkerDigest else {
                 throw ToolError("Unapproved or damaged \(tool.rawValue) package")
             }
             return metadata
         }
     }
 
-    private func downloadCatalog() async throws -> Catalog {
-        let json = try await fetch("catalog.json", limit: 256_000)
-        let signature = try await fetch("catalog.sig", limit: 64)
+    private func downloadCatalog(_ origin: URL) async throws -> Catalog {
+        let json = try await fetch("catalog.json", from: origin, limit: 256_000)
+        let signature = try await fetch("catalog.sig", from: origin, limit: 64)
         return Catalog(json: json, signature: signature)
     }
 
@@ -151,22 +194,27 @@ actor WasmToolchainManager {
     #endif
 
     func available() async throws -> [String: WasmPackage] {
-        try await downloadCatalog().verified()
+        try await withOrigin { try await downloadCatalog($0).verified() }
     }
 
     func install(_ tool: WasmTool) async throws -> String {
         guard installing.insert(tool).inserted else { throw ToolError("Installation already in progress") }
         defer { installing.remove(tool) }
-        let catalog = try await downloadCatalog()
+        return try await withOrigin { try await install(tool, from: $0) }
+    }
+
+    private func install(_ tool: WasmTool, from origin: URL) async throws -> String {
+        let catalog = try await downloadCatalog(origin)
         guard let meta = try catalog.verified()[tool.rawValue],
               meta.version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
               (1...40_000_000).contains(meta.size),
               meta.entries["module.wasm"]?.digest == tool.moduleDigest else { throw ToolError("No approved version") }
-        let data = try await fetch("\(tool.rawValue)/\(meta.version)/package.zip", limit: meta.size)
+        let data = try await fetch("\(tool.rawValue)/\(meta.version)/package.zip", from: origin, limit: meta.size)
         let install = Installation(catalog: catalog, archive: data)
         _ = try install.package(tool)
         _ = try meta.extract("module.wasm", from: data)
-        if tool == .typescript { _ = try meta.extract("sdk.json", from: data) }
+        if let sdk = tool.sdkName { _ = try meta.extract(sdk, from: data) }
+        if tool.linkerDigest != nil { _ = try meta.extract("link.wasm", from: data) }
         var root = tool.file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -192,11 +240,12 @@ actor WasmToolchainManager {
         try read(tool).package(tool)
     }
 
-    func load(_ tool: WasmTool) throws -> (module: Data, sdk: Data?) {
+    func load(_ tool: WasmTool, linker: Bool) throws -> (module: Data, sdk: Data?) {
         let installation = try read(tool)
         let meta = try installation.package(tool)
-        return (try meta.extract("module.wasm", from: installation.archive),
-                tool == .typescript ? try meta.extract("sdk.json", from: installation.archive) : nil)
+        if linker && tool.linkerDigest == nil { throw ToolError("Unsupported linker") }
+        return (try meta.extract(linker ? "link.wasm" : "module.wasm", from: installation.archive),
+                try tool.sdkName.map { try meta.extract($0, from: installation.archive) })
     }
 }
 #endif

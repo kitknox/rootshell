@@ -282,7 +282,7 @@ The generated command installs `rootshell-notify` in `~/.local/bin`, pairs the d
 - **imgcat** - Display images inline using Kitty graphics protocol (PNG, JPEG, HEIC)
 - **libarchive** - bsdtar, unzip with Zip64, RAR/RAR5, 7-Zip, Zstandard, lz4 support
 - **xz** - XZ/LZMA2 compression and decompression
-- **Developer tools prototype** - Opt-in iOS builds can install approved esbuild and TypeScript packages on demand for offline use by the local shell and Merry. See the [development setup](scripts/wasm/README.md) for the simulator package server, optional Helix bridge and smoke test. Disabled in shipping configurations.
+- **On-demand developer tools** - Install approved TypeScript, esbuild, C/C++, Python and Go tools in Settings → Terminal → Developer Tools or with `toolchain install`. Compile offline from the local shell or Merry. See [setup and editor support](scripts/wasm/README.md). Generated programs cannot execute locally.
 - **WASM Runtime** - Compile your own CLI tools in any language that targets WASI Preview 1 (C/C++ via clang/wasi-sdk, Rust, Go, TinyGo, Swift, Zig, and more) and run them on device by dropping the `.wasm` into the rootshell directory. Sandboxed filesystem access plus a host-provided socket ABI for TCP, UDP, TLS, and DNS. See [`wasm/`](wasm/) for end-to-end Rust, Go, and Swift demos, the full host ABI reference, and the raw/cooked terminal mode docs. **Removed from App Store builds starting with rootshell 1.0.17-184** to comply with App Store Review Guideline 2.5.2
 
 ### Input & Interaction

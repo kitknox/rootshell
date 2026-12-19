@@ -1,6 +1,9 @@
 #if DEBUG && ENABLE_DEVTOOLS && os(iOS) && targetEnvironment(simulator) && !CHINA_BUILD
 import Foundation
 import os
+#if canImport(Merry)
+import Merry
+#endif
 
 /// Opt-in simulator smoke test through the same process API as Merry.
 nonisolated enum WasmToolTests {
@@ -31,7 +34,7 @@ nonisolated enum WasmToolTests {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
-            if !WasmTool.allCases.allSatisfy(\.installed) {
+            if ![WasmTool.esbuild, .typescript].allSatisfy(\.installed) {
                 try await command(["toolchain", "install", "esbuild", "typescript"])
             }
             if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_TOOL_UPDATE"] == "1" {
@@ -44,9 +47,51 @@ nonisolated enum WasmToolTests {
                 try await command(["toolchain", "update", "esbuild"])
                 report("Kept installed bytes through truncated update and recovered on retry")
             }
+            if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_FALLBACK"] == "1" {
+                try await command(["toolchain", "available"], contains: "llvm")
+                try await command(["toolchain", "update", "esbuild"])
+                report("Production catalog and package reachable")
+            }
+            if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_COMPILERS"] == "1" {
+                for (package, driver, file, program, artifact) in [
+                    ("llvm", ["clang"], "hello.c", "#include <stdio.h>\nint main(void){puts(\"hello\");}", "c.wasm"),
+                    ("llvm", ["clang++"], "hello.cpp", "#include <vector>\nint main(){std::vector<int> v{2, 4};return v[0];}", "cpp.wasm"),
+                    ("python", ["py_compile"], "hello.py", "raise Exception('must never run')\n", "hello.pyc"),
+                    ("go", ["go", "build"], "hello.go", "package main\nimport \"fmt\"\nfunc main(){fmt.Println(\"hi\")}\n", "go.wasm")
+                ] {
+                    do {
+                        if WasmTool(rawValue: package)?.installed != true {
+                            try await command(["toolchain", "install", package])
+                        }
+                        try program.write(to: root.appending(path: file), atomically: true, encoding: .utf8)
+                        try await command(driver + [file, "-o", artifact])
+                        let data = try Data(contentsOf: root.appending(path: artifact))
+                        let magic: [UInt8] = package == "python" ? [0x52, 0x0e, 13, 10] : [0, 97, 115, 109]
+                        guard data.count > 16 && data.starts(with: magic) else { throw ToolError("Bad artifact header") }
+                        report("Verified \(artifact) (\(data.count) bytes)")
+                    } catch { report("FAILED compiler \(file) \(error)") }
+                }
+                guard !messages.withLock({ String(decoding: $0, as: UTF8.self).contains("FAILED compiler") }) else {
+                    throw ToolError("Compiler smoke tests failed")
+                }
+            }
             try await WasmToolchainManager.shared.checkIntegrityRejection(.esbuild)
             report("Rejected modified archive and signature")
             try await command(["sh", "-c", "command -v esbuild tsc"])
+            #if canImport(Merry)
+            let merry = MerryProcessRunner(workspace: root.path)
+            let captured = OSAllocatedUnfairLock(initialState: Data())
+            let request = ProcessRequest(requestID: UUID().uuidString, summary: "Transpile TypeScript",
+                                         argv: ["esbuild", "--loader=ts"], stdinText: "let x: number = 42")
+            let output = try await merry.run(request, stdout: { data in captured.withLock { $0.append(data) } },
+                                             stderr: { _ in })
+            guard output.status == .exited(code: 0),
+                  captured.withLock({ String(decoding: $0, as: UTF8.self).contains("x = 42") }) else {
+                throw ToolError("Merry process request failed")
+            }
+            report("Merry compiler request passed")
+            #endif
+            await WasmToolHost.shared.discardWarmRuntime()
             try await command(["toolchain", "install", "unknown"], expected: 1, contains: "Unknown tool")
             try await command(["esbuild", "--version"], contains: "0.28.2")
             try await command(["esbuild", "--version"], contains: "0.28.2")

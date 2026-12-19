@@ -4,12 +4,22 @@ import os
 
 /// Entry point for the iOS Helix transport. The Unix socket is a private
 /// socketpair endpoint, never a listener. Ownership transfers on every call.
-@_cdecl("rootshell_start_typescript_lsp")
+@_cdecl("rootshell_start_language_server")
+nonisolated func rootshellStartLanguageServer(_ name: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>, _ descriptor: Int32) -> Bool {
+    guard let tool = WasmTool(rawValue: String(cString: name)) else { close(descriptor); return false }
+    return startEditorServer(tool, workspace: URL(fileURLWithPath: String(cString: path), isDirectory: true), descriptor: descriptor)
+}
+
+#if DEBUG && targetEnvironment(simulator)
 nonisolated func rootshellStartTypeScriptLSP(_ path: UnsafePointer<CChar>, _ descriptor: Int32) -> Bool {
+    startEditorServer(.typescript, workspace: URL(fileURLWithPath: String(cString: path), isDirectory: true), descriptor: descriptor)
+}
+#endif
+
+nonisolated func startEditorServer(_ tool: WasmTool, workspace: URL, descriptor: Int32) -> Bool {
     let connection = EditorConnection(descriptor)
-    let workspace = URL(fileURLWithPath: String(cString: path), isDirectory: true)
-    guard WasmTool.typescript.installed else {
-        Task { @MainActor in WasmToolHost.shared.lastEditorEvent = "Install TypeScript with toolchain install typescript" }
+    guard tool != .esbuild, tool.installed else {
+        Task { @MainActor in WasmToolHost.shared.lastEditorEvent = "Install with toolchain install \(tool.rawValue)" }
         return false
     }
     guard WasmToolRunner.allowedWorkspace(workspace) else {
@@ -17,6 +27,10 @@ nonisolated func rootshellStartTypeScriptLSP(_ path: UnsafePointer<CChar>, _ des
             WasmToolHost.shared.lastEditorEvent = "Rejected workspace outside Documents"
         }
         return false
+    }
+    if tool != .typescript {
+        CompilerLanguageServer.serve(tool, workspace, connection)
+        return true
     }
     Task { @MainActor in
         WasmToolHost.shared.lastEditorEvent = "Started TypeScript for \(workspace.lastPathComponent)"
@@ -35,7 +49,7 @@ nonisolated func rootshellStartTypeScriptLSP(_ path: UnsafePointer<CChar>, _ des
     return true
 }
 
-private nonisolated final class EditorConnection: Sendable {
+nonisolated final class EditorConnection: Sendable {
     let fd: Int32
     private let stopped = OSAllocatedUnfairLock(initialState: false)
     var closed: Bool { stopped.withLock { $0 } }

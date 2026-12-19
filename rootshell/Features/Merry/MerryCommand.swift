@@ -121,11 +121,16 @@ nonisolated struct MerryProcessRunner: ProcessRunner {
     let workspace: String
 
     func run(_ request: ProcessRequest, output: ProcessOutputPipe) async throws -> ProcessOutput {
+        try await run(request, stdout: { output.stdout($0) }, stderr: { output.stderr($0) })
+    }
+
+    func run(_ request: ProcessRequest, stdout: @escaping @Sendable (Data) -> Void,
+             stderr: @escaping @Sendable (Data) -> Void) async throws -> ProcessOutput {
         guard let executable = request.argv.first, !executable.isEmpty else { return .failedToStart }
         let process = LocalShellProcess(workspace: workspace)
         let status = try await process.run(
             argv: request.argv, cwd: request.cwd, stdin: request.stdinText.map { Data($0.utf8) },
-            stdout: { output.stdout($0) }, stderr: { output.stderr($0) }
+            stdout: stdout, stderr: stderr
         )
         return .exited(status)
     }

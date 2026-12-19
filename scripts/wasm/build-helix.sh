@@ -24,3 +24,9 @@ export IPHONEOS_DEPLOYMENT_TARGET=18.0
 export "CFLAGS_${target//-/_}=-isysroot $SDKROOT"
 cargo +nightly-2026-02-12 build --release --locked --features host-lsp --manifest-path helix-ios/Cargo.toml --target "$target" -Z build-std
 echo "ROOTSHELL_DEVTOOLS_HELIX_ARCHIVE=$CARGO_TARGET_DIR/$target/release/libhelix_ios.a"
+
+# Xcode's optional include falls back to the stock framework after cache cleanup.
+sdk="${1:-iphonesimulator}"
+config="$CARGO_TARGET_DIR/$sdk.xcconfig"
+printf 'ROOTSHELL_DEVTOOLS_HELIX_ARCHIVE[sdk=%s*] = "%s"\n' "$sdk" "$CARGO_TARGET_DIR/$target/release/libhelix_ios.a" > "$config"
+ln -sfn "$config" "$OLDPWD/.devtools-helix-$sdk.xcconfig"

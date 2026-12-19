@@ -1,95 +1,109 @@
-# Local developer tools prototype
+# Local developer tools
 
-This opt-in iOS build runs reviewed compilers from a signed download. It does
-not turn on the general WASM runner. Leave both build flags off for shipping
-until the download model has been reviewed. There is no release signing key
-in this repo and no production deployment step in these scripts.
+The iPhone and iPad App Store scheme includes the restricted WASI host in
+Debug and Release. Build normally in Xcode. The app contains the catalog's
+public verification key and the WebKit host. It contains no compilers.
+Keep `ROOTSHELL_ENABLE_WASM=NO` so arbitrary modules remain disabled.
 
-## Run on a simulator
+## Use in rootshell
 
-Use macOS with Python 3 and the Xcode command line tools. Run the packaging step **before** the Xcode build.
-The script downloads pinned npm tarballs, checks SHA-512, creates static ZIP
-packages with a signed index and generates an Ed25519 development key pair.
-Each developer has their own private key in the macOS login Keychain, labeled
-`rootshell WASM developer catalog`. This key is independent of Apple signing.
-The helper migrates the original development PEM if present, verifies the
-signature using the original public key, then removes the PEM. It never
-writes a new private key file. Rebuild the app if you rotate the key.
-
-```sh
-scripts/wasm/build-packages.py
-scripts/wasm/serve-packages.sh
-```
-
-In a second terminal, from the repository root, use a specific simulator ID.
-
-```sh
-xcodebuild -project rootshell.xcodeproj -scheme rootshell-AppStore \
-  -destination "id=$UDID" ROOTSHELL_ENABLE_DEVTOOLS=YES build
-```
-
-The debug catalog defaults to http://127.0.0.1:8080/wasm/. For a test device,
-serve on the Mac's LAN address and set the app launch environment variable
-`ROOTSHELL_DEVTOOLS_URL` to the reachable base URL. Use HTTPS on devices where
-transport policy requires it. Production uses https://www.rootshell.com/wasm/
-and requires a separately provisioned `devtools-release.pub`. Never publish
-the debug catalog or use the development key in production.
-
-In a local terminal, or in Settings → Terminal → Developer Tools, install
-only the packages you want. No AI account is needed.
+Open Settings → Terminal → Developer Tools, or use the local shell. Merry
+uses the same tools without a separate installation.
 
 ```sh
 toolchain available
-toolchain install esbuild typescript
+toolchain install esbuild typescript llvm python go
 toolchain list
-command -v esbuild tsc
-printf 'export const x: number = 42' > example.ts
-tsc --noEmit example.ts
-esbuild example.ts --bundle --outfile=example.js
+command -v esbuild tsc clang clang++ python-check py_compile go
+esbuild main.ts --bundle --outfile=out.js
+tsc --noEmit main.ts
+clang -Wall main.c -o app.wasm
+clang++ -std=c++20 main.cpp -o app.wasm
+python-check main.py
+py_compile main.py -o main.pyc
+go check main.go
+go build -o main.wasm main.go
 toolchain doctor
 toolchain remove esbuild
 ```
 
-The current directory under Documents is the tool's virtual root. Change to
-the project root first. Only installed tool names are discoverable. SDK files
-are read from the verified package in memory. The app stores a single atomic
-file with the signed index and compressed archive per tool in Application
-Support/WasmTools, excluded from backup. An update replaces this file only
-after verification. A new executable digest requires a new app build.
-The CLI accepts up to 8 MiB of standard input and 32 MiB of combined output.
-Commands time out after 120 seconds. Go's heap target is advisory.
+Change to the project root under Documents before building. Tools see a
+virtual filesystem rooted at that directory. SDK files are read-only. C
+and C++ target WASI Preview 1. The driver supports explicit input files, -c,
+-fsyntax-only, -o, -std=, joined -I/-D/-U flags and common warning and
+optimization options. The C++ library requires exceptions disabled. The
+Python commands compile source without importing or running it. Go accepts
+explicit files from a single main package with the fmt dependency closure
+from Go 1.27.4. Module downloads, cgo, go run and go test are unavailable.
+Artifacts can be exported. The developer toolchain cannot execute them.
 
-## Optional Helix bridge
+The CLI accepts 8 MiB of stdin and 32 MiB combined output. Commands time
+out after 120 seconds. Go's heap target is advisory. Installation writes
+the signed index and compressed archive atomically to Application Support
+under WasmTools, excluded from device backups. An executable digest change
+requires updating the approved pin in the app and rebuilding.
 
-The pinned HelixKit 0.1.8 binary uses process spawning. The sibling Helix
-fork’s optional `host-lsp` feature
-replaces the iOS TypeScript server transport with a private socket pair.
-The other endpoint goes to the same WASI host used by `tsc --lsp --stdio`.
-Each editor and its Tokio workers keep an iOS-local working directory to avoid
-changing the app-wide current directory. Two related fork fixes let trust
-reloads work without a global config and omit an absent previousResultId in
-LSP requests. Helix still prompts before starting a server for a new project.
-No TCP port is exposed for editor traffic. Without this override the command
-line and Settings work, but the stock editor has no embedded server.
+## Catalog hosting and signing
 
-Run `scripts/wasm/build-helix.sh iphonesimulator` with a sibling
-`../helix` checkout (or `HELIX_CHECKOUT`) containing the host-lsp feature and
-its fetched grammars. Use the fork's Rust nightly-2026-02-12 with rust-src.
-The script compiles that checkout directly and stores build products under `~/Library/Caches/rootshell/wasm-tools/helix-build`. Add the printed
-`ROOTSHELL_DEVTOOLS_HELIX_ARCHIVE=...` argument to the xcodebuild invocation.
-For a physical device replace iphonesimulator with iphoneos. Reopen a
-TypeScript file after installation to start the server. Use
-`toolchain servers` from another pane to see active sessions.
+Both configurations trust the same public key in
+`Resources/Wasm/devtools-catalog.pub`. Release always uses
+https://www.rootshell.com/wasm/. Debug in the simulator tries
+http://127.0.0.1:8080/wasm/ first. On devices Debug uses production unless
+the launch environment sets `ROOTSHELL_DEVTOOLS_URL` to a reachable base URL.
+An unavailable development server triggers a fresh request to production.
+A signature, hash or pin mismatch fails verification.
+
+Only the catalog maintainer needs the private signing key. The macOS login
+Keychain entry is labeled `rootshell WASM developer catalog`. It is independent
+of Apple code signing. The signer refuses to silently rotate a checked-in
+public key. Preserve the Keychain entry across cache cleanups.
+
+Use macOS with Python 3, Xcode command line tools and Go 1.27.4. Build all
+five packages under `~/Library/Caches/rootshell/wasm-tools/public/wasm/`.
+The default without --all packages only esbuild and TypeScript for a small
+local test catalog. Do not publish that subset over the full catalog.
+
+```sh
+scripts/wasm/build-packages.py --all
+scripts/wasm/serve-packages.sh
+```
+
+The server binds to loopback by default. Supply a LAN address to test a
+physical device. Publish only versioned package ZIPs and the two catalog
+files. Verify the ZIPs first and publish catalog.json and catalog.sig last.
+Keep versions immutable. Distribution via App Store review is separate
+from publishing these files.
+
+## Editors
+
+The bundled Vim runtime uses the host's rs-lsp transport. Run `:LspStart`
+in a named buffer, `:LspDiagnostics` to view diagnostics and `:LspStop`
+to stop. TypeScript and JavaScript support `:LspHover` and the insert-mode
+mapping `imap <C-Space> <Plug>(RootshellComplete)`.
+
+The stock HelixKit 0.1.8 binary predates host language services. Build the
+sibling Helix fork with its optional host-lsp feature. The script reads
+`../helix` (or `HELIX_CHECKOUT`) with its fetched grammars and uses Rust
+nightly-2026-02-12 with rust-src. Run the matching script before Xcode.
+
+```sh
+scripts/wasm/build-helix.sh iphonesimulator
+scripts/wasm/build-helix.sh iphoneos
+```
+
+The scripts link a local xcconfig for each SDK so Xcode uses that archive
+on the next build. Without an override Xcode uses the stock framework.
+Trust only known workspaces. Helix uses a private socket pair, with no
+TCP listener for language-server requests. TypeScript uses tsc --lsp.
+The other frontends provide single-document diagnostics through the same
+protocol. They do not provide clangd, gopls or ty semantic features.
 
 ## Cleaning up
 
-Stop the package server and builds first. The entire directory
-`~/Library/Caches/rootshell/wasm-tools` is disposable. Run the package and
-editor build scripts again to regenerate it. The signing key survives cache
-cleanup. Only the 32-byte development **public** key is generated in this
-checkout. If you delete the development Keychain item, regenerate
-packages, rebuild the debug app and reinstall the tools.
-
+Stop the package server and builds before deleting
+`~/Library/Caches/rootshell/wasm-tools`. All contents are disposable.
+Rebuild the Helix override and packages as needed. Signing keys and app
+installations survive cache cleanup.
 ## Smoke test
 
 On a dedicated simulator, install the debug app and launch it with
@@ -118,3 +132,7 @@ ROOTSHELL_DEVTOOLS_URL=http://127.0.0.1:8081/wasm/
 The server cuts off the first esbuild ZIP after 4 KiB. The test checks that
 the installed file remains byte-for-byte unchanged, runs the old version,
 then retries the update. Restart the fixture before each run.
+
+Set ROOTSHELL_TEST_COMPILERS=1 to test C, C++, Python and Go artifacts.
+Set ROOTSHELL_TEST_FALLBACK=1 with ROOTSHELL_DEVTOOLS_URL=http://127.0.0.1:1/wasm/
+to check catalog lookup and package update through production fallback.
