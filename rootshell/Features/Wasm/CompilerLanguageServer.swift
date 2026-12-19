@@ -97,14 +97,35 @@ nonisolated enum CompilerLanguageServer {
         let collect: @Sendable (Data) -> Void = { data in output.withLock { $0.append(data) } }
         let io = ShellCommandIO(stdin: nil, stdout: collect, stderr: collect,
                                 isCancelled: { connection.closed || cancelled.withLock { $0 } })
-        let status = try await withTaskCancellationHandler {
-            try await WasmToolHost.shared.run(tool, plan.steps[0], workspace, Data(), false, io, overlay: [path: source])
-        } onCancel: {
-            cancelled.withLock { $0 = true }
+        func invoke(_ step: [String]) async throws -> Int32 {
+            try await withTaskCancellationHandler {
+                try await WasmToolHost.shared.run(tool, step, workspace, Data(), false, io, overlay: [path: source])
+            } onCancel: {
+                cancelled.withLock { $0 = true }
+            }
         }
+        var status = try await invoke(plan.steps[0])
         try Task.checkCancellation()
         let lines = source.components(separatedBy: "\n")
-        let log = output.withLock { String(decoding: $0, as: UTF8.self) }
+        var log = output.withLock { String(decoding: $0, as: UTF8.self) }
+        if tool == .swift && status != 0 {
+            // Swift stops semantic analysis when the target lacks a framework.
+            // Ask the real parser for syntax diagnostics, leaving CLI failures intact.
+            let frameworks = ["SwiftUI", "UIKit", "AppKit", "WatchKit", "Combine", "CoreData", "SwiftData",
+                              "CoreGraphics", "CoreLocation", "AVFoundation", "MapKit", "Metal", "Photos",
+                              "CloudKit", "StoreKit", "WidgetKit", "SwiftCharts", "Charts", "WebKit",
+                              "Security", "CryptoKit", "OSLog", "Darwin", "Network", "Dispatch", "CoreML"]
+            if let framework = frameworks.first(where: { log.contains("no such module '\($0)'") }) {
+                let row = lines.firstIndex(where: { $0.contains("import " + framework) }).map { $0 + 1 } ?? 1
+                let parse = try CompilerPlan(.swift, ["swiftc", "-parse", path], workspace)
+                defer { parse.clean() }
+                output.withLock { $0.removeAll(keepingCapacity: true) }
+                status = try await invoke(parse.steps[0])
+                try Task.checkCancellation()
+                log = "\(path):\(row):1: warning: Syntax only. \(framework) requires an Apple SDK for type checking.\n"
+                    + output.withLock { String(decoding: $0, as: UTF8.self) }
+            }
+        }
         var result = [[String: Any]]()
         var siblingDiagnostic = false
         for line in log.split(separator: "\n") {

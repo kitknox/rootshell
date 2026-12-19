@@ -227,7 +227,14 @@ class CompletionProvider {
             let verb = words[1]
             let all = WasmTool.allCases
             let tools = ["install", "search"].contains(verb) ? all : all.filter(\.installed)
-            choices = tools.map(\.rawValue).filter { !words.dropFirst(2).contains($0) }.sorted()
+            let selected = words.dropFirst(2)
+            if verb == "install" && selected.isEmpty {
+                choices = ["--all", "all"] + tools.map(\.rawValue).sorted()
+            } else if selected.contains("--all") || selected.contains("all") {
+                choices = []
+            } else {
+                choices = tools.map(\.rawValue).filter { !selected.contains($0) }.sorted()
+            }
         } else if words == ["go"], WasmTool.go.installed {
             choices = ["build", "check", "version"]
         }

@@ -159,7 +159,10 @@ final class WasmRuntime: NSObject {
         }
         defer { localServer.clearAssets() }
         try Task.checkCancellation()
-        let argv = tool == .typescript || tool == .esbuild ? ["/__tools/" + tool.command] + arguments : arguments
+        var argv = tool == .typescript || tool == .esbuild ? ["/__tools/" + tool.command] + arguments : arguments
+        if tool == .swift && linker && assets.splitSDK {
+            argv.insert(contentsOf: CompilerPlan.swiftLibraries, at: 1)
+        }
         var env = ["PWD": server ? workspace.path : "/", "HOME": "/", "GOMAXPROCS": "1", "GOMEMLIMIT": "256MiB"]
         if tool == .rust {
             env["RUST_MIN_STACK"] = "16777216"
@@ -180,6 +183,9 @@ final class WasmRuntime: NSObject {
             "toolURL": localServer.publish(assets.module, extension: "wasm"), "digest": assets.digest, "rustThreads": tool == .rust,
             "server": server, "overlay": overlay, "input": input.base64EncodedString()
         ]
+        if tool == .swift && !linker {
+            launch["moduleCacheKey"] = workspace.path + ":" + assets.digest
+        }
         if let sdk = assets.sdk { launch["sdkURL"] = localServer.publish(sdk, extension: tool == .typescript ? "json" : "bin") }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: launch), as: UTF8.self)
         current = proc

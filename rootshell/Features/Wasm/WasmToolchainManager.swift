@@ -36,7 +36,7 @@ nonisolated enum WasmTool: String, CaseIterable, Sendable {
         case .llvm: "Clang C/C++ and LLD for WASI"
         case .python: "Python syntax checks and bytecode compilation"
         case .go: "Package-aware Go checking and single-package WASI builds"
-        case .swift: "Swift frontend, core standard library and WASI linker"
+        case .swift: "Swift, Foundation, XCTest and WASI linker"
         case .rust: "Rust compiler and WASI standard library"
         }
     }
@@ -210,17 +210,69 @@ actor WasmToolchainManager {
         try await withOrigin { try await downloadCatalog($0).verified() }
     }
 
+    /// Use one signed catalog snapshot for the whole batch. An individual
+    /// package can fail without losing any previously verified installation.
+    func installAll(report: @Sendable (String) async -> Void) async throws -> String {
+        let (origin, catalog) = try await withOrigin { url in
+            (url, try await downloadCatalog(url))
+        }
+        let metadata = try catalog.verified()
+        let tools = WasmTool.allCases
+        var installed = 0
+        var current = 0
+        var failures = [String]()
+        for (index, tool) in tools.enumerated() {
+            try Task.checkCancellation()
+            let name = tool.rawValue
+            let label = "[\(index + 1)/\(tools.count)] \(name)"
+            do {
+                guard let remote = metadata[name], remote.entries["module.wasm"]?.digest == tool.moduleDigest,
+                      remote.entries["link.wasm"]?.digest == tool.linkerDigest,
+                      remote.entries["check.wasm"]?.digest == tool.checkerDigest else {
+                    throw ToolError("No approved version in catalog")
+                }
+                if let local = try? info(tool), local.digest == remote.digest {
+                    current += 1
+                    await report("\(label) \(remote.version) already installed\n")
+                    continue
+                }
+                guard installing.insert(tool).inserted else { throw ToolError("Installation already in progress") }
+                defer { installing.remove(tool) }
+                await report("\(label) Installing \(remote.version)…\n")
+                try Task.checkCancellation()
+                do {
+                    _ = try await install(tool, from: origin, catalog: catalog)
+                } catch let error as URLError where origin != Self.production && error.code != .cancelled {
+                    try Task.checkCancellation()
+                    _ = try await install(tool, from: Self.production)
+                }
+                installed += 1
+            } catch {
+                try Task.checkCancellation()
+                failures.append(name)
+                await report("\(label) Failed: \(error.localizedDescription)\n")
+            }
+        }
+        let summary = "\(installed) installed, \(current) already current"
+        guard failures.isEmpty else {
+            throw ToolError(summary + ". Failed: " + failures.joined(separator: ", "))
+        }
+        return summary + "\n"
+    }
+
     func install(_ tool: WasmTool) async throws -> String {
         guard installing.insert(tool).inserted else { throw ToolError("Installation already in progress") }
         defer { installing.remove(tool) }
         return try await withOrigin { try await install(tool, from: $0) }
     }
 
-    private func install(_ tool: WasmTool, from origin: URL) async throws -> String {
-        let catalog = try await downloadCatalog(origin)
+    private func install(_ tool: WasmTool, from origin: URL, catalog snapshot: Catalog? = nil) async throws -> String {
+        let catalog: Catalog
+        if let snapshot { catalog = snapshot }
+        else { catalog = try await downloadCatalog(origin) }
         guard let meta = try catalog.verified()[tool.rawValue],
               meta.version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$"#, options: .regularExpression) != nil,
-              (1...80_000_000).contains(meta.size),
+              (1...(tool == .swift ? 115_000_000 : 80_000_000)).contains(meta.size),
               meta.entries["module.wasm"]?.digest == tool.moduleDigest else { throw ToolError("No approved version") }
         let data = try await fetch("\(tool.rawValue)/\(meta.version)/package.zip", from: origin, limit: meta.size)
         let install = Installation(catalog: catalog, archive: data)
@@ -228,6 +280,9 @@ actor WasmToolchainManager {
         _ = try meta.extract("module.wasm", from: data)
         if let sdk = tool.sdkName { _ = try meta.extract(sdk, from: data) }
         if tool.linkerDigest != nil { _ = try meta.extract("link.wasm", from: data) }
+        if tool == .swift && meta.entries["link-sdk.bin"] != nil {
+            _ = try meta.extract("link-sdk.bin", from: data)
+        }
         if let expected = tool.checkerDigest {
             guard meta.entries["check.wasm"]?.digest == expected else { throw ToolError("No approved checker in this package") }
             _ = try meta.extract("check.wasm", from: data)
@@ -257,7 +312,7 @@ actor WasmToolchainManager {
         try read(tool).package(tool)
     }
 
-    func load(_ tool: WasmTool, linker: Bool, checker: Bool) throws -> (module: Data, digest: String, sdk: Data?) {
+    func load(_ tool: WasmTool, linker: Bool, checker: Bool) throws -> (module: Data, digest: String, sdk: Data?, splitSDK: Bool) {
         let installation = try read(tool)
         let meta = try installation.package(tool)
         if linker && tool.linkerDigest == nil { throw ToolError("Unsupported linker") }
@@ -266,8 +321,11 @@ actor WasmToolchainManager {
         guard let expected, meta.entries[name]?.digest == expected else {
             throw ToolError("Update the installed tool with: toolchain update \(tool.rawValue)")
         }
-        return (try meta.extract(name, from: installation.archive), expected,
-                try tool.sdkName.map { try meta.extract($0, from: installation.archive) })
+        let splitSDK = tool == .swift && meta.entries["link-sdk.bin"] != nil
+        let sdkName = linker && splitSDK ? "link-sdk.bin" : tool.sdkName
+        // An SDK-only update must also invalidate the worker's cached SDK.
+        return (try meta.extract(name, from: installation.archive), expected + ":" + meta.digest,
+                try sdkName.map { try meta.extract($0, from: installation.archive) }, splitSDK)
     }
 }
 #endif

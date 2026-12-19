@@ -51,6 +51,14 @@ self.onmessage = (ev) => {
 
     try {
         tool = msg.tool;
+        if (msg.modules) {
+            moduleFiles = new Map();
+            for (const [name, bytes] of msg.modules) {
+                moduleFiles.set(name, {bytes, size: bytes.length, ino: nextDeclaration++});
+                moduleDirs.add(name.slice(0, name.lastIndexOf("/")));
+                moduleSize += bytes.length;
+            }
+        }
         if (tool) tool.overlay = msg.overlay || {};
         readiness = msg.readiness;
         const mod = tool ? tool.module : new WebAssembly.Module(b64ToBytes(msg.wasm));
@@ -226,6 +234,105 @@ function indexDirectories() {
     }
 }
 
+// Clang's transient PCM cache belongs to the Swift frontend. Keep it out of
+// the project and off the native IPC path. Only completed .pcm renames are
+// passed back to the host to reuse until the runtime or workspace changes.
+let moduleFiles = null;
+let moduleSize = 0;
+const moduleDirs = new Set(["__swift_modules"]);
+const moduleDescriptors = new Map();
+
+function resizeModule(file, size) {
+    if (!Number.isSafeInteger(size) || size < 0 || moduleSize - file.size + size > 64 * 1024 * 1024) return false;
+    if (size > file.bytes.length) {
+        const grown = new Uint8Array(Math.max(size, file.bytes.length * 2));
+        grown.set(file.bytes);
+        file.bytes = grown;
+    }
+    if (size < file.size) file.bytes.fill(0, size, file.size);
+    moduleSize += size - file.size;
+    file.size = size;
+    return true;
+}
+
+function moduleWrite(handle, data, offset) {
+    const start = offset ?? handle.position;
+    const file = handle.file;
+    if (start < 0 || !resizeModule(file, Math.max(file.size, start + data.length))) return {errno: 51};
+    file.bytes.set(data, start);
+    if (offset === undefined) handle.position += data.length;
+    return {errno: 0, written: data.length};
+}
+
+function moduleCall(op, p) {
+    const path = (name, fd) => {
+        const parent = moduleDescriptors.get(fd);
+        return parent ? parent.name + "/" + name : name.replace(/^\/?(?:\.\/)?/, "").replace(/\/+$/, "");
+    };
+    const owns = name => name === "__swift_modules" || name.startsWith("__swift_modules/");
+    const stat = file => ({errno: 0, type: file.directory ? 3 : 4, size: file.size, ino: file.ino});
+    if (op === "path_rename") {
+        const old = path(p.oldPath, p.oldDirfd), next = path(p.newPath, p.newDirfd);
+        if (!owns(old) && !owns(next)) return null;
+        if (!owns(old) || !owns(next)) return {errno: 2};
+        const file = moduleFiles.get(old);
+        if (!file) return {errno: 44};
+        moduleFiles.delete(old);
+        moduleFiles.set(next, file);
+        if (next.endsWith(".pcm")) {
+            self.postMessage({kind: "moduleFile", path: next, bytes: file.bytes.subarray(0, file.size)});
+        }
+        return {errno: 0};
+    }
+    if (p.path !== undefined) {
+        const name = path(p.path, p.dirfd);
+        if (!owns(name)) return null;
+        const directory = moduleDirs.has(name);
+        if (op === "path_create_directory") {
+            moduleDirs.add(name);
+            return {errno: directory ? 20 : 0};
+        }
+        let file = directory ? {directory, size: 0, ino: 0x30000000} : moduleFiles.get(name);
+        if (!file && op === "path_open" && (p.oflags & 1)) {
+            file = {bytes: new Uint8Array(), size: 0, ino: nextDeclaration++};
+            moduleFiles.set(name, file);
+        } else if (!file) return {errno: 44};
+        else if (op === "path_open" && (p.oflags & 5) === 5) return {errno: 20};
+        if (op === "path_filestat_get") return stat(file);
+        if (op === "path_unlink_file") {
+            moduleSize -= file.size;
+            moduleFiles.delete(name);
+            return {errno: 0};
+        }
+        if (op === "path_filestat_set_times") return {errno: 0};
+        if (op !== "path_open") return {errno: 52};
+        if (p.oflags & 8) resizeModule(file, 0);
+        const fd = nextDeclaration++;
+        moduleDescriptors.set(fd, {file, position: 0, name});
+        return {errno: 0, fd};
+    }
+    const handle = moduleDescriptors.get(p.fd);
+    if (!handle) return null;
+    const file = handle.file;
+    switch (op) {
+        case "fd_close": moduleDescriptors.delete(p.fd); return {errno: 0};
+        case "fd_filestat_get": return stat(file);
+        case "fd_filestat_set_size": return {errno: resizeModule(file, p.size) ? 0 : 51};
+        case "fd_seek":
+            handle.position = (p.whence === 1 ? handle.position : p.whence === 2 ? file.size : 0) + p.offset;
+            return {errno: 0, offset: handle.position};
+        case "fd_read": case "fd_pread": {
+            const pos = p.offset ?? handle.position;
+            const bytes = file.bytes.subarray(pos, Math.min(pos + p.length, file.size));
+            if (op === "fd_read") handle.position += bytes.length;
+            return {errno: 0, bytes};
+        }
+        case "fd_readdir": return {errno: 0, entries: []};
+        case "fd_sync": case "fd_filestat_set_times": return {errno: 0};
+        default: return {errno: 52};
+    }
+}
+
 function sdkCall(op, p) {
     if (p.path !== undefined) {
         let name = p.path.replace(/^\/?(?:\.\/)?/, "").replace(/\/+$/, "");
@@ -293,7 +400,7 @@ function callFs(op, params) {
             else if (path.startsWith(rootPath + "/")) params.path = path.slice(rootPath.length + 1);
             else if (!path.startsWith("/__tools")) return { errno: 44 };
         }
-        const result = sdkCall(op, params);
+        const result = (moduleFiles && moduleCall(op, params)) || sdkCall(op, params);
         if (result) return result;
         if (op === "fd_read" || op === "fd_pread") params.length = Math.min(params.length, 32768);
     }
@@ -446,7 +553,7 @@ function wasiPreview1Imports() {
                 new DataView(memory.buffer).setUint32(writtenPtr, data.length, true);
                 return 0;
             }
-            const r = callFs("fd_write", { fd, data: bytesToB64(data) });
+            const r = writeFileChunks(fd, data);
             if (r.errno !== 0) return r.errno;
             new DataView(memory.buffer).setUint32(writtenPtr, r.written, true);
             return 0;
@@ -541,9 +648,7 @@ function wasiPreview1Imports() {
             const c = checkCancelled(); if (c) return c;
             if (fd <= 2) return 8;
             const data = gatherIovs(iovsPtr, iovsLen);
-            const r = callFs("fd_pwrite", {
-                fd, offset: Number(offset), data: bytesToB64(data),
-            });
+            const r = writeFileChunks(fd, data, Number(offset));
             if (r.errno !== 0) return r.errno;
             new DataView(memory.buffer).setUint32(nwrittenPtr, r.written, true);
             return 0;
@@ -944,6 +1049,24 @@ function readString(ptr, len) {
     return new TextDecoder().decode(bytes.buffer instanceof SharedArrayBuffer ? bytes.slice() : bytes);
 }
 
+// LLD can submit a whole linked program in one write. Bound each message
+// so a large Foundation data section never becomes one giant Base64 string.
+function writeFileChunks(fd, bytes, offset) {
+    const handle = moduleDescriptors.get(fd);
+    if (handle) return moduleWrite(handle, bytes, offset);
+    let written = 0;
+    while (written < bytes.length) {
+        const chunk = bytes.subarray(written, written + 256 * 1024);
+        const data = bytesToB64(chunk);
+        const reply = offset === undefined ? callFs("fd_write", { fd, data }) :
+            callFs("fd_pwrite", { fd, offset: offset + written, data });
+        if (reply.errno) return written ? { errno: 0, written } : reply;
+        written += reply.written;
+        if (reply.written !== chunk.length) break;
+    }
+    return { errno: 0, written };
+}
+
 function gatherIovs(iovsPtr, iovsLen) {
     const dv = new DataView(memory.buffer);
     let total = 0;
@@ -954,6 +1077,7 @@ function gatherIovs(iovsPtr, iovsLen) {
         ranges.push([p, l]);
         total += l;
     }
+    if (ranges.length === 1) return new Uint8Array(memory.buffer, ranges[0][0], total);
     const out = new Uint8Array(total);
     let off = 0;
     for (const [p, l] of ranges) {
@@ -1098,6 +1222,7 @@ function b64ToBytes(b64) {
     return out;
 }
 function bytesToB64(bytes) {
+    if (typeof bytes.toBase64 === "function") return bytes.toBase64();
     let s = "";
     for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
     return btoa(s);

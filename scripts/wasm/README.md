@@ -12,7 +12,9 @@ uses the same tools without a separate installation.
 
 ```sh
 toolchain available
-toolchain install esbuild typescript llvm python go swift rust
+toolchain install --all
+# Or select packages individually
+toolchain install swift rust
 toolchain list
 command -v esbuild tsc clang clang++ python-check py_compile go swiftc rustc
 esbuild main.ts --bundle --outfile=out.js
@@ -31,6 +33,11 @@ toolchain doctor
 toolchain remove esbuild
 ```
 
+`toolchain install --all` (also `toolchain install all`) installs every supported package,
+skips verified current versions, and updates outdated ones. It continues past
+individual failures and returns a nonzero status if any failed. Run it again
+to retry only missing or damaged packages. Ctrl-C stops the batch.
+
 Change to the project root under Documents before building. Tools see a
 virtual filesystem rooted at that directory. SDK files are read-only. C
 and C++ target WASI Preview 1. The driver supports explicit input files, -c,
@@ -42,11 +49,21 @@ can be exported. The developer toolchain cannot execute them.
 ### Swift and Rust
 
 The [Swift frontend distribution](https://www.npmjs.com/package/@live-codes/swift-wasm)
-includes Swift 6.3.3, the core WASI SDK and wasm-ld. Supply explicit source
-files. The driver supports parsing, type checking, object emission, linking
+provides Swift 6.3.3 and wasm-ld. Package 6.3.3.1 also includes the matching
+Swift.org WASI Foundation, FoundationXML and XCTest modules and libraries.
+Use `toolchain update swift` to replace the earlier core-only SDK. Supply
+explicit source files. The driver supports parsing, type checking, object emission, linking
 and basic optimization flags. Multi-file checks use the whole input list.
-Editor checks cover the open file. Foundation, Apple platform frameworks,
-SwiftPM and macro plugins are outside this SDK.
+Editor checks cover the open file. The WASI implementation of Foundation
+does not include every API available on Apple platforms. SwiftPM, compiler
+plugins and macro expansion are not supported. Specify `-swift-version 5`
+or `-swift-version 6` for an explicit language mode.
+
+SwiftUI, UIKit, AppKit and other Apple SDK frameworks require Xcode for
+type checking and linking. Use `swiftc -parse MyView.swift` for syntax.
+Helix and Vim show a syntax-only warning for recognized missing platform
+frameworks and keep reporting syntax errors. They do not fabricate SDK
+declarations. A successful parse does not imply a valid app build.
 
 The [Rust compiler distribution](https://www.npmjs.com/package/@ai-ecoverse/wasi-rustc)
 includes rustc 1.98.1 with its built-in linker and WASI standard library.
@@ -184,3 +201,13 @@ to check catalog lookup and package update through production fallback.
 Set ROOTSHELL_TEST_LANGUAGES=1 together with ROOTSHELL_TEST_DEVTOOLS=1 to
 install Go, Rust and Swift and check valid builds and invalid diagnostics
 on a Debug device or simulator. The results are in Library/Caches/devtools-test.log.
+
+For bulk installation, set ROOTSHELL_TEST_INSTALL_ALL=1 and
+ROOTSHELL_TEST_DEVTOOLS=1 in a Debug build. The test runs both spellings,
+checks that the second run skips all current packages and verifies every
+installed archive. It also confirms that --all cannot be used with remove.
+
+
+Use ROOTSHELL_TEST_FOUNDATION=1 with ROOTSHELL_TEST_DEVTOOLS=1 to
+check the production Swift SDK update, compile and link a Codable sample,
+and verify the syntax-only boundary for SwiftUI.

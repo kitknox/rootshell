@@ -23,6 +23,7 @@ function jsLog(message)   { postControl({ kind: "log", message: String(message) 
 const workers = new Map();        // processID -> { worker, sab, view, callIDs:Set, stdinQueue:Uint8Array[] }
 
 let cachedTool = null;
+let swiftCache = null;
 let cachedWorkerURL = null;
 
 /* Fetch the worker source and wrap it as a Blob URL. Some WebKit versions
@@ -107,6 +108,13 @@ window.rootshellWasm = {
             kind: "start", processID, wasm, argv, env, cwd, sandboxRoot,
             sab, tool, readiness, overlay: launch.overlay,
         };
+        if (launch.moduleCacheKey && tool) {
+            if (swiftCache?.key !== launch.moduleCacheKey) {
+                swiftCache = {key: launch.moduleCacheKey, files: new Map(), size: 0};
+            }
+            ctx.swiftCache = swiftCache;
+            start.modules = swiftCache.files;
+        }
         if (launch.rustThreads && tool) {
             try {
                 // rustc requires shared memory even for a single codegen unit.
@@ -188,6 +196,16 @@ function onWorkerMessage(processID, msg, thread = null) {
     if (!ctx) return;
 
     switch (msg.kind) {
+        case "moduleFile": {
+            const cache = ctx.swiftCache;
+            if (!cache) break;
+            const size = cache.size - (cache.files.get(msg.path)?.length || 0) + msg.bytes.length;
+            if (size <= 48 * 1024 * 1024) {
+                cache.files.set(msg.path, msg.bytes);
+                cache.size = size;
+            }
+            break;
+        }
         case "spawn": {
             // Child workers can instantiate only this launch's verified compiler.
             if (!ctx.threadTemplate || msg.id < 1 || msg.id > 8 || ctx.threads.has(msg.id)) {

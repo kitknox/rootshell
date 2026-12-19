@@ -120,10 +120,27 @@ def swift(root):
         license_text = download(root / "SWIFT-LICENSE",
             "https://raw.githubusercontent.com/swiftlang/swift/swift-6.3.3-RELEASE/LICENSE.txt",
             "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55")
-        return "6.3.3", {
+        # Restore the matching WASI Foundation modules omitted by the core
+        # distribution. Do not copy Apple device SDKs or native frameworks.
+        sdk_url = ("https://download.swift.org/swift-6.3.3-release/wasm-sdk/swift-6.3.3-RELEASE/"
+                   "swift-6.3.3-RELEASE_wasm.artifactbundle.tar.gz")
+        official = download(root / "swift-sdk.tar.gz", sdk_url,
+                            "cabfa08b73bb8ac783927ecd15fa386e99d0c139c5f232445067bcf58379cae7")
+        prefix = "wasm32-unknown-wasip1/swift.xctoolchain/usr/lib/swift_static/wasi/"
+        with tarfile.open(fileobj=io.BytesIO(official)) as full:
+            for entry in full:
+                if not entry.isfile() or prefix not in entry.name:
+                    continue
+                filename = entry.name.split(prefix, 1)[1]
+                if not any(part in filename for part in ("Foundation", "XCTest")):
+                    continue
+                if filename.endswith((".a", ".swiftmodule", ".swiftinterface")):
+                    files.setdefault("usr/swift/lib/swift_static/wasi/" + filename, full.extractfile(entry).read())
+        archives = {key: files.pop(key) for key in list(files) if key.endswith((".o", ".a"))}
+        return "6.3.3.1", {
             "module.wasm": gzip.decompress(read("toolchain/swift-frontend.wasm.gz")),
             "link.wasm": gzip.decompress(read("toolchain/wasm-ld.wasm.gz")),
-            "sdk.bin": sdk(files), "LICENSE": license_text, "MIT": read("LICENSE"),
+            "sdk.bin": sdk(files), "link-sdk.bin": sdk(archives), "LICENSE": license_text, "MIT": read("LICENSE"),
             "THIRD-PARTY-NOTICES.md": read("THIRD-PARTY-NOTICES.md"),
             "LLVM-LICENSE": (root.parent / "llvm/LICENSE").read_bytes(),
             "WASI-LICENSE": (root.parent / "llvm/WASI-LICENSE").read_bytes()

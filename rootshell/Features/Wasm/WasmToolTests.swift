@@ -34,6 +34,37 @@ nonisolated enum WasmToolTests {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
+            if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_FOUNDATION"] == "1" {
+                try await command(["toolchain", "update", "swift"])
+                let example = """
+                import Foundation
+                struct Entry: Codable { let id: UUID; let date: Date; let site: URL }
+                let value = Entry(id: UUID(), date: Date(), site: URL(string: "https://example.org")!)
+                let raw = try JSONEncoder().encode(value)
+                print(try JSONDecoder().decode(Entry.self, from: raw))
+                """
+                try example.write(to: root.appending(path: "main.swift"), atomically: true, encoding: .utf8)
+                try await command(["swiftc", "-typecheck", "main.swift"])
+                try await command(["swiftc", "main.swift", "-o", "foundation.wasm"])
+                let bytes = try Data(contentsOf: root.appending(path: "foundation.wasm"), options: .mappedIfSafe)
+                guard bytes.count > 1024, bytes.starts(with: [0,97,115,109]) else { throw ToolError("Bad output") }
+                report("Verified Foundation artifact (\(bytes.count) bytes)")
+                try "import SwiftUI\nstruct MyView: View { var body: some View { Text(\"Hi\") } }"
+                    .write(to: root.appending(path: "UI.swift"), atomically: true, encoding: .utf8)
+                try await command(["swiftc", "-parse", "UI.swift"])
+                try await command(["swiftc", "-typecheck", "UI.swift"], expected: 1, contains: "SwiftUI")
+                report("PASS")
+                return
+            }
+            if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_INSTALL_ALL"] == "1" {
+                try await command(["toolchain", "install", "--all"])
+                try await command(["toolchain", "install", "all"], contains: "\(WasmTool.allCases.count) already current")
+                try await command(["toolchain", "install", "--all", "go"], expected: 1)
+                try await command(["toolchain", "remove", "--all"], expected: 1)
+                for tool in WasmTool.allCases { _ = try await WasmToolchainManager.shared.info(tool) }
+                report("PASS")
+                return
+            }
             if ![WasmTool.esbuild, .typescript].allSatisfy(\.installed) {
                 try await command(["toolchain", "install", "esbuild", "typescript"])
             }

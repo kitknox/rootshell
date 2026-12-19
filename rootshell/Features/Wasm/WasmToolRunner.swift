@@ -42,7 +42,9 @@ nonisolated enum WasmToolRunner {
             do {
                 let status: Int32
                 if argv[0] == "toolchain" {
-                    let output = try await manage(Array(argv.dropFirst()))
+                    let output = try await manage(Array(argv.dropFirst())) { message in
+                        await io.deliver(Data(message.utf8), to: io.stdout)
+                    }
                     await io.deliver(Data(output.utf8), to: io.stdout)
                     status = 0
                 } else {
@@ -100,11 +102,14 @@ nonisolated enum WasmToolRunner {
         }
     }
 
-    static func manage(_ args: [String]) async throws -> String {
+    static func manage(_ args: [String], report: @Sendable (String) async -> Void = { _ in }) async throws -> String {
         let manager = WasmToolchainManager.shared
         let verb = args.first ?? "help"
         let all = WasmTool.allCases
         let names = args.dropFirst()
+        if verb == "install", names.count == 1, let first = names.first, ["--all", "all"].contains(first) {
+            return try await manager.installAll(report: report)
+        }
         if verb == "servers" { return EditorServices.report }
         if verb == "search" {
             let needle = names.joined(separator: " ")
@@ -118,7 +123,7 @@ nonisolated enum WasmToolRunner {
                 return "\(tool.rawValue) \(p.version)  \(p.size) bytes  \(tool.summary)\n"
             }.joined()
         }
-        let usage = "toolchain available | list | search TEXT | info NAME | install NAME... | update [NAME...] | remove NAME... | doctor | servers\n"
+        let usage = "toolchain available | list | search TEXT | info NAME | install --all | install NAME... | update [NAME...] | remove NAME... | doctor | servers\n"
         if ["help", "--help", "-h"].contains(verb) { return usage }
         guard ["list", "doctor", "info", "install", "update", "remove"].contains(verb) else { throw ToolError(usage) }
         let selected = try names.map { name in
@@ -156,7 +161,7 @@ final class WasmToolHost {
     private init() {
         warning = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
                                                         object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.discardWarmRuntime() }
+            Task { @MainActor [weak self] in self?.discardWarmRuntime() }
         }
     }
 

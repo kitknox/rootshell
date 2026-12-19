@@ -3,6 +3,13 @@ import Foundation
 
 /// Each step instantiates a pinned module. No shell commands are built from compiler output.
 nonisolated struct CompilerPlan {
+    static let swiftLibraries = [
+        "-lFoundation", "-lFoundationEssentials", "-lFoundationInternationalization",
+        "-l_FoundationCollections", "-l_FoundationICU", "-l_FoundationCShims",
+        "-lCoreFoundation", "-lFoundationXML", "-l_CFXMLInterface", "-lxml2",
+        "-lswiftSynchronization", "-lswiftObservation", "-lswiftWASILibc", "-lswiftRegexBuilder",
+        "-lswiftDistributed", "-lXCTest", "-lwasi-emulated-getpid"
+    ]
     let steps: [[String]]
     private var scratch: [URL] = []
 
@@ -121,16 +128,21 @@ nonisolated struct CompilerPlan {
         case .swift:
             let runtime = "/usr/swift/lib/swift_static"
             let libc = "/usr/wasi-sysroot/lib/wasm32-wasip1"
-            let cache = ".rootshell-swift-\(UUID())"
-            scratch.append(root.appending(path: cache))
+            let cache = "/__swift_modules"
             var options = ["-target", "wasm32-unknown-wasip1", "-disable-objc-interop",
                            "-sdk", "/usr/wasi-sysroot", "-resource-dir", runtime, "-use-static-resource-dir",
                            "-module-cache-path", cache, "-no-color-diagnostics", "-empty-abi-descriptor", "-module-name", "main"]
             var files = [String]()
             var mode = "-c"
             var link = true
-            for arg in args {
+            var iterator = args.makeIterator()
+            while let arg = iterator.next() {
                 switch arg {
+                case "-swift-version":
+                    guard let version = iterator.next(), ["4", "4.2", "5", "6"].contains(version) else {
+                        throw ToolError("Expected -swift-version 4, 4.2, 5 or 6")
+                    }
+                    options += [arg, version]
                 case "-typecheck", "-parse", "-c", "-emit-object":
                     mode = arg == "-emit-object" ? "-c" : arg
                     link = false
