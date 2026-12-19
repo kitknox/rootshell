@@ -130,8 +130,14 @@ final class RexFilePreview: NSObject, QLPreviewControllerDataSource, QLPreviewCo
     private static var showing: Set<RexFilePreview> = []
     private let files: [URL]
 
-    private init(files: [URL]) {
+    private weak var window: UIWindow?
+    private weak var previousTerminal: Ghostty.TerminalView?
+
+    private init(files: [URL], window: UIWindow) {
         self.files = files
+        self.window = window
+        // The block that requested the file need not own the keyboard.
+        previousTerminal = Ghostty.TerminalView.firstResponder(in: window) as? Ghostty.TerminalView
     }
 
     /// False when there is no window to show it in.
@@ -140,8 +146,8 @@ final class RexFilePreview: NSObject, QLPreviewControllerDataSource, QLPreviewCo
     }
 
     static func present(_ files: [URL], over window: UIWindow?) -> Bool {
-        guard !files.isEmpty, let top = window?.rootViewController?.topmostPresented else { return false }
-        let preview = RexFilePreview(files: files)
+        guard !files.isEmpty, let window, let top = window.rootViewController?.topmostPresented else { return false }
+        let preview = RexFilePreview(files: files, window: window)
         let controller = QLPreviewController()
         controller.dataSource = preview
         controller.delegate = preview
@@ -159,7 +165,14 @@ final class RexFilePreview: NSObject, QLPreviewControllerDataSource, QLPreviewCo
     }
 
     nonisolated func previewControllerDidDismiss(_ controller: QLPreviewController) {
-        MainActor.assumeIsolated { _ = Self.showing.remove(self) }
+        MainActor.assumeIsolated {
+            Self.showing.remove(self)
+            // Let UIKit finish removing Quick Look before checking modal and pane focus.
+            DispatchQueue.main.async { [weak previousTerminal, weak window] in
+                guard let window, let previousTerminal, previousTerminal.window === window else { return }
+                previousTerminal.reassertFirstResponderIfFocused()
+            }
+        }
     }
 }
 

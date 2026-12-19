@@ -3742,7 +3742,7 @@ extension Ghostty {
             return Self.firstResponder(in: window) == nil
         }
 
-        private static func firstResponder(in view: UIView) -> UIView? {
+        static func firstResponder(in view: UIView) -> UIView? {
             if view.isFirstResponder { return view }
             return view.subviews.lazy.compactMap { firstResponder(in: $0) }.first
         }
