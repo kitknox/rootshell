@@ -2,7 +2,10 @@ import SwiftUI
 
 /// Picking a row opens the saved profile. Tab still fills the editable form,
 /// and an unmodified Return submits the form until an arrow selects a row.
-struct QuickConnectPicker: View {
+/// Matches drop down over `content`, so they get all the space above the
+/// keyboard and typing never resizes the form. With no room for a row, as on
+/// a landscape phone, the field keeps its inline completion instead.
+struct QuickConnectPicker<Header: View, Content: View>: View {
     @Binding var text: String
     @Binding var isFocused: Bool
     let suggestionProvider: QuickConnectSuggestionProvider
@@ -10,64 +13,45 @@ struct QuickConnectPicker: View {
     let onOpenProfile: (ConnectionProfile) -> Void
     let onSwitchSession: (UUID) -> Void
     let onSuggestionAccepted: (AnyQuickConnectSuggestion) -> Void
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: Content
 
     @Environment(\.sheetThemeColors) private var colors
     @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 56
     @State private var highlightedID: UUID?
     @State private var collapsed = false
+    /// Height of `content`, which ends at the keyboard.
+    @State private var room: CGFloat = 0
+
+    private static var listMargin: CGFloat { 4 }
 
     var body: some View {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = isFocused ? suggestionProvider.matchingProfiles(query) : []
+        let fits = room >= rowHeight + 2 * Self.listMargin
+        let matches = isFocused && fits ? suggestionProvider.matchingProfiles(query) : []
         let expanded = !collapsed && !matches.isEmpty
 
-        VStack(spacing: 4) {
-            HStack(spacing: 0) {
-                QuickConnectField(
-                    text: Binding(get: { text }, set: {
-                        collapsed = false
-                        highlightedID = nil
-                        text = $0
-                    }),
-                    isFocused: $isFocused,
-                    placeholder: String(localized: "user@host, profile, or ssh command"),
-                    suggestionProvider: suggestionProvider,
-                    onCommit: {
-                        if expanded, let highlightedID {
-                            if let selected = matches.first(where: { $0.id == highlightedID }) {
-                                onOpenProfile(selected)
-                            }
-                        } else {
-                            onCommit()
-                        }
-                    },
-                    onMove: expanded ? { move($0, in: matches) } : nil,
-                    highlightedProfileID: expanded ? highlightedID : nil,
-                    onSuggestionAccepted: { suggestion in
-                        collapsed = true
-                        highlightedID = nil
-                        onSuggestionAccepted(suggestion)
-                    },
-                    containerBackgroundColor: colors.map { UIColor($0.rowBackground) }
-                )
-                .frame(height: 44)
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                header
+                fieldRow(matches: matches, expanded: expanded)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                Divider()
+            }
+            .background(colors?.background ?? Color(.systemGroupedBackground))
 
-                if !matches.isEmpty {
-                    Button {
-                        collapsed.toggle()
-                        highlightedID = nil
-                    } label: {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+            // Fixed content can't shrink. Measure the space it was offered.
+            content
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+                .overlay(alignment: .top) {
+                    if expanded {
+                        profileList(matches)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, Self.listMargin)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(expanded ? "Hide profiles" : "Show profiles")
                 }
-            }
-            if expanded {
-                profileList(matches)
-            }
         }
         .onChange(of: isFocused) { _, _ in
             highlightedID = nil
@@ -81,12 +65,60 @@ struct QuickConnectPicker: View {
         }
     }
 
+    private func fieldRow(matches: [ConnectionProfile], expanded: Bool) -> some View {
+        HStack(spacing: 0) {
+            QuickConnectField(
+                text: Binding(get: { text }, set: {
+                    collapsed = false
+                    highlightedID = nil
+                    text = $0
+                }),
+                isFocused: $isFocused,
+                placeholder: String(localized: "user@host, profile, or ssh command"),
+                suggestionProvider: suggestionProvider,
+                onCommit: {
+                    if expanded, let highlightedID {
+                        if let selected = matches.first(where: { $0.id == highlightedID }) {
+                            onOpenProfile(selected)
+                        }
+                    } else {
+                        onCommit()
+                    }
+                },
+                onMove: expanded ? { move($0, in: matches) } : nil,
+                highlightedProfileID: expanded ? highlightedID : nil,
+                onSuggestionAccepted: { suggestion in
+                    collapsed = true
+                    highlightedID = nil
+                    onSuggestionAccepted(suggestion)
+                },
+                containerBackgroundColor: colors.map { UIColor($0.rowBackground) }
+            )
+            .frame(height: 44)
+
+            if !matches.isEmpty {
+                Button {
+                    collapsed.toggle()
+                    highlightedID = nil
+                } label: {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "Hide profiles" : "Show profiles")
+            }
+        }
+    }
+
     private func move(_ direction: Int, in profiles: [ConnectionProfile]) {
         highlightedID = QuickConnectResults.moving(highlightedID, by: direction, in: profiles.map(\.id))
     }
 
     private func profileList(_ profiles: [ConnectionProfile]) -> some View {
-        ScrollViewReader { proxy in
+        let shape = RoundedRectangle(cornerRadius: 8)
+        let accent = colors?.rowAccent ?? .accentColor
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(profiles) { profile in
@@ -103,15 +135,25 @@ struct QuickConnectPicker: View {
                         }
                         .padding(.horizontal, 12)
                         .frame(height: rowHeight)
-                        .background(selected ? (colors?.accentColor ?? .accentColor).opacity(0.16) : .clear)
+                        .themedSurface(selected ? accent.opacity(0.16) : .clear)
+                        .background(selected ? accent.opacity(0.16) : .clear)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(profile.id)
                     }
                 }
             }
+            // The overlay proposes the space above the keyboard, so a short
+            // screen scrolls the rows instead of squeezing them out.
             .frame(maxHeight: rowHeight * CGFloat(min(3, profiles.count)))
             .scrollBounceBehavior(.basedOnSize)
-            .background(colors?.rowBackground ?? Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+            // Not in a list, but the rows sit on the same fill as list rows.
+            .themedRow()
+            .background(colors?.rowBackground ?? Color(.secondarySystemGroupedBackground))
+            // A themed row fill can be translucent. Keep the form from showing through.
+            .background(colors?.background ?? Color(.systemGroupedBackground))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color(.separator)))
+            .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
             .onChange(of: highlightedID) { _, id in
                 if let id { proxy.scrollTo(id) }
             }
@@ -123,7 +165,7 @@ struct QuickConnectPicker: View {
 
     private func row(_ profile: ConnectionProfile) -> some View {
         HStack(spacing: 10) {
-            ProfileIconView(storageString: profile.iconName, tint: colors?.accentColor ?? .accentColor,
+            ProfileIconView(storageString: profile.iconName, tint: colors?.rowAccent ?? .accentColor,
                             host: profile.sshConfig.host)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
@@ -132,7 +174,7 @@ struct QuickConnectPicker: View {
                         .font(.subheadline.weight(.medium))
                         .truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Text(profile.connectionProtocol.displayName).font(.caption).foregroundStyle(.secondary)
+                    Text(profile.connectionProtocol.displayName).font(.caption).themedDetail()
                 }
                 HStack(spacing: 6) {
                     Text(profile.displayString).truncationMode(.middle)
@@ -141,7 +183,7 @@ struct QuickConnectPicker: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .themedDetail()
             }
         }
         .lineLimit(1)

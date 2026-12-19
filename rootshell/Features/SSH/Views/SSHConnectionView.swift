@@ -728,36 +728,26 @@ struct SSHConnectionView: View {
     }
 
     private var sshConnectionContent: some View {
-        VStack(spacing: 0) {
-            sshQuickConnectSection
-            compactOpenAsHeader
-            DeferredSSHContent { sshFormContent }
-        }
-    }
-    
-    private var sshQuickConnectSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        QuickConnectPicker(
+            text: Binding(get: { quickConnectText }, set: updateFieldsFromQuickConnect),
+            isFocused: $isQuickConnectFocused,
+            suggestionProvider: suggestionProvider,
+            onCommit: handleQuickConnect,
+            onOpenProfile: openQuickConnectProfile,
+            onSwitchSession: chooseSession,
+            onSuggestionAccepted: handleUnifiedSuggestionAccepted
+        ) {
             quickConnectHeaderLine
                 .padding(.top, 8)
                 .padding(.horizontal, 16)
-            
-            QuickConnectPicker(
-                text: Binding(get: { quickConnectText }, set: updateFieldsFromQuickConnect),
-                isFocused: $isQuickConnectFocused,
-                suggestionProvider: suggestionProvider,
-                onCommit: handleQuickConnect,
-                onOpenProfile: openQuickConnectProfile,
-                onSwitchSession: chooseSession,
-                onSuggestionAccepted: handleUnifiedSuggestionAccepted
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-            
-            Divider()
+        } content: {
+            VStack(spacing: 0) {
+                compactOpenAsHeader
+                DeferredSSHContent { sshFormContent }
+            }
         }
-        .background(sheetThemeColors?.background ?? Color(.systemGroupedBackground))
     }
-    
+
     private var sshFormContent: some View {
         Form {
             if let errorMessage = formError {
@@ -1634,12 +1624,12 @@ struct SSHConnectionView: View {
             if !isQuickConnectAtDefaultState {
                 Image(systemName: statusLineSymbolName)
                     .font(.caption)
-                    .foregroundStyle(isFormValid ? Color.secondary : Color.orange)
+                    .themedForeground(isFormValid ? Color.secondary : Color.orange)
             }
             
             Text(quickConnectHeaderText)
                 .font(isQuickConnectAtDefaultState ? .subheadline : .caption)
-                .foregroundStyle(.secondary)
+                .themedForeground(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             

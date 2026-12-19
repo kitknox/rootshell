@@ -272,7 +272,8 @@ struct QuickConnectField: UIViewRepresentable {
         suggestionLabel.textColor = .systemGray3
         suggestionLabel.translatesAutoresizingMaskIntoConstraints = false
         suggestionLabel.isUserInteractionEnabled = false // Don't block touches to text field
-        suggestionLabel.lineBreakMode = .byTruncatingMiddle
+        // The start has to stay under the typed text.
+        suggestionLabel.lineBreakMode = .byTruncatingTail
         suggestionLabel.tag = 100 // Tag for lookup
         container.addSubview(suggestionLabel)
 
@@ -578,16 +579,27 @@ struct QuickConnectField: UIViewRepresentable {
                 currentSuggestionIndex = 0
             }
 
-            // Show current suggestion
-            let suggestion = matchingSuggestions[currentSuggestionIndex]
-            let suggestionText = suggestion.displayString
+            suggestionLabel.text = ghostText(for: matchingSuggestions[currentSuggestionIndex],
+                                             typed: textField.text ?? "", in: suggestionLabel)
+        }
 
-            // Display the full suggestion text (with mode indicator if in substring mode)
-            if matchingMode == .substring {
-                suggestionLabel.text = suggestionText + " [substring]"
-            } else {
-                suggestionLabel.text = suggestionText
+        /// The label lies under the field's own text, so it repeats what was
+        /// typed and only adds to it. A profile matched by name, or any
+        /// substring match, follows the typed text instead of overlapping it.
+        private func ghostText(for suggestion: AnyQuickConnectSuggestion, typed: String, in label: UILabel) -> String {
+            // A field scrolling its text no longer lines up with the label.
+            let typedWidth = (typed as NSString).size(withAttributes: [.font: label.font as Any]).width
+            guard typedWidth < label.bounds.width else { return "" }
+
+            var rest = "  " + suggestion.completionString
+            for candidate in [suggestion.completionString, suggestion.displayString] {
+                if let prefix = candidate.range(of: typed, options: [.caseInsensitive, .anchored]) {
+                    rest = String(candidate[prefix.upperBound...])
+                    break
+                }
             }
+            if matchingMode == .substring { rest += " [substring]" }
+            return typed + rest
         }
 
         /// Update suggestion label for HSS shorthand input
