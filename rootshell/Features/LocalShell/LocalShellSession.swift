@@ -506,7 +506,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     var promptCache = PromptCache()
 
     // Input parsing buffers
-    var escapeBuffer = ""
+    var keyDecoder = LineEditorKeyDecoder()
     var hostKeyResponseBuffer = ""
 
     /// Returns the per-session working directory from ios_system's sessionParameters.

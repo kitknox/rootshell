@@ -5,26 +5,20 @@ import Foundation
 extension LocalShellSession {
     /// Process input from user
     func processInput(_ text: String) {
-        // Handle escape sequences first
-        if escapeBuffer.isEmpty && text.hasPrefix("\u{1b}") {
-            // Start of escape sequence
-            escapeBuffer = text
-            checkEscapeSequence()
-            return
-        } else if !escapeBuffer.isEmpty {
-            // If new escape starts while buffer has incomplete sequence, reset
-            if text.hasPrefix("\u{1b}") {
-                escapeBuffer = text
-            } else {
-                escapeBuffer += text
+        for key in keyDecoder.keys(in: text) {
+            switch key {
+            case .character(let char): handleCharacterInput(char)
+            case .up: handleArrowUp()
+            case .down: handleArrowDown()
+            case .left: handleArrowLeft()
+            case .right: handleArrowRight()
+            case .home: handleCtrlA()
+            case .end: handleCtrlE()
+            case .delete: handleDelete()
+            case .wordLeft: handleWordLeft()
+            case .wordRight: handleWordRight()
+            case .deleteWordBackward: handleCtrlW()
             }
-            checkEscapeSequence()
-            return
-        }
-
-        // Regular character processing
-        for char in text {
-            handleCharacterInput(char)
         }
     }
 
@@ -72,75 +66,9 @@ extension LocalShellSession {
         case 0x0E:  // Ctrl-N (next in history)
             handleArrowDown()
 
-        case 0x1B:  // ESC - start of escape sequence
-            // Buffer it for next input
-            escapeBuffer = "\u{1b}"
-
         default:
             if !char.isNewline && (char == " " || (!char.isWhitespace && scalar >= 0x20 && scalar != 0x7F)) {
                 insertCharacter(char)
-            }
-        }
-    }
-
-    /// Check escape sequence buffer for complete sequences
-    private func checkEscapeSequence() {
-        // Arrow keys: ESC[A (up), ESC[B (down), ESC[C (right), ESC[D (left)
-        if escapeBuffer == "\u{1b}[A" {
-            handleArrowUp()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[B" {
-            handleArrowDown()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[C" {
-            handleArrowRight()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[D" {
-            handleArrowLeft()
-            escapeBuffer = ""
-        // SS3 format (application cursor key mode - DECCKM)
-        } else if escapeBuffer == "\u{1b}OA" {
-            handleArrowUp()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}OB" {
-            handleArrowDown()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}OC" {
-            handleArrowRight()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}OD" {
-            handleArrowLeft()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[H" || escapeBuffer == "\u{1b}[1~" {
-            // Home key
-            handleCtrlA()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[F" || escapeBuffer == "\u{1b}[4~" {
-            // End key
-            handleCtrlE()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[3~" {
-            // Delete key
-            handleDelete()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}b" {
-            // ESC+b - word left (Meta-b / CMD+Left)
-            handleWordLeft()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}f" {
-            // ESC+f - word right (Meta-f / CMD+Right)
-            handleWordRight()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}\u{7f}" {
-            // ESC+DEL - delete word backward (Option+Delete)
-            handleCtrlW()
-            escapeBuffer = ""
-        } else if escapeBuffer.count >= 3 {
-            // Unknown sequence — check if it could still be a valid prefix
-            let knownPrefixes = ["\u{1b}[", "\u{1b}O", "\u{1b}b", "\u{1b}f"]
-            let couldBeValid = knownPrefixes.contains(where: { escapeBuffer.hasPrefix($0) })
-            if !couldBeValid || escapeBuffer.count > 10 {
-                escapeBuffer = ""
             }
         }
     }

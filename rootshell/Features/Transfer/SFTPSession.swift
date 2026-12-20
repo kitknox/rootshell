@@ -180,7 +180,7 @@ final class SFTPSession {
     private var history: [String] = []
     private var historyIndex: Int = -1
     private var savedBuffer: String = ""
-    private var escapeBuffer = ""
+    private var keyDecoder = LineEditorKeyDecoder()
 
     /// Fixed input prompt. Width is measured in display cells at redraw time.
     private let promptText = "sftp> "
@@ -316,18 +316,20 @@ final class SFTPSession {
     }
 
     private func processInput(_ text: String) {
-        if escapeBuffer.isEmpty && text.hasPrefix("\u{1b}") {
-            escapeBuffer = text
-            checkEscapeSequence()
-            return
-        } else if !escapeBuffer.isEmpty {
-            escapeBuffer += text
-            checkEscapeSequence()
-            return
-        }
-
-        for char in text {
-            handleCharacterInput(char)
+        for key in keyDecoder.keys(in: text) {
+            switch key {
+            case .character(let char): handleCharacterInput(char)
+            case .up: handleUpArrow()
+            case .down: handleDownArrow()
+            case .left: handleArrowLeft()
+            case .right: handleArrowRight()
+            case .home: handleCtrlA()
+            case .end: handleCtrlE()
+            case .delete: handleDelete()
+            case .wordLeft: handleWordLeft()
+            case .wordRight: handleWordRight()
+            case .deleteWordBackward: handleCtrlW()
+            }
         }
     }
 
@@ -373,9 +375,6 @@ final class SFTPSession {
 
         case 0x03: // Ctrl-C
             handleCtrlC()
-
-        case 0x1B: // ESC - start of escape sequence
-            escapeBuffer = "\u{1b}"
 
         default:
             // Accept any printable grapheme (CJK, emoji, accented Latin) — measured
@@ -520,39 +519,6 @@ final class SFTPSession {
     private func stopHistoryNavigation() {
         historyIndex = -1
         savedBuffer = ""
-    }
-
-    private func checkEscapeSequence() {
-        if escapeBuffer == "\u{1b}[A" {
-            handleUpArrow()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[B" {
-            handleDownArrow()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[C" {
-            handleArrowRight()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[D" {
-            handleArrowLeft()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[H" || escapeBuffer == "\u{1b}[1~" {
-            handleCtrlA()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[F" || escapeBuffer == "\u{1b}[4~" {
-            handleCtrlE()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}[3~" {
-            handleDelete()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}b" {
-            handleWordLeft()
-            escapeBuffer = ""
-        } else if escapeBuffer == "\u{1b}f" {
-            handleWordRight()
-            escapeBuffer = ""
-        } else if escapeBuffer.count > 10 {
-            escapeBuffer = ""
-        }
     }
 
     // MARK: - History Navigation
