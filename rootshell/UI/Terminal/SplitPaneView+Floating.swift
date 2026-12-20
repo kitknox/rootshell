@@ -20,12 +20,6 @@ extension SplitPaneView {
         let layers = controller.floatingLayers(of: tab)
         let action = controller.floatAction(for: self, in: tab)
         var items: [UIMenuElement] = []
-        if controller.canOpenFloatingPane(in: tab) {
-            items.append(UIAction(title: String(localized: "New Floating Pane", comment: "Floating panes: open a shell in a new floating pane"),
-                     image: UIImage(systemName: "macwindow.badge.plus")) { _ in
-                controller.requestNewFloatingPane(in: tab)
-            })
-        }
         if action == .dock {
             items.append(UIAction(
                 title: String(localized: "Dock Pane", comment: "Floating panes: put a floating pane back into the layout"),
@@ -47,6 +41,12 @@ extension SplitPaneView {
                 image: UIImage(systemName: "minus.rectangle")) { _ in
                     controller.requestLayerState(ownLayer, in: tab, minimized: true)
                 })
+        }
+        if controller.canOpenFloatingPane(in: tab) {
+            items.append(UIAction(title: String(localized: "New Floating Pane", comment: "Floating panes: open a shell in a new floating pane"),
+                     image: UIImage(systemName: "macwindow.badge.plus")) { _ in
+                controller.requestNewFloatingPane(in: tab)
+            })
         }
         let minimized = layers.filter(\.isMinimized)
         if !minimized.isEmpty {
