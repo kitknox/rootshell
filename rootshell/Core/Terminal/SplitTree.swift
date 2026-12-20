@@ -394,21 +394,12 @@ extension SplitTree {
             throw SplitError.viewNotFound
         }
 
-        let pixelOffset = Double(pixels)
-        let newRatio: Double
+        let extent = split.direction == .horizontal ? splitSlot.bounds.width : splitSlot.bounds.height
+        guard pixels > 0, extent.isFinite, extent > 0 else { return self }
 
-        switch (split.direction, direction) {
-        case (.horizontal, .left):
-            newRatio = Swift.max(0.1, Swift.min(0.9, split.ratio - (pixelOffset / splitSlot.bounds.width)))
-        case (.horizontal, .right):
-            newRatio = Swift.max(0.1, Swift.min(0.9, split.ratio + (pixelOffset / splitSlot.bounds.width)))
-        case (.vertical, .up):
-            newRatio = Swift.max(0.1, Swift.min(0.9, split.ratio - (pixelOffset / splitSlot.bounds.height)))
-        case (.vertical, .down):
-            newRatio = Swift.max(0.1, Swift.min(0.9, split.ratio + (pixelOffset / splitSlot.bounds.height)))
-        default:
-            throw SplitError.viewNotFound
-        }
+        let offset = Double(pixels) / extent
+        let delta = direction == .left || direction == .up ? -offset : offset
+        let newRatio = Swift.max(0.1, Swift.min(0.9, split.ratio + delta))
 
         let newSplit = Node.Split(
             direction: split.direction,

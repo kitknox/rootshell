@@ -162,25 +162,34 @@ nonisolated indirect enum RexLayoutNode: Decodable, Equatable, Sendable {
         case rect, blockId, split
     }
 
-    private struct Split: Decodable {
-        let splitId: String?
-        let direction: String
-        let ratio: Double
-        let before: RexLayoutNode
-        let after: RexLayoutNode
+    private enum SplitKeys: String, CodingKey {
+        case splitId, direction, ratio, before, after
     }
 
     init(from decoder: Decoder) throws {
+        // Match tmux's per-tree limits, counting both splits and leaves.
+        var remaining = 2048
+        try self.init(from: decoder, depth: 0, remaining: &remaining)
+    }
+
+    private init(from decoder: Decoder, depth: Int, remaining: inout Int) throws {
+        guard depth < 64, remaining > 0 else {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath, debugDescription: "Rex layout exceeds depth or node limit"
+            ))
+        }
+        remaining -= 1
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let rect = RexRect(try container.decodeIfPresent([Double].self, forKey: .rect))
-        if let split = try container.decodeIfPresent(Split.self, forKey: .split) {
+        if container.contains(.split), try !container.decodeNil(forKey: .split) {
+            let split = try container.nestedContainer(keyedBy: SplitKeys.self, forKey: .split)
             // An unknown direction draws as horizontal.
             self = .split(
-                id: split.splitId ?? "",
-                horizontal: split.direction != "vertical",
-                ratio: split.ratio,
-                before: split.before,
-                after: split.after,
+                id: try split.decodeIfPresent(String.self, forKey: .splitId) ?? "",
+                horizontal: try split.decode(String.self, forKey: .direction) != "vertical",
+                ratio: try split.decode(Double.self, forKey: .ratio),
+                before: try Self(from: split.superDecoder(forKey: .before), depth: depth + 1, remaining: &remaining),
+                after: try Self(from: split.superDecoder(forKey: .after), depth: depth + 1, remaining: &remaining),
                 rect: rect
             )
         } else if let block = try container.decodeIfPresent(String.self, forKey: .blockId) {
