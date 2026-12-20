@@ -442,6 +442,8 @@ struct TabButton: View {
     var position: TabBarPosition = .top
     /// Controls an Integrated tab carries before its close button.
     var accessory: AnyView? = nil
+    /// Off where the close button lives with other controls, as on a floating card.
+    var showsCloseButton: Bool = true
 
     @State private var isHovered: Bool = false
     @State private var isCloseHovered: Bool = false
@@ -475,6 +477,7 @@ struct TabButton: View {
     /// - Mac Catalyst: hover only
     /// - iPad: hover OR selected tab (touch fallback)
     private var shouldShowCloseButton: Bool {
+        guard showsCloseButton else { return false }
         switch style {
         case .integrated:
             return isSelected || isHovered || tabWidth >= integratedInactiveCloseThreshold

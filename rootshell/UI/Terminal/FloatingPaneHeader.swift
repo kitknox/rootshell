@@ -46,7 +46,7 @@ final class FloatingPaneHeaderModel {
     var look = FloatingPaneTheme.fallback
     var isFocused = false
     var rounded = false
-    var tabWidth: CGFloat = 0
+    var cardWidth: CGFloat = 0
     /// The layer's own name, for when its pane has none.
     var fallbackTitle = ""
     /// The pane's background, which a joined Integrated tab fills with.
@@ -73,8 +73,18 @@ final class FloatingPaneHeaderModel {
     }
 
     static let height = TabMetrics.tabBarHeight
-    static let controlWidth: CGFloat = 36
-    var controlCount: CGFloat { 1 + (canDock ? 1 : 0) + (canMinimize ? 1 : 0) }
+    #if targetEnvironment(macCatalyst)
+    static let controlWidth: CGFloat = 30
+    static let closeGap: CGFloat = 9
+    #else
+    // Finger-sized, with Close set apart so a stray tap on Minimize or
+    // Dock can't close the pane.
+    static let controlWidth: CGFloat = 38
+    static let closeGap: CGFloat = 13
+    #endif
+    /// The title's share of a narrow card, kept before Dock, then Minimize,
+    /// leave the header for the Options menu (which always offers both).
+    static let minimumTitleWidth: CGFloat = 96
 
     /// An Integrated tab rises from the card with nothing beside it, as the
     /// selected tab rises from its pane; the other styles head a strip.
@@ -90,12 +100,31 @@ final class FloatingPaneHeaderModel {
         }
     }
 
-    /// The tab's width in a card `width` wide. A joined tab carries the
-    /// controls; otherwise they follow it on the strip.
-    func tabWidth(inCardOf width: CGFloat) -> CGFloat {
-        let controls = Self.controlWidth * controlCount
-        let available = width - tabInset - (joinsTab ? 0 : controls) - 8
+    /// The buttons the header has room for. Options and Close always show.
+    var shows: (dock: Bool, minimize: Bool) {
+        var dock = canDock, minimize = canMinimize
+        if titleRoom(dock: dock, minimize: minimize) < Self.minimumTitleWidth { dock = false }
+        if titleRoom(dock: dock, minimize: minimize) < Self.minimumTitleWidth { minimize = false }
+        return (dock, minimize)
+    }
+
+    /// The tab's width. A joined tab carries the controls; otherwise they
+    /// end the strip.
+    var tabWidth: CGFloat {
+        let shown = shows
+        let controls = controlsWidth(dock: shown.dock, minimize: shown.minimize)
+        let available = cardWidth - tabInset - (joinsTab ? 0 : controls) - 8
         return max(0, min(240 + (joinsTab ? controls : 0), available)).rounded()
+    }
+
+    private func controlsWidth(dock: Bool, minimize: Bool) -> CGFloat {
+        Self.controlWidth * CGFloat(2 + (dock ? 1 : 0) + (minimize ? 1 : 0)) + Self.closeGap
+    }
+
+    /// A joined tab's title also gives up its padding inside the tab.
+    private func titleRoom(dock: Bool, minimize: Bool) -> CGFloat {
+        let padding: CGFloat = joinsTab ? TabMetrics.horizontalPadding + 24 : TabMetrics.horizontalPadding * 2
+        return cardWidth - tabInset - controlsWidth(dock: dock, minimize: minimize) - 8 - padding
     }
 }
 
@@ -145,7 +174,9 @@ struct FloatingPaneHeaderView: View {
                 },
                 style: style,
                 tabWidth: width,
-                accessory: model.joinsTab ? AnyView(controls) : nil
+                accessory: model.joinsTab ? AnyView(controls) : nil,
+                // Close ends the card's controls, in every style.
+                showsCloseButton: false
             )
             .frame(width: width)
             #if targetEnvironment(macCatalyst)
@@ -183,25 +214,37 @@ struct FloatingPaneHeaderView: View {
         .environment(\.colorScheme, ColorScheme(lightSurface: theme.isLight))
     }
 
+    /// One group in every style: Options, Minimize, Dock, Close, as a
+    /// window's title bar orders them. A narrow card keeps Options and Close.
     private var controls: some View {
-        HStack(spacing: 0) {
+        let shown = model.shows
+        return HStack(spacing: 0) {
             FloatingPaneOptions(model: model)
                 .frame(width: FloatingPaneHeaderModel.controlWidth, height: FloatingPaneHeaderModel.height)
-            if model.canDock {
+            if shown.minimize {
+                control("minus", label: String(localized: "Minimize", comment: "Floating panes: minimize a floating pane"),
+                        action: model.onMinimize)
+            }
+            if shown.dock {
                 control("rectangle.split.2x1", label: String(localized: "Dock Pane",
                                                   comment: "Floating panes: put a floating pane back into the layout"),
                         action: model.onDock)
             }
-            if model.canMinimize {
-                control("minus", label: String(localized: "Minimize", comment: "Floating panes: minimize a floating pane"),
-                        action: model.onMinimize)
-            }
+            // Taps here fall through to the header: they raise, never close.
+            Rectangle()
+                .fill(model.look.theme.tabText.opacity(model.look.theme.isLight ? 0.16 : 0.22))
+                .frame(width: 0.5, height: 16)
+                .frame(width: FloatingPaneHeaderModel.closeGap)
+                .allowsHitTesting(false)
+            control("xmark", size: 12, label: String(localized: "Close", comment: "Floating panes: close a floating pane"),
+                    action: model.onClose)
         }
     }
 
-    private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    private func control(_ symbol: String, size: CGFloat = 13, label: String,
+                         action: @escaping () -> Void) -> some View {
         FloatingPaneHeaderControl(
-            symbol: symbol, label: label,
+            symbol: symbol, size: size, label: label,
             tint: model.isFocused ? model.look.theme.tabText : model.look.theme.tabSecondaryText,
             isLightTheme: model.look.theme.isLight, action: action)
     }
@@ -215,7 +258,7 @@ private struct FloatingPaneOptions: UIViewRepresentable {
     func makeUIView(context: Context) -> UIButton {
         let button = UIButton(type: .system)
         button.setImage(UIImage(systemName: "ellipsis", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)), for: .normal)
+            UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)), for: .normal)
         button.accessibilityLabel = String(localized: "Pane Options")
         button.accessibilityHint = String(localized: "You can also drag the title to another tab.")
         button.showsMenuAsPrimaryAction = true
@@ -235,6 +278,7 @@ private struct FloatingPaneOptions: UIViewRepresentable {
 /// A header button, sized and lit like the tab strip's own.
 private struct FloatingPaneHeaderControl: View {
     let symbol: String
+    let size: CGFloat
     let label: String
     let tint: Color
     let isLightTheme: Bool
@@ -250,7 +294,7 @@ private struct FloatingPaneHeaderControl: View {
                     .frame(width: 26, height: 26)
                     .opacity(isHovered ? 1 : 0)
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: size, weight: .medium))
                     .foregroundStyle(tint)
             }
             .frame(width: FloatingPaneHeaderModel.controlWidth, height: FloatingPaneHeaderModel.height)

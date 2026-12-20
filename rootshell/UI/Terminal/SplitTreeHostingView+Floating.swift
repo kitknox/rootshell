@@ -109,9 +109,15 @@ extension SplitTreeHostingView {
         let canDock = context.flatMap { controller, tab in
             named.flatMap { controller.floatAction(for: $0, in: tab) }
         } == .dock
-        if header.canDock != canDock { header.canDock = canDock }
+        if header.canDock != canDock {
+            header.canDock = canDock
+            card.setNeedsLayout()
+        }
         let canMinimize = context?.controller.supportsMinimizingFloatingPanes ?? false
-        if header.canMinimize != canMinimize { header.canMinimize = canMinimize }
+        if header.canMinimize != canMinimize {
+            header.canMinimize = canMinimize
+            card.setNeedsLayout()
+        }
     }
 
     func detachFloatingLayers() {
@@ -569,8 +575,7 @@ final class FloatingPaneLayerView: UIView {
         if headerView.superview !== headerParent {
             if joinsTab { insertSubview(headerView, aboveSubview: clip) } else { clip.addSubview(headerView) }
         }
-        let tabWidth = header.tabWidth(inCardOf: bounds.width)
-        if header.tabWidth != tabWidth { header.tabWidth = tabWidth }
+        if header.cardWidth != bounds.width { header.cardWidth = bounds.width }
         clip.frame = bodyRect
         headerView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         contentView.frame = joinsTab
