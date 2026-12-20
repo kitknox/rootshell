@@ -28,10 +28,12 @@ extension SSHConfig {
     /// The same machine under any login user. Root (sudo) sees the real
     /// filesystem, so any account there may name the same files.
     func reachesSameServer(as other: SSHConfig) -> Bool {
-        guard port == other.port,
-              jumpChain.count == other.jumpChain.count,
-              zip(jumpChain, other.jumpChain).allSatisfy({ Self.sameJumpLocation($0, $1) }) else { return false }
-        return !hostCandidates.isDisjoint(with: other.hostCandidates)
+        port == other.port && hasSameJumpRoute(as: other)
+            && !hostCandidates.isDisjoint(with: other.hostCandidates)
+    }
+
+    func hasSameJumpRoute(as other: SSHConfig) -> Bool {
+        jumpChain.elementsEqual(other.jumpChain, by: Self.sameJumpLocation)
     }
 
     /// Lower-cased host plus any cached IP — the set of strings that may name this

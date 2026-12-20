@@ -149,6 +149,8 @@ struct ProfileEditorSheet: View {
     @State private var username: String = ""
     @State private var authMethod: AuthMethodType = .key
     @State private var selectedKeyID: UUID?
+    // A synced primary key may resolve to a different UUID on this device.
+    @State private var loadedKeyID: UUID?
     @State private var savedPasswordKey: String?
     @State private var isChangingPassword: Bool = false  // true when editing existing password
     @State private var newPassword: String = ""
@@ -2047,6 +2049,7 @@ struct ProfileEditorSheet: View {
                 } else {
                     selectedKeyID = keyID  // Keep original — picker will show "missing" warning
                 }
+                loadedKeyID = selectedKeyID
             case .none:
                 authMethod = .none  // Tailscale/WireGuard pre-authenticated
             case .keyboardInteractive:
@@ -2313,15 +2316,12 @@ struct ProfileEditorSheet: View {
         // Build port forward config
         let portForwardConfig = PortForwardConfig(forwards: portForwards)
 
-        let sshConfig = SSHConfig(
+        var finalConfig = SSHConfig(
             host: targetHost,
             port: portNum,
             username: targetUsername,
             password: "",  // Never store passwords
-            cachedIP: nil,
             jumpHost: jumpChain.first,
-            hssShorthand: nil,
-            cloudInstanceLabel: nil,
             agentConfig: agentConfig,
             portForwardConfig: portForwardConfig,
             tmuxAutoEnable: enableTmux,
@@ -2330,10 +2330,25 @@ struct ProfileEditorSheet: View {
             launchCommandMode: launchCommandMode
         )
 
-        // Update auth method after init
-        var finalConfig = sshConfig
         finalConfig.jumpChain = jumpChain
         finalConfig.authMethod = sshAuthMethod
+
+        // The form doesn't expose these fields. Keep host metadata separate
+        // from the login shorthand and the keys offered to that account.
+        if let source = (existingProfile ?? duplicateSource)?.sshConfig, source.host == targetHost {
+            // A different route can resolve the same hostname elsewhere and
+            // must not reuse the old route's HSS history entry.
+            let sameRoute = source.hasSameJumpRoute(as: finalConfig)
+            finalConfig.cachedIP = sameRoute ? source.cachedIP : nil
+            finalConfig.cloudInstanceLabel = source.cloudInstanceLabel
+            if source.port == portNum && source.username == targetUsername {
+                finalConfig.hssShorthand = sameRoute ? source.hssShorthand : nil
+                if let loadedKeyID, sshAuthMethod.keyID == loadedKeyID {
+                    finalConfig.fallbackKeyIDs = source.fallbackKeyIDs
+                }
+            }
+        }
+
         finalConfig.herdrAutoEnable = enableHerdr
         finalConfig.herdrAutoMode = effectiveHerdrAutoMode
         finalConfig.zmxAutoEnable = enableZmx
