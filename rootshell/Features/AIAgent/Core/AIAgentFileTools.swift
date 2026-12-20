@@ -35,6 +35,14 @@ struct AIAgentFileToolHandler {
     ) -> CommandExecutionResult {
         let startTime = Date()
 
+        if let limit, limit <= 0 {
+            return CommandExecutionResult(
+                output: "Error: limit must be a positive number of lines.",
+                exitCode: 1,
+                duration: Date().timeIntervalSince(startTime)
+            )
+        }
+
         // Resolve path
         let resolvedPath: String
         if let sandboxRoot {
@@ -100,15 +108,8 @@ struct AIAgentFileToolHandler {
         let allLines = content.components(separatedBy: "\n")
         let totalLines = allLines.count
 
-        // Apply offset and limit
-        let startLine = max(0, (offset ?? 1) - 1) // Convert 1-indexed to 0-indexed
-        let endLine: Int
-        if let limit = limit {
-            endLine = min(startLine + limit, totalLines)
-        } else {
-            endLine = totalLines
-        }
-
+        // Bound model-supplied integers before doing index arithmetic.
+        let startLine = max(1, offset ?? 1) - 1
         guard startLine < totalLines else {
             return CommandExecutionResult(
                 output: "Error: Offset \(startLine + 1) is beyond end of file (\(totalLines) lines)",
@@ -116,6 +117,9 @@ struct AIAgentFileToolHandler {
                 duration: Date().timeIntervalSince(startTime)
             )
         }
+
+        let remaining = totalLines - startLine
+        let endLine = startLine + min(limit ?? remaining, remaining)
 
         // Format with line numbers
         let selectedLines = allLines[startLine..<endLine]

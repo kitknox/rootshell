@@ -95,6 +95,7 @@ enum WebBrowserError: LocalizedError, Sendable {
     case loadFailed(URL, String)
     case noContent(URL)
     case invalidURL(String)
+    case invalidMaxResults
     case javaScriptError(String)
     case blocked(URL)
     case cancelled
@@ -110,6 +111,8 @@ enum WebBrowserError: LocalizedError, Sendable {
             return "No content found on page: \(url.absoluteString)"
         case .invalidURL(let urlString):
             return "Invalid URL: \(urlString)"
+        case .invalidMaxResults:
+            return "max_results must be an integer from 1 to 10."
         case .javaScriptError(let message):
             return "Content extraction failed: \(message)"
         case .blocked(let url):

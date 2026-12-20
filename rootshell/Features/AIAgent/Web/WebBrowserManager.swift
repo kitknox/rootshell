@@ -44,6 +44,8 @@ final class WebBrowserManager: NSObject {
     ///   - maxResults: Maximum results to return
     /// - Returns: Array of search results
     func search(query: String, engine: SearchEngine = .duckduckgo, maxResults: Int = 5) async throws -> [SearchResult] {
+        guard maxResults > 0 else { throw WebBrowserError.invalidMaxResults }
+
         guard let url = engine.searchURL(query) else {
             throw WebBrowserError.invalidURL(query)
         }

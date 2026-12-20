@@ -142,6 +142,9 @@ enum WebSearchParser {
     /// Format an error for LLM output
     static func formatError(_ error: WebBrowserError) -> String {
         switch error {
+        case .invalidMaxResults:
+            return "Error: \(error.localizedDescription)"
+
         case .timeout(let url):
             return "Error: The page at \(url.host ?? url.absoluteString) took too long to load (timeout after 15 seconds). The site may be slow or unresponsive."
 
