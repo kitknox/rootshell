@@ -460,11 +460,12 @@ final class MoshTransport {
             return
         }
         #endif
-        // Create endpoint
-        let endpoint = NWEndpoint.hostPort(
-            host: NWEndpoint.Host(host),
-            port: NWEndpoint.Port(rawValue: UInt16(port))!
-        )
+        // Resumed sessions bring their port from saved credentials, not the parser.
+        guard let endpointPort = UInt16(exactly: port).flatMap(NWEndpoint.Port.init(rawValue:)), port != 0 else {
+            setState(.failed(reason: "Invalid UDP port \(port)"))
+            return
+        }
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: endpointPort)
 
         // Configure UDP connection
         let parameters = NWParameters.udp

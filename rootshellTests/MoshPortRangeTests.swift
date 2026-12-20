@@ -25,6 +25,14 @@ final class MoshPortRangeTests: XCTestCase {
         }
     }
 
+    func testServerResponsePortBounds() throws {
+        let key = "AAAAAAAAAAAAAAAAAAAAAA"
+        XCTAssertEqual(try MoshBase64Key.parseServerResponse("MOSH CONNECT 65535 \(key)").port, 65535)
+        for port in ["0", "-1", "65536", "4294967296", "99999999999999999999"] {
+            XCTAssertThrowsError(try MoshBase64Key.parseServerResponse("MOSH CONNECT \(port) \(key)"), port)
+        }
+    }
+
     func testProfileJSONUsesValidatedString() throws {
         let range = try XCTUnwrap(MoshPortRange(rawValue: "60060:60069"))
         let data = try JSONEncoder().encode(range)

@@ -102,7 +102,7 @@ struct MoshBase64Key: Equatable, Sendable {
                     throw MoshError.invalidServerResponse(received: trimmed)
                 }
 
-                guard let port = Int(parts[2]) else {
+                guard let port = UInt16(parts[2]), port != 0 else {
                     throw MoshError.invalidServerResponse(
                         received: "Invalid port: \(parts[2])"
                     )
@@ -111,7 +111,7 @@ struct MoshBase64Key: Equatable, Sendable {
                 let keyString = parts[3]
                 let key = try MoshBase64Key(base64String: keyString)
 
-                return (port: port, key: key)
+                return (port: Int(port), key: key)
             }
         }
 
