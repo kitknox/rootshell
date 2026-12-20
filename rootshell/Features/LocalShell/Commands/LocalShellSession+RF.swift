@@ -98,16 +98,12 @@ extension LocalShellSession {
     /// Launch Helix editor, then resume rf when Helix exits.
     private func launchHelixThenResumeRF(filePath: String) {
         let sink = self.outputSink
-        let helixConfig = HelixCommandParser.parse(
-            command: "hx \"\(filePath)\"",
+        // Argv directly: the path is absolute, and a command line could misparse its name.
+        // -w as the parser would add it, or the picker keeps a stale cwd from an earlier launch.
+        let config = HelixLaunchConfig(
+            args: ["hx", "-w", sessionCurrentDirectory, filePath],
             workingDirectory: sessionCurrentDirectory
         )
-
-        guard case .launch(let config) = helixConfig else {
-            resumeRF()
-            return
-        }
-
         let helixCommand = HelixCommand(
             config: config,
             cols: pty.windowSize.cols,
@@ -128,7 +124,7 @@ extension LocalShellSession {
 
     /// Launch a non-helix editor via ios_system, then resume rf.
     private func launchEditorThenResumeRF(editor: String, filePath: String) {
-        let cmd = "\(editor) \"\(filePath)\""
+        let cmd = "\(editor) " + Self.posixShellEscapeForIOSSystem(filePath)
         sessionMode = .localShell
         commandQueue.async { [weak self] in
             self?.runExternalCommand(cmd)

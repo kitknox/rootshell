@@ -627,7 +627,7 @@ final class SCPTransfer {
         for nameMessage in nameMessages {
             for component in nameMessage.components {
                 let filename = component.filename
-                guard filename != "." && filename != ".." else { continue }
+                guard FileTransferLogic.isSingleComponent(filename) else { continue }
                 if SFTPOperations.matchesGlob(filename, pattern: filePattern) {
                     matchingPaths.append(joinRemotePath(directory, filename))
                 }

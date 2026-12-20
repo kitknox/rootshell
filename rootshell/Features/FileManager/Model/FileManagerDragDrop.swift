@@ -280,7 +280,9 @@ extension FileManagerModel {
 
     /// `suggested` (or a timestamp) with an extension that matches the bytes in `type`.
     private nonisolated static func pastedFileName(_ suggested: String?, type: UTType) -> String {
-        let name = suggested ?? {
+        // The source app picks the name; keep only its last component so it stays in the folder.
+        let safe = suggested.map { ($0 as NSString).lastPathComponent }.flatMap { FileTransferLogic.isSingleComponent($0) ? $0 : nil }
+        let name = safe ?? {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyyMMdd-HHmmss"
             return "paste-\(formatter.string(from: Date()))"
