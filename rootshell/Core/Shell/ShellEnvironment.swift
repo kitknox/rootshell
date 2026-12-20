@@ -252,7 +252,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     /// Shift positional parameters left by `n`.
     func shiftParams(_ n: Int = 1) {
         lock.withLock {
-            let count = min(n, positionalParams.count)
+            let count = min(max(n, 0), positionalParams.count)
             positionalParams.removeFirst(count)
         }
     }
@@ -532,7 +532,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
             if let lengthExpr {
                 let length = Int(try interp.evaluateArithmetic(lengthExpr))
                 // Negative length stops that many chars short of the end (bash)
-                end = length < 0 ? max(start, count + length) : min(count, start + length)
+                end = length < 0 ? max(start, count + length) : start + min(count - start, length)
             }
             guard start < end else { return "" }
             return String(chars[start..<end])

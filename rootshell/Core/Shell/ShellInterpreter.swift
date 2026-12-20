@@ -2622,6 +2622,18 @@ nonisolated enum ShellArithmeticEvaluator {
 
         // MARK: Helpers
 
+        /// Wraps like the rest of the evaluator: `Int64.min / -1` is `Int64.min`.
+        static func divide(_ lhs: Int64, _ rhs: Int64) throws -> Int64 {
+            guard rhs != 0 else { throw ShellError.divisionByZero }
+            return lhs.dividedReportingOverflow(by: rhs).partialValue
+        }
+
+        /// `Int64.min % -1` is 0.
+        static func remainder(_ lhs: Int64, _ rhs: Int64) throws -> Int64 {
+            guard rhs != 0 else { throw ShellError.divisionByZero }
+            return lhs.remainderReportingOverflow(dividingBy: rhs).partialValue
+        }
+
         mutating func skipWS() {
             while pos < chars.count, chars[pos].isWhitespace {
                 pos += 1
@@ -2767,9 +2779,9 @@ nonisolated enum ShellArithmeticEvaluator {
                 let assignOps: [(String, ((Int64, Int64) -> Int64)?)] = [
                     ("<<=", { $0 << $1 }),
                     (">>=", { $0 >> $1 }),
-                    ("+=", { $0 + $1 }),
-                    ("-=", { $0 - $1 }),
-                    ("*=", { $0 * $1 }),
+                    ("+=", { $0 &+ $1 }),
+                    ("-=", { $0 &- $1 }),
+                    ("*=", { $0 &* $1 }),
                     ("/=", nil),  // special: division by zero check
                     ("%=", nil),  // special: division by zero check
                     ("&=", { $0 & $1 }),
@@ -2787,12 +2799,10 @@ nonisolated enum ShellArithmeticEvaluator {
                         if let op = opFunc {
                             newVal = op(currentVal, rhs)
                         } else if opStr == "/=" {
-                            guard rhs != 0 else { throw ShellError.divisionByZero }
-                            newVal = currentVal / rhs
+                            newVal = try ArithParser.divide(currentVal, rhs)
                         } else {
                             // %=
-                            guard rhs != 0 else { throw ShellError.divisionByZero }
-                            newVal = currentVal % rhs
+                            newVal = try ArithParser.remainder(currentVal, rhs)
                         }
                         environment.setVariable(name, value: String(newVal))
                         return newVal
@@ -3041,11 +3051,11 @@ nonisolated enum ShellArithmeticEvaluator {
                 if peek() == "+", peekAt(1) != "=" {
                     advance()
                     let rhs = try parseMultiplicative()
-                    result = result + rhs
+                    result = result &+ rhs
                 } else if peek() == "-", peekAt(1) != "=" {
                     advance()
                     let rhs = try parseMultiplicative()
-                    result = result - rhs
+                    result = result &- rhs
                 } else {
                     break
                 }
@@ -3061,17 +3071,15 @@ nonisolated enum ShellArithmeticEvaluator {
                 if peek() == "*", peekAt(1) != "=" {
                     advance()
                     let rhs = try parseUnary()
-                    result = result * rhs
+                    result = result &* rhs
                 } else if peek() == "/", peekAt(1) != "=" {
                     advance()
                     let rhs = try parseUnary()
-                    guard rhs != 0 else { throw ShellError.divisionByZero }
-                    result = result / rhs
+                    result = try ArithParser.divide(result, rhs)
                 } else if peek() == "%", peekAt(1) != "=" {
                     advance()
                     let rhs = try parseUnary()
-                    guard rhs != 0 else { throw ShellError.divisionByZero }
-                    result = result % rhs
+                    result = try ArithParser.remainder(result, rhs)
                 } else {
                     break
                 }
@@ -3090,7 +3098,7 @@ nonisolated enum ShellArithmeticEvaluator {
                     throw ShellError.arithmeticError("expected variable after '++'")
                 }
                 if skipEval { return 0 }
-                let newVal = resolveVariable(name) + 1
+                let newVal = resolveVariable(name) &+ 1
                 environment.setVariable(name, value: String(newVal))
                 return newVal
             }
@@ -3101,7 +3109,7 @@ nonisolated enum ShellArithmeticEvaluator {
                     throw ShellError.arithmeticError("expected variable after '--'")
                 }
                 if skipEval { return 0 }
-                let newVal = resolveVariable(name) - 1
+                let newVal = resolveVariable(name) &- 1
                 environment.setVariable(name, value: String(newVal))
                 return newVal
             }
@@ -3111,7 +3119,7 @@ nonisolated enum ShellArithmeticEvaluator {
             }
             if peek() == "-", peekAt(1) != "=" {
                 advance()
-                return -(try parseUnary())
+                return 0 &- (try parseUnary())
             }
             if peek() == "!", peekAt(1) != "=" {
                 advance()
@@ -3158,14 +3166,14 @@ nonisolated enum ShellArithmeticEvaluator {
                     advance(); advance()
                     if skipEval { return 0 }
                     let val = resolveVariable(name)
-                    environment.setVariable(name, value: String(val + 1))
+                    environment.setVariable(name, value: String(val &+ 1))
                     return val
                 }
                 if peek() == "-", peekAt(1) == "-" {
                     advance(); advance()
                     if skipEval { return 0 }
                     let val = resolveVariable(name)
-                    environment.setVariable(name, value: String(val - 1))
+                    environment.setVariable(name, value: String(val &- 1))
                     return val
                 }
                 if skipEval { return 0 }

@@ -175,38 +175,44 @@ nonisolated enum ShellBuiltins {
     // MARK: - printf
 
     static func builtinPrintf(_ args: [String], _ env: ShellEnvironment,
-                               _ interp: ShellInterpreter) -> Int32 {
+                               _ interp: ShellInterpreter) throws -> Int32 {
         guard let format = args.first else {
             interp.writeErrorLine("printf: usage: printf format [arguments]")
             return 1
         }
 
         let fmtArgs = Array(args.dropFirst())
-        let output = formatPrintf(format, args: fmtArgs)
-        interp.writeString(output)
+        // Stops at a chunk boundary on Ctrl-C, a closed pipe or a full capture.
+        try formatPrintf(format, args: fmtArgs) {
+            interp.writeString($0)
+            try interp.checkCancelled()
+        }
         return 0
     }
 
     /// printf with `%[flags][width][.precision]conversion` support for
     /// s c b d i u o x X e E f g G %. POSIX format reuse: the format string
-    /// repeats until all arguments are consumed.
-    private static func formatPrintf(_ format: String, args: [String]) -> String {
+    /// repeats until all arguments are consumed. Output streams to `emit` in
+    /// chunks so repeated huge fields never pile up in memory.
+    private static func formatPrintf(_ format: String, args: [String],
+                                     emit: (String) throws -> Void) rethrows {
         var result = ""
         var argIdx = 0
 
         repeat {
             let consumedBefore = argIdx
-            formatPrintfOnce(format, args: args, argIdx: &argIdx, into: &result)
+            try formatPrintfOnce(format, args: args, argIdx: &argIdx, into: &result, emit: emit)
             // Reuse the format only while it consumes arguments (guards
             // against infinite loops on argument-free formats).
             if argIdx == consumedBefore { break }
         } while argIdx < args.count
 
-        return result
+        if !result.isEmpty { try emit(result) }
     }
 
     private static func formatPrintfOnce(_ format: String, args: [String],
-                                         argIdx: inout Int, into result: inout String) {
+                                         argIdx: inout Int, into result: inout String,
+                                         emit: (String) throws -> Void) rethrows {
         let chars = Array(format)
         var i = 0
 
@@ -216,6 +222,10 @@ nonisolated enum ShellBuiltins {
         }
 
         while i < chars.count {
+            if result.utf8.count >= printfFieldLimit {
+                try emit(result)
+                result = ""
+            }
             let c = chars[i]
 
             if c == "\\", i + 1 < chars.count {
@@ -298,15 +308,15 @@ nonisolated enum ShellBuiltins {
             var width = 0
             var hasWidth = false
             if i < chars.count, chars[i] == "*" {
-                width = Int(nextArg()) ?? 0
+                // A negative `*` width left-aligns, as in C.
+                let w = Int(nextArg()) ?? 0
+                if w < 0 { flagMinus = true }
+                width = Int(min(w.magnitude, UInt(printfFieldLimit)))
                 hasWidth = true
                 i += 1
-            } else {
-                while i < chars.count, chars[i].isNumber {
-                    width = width * 10 + Int(String(chars[i]))!
-                    hasWidth = true
-                    i += 1
-                }
+            } else if let w = readPrintfDigits(chars, &i) {
+                width = w
+                hasWidth = true
             }
 
             // precision
@@ -314,15 +324,12 @@ nonisolated enum ShellBuiltins {
             if i < chars.count, chars[i] == "." {
                 i += 1
                 if i < chars.count, chars[i] == "*" {
-                    precision = Int(nextArg()) ?? 0
+                    // A negative `*` precision counts as omitted, as in C.
+                    let p = Int(nextArg()) ?? 0
+                    precision = p < 0 ? nil : min(p, printfFieldLimit)
                     i += 1
                 } else {
-                    var p = 0
-                    while i < chars.count, chars[i].isNumber {
-                        p = p * 10 + Int(String(chars[i]))!
-                        i += 1
-                    }
-                    precision = p
+                    precision = readPrintfDigits(chars, &i) ?? 0
                 }
             }
 
@@ -376,6 +383,20 @@ nonisolated enum ShellBuiltins {
                 result.append(conv)
             }
         }
+    }
+
+    /// Caps printf widths and precisions so a huge field can't exhaust memory.
+    private static let printfFieldLimit = 1 << 20
+
+    /// Reads ASCII digits at `i`, saturating at `printfFieldLimit`; nil when
+    /// none are there.
+    private static func readPrintfDigits(_ chars: [Character], _ i: inout Int) -> Int? {
+        var value: Int?
+        while i < chars.count, let ascii = chars[i].asciiValue, (48...57).contains(ascii) {
+            value = min((value ?? 0) * 10 + Int(ascii - 48), printfFieldLimit)
+            i += 1
+        }
+        return value
     }
 
     private static func parseInt(_ s: String) -> Int {
@@ -620,6 +641,10 @@ nonisolated enum ShellBuiltins {
     static func builtinShift(_ args: [String], _ env: ShellEnvironment,
                               _ interp: ShellInterpreter) -> Int32 {
         let n = args.first.flatMap { Int($0) } ?? 1
+        guard n >= 0 else {
+            interp.writeErrorLine("shift: \(args[0]): shift count out of range")
+            return 1
+        }
         env.shiftParams(n)
         return 0
     }
@@ -771,7 +796,9 @@ nonisolated enum ShellBuiltins {
             return 1
         }
 
-        let totalMs = Int(seconds * 1000)
+        // `inf` and huge values sleep until interrupted.
+        let ms = seconds * 1000
+        let totalMs = ms < Double(Int.max) ? Int(ms) : Int.max
         var elapsed = 0
         let checkInterval = 100 // ms
 
