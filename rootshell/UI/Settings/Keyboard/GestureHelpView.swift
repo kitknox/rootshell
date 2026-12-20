@@ -25,7 +25,7 @@ struct GestureHelpView: View {
         #if os(visionOS)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Done") { dismiss() }
+                PanelBarButton.close("Done") { dismiss() }
             }
         }
         #endif

@@ -48,7 +48,7 @@ struct EffectShowcaseView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    PanelBarButton.confirm("Done") { dismiss() }
                 }
             }
         }

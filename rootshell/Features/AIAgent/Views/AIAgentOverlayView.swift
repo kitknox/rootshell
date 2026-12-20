@@ -213,7 +213,7 @@ struct AIAgentOverlayView: View {
     private var barItems: some ToolbarContent {
         if showCloseButton {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Close") {
+                PanelBarButton.close("Close") {
                     dismiss()
                 }
                 .keyboardShortcut(.escape, modifiers: [])
@@ -800,7 +800,7 @@ struct AIAgentSettingsSheet: View {
             AIAgentSettingsView()
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Done") {
+                        PanelBarButton.close("Done") {
                             dismiss()
                         }
                     }

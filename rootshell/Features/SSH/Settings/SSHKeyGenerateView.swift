@@ -682,7 +682,7 @@ private struct GeneratedSecureEnclaveKeyResultView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: onDone)
+                    PanelBarButton.confirm("Done", action: onDone)
                 }
             }
             .task {

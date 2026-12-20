@@ -429,7 +429,7 @@ struct BrowserConnectionLogView: View {
                         .disabled(session.events.isEmpty)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", comment: "Button")) { dismiss() }
+                    PanelBarButton.confirm(title: String(localized: "Done", comment: "Button")) { dismiss() }
                 }
             }
         }
@@ -539,7 +539,7 @@ struct BrowserLibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", comment: "Button")) { dismiss() }
+                    PanelBarButton.confirm(title: String(localized: "Done", comment: "Button")) { dismiss() }
                 }
             }
         }
@@ -637,7 +637,7 @@ struct BrowserDownloadsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", comment: "Button")) { dismiss() }
+                    PanelBarButton.confirm(title: String(localized: "Done", comment: "Button")) { dismiss() }
                 }
             }
         }

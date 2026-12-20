@@ -101,13 +101,13 @@ struct KeyResolutionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         onCancel()
                     }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Connect") {
+                    PanelBarButton.confirm("Connect") {
                         applyResolution()
                     }
                     .disabled(!isSelectionComplete)

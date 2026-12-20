@@ -156,10 +156,10 @@ struct ThemeEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
+                    PanelBarButton.confirm("Save") { save() }
                         .disabled(!canSave)
                 }
             }

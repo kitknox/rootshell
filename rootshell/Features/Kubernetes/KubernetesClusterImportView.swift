@@ -212,7 +212,7 @@ struct KubernetesClusterImportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         dismiss()
                     }
                 }

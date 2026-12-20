@@ -37,7 +37,7 @@ struct SettingsSplitView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarTrailing) {
-                            Button("Done") {
+                            PanelBarButton.close("Done") {
                                 if let onClose {
                                     onClose()
                                 } else {

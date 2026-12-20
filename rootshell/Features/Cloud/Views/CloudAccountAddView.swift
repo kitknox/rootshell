@@ -94,7 +94,7 @@ struct CloudAccountAddView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                Button("Cancel") {
+                PanelBarButton.close("Cancel") {
                     oauthManager.cancel()
                     awsSSOManager.cancel()
                     azureFlowManager.cancel()
@@ -110,7 +110,7 @@ struct CloudAccountAddView: View {
             }
 
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Add") {
+                PanelBarButton.confirm("Add") {
                     addAccount()
                 }
                 .disabled(!canAdd || isValidating)
@@ -681,12 +681,12 @@ struct CloudAccountAddView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         showingAccountRoleSelection = false
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Continue") {
+                    PanelBarButton.confirm("Continue") {
                         completeAWSSSOFlow()
                     }
                     .disabled(selectedAWSAccount == nil || selectedAWSRole == nil)
@@ -785,12 +785,12 @@ struct CloudAccountAddView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         showingSubscriptionSelection = false
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Continue") {
+                    PanelBarButton.confirm("Continue") {
                         completeAzureDeviceCodeFlow()
                     }
                     .disabled(selectedAzureSubscription == nil)
@@ -867,7 +867,7 @@ struct CloudAccountAddView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         azureFlowManager.cancel()
                         isAzureFlowActive = false
                         azureUserCode = nil

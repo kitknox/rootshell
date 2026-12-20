@@ -121,7 +121,7 @@ struct SwipeGesturesSettingsView: View {
         .toolbar {
             #if os(visionOS)
             ToolbarItem(placement: .cancellationAction) {
-                Button("Done") { dismiss() }
+                PanelBarButton.close("Done") { dismiss() }
             }
             #endif
             SettingsScreenPinMenu(groups: [.gestures])
@@ -553,7 +553,7 @@ private struct SwipeCustomSequenceEditor: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
+                PanelBarButton.confirm("Save") {
                     onSave(sequence)
                     dismiss()
                 }

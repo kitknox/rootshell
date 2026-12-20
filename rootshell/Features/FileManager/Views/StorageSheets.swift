@@ -95,7 +95,7 @@ struct StorageObjectInfoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Close button"), action: onDismiss)
+                    PanelBarButton.close(title: String(localized: "Close", comment: "Close button"), action: onDismiss)
                         .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -329,7 +329,7 @@ struct StorageShareLinkSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", comment: "Done button"), action: onDismiss)
+                    PanelBarButton.confirm(title: String(localized: "Done", comment: "Done button"), action: onDismiss)
                         .keyboardShortcut(.cancelAction)
                 }
             }
@@ -390,7 +390,7 @@ struct StorageIncompleteUploadsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Close button"), action: onDismiss)
+                    PanelBarButton.close(title: String(localized: "Close", comment: "Close button"), action: onDismiss)
                         .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .destructiveAction) {

@@ -335,12 +335,12 @@ struct AddModelSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         dismiss()
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
+                    PanelBarButton.confirm("Add") {
                         credentialsManager.addManualModel(to: providerId, id: modelID, displayName: modelName)
                         let tokens = Int(contextWindowInput.trimmingCharacters(in: .whitespaces))
                         credentialsManager.setContextWindowOverride(tokens, for: modelID, in: providerId)
@@ -397,10 +397,10 @@ struct EditModelSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    PanelBarButton.confirm("Save") {
                         let trimmed = contextWindowInput.trimmingCharacters(in: .whitespaces)
                         let tokens = trimmed.isEmpty ? nil : Int(trimmed)
                         credentialsManager.setContextWindowOverride(tokens, for: model.id, in: providerId)

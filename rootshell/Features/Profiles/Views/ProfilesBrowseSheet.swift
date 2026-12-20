@@ -289,7 +289,7 @@ struct ProfilesBrowser: View {
         .toolbar {
             if !embedded {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel", action: onCancel)
+                    PanelBarButton.close("Cancel", action: onCancel)
                 }
             }
 

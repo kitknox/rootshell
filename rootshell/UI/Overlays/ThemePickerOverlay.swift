@@ -218,7 +218,7 @@ struct ThemePickerOverlay: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { isPresented = false }
+                    PanelBarButton.confirm("Done") { isPresented = false }
                 }
             }
         }

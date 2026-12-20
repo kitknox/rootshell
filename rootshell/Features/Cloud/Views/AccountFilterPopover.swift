@@ -40,7 +40,7 @@ struct AccountFilterPopover: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
+                    PanelBarButton.confirm("Done") {
                         dismiss()
                     }
                 }

@@ -572,11 +572,11 @@ struct SettingsView: View {
                     }
                     .navigationTitle("Settings")
                     .navigationBarTitleDisplayMode(.inline)
+                    // With Done in the side rail, a title alone would keep the top bar.
+                    .toolbar(removing: usesRailSearch ? .title : nil)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarTrailing) {
-                            Button("Done") {
-                                dismiss()
-                            }
+                            PanelBarButton.close("Done") { dismiss() }
                         }
                     }
                     .settingsNavigationDestinations()

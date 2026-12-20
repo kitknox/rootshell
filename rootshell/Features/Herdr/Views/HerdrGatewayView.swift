@@ -255,7 +255,7 @@ struct HerdrInstallInstructionsView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    PanelBarButton.close("Done") { dismiss() }
                 }
             }
         }

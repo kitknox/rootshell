@@ -271,7 +271,7 @@ struct KeybindEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    PanelBarButton.close("Done") { dismiss() }
                 }
             }
         }

@@ -160,7 +160,7 @@ struct RexPromptView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { finish(["cancelled": true]) }
+                    PanelBarButton.close("Cancel") { finish(["cancelled": true]) }
                         .keyboardShortcut(.cancelAction)
                 }
                 if !isPick || isMultiple {

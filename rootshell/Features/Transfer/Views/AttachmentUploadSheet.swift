@@ -109,13 +109,13 @@ struct AttachmentUploadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         onCancel()
                     }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Upload") {
+                    PanelBarButton.confirm("Upload") {
                         let destination = trimmedDestination
                         if !coreManaged {
                             AttachmentUploadPreferences.remember(destination: destination, for: host)

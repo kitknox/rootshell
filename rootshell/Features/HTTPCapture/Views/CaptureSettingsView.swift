@@ -136,7 +136,7 @@ struct CaptureSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "Done", comment: "Done button")) {
+                PanelBarButton.confirm(title: String(localized: "Done", comment: "Done button")) {
                     saveDNS()
                     dismiss()
                 }
@@ -305,7 +305,7 @@ struct CATrustGuideView: View {
         .toolbar {
             if showsDone {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", comment: "Done button")) { dismiss() }
+                    PanelBarButton.confirm(title: String(localized: "Done", comment: "Done button")) { dismiss() }
                 }
             }
         }

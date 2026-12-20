@@ -77,7 +77,7 @@ struct HerdrManagementActionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(pending)
+                    PanelBarButton.close("Cancel") { dismiss() }.disabled(pending)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if pending { ProgressView() }

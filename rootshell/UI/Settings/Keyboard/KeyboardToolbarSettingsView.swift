@@ -153,7 +153,7 @@ struct KeyboardToolbarSettingsView: View {
         .toolbar {
             #if os(visionOS)
             ToolbarItem(placement: .cancellationAction) {
-                Button("Done") {
+                PanelBarButton.close("Done") {
                     dismiss()
                 }
             }

@@ -65,10 +65,10 @@ struct RemoteAskpassPromptView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { finish(nil) }
+                    PanelBarButton.close("Cancel") { finish(nil) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send", action: submit)
+                    PanelBarButton.confirm("Send", action: submit)
                         .disabled(secret.isEmpty)
                         .fontWeight(.semibold)
                 }

@@ -113,7 +113,7 @@ struct TmuxSessionDashboardView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    PanelBarButton.close("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {

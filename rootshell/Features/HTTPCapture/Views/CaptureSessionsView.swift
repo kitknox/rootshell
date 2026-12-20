@@ -48,7 +48,7 @@ struct CaptureSessionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(String(localized: "Done", comment: "Done button")) { dismiss() }
+                PanelBarButton.close(title: String(localized: "Done", comment: "Done button")) { dismiss() }
             }
             ToolbarItem(placement: .primaryAction) {
                 MenuWithIcons {

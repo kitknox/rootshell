@@ -400,10 +400,10 @@ private struct OpenSSHImportPreviewSheet: View {
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", action: onCancel)
+                PanelBarButton.close("Cancel", action: onCancel)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Import") {
+                PanelBarButton.confirm("Import") {
                     onApply(folderPath, keyState)
                 }
                 .disabled(!plan.hasAnythingToApply)
@@ -655,7 +655,7 @@ private struct OpenSSHImportSummarySheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done", action: onDismiss)
+                PanelBarButton.confirm("Done", action: onDismiss)
             }
         }
     }

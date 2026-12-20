@@ -46,11 +46,15 @@ struct QuickConnectPicker<Header: View, Content: View>: View {
                 .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
                 .overlay(alignment: .top) {
-                    if expanded {
-                        profileList(matches)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, Self.listMargin)
+                    ZStack(alignment: .top) {
+                        if expanded {
+                            profileList(matches)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, Self.listMargin)
+                                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        }
                     }
+                    .animation(.snappy(duration: 0.25), value: expanded)
                 }
         }
         .onChange(of: isFocused) { _, _ in
@@ -65,51 +69,61 @@ struct QuickConnectPicker<Header: View, Content: View>: View {
         }
     }
 
-    private func fieldRow(matches: [ConnectionProfile], expanded: Bool) -> some View {
-        HStack(spacing: 0) {
-            QuickConnectField(
-                text: text,
-                onEdit: {
-                    collapsed = false
-                    highlightedID = nil
-                    text = $0
-                },
-                isFocused: $isFocused,
-                placeholder: String(localized: "user@host, profile, or ssh command"),
-                suggestionProvider: suggestionProvider,
-                onCommit: {
-                    if expanded, let highlightedID {
-                        if let selected = matches.first(where: { $0.id == highlightedID }) {
-                            onOpenProfile(selected)
-                        }
-                    } else {
-                        onCommit()
-                    }
-                },
-                onMove: expanded ? { move($0, in: matches) } : nil,
-                highlightedProfileID: expanded ? highlightedID : nil,
-                onSuggestionAccepted: { suggestion in
-                    collapsed = true
-                    highlightedID = nil
-                    onSuggestionAccepted(suggestion)
-                },
-                containerBackgroundColor: colors.map { UIColor($0.rowBackground) }
-            )
-            .frame(height: 44)
+    private static var toggleWidth: CGFloat { 36 }
 
+    /// The toggle sits inside the field's trailing edge, so the field keeps
+    /// the row's full width and lines up with the list below it.
+    private func fieldRow(matches: [ConnectionProfile], expanded: Bool) -> some View {
+        QuickConnectField(
+            text: text,
+            onEdit: {
+                collapsed = false
+                highlightedID = nil
+                text = $0
+            },
+            isFocused: $isFocused,
+            placeholder: String(localized: "user@host, profile, or ssh command"),
+            suggestionProvider: suggestionProvider,
+            onCommit: {
+                if expanded, let highlightedID {
+                    if let selected = matches.first(where: { $0.id == highlightedID }) {
+                        onOpenProfile(selected)
+                    }
+                } else {
+                    onCommit()
+                }
+            },
+            onMove: expanded ? { move($0, in: matches) } : nil,
+            highlightedProfileID: expanded ? highlightedID : nil,
+            onSuggestionAccepted: { suggestion in
+                collapsed = true
+                highlightedID = nil
+                onSuggestionAccepted(suggestion)
+            },
+            containerBackgroundColor: colors.map { UIColor($0.rowBackground) },
+            trailingAccessoryWidth: matches.isEmpty ? 0 : Self.toggleWidth
+        )
+        .frame(height: 44)
+        .overlay(alignment: .trailing) {
             if !matches.isEmpty {
                 Button {
                     collapsed.toggle()
                     highlightedID = nil
                 } label: {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .frame(width: 44, height: 44)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .themedForeground(.secondary)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .frame(width: Self.toggleWidth, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(expanded ? "Hide profiles" : "Show profiles")
+                .transition(.opacity.combined(with: .scale(scale: 0.5)))
             }
         }
+        .animation(.snappy(duration: 0.25), value: matches.isEmpty)
+        .animation(.snappy(duration: 0.25), value: expanded)
     }
 
     private func move(_ direction: Int, in profiles: [ConnectionProfile]) {

@@ -20,7 +20,7 @@ struct AddPortForwardSheet: View {
             AddPortForwardView(onAdd: onAdd)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
+                        PanelBarButton.close("Cancel") {
                             dismiss()
                         }
                     }
@@ -146,7 +146,7 @@ struct AddPortForwardView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Add") {
+                PanelBarButton.confirm("Add") {
                     addForward()
                 }
                 .disabled(!isValid)

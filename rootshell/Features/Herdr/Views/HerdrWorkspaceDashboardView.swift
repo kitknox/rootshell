@@ -135,7 +135,7 @@ struct HerdrWorkspaceDashboardView: View {
             .navigationTitle("herdr Workspaces")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { PanelBarButton.close("Done") { dismiss() } }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
                     Button("New Workspace", systemImage: "plus") {

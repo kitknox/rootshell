@@ -159,7 +159,7 @@ struct SSHUserCertificateImportView: View {
         .toolbar {
             if embedInNavigationStack {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         dismiss()
                     }
                 }

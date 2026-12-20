@@ -252,10 +252,10 @@ private struct MigrationPreviewSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", action: onCancel)
+                PanelBarButton.close("Cancel", action: onCancel)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Apply", action: onApply)
+                PanelBarButton.confirm("Apply", action: onApply)
                     .disabled(!plan.hasAnythingToApply)
             }
         }
@@ -330,7 +330,7 @@ private struct MigrationSummarySheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done", action: onDismiss)
+                PanelBarButton.confirm("Done", action: onDismiss)
             }
         }
     }

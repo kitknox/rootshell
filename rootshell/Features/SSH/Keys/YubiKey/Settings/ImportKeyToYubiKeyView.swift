@@ -213,10 +213,10 @@ struct ImportKeyToYubiKeyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Import") {
+                    PanelBarButton.confirm("Import") {
                         confirmImport()
                     }
                     .disabled(!canImport)
@@ -452,7 +452,7 @@ struct ImportKeyResultView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onDismiss() }
+                    PanelBarButton.confirm("Done") { onDismiss() }
                 }
             }
         }

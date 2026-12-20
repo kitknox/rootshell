@@ -34,7 +34,7 @@ struct RexPairingView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
+                        PanelBarButton.close("Cancel") {
                             session.cancel()
                             dismiss()
                         }

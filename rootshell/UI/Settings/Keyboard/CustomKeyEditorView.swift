@@ -192,7 +192,7 @@ struct CustomKeyEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
+                PanelBarButton.confirm("Save") {
                     save()
                 }
                 .disabled(!canSave)
@@ -627,7 +627,7 @@ private struct SFSymbolPickerSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        PanelBarButton.close("Cancel") { dismiss() }
                     }
                 }
         }

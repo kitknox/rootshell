@@ -479,7 +479,7 @@ struct SSHKeyDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if justSaved {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { PanelBarButton.confirm("Done") { dismiss() } }
             }
         }
         .alert("Delete Key", isPresented: $showingDeleteConfirmation) {

@@ -775,7 +775,7 @@ struct KubeconfigImportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         onDismiss()
                     }
                     .disabled(isImporting)

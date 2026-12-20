@@ -33,10 +33,10 @@ struct WiFiAPAccountAddView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                Button("Cancel") { dismiss() }
+                PanelBarButton.close("Cancel") { dismiss() }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Add") { addAccount() }
+                PanelBarButton.confirm("Add") { addAccount() }
                     .disabled(!isFormValid || isValidating)
             }
         }

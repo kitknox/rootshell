@@ -56,10 +56,10 @@ struct RexUploadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    PanelBarButton.close("Cancel", action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Upload") {
+                    PanelBarButton.confirm("Upload") {
                         if dontAskAgain {
                             SettingsStore.shared.set(Settings.Transfer.attachmentUploadConfirm, false)
                         }

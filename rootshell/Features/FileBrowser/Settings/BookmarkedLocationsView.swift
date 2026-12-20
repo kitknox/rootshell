@@ -116,14 +116,14 @@ struct BookmarkedLocationsView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
+                        PanelBarButton.close("Cancel") {
                             pendingFolderURL = nil
                             pendingName = ""
                             showNamingSheet = false
                         }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
+                        PanelBarButton.confirm("Save") {
                             saveBookmark()
                         }
                         .disabled(pendingName.trimmingCharacters(in: .whitespaces).isEmpty)

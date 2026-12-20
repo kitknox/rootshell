@@ -688,10 +688,10 @@ struct DiscoveredKeyRow: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { showingImportSheet = false }
+                        PanelBarButton.close("Cancel") { showingImportSheet = false }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Import") {
+                        PanelBarButton.confirm("Import") {
                             onImport(keyName)
                             showingImportSheet = false
                         }
@@ -875,10 +875,10 @@ struct GenerateYubiKeyKeyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Generate") {
+                    PanelBarButton.confirm("Generate") {
                         confirmGenerate()
                     }
                     .disabled(keyName.isEmpty || isGenerating)
@@ -1081,7 +1081,7 @@ struct GeneratedKeyResultView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onDismiss() }
+                    PanelBarButton.confirm("Done") { onDismiss() }
                 }
             }
         }

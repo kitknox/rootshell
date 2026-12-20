@@ -51,7 +51,7 @@ struct VNCDisplayPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                 }
             }
             .alert("Couldn’t Switch Displays", isPresented: $switchFailed) {

@@ -715,14 +715,14 @@ struct ThemeSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         showingImportNameSheet = false
                         pendingImportURL = nil
                         importName = ""
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Import") {
+                    PanelBarButton.confirm("Import") {
                         performThemeImport()
                     }
                     .disabled(importName.trimmingCharacters(in: .whitespaces).isEmpty)

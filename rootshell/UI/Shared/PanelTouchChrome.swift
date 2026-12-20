@@ -84,6 +84,51 @@ struct PanelSideRailReader<Content: View>: View {
     }
 }
 
+/// A sheet's bar button. Only icon items move into a side rail, so it shows
+/// its icon there and its title in a horizontal bar.
+struct PanelBarButton: View {
+    private let title: Text
+    private let systemImage: String
+    private let prominent: Bool
+    private let action: () -> Void
+
+    /// Leaves the sheet without committing anything.
+    static func close(_ title: LocalizedStringKey, action: @escaping () -> Void) -> Self {
+        Self(title: Text(title), systemImage: "xmark", prominent: false, action: action)
+    }
+
+    /// The sheet's primary action.
+    static func confirm(_ title: LocalizedStringKey, action: @escaping () -> Void) -> Self {
+        Self(title: Text(title), systemImage: "checkmark", prominent: true, action: action)
+    }
+
+    /// For a title that is already localized.
+    static func close(title: String, action: @escaping () -> Void) -> Self {
+        Self(title: Text(title), systemImage: "xmark", prominent: false, action: action)
+    }
+
+    static func confirm(title: String, action: @escaping () -> Void) -> Self {
+        Self(title: Text(title), systemImage: "checkmark", prominent: true, action: action)
+    }
+
+    var body: some View {
+        PanelSideRailReader { inRail in
+            if inRail {
+                let button = Button(action: action) {
+                    Label { title } icon: { Image(systemName: systemImage) }
+                }
+                if prominent {
+                    button.buttonStyle(.borderedProminent)
+                } else {
+                    button
+                }
+            } else {
+                Button(action: action) { title }
+            }
+        }
+    }
+}
+
 #if !targetEnvironment(macCatalyst) && !os(visionOS)
 @available(iOS 27.1, *)
 private struct PanelSideRailEdgeReader<Content: View>: View {

@@ -561,7 +561,7 @@ private struct BrowserPageMenu<Label: View>: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
-                                Button(String(localized: "Done", comment: "Button")) { presented = false }
+                                PanelBarButton.confirm(title: String(localized: "Done", comment: "Button")) { presented = false }
                             }
                         }
                     }

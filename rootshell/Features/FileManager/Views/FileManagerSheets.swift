@@ -145,7 +145,7 @@ struct EndpointPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", comment: "Cancel button"), action: onDismiss)
+                    PanelBarButton.close(title: String(localized: "Cancel", comment: "Cancel button"), action: onDismiss)
                 }
             }
             .onChange(of: query) { _, _ in cursor = 0 }
@@ -196,7 +196,7 @@ struct FileNameEntrySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", comment: "Cancel button"), action: onCancel)
+                    PanelBarButton.close(title: String(localized: "Cancel", comment: "Cancel button"), action: onCancel)
                         .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -292,12 +292,12 @@ struct FileInfoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Close", comment: "Close button"), action: onDismiss)
+                    PanelBarButton.close(title: String(localized: "Close", comment: "Close button"), action: onDismiss)
                         .keyboardShortcut(.cancelAction)
                 }
                 if entry.permissions != nil {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "Apply", comment: "File info: apply permissions")) {
+                        PanelBarButton.confirm(title: String(localized: "Apply", comment: "File info: apply permissions")) {
                             onApplyPermissions(mode & 0o7777)
                             onDismiss()
                         }
@@ -413,7 +413,7 @@ struct FileManagerShortcutsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", comment: "Done button"), action: onDismiss)
+                    PanelBarButton.confirm(title: String(localized: "Done", comment: "Done button"), action: onDismiss)
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -470,11 +470,11 @@ struct FileManagerPromptSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Cancel", comment: "Cancel button")) { prompts.respond(.cancelled) }
+                        PanelBarButton.close(title: String(localized: "Cancel", comment: "Cancel button")) { prompts.respond(.cancelled) }
                             .keyboardShortcut(.cancelAction)
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "Connect", comment: "Password prompt: connect")) { prompts.respond(.password(password)) }
+                        PanelBarButton.confirm(title: String(localized: "Connect", comment: "Password prompt: connect")) { prompts.respond(.password(password)) }
                             .keyboardShortcut(.defaultAction)
                             .disabled(password.isEmpty)
                     }
@@ -522,11 +522,11 @@ struct FileManagerPromptSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", comment: "Cancel button")) { prompts.respond(.cancelled) }
+                    PanelBarButton.close(title: String(localized: "Cancel", comment: "Cancel button")) { prompts.respond(.cancelled) }
                         .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Authenticate", comment: "sudo prompt: send the answer")) { prompts.respond(.password(password)) }
+                    PanelBarButton.confirm(title: String(localized: "Authenticate", comment: "sudo prompt: send the answer")) { prompts.respond(.password(password)) }
                         .keyboardShortcut(.defaultAction)
                         .disabled(password.isEmpty)
                 }

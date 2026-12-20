@@ -35,10 +35,10 @@ struct ConfigFileEditorSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
+                    PanelBarButton.confirm("Save") { save() }
                         .disabled(text == original || loadError != nil)
                 }
             }

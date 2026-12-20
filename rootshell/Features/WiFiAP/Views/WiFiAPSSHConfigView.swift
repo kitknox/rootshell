@@ -49,7 +49,7 @@ struct WiFiAPSSHConfigView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Save") { save() }
+                PanelBarButton.confirm("Save") { save() }
                     .disabled(isSaving)
             }
         }

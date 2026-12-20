@@ -271,6 +271,9 @@ struct QuickConnectField: UIViewRepresentable {
     /// Optional themed background color for the container (overrides .systemBackground)
     var containerBackgroundColor: UIColor?
 
+    /// Width kept clear inside the trailing edge for a control drawn over the field.
+    var trailingAccessoryWidth: CGFloat = 0
+
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
         container.backgroundColor = containerBackgroundColor ?? .systemBackground
@@ -293,7 +296,9 @@ struct QuickConnectField: UIViewRepresentable {
         // Foreground text field
         let textField = QuickConnectTextField()
         textField.font = .monospacedSystemFont(ofSize: 17, weight: .regular)
-        textField.placeholder = placeholder
+        // Smaller than the text, so the whole hint fits a phone-width field.
+        textField.attributedPlaceholder = NSAttributedString(
+            string: placeholder, attributes: [.font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)])
         textField.autocapitalizationType = .none
         textField.autocorrectionType = .no
         textField.spellCheckingType = .no
@@ -309,14 +314,17 @@ struct QuickConnectField: UIViewRepresentable {
         container.addSubview(textField)
 
         // Layout constraints with padding
-        NSLayoutConstraint.activate([
+        let trailing = [
+            suggestionLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -trailingPadding),
+            textField.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -trailingPadding),
+        ]
+        context.coordinator.trailingConstraints = trailing
+        NSLayoutConstraint.activate(trailing + [
             suggestionLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
-            suggestionLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
             suggestionLabel.topAnchor.constraint(equalTo: container.topAnchor),
             suggestionLabel.bottomAnchor.constraint(equalTo: container.bottomAnchor),
 
             textField.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
-            textField.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
             textField.topAnchor.constraint(equalTo: container.topAnchor),
             textField.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
@@ -353,6 +361,9 @@ struct QuickConnectField: UIViewRepresentable {
 
         // Update container background color for theme changes
         container.backgroundColor = containerBackgroundColor ?? .systemBackground
+        for constraint in context.coordinator.trailingConstraints {
+            constraint.constant = -trailingPadding
+        }
 
         // A picker-only refresh can still carry the previous text while an
         // edit propagates. Only a new model value should replace UIKit's text.
@@ -395,6 +406,9 @@ struct QuickConnectField: UIViewRepresentable {
         // after the user stops typing.
     }
 
+    /// An accessory brings its own margin, so it replaces the plain padding.
+    private var trailingPadding: CGFloat { trailingAccessoryWidth > 0 ? trailingAccessoryWidth : 12 }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -413,6 +427,7 @@ struct QuickConnectField: UIViewRepresentable {
         var cachedFilterPrefix: String = ""
         var lastUserTypedText: String = ""
         var lastRenderedText = ""
+        var trailingConstraints: [NSLayoutConstraint] = []
 
         // Debounce timer for suggestions
         var debounceTimer: Timer?

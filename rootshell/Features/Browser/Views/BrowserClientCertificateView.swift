@@ -184,9 +184,9 @@ struct BrowserClientCertificateView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let prompt {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { prompt.cancel() } }
+                ToolbarItem(placement: .cancellationAction) { PanelBarButton.close("Cancel") { prompt.cancel() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { send(to: prompt) }
+                    PanelBarButton.confirm("Send") { send(to: prompt) }
                         .accessibilityLabel("Send Certificate")
                         .disabled(busy || !hasSelection)
                 }

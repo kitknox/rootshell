@@ -66,7 +66,7 @@ struct SettingsSyncMergeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onDone() }
+                    PanelBarButton.close("Cancel") { onDone() }
                         .disabled(isWorking)
                 }
             }

@@ -246,14 +246,14 @@ struct SSHCopyIDView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         cancelInstall()
                         dismiss()
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if result != nil && error == nil {
-                        Button("Done") { dismiss() }
+                        PanelBarButton.confirm("Done") { dismiss() }
                     }
                 }
             }

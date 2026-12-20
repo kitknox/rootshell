@@ -46,7 +46,7 @@ struct SSHHostBrowseSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                     #if targetEnvironment(macCatalyst)
                         .keyboardShortcut(.cancelAction)
                     #endif

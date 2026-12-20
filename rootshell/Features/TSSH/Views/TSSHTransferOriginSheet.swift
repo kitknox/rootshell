@@ -88,7 +88,7 @@ struct TrzszTransferOriginSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if !originator.isTerminalStatus {
-                        Button(String(localized: "Cancel")) {
+                        PanelBarButton.close(title: String(localized: "Cancel")) {
                             originator.cancel()
                             onDismiss()
                         }

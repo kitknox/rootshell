@@ -238,10 +238,10 @@ struct RewriteRuleEditor: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(String(localized: "Cancel", comment: "Cancel button")) { dismiss() }
+                PanelBarButton.close(title: String(localized: "Cancel", comment: "Cancel button")) { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "Save", comment: "Save button")) {
+                PanelBarButton.confirm(title: String(localized: "Save", comment: "Save button")) {
                     onSave(rule)
                     dismiss()
                 }

@@ -300,13 +300,13 @@ private struct KeybindConfigEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         dismiss()
                     }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    PanelBarButton.confirm("Save") {
                         save()
                     }
                     .disabled(!didLoadContents)

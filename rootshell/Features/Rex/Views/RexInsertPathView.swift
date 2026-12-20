@@ -78,7 +78,7 @@ struct RexInsertPathView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    PanelBarButton.close("Cancel", action: onCancel)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     MenuWithIcons {
@@ -91,7 +91,7 @@ struct RexInsertPathView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Insert Folder") {
+                    PanelBarButton.confirm("Insert Folder") {
                         if let current = listing?.path { pick(current) }
                     }
                     .disabled(listing?.status != "ok")

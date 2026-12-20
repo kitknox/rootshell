@@ -58,6 +58,7 @@ struct SSHConnectionView: View {
 
     // Quick connect field
     @State private var quickConnectText: String = ""
+    @ScaledMetric(relativeTo: .subheadline) private var quickConnectHeaderHeight: CGFloat = 20
     /// Bumped by the Web chip's top-bar Open.
     @State private var browserOpenRequest = 0
     @State private var isQuickConnectFocused: Bool = false
@@ -579,10 +580,15 @@ struct SSHConnectionView: View {
     }
     
     private var navigationStackContent: some View {
-        connectionContent
+        // Read the sheet's own bar. Only icon items move into a side rail,
+        // and a title alone would keep the top bar; the selected chip names the form.
+        PanelSideRailReader { inRail in
+            connectionContent
+                .toolbar { connectionToolbar(inRail: inRail) }
+                .toolbar(removing: inRail ? .title : nil)
+        }
             .background(sheetThemeColors?.background ?? Color(.systemGroupedBackground))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { connectionToolbar }
             .onChange(of: [hostname, port, username]) { old, _ in
                 if let config = initialConfig, old == [config.host, String(config.port), config.username] {
                     password = ""
@@ -650,40 +656,57 @@ struct SSHConnectionView: View {
     }
     
     @ToolbarContentBuilder
-    private var connectionToolbar: some ToolbarContent {
+    private func connectionToolbar(inRail: Bool) -> some ToolbarContent {
         if !preventDismissal {
             ToolbarItem(placement: .topBarLeading) {
-                Button(onClose != nil && retryFailure == nil ? "Done" : "Cancel") {
-                    if let onClose {
-                        onClose()
+                let title: LocalizedStringKey = onClose != nil && retryFailure == nil ? "Done" : "Cancel"
+                let action = { if let onClose { onClose() } else { close() } }
+                Group {
+                    if inRail {
+                        Button(title, systemImage: "xmark", action: action)
                     } else {
-                        close()
+                        Button(title, action: action)
                     }
                 }
                 .disabled(isConnecting)
             }
         }
-        
-        ToolbarItem(placement: .principal) {
-            Text(navigationTitleForConnectionType)
-                .fontWeight(.semibold)
+
+        if !inRail {
+            ToolbarItem(placement: .principal) {
+                Text(navigationTitleForConnectionType)
+                    .fontWeight(.semibold)
+            }
         }
-        
+
         ToolbarItem(placement: .confirmationAction) {
             if connectionType == .console || connectionType == .profiles || connectionType == .browse || connectionType == .files
                 || connectionType == .rex {
                 EmptyView()
             } else if connectionType == .browser {
-                Button(String(localized: "Open", comment: "Browser connect button")) { browserOpenRequest += 1 }
+                let title = String(localized: "Open", comment: "Browser connect button")
+                if inRail {
+                    Button(title, systemImage: "checkmark") { browserOpenRequest += 1 }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button(title) { browserOpenRequest += 1 }
+                }
+            } else if inRail {
+                // A spinner is a custom view, which would bring the top bar back.
+                Button(confirmationTitle, systemImage: "checkmark") { connect() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!isFormValid || isConnecting)
             } else if isConnecting {
                 ProgressView()
             } else {
-                Button(retryFailure != nil ? "Retry" : (connectionType == .local ? "Open" : "Connect")) {
-                    connect()
-                }
-                .disabled(!isFormValid)
+                Button(confirmationTitle) { connect() }
+                    .disabled(!isFormValid)
             }
         }
+    }
+
+    private var confirmationTitle: LocalizedStringKey {
+        retryFailure != nil ? "Retry" : (connectionType == .local ? "Open" : "Connect")
     }
     
     @ViewBuilder
@@ -1683,7 +1706,8 @@ struct SSHConnectionView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The status text is smaller than the label; keep the field from shifting.
+        .frame(maxWidth: .infinity, minHeight: quickConnectHeaderHeight, alignment: .leading)
     }
     
     // Thin wrappers over the shared key sub-views (extracted alongside
@@ -1722,8 +1746,9 @@ struct SSHConnectionView: View {
     private var compactStatusText: String {
         var parts: [String] = []
         
+        // An address typed as-is is already in the field; leave room for the hint.
         let preview = connectionPreviewText
-        if preview != "user@host" {
+        if preview != "user@host", preview != quickConnectText.trimmingCharacters(in: .whitespacesAndNewlines) {
             parts.append(preview)
         }
         
@@ -1732,7 +1757,7 @@ struct SSHConnectionView: View {
             parts.append(supportingText)
         }
         
-        return parts.joined(separator: " • ")
+        return parts.isEmpty ? preview : parts.joined(separator: " • ")
     }
     
     private var quickConnectHeaderText: String {

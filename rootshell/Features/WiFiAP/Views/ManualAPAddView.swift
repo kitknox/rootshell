@@ -41,7 +41,7 @@ struct ManualAPAddView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Save") { save() }
+                PanelBarButton.confirm("Save") { save() }
                     .disabled(!isFormValid)
             }
         }
@@ -54,7 +54,7 @@ struct ManualAPAddView: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Cancel") { showingVendorSearch = false }
+                        PanelBarButton.close("Cancel") { showingVendorSearch = false }
                     }
                 }
             }

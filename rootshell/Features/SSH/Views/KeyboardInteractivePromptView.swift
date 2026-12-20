@@ -102,7 +102,7 @@ struct KeyboardInteractivePromptView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onCancel() }
+                    PanelBarButton.close("Cancel") { onCancel() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(challenge.prompts.isEmpty ? "Continue" : "Submit") {

@@ -285,7 +285,7 @@ struct StorageProviderEditView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "Save", comment: "Save button"), action: save)
+                PanelBarButton.confirm(title: String(localized: "Save", comment: "Save button"), action: save)
                     .disabled(draft.validationError != nil)
             }
         }

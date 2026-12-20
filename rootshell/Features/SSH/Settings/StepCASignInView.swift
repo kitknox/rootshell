@@ -151,7 +151,7 @@ struct StepCASignInView: View {
         .toolbar {
             if embedInNavigationStack {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         signInTask?.cancel()
                         dismiss()
                     }

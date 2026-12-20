@@ -144,9 +144,9 @@ struct DictationVocabularyView: View {
             .navigationTitle(item.index == nil ? Text("Add Term") : Text("Edit Term"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { PanelBarButton.close("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    PanelBarButton.confirm("Save") {
                         onSave(term, aliases)
                         dismiss()
                     }

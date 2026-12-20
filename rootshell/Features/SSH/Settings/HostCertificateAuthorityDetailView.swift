@@ -75,10 +75,10 @@ struct AddHostCertificateAuthorityView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    PanelBarButton.close("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { save() }
+                    PanelBarButton.confirm("Add") { save() }
                         .disabled(!canSave)
                 }
             }
@@ -265,7 +265,7 @@ struct HostCertificateAuthorityDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
+                PanelBarButton.confirm("Save") {
                     // Stay on the editor if the save fails: dismissing would
                     // leave the previous (possibly broader) scope in place.
                     do {

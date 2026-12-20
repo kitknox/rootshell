@@ -65,13 +65,13 @@ struct PasswordPromptSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         onCancel()
                     }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Connect") {
+                    PanelBarButton.confirm("Connect") {
                         onSubmit(password, savePassword)
                     }
                     .disabled(password.isEmpty)

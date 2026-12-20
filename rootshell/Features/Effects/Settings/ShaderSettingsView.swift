@@ -123,14 +123,14 @@ struct ShaderSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    PanelBarButton.close("Cancel") {
                         showingImportNameSheet = false
                         pendingImportURL = nil
                         importName = ""
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Import") {
+                    PanelBarButton.confirm("Import") {
                         performImport()
                     }
                     .disabled(importName.trimmingCharacters(in: .whitespaces).isEmpty)
