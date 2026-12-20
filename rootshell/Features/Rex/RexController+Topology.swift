@@ -17,7 +17,7 @@ extension RexController {
     /// Applies a view unless a newer one is already shown.
     func apply(_ view: RexSessionView, selectActive: Bool = true) {
         guard let tabsModel, attachedSessionIDs.contains(view.sessionId) else { return }
-        if let current = views[view.sessionId], current.revision >= view.revision { return }
+        if let current = views[view.sessionId], current.revision > view.revision || current == view { return }
         let panesBefore = Set(paneViews.keys)
         defer { notePaneSetChange(since: panesBefore) }
         let first = views[view.sessionId] == nil
@@ -31,9 +31,10 @@ extension RexController {
             liveWindows.insert(window.windowId)
             let tab = ensureTab(for: window, in: view, after: previous)
             previous = tab
-            for block in window.blocks where block.isTerminal {
+            for block in window.blocks where block.isTerminal || (!block.isAvailable && paneViews[block.blockId] != nil) {
                 liveBlocks.insert(block.blockId)
                 ensurePane(for: block, in: tab, sessionID: view.sessionId)
+                applyAvailability(of: block)
                 if let owner = block.owner { blockOwners[block.blockId] = owner } else { blockOwners[block.blockId] = nil }
             }
             applyLayout(of: window, to: tab)
@@ -118,7 +119,7 @@ extension RexController {
 
     private func ensurePane(for block: RexBlock, in tab: TabModel, sessionID: String) {
         let binding = Ghostty.TerminalView.RexPaneBinding(
-            gatewayUUID: gatewayUUID, sessionID: sessionID, blockID: block.blockId)
+            gatewayUUID: gatewayUUID, sessionID: sessionID, blockID: block.blockId, host: block.host)
         if let existing = paneViews[block.blockId] {
             existing.rexPaneLabel = block.paneLabel
             if existing.containingTabID != tab.id { existing.containingTabID = tab.id }

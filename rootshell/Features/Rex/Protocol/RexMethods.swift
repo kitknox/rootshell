@@ -14,17 +14,25 @@ nonisolated struct RexNewLayout: Encodable, Sendable {
     struct Block: Encodable, Sendable {
         struct Options: Encodable, Sendable {
             var cwd: String?
+            var workingDir: String?
             var shell: String?
             var command: [String]?
         }
         var flavor = "com.superlogical.terminal.shell"
+        var host: String?
         var options: Options?
     }
     var block: Block
 
     /// One terminal running the user's shell.
-    static func shell(cwd: String?) -> RexNewLayout {
-        RexNewLayout(block: Block(options: cwd.map { Block.Options(cwd: $0) }))
+    static func shell(cwd: String?, host: String? = nil) -> RexNewLayout {
+        RexNewLayout(block: Block(host: host, options: cwd.map { Block.Options(cwd: $0) }))
+    }
+
+    static let browserFlavor = "com.superlogical.fs.browser"
+
+    static func fileBrowser(directory: String?) -> RexNewLayout {
+        RexNewLayout(block: Block(flavor: browserFlavor, options: .init(workingDir: directory)))
     }
 
     /// No shell startup files. If the connection drops before cleanup,
@@ -72,10 +80,22 @@ nonisolated struct RexSetSessionLabel: Encodable, Sendable {
     let label: String
 }
 
-nonisolated struct RexSessionDestroy: Encodable, Sendable {
+/// A close requested by a person keeps the old one-minute undo window.
+/// Starting at revision 33, sending the old boolean silently loses undo.
+nonisolated struct RexClose: Encodable, Sendable {
     let sessionId: String
-    /// A person closed it: the server keeps it briefly for an undo.
-    var undoable = true
+    let blockId: String?
+    let windowId: String?
+    let undoable: Bool?
+    let undoableForSecs: Int?
+}
+
+extension RexControlChannel {
+    func closePayload(sessionId: String, blockId: String? = nil, windowId: String? = nil, undoable: Bool = true) -> RexClose {
+        RexClose(sessionId: sessionId, blockId: blockId, windowId: windowId,
+                 undoable: revision < 33 ? undoable : nil,
+                 undoableForSecs: revision >= 33 ? (undoable ? 60 : 0) : nil)
+    }
 }
 
 /// What `client.undo_close` brought back, and where.
@@ -117,7 +137,7 @@ extension RexControlChannel {
               !view.windows.contains(where: { $0.blocks.contains { $0.blockId == anchor } })
         else { throw RexError.malformed("session.new_window") }
 
-        let close = RexCloseBlock(sessionId: session, blockId: anchor, undoable: false)
+        let close = closePayload(sessionId: session, blockId: anchor, undoable: false)
         let window: String
         do {
             guard let id = made.windowId, !id.isEmpty, !view.windows.contains(where: { $0.windowId == id })
@@ -160,19 +180,6 @@ nonisolated struct RexBlockRef: Encodable, Sendable {
 nonisolated struct RexWindowRef: Encodable, Sendable {
     let sessionId: String
     let windowId: String
-}
-
-nonisolated struct RexCloseBlock: Encodable, Sendable {
-    let sessionId: String
-    let blockId: String
-    /// A person closed it: the server keeps it briefly for an undo.
-    var undoable = true
-}
-
-nonisolated struct RexCloseWindow: Encodable, Sendable {
-    let sessionId: String
-    let windowId: String
-    var undoable = true
 }
 
 nonisolated struct RexResizePane: Encodable, Sendable {
@@ -277,15 +284,37 @@ nonisolated struct RexBlockCall<Args: Encodable & Sendable>: Encodable, Sendable
     let sessionId: String
     let blockId: String
     let args: Args
+    var method: String?
+}
+
+extension RexControlChannel {
+    /// A terminal UI may belong to another creator, including fs.browser.
+    /// Have the server dispatch the short method on the named block.
+    func rendererCall<Args>(_ name: String, _ payload: RexBlockCall<Args>) -> RexPendingResponse? {
+        guard revision >= 47 else { return sendIfOpen(Rex.terminalCreator + "." + name, payload) }
+        var call = payload
+        call.method = name
+        return sendIfOpen("block.method", call)
+    }
 }
 
 nonisolated enum RexTerminalMethod {
+    static let input = Rex.terminalCreator + ".input"
     static let write = Rex.terminalCreator + ".write"
     static let resize = Rex.terminalCreator + ".resize"
     static let setTheme = Rex.terminalCreator + ".set_theme"
     static let process = Rex.terminalCreator + ".process"
     static let programStatus = Rex.terminalCreator + ".program_status"
     static let downloadBegin = Rex.terminalCreator + ".download_begin"
+
+    struct Input: Encodable, Sendable {
+        struct Part: Encodable, Sendable {
+            var text: String?
+            var paste: String?
+            var key: String?
+        }
+        let parts: [Part]
+    }
 
     struct Write: Encodable, Sendable {
         let data: String
@@ -432,4 +461,46 @@ nonisolated struct RexProgramStatusChanged: Decodable, Sendable {
 nonisolated struct RexProgramStatusRemoved: Decodable, Sendable {
     /// Exact ids, not prefixes; the root record is the empty string.
     let ids: [String]
+}
+
+/// External files are described by name and size only. A source path
+/// would only be meaningful on a host with the same host_id.
+nonisolated struct RexDrop: Encodable, Sendable {
+    static let maxItems = 256
+
+    /// Keep one paste for the entire selection. Only terminal file uploads
+    /// can use the older, larger upload_begin batch.
+    static func useDrop(count: Int, includesDirectory: Bool, supportsTerminalFiles: Bool) throws -> Bool {
+        guard count > maxItems else { return true }
+        if supportsTerminalFiles && !includesDirectory { return false }
+        throw RexActionFailure.refused(String(localized: "Select at most 256 items for this drop."))
+    }
+
+    struct Item: Encodable, Sendable {
+        var kind = "file"
+        let name: String
+        let size: Int?
+    }
+    let items: [Item]
+}
+
+nonisolated struct RexDropResult: Decodable, Sendable {
+    struct Send: Decodable, Sendable {
+        let item: Int
+        let ref: String
+    }
+    let send: [Send]?
+
+    func references(count: Int) throws -> [Int: String] {
+        var refs: [Int: String] = [:]
+        var seen = Set<String>()
+        for request in send ?? [] {
+            guard (0..<count).contains(request.item), refs[request.item] == nil,
+                  !request.ref.isEmpty, seen.insert(request.ref).inserted else {
+                throw RexError.malformed("drop response")
+            }
+            refs[request.item] = request.ref
+        }
+        return refs
+    }
 }

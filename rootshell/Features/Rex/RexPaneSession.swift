@@ -25,6 +25,7 @@ final class RexPaneSession: TerminalSession {
     /// The block's stream has delivered its snapshot: what the surface shows
     /// is the program's screen.
     var isStreamLive = false
+    var isUnavailable = false
     var resizes = RexResizeQueue()
     /// Keep the native cells too, so reconnecting while fitted never
     /// advertises the smaller font's pixel dimensions.

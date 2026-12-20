@@ -100,6 +100,7 @@ nonisolated enum RexInputItem: Equatable, Sendable {
     case sequenceKey(RexKey, prefix: [String])
     /// Bytes with no key event to stand for them.
     case write(Data)
+    case paste(String)
 }
 
 nonisolated enum RexTypedInput {

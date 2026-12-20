@@ -595,6 +595,8 @@ extension Ghostty {
             let gatewayUUID: UUID
             let sessionID: String
             let blockID: String
+            /// Keep the last confirmed placement through a view refresh.
+            let host: String?
         }
         var rexPaneBinding: RexPaneBinding? {
             didSet {

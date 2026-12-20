@@ -82,6 +82,7 @@ extension RexController {
             throw RexActionFailure.refused("rootshell is not connected")
         }
         let pane = tab.focusedTerminal
+        let sourceHost = pane?.rexPaneBinding?.host
         let frame = FloatingPanes.cascadedFrame(after: window(of: tab)?.floatingLayers.count ?? 0, size: 0.6)
         let bounds = [frame.minX, frame.minY, frame.width, frame.height].map(Double.init)
         var directory: String?
@@ -89,7 +90,7 @@ extension RexController {
             directory = await refreshWorkingDirectory(for: binding) ?? pane?.rexWorkingDirectory
         }
         let response = channel.send("session.new_layer", RexNewLayer(
-            sessionId: sessionID, windowId: windowID, bounds: bounds, layout: .shell(cwd: directory)))
+            sessionId: sessionID, windowId: windowID, bounds: bounds, layout: .shell(cwd: directory, host: sourceHost)))
         try await focusNewPane(from: response, in: sessionID)
     }
 

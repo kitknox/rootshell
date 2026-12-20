@@ -14,22 +14,61 @@ import CryptoKit
 import Foundation
 import os
 
+/// Hold access across the confirmation sheet, directory walk and upload.
+/// Cancellation or dismissal releases the last reference too.
+nonisolated final class RexFolderAccess: Sendable {
+    let url: URL
+    init?(_ url: URL) {
+        guard url.startAccessingSecurityScopedResource() else { return nil }
+        self.url = url
+    }
+    deinit { url.stopAccessingSecurityScopedResource() }
+}
+
 /// One file to send to a terminal.
 nonisolated enum RexUploadSource: Sendable {
     case file(URL, name: String)
     case data(Data, name: String)
+    case directory(URL, access: RexFolderAccess? = nil)
 
     var name: String {
         switch self {
         case .file(_, let name), .data(_, let name): return name
+        case .directory(let url, _): return url.lastPathComponent
+        }
+    }
+
+    var isDirectory: Bool {
+        if case .directory = self { return true }
+        return false
+    }
+
+    @concurrent func dropPlan() async throws -> RexTarPlan {
+        let root = RexFileTransfer.safeFileName(name)
+        switch self {
+        case .file(let url, _):
+            // Measure and read the same resolved file. A symlink's own size
+            // says nothing about how much content its target contains.
+            let plan = try RexTarPlan.make(sources: [url], recursive: false, rootName: root)
+            guard case .file = plan.entries.first?.kind else { throw RexTarError.changed(url.path) }
+            return plan
+        case .directory(let url, _):
+            let plan = try RexTarPlan.make(sources: [url], recursive: true, rootName: root)
+            guard plan.entries.first?.kind == .directory else { throw RexTarError.changed(url.path) }
+            return plan
+        case .data(let data, _):
+            let entry = RexTarEntry(name: root, kind: .data(data), mode: 0o600,
+                                    modified: Date(), size: Int64(data.count))
+            return RexTarPlan(entries: [entry], roots: 1)
         }
     }
 
     var size: Int {
         switch self {
+        case .directory: return 0
         case .data(let data, _): return data.count
         case .file(let url, _):
-            return ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
+            return ((try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path))?[.size] as? NSNumber)?.intValue ?? 0
         }
     }
 }
@@ -60,16 +99,50 @@ nonisolated struct RexFileTransfer: Sendable {
 
     /// Sends files to the terminal's machine. Once all have arrived the
     /// terminal types their paths, in order, as one paste.
+    @discardableResult
     func upload(
         _ sources: [RexUploadSource],
         sessionID: String,
         blockID: String,
+        useDrop: Bool,
+        supportsTerminalFiles: Bool = false,
         progress: @escaping @Sendable (RexTransferProgress) -> Void
-    ) async throws {
-        guard !sources.isEmpty else { return }
-        let batch = sources.count > 1 ? UUID().uuidString.lowercased() : nil
-        let count = sources.count
-        let total = Int64(sources.reduce(0) { $0 + $1.size })
+    ) async throws -> [String] {
+        guard !sources.isEmpty else { return [] }
+        defer { withExtendedLifetime(sources) {} }
+        let refs: [Int: String]?
+        var plans: [RexTarPlan] = []
+        if useDrop, channel.revision >= 49,
+           try RexDrop.useDrop(count: sources.count, includesDirectory: sources.contains(where: \.isDirectory),
+                               supportsTerminalFiles: supportsTerminalFiles) {
+            // Prepare before requesting short-lived references. The advertised
+            // size and name must be those of the archive we actually write.
+            var items: [RexDrop.Item] = []
+            for source in sources {
+                try Task.checkCancellation()
+                let plan = try await source.dropPlan()
+                guard let root = plan.entries.first else { throw RexTarError.missing(source.name) }
+                items.append(.init(kind: source.isDirectory ? "directory" : "file",
+                                   name: root.name, size: source.isDirectory ? nil : Int(root.size)))
+                plans.append(plan)
+            }
+            let call = RexBlockCall(sessionId: sessionID, blockId: blockID, args: RexDrop(items: items), method: "drop")
+            let result = try await Self.remote {
+                try await channel.request("block.method", call, as: RexDropResult.self).value
+            }
+            refs = try result.references(count: items.count)
+        } else {
+            if let folder = sources.first(where: \.isDirectory) { throw RexTarError.directoryNeedsRecursive(folder.name) }
+            refs = nil
+        }
+        // A target may already have some or all of the content.
+        let indices = sources.indices.filter { refs == nil || refs?[$0] != nil }
+        guard !indices.isEmpty else { return [] }
+        let count = indices.count
+        let batch = count > 1 ? UUID().uuidString.lowercased() : nil
+        let totalBytes = indices.reduce(Int64(0)) {
+            $0 + (refs == nil ? Int64(sources[$1].size) : plans[$1].size)
+        }
         // A file's stream ends only when the whole batch has arrived, so
         // its result is collected after the last file is sent.
         let failure = OSAllocatedUnfairLock<Error?>(initialState: nil)
@@ -79,18 +152,24 @@ nonisolated struct RexFileTransfer: Sendable {
         var sentBefore: Int64 = 0
         do {
             try await withTaskCancellationHandler {
-                for (index, source) in sources.enumerated() {
+                // Redeem every requested ref before writing the first archive.
+                // A reader services each stream while the others are opened.
+                var opened: [RexDataStream] = []
+                for index in indices {
                     try Task.checkCancellation()
                     if let early = failure.withLock({ $0 }) { throw early }
-                    let name = source.name
-                    let base = sentBefore
-                    progress(RexTransferProgress(fileIndex: index, fileCount: count, fileName: name, bytes: base, total: total))
-                    let begin = RexUploadBegin(
-                        ref: RexTransferRef.upload(), name: name, size: source.size,
-                        batch: batch, index: batch == nil ? nil : index, count: batch == nil ? nil : count
-                    )
+                    let source = sources[index]
                     let ticket = try await Self.remote {
-                        try await channel.request(
+                        if let ref = refs?[index] {
+                            let connect = RexDataConnect(sessionId: sessionID, blockId: blockID,
+                                                         dataRefId: ref, subprotocol: RexBytes.subprotocol)
+                            return try await channel.request("data.connect", connect, as: RexTransferTicket.self).value
+                        }
+                        let begin = RexUploadBegin(
+                            ref: RexTransferRef.upload(), name: source.name, size: source.size,
+                            batch: batch, index: batch == nil ? nil : index, count: batch == nil ? nil : count
+                        )
+                        return try await channel.request(
                             RexTerminalMethod.uploadBegin, RexBlockCall(sessionId: sessionID, blockId: blockID, args: begin),
                             as: RexTransferTicket.self
                         ).value
@@ -104,10 +183,26 @@ nonisolated struct RexFileTransfer: Sendable {
                             throw error
                         }
                     })
-                    try await Self.send(source, over: stream) { sent in
-                        progress(RexTransferProgress(fileIndex: index, fileCount: count, fileName: name, bytes: base + sent, total: total))
+                    opened.append(stream)
+                }
+                for (position, index) in indices.enumerated() {
+                    try Task.checkCancellation()
+                    if let early = failure.withLock({ $0 }) { throw early }
+                    let stream = opened[position]
+                    let source = sources[index]
+                    let name = source.name
+                    let base = sentBefore
+                    let report: @Sendable (Int64) -> Void = { sent in
+                        progress(RexTransferProgress(fileIndex: position, fileCount: count, fileName: name, bytes: base + sent, total: totalBytes))
                     }
-                    sentBefore += Int64(source.size)
+                    report(0)
+                    if refs != nil {
+                        let plan = plans[index]
+                        try await RexTarWriter.write(plan, to: { try await stream.write($0) }, progress: report)
+                    } else {
+                        try await Self.send(source, over: stream, progress: report)
+                    }
+                    sentBefore += refs == nil ? Int64(source.size) : plans[index].size
                     stream.endInput()
                 }
                 for result in results { try await result.value }
@@ -121,6 +216,7 @@ nonisolated struct RexFileTransfer: Sendable {
             if let early = failure.withLock({ $0 }) { throw early }
             throw error
         }
+        return indices.map { sources[$0].name }
     }
 
     @concurrent nonisolated private static func send(
@@ -131,6 +227,7 @@ nonisolated struct RexFileTransfer: Sendable {
         let chunk = RexTarWriter.messageSize
         var sent: Int64 = 0
         switch source {
+        case .directory(let url, _): throw RexTarError.directoryNeedsRecursive(url.path)
         case .data(let data, _):
             var offset = data.startIndex
             while offset < data.endIndex {

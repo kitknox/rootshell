@@ -48,6 +48,15 @@ final class RexInputQueue {
         pump()
     }
 
+    /// Let the server encode a single paste against its current keyboard
+    /// modes. Large pastes still use the surface's streaming encoder.
+    func paste(_ text: String, sessionID: String, blockID: String) -> Bool {
+        guard let channel, channel.revision >= 35, queue.count < Self.maxQueued,
+              text.utf8.count <= (channel.welcome.limits.maxMessageBytes - 1024) / 6 else { return false }
+        enqueue([.paste(text)], sessionID: sessionID, blockID: blockID)
+        return true
+    }
+
     /// Sends what waited for a connection, then whatever is typed next.
     func attach(_ channel: RexControlChannel) {
         self.channel = channel
@@ -62,7 +71,16 @@ final class RexInputQueue {
         epoch += 1
         keysInFlight = 0
         writeInFlight = false
-        queue.removeAll { if case .write = $0.item { true } else { false } }
+        queue.removeAll {
+            switch $0.item {
+            case .write, .paste: true
+            case .key, .sequenceKey: false
+            }
+        }
+    }
+
+    func discardPending(for blockID: String) {
+        queue.removeAll { $0.blockID == blockID }
     }
 
     func reset() {
@@ -101,29 +119,38 @@ final class RexInputQueue {
                     self.keysInFlight -= 1
                     self.pump()
                 }
-            case .write(let data):
+            case .paste, .write:
                 guard keysInFlight == 0 else { return }
-                // One request holds what the server's message limit allows;
-                // the rest stays at the front for the next.
-                var chunk = Self.chunk(of: data, messageLimit: channel.welcome.limits.maxMessageBytes)
-                if chunk.count == data.count, queue.count == 1 {
-                    // The bytes arrive in reads that can end inside a
-                    // character. Its start waits for the rest, which joins
-                    // it here, unless something else was typed after it.
-                    let whole = Self.wholeCharacterCount(of: chunk)
-                    if whole == 0 { return }
-                    chunk = chunk.prefix(whole)
-                }
-                guard let response = channel.sendIfOpen(RexTerminalMethod.write, RexBlockCall(
-                    sessionId: next.sessionID,
-                    blockId: next.blockID,
-                    args: RexTerminalMethod.Write(data: String(decoding: chunk, as: UTF8.self))
-                )) else { return }
-                if chunk.count < data.count {
-                    queue[0].item = .write(Data(data.dropFirst(chunk.count)))
-                } else {
+                let response: RexPendingResponse
+                if case .paste(let text) = next.item {
+                    guard let pending = channel.rendererCall("input", RexBlockCall(
+                        sessionId: next.sessionID, blockId: next.blockID,
+                        args: RexTerminalMethod.Input(parts: [.init(paste: text)]))) else { return }
+                    response = pending
                     queue.removeFirst()
-                }
+                } else if case .write(let data) = next.item {
+                    // One request holds what the server's message limit allows;
+                    // the rest stays at the front for the next.
+                    var chunk = Self.chunk(of: data, messageLimit: channel.welcome.limits.maxMessageBytes)
+                    if chunk.count == data.count, queue.count == 1 {
+                        // The bytes arrive in reads that can end inside a
+                        // character. Its start waits for the rest, which joins
+                        // it here, unless something else was typed after it.
+                        let whole = Self.wholeCharacterCount(of: chunk)
+                        if whole == 0 { return }
+                        chunk = chunk.prefix(whole)
+                    }
+                    let text = String(decoding: chunk, as: UTF8.self)
+                    guard let pending = channel.rendererCall("write", RexBlockCall(
+                        sessionId: next.sessionID, blockId: next.blockID, args: RexTerminalMethod.Write(data: text)
+                    )) else { return }
+                    response = pending
+                    if chunk.count < data.count {
+                        queue[0].item = .write(Data(data.dropFirst(chunk.count)))
+                    } else {
+                        queue.removeFirst()
+                    }
+                } else { return }
                 writeInFlight = true
                 let blockID = next.blockID
                 Task { [weak self] in
@@ -137,7 +164,9 @@ final class RexInputQueue {
                     guard let self, self.epoch == epoch else { return }
                     self.writeInFlight = false
                     if let failure {
-                        self.dropWaitingWrites(for: blockID)
+                        // An atomic paste has no unsent tail. Any pending
+                        // bytes belong to a separate input operation.
+                        if case .write = next.item { self.dropWaitingWrites(for: blockID) }
                         self.onWriteFailure?(failure)
                     }
                     self.pump()

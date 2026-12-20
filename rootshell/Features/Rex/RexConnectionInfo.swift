@@ -37,6 +37,8 @@ nonisolated struct RexConnectionSnapshot: Sendable {
         let version: String?
         let wireProtocol: String?
         let apiRevision: Int?
+        let apiServerRevision: Int?
+        let status: RexServerStatus?
         let features: [String]?
         let sessions: Int
     }
@@ -69,6 +71,8 @@ nonisolated struct RexConnectionSnapshot: Sendable {
         let id: String
         let label: String?
         let flavor: String?
+        let host: String?
+        let layerID: String
         /// "This client", "Another client", or nil when nobody sizes it.
         let owner: String?
         let columns: Int?

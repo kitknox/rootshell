@@ -75,7 +75,7 @@ actor RexPairTunnel {
     /// Resolves the address's relays. Nothing reaches the server until the
     /// first `dial`.
     static func open(address: String, deviceKey: Data) async throws -> RexPairTunnel {
-        let relays = try await RexRelayList.resolve(try relayNumbers(in: address))
+        let relays = try RexRelayList.resolve(try relayNumbers(in: address))
         return RexPairTunnel(address: address, deviceKey: deviceKey, relays: relays)
     }
 

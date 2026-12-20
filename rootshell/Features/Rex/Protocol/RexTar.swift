@@ -40,6 +40,7 @@ nonisolated enum RexTarError: Error, LocalizedError, Equatable {
 nonisolated struct RexTarEntry: Sendable, Equatable {
     enum Kind: Sendable, Equatable {
         case file(source: URL)
+        case data(Data)
         case directory
         case symlink(target: String)
     }
@@ -60,7 +61,11 @@ nonisolated struct RexTarPlan: Sendable {
 
     /// A source named here is followed if it is a link; links inside a
     /// directory stay links. Devices, FIFOs and sockets inside are skipped.
-    static func make(sources: [URL], recursive: Bool) throws -> RexTarPlan {
+    static func make(sources: [URL], recursive: Bool, rootName: String? = nil) throws -> RexTarPlan {
+        if let rootName {
+            guard sources.count == 1, !rootName.isEmpty, rootName != ".", rootName != "..",
+                  !rootName.contains("/"), !rootName.contains("\0") else { throw RexTarError.unsafeName(rootName) }
+        }
         var entries: [RexTarEntry] = []
         var names = Set<String>()
         for source in sources {
@@ -68,7 +73,7 @@ nonisolated struct RexTarPlan: Sendable {
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path) else {
                 throw RexTarError.missing(source.path)
             }
-            let name = resolved.lastPathComponent
+            let name = rootName ?? resolved.lastPathComponent
             guard names.insert(name).inserted else { throw RexTarError.malformed("two sources are named \(name)") }
             switch attributes[.type] as? FileAttributeType {
             case .typeRegular:
@@ -87,6 +92,7 @@ nonisolated struct RexTarPlan: Sendable {
         entries.append(entry(name: name, url: directory, attributes: attributes, kind: .directory))
         let children = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
         for child in children {
+            try Task.checkCancellation()
             let url = directory.appendingPathComponent(child)
             guard let childAttributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { continue }
             let childName = name + "/" + child
@@ -144,9 +150,30 @@ nonisolated enum RexTarWriter {
         for entry in plan.entries {
             try Task.checkCancellation()
             try await emit(headers(for: entry))
+            if case .data(let data) = entry.kind {
+                var offset = data.startIndex
+                while offset < data.endIndex {
+                    try Task.checkCancellation()
+                    let end = min(offset + messageSize, data.endIndex)
+                    try await emit(data[offset..<end])
+                    sent += Int64(end - offset)
+                    progress(sent)
+                    offset = end
+                }
+                try await emit(Data(count: (block - data.count % block) % block))
+                continue
+            }
             guard case .file(let source) = entry.kind else { continue }
             let handle = try FileHandle(forReadingFrom: source)
             defer { try? handle.close() }
+            func verifySize() throws {
+                var info = stat()
+                guard fstat(handle.fileDescriptor, &info) == 0,
+                      (info.st_mode & S_IFMT) == S_IFREG, info.st_size == entry.size else {
+                    throw RexTarError.changed(source.path)
+                }
+            }
+            try verifySize()
             var remaining = entry.size
             while remaining > 0 {
                 try Task.checkCancellation()
@@ -160,6 +187,7 @@ nonisolated enum RexTarWriter {
                 sent += Int64(piece.count)
                 progress(sent)
             }
+            try verifySize()
             let padding = (block - Int(entry.size % Int64(block))) % block
             if padding > 0 { try await emit(Data(count: padding)) }
         }
@@ -191,7 +219,7 @@ nonisolated enum RexTarWriter {
         }
         let type: UInt8
         switch entry.kind {
-        case .file: type = UInt8(ascii: "0")
+        case .file, .data: type = UInt8(ascii: "0")
         case .directory: type = UInt8(ascii: "5")
         case .symlink: type = UInt8(ascii: "2")
         }

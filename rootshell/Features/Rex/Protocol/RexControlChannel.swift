@@ -79,6 +79,8 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
     /// The server's events in order; ends when the connection does.
     let events: AsyncStream<(seq: Int, event: RexEvent)>
     let welcome: RexWelcome
+    /// Chosen anew on every connection, including a resumed client.
+    var revision: Int { welcome.apiRevision ?? 0 }
     private var reader: Task<Void, Never>?
     private var keepalive: Task<Void, Never>?
     private let onClose: @Sendable (Error) -> Void
@@ -123,6 +125,10 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
             }
             guard value.protocol == Rex.controlSubprotocol else {
                 throw RexError.malformed("unexpected protocol \(value.protocol)")
+            }
+            guard let revision = value.apiRevision,
+                  revision >= hello.apiMinRevision, revision <= hello.apiRevision else {
+                throw RexError.incompatible("The server selected an unsupported API revision")
             }
             welcome = value
         } catch {

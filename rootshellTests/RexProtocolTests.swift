@@ -122,18 +122,18 @@ private func acceptUpgrade(on pipe: FakeRexPipe, subprotocol: String) async thro
 
 /// A control channel on a fresh fake pipe, past its welcome. `offset` is
 /// how much the client had written by then.
-private func openControlChannel(maxMessageBytes: Int = 1048576) async throws -> (pipe: FakeRexPipe, channel: RexControlChannel, offset: Int) {
+private func openControlChannel(maxMessageBytes: Int = 1048576, revision: Int = 31) async throws -> (pipe: FakeRexPipe, channel: RexControlChannel, offset: Int) {
     let pipe = FakeRexPipe()
     async let opening = RexWebSocket.connect(
         pipe: pipe, host: "rex", path: "/api/control", subprotocol: Rex.controlSubprotocol)
     let upgrade = try await acceptUpgrade(on: pipe, subprotocol: Rex.controlSubprotocol)
     let socket = try await opening
     let hello = RexHello(
-        apiRevision: Rex.apiRevision, apiMinRevision: Rex.apiRevision,
+        apiRevision: Rex.apiRevision, apiMinRevision: Rex.minimumRevision,
         client: RexClientInfo(platform: "ios", name: "rootshell", version: "1.0", label: nil))
     async let channelOpening = RexControlChannel.open(socket: socket, hello: hello, onClose: { _ in })
     try await pipe.waitForWritten(upgrade + 8)
-    await pipe.feed(serverFrame(1, Data(#"{"type":"welcome","protocol":"rex.control.v1","limits":{"max_message_bytes":\#(maxMessageBytes)},"client":{"id":"client:c","reconnect_token":"tok"},"api_revision":31}"#.utf8)))
+    await pipe.feed(serverFrame(1, Data(#"{"type":"welcome","protocol":"rex.control.v1","limits":{"max_message_bytes":\#(maxMessageBytes)},"client":{"id":"client:c","reconnect_token":"tok"},"api_revision":\#(revision),"api_server_revision":99}"#.utf8)))
     let channel = try await channelOpening
     return (pipe, channel, await pipe.written.count)
 }
@@ -454,16 +454,87 @@ final class RexProtocolTests: XCTestCase {
 
     // MARK: - Wire
 
+    func testRevisionNegotiationAndClose() async throws {
+        for revision in [31, 32, 33, 57] {
+            let (_, channel, _) = try await openControlChannel(revision: revision)
+            defer { channel.close() }
+            XCTAssertEqual(channel.welcome.apiServerRevision, 99)
+            XCTAssertEqual(channel.revision, revision)
+            for undo in [true, false] {
+                let close = channel.closePayload(sessionId: "s", blockId: "b", undoable: undo)
+                let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Rex.encoder.encode(close)) as? [String: Any])
+                XCTAssertEqual(payload["undoable"] as? Bool, revision < 33 ? undo : nil)
+                XCTAssertEqual(payload["undoable_for_secs"] as? Int, revision >= 33 ? (undo ? 60 : 0) : nil)
+            }
+        }
+        for revision in [30, 58] {
+            do {
+                _ = try await openControlChannel(revision: revision)
+                XCTFail("Accepted an out-of-range revision")
+            } catch RexError.incompatible {}
+        }
+    }
+
+    func testNewShellInheritsOnlyExplicitBlockHost() throws {
+        for host in [nil, "host:remote"] {
+            let layout = RexNewLayout.shell(cwd: "/work", host: host)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Rex.encoder.encode(layout)) as? [String: Any])
+            let block = try XCTUnwrap(json["block"] as? [String: Any])
+            XCTAssertEqual(block["host"] as? String, host)
+        }
+    }
+
+    func testBrowserRequiresAnAvailableTerminalFlavor() throws {
+        let json = #"{"generation":5,"creators":[{"flavors":[{"flavor":"com.superlogical.fs.browser","ui":["terminal"]}]}]}"#
+        let list = try Rex.decoder.decode(RexCreatorList.self, from: Data(json.utf8))
+        XCTAssertTrue(list.hasFileBrowser)
+        let unsupported = json.replacingOccurrences(of: "terminal", with: "unknown")
+        XCTAssertFalse(try Rex.decoder.decode(RexCreatorList.self, from: Data(unsupported.utf8)).hasFileBrowser)
+        let layout = RexNewLayout.fileBrowser(directory: "/work")
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Rex.encoder.encode(layout)) as? [String: Any])
+        let block = try XCTUnwrap(payload["block"] as? [String: Any])
+        XCTAssertEqual(block["flavor"] as? String, RexNewLayout.browserFlavor)
+        XCTAssertEqual(block["options"] as? [String: String], ["working_dir": "/work"])
+    }
+
+    func testBlockTerminalCapability() throws {
+        func terminal(_ fields: String) throws -> Bool {
+            let json = #"{"block_id":"b",\#(fields)}"#
+            return try Rex.decoder.decode(RexBlock.self, from: Data(json.utf8)).isTerminal
+        }
+        XCTAssertTrue(try terminal(#""creator_name":"com.superlogical.terminal""#))
+        XCTAssertTrue(try terminal(#""creator_name":"com.superlogical.fs","ui":["future","terminal"]"#))
+        XCTAssertTrue(try terminal(#""ui":["terminal"],"availability":{"state":"unavailable"}"#))
+        for state in ["starting", "unavailable", "future", "available"] {
+            let json = #"{"block_id":"b","ui":["terminal"],"availability":{"state":"\#(state)"}}"#
+            let block = try Rex.decoder.decode(RexBlock.self, from: Data(json.utf8))
+            XCTAssertEqual(block.isAvailable, state == "available")
+        }
+        XCTAssertFalse(try terminal(#""ui":["future"]"#))
+    }
+
+    func testAvailabilityAndNetworkEvents() throws {
+        XCTAssertTrue(RexSessionEvent.blockAvailabilityChanged.requiresViewRefresh)
+        XCTAssertTrue(RexSessionEvent.viewChanged(revision: 3).requiresViewRefresh)
+        XCTAssertFalse(RexSessionEvent.blockClosed(blockID: "b").requiresViewRefresh)
+        for name in ["plugins_changed", "network_plugins_changed"] {
+            let event = try RexEvent(envelope: ["type": name, "payload": ["generation": 2]])
+            guard case .statusChanged(let generation) = event else { return XCTFail() }
+            XCTAssertEqual(generation, name == "plugins_changed" ? 2 : nil)
+        }
+    }
+
     func testHelloStaysUnderTheSizeLimit() throws {
         let hello = RexHello(
             apiRevision: Rex.apiRevision,
-            apiMinRevision: Rex.apiRevision,
+            apiMinRevision: Rex.minimumRevision,
             client: RexClientInfo(platform: "ios", name: "rootshell", version: "1.0", label: String(repeating: "x", count: 900)),
             reconnectToken: String(repeating: "t", count: 40))
         let data = try hello.encoded()
         XCTAssertLessThan(data.count, Rex.maxHelloBytes)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(object["type"] as? String, "hello")
+        XCTAssertEqual(object["api_min_revision"] as? Int, 31)
         XCTAssertEqual(object["api_revision"] as? Int, Rex.apiRevision)
         XCTAssertEqual(object["reconnect_token"] as? String, String(repeating: "t", count: 40))
     }
@@ -1207,7 +1278,7 @@ final class RexProtocolTests: XCTestCase {
         let socket = try await opening
 
         let hello = RexHello(
-            apiRevision: Rex.apiRevision, apiMinRevision: Rex.apiRevision,
+            apiRevision: Rex.apiRevision, apiMinRevision: Rex.minimumRevision,
             client: RexClientInfo(platform: "ios", name: "rootshell", version: "1.0", label: nil))
         async let channelOpening = RexControlChannel.open(socket: socket, hello: hello, onClose: { _ in })
         try await pipe.waitForWritten(offset + 8)
@@ -1329,17 +1400,13 @@ final class RexPairingTests: XCTestCase {
                        .tailnet(URL(string: "https://studio.example.ts.net:8443")!))
     }
 
-    func testRelayListDecodes() throws {
-        let json = #"""
-        {"max_age_seconds":3600,"message":"","relays":[
-          {"id":901,"name":"US East","host":"a.example","state":"active"},
-          {"id":902,"name":"EU","host":"b.example","port":8443,"stun_port":3479,"state":"draining"},
-          {"id":903,"host":"c.example"}]}
-        """#
-        let relays = try RexRelayList.relays(in: Data(json.utf8))
-        XCTAssertEqual(relays.map(\.id), [901, 902, 903])
-        XCTAssertEqual(relays[1].stunPort, 3479)
-        XCTAssertEqual(relays.map(\.isInService), [true, false, true])
+    func testBundledRelaysPreservePairingOrder() throws {
+        let relays = try RexRelayList.resolve([1028, 1024, 1001])
+        XCTAssertEqual(relays.map(\.id), [1028, 1001])
+        XCTAssertEqual(relays.map(\.host), ["derp28b.tailscale.com", "derp1f.tailscale.com"])
+        XCTAssertEqual(try RexRelayList.resolve([901, 902]).map(\.host), ["derp27c.tailscale.com", "derp18c.tailscale.com"])
+        XCTAssertEqual(try RexRelayList.resolve([901, 1001]).first?.id, 1001)
+        XCTAssertThrowsError(try RexRelayList.resolve([9999]))
     }
 
     func testHTTPResponseBodies() throws {
@@ -1620,6 +1687,49 @@ final class RexDiscoveryTests: XCTestCase {
 
 @MainActor
 final class RexInputQueueTests: XCTestCase {
+
+    func testFailedAtomicPastePreservesNextWrite() async throws {
+        let (pipe, channel, offset) = try await openControlChannel(revision: 57)
+        defer { channel.close() }
+        let queue = RexInputQueue()
+        queue.attach(channel)
+        XCTAssertTrue(queue.paste("paste", sessionID: "s", blockID: "b"))
+        queue.enqueue([.write(Data("next".utf8)), .key(.named("enter"))], sessionID: "s", blockID: "b")
+        try await pipe.waitForWritten(offset + 1)
+        let cursor = await pipe.written.count
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1","error":{"code":"refused","message":"failed","status":400}}"#.utf8)))
+        try await pipe.waitForWritten(cursor + 1)
+        let requests = try await sentRequests(pipe, from: cursor)
+        let payload = try XCTUnwrap(requests.first?["payload"] as? [String: Any])
+        XCTAssertEqual(payload["method"] as? String, "write")
+        XCTAssertEqual(payload["args"] as? [String: String], ["data": "next"])
+    }
+
+    func testInputFollowsNegotiatedRevisionAfterReconnect() async throws {
+        let queue = RexInputQueue()
+        for revision in [34, 35, 57, 31] {
+            let (pipe, channel, offset) = try await openControlChannel(revision: revision)
+            queue.attach(channel)
+            let accepted = queue.paste("bytes", sessionID: "s", blockID: "b")
+            XCTAssertEqual(accepted, revision >= 35)
+            if !accepted { queue.enqueue([.write(Data("bytes".utf8))], sessionID: "s", blockID: "b") }
+            try await pipe.waitForWritten(offset + 1)
+            let requests = try await sentRequests(pipe, from: offset)
+            let message = try XCTUnwrap(requests.first)
+            let direct = revision < 35 ? RexTerminalMethod.write : RexTerminalMethod.input
+            XCTAssertEqual(message["method"] as? String, revision >= 47 ? "block.method" : direct)
+            let payload = try XCTUnwrap(message["payload"] as? [String: Any])
+            let args = try XCTUnwrap(payload["args"] as? [String: Any])
+            XCTAssertEqual(payload["method"] as? String, revision >= 47 ? "input" : nil)
+            if revision >= 35 {
+                XCTAssertEqual(args["parts"] as? [[String: String]], [["paste": "bytes"]])
+            } else {
+                XCTAssertEqual(args["data"] as? String, "bytes")
+            }
+            queue.channelClosed()
+            channel.close()
+        }
+    }
 
     func testInputTypedWithoutAConnectionGoesInOrderOnceOneIsThere() async throws {
         let queue = RexInputQueue()
@@ -1942,6 +2052,65 @@ final class RexTransferTests: XCTestCase {
             collected.withLock { $0.append(chunk) }
         })
         return collected.withLock { $0 }
+    }
+
+    func testDropRootsAndChangingFileSize() async throws {
+        let folder = scratch.appendingPathComponent("real")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent("content")
+        let bytes = Data(repeating: 65, count: 4096)
+        try bytes.write(to: target)
+        let link = scratch.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let plan = try RexTarPlan.make(sources: [link], recursive: false, rootName: "alias")
+        XCTAssertEqual(plan.size, 4096)
+        XCTAssertEqual(plan.entries.first?.name, "alias")
+        let archive = try await tar(plan)
+        XCTAssertEqual(archive[512..<(512 + bytes.count)], bytes)
+        let directoryLink = scratch.appendingPathComponent("folder:link")
+        try FileManager.default.createSymbolicLink(at: directoryLink, withDestinationURL: folder)
+        let tree = try RexTarPlan.make(sources: [directoryLink], recursive: true, rootName: "folder_link")
+        XCTAssertEqual(tree.entries.map(\.name), ["folder_link", "folder_link/content"])
+        for length in [1, 8192] {
+            try Data(count: length).write(to: target)
+            do {
+                _ = try await tar(plan)
+                XCTFail("sent a file with a different size")
+            } catch RexTarError.changed {}
+        }
+    }
+
+    func testDropTarOfInMemoryAttachment() async throws {
+        let bytes = Data(repeating: 65, count: 65537)
+        let entry = RexTarEntry(name: "a.txt", kind: .data(bytes), mode: 0o600, modified: Date(), size: Int64(bytes.count))
+        let archive = try await tar(RexTarPlan(entries: [entry], roots: 1))
+        XCTAssertEqual(archive[512..<(512 + bytes.count)], bytes)
+        XCTAssertEqual(archive.suffix(1024), Data(count: 1024))
+        XCTAssertEqual(archive.count % 512, 0)
+    }
+
+    func testFileActionCapabilitiesAndDropLimit() throws {
+        let terminal = try Rex.decoder.decode(RexBlock.self, from: Data(#"{"block_id":"b","creator_name":"com.superlogical.terminal"}"#.utf8))
+        let browser = try Rex.decoder.decode(RexBlock.self, from: Data(#"{"block_id":"b","creator_name":"com.superlogical.fs","ui":["terminal"],"drop":["file"]}"#.utf8))
+        XCTAssertTrue(terminal.supportsTerminalFiles)
+        XCTAssertTrue(browser.isTerminal)
+        XCTAssertFalse(browser.supportsTerminalFiles)
+        XCTAssertTrue(try RexDrop.useDrop(count: 256, includesDirectory: true, supportsTerminalFiles: false))
+        XCTAssertFalse(try RexDrop.useDrop(count: 257, includesDirectory: false, supportsTerminalFiles: true))
+        XCTAssertThrowsError(try RexDrop.useDrop(count: 257, includesDirectory: false, supportsTerminalFiles: false))
+        XCTAssertThrowsError(try RexDrop.useDrop(count: 257, includesDirectory: true, supportsTerminalFiles: true))
+    }
+
+    func testDropRequestsOnlyAdvertisedFiles() throws {
+        let drop = RexDrop(items: [.init(name: "note.txt", size: 4)])
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Rex.encoder.encode(drop)) as? [String: Any])
+        let item = try XCTUnwrap((body["items"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(item.keys), ["kind", "name", "size"])
+        XCTAssertEqual(item["kind"] as? String, "file")
+        let ref = RexDropResult.Send(item: 0, ref: "drop:x")
+        XCTAssertEqual(try RexDropResult(send: [ref]).references(count: 1), [0: "drop:x"])
+        XCTAssertThrowsError(try RexDropResult(send: [ref, ref]).references(count: 1))
+        XCTAssertThrowsError(try RexDropResult(send: [ref]).references(count: 0))
     }
 
     func testTarRoundTripKeepsLongNamesLinksAndModes() async throws {

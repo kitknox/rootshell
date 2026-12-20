@@ -1627,6 +1627,8 @@ extension Ghostty.TerminalView {
         }
         emitAfterDictation { view in
             guard let surface = view.surface else { return }
+            if let pane = view.session as? RexPaneSession,
+               RexController.controller(for: view)?.paste(text, from: pane) == true { return }
             text.withCString { ptr in
                 ghostty_surface_text(surface, ptr, UInt(text.utf8.count))
             }

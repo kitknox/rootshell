@@ -104,7 +104,19 @@ struct RexConnectionInfoSections: View {
             row("Socket", server.socketPath)
             row("Version", server.version)
             row("Protocol", server.wireProtocol)
-            row("API Revision", server.apiRevision.map { "\($0) (client \(Rex.apiRevision))" })
+            row("API Revision", server.apiRevision.map { "\($0) (client \(Rex.minimumRevision)–\(Rex.apiRevision))" })
+            row("Server API Maximum", server.apiServerRevision.map { String($0) })
+            if let policy = server.status?.devicePolicy, policy.managed {
+                row("Managed By", policy.managedBy ?? String(localized: "Device policy"))
+            }
+            if let plugins = server.status?.plugins, !plugins.isEmpty {
+                row("Block Plugins", plugins.map { plugin in
+                    plugin.name + (plugin.availability.map { " (\($0.message ?? $0.state))" } ?? "")
+                }.joined(separator: ", "))
+            }
+            if let networks = server.status?.networkPlugins, !networks.isEmpty {
+                row("Network Plugins", networks.map { "\($0.network) (\($0.state))" }.joined(separator: ", "))
+            }
             row("Sessions", String(server.sessions))
             row("Features", server.features.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") })
         }
@@ -138,6 +150,8 @@ struct RexConnectionInfoSections: View {
                 row("Block ID", request.blockID)
                 row("Label", snapshot.pane?.label)
                 row("Flavor", snapshot.pane?.flavor)
+                row("Block Host", snapshot.pane?.host)
+                row("Layer ID", snapshot.pane?.layerID)
                 row("Layer", snapshot.pane.map { $0.isFloating ? "Floating" : "Tiled" })
                 row("Working Directory", snapshot.pane?.workingDirectory)
                 row("Grid", snapshot.pane.flatMap(gridDescription))

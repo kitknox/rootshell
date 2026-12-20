@@ -17,6 +17,9 @@ enum OpenInFolderSeeds {
         for model in TmuxWindowRegistry.allTabsModels() {
             for tab in model.tabs {
                 for terminal in tab.splitTree.terminalLeaves where terminal !== focused {
+                    if terminal.isRexPane, RexController.controller(for: terminal)?.reachesHostThroughPane(terminal) != true {
+                        continue
+                    }
                     guard let owner = TerminalConnectionOwner.resolve(for: terminal),
                           TerminalConnectionOwner.targetKey(for: owner) == targetKey,
                           let pwd = terminal.pwd, pwd.hasPrefix("/")

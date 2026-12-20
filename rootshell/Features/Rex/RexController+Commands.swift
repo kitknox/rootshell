@@ -133,6 +133,8 @@ extension RexController {
         defer { finishPlacement([sessionID], on: channel) }
         guard self.channel === channel, attachedSessionIDs.contains(sessionID) else { throw RexError.closed }
         let pane = tab?.focusedTerminal
+        let sourceHost = pane?.rexPaneBinding?.host
+        if directory != nil, let pane, !reachesHostThroughPane(pane) { throw RexError.closed }
         // The server appends a new window; the one after the source is
         // where it moves to. Nil when the source is last or not in this session.
         let nextWindowID = tab?.rexSessionId == sessionID
@@ -146,7 +148,7 @@ extension RexController {
         viewRefetchWanted.insert(sessionID)
         let reply = try await channel.request(
             "session.new_window",
-            RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory)),
+            RexNewWindow(sessionId: sessionID, layout: .shell(cwd: directory, host: sourceHost)),
             as: RexNewWindowResult.self)
         guard let windowID = reply.value.windowId else { return }
         if let nextWindowID {
@@ -190,7 +192,7 @@ extension RexController {
 
     func requestCloseWindow(_ tab: TabModel) {
         guard isActive, let channel, let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId else { return }
-        report(channel.send("session.close_window", RexCloseWindow(sessionId: sessionID, windowId: windowID)))
+        report(channel.send("session.close_window", channel.closePayload(sessionId: sessionID, windowId: windowID)))
     }
 
     /// Names the window `view` is in. False when the pane is in no window
@@ -271,6 +273,7 @@ extension RexController {
         guard isActive, let channel, let binding = view.rexPaneBinding else {
             throw RexActionFailure.refused("rootshell is not connected")
         }
+        if directory != nil, !reachesHostThroughPane(view) { throw RexError.closed }
         let generation = self.generation
         var directory = directory
         if directory == nil {
@@ -282,9 +285,21 @@ extension RexController {
             anchorId: binding.blockID,
             direction: horizontal ? "horizontal" : "vertical",
             side: before ? "before" : "after",
-            layout: .shell(cwd: directory)
+            layout: .shell(cwd: directory, host: binding.host)
         ))
         try await focusNewPane(from: response, in: binding.sessionID)
+    }
+
+    /// The browser belongs to this server. Never pass a different host's
+    /// directory to it, even if the path looks familiar.
+    func openFileBrowser(beside binding: Ghostty.TerminalView.RexPaneBinding) async throws {
+        guard let channel, isActive, creators?.hasFileBrowser == true,
+              let source = block(for: binding), source.host == nil else { throw RexError.closed }
+        let directory = await refreshWorkingDirectory(for: binding)
+        guard self.channel === channel, block(for: binding) != nil else { throw RexError.closed }
+        let split = RexNewSplit(sessionId: binding.sessionID, anchorId: binding.blockID,
+                                direction: "horizontal", side: "after", layout: .fileBrowser(directory: directory))
+        try await focusNewPane(from: channel.send("session.new_split", split), in: binding.sessionID)
     }
 
     /// A split or floating shell creates one block. Its view can arrive
@@ -317,7 +332,7 @@ extension RexController {
 
     func requestClose(of view: Ghostty.TerminalView) {
         guard isActive, let channel, let binding = view.rexPaneBinding else { return }
-        report(channel.send("block.close", RexCloseBlock(sessionId: binding.sessionID, blockId: binding.blockID)))
+        report(channel.send("block.close", channel.closePayload(sessionId: binding.sessionID, blockId: binding.blockID)))
     }
 
     func requestFocus(of view: Ghostty.TerminalView) {

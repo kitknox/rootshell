@@ -247,7 +247,7 @@ extension RexController {
                 throw RexActionFailure.refused("The tab showing in rootshell is not one of this server's")
             }
             guard let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId else { return }
-            try await outcome(of: channel.send("session.close_window", RexCloseWindow(sessionId: sessionID, windowId: windowID)))
+            try await outcome(of: channel.send("session.close_window", channel.closePayload(sessionId: sessionID, windowId: windowID)))
         case .nextTab, .previousTab, .gotoTab:
             // This server's tabs, in the order they show.
             let visible = tabsModel.tabs.filter { tab in
@@ -282,7 +282,7 @@ extension RexController {
             }
         case .closePane:
             guard let binding = try requirePane().rexPaneBinding else { return }
-            try await outcome(of: channel.send("block.close", RexCloseBlock(sessionId: binding.sessionID, blockId: binding.blockID)))
+            try await outcome(of: channel.send("block.close", channel.closePayload(sessionId: binding.sessionID, blockId: binding.blockID)))
         case .focusPane:
             // Focus moves from the pane the user is in, so only in the tab showing.
             let pane = try requirePane()

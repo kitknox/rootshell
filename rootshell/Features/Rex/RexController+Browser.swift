@@ -72,7 +72,13 @@ extension RexController {
             // browser can reach a local listener forwarded to the Rex host.
             let target: URL
             switch route {
-            case .automatic, .network: target = try await reachableURL(url)
+            case .automatic, .network:
+                if let sessionID = tab.rexSessionId, let blockID = request.blockID,
+                   block(sessionID: sessionID, blockID: blockID)?.host != nil,
+                   let host = url.host, Self.isLoopback(host) {
+                    throw RexActionFailure.unsupported("The gateway cannot forward localhost on another block host")
+                }
+                target = try await reachableURL(url)
             default: target = url
             }
             try checkAccess()

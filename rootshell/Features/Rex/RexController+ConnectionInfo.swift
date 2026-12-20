@@ -54,6 +54,8 @@ extension RexController {
             version: serverVersion,
             wireProtocol: welcome?.protocol,
             apiRevision: welcome?.apiRevision,
+            apiServerRevision: welcome?.apiServerRevision,
+            status: serverStatus,
             features: welcome?.features?.sorted(),
             sessions: sessions.count)
         let client = RexConnectionSnapshot.Client(
@@ -132,6 +134,8 @@ extension RexController {
             id: blockID,
             label: block.label,
             flavor: block.flavor,
+            host: block.host,
+            layerID: layer.layerId,
             owner: owner,
             columns: grid?.cols,
             rows: grid?.rows,

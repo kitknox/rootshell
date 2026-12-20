@@ -34,6 +34,10 @@ extension RexController {
         guard !Self.ownSchemes.contains(scheme) else {
             throw RexActionFailure.refused("rootshell does not open its own \(scheme): links from a server")
         }
+        if let sessionID, let blockID, block(sessionID: sessionID, blockID: blockID)?.host != nil,
+           let host = url.host, Self.isLoopback(host) {
+            throw RexActionFailure.unsupported("The gateway cannot forward localhost on another block host")
+        }
         let target = try await reachableURL(url)
         guard await UIApplication.shared.open(target) else {
             throw RexActionFailure.failed("No app on this device opens \(scheme): links")
@@ -90,7 +94,15 @@ extension RexController {
     func openServerFile(path: String, sessionID: String?, blockID: String?) async throws {
         #if targetEnvironment(macCatalyst)
         // A server on this Mac: the file is already here.
-        if transport?.isRemote == false, FileManager.default.isReadableFile(atPath: path) {
+        let localOrigin: Bool
+        if let sessionID, let blockID, let target = block(sessionID: sessionID, blockID: blockID) {
+            localOrigin = target.host == nil
+        } else {
+            // A session selector chooses a recipient. Only an explicit
+            // block can place the originating file on another host.
+            localOrigin = blockID == nil
+        }
+        if transport?.isRemote == false, localOrigin, FileManager.default.isReadableFile(atPath: path) {
             try await Self.present(file: URL(fileURLWithPath: path), over: presentationWindow)
             return
         }
@@ -104,6 +116,9 @@ extension RexController {
             source = (sessionID, focused)
         } else {
             throw RexActionFailure.refused("\(serverKind.rawValue) open can send a file only from a terminal on this server")
+        }
+        guard block(sessionID: source.session, blockID: source.block)?.supportsTerminalFiles == true else {
+            throw RexActionFailure.unsupported("This pane does not support terminal file downloads")
         }
         // The asker hears the outcome: `rex open` stops at the first file
         // that fails, and opens the rest in order.

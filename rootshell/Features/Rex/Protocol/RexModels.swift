@@ -232,7 +232,28 @@ nonisolated struct RexBlock: Decodable, Equatable, Sendable {
     let hostId: String?
     let owner: String?
 
-    var isTerminal: Bool { creatorName == Rex.terminalCreator }
+    struct Availability: Decodable, Equatable, Sendable {
+        let state: String
+        let reason: String?
+        let message: String?
+    }
+    var ui: [String]? = nil
+    var availability: Availability? = nil
+    var drop: [String]? = nil
+    var drag: Bool? = nil
+    var host: String? = nil
+    var layerId: String? = nil
+
+    var isTerminal: Bool {
+        ui?.contains("terminal") ?? (creatorName == Rex.terminalCreator)
+    }
+
+    // Availability affects calls and input, not the identity of the pane.
+    // The server normally omits the field when the block recovers.
+    var isAvailable: Bool { availability == nil || availability?.state == "available" }
+
+    /// A terminal renderer alone does not imply list_dir or download_begin.
+    var supportsTerminalFiles: Bool { isAvailable && creatorName == Rex.terminalCreator }
 
     /// New blocks use the flavor suffix. Clearing a label restores a generated ID.
     var paneLabel: String? {
@@ -376,13 +397,52 @@ extension RexSessionView {
     }
 }
 
+nonisolated struct RexCreatorList: Decodable, Sendable {
+    struct Creator: Decodable, Sendable {
+        struct Flavor: Decodable, Sendable {
+            let flavor: String?
+            let ui: [String]?
+        }
+        let flavors: [Flavor]?
+        let availability: RexBlock.Availability?
+    }
+
+    let generation: Int?
+    let creators: [Creator]?
+
+    var hasFileBrowser: Bool {
+        creators?.contains { creator in
+            creator.availability == nil && creator.flavors?.contains {
+                $0.flavor == RexNewLayout.browserFlavor && $0.ui?.contains("terminal") == true
+            } == true
+        } == true
+    }
+}
+
 nonisolated struct RexServerStatus: Decodable, Equatable, Sendable {
     struct Listener: Decodable, Equatable, Sendable {
         let endpoint: String?
         let primary: Bool?
     }
 
-    // Revision 31 uses the same protocol and version field for both products.
+    struct Plugin: Decodable, Equatable, Sendable {
+        let name: String
+        let availability: RexBlock.Availability?
+    }
+    struct Network: Decodable, Equatable, Sendable {
+        let network: String
+        let state: String
+    }
+    struct Policy: Decodable, Equatable, Sendable {
+        let managed: Bool
+        let managedBy: String?
+    }
+    var plugins: [Plugin]? = nil
+    var pluginsGeneration: Int? = nil
+    var networkPlugins: [Network]? = nil
+    var devicePolicy: Policy? = nil
+
+    // Both products use the same protocol and version field.
     // The primary listener remains visible over pairing and tailnet too.
     var listeners: [Listener]? = nil
     var primarySocket: String? {

@@ -6,7 +6,7 @@
 //  sent: a file URL as it is, images and PDFs as their files (or encoded
 //  when only an image object is offered), other file data copied out.
 //  Text and web links are not files. Folders, such as an .xccrashpoint
-//  bundle, keep their path to type as text.
+//  bundle, retain their URL until the target capabilities are known.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -24,9 +24,12 @@ nonisolated struct RexIncomingFile: Sendable {
 
 nonisolated struct RexIncomingFiles: Sendable {
     var files: [RexIncomingFile] = []
-    /// Paths of folders, typed as text as in any other pane: the terminal
-    /// upload takes only regular files.
-    var folders: [String] = []
+    var folders: [URL] {
+        files.compactMap { file in
+            if case .directory(let url, _) = file.source { return url }
+            return nil
+        }
+    }
     /// Copies this app made, removed once sent.
     var temporary: [URL] = []
 
@@ -72,7 +75,6 @@ nonisolated struct RexIncomingFiles: Sendable {
         var result = RexIncomingFiles()
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("RexUploads/\(UUID().uuidString)", isDirectory: true)
-        var leftovers: [NSItemProvider] = []
         for provider in providers {
             switch kind(of: provider) {
             case .fileURL, .finderNode:
@@ -91,7 +93,12 @@ nonisolated struct RexIncomingFiles: Sendable {
                     result.files.append(RexIncomingFile(source: .file(copy, name: copy.lastPathComponent), originalPath: nil))
                     result.temporary.append(copy)
                 } else {
-                    leftovers.append(provider)
+                    let attachments = await withCheckedContinuation { continuation in
+                        PasteAttachmentDetector.load(from: [provider]) { continuation.resume(returning: $0) }
+                    }
+                    for attachment in attachments where !attachment.data.isEmpty {
+                        result.files.append(RexIncomingFile(source: .data(attachment.data, name: attachment.suggestedName), originalPath: nil))
+                    }
                 }
             case .data(let type):
                 if let copy = await copyFile(from: provider, type: type, into: folder) {
@@ -100,14 +107,6 @@ nonisolated struct RexIncomingFiles: Sendable {
                 }
             case nil:
                 continue
-            }
-        }
-        if !leftovers.isEmpty {
-            let attachments = await withCheckedContinuation { continuation in
-                PasteAttachmentDetector.load(from: leftovers) { continuation.resume(returning: $0) }
-            }
-            for attachment in attachments where !attachment.data.isEmpty {
-                result.files.append(RexIncomingFile(source: .data(attachment.data, name: attachment.suggestedName), originalPath: nil))
             }
         }
         return result
@@ -126,15 +125,15 @@ nonisolated struct RexIncomingFiles: Sendable {
     /// A file readable where it is is sent from there; one behind a security
     /// scope (a Files drag on iOS) is copied first, as the scope ends here.
     private mutating func add(url: URL, provider: NSItemProvider, copyInto folder: URL) async {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let access = RexFolderAccess(url)
+        defer { withExtendedLifetime(access) {} }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return }
         if isDirectory.boolValue {
-            folders.append(url.path)
+            files.append(.init(source: .directory(url, access: access), originalPath: url.path))
             return
         }
-        if !scoped, FileManager.default.isReadableFile(atPath: url.path) {
+        if access == nil, FileManager.default.isReadableFile(atPath: url.path) {
             files.append(RexIncomingFile(source: .file(url, name: url.lastPathComponent), originalPath: url.path))
             return
         }
@@ -142,7 +141,7 @@ nonisolated struct RexIncomingFiles: Sendable {
         let copy = slot.appendingPathComponent(url.lastPathComponent)
         do {
             try FileManager.default.createDirectory(at: slot, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: copy)
+            try FileManager.default.copyItem(at: url.resolvingSymlinksInPath(), to: copy)
             files.append(RexIncomingFile(source: .file(copy, name: copy.lastPathComponent), originalPath: url.path))
             temporary.append(copy)
         } catch {

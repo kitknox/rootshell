@@ -78,6 +78,9 @@ extension MainView {
         // Its folders are on a machine only the core reaches; browsing them
         // through the gateway would open the wrong host's directory.
         guard !terminal.isHerdrCoreMachinePane else { return nil }
+        if terminal.isRexPane, RexController.controller(for: terminal)?.reachesHostThroughPane(terminal) != true {
+            return nil
+        }
         let request = captureNewTabRequest()
         let support: InitialDirectorySupport
         switch request.target {
@@ -150,8 +153,10 @@ extension MainView {
             controller.newTerminal(cwd: directory)
             return true
         case .rex(let controller, let tabID):
-            guard controller.isActive else { return false }
-            controller.requestNewWindow(near: terminals.first(where: { $0.id == tabID }), directory: directory)
+            guard controller.isActive, let tab = terminals.first(where: { $0.id == tabID }),
+                  let pane = tab.focusedTerminal, pane.uuid == target.sourcePaneID,
+                  controller.reachesHostThroughPane(pane) else { return false }
+            controller.requestNewWindow(near: tab, directory: directory)
             return true
         case .connection(let original, let profileID):
             guard let config = original.forNewSplit().startingIn(directory: directory) else { return false }
@@ -176,7 +181,7 @@ extension MainView {
         }
         // A Rex block splits on its server, into the folder.
         if pane.isRexPane {
-            guard let controller = RexController.controller(for: pane), controller.isActive else { return false }
+            guard let controller = RexController.controller(for: pane), controller.isActive, controller.reachesHostThroughPane(pane) else { return false }
             controller.requestSplit(
                 of: pane,
                 horizontal: direction == .left || direction == .right,

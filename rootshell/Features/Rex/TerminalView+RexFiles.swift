@@ -28,6 +28,11 @@ extension Ghostty.TerminalView {
         return (controller, binding.sessionID, binding.blockID)
     }
 
+    private var rexFileBlock: RexBlock? {
+        guard let context = rexFileContext else { return nil }
+        return context.controller.block(sessionID: context.sessionID, blockID: context.blockID)
+    }
+
     // MARK: - Sending files
 
     /// Files among pasted, dropped or picked items. Text never comes here.
@@ -43,31 +48,53 @@ extension Ghostty.TerminalView {
             Self.removeTemporary(incoming.temporary)
             return
         }
-        // A folder's path is typed, as in any other pane; a trailing space
-        // keeps it apart from the paths the server types for the files.
-        if !incoming.folders.isEmpty {
-            let paths = incoming.folders.map { Ghostty.Shell.escape($0) }.joined(separator: " ")
-            _ = insertPastedText(incoming.files.isEmpty ? paths : paths + " ")
-        }
-        guard !incoming.files.isEmpty else {
-            Self.removeTemporary(incoming.temporary)
-            return
+        let folders = incoming.folders
+        let regular = incoming.files.filter { !$0.source.isDirectory }
+        func typePaths() {
+            guard !folders.isEmpty else { return }
+            let paths = folders.map { Ghostty.Shell.escape($0.path) }.joined(separator: " ")
+            _ = insertPastedText(regular.isEmpty ? paths : paths + " ")
         }
         guard let context = rexFileContext, let transfer = try? context.controller.fileTransfer() else {
+            typePaths()
             Self.removeTemporary(incoming.temporary)
+            guard !regular.isEmpty else { return }
             rexAlert(
                 title: String(localized: "Upload Unavailable"),
                 message: String(localized: "rootshell is not connected to this pane's server.")
             )
             return
         }
-        if transfer.isLocalSocket {
+        guard let target = rexFileBlock, target.isAvailable else {
+            Self.removeTemporary(incoming.temporary)
+            return
+        }
+        let local = transfer.isLocalSocket && target.host == nil && target.supportsTerminalFiles
+        let kinds = transfer.channel.revision >= 49 ? (target.drop ?? []) : []
+        guard target.supportsTerminalFiles ||
+                ((regular.isEmpty || kinds.contains("file")) && (folders.isEmpty || kinds.contains("directory"))) else {
+            Self.removeTemporary(incoming.temporary)
+            rexAlert(title: String(localized: "Upload Unavailable"),
+                     message: String(localized: "This pane cannot accept the selected items."))
+            return
+        }
+        let sendFolders = !local && kinds.contains("directory") && (regular.isEmpty || kinds.contains("file"))
+        if !sendFolders && !local { typePaths() }
+        let files = (sendFolders || local ? incoming.files : regular).map(\.source)
+        guard !files.isEmpty else {
+            Self.removeTemporary(incoming.temporary)
+            return
+        }
+        if local {
             rexDeliverLocally(incoming, transfer: transfer, sessionID: context.sessionID, blockID: context.blockID)
             return
         }
+        let useDrop = kinds.contains("file") || sendFolders
+        let sources = files
         let upload = { [weak self] in
-            self?.rexUpload(incoming.files.map(\.source), temporary: incoming.temporary,
-                            transfer: transfer, sessionID: context.sessionID, blockID: context.blockID)
+            self?.rexUpload(sources, temporary: incoming.temporary,
+                            transfer: transfer, sessionID: context.sessionID, blockID: context.blockID, useDrop: useDrop,
+                            supportsTerminalFiles: target.supportsTerminalFiles)
         }
         guard origin != .picker, AttachmentUploadPreferences.promptsBeforeUpload else {
             upload()
@@ -81,7 +108,7 @@ extension Ghostty.TerminalView {
         }
         resignFirstResponder()
         let sheet = RexUploadSheet(
-            files: incoming.files.map(\.source),
+            files: sources,
             server: context.controller.serverName,
             onUpload: { [weak self] in
                 presenter.dismiss(animated: true)
@@ -105,6 +132,7 @@ extension Ghostty.TerminalView {
             var made: [URL] = []
             for file in incoming.files {
                 switch file.source {
+                case .directory(let url, _): local.append((url.path, file))
                 case .file(let url, _):
                     local.append((file.originalPath ?? url.path, file))
                 case .data(let data, let name):
@@ -118,16 +146,18 @@ extension Ghostty.TerminalView {
                     made.append(url)
                 }
             }
-            let readable = (try? await transfer.grantFileAccess(local.map(\.path))) ?? []
+            let paths = local.filter { !$0.file.source.isDirectory }.map(\.path)
+            let readable = paths.isEmpty ? Set<String>() : (try? await transfer.grantFileAccess(paths)) ?? []
             guard let self else { return }
-            let typed = local.filter { readable.contains($0.path) }
-            if !typed.isEmpty {
-                _ = self.insertPastedText(typed.map { Ghostty.Shell.escape($0.path) }.joined(separator: " "), recordHistory: false)
-            }
+            let typed = local.filter { $0.file.source.isDirectory || readable.contains($0.path) }
             // A typed copy must outlive this paste; the rest go once sent.
             let typedPaths = Set(typed.map(\.path))
             let removable = (incoming.temporary + made).filter { !typedPaths.contains($0.path) }
-            let rest = local.filter { !readable.contains($0.path) }
+            let rest = local.filter { !typedPaths.contains($0.path) }
+            if !typed.isEmpty {
+                let text = typed.map { Ghostty.Shell.escape($0.path) }.joined(separator: " ")
+                _ = self.insertPastedText(rest.isEmpty ? text : text + " ", recordHistory: false)
+            }
             if rest.isEmpty {
                 Self.removeTemporary(removable)
             } else {
@@ -138,18 +168,18 @@ extension Ghostty.TerminalView {
     }
 
     /// Shows the same progress banner as an SFTP upload.
-    private func rexUpload(_ sources: [RexUploadSource], temporary: [URL], transfer: RexFileTransfer, sessionID: String, blockID: String) {
+    private func rexUpload(_ sources: [RexUploadSource], temporary: [URL], transfer: RexFileTransfer, sessionID: String, blockID: String, useDrop: Bool = false, supportsTerminalFiles: Bool = true) {
         activeUploader?.cancel()
         activeUploader = nil
         herdrCoreUploadTask?.cancel()
         herdrCoreUploadTask = nil
         rexUploadTask?.cancel()
-        let names = sources.map(\.name)
         rexUploadTask = Task { @MainActor [weak self] in
             defer { Self.removeTemporary(temporary) }
             self?.rexPostUpload(.connecting)
             do {
-                try await transfer.upload(sources, sessionID: sessionID, blockID: blockID) { [weak self] progress in
+                let names = try await transfer.upload(sources, sessionID: sessionID, blockID: blockID, useDrop: useDrop,
+                                                      supportsTerminalFiles: supportsTerminalFiles) { [weak self] progress in
                     Task { @MainActor [weak self] in
                         self?.rexPostUpload(.uploading(
                             fileName: progress.fileName, fileIndex: progress.fileIndex,
@@ -157,6 +187,7 @@ extension Ghostty.TerminalView {
                     }
                 }
                 try Task.checkCancellation()
+                guard !names.isEmpty else { self?.rexPostUpload(nil); return }
                 self?.rexPostUpload(.completed(paths: names))
                 try await Task.sleep(for: .seconds(2))
             } catch is CancellationError {
@@ -207,7 +238,7 @@ extension Ghostty.TerminalView {
     func rexInsertPhotos() {
         guard let presenter = rexPresenter else { return }
         var configuration = PHPickerConfiguration()
-        configuration.selectionLimit = 0
+        configuration.selectionLimit = rexFileBlock?.supportsTerminalFiles == true ? 0 : RexDrop.maxItems
         configuration.preferredAssetRepresentationMode = .compatible
         let picker = PHPickerViewController(configuration: configuration)
         let coordinator = RexPickerCoordinator(documents: { _ in }, photos: { [weak self] providers in
@@ -219,7 +250,8 @@ extension Ghostty.TerminalView {
     }
 
     func rexInsertPath() {
-        guard let context = rexFileContext, let presenter = rexPresenter else { return }
+        guard rexFileBlock?.supportsTerminalFiles == true,
+              let context = rexFileContext, let presenter = rexPresenter else { return }
         resignFirstResponder()
         let view = RexInsertPathView(
             controller: context.controller, sessionID: context.sessionID, blockID: context.blockID,
@@ -249,7 +281,7 @@ extension Ghostty.TerminalView {
 
     /// Opens a file of the terminal's machine here, as `rex open` would.
     func rexOpenFile(_ path: String) {
-        guard let context = rexFileContext else { return }
+        guard rexFileBlock?.supportsTerminalFiles == true, let context = rexFileContext else { return }
         Task { @MainActor [weak self] in
             do {
                 try await context.controller.openServerFile(path: path, sessionID: context.sessionID, blockID: context.blockID)
@@ -267,7 +299,7 @@ extension Ghostty.TerminalView {
     }
 
     func rexQuickLook(paths: [String], showsEmpty: Bool = false) {
-        guard let context = rexFileContext else { return }
+        guard rexFileBlock?.supportsTerminalFiles == true, let context = rexFileContext else { return }
         let transfer: RexFileTransfer
         do { transfer = try context.controller.fileTransfer() } catch {
             rexAlert(title: String(localized: "Quick Look Unavailable"), message: RexFileTransfer.describe(error))
@@ -325,31 +357,46 @@ extension Ghostty.TerminalView {
 
     /// Insert and Quick Look, for a Rex pane's context menu.
     func rexFileMenuItems() -> [UIMenuElement] {
-        guard isRexPane else { return [] }
-        let insert = UIMenu(
-            title: String(localized: "Insert"),
-            image: UIImage(systemName: "square.and.arrow.down.on.square"),
-            children: [
-                UIAction(title: String(localized: "File…"), image: UIImage(systemName: "doc")) { [weak self] _ in
-                    self?.rexInsertFiles()
-                },
-                UIAction(title: String(localized: "Photo…"), image: UIImage(systemName: "photo")) { [weak self] _ in
-                    self?.rexInsertPhotos()
-                },
-                UIAction(title: String(localized: "Path…"), image: UIImage(systemName: "folder")) { [weak self] _ in
-                    self?.rexInsertPath()
-                }
-            ]
-        )
-        let quickLook = UIAction(title: String(localized: "Quick Look"), image: UIImage(systemName: "eye")) { [weak self] _ in
-            self?.rexQuickLookScreen()
+        guard let source = rexFileBlock, source.isAvailable, let controller = RexController.controller(for: self) else { return [] }
+        var insert: [UIMenuElement] = []
+        if source.supportsTerminalFiles || ((controller.channel?.revision ?? 0) >= 49 && source.drop?.contains("file") == true) {
+            insert.append(UIAction(title: String(localized: "File…"), image: UIImage(systemName: "doc")) { [weak self] _ in
+                self?.rexInsertFiles()
+            })
+            insert.append(UIAction(title: String(localized: "Photo…"), image: UIImage(systemName: "photo")) { [weak self] _ in
+                self?.rexInsertPhotos()
+            })
         }
-        return [insert, quickLook]
+        if source.supportsTerminalFiles {
+            insert.append(UIAction(title: String(localized: "Path…"), image: UIImage(systemName: "folder")) { [weak self] _ in
+                self?.rexInsertPath()
+            })
+        }
+        guard !insert.isEmpty else { return [] }
+        var items: [UIMenuElement] = [
+            UIMenu(title: String(localized: "Insert"), image: UIImage(systemName: "square.and.arrow.down.on.square"), children: insert)
+        ]
+        guard source.supportsTerminalFiles else { return items }
+        items.append(UIAction(title: String(localized: "Quick Look"), image: UIImage(systemName: "eye")) { [weak self] _ in
+            self?.rexQuickLookScreen()
+        })
+        if let binding = rexPaneBinding, controller.creators?.hasFileBrowser == true, source.host == nil {
+            items.append(UIAction(title: String(localized: "Browse Files in Split"), image: UIImage(systemName: "folder")) {
+                [weak controller] _ in
+                controller?.perform { [weak controller] in try await controller?.openFileBrowser(beside: binding) }
+            })
+        }
+        return items
     }
 
     /// Open and Quick Look for a file link in a Rex pane, beside Copy.
     func rexLinkMenuItems(for link: String) -> [UIMenuElement]? {
         guard isRexPane, let path = Self.rexFilePath(fromLink: link) else { return nil }
+        let copy = UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIPasteboard.general.string = link
+            ClipboardHistoryManager.shared.record(link, source: .copyLink)
+        }
+        guard rexFileBlock?.supportsTerminalFiles == true else { return [copy] }
         return [
             UIAction(title: String(localized: "Open"), image: UIImage(systemName: "arrow.up.forward.app")) { [weak self] _ in
                 self?.rexOpenFile(path)
@@ -357,10 +404,7 @@ extension Ghostty.TerminalView {
             UIAction(title: String(localized: "Quick Look"), image: UIImage(systemName: "eye")) { [weak self] _ in
                 self?.rexQuickLook(paths: [path], showsEmpty: false)
             },
-            UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
-                UIPasteboard.general.string = link
-                ClipboardHistoryManager.shared.record(link, source: .copyLink)
-            }
+            copy
         ]
     }
 

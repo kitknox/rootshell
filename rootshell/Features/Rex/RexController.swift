@@ -184,6 +184,9 @@ final class RexController {
     var windowCounts: [String: Int] = [:]
     /// The version of Rex the server runs, once it has said.
     private(set) var serverVersion: String?
+    private(set) var serverStatus: RexServerStatus?
+    private(set) var creators: RexCreatorList?
+    @ObservationIgnored private var statusSequence = 0
     /// A session the status screen should offer to rename, or to close.
     var renameRequest: String?
     var closeRequest: String?
@@ -604,7 +607,7 @@ final class RexController {
             }
             let hello = RexHello(
                 apiRevision: Rex.apiRevision,
-                apiMinRevision: Rex.apiRevision,
+                apiMinRevision: Rex.minimumRevision,
                 client: helloClient,
                 reconnectToken: reconnectToken
             )
@@ -683,6 +686,8 @@ final class RexController {
             // Input held while disconnected follows the panes' claims.
             input.attach(channel)
             fetchServerVersion()
+            creators = nil
+            if channel.revision >= 47 { refreshCreators(on: channel) }
             // A session opened on purpose opens on a shell. One a relaunch
             // or a reconnect brings back stays as it was left.
             if !wasConnected, !restoring {
@@ -709,6 +714,8 @@ final class RexController {
     }
 
     private func apply(_ boot: RexBootstrapResult, baseline: Int, channel: RexControlChannel, selectActive: Bool) {
+        serverStatus = boot.serverStatus
+        statusSequence = baseline
         clientID = boot.clientId
         sessionList = RexSessionList(sessions: boot.sessions, sequence: baseline)
         let expires = Date()
@@ -858,6 +865,17 @@ final class RexController {
             perform(request)
         case .callRequested(let call):
             relay(call)
+        case .creatorsChanged(let version):
+            if let channel, version > (creators?.generation ?? 0) { refreshCreators(on: channel) }
+        case .statusChanged(let version):
+            if let version, version <= (serverStatus?.pluginsGeneration ?? 0) { return }
+            guard let channel else { return }
+            Task { [weak self] in
+                guard let reply = try? await channel.request("server.status", RexEmptyPayload(), as: RexServerStatus.self),
+                      let self, self.channel === channel, reply.seq >= self.statusSequence else { return }
+                self.serverStatus = reply.value
+                self.statusSequence = reply.seq
+            }
         case .keymapChanged:
             if let channel { refreshServerActions(on: channel) }
         case .hostsChanged, .unknown:
@@ -876,10 +894,12 @@ final class RexController {
         }
         guard attachedSessionIDs.contains(sessionID) else {
             // The view can change between the attach snapshot and its delivery.
-            if case .viewChanged = event, attachments[sessionID] != nil { viewRefetchWanted.insert(sessionID) }
+            if event.requiresViewRefresh, attachments[sessionID] != nil { viewRefetchWanted.insert(sessionID) }
             return
         }
         switch event {
+        case .blockAvailabilityChanged:
+            fetchView(sessionID)
         case .viewChanged(let revision):
             if revision > (views[sessionID]?.revision ?? -1) { fetchView(sessionID) }
         case .labelChanged:
@@ -1275,7 +1295,7 @@ final class RexController {
             do {
                 try await self.withSession(sessionID, on: channel) { hasWindows in
                     try await self.outcome(of: channel.send(
-                        "session.destroy", RexSessionDestroy(sessionId: sessionID, undoable: hasWindows)))
+                        "session.destroy", channel.closePayload(sessionId: sessionID, undoable: hasWindows)))
                     return .destroyed
                 }
             } catch {
@@ -1345,6 +1365,15 @@ final class RexController {
     func recognizeRootplex() {
         serverKind = .rootplex
         if endpoint.isLocal { serverName = serverKind.name }
+    }
+
+    private func refreshCreators(on channel: RexControlChannel) {
+        Task { [weak self] in
+            guard let list = try? await channel.request("block_creator.list", RexEmptyPayload(), as: RexCreatorList.self).value,
+                  let self, self.channel === channel,
+                  (list.generation ?? 0) >= (self.creators?.generation ?? 0) else { return }
+            self.creators = list
+        }
     }
 
     private func fetchServerVersion() {

@@ -811,7 +811,7 @@ final class AgentAttentionCenter {
                   let label = AgentProjectPath.label(forPath: path) else { return false }
             return monitor.noteProject(
                 AgentProjectIdentity(
-                    hostKey: controller.projectHostKey,
+                    hostKey: controller.projectHostKey(for: terminal),
                     path: path,
                     label: label,
                     branch: nil,
@@ -1262,7 +1262,7 @@ final class AgentAttentionCenter {
         guard let terminal = monitor.terminal else { return nil }
         // No pane is connected to a Rex server reached by tailnet or pairing:
         // a command run for it would answer about this device instead.
-        if let rex = RexController.controller(for: terminal), !rex.reachesHostThroughPane { return nil }
+        if let rex = RexController.controller(for: terminal), !rex.reachesHostThroughPane(terminal) { return nil }
         return TerminalConnectionOwner.resolve(for: terminal)
     }
 
