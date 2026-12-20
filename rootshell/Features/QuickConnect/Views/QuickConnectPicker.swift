@@ -68,11 +68,12 @@ struct QuickConnectPicker<Header: View, Content: View>: View {
     private func fieldRow(matches: [ConnectionProfile], expanded: Bool) -> some View {
         HStack(spacing: 0) {
             QuickConnectField(
-                text: Binding(get: { text }, set: {
+                text: text,
+                onEdit: {
                     collapsed = false
                     highlightedID = nil
                     text = $0
-                }),
+                },
                 isFocused: $isFocused,
                 placeholder: String(localized: "user@host, profile, or ssh command"),
                 suggestionProvider: suggestionProvider,

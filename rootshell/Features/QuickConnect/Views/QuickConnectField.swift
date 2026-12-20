@@ -257,7 +257,8 @@ class QuickConnectTextField: UITextField, KeyboardButtonDelegate {
 
 /// SwiftUI wrapper for QuickConnectTextField with inline auto-completion
 struct QuickConnectField: UIViewRepresentable {
-    @Binding var text: String
+    let text: String
+    let onEdit: (String) -> Void
     @Binding var isFocused: Bool
 
     let placeholder: String
@@ -353,8 +354,9 @@ struct QuickConnectField: UIViewRepresentable {
         // Update container background color for theme changes
         container.backgroundColor = containerBackgroundColor ?? .systemBackground
 
-        // Update text if different (avoid loops)
-        if textField.text != text {
+        // A picker-only refresh can still carry the previous text while an
+        // edit propagates. Only a new model value should replace UIKit's text.
+        if text != context.coordinator.lastRenderedText && textField.text != text {
             context.coordinator.isUpdatingProgrammatically = true
             textField.text = text
             context.coordinator.isUpdatingProgrammatically = false
@@ -371,6 +373,8 @@ struct QuickConnectField: UIViewRepresentable {
             context.coordinator.lastUserTypedText = text
             context.coordinator.debounceTimer?.invalidate()
         }
+
+        context.coordinator.lastRenderedText = text
 
         // Update focus state. The field applies an affirmative request only
         // after it is attached to a window, avoiding an iPadOS 27 InputUI
@@ -408,6 +412,7 @@ struct QuickConnectField: UIViewRepresentable {
         var cachedSuggestions: [AnyQuickConnectSuggestion] = []
         var cachedFilterPrefix: String = ""
         var lastUserTypedText: String = ""
+        var lastRenderedText = ""
 
         // Debounce timer for suggestions
         var debounceTimer: Timer?
@@ -431,7 +436,7 @@ struct QuickConnectField: UIViewRepresentable {
 
             // Track user-typed text and reset completion state when it changes
             if newText != lastUserTypedText {
-                parent.text = newText
+                parent.onEdit(newText)
                 lastUserTypedText = newText
                 currentSuggestionIndex = 0
                 cachedSuggestions = []
@@ -541,7 +546,7 @@ struct QuickConnectField: UIViewRepresentable {
             textField.text = selectedSuggestion.completionString
 
             // Also update binding so Enter key can use the completed value
-            parent.text = selectedSuggestion.completionString
+            parent.onEdit(selectedSuggestion.completionString)
 
             // Update lastUserTypedText to prevent cache clearing on next change detection
             lastUserTypedText = selectedSuggestion.completionString
@@ -562,7 +567,7 @@ struct QuickConnectField: UIViewRepresentable {
         }
 
         func updateSuggestion(textField: UITextField, suggestionLabel: UILabel) {
-            let currentText = parent.text
+            let currentText = textField.text ?? ""
 
             guard parent.onMove == nil, !currentText.isEmpty else {
                 suggestionLabel.text = ""
