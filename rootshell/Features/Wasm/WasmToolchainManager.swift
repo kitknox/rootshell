@@ -8,10 +8,11 @@ import Compression
 #endif
 
 nonisolated enum WasmTool: String, CaseIterable, Sendable {
-    case esbuild, typescript, llvm, python, go, swift, rust
+    case esbuild, typescript, llvm, python, go, swift, rust, editor
 
     var commands: [String] {
         switch self {
+        case .editor: []
         case .esbuild: ["esbuild"]
         case .typescript: ["tsc"]
         case .llvm: ["clang", "clang++", "wasm-ld"]
@@ -21,16 +22,17 @@ nonisolated enum WasmTool: String, CaseIterable, Sendable {
         case .rust: ["rustc"]
         }
     }
-    var command: String { commands.joined(separator: ", ") }
+    var command: String { self == .editor ? "editor" : commands.joined(separator: ", ") }
     var sdkName: String? {
         switch self {
-        case .esbuild: nil
+        case .editor, .esbuild: nil
         case .typescript: "sdk.json"
         default: "sdk.bin"
         }
     }
     var summary: String {
         switch self {
+        case .editor: "Zig, shell, Lua, Ruby, JSON/JSONC, HTML, CSS, TOML and YAML editor services"
         case .typescript: "TypeScript compiler and language server"
         case .esbuild: "JavaScript, TypeScript and CSS bundler"
         case .llvm: "Clang C/C++ and LLD for WASI"
@@ -56,6 +58,7 @@ nonisolated enum WasmTool: String, CaseIterable, Sendable {
     // Only reviewed module bytes can execute, even with a different development catalog.
     var moduleDigest: String {
         switch self {
+        case .editor: "7130c0a26b2e3db101d1c1ea06a6e0ae3206b71e805a3ab463076432c3a0f7aa"
         case .swift: "5e0b98037d684cf8c336d806021f82c4be69c7b992016d49c260c99efe4ca427"
         case .rust: "7fd87263b969ea907aff9876860ba6adfad226dbe2fc62237f62cfd524935a53"
         case .llvm: "543493113384141ee3a5a0007ed1064b9bce7e2db9636d0286c601d7d2c6af60"
@@ -176,6 +179,7 @@ actor WasmToolchainManager {
         func package(_ tool: WasmTool) throws -> WasmPackage {
             guard let metadata = try catalog.verified()[tool.rawValue], metadata.size == archive.count,
                   metadata.digest == WasmPackage.hash(archive),
+                  tool != .editor || EditorLanguage.pins.allSatisfy({ metadata.entries[$0.key]?.digest == $0.value }),
                   metadata.entries["module.wasm"]?.digest == tool.moduleDigest,
                   metadata.entries["link.wasm"]?.digest == tool.linkerDigest else {
                 throw ToolError("Unapproved or damaged \(tool.rawValue) package")
@@ -278,6 +282,9 @@ actor WasmToolchainManager {
         let install = Installation(catalog: catalog, archive: data)
         _ = try install.package(tool)
         _ = try meta.extract("module.wasm", from: data)
+        if tool == .editor {
+            for file in EditorLanguage.pins.keys { _ = try meta.extract(file, from: data) }
+        }
         if let sdk = tool.sdkName { _ = try meta.extract(sdk, from: data) }
         if tool.linkerDigest != nil { _ = try meta.extract("link.wasm", from: data) }
         if tool == .swift && meta.entries["link-sdk.bin"] != nil {
@@ -310,6 +317,16 @@ actor WasmToolchainManager {
 
     func info(_ tool: WasmTool) throws -> WasmPackage {
         try read(tool).package(tool)
+    }
+
+    func editorAssets(_ language: EditorLanguage) throws -> (script: String, binary: String, std: String) {
+        let installation = try read(.editor)
+        let meta = try installation.package(.editor)
+        func data(_ file: String) throws -> Data { try meta.extract(file, from: installation.archive) }
+        let script = String(decoding: try data("server.js"), as: UTF8.self)
+        let binary = try language.module.map { try data($0).base64EncodedString() } ?? ""
+        let std = language == .zig ? try data("std.zip").base64EncodedString() : ""
+        return (script, binary, std)
     }
 
     func load(_ tool: WasmTool, linker: Bool, checker: Bool) throws -> (module: Data, digest: String, sdk: Data?, splitSDK: Bool) {

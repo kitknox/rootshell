@@ -1,0 +1,237 @@
+{
+  "esbuild": {
+    "digest": "9a994326f3d69304e25d5ad53edbf30f29530d89376d3b2b309bd5351d1c3c7d",
+    "entries": {
+      "LICENSE": {
+        "digest": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681",
+        "length": 628,
+        "offset": 5114308,
+        "size": 1069
+      },
+      "module.wasm": {
+        "digest": "ef695441267511cc3b2fb3eac5edba363a8d284e0389c9756ab4df0c3af56f77",
+        "length": 5114230,
+        "offset": 41,
+        "size": 20247587
+      }
+    },
+    "size": 5115068,
+    "version": "0.28.2"
+  },
+  "go": {
+    "digest": "8a11973cb8424607cc93c95766257a22f2aa6303a6fa6011f7f2426999b2d04d",
+    "entries": {
+      "LICENSE": {
+        "digest": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+        "length": 761,
+        "offset": 37,
+        "size": 1453
+      },
+      "check.wasm": {
+        "digest": "6281bc8531c10d427448668cfef0ab73531b331000d858969c34bbe368031e39",
+        "length": 2306204,
+        "offset": 13740343,
+        "size": 8437140
+      },
+      "link.wasm": {
+        "digest": "2e22aeec20665c9477917e418c281cdbdfd9a06e63be5cf389ce02efb06a4cec",
+        "length": 3253634,
+        "offset": 10486669,
+        "size": 12275805
+      },
+      "module.wasm": {
+        "digest": "662fca430e8b355578ebfa746ba329809a9317b373050c9c854a2d68ae7b788f",
+        "length": 10485791,
+        "offset": 839,
+        "size": 52521437
+      },
+      "sdk.bin": {
+        "digest": "60e14b63e013ea4cceef1cd25dc858e17cf61312d5086ca3730bb01b1d7c5fcf",
+        "length": 8808563,
+        "offset": 16046584,
+        "size": 30801662
+      }
+    },
+    "size": 24855443,
+    "version": "1.27.4.1"
+  },
+  "llvm": {
+    "digest": "0807ecf01d51a854cb3cf9a5970954aeba98e9e37a531e04ef404d556a137bfe",
+    "entries": {
+      "LICENSE": {
+        "digest": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+        "length": 5203,
+        "offset": 26827428,
+        "size": 15141
+      },
+      "WASI-LICENSE": {
+        "digest": "2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a",
+        "length": 382,
+        "offset": 26832673,
+        "size": 910
+      },
+      "module.wasm": {
+        "digest": "543493113384141ee3a5a0007ed1064b9bce7e2db9636d0286c601d7d2c6af60",
+        "length": 22594252,
+        "offset": 41,
+        "size": 74467624
+      },
+      "sdk.bin": {
+        "digest": "49a566083cae472450174a4528e753df4d5e285e0cdb94f5d58a0b4d602bf9a4",
+        "length": 4233061,
+        "offset": 22594330,
+        "size": 27915806
+      }
+    },
+    "size": 26833298,
+    "version": "22.1.6"
+  },
+  "python": {
+    "digest": "e2358b17dc8cf1c85b605e541c849e6ea67ef64272b2c81c5c4094b9c7b36108",
+    "entries": {
+      "LICENSE": {
+        "digest": "b0e25a78cffb43f4d92de8b61ccfa1f1f98ecbc22330b54b5251e7b6ba010231",
+        "length": 4287,
+        "offset": 14843501,
+        "size": 13804
+      },
+      "module.wasm": {
+        "digest": "2b7e7e868a882c0ab926ff1c08ac0928c1185764267a56076588e6bdbac7c091",
+        "length": 12278865,
+        "offset": 41,
+        "size": 32520953
+      },
+      "sdk.bin": {
+        "digest": "2062f5a90c208789754c94e408940a66d64113b4db15f32a9e241c46d069f890",
+        "length": 2564521,
+        "offset": 12278943,
+        "size": 11025725
+      }
+    },
+    "size": 14847973,
+    "version": "3.15.3"
+  },
+  "rust": {
+    "digest": "a53e274b03c3e51734dc261b0887c2d77ed9a8ce288d789440dcc9cca92ad500",
+    "entries": {
+      "LICENSE": {
+        "digest": "9f8e43d99b2c71105f2f19411b9ca0082963f3a4b7e7e60c89ff498eead4a686",
+        "length": 5435,
+        "offset": 61299607,
+        "size": 15631
+      },
+      "THIRD-PARTY-NOTICES.md": {
+        "digest": "5e29bd94ca42a830e739c432d0809903ceef27da8178d53b47a31bab61ecb262",
+        "length": 13478,
+        "offset": 61305094,
+        "size": 60949
+      },
+      "module.wasm": {
+        "digest": "7fd87263b969ea907aff9876860ba6adfad226dbe2fc62237f62cfd524935a53",
+        "length": 30379040,
+        "offset": 41,
+        "size": 116574255
+      },
+      "sdk.bin": {
+        "digest": "814b0a954b0d765e5fed1cac001142556cff6deed149821d5b6d5178308836b2",
+        "length": 30920452,
+        "offset": 30379118,
+        "size": 91682250
+      }
+    },
+    "size": 61318825,
+    "version": "1.98.1"
+  },
+  "swift": {
+    "digest": "751294852033efc9cee1d92cfdc865ef86a176d67252762b311d550ec35d57de",
+    "entries": {
+      "LICENSE": {
+        "digest": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55",
+        "length": 4092,
+        "offset": 102476549,
+        "size": 11751
+      },
+      "LLVM-LICENSE": {
+        "digest": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+        "length": 5203,
+        "offset": 102482088,
+        "size": 15141
+      },
+      "MIT": {
+        "digest": "5da96b091c92c9b3ed665db0248f25127c59b9a8641cf7101912547865ad93e5",
+        "length": 630,
+        "offset": 102480674,
+        "size": 1068
+      },
+      "THIRD-PARTY-NOTICES.md": {
+        "digest": "2d9369731e25242c2c9c61282975f6c32d2a307d1cd981203317131491a1fb76",
+        "length": 690,
+        "offset": 102481356,
+        "size": 1550
+      },
+      "WASI-LICENSE": {
+        "digest": "2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a",
+        "length": 382,
+        "offset": 102487333,
+        "size": 910
+      },
+      "link-sdk.bin": {
+        "digest": "80282996fa1c38979a477bfa91544eb96dc1518bf0137572a23f455fecff3ec8",
+        "length": 30768182,
+        "offset": 71708330,
+        "size": 102298517
+      },
+      "link.wasm": {
+        "digest": "00a8d674564664c694dbdc958b915744862a7751a9b1ed48fd68ac2b3c41ec12",
+        "length": 15289373,
+        "offset": 37394683,
+        "size": 59529083
+      },
+      "module.wasm": {
+        "digest": "5e0b98037d684cf8c336d806021f82c4be69c7b992016d49c260c99efe4ca427",
+        "length": 37394603,
+        "offset": 41,
+        "size": 152712034
+      },
+      "sdk.bin": {
+        "digest": "028007adfc982a16cab96014d9db0d97664c5b10581249ea3262f00f2b19361b",
+        "length": 19024195,
+        "offset": 52684093,
+        "size": 87942020
+      }
+    },
+    "size": 102488246,
+    "version": "6.3.3.1"
+  },
+  "typescript": {
+    "digest": "6f56c63e97ca225eae7ccb5ee678bfdcf99fc61f2d3ffa12b79d943e7459f2c0",
+    "entries": {
+      "LICENSE": {
+        "digest": "a5e9f9b1575301c7a7a03508fdaa2e05a918cc17fd21c6e898096a96d6a34f61",
+        "length": 3308,
+        "offset": 14186938,
+        "size": 9142
+      },
+      "NOTICE.txt": {
+        "digest": "7550906c9fa208c0d6065cf510ef5d22f10ab3550184f60716c2b66b59e62966",
+        "length": 12907,
+        "offset": 14190286,
+        "size": 46422
+      },
+      "module.wasm": {
+        "digest": "7ced7522c4c085a939ae98c8ebc0c5ca4b182f05f56bf33eba8f71b797c7c8ed",
+        "length": 13611853,
+        "offset": 41,
+        "size": 53672775
+      },
+      "sdk.json": {
+        "digest": "0567063ae73dc4a8f8624df481904a98283a75f31efc6d6a40d75f1844c7e959",
+        "length": 574969,
+        "offset": 13611932,
+        "size": 3958294
+      }
+    },
+    "size": 14203435,
+    "version": "7.1.2"
+  }
+}

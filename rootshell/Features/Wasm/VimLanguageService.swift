@@ -55,14 +55,14 @@ nonisolated final class VimLanguageService: Sendable {
     }
 
     private static func exchange(_ request: [String: Any]) throws -> [String: Any] {
-        if let name = request["start"] as? String, let tool = WasmTool(rawValue: name),
+        if let name = request["start"] as? String,
            let file = request["file"] as? String, file.hasPrefix("/") {
             guard sessions.withLock({ $0.count < 8 }) else { throw ToolError("Too many Vim servers") }
             let document = URL(fileURLWithPath: file).standardizedFileURL
             var root = document.deletingLastPathComponent()
             // An explicitly opened parent can also contain a sibling go.mod
             // replacement. Never walk above Vim's chosen working directory.
-            if tool == .go, let cwd = request["cwd"] as? String, cwd.hasPrefix("/") {
+            if name == "go", let cwd = request["cwd"] as? String, cwd.hasPrefix("/") {
                 let candidate = URL(fileURLWithPath: cwd, isDirectory: true)
                 if WasmToolRunner.allowedWorkspace(candidate),
                    WasmPathSandbox(root: candidate, cwd: candidate).virtualPath(for: document) != nil {
@@ -72,8 +72,9 @@ nonisolated final class VimLanguageService: Sendable {
             var pair: [Int32] = [-1, -1]
             guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw ToolError("Cannot open editor transport") }
             let session = VimLanguageService(EditorConnection(pair[0]))
-            guard startEditorServer(tool, workspace: root, descriptor: pair[1]) else {
-                throw ToolError("Check toolchain install \(name) and the file location")
+            guard startEditorServer(name, workspace: root, descriptor: pair[1]) else {
+                let package = EditorLanguage(rawValue: name) == nil ? name : "editor"
+                throw ToolError("Check toolchain install \(package) and the file location")
             }
             let id = UUID().uuidString
             sessions.withLock { $0[id] = session }

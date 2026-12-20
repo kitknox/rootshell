@@ -15,7 +15,7 @@ local shell and editor support without VPN or AI features, including Merry.
 toolchain available
 toolchain install --all
 # Or select packages individually
-toolchain install swift rust
+toolchain install swift rust editor
 toolchain list
 command -v esbuild tsc clang clang++ python-check py_compile go swiftc rustc
 esbuild main.ts --bundle --outfile=out.js
@@ -114,8 +114,8 @@ Keychain entry is labeled `rootshell WASM developer catalog`. It is independent
 of Apple code signing. The signer refuses to silently rotate a checked-in
 public key. Preserve the Keychain entry across cache cleanups.
 
-Use macOS with Python 3, Xcode command line tools and Go 1.27.4. Build all
-seven packages under `~/Library/Caches/rootshell/wasm-tools/public/wasm/`.
+Use macOS with Python 3, Xcode command line tools, Go 1.27.4, Zig 0.17.1
+and Node 22 with npm. Build all eight packages under `~/Library/Caches/rootshell/wasm-tools/public/wasm/`.
 The default without --all packages only esbuild and TypeScript for a small
 local test catalog. Do not publish that subset over the full catalog.
 
@@ -130,15 +130,66 @@ files. Verify the ZIPs first and publish catalog.json and catalog.sig last.
 Publish only the latest package for each language during development. Distribution via App Store review is separate
 from publishing these files.
 
+### Extending the shipped catalog
+
+For the editor rollout, use the seven original ZIPs in the local catalog cache.
+The published metadata is frozen in `shipped-catalog.json`. Every package must
+decode with the existing client, even entries it will never install. The new
+`editor` entry uses the same structure. The shipped app selects only its seven
+known names. Preserve their URLs, bytes, signing key and executable pins.
+
+```sh
+scripts/wasm/build-packages.py --extend
+swift scripts/wasm/TestCatalogCompatibility.swift
+```
+
+The first command checks the original ZIP hashes, builds and tests the editor
+package, and signs a local catalog. The second verifies the signature, size,
+legacy decoding, unchanged entries and all ZIP digests. Upload only the new
+versioned ZIP first and deploy the matching catalog and signature together.
+Keep the old ZIPs available. Future incompatible compiler updates will need a
+separate catalog URL for newer clients.
+
 ## Editors
+
+Install the optional services with `toolchain install editor`. This package
+adds no executable shell commands. The editor host runs the signed, pinned
+adapter in an isolated WebKit view per server. The Zig adapter is based on
+[zigtools/playground](https://github.com/zigtools/playground/tree/60baeb6b2bba8686adb8557d9484688ff9106862).
+The package includes its dependencies' licenses.
+
+| Files | Features |
+| --- | --- |
+| Zig | ZLS diagnostics, completion, hover, definitions and formatting, including Zig standard library sources |
+| Bash and sh | mvdan/sh syntax errors and formatting via sh-syntax. Use a sh or dash shebang for POSIX mode |
+| Lua 5.3, Ruby, TOML | Syntax diagnostics from luaparse, Prism and smol-toml |
+| HTML, CSS | Completion, hover, formatting and diagnostics. HTML reports parse errors |
+| JSON, JSONC, YAML | Diagnostics, formatting and schema-aware completion and hover |
+
+ZLS gets a read-only snapshot of workspace `.zig` files. It does not run
+`build.zig` or external compilers. JSON and YAML can reference workspace
+`*.schema.json` files via `$schema` and `# yaml-language-server: $schema=./test.schema.json`.
+No remote schemas are fetched. Snapshots skip hidden directories, symlinks,
+node_modules and Zig build output, and scan up to 4096 entries, reading at
+most 256 files or 4 MiB. Restart the server to refresh other files on disk.
+Vim uses the current buffer's directory as the root for these services.
+
+In a Debug AppStore build, set `ROOTSHELL_TEST_DEVTOOLS=1` and
+`ROOTSHELL_TEST_EDITOR=1` with the local catalog server running to install
+the package and test the ten document types over the actual transport.
+Then launch with `ROOTSHELL_TEST_HELIX_WORKSPACE=1` and
+`ROOTSHELL_TEST_EDITOR=1` to check Helix with Zig and TOML.
+See `Library/Caches/devtools-test.log` and `Library/Caches/helix-workspace-test.log`.
+Run `vim -Nu NONE -i NONE -n -es -S scripts/wasm/editor/test-vim.vim` from
+the repository root to check the Vim file types, requests and UTF-16 positions.
 
 The bundled Vim runtime uses the host's rs-lsp transport. Run `:LspStart`
 in a named buffer, `:LspDiagnostics` to view diagnostics and `:LspStop`
-to stop. TypeScript and JavaScript support `:LspHover` and the insert-mode
+to stop. Servers advertising hover and completion support `:LspHover` and the insert-mode
 mapping `imap <C-Space> <Plug>(RootshellComplete)`.
 
-Xcode resolves HelixKit 0.1.9 and Vim 0.2.5 through Swift Package Manager.
-No sibling checkouts, local framework pins or linker overrides are needed.
+Xcode resolves HelixKit 0.1.10 and Vim 0.2.5 through Swift Package Manager.
+HelixKit 0.1.10 adds the host registrations for the editor package.
 HelixKit registers the shell home and optional host transport on startup.
 The Vim plugin ships in the app's VimRuntime.bundle.
 
@@ -149,7 +200,7 @@ and the diagnostic count or startup error. Tab completes toolchain commands,
 package names and installed tools, including after install or removal.
 Helix uses a private socket pair, with no
 TCP listener for language-server requests. TypeScript uses tsc --lsp.
-The other frontends provide compiler-backed diagnostics through the same
+The C/C++, Go, Python, Swift and Rust frontends provide compiler-backed diagnostics through the same
 protocol. They do not provide clangd, gopls, ty, SourceKit-LSP or rust-analyzer semantic features.
 
 ## Cleaning up

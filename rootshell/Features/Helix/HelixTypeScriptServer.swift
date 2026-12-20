@@ -5,16 +5,19 @@ import os
 /// Entry point for the iOS Helix transport. The Unix socket is a private
 /// socketpair endpoint, never a listener. Ownership transfers on every call.
 nonisolated func rootshellStartLanguageServer(_ name: UnsafePointer<CChar>?, _ path: UnsafePointer<CChar>?, _ descriptor: Int32) -> Bool {
-    guard let name, let path, let tool = WasmTool(rawValue: String(cString: name)) else {
+    guard let name, let path else {
         close(descriptor)
         return false
     }
-    return startEditorServer(tool, workspace: URL(fileURLWithPath: String(cString: path), isDirectory: true), descriptor: descriptor)
+    return startEditorServer(String(cString: name), workspace: URL(fileURLWithPath: String(cString: path), isDirectory: true), descriptor: descriptor)
 }
 
-nonisolated func startEditorServer(_ tool: WasmTool, workspace: URL, descriptor: Int32) -> Bool {
+nonisolated func startEditorServer(_ name: String, workspace: URL, descriptor: Int32) -> Bool {
     let connection = EditorConnection(descriptor)
-    guard tool != .esbuild, tool.installed else {
+    let language = EditorLanguage(rawValue: name)
+    guard let tool = language == nil ? WasmTool(rawValue: name) : .editor,
+          tool != .editor || language != nil, tool != .esbuild else { return false }
+    guard tool.installed else {
         EditorServices.rejected(tool, "Install with toolchain install \(tool.rawValue)")
         return false
     }
@@ -23,6 +26,10 @@ nonisolated func startEditorServer(_ tool: WasmTool, workspace: URL, descriptor:
         return false
     }
     connection.register(tool, workspace)
+    if let language {
+        EmbeddedLanguageServer.serve(language, workspace, connection)
+        return true
+    }
     if tool != .typescript {
         CompilerLanguageServer.serve(tool, workspace, connection)
         return true
@@ -90,13 +97,13 @@ nonisolated enum EditorServices {
 
 nonisolated final class EditorConnection: Sendable {
     private let id = UUID()
-    private let observeTypeScript = OSAllocatedUnfairLock(initialState: false)
+    private let observeProtocol = OSAllocatedUnfairLock(initialState: false)
     private let incoming = OSAllocatedUnfairLock(initialState: LSPFrames())
     private let outgoing = OSAllocatedUnfairLock(initialState: LSPFrames())
 
     func register(_ tool: WasmTool, _ workspace: URL) {
         EditorServices.open(id, .init(tool: tool, folder: workspace.lastPathComponent))
-        observeTypeScript.withLock { $0 = tool == .typescript }
+        observeProtocol.withLock { $0 = tool == .typescript || tool == .editor }
     }
 
     func status(_ message: String, file: String? = nil) {
@@ -104,7 +111,7 @@ nonisolated final class EditorConnection: Sendable {
     }
 
     private func observe(_ data: Data, fromEditor: Bool) {
-        guard observeTypeScript.withLock({ $0 }) else { return }
+        guard observeProtocol.withLock({ $0 }) else { return }
         let framer = fromEditor ? incoming : outgoing
         guard let packets = try? framer.withLockUnchecked({ try $0.append(data) }) else { return }
         for packet in packets {
@@ -114,6 +121,9 @@ nonisolated final class EditorConnection: Sendable {
                 if let uri = doc?["uri"] as? String, let file = URL(string: uri)?.lastPathComponent {
                     status("document received", file: file)
                 }
+            } else if packet["method"] as? String == "textDocument/publishDiagnostics",
+                      let params = packet["params"] as? [String: Any], let entries = params["diagnostics"] as? [Any] {
+                status("\(entries.count) diagnostics")
             } else if let error = packet["error"] as? [String: Any], let code = error["code"] as? Int {
                 status("LSP error \(code)")
             } else if let result = packet["result"] as? [String: Any] {

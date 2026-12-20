@@ -34,6 +34,19 @@ nonisolated enum WasmToolTests {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
+            if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_EDITOR"] == "1" {
+                try await command(["toolchain", "install", "editor"])
+                try await WasmToolchainManager.shared.checkIntegrityRejection(.editor)
+                try "pub const count: u32 = 42;".write(to: root.appending(path: "other.zig"), atomically: true, encoding: .utf8)
+                for (name, text) in [("zig", "const x = ;"), ("shell", "if true; then"), ("lua", "local x ="),
+                                     ("ruby", "def hi("), ("html", "<a href=\""), ("css", "p {color: ;}"),
+                                     ("json", "{,}"), ("jsonc", "{,}"), ("yaml", "a: ["), ("toml", "a = [")] {
+                    try testLSP(root: root, source: root.appending(path: "main." + name), report: report,
+                                language: name, invalidText: text)
+                }
+                report("PASS")
+                return
+            }
             if ProcessInfo.processInfo.environment["ROOTSHELL_TEST_FOUNDATION"] == "1" {
                 try await command(["toolchain", "update", "swift"])
                 let example = """
@@ -190,9 +203,10 @@ nonisolated enum WasmToolTests {
             report("Concurrent compiler runs passed")
             try testLSP(root: root, source: source, report: report)
             report("PASS")
-        } catch { report("FAIL \(error.localizedDescription)") }
+        } catch { report("FAIL \(error.localizedDescription)\n\(EditorServices.report)") }
     }
-    private static func testLSP(root: URL, source: URL, report: @Sendable (String) -> Void) throws {
+    private static func testLSP(root: URL, source: URL, report: @Sendable (String) -> Void,
+                                language: String = "typescript", invalidText: String? = nil) throws {
         var pair: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw ToolError("socketpair") }
         let peer = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
@@ -201,7 +215,7 @@ nonisolated enum WasmToolTests {
         setsockopt(pair[0], SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
         var noPipe: Int32 = 1
         setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &noPipe, socklen_t(MemoryLayout.size(ofValue: noPipe)))
-        guard startEditorServer(.typescript, workspace: root, descriptor: pair[1]) else {
+        guard startEditorServer(language == "jsonc" ? "json" : language, workspace: root, descriptor: pair[1]) else {
             throw ToolError("Editor bridge rejected workspace")
         }
         func send(_ method: String, _ params: [String: Any], id: Int? = nil) throws {
@@ -227,6 +241,10 @@ nonisolated enum WasmToolTests {
                         try peer.write(contentsOf: Data("Content-Length: \(response.count)\r\n\r\n".utf8) + response)
                         continue
                     }
+                    if id == 0, json?["method"] as? String == "textDocument/publishDiagnostics",
+                       let params = json?["params"] as? [String: Any], let errors = params["diagnostics"] as? [Any] {
+                        return String(errors.count)
+                    }
                     if json?["id"] as? Int == id { return String(decoding: body, as: UTF8.self) }
                     continue
                 }
@@ -237,12 +255,27 @@ nonisolated enum WasmToolTests {
             }
             throw ToolError("LSP response too large")
         }
-        report("Starting TypeScript LSP")
+        report("Starting \(language) LSP")
         try send("initialize", ["processId": NSNull(), "rootUri": root.absoluteString,
-                                "capabilities": ["textDocument": ["diagnostic": [String: Bool]()]]], id: 1)
+                                "capabilities": ["textDocument": ["diagnostic": [String: Bool](), "publishDiagnostics": [:]]]], id: 1)
         guard try receive(1).contains("capabilities") else { throw ToolError("LSP initialize") }
         report("LSP initialized")
         try send("initialized", [:])
+        if let invalidText {
+            try send("textDocument/didOpen", ["textDocument": ["uri": source.absoluteString, "version": 1,
+                 "languageId": language, "text": invalidText]])
+            guard try receive(0) != "0" else { throw ToolError("Missing diagnostic") }
+            let valid = language == "zig" ? "const n = @import(\"other.zig\").count;" : language.hasPrefix("json") ? "{}" : ""
+            try send("textDocument/didChange", ["textDocument": ["uri": source.absoluteString, "version": 2],
+                                                 "contentChanges": [["text": valid]]])
+            guard try receive(0) == "0" else { throw ToolError("Stale diagnostic") }
+            if language == "zig" {
+                try send("textDocument/hover", ["textDocument": ["uri": source.absoluteString],
+                                                 "position": ["line": 0, "character": 33]], id: 2)
+                guard try receive(2).contains("u32") else { throw ToolError("Missing Zig import hover") }
+            }
+            return
+        }
         try send("textDocument/didOpen", ["textDocument": ["uri": source.absoluteString, "version": 1,
              "languageId": "typescript", "text": "const bad: string = 5;"]])
         try send("textDocument/diagnostic", ["textDocument": ["uri": source.absoluteString]], id: 2)

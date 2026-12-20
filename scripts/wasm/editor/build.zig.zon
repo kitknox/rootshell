@@ -1,0 +1,13 @@
+.{
+    .name = .playground,
+    .version = "0.0.0",
+    .fingerprint = 0xdc188848360fd988, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .zls = .{
+            .url = "git+https://github.com/zigtools/zls?ref=0.17.0#542462c4ddf045493fa9ca028ee6bc3f38b2754a",
+            .hash = "zls-0.17.0-rmm5fjYwHAAfoBoodSZ8k3NYPa8ZZG60JPlOTGFrAhTw",
+        },
+    },
+    .paths = .{""},
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a static, signed development repository. Never execute npm package code."""
+"""Build a static, signed development repository. Disable npm lifecycle scripts."""
 import base64
 import hashlib
 import io
@@ -23,7 +23,16 @@ packages = {
     "typescript": ("@typescript/typescript-wasip1-wasm", "7.1.2",
                    "FtNhzKDjYLAqHqgNfJhHuCwZCEyvJPBJMBkP+DsYc6O9dOU1NNj6iiqSAPp3bef9cCU63y5ePGb2np4FBI22pg==")
 }
-catalog = {}
+shipped = json.loads(Path(__file__).with_name("shipped-catalog.json").read_text())
+extend = "--extend" in sys.argv
+if extend and "--all" in sys.argv:
+    raise SystemExit("Choose --extend or --all")
+catalog = shipped.copy() if extend else {}
+if extend:
+    for name, meta in shipped.items():
+        path = repo / name / meta["version"] / "package.zip"
+        if hashlib.sha256(path.read_bytes()).hexdigest() != meta["digest"]:
+            raise SystemExit(f"Restore the published archive before extending: {path}")
 
 def publish(name, version, members):
     directory = repo / name / version
@@ -42,12 +51,14 @@ def publish(name, version, members):
         for filename, payload in members.items():
             add(filename, payload)
     data = buf.getvalue()
-    (directory / "package.zip").write_bytes(data)
     catalog[name] = dict(version=version, size=len(data), digest=hashlib.sha256(data).hexdigest(), entries=entries)
+    if name in shipped and catalog[name] != shipped[name]:
+        raise SystemExit(f"{name} changed from the shipped catalog. Use --extend to preserve published packages.")
+    (directory / "package.zip").write_bytes(data)
     print(name, version, len(data), entries["module.wasm"]["digest"])
 
 
-for name, (package, version, integrity) in packages.items():
+for name, (package, version, integrity) in ([] if extend else packages.items()):
     archive = stage / f"{name}-{version}.tgz"
     if not archive.exists():
         url = f"https://registry.npmjs.org/{package}/-/{package.split('/')[-1]}-{version}.tgz"
@@ -73,8 +84,15 @@ if "--all" in sys.argv:
     for tool in additional(stage):
         publish(*tool)
 
+if extend or "--all" in sys.argv:
+    from editor.package import build
+    publish(*build())
+
 manifest = repo / "catalog.json"
-manifest.write_text(json.dumps(catalog, sort_keys=True, indent=2))
+encoded = json.dumps(catalog, sort_keys=True, indent=2)
+if len(encoded.encode()) > 256_000:
+    raise SystemExit("Catalog exceeds the shipped client limit")
+manifest.write_text(encoded)
 signer = stage / "sign-catalog"
 source = Path(__file__).resolve().with_name("SignCatalog.swift")
 if not signer.exists() or source.stat().st_mtime_ns > signer.stat().st_mtime_ns:

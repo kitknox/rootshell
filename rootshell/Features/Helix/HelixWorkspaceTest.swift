@@ -72,23 +72,31 @@ enum HelixWorkspaceTest {
             try fm.createDirectory(at: root.appending(path: ".helix"), withIntermediateDirectories: false)
             try "package main\nvar sample = missingName\n".write(to: root.appending(path: "main.go"), atomically: true, encoding: .utf8)
             try "const value: number = false;\n".write(to: root.appending(path: "test.ts"), atomically: true, encoding: .utf8)
-            start("main.go")
+            let testEditor = ProcessInfo.processInfo.environment["ROOTSHELL_TEST_EDITOR"] == "1"
+            if testEditor {
+                try "const x = ;\n".write(to: root.appending(path: "main.zig"), atomically: true, encoding: .utf8)
+                try "a = ]\n".write(to: root.appending(path: "test.toml"), atomically: true, encoding: .utf8)
+            }
+            start(testEditor ? "main.zig" : "main.go")
             guard await wait(8, for: { text().contains("Trust this workspace") }) else { throw ToolError("Missing trust prompt") }
             send("\r")
             try await Task.sleep(for: .milliseconds(450))
             send(":workspace-trust\r")
             guard await wait(5, for: saved) else { throw ToolError("Decision missing from shell home") }
             report("Trust saved")
-            guard await wait(30, for: { text().contains("undefined: missingName") }) else { throw ToolError("Missing Go diagnostic") }
-            guard EditorServices.report.contains("main.go · 1 diagnostics") else {
-                throw ToolError("Go missing in toolchain servers")
+            let first = testEditor ? "expected expression" : "undefined: missingName"
+            let name = testEditor ? "main.zig" : "main.go"
+            guard await wait(30, for: { text().contains(first) }) else { throw ToolError("Missing \(name) diagnostic") }
+            guard EditorServices.report.contains("\(name) · 1 diagnostics") else {
+                throw ToolError("\(name) missing in toolchain servers")
             }
-            report("Go diagnostic visible and reported")
+            report("\(name) diagnostic visible and reported")
             await close()
-            start("test.ts")
-            guard await wait(30, for: { text().contains("not assignable") || text().contains("Trust this workspace") }),
-                  !text().contains("Trust this workspace") else { throw ToolError("TypeScript diagnostic missing or trust lost") }
-            report("Reopened without a trust prompt and displayed the TypeScript diagnostic")
+            start(testEditor ? "test.toml" : "test.ts")
+            let second = testEditor ? "invalid value" : "not assignable"
+            guard await wait(30, for: { text().contains(second) || text().contains("Trust this workspace") }),
+                  !text().contains("Trust this workspace") else { throw ToolError("Second diagnostic missing or trust lost") }
+            report("Reopened without a trust prompt and displayed the second diagnostic")
         } catch {
             report("FAIL \(error.localizedDescription)")
             report(EditorServices.report)

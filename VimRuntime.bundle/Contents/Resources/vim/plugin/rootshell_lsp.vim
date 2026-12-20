@@ -7,6 +7,8 @@ if exists('g:loaded_rootshell_lsp') || $ROOTSHELL_DEVTOOLS !=# '1' || !has('time
 endif
 let g:loaded_rootshell_lsp = 1
 let s:tools = {'c':'llvm', 'cpp':'llvm', 'python':'python', 'go':'go', 'swift':'swift', 'rust':'rust',
+      \ 'zig':'zig', 'sh':'shell', 'bash':'shell', 'zsh':'shell', 'lua':'lua', 'ruby':'ruby',
+      \ 'json':'json', 'jsonc':'json', 'html':'html', 'css':'css', 'toml':'toml', 'yaml':'yaml',
       \ 'javascript':'typescript', 'typescript':'typescript',
       \ 'typescriptreact':'typescript', 'javascriptreact':'typescript'}
 
@@ -104,17 +106,21 @@ function! s:tick(buf, timer) abort
     let ctx.poll -= 1
     for msg in get(result, 'messages', [])
       let id = get(msg, 'id', -1)
+      if id == get(ctx, 'pending', -2)
+        unlet ctx.pending
+      endif
       if id == 1 && has_key(msg, 'result')
         let ctx.ready = 1
+        let ctx.caps = get(msg.result, 'capabilities', {})
         call add(ctx.send, s:packet('initialized', {}))
       elseif get(msg, 'method', '') ==# 'textDocument/publishDiagnostics'
         if msg.params.uri ==# ctx.uri && get(msg.params, 'version', tick) == tick
           call s:diagnostics(ctx, msg.params.diagnostics)
-          let ctx.poll = 0
+          if !has_key(ctx, "pending") | let ctx.poll = 0 | endif
         endif
       elseif id == tick + 100 && type(get(msg, 'result', '')) == v:t_dict
         call s:diagnostics(ctx, get(msg.result, 'items', []))
-        let ctx.poll = 0
+        if !has_key(ctx, "pending") | let ctx.poll = 0 | endif
       elseif id == 2 && bufnr() == a:buf
         let info = type(get(msg,'result',0)) == v:t_dict ? get(msg.result,'contents','') : ''
         echo type(info) == v:t_dict ? get(info,'value','') : string(info)
@@ -153,7 +159,7 @@ function! s:start() abort
   let ctx.poll = 100
   let ctx.version = -1
   let ctx.diagnostics = []
-  let caps = {'textDocument':{'diagnostic':{},'hover':{},'completion':{}}}
+  let caps = {'textDocument':{'publishDiagnostics':{},'diagnostic':{},'hover':{},'completion':{}}}
   let ctx.send = [s:packet('initialize', {'processId':v:null,'rootUri':ctx.root,'capabilities':caps}, 1)]
   let ctx.timer = timer_start(200, function('s:tick', [ctx.buf]), {'repeat':-1})
   let b:rs_lsp = ctx
@@ -162,10 +168,11 @@ endfunction
 
 function! s:query(id) abort
   let ctx = get(b:, 'rs_lsp', {})
-  if !get(ctx,'ready',0) || ctx.tool !=# 'typescript'
-    echo 'Use :LspStart in a TypeScript or JavaScript buffer first'
+  if !get(ctx,'ready',0) || !has_key(ctx.caps, a:id == 2 ? 'hoverProvider' : 'completionProvider')
+    echo 'Start a language server supporting this request with :LspStart'
     return
   endif
+  let ctx.pending = a:id
   let prefix = strpart(getline('.'), 0, col('.') - 1)
   let pos = {'line':line('.')-1, 'character':strutf16len(prefix)}
   let ctx.start = match(prefix, '\k*$') + 1

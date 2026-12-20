@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/helix-rootshell.git",
       "state" : {
-        "revision" : "d2e25f22f32715a8deaf89233b50df671062193d",
-        "version" : "0.1.9"
+        "revision" : "13de887ebe0c3a8b00306122643f0d2008178e1d",
+        "version" : "0.1.10"
       }
     },
     {
