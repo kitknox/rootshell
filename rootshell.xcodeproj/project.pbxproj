@@ -208,6 +208,7 @@
 		47AF06510000000000000A01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06510000000000000B01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift */; };
 		47AF06A10000000000000A01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06A10000000000000B01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift */; };
 		47AF07890000000000000B01 /* rootshell/Core/Shell/CursorTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */; };
+		47AF07900000000000000B01 /* rootshell/Core/Terminal/HistoryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF07900000000000000A01 /* rootshell/Core/Terminal/HistoryManager.swift */; };
 		47AF08540000000000000A01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */; };
 		47AF0C8B0000000000000A01 /* rootshell/Features/Mosh/Errors/MoshError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */; };
 		47AF0C8B0000000000000A02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift */; };
@@ -816,6 +817,7 @@
 		47AF06510000000000000B01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Tmux/TmuxGatewayJobGuard.swift; sourceTree = SOURCE_ROOT; };
 		47AF06A10000000000000B01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalPaneMetadata.swift; sourceTree = SOURCE_ROOT; };
 		47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Shell/CursorTracker.swift; sourceTree = SOURCE_ROOT; };
+		47AF07900000000000000A01 /* rootshell/Core/Terminal/HistoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/HistoryManager.swift; sourceTree = SOURCE_ROOT; };
 		47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Config/MoshPortRange.swift; sourceTree = SOURCE_ROOT; };
 		47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Errors/MoshError.swift; sourceTree = SOURCE_ROOT; };
 		47AF0C8B0000000000000B02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift; sourceTree = SOURCE_ROOT; };
@@ -1658,6 +1660,7 @@
 				47AF0F1D0000000000000A05 /* rootshell/Features/OpenInFolder/DirectoryListingCache.swift */,
 				47AF0F1D0000000000000A06 /* rootshell/Features/OpenInFolder/PathCompletion.swift */,
 				47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */,
+				47AF07900000000000000A01 /* rootshell/Core/Terminal/HistoryManager.swift */,
 				47AF0F1D0000000000000A07 /* rootshell/Features/OpenInFolder/OpenInFolderPlacement.swift */,
 				47AF0F1D0000000000000A08 /* rootshell/Features/OpenInFolder/OpenInFolderRecents.swift */,
 				47AF1A7E0000000000000A01 /* rootshell/Core/Networking/Geo/IPAddressExtractor.swift */,
@@ -2798,6 +2801,7 @@
 				47AF0F1D0000000000000B05 /* rootshell/Features/OpenInFolder/DirectoryListingCache.swift in Sources */,
 				47AF0F1D0000000000000B06 /* rootshell/Features/OpenInFolder/PathCompletion.swift in Sources */,
 				47AF07890000000000000B01 /* rootshell/Core/Shell/CursorTracker.swift in Sources */,
+				47AF07900000000000000B01 /* rootshell/Core/Terminal/HistoryManager.swift in Sources */,
 				47AF0F1D0000000000000B07 /* rootshell/Features/OpenInFolder/OpenInFolderPlacement.swift in Sources */,
 				47AF0F1D0000000000000B08 /* rootshell/Features/OpenInFolder/OpenInFolderRecents.swift in Sources */,
 				47AF1A7E0000000000000B01 /* rootshell/Core/Networking/Geo/IPAddressExtractor.swift in Sources */,

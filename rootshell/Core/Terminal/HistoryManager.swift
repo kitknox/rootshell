@@ -1,35 +1,15 @@
 import Foundation
 import os
 
-/// Manages command history with persistent storage
+/// All local tabs share one ordered history and one serial writer.
 @MainActor
-class HistoryManager {
-    // MARK: - Properties
-
-    /// Maximum number of commands to store
-    private let maxHistorySize = 5000
-
-    /// Commands stored in memory
-    private var commands: [String] = []
-
-    /// Current position in history navigation (nil = not navigating)
-    private var navigationIndex: Int?
-
-    /// Temporary buffer for command being edited before history navigation
-    private var editBuffer: String = ""
-
-    /// Path to history file
-    private let historyFilePath: URL
-    private let ioQueue = DispatchQueue(label: "com.rootshell.history.io", qos: .utility)
-
-    // MARK: - Initialization
-
-    init() {
+final class ShellHistoryStore {
+    static let shared: ShellHistoryStore = {
         // Store history in .ghostty directory
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let ghosttyDir = documentsPath.appendingPathComponent(".ghostty", isDirectory: true)
         try? FileManager.default.createDirectory(at: ghosttyDir, withIntermediateDirectories: true)
-        historyFilePath = ghosttyDir.appendingPathComponent("shell_history.txt")
+        let historyFilePath = ghosttyDir.appendingPathComponent("shell_history.txt")
 
         // Migrate from old location if needed
         let oldPath = documentsPath.appendingPathComponent("shell_history.txt")
@@ -38,103 +18,204 @@ class HistoryManager {
             try? FileManager.default.moveItem(at: oldPath, to: historyFilePath)
         }
 
-        loadHistory()
+        return ShellHistoryStore(file: historyFilePath)
+    }()
+
+    private let file: URL
+    private let ioQueue = DispatchQueue(label: "com.rootshell.history.io", qos: .utility)
+    private let maxHistorySize = 5000
+    private var loading: Task<Void, Never>?
+    private enum LoadState { case needsRead, ready, corrupt }
+    private var state = LoadState.needsRead
+    private var scheduledRetry: Task<Void, Never>?
+    private(set) var commands: [String] = []
+    private(set) var clearGeneration = 0
+
+    init(file: URL) {
+        self.file = file
+        loadIfNeeded()
     }
 
-    // MARK: - History Management
+    fileprivate func loadIfNeeded(retryDelay: Int = 1) {
+        guard state == .needsRead, loading == nil else { return }
+        scheduledRetry?.cancel()
+        scheduledRetry = nil
+        let file = file
+        let read = Task.detached(priority: .utility) { try Self.read(file) }
+        loading = Task {
+            defer { loading = nil }
+            do {
+                let loaded = try await read.value
+                guard !Task.isCancelled else { return }
+                state = .ready
 
-    /// Add command to history (with de-duplication)
-    func addCommand(_ command: String) {
-        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Don't save empty commands or commands starting with space
-        guard !trimmed.isEmpty && !trimmed.hasPrefix(" ") else { return }
-
-        // Remove if it's the same as the last command (de-duplication)
-        if commands.last == trimmed {
-            return
+                // Until the read completes, commands contains only new submissions.
+                // Repeated commands must move to the end, even during startup.
+                let pending = commands
+                let recent = Set(pending)
+                commands = loaded.filter { !recent.contains($0) } + pending
+                trim()
+                if !pending.isEmpty { save() }
+            } catch {
+                guard !Task.isCancelled else { return }
+                Self.logger.error("Failed to load history: \(error)")
+                if error is DecodingError || (error as? CocoaError)?.code == .fileReadInapplicableStringEncoding {
+                    state = .corrupt
+                } else {
+                    scheduleRetry(after: retryDelay)
+                }
+            }
         }
+    }
 
-        // Remove any previous occurrence of this exact command
-        commands.removeAll { $0 == trimmed }
+    // Retry pending writes after 1, 4, and 16 seconds even if the tab goes
+    // idle. New activity can trigger a read sooner.
+    private func scheduleRetry(after delay: Int) {
+        guard !commands.isEmpty, delay <= 16 else { return }
+        scheduledRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.scheduledRetry = nil
+            self?.loadIfNeeded(retryDelay: delay * 4)
+        }
+    }
 
-        // Add to end
-        commands.append(trimmed)
+    func add(_ command: String) {
+        loadIfNeeded()
+        guard commands.last != command else { return }
+        commands.removeAll { $0 == command }
+        commands.append(command)
+        trim()
+        save()
+    }
 
-        // Trim to max size
+    private func trim() {
         if commands.count > maxHistorySize {
             commands.removeFirst(commands.count - maxHistorySize)
         }
-
-        // Reset navigation
-        navigationIndex = nil
-        editBuffer = ""
-
-        // Save to disk
-        saveHistory()
     }
 
-    /// Clear all history
-    func clearHistory() {
+    func clear() {
+        loading?.cancel()
+        loading = nil
+        scheduledRetry?.cancel()
+        scheduledRetry = nil
+        state = .ready
+        clearGeneration += 1
         commands.removeAll()
-        navigationIndex = nil
-        editBuffer = ""
-        saveHistory()
+        save()
+    }
+
+    // A NUL-prefixed version tag distinguishes the JSON array from legacy
+    // commands that happen to be valid JSON.
+    private nonisolated static let header = Data("\0rootshell-history-v1\n".utf8)
+    private nonisolated static let logger = Logger(subsystem: "com.kk2.rootshell", category: "history")
+
+    private nonisolated static func read(_ file: URL) throws -> [String] {
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
+        if data.starts(with: header) {
+            return try JSONDecoder().decode([String].self, from: data.dropFirst(header.count))
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
+        return text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private func save() {
+        guard state == .ready else { return }
+        ioQueue.async { [commands, file] in
+            do {
+                let data = try Self.header + JSONEncoder().encode(commands)
+                try data.write(to: file, options: .atomic)
+            } catch {
+                Self.logger.error("Failed to save history: \(error)")
+            }
+        }
+    }
+
+    func flush() async {
+        await loading?.value
+        await withCheckedContinuation { continuation in
+            ioQueue.async { continuation.resume() }
+        }
+    }
+}
+
+/// Navigation belongs to the tab. Keep a stable view while other tabs add
+/// or reorder commands, and invalidate it when any tab clears history.
+@MainActor
+final class HistoryManager {
+    private let store: ShellHistoryStore
+    private var commands: [String] { store.commands }
+    private var snapshot: [String] = []
+    private var navigationGeneration = 0
+    private var navigationIndex = 0
+    private var editBuffer = ""
+
+    convenience init() {
+        self.init(store: .shared)
+    }
+
+    init(store: ShellHistoryStore) {
+        self.store = store
+        store.loadIfNeeded()
+    }
+
+    func addCommand(_ command: String) {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        store.add(trimmed)
+        stopNavigation()
+    }
+
+    func clearHistory() {
+        store.clear()
+        stopNavigation()
     }
 
     // MARK: - History Navigation
 
-    /// Start history navigation session with current edit buffer
     func startNavigation(currentBuffer: String) {
+        stopNavigation()
         editBuffer = currentBuffer
-        navigationIndex = nil
     }
 
-    /// Navigate to previous command (up arrow)
     func navigatePrevious() -> String? {
-        guard !commands.isEmpty else { return nil }
-
-        if let index = navigationIndex {
-            // Already navigating, go further back
-            if index > 0 {
-                navigationIndex = index - 1
-                return commands[index - 1]
-            }
-            return nil  // Already at oldest
-        } else {
-            // Start navigation from most recent
-            navigationIndex = commands.count - 1
-            return commands.last
+        if !isNavigating {
+            snapshot = commands
+            navigationGeneration = store.clearGeneration
+            navigationIndex = snapshot.count
         }
+        guard navigationIndex > 0 else { return nil }
+        navigationIndex -= 1
+        return snapshot[navigationIndex]
     }
 
-    /// Navigate to next command (down arrow)
     func navigateNext() -> String? {
-        guard let index = navigationIndex else {
-            // Not navigating
-            return nil
-        }
-
-        if index < commands.count - 1 {
-            // Move forward in history
-            navigationIndex = index + 1
-            return commands[index + 1]
-        } else {
-            // Reached end, return to edit buffer
-            navigationIndex = nil
+        guard isNavigating else { return nil }
+        navigationIndex += 1
+        if navigationIndex == snapshot.count {
+            snapshot = []
             return editBuffer
         }
+        return snapshot[navigationIndex]
     }
 
-    /// Stop navigation and reset state
     func stopNavigation() {
-        navigationIndex = nil
+        snapshot = []
         editBuffer = ""
     }
 
-    /// Check if currently navigating history
     var isNavigating: Bool {
-        navigationIndex != nil
+        !snapshot.isEmpty && navigationGeneration == store.clearGeneration
     }
 
     // MARK: - Search
@@ -155,53 +236,6 @@ class HistoryManager {
     func recentCommands(limit: Int = 20) -> [String] {
         let start = max(0, commands.count - limit)
         return Array(commands[start...].reversed())
-    }
-
-    // MARK: - Persistence
-
-    private func loadHistory() {
-        let historyFilePath = historyFilePath
-        let maxHistorySize = maxHistorySize
-
-        ioQueue.async { [weak self] in
-            guard FileManager.default.fileExists(atPath: historyFilePath.path) else {
-                return
-            }
-
-            do {
-                let content = try String(contentsOf: historyFilePath, encoding: .utf8)
-                var loaded = content.components(separatedBy: .newlines)
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-
-                // Ensure we don't exceed max size
-                if loaded.count > maxHistorySize {
-                    loaded = Array(loaded.suffix(maxHistorySize))
-                }
-
-                guard let strongSelf = self else { return }
-                let loadedCommands = loaded
-                Task { @MainActor in
-                    // Merge: keep any commands added before load completed
-                    let added = strongSelf.commands.filter { !loadedCommands.contains($0) }
-                    strongSelf.commands = loadedCommands + added
-                }
-            } catch {
-                Ghostty.logger.error("Failed to load history: \(error)")
-            }
-        }
-    }
-
-    private func saveHistory() {
-        let historyFilePath = historyFilePath
-        let content = commands.joined(separator: "\n")
-        ioQueue.async {
-            do {
-                try content.write(to: historyFilePath, atomically: true, encoding: .utf8)
-            } catch {
-                Ghostty.logger.error("Failed to save history: \(error)")
-            }
-        }
     }
 
     // MARK: - Statistics
