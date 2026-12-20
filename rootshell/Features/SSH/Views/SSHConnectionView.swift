@@ -79,6 +79,7 @@ struct SSHConnectionView: View {
 
     // Kubernetes-specific state
     @State private var selectedCluster: KubernetesCluster?
+    @State private var showingKubeconfigImport = false
     @State private var nodes: [ClusterNodeInfo] = []
     @State private var selectedNode: ClusterNodeInfo?
     @State private var isLoadingNodes: Bool = false
@@ -3224,7 +3225,9 @@ extension SSHConnectionView {
                                         .foregroundColor(.secondary)
                                 }
                                 
-                                NavigationLink(destination: KubernetesClusterImportView()) {
+                                Button {
+                                    showingKubeconfigImport = true
+                                } label: {
                                     Label("Import Kubeconfig", systemImage: "plus.circle")
                                 }
                             }
@@ -3401,6 +3404,15 @@ extension SSHConnectionView {
 #if !os(visionOS)
             .scrollDismissesKeyboard(.immediately)
 #endif
+            // The importer owns a NavigationStack. Keep it outside the stack bound to ProfileRoute.
+            .sheet(isPresented: $showingKubeconfigImport, onDismiss: {
+                if selectedCluster == nil && clusterManager.clusters.count == 1 {
+                    selectedCluster = clusterManager.clusters.first
+                }
+            }) {
+                KubernetesClusterImportView()
+                    .themedSubSheet(sheetThemeColors)
+            }
             .onChange(of: selectedCluster) { _, cluster in
                 nodeSearchQuery = "" // Clear search when changing clusters
                 if let cluster = cluster {
