@@ -17,11 +17,11 @@ extension MainView {
             return
         }
         func makePane() -> MarkdownPaneView { MarkdownPaneView(document, model: tabsModel) }
-        switch browserPaneOptions.resolve(placement) {
+        switch connectionPaneOptions.resolve(placement) {
         case .split(let direction):
             guard let target = tab?.focusedPane ?? tab?.splitTree.first else { return }
-            insertPaneAsSplit(
-                makePane(), at: target, inTab: index, direction: direction, logLabel: "Markdown")
+            insertConnectionPane(
+                makePane(), at: target, inTab: index, placement: .split(direction), logLabel: "Markdown")
         case .floating:
             guard let tab else { return }
             let pane = makePane()
