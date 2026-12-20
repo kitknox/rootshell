@@ -66,6 +66,18 @@ final class QuickConnectTests: XCTestCase {
         }
     }
 
+    func testAttachedValuesAreNotReadAsSwitchBundles() throws {
+        let parsed = try XCTUnwrap(QuickConnectSSHCommand.parse("ssh -oUser=kit -i scratch -p2222 -lother 127.0.0.1"))
+        XCTAssertFalse(parsed.forwardAgent)
+        XCTAssertEqual(parsed.destination.port, 2222)
+        XCTAssertEqual(parsed.destination.username, "kit")
+        XCTAssertTrue(try XCTUnwrap(QuickConnectSSHCommand.parse("ssh -Ap2222 host")).forwardAgent)
+        XCTAssertNil(SSHCommandLine.shortOptions("-HostKey"))
+        XCTAssertEqual(SSHCommandLine.splitOptions(["ssh", "-oForwardAgent=no", "-vF", "cfg", "-Z", "host"]).tokens,
+                       ["ssh", "-o", "ForwardAgent=no", "-v", "-F", "cfg", "-Z", "host"])
+        XCTAssertThrowsError(try QuickConnectSSHCommand.parse("ssh -n host"))
+    }
+
     func testShellKeepsRemoteArgumentsAndSourceRanges() throws {
         let raw = #"ssh -nTp2222 host echo "hello world" -p123"#
         let tokens = SSHCommandLine.tokenize(raw).tokens

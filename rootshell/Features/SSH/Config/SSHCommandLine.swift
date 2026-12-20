@@ -62,11 +62,33 @@ nonisolated enum SSHCommandLine {
         return nil
     }
 
-    static func splitOptions(_ argv: [String], switches: String = "nTq", options: String = "ilpJo")
-        -> (tokens: [String], nullStdin: Bool) {
+    /// OpenSSH's short flags, from its getopt string.
+    static let switchFlags: Set<Character> = Set("46AaCfGgKkMNnqsTtVvXxYy")
+    static let valueFlags: Set<Character> = Set("BbcDEeFIiJLlmOoPpQRSWw")
+
+    /// Splits a getopt bundle (-At, -p2222, -Ap 2222, -oKey=value) into its
+    /// switches and at most one value flag with its attached value, if any.
+    /// nil when a character before the value is not an OpenSSH flag.
+    static func shortOptions(_ token: String)
+        -> (switches: [Character], option: (flag: Character, value: String?)?)? {
+        guard token.count > 1, token.hasPrefix("-"), !token.hasPrefix("--") else { return nil }
+        var switches: [Character] = []
+        var rest = token.dropFirst()
+        while let flag = rest.popFirst() {
+            if valueFlags.contains(flag) {
+                return (switches, (flag, rest.isEmpty ? nil : String(rest)))
+            }
+            guard switchFlags.contains(flag) else { return nil }
+            switches.append(flag)
+        }
+        return (switches, nil)
+    }
+
+    /// Splits bundles and attached values (-nTp2222, -oBatchMode=yes) into
+    /// one token per flag and value, and strips -n. Only before the
+    /// destination: remote arguments stay verbatim.
+    static func splitOptions(_ argv: [String]) -> (tokens: [String], nullStdin: Bool) {
         var nullStdin = false
-        // Split attached option values (-p2222, -oBatchMode=yes) only
-        // before the destination. Remote arguments must stay verbatim.
         var tokens = Array(argv.prefix(1))
         var remaining = argv.dropFirst()
         while let option = remaining.first, option.hasPrefix("-") {
@@ -75,24 +97,20 @@ nonisolated enum SSHCommandLine {
                 tokens.append(option)
                 break
             }
-            // Consume local switches only until a value-taking flag. The
-            // rest of a bundle like -nTp2222 is the port, not more flags.
-            var flags = option.dropFirst()
-            while let flag = flags.first, switches.contains(flag) {
-                flags.removeFirst()
+            // Long and unknown options pass whole, for the caller to reject.
+            guard let bundle = shortOptions(option) else {
+                tokens.append(option)
+                continue
+            }
+            for flag in bundle.switches {
                 if flag == "n" { nullStdin = true }
                 else { tokens.append("-" + String(flag)) }
             }
-            if let flag = flags.first, options.contains(flag) {
+            if let (flag, value) = bundle.option {
                 tokens.append("-" + String(flag))
-                flags.removeFirst()
-                if !flags.isEmpty {
-                    tokens.append(String(flags))
-                } else if let value = remaining.popFirst() {
+                if let value = value ?? remaining.popFirst() {
                     tokens.append(value)
                 }
-            } else if !flags.isEmpty || option == "-" {
-                tokens.append("-" + flags)
             }
         }
         tokens.append(contentsOf: remaining)
@@ -128,7 +146,11 @@ nonisolated struct QuickConnectSSHCommand {
         if tokens.count == 2, tokens[1].text.hasPrefix("!") { return nil }
         if (3...4).contains(tokens.count), !tokens[1].text.hasPrefix("-"),
            tokens[2].text.lowercased() == "via" { return nil }
-        var args = SSHCommandLine.splitOptions(tokens.map(\.text), switches: "A", options: "ilpJoLRD").tokens.dropFirst()
+        let split = SSHCommandLine.splitOptions(tokens.map(\.text))
+        guard !split.nullStdin else {
+            throw ParseError(String(localized: "Quick Connect doesn’t support \("-n")."))
+        }
+        var args = split.tokens.dropFirst()
         // Like OpenSSH, the first value given for an option wins, and options
         // override the user and port written in the destination.
         var user: String?

@@ -130,7 +130,7 @@ struct MoshCommandParser {
                     return .error("Missing argument after --server")
                 }
                 serverPath = tokens[i].text
-            } else if Self.sshFlagsWithArgument.contains(token) {
+            } else if let option = SSHCommandLine.shortOptions(token)?.option, option.value == nil {
                 // Preserve SSH options and their values while looking for the destination.
                 // SSHCommandParser remains responsible for validating a missing/invalid value.
                 filteredParts.append(String(command[tokens[i].range]))
@@ -203,10 +203,6 @@ struct MoshCommandParser {
             return nil
         }
     }
-
-    /// SSH options that consume the next token before the destination.
-    /// Keep this aligned with SSHCommandParser's option switch.
-    private static let sshFlagsWithArgument: Set<String> = ["-L", "-R", "-p", "-l", "-J", "-i", "-o"]
 
     private struct Token {
         let text: String

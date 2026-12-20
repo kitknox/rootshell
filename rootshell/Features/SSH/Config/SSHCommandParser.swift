@@ -119,7 +119,7 @@ struct SSHCommandParser {
             return .help
         }
 
-        var port = 22
+        var chosenPort: Int?
         var username: String?
         var host: String?
         var identityFile: String?
@@ -156,102 +156,11 @@ struct SSHCommandParser {
                 if headless, !["-p", "-l", "-i", "-o", "-J", "-T", "-q", prependPATHFlag].contains(token) {
                     return .error("Unsupported option for noninteractive SSH: \(token)")
                 }
-                // Handle flags
                 switch token {
-                case "-L":
-                    // Local port forwarding: -L [bind_address:]port:host:hostport
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing argument after -L")
-                    }
-                    guard let forward = PortForwardConfig.PortForward.parse(tokens[i], direction: .local) else {
-                        return .error("Invalid local forward specification: \(tokens[i])")
-                    }
-                    localForwards.append(forward)
-
-                case "-R":
-                    // Remote port forwarding: -R [bind_address:]port:host:hostport
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing argument after -R")
-                    }
-                    guard let forward = PortForwardConfig.PortForward.parse(tokens[i], direction: .remote) else {
-                        return .error("Invalid remote forward specification: \(tokens[i])")
-                    }
-                    remoteForwards.append(forward)
-
-                case "-p":
-                    // Port
-                    i += 1
-                    guard i < tokens.count, let p = Int(tokens[i]), p > 0, p <= 65535 else {
-                        return .error("Invalid port number")
-                    }
-                    port = p
-
-                case "-l":
-                    // Username
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing username after -l")
-                    }
-                    username = tokens[i]
-
-                case "-J":
-                    // Jump host
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing jump host after -J")
-                    }
-                    jumpHostString = tokens[i]
-
-                case "-i":
-                    // Identity file
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing identity file after -i")
-                    }
-                    identityFile = tokens[i]
-
                 case "-AA":
                     // Agent forwarding with auto-approval
                     agentForwarding = true
                     agentAutoApprove = true
-
-                case "-A":
-                    // Agent forwarding
-                    agentForwarding = true
-
-                case "-o":
-                    // SSH option
-                    i += 1
-                    guard i < tokens.count else {
-                        return .error("Missing option after -o")
-                    }
-                    if let (key, value) = SSHCommandLine.parseOption(tokens[i]) {
-                        if headless {
-                            switch key.lowercased() {
-                            case "port":
-                                guard let p = Int(value), (1...65535).contains(p) else {
-                                    return .error("Invalid port number")
-                                }
-                                sshOptions["Port"] = value
-                            case "user": sshOptions["User"] = value
-                            case "proxyjump": sshOptions["ProxyJump"] = value
-                            case "identityfile": sshOptions["IdentityFile"] = value
-                            case "preferredauthentications" where value.lowercased() == "none":
-                                sshOptions["PreferredAuthentications"] = value
-                            case "batchmode", "stricthostkeychecking":
-                                guard value.lowercased() == "yes" else {
-                                    return .error("Noninteractive SSH requires batch mode and strict host key checking")
-                                }
-                            default: return .error("Unsupported SSH option: \(key)")
-                            }
-                        } else {
-                            sshOptions[key] = value
-                        }
-                    } else if headless {
-                        return .error("Use -o Name=value")
-                    }
 
                 case "--tmux":
                     // Enable tmux auto-start
@@ -276,49 +185,108 @@ struct SSHCommandParser {
                     remoteCommandPolicy = .prependPATH
 
                 default:
-                    // Unknown flag - skip or combine short flags
-                    if token.hasPrefix("-") && token.count > 2 && !token.hasPrefix("--") {
-                        // Could be combined flags like -Ap
-                        for char in token.dropFirst() {
-                            if char == "A" {
-                                agentForwarding = true
-                                if token == "-AA" {
-                                    agentAutoApprove = true
-                                }
-                            }
-                            // Other single-char flags we might care about
-                        }
+                    // getopt-style: -At, -p2222, -oKey=value. A token with a
+                    // non-OpenSSH flag is ignored whole, so its A can't forward.
+                    guard let bundle = SSHCommandLine.shortOptions(token) else { break }
+                    if bundle.switches.contains("A") {
+                        agentForwarding = true
                     }
-                    // Otherwise ignore unknown flags
+                    guard let option = bundle.option else { break }
+                    var flag = option.flag
+                    var value: String
+                    if let attached = option.value {
+                        value = attached
+                    } else {
+                        i += 1
+                        guard i < tokens.count else {
+                            return .error("Missing argument after -\(flag)")
+                        }
+                        value = tokens[i]
+                    }
+
+                    if flag == "o" {
+                        guard let (key, setting) = SSHCommandLine.parseOption(value) else {
+                            if headless { return .error("Use -o Name=value") }
+                            break
+                        }
+                        let name = key.lowercased()
+                        if headless {
+                            switch name {
+                            case "port", "user", "proxyjump", "identityfile": break
+                            case "preferredauthentications" where setting.lowercased() == "none": break
+                            case "batchmode", "stricthostkeychecking":
+                                guard setting.lowercased() == "yes" else {
+                                    return .error("Noninteractive SSH requires batch mode and strict host key checking")
+                                }
+                            default: return .error("Unsupported SSH option: \(key)")
+                            }
+                        }
+                        // Options that mirror a flag share its validation and precedence.
+                        let mirrored: [String: Character] = ["port": "p", "user": "l", "proxyjump": "J", "identityfile": "i"]
+                        guard let mirror = mirrored[name] else {
+                            sshOptions[name] = sshOptions[name] ?? setting
+                            break
+                        }
+                        flag = mirror
+                        value = setting
+                    }
+
+                    // Like OpenSSH, the first value given wins, -o included.
+                    switch flag {
+                    case "L", "R":
+                        // Port forwarding: -L/-R [bind_address:]port:host:hostport
+                        let isLocal = flag == "L"
+                        guard let forward = PortForwardConfig.PortForward.parse(value, direction: isLocal ? .local : .remote) else {
+                            return .error("Invalid \(isLocal ? "local" : "remote") forward specification: \(value)")
+                        }
+                        if isLocal {
+                            localForwards.append(forward)
+                        } else {
+                            remoteForwards.append(forward)
+                        }
+
+                    case "p":
+                        guard let p = Int(value), p > 0, p <= 65535 else {
+                            return .error("Invalid port number")
+                        }
+                        chosenPort = chosenPort ?? p
+
+                    case "l":
+                        username = username ?? value
+
+                    case "J":
+                        // OpenSSH allows one -J; hops are comma-separated.
+                        if jumpHostString != nil, option.flag == "J" {
+                            return .error("Use one -J and separate jump hosts with commas")
+                        }
+                        jumpHostString = jumpHostString ?? value
+
+                    case "i":
+                        // OpenSSH offers every identity. A session uses one key.
+                        guard identityFile == nil || identityFile == value else {
+                            return .error("Only one identity file is supported. Remove the others.")
+                        }
+                        identityFile = value
+
+                    default:
+                        // A value flag we don't model (-D, -F, -E...): its
+                        // value is consumed so it can't become the host.
+                        break
+                    }
                 }
             } else {
-                // First positional argument - should be [user@]host[:port]
+                // First positional argument - should be [user@]host[:port].
+                // Options override the user and port written here.
                 let parsed = parseDestination(token)
-                if let u = parsed.username {
-                    username = u
-                }
+                username = username ?? parsed.username
                 host = parsed.host
-                if let p = parsed.port {
-                    port = p
-                }
+                chosenPort = chosenPort ?? parsed.port
             }
 
             i += 1
         }
 
-        // Apply -o options that we recognize
-        if let optPort = sshOptions["Port"], let p = Int(optPort) {
-            port = p
-        }
-        if let optUser = sshOptions["User"] {
-            username = optUser
-        }
-        if let optJump = sshOptions["ProxyJump"] {
-            jumpHostString = optJump
-        }
-        if let optIdentity = sshOptions["IdentityFile"] {
-            identityFile = optIdentity
-        }
+        let port = chosenPort ?? 22
 
         // Validate we have a host
         guard let finalHost = host, !finalHost.isEmpty else {
@@ -364,7 +332,7 @@ struct SSHCommandParser {
         let cachedIP = historyEntry?.cachedIP
 
         // Check if "none" authentication was explicitly requested (Tailscale/WireGuard)
-        if let preferredAuth = sshOptions["PreferredAuthentications"]?.lowercased(),
+        if let preferredAuth = sshOptions["preferredauthentications"]?.lowercased(),
            preferredAuth == "none" {
             logger.info("Using 'none' authentication (PreferredAuthentications=none)")
             var config = SSHConfig(
