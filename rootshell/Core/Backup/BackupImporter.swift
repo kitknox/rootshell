@@ -257,6 +257,12 @@ enum BackupImporter {
 
     // MARK: - Custom Fonts
 
+    /// A backup's font filename must name one file directly inside the fonts directory.
+    nonisolated static func isSafeFontFilename(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".."
+            && !name.contains(where: { $0 == "/" || $0 == "\\" || $0 == "\0" })
+    }
+
     @MainActor
     static func restoreCustomFonts(_ backup: CustomFontsBackup) -> RestoreSummary.CategoryResult {
         let fontManager = FontManager.shared
@@ -277,6 +283,13 @@ enum BackupImporter {
         for entry in backup.families {
             if existingConfigNames.contains(entry.family.configName) {
                 skipped += 1
+                continue
+            }
+
+            // FontManager later loads and deletes the family's filenames, so both lists must stay in fontsDir.
+            let filenames = entry.fontFiles.map(\.filename) + entry.family.fontFiles.map(\.filename)
+            guard filenames.allSatisfy(isSafeFontFilename) else {
+                errors.append("Skipped font family '\(entry.family.displayName)': invalid font filename")
                 continue
             }
 
