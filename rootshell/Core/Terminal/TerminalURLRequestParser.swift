@@ -16,8 +16,22 @@ nonisolated struct TerminalURLRequestParser {
     init(depth: Int = 0) { self.depth = depth }
 
     mutating func consume(_ data: Data) -> [URL] {
+        data.withUnsafeBytes { scan($0) }
+    }
+
+    private mutating func scan(_ bytes: UnsafeRawBufferPointer) -> [URL] {
         var urls: [URL] = []
-        for byte in data {
+        var index = 0
+        while index < bytes.count {
+            // Only ESC can leave ground. Inside a control string even a chunk
+            // with no ESC can carry payload, a cancellation or a terminator.
+            if state == .ground {
+                guard let escape = bytes.firstOffset(of: 0x1b, in: index..<bytes.count) else { break }
+                index = escape
+            }
+            let byte = bytes[index]
+            index += 1
+
             // CAN and SUB cancel a control string, as in the terminal parser.
             if byte == 0x18 || byte == 0x1a {
                 finish()
@@ -25,7 +39,7 @@ nonisolated struct TerminalURLRequestParser {
             }
             switch state {
             case .ground:
-                if byte == 0x1b { state = .escape }
+                state = .escape
             case .escape:
                 switch byte {
                 case 0x5d: begin(.osc)

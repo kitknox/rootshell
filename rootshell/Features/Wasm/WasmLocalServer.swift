@@ -1,8 +1,8 @@
-// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
-#if ENABLE_WASM
+#if ENABLE_WASM || (ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst))
 
 import Foundation
 import Network
+import os
 import OSLog
 
 /// Tiny HTTP/1.1 server bound to the loopback interface only. Serves the
@@ -14,22 +14,27 @@ import OSLog
 /// with the right COOP/COEP headers.
 ///
 /// One server per `WasmRuntime` (i.e. per shell session). We pick an
-/// ephemeral port and bind with `requiredInterfaceType = .loopback` so iOS
+/// ephemeral port and bind explicitly to IPv4 loopback so iOS
 /// never prompts the user for Local Network access.
 @MainActor
 final class WasmLocalServer {
     nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "WasmLocalServer")
 
+    // Single-use, unpredictable URLs. The host can only fetch already verified bytes.
+    private let assets = OSAllocatedUnfairLock(initialState: [String: Data]())
+
+    func publish(_ bytes: Data, extension suffix: String) -> String {
+        let path = "/\(UUID().uuidString).\(suffix)"
+        assets.withLock { $0[path] = bytes }
+        return path
+    }
+
+    func clearAssets() { assets.withLock { $0.removeAll() } }
+
     private var listener: NWListener?
     private(set) var port: UInt16 = 0
 
-    /// Starts the server and returns the bound port. Drives the listener's
-    /// `stateUpdateHandler` so we resume exactly once the listener reaches
-    /// `.ready` (or fails with a concrete reason). We intentionally do *not*
-    /// constrain `requiredInterfaceType` — that constraint applies to peer
-    /// connections, not the bind, and on iOS 26 it seems to keep the listener
-    /// from ever reaching `.ready`. Loopback-only security is preserved by
-    /// the WKWebView never being pointed at anything but `127.0.0.1`.
+    /// Starts the server and returns the bound port.
     func start() async throws -> UInt16 {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
@@ -37,11 +42,13 @@ final class WasmLocalServer {
         // and can prolong the time-to-ready.
         params.includePeerToPeer = false
 
-        let listener = try NWListener(using: params, on: .any)
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: params)
+        let assets = self.assets
 
         listener.newConnectionHandler = { conn in
             conn.start(queue: .global(qos: .userInitiated))
-            Self.handle(connection: conn)
+            Self.handle(connection: conn, assets: assets)
         }
 
         let assignedPort: UInt16 = try await withCheckedThrowingContinuation { cont in
@@ -49,11 +56,11 @@ final class WasmLocalServer {
             // times (e.g. `.setup` → `.ready`).
             let resumeFlag = LocalServerResumeFlag()
 
-            listener.stateUpdateHandler = { state in
+            listener.stateUpdateHandler = { [weak listener] state in
                 switch state {
                 case .ready:
                     guard resumeFlag.fire() else { return }
-                    if let p = listener.port?.rawValue {
+                    if let p = listener?.port?.rawValue {
                         cont.resume(returning: p)
                     } else {
                         cont.resume(throwing: NSError(
@@ -115,7 +122,7 @@ final class WasmLocalServer {
 
     // MARK: - HTTP request handling (runs on background queue)
 
-    nonisolated private static func handle(connection conn: NWConnection) {
+    nonisolated private static func handle(connection conn: NWConnection, assets: OSAllocatedUnfairLock<[String: Data]>) {
         // Read a single HTTP request. We don't keep-alive — each connection
         // serves one file and closes. WKWebView is fine with this and it
         // keeps the server trivially correct.
@@ -124,7 +131,7 @@ final class WasmLocalServer {
                 conn.cancel()
                 return
             }
-            let response = buildResponse(for: req)
+            let response = buildResponse(for: req, assets: assets)
             conn.send(content: response, completion: .contentProcessed { _ in
                 conn.cancel()
             })
@@ -158,7 +165,7 @@ final class WasmLocalServer {
         }
     }
 
-    nonisolated private static func buildResponse(for request: String) -> Data {
+    nonisolated private static func buildResponse(for request: String, assets: OSAllocatedUnfairLock<[String: Data]>) -> Data {
         guard let firstLine = request.split(separator: "\n").first else {
             return statusOnly(404)
         }
@@ -177,14 +184,18 @@ final class WasmLocalServer {
         if let h = path.firstIndex(of: "#") { path = String(path[..<h]) }
         if path == "/" || path.isEmpty { path = "/wasm-host.html" }
 
-        // Resolve against the bundled `Wasm/` folder reference.
-        guard let fileURL = resolveBundleFile(relativePath: path),
-              let data = try? Data(contentsOf: fileURL) else {
-            Self.logger.error("404 for \(path, privacy: .public)")
+        let data: Data
+        if let payload = assets.withLock({ [path] in $0.removeValue(forKey: path) }) {
+            data = payload
+        } else if ["/wasm-host.html", "/wasm-host.js", "/wasm-worker.js"].contains(path),
+                  let fileURL = resolveBundleFile(relativePath: path),
+                  let resource = try? Data(contentsOf: fileURL) {
+            data = resource
+        } else {
             return statusOnly(404)
         }
 
-        let mime = mimeType(for: fileURL.pathExtension.lowercased())
+        let mime = mimeType(for: (path as NSString).pathExtension.lowercased())
         let body = method == "HEAD" ? Data() : data
 
         var headers = ""
@@ -260,4 +271,4 @@ final class WasmLocalServer {
     }
 }
 
-#endif // ENABLE_WASM
+#endif

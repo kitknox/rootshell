@@ -19,6 +19,32 @@ import NIOTransportServices
 import os
 import os.log
 
+/// Network.framework can park a refused connection in .waiting until the
+/// connect timeout hides its cause. Hand explicit endpoint failures back to
+/// InitialConnectRetry while still waiting for network and VPN availability.
+private nonisolated final class InteractiveSSHDialHandler: ChannelInboundHandler, RemovableChannelHandler, Sendable {
+    typealias InboundIn = Any
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if let waiting = event as? NIOTSNetworkEvents.WaitingForConnectivity {
+            switch waiting.transientError {
+            case .posix(.ECONNREFUSED), .posix(.ECONNRESET), .dns:
+                // NIOTS closes a waiting channel with the original NWError.
+                _ = context.channel.setOption(NIOTSChannelOptions.waitForActivity, value: false)
+                return
+            default:
+                break
+            }
+        }
+        context.fireUserInboundEventTriggered(event)
+    }
+
+    func channelActive(context: ChannelHandlerContext) {
+        context.fireChannelActive()
+        context.pipeline.removeHandler(self, promise: nil)
+    }
+}
+
 enum MPTCPBootstrap {
     private nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "MPTCPBootstrap")
 
@@ -121,6 +147,10 @@ enum MPTCPBootstrap {
         }
         if failsFast {
             bootstrap = bootstrap.channelOption(NIOTSChannelOptions.waitForActivity, value: false)
+        } else if interactive {
+            bootstrap = bootstrap.channelInitializer { channel in
+                channel.pipeline.addHandler(InteractiveSSHDialHandler())
+            }
         }
         let mode: String
         if multipathEnabled {

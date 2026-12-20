@@ -179,6 +179,28 @@ extension MainView {
         return "⌘\(index + 1)"
     }
 
+    /// The hidden-tab-bar switch HUD for the selected tab. Passes the
+    /// TabModel, not its title, so title changes don't invalidate MainView.body.
+    @ViewBuilder
+    func tabIndicatorOverlay(compact: Bool, theme: ResolvedTabBarTheme) -> some View {
+        if terminals.indices.contains(selectedTabIndex) {
+            // Position/count/shortcut reflect navigable tabs; hidden tmux
+            // windows are skipped, and grouped mode scopes this to the active group.
+            let visiblePosition = tabsModel.navigationIndex(of: terminals[selectedTabIndex].id)
+                ?? selectedTabIndex
+            TabIndicatorOverlay(
+                tab: terminals[selectedTabIndex],
+                allTabs: terminals,
+                currentIndex: visiblePosition,
+                totalCount: tabsModel.navigationTabs.count,
+                keyboardShortcut: keyboardShortcut(for: visiblePosition),
+                tmuxBadgePalette: TmuxTabBadgePalette(theme: theme),
+                terminalScheme: theme.terminalSurfaceScheme,
+                compact: compact
+            )
+        }
+    }
+
     // MARK: - Tab Bar Content
 
     /// Build tab bar content based on display mode.

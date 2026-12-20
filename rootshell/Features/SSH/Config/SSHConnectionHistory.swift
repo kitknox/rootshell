@@ -90,12 +90,6 @@ enum SSHAuthType: Codable, Hashable {
     }
 }
 
-/// Matching mode for autocomplete suggestions
-enum MatchingMode {
-    case prefix      // Match from beginning (default)
-    case substring   // Match anywhere in the string (double-tab)
-}
-
 /// A single entry in SSH connection history
 struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecord {
     let id: UUID
@@ -186,6 +180,13 @@ struct SSHConnectionHistoryEntry: Codable, Identifiable, Hashable, SyncableRecor
 
     // Connection protocol (SSH or Mosh) - nil defaults to SSH for backward compatibility
     var connectionProtocol: ConnectionProtocol?
+
+    var isSSHDestination: Bool {
+        switch connectionProtocol {
+        case nil, .ssh, .mosh, .trzsz: return true
+        case .local, .browser, .vnc, .kvm: return false
+        }
+    }
 
     // Key resolution hints for cross-device key matching (keyed by UUID string)
     // Covers both target and jump host key UUIDs in the same dict

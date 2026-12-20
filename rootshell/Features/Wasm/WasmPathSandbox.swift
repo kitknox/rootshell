@@ -1,12 +1,11 @@
-// Compiled only when ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
-#if ENABLE_WASM
+#if ENABLE_WASM || (ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst))
 
 import Foundation
 
 /// Canonicalises paths coming from WASM against a sandbox root, refusing any
 /// path that resolves outside the root. Pure value-type so it is trivial to
 /// unit-test without a running runtime.
-struct WasmPathSandbox: Sendable {
+nonisolated struct WasmPathSandbox: Sendable {
     enum Resolution: Equatable {
         case allowed(URL)
         case denied(reason: String)
@@ -101,4 +100,4 @@ struct WasmPathSandbox: Sendable {
     }
 }
 
-#endif // ENABLE_WASM
+#endif

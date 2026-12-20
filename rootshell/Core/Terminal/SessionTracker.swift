@@ -64,6 +64,11 @@ class SessionTracker: ObservableObject {
     /// Active session counts per profile ID (aggregated across all windows)
     @Published private(set) var profileSessionCounts: [UUID: Int] = [:]
 
+    /// Background tunnels have no tab to switch to.
+    func openPaneCount(for profileID: UUID) -> Int {
+        profileSessionCounts[profileID, default: 0] - tunnelProfileCounts[profileID, default: 0]
+    }
+
     /// Per-window profile counts for aggregation
     private var windowProfileCounts: [String: [UUID: Int]] = [:]
 

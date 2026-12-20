@@ -71,6 +71,9 @@ nonisolated struct SerializableSplitTree: Codable, Equatable, Sendable {
             /// state (without the key) decodes as `nil` (= not a gateway).
             let wasTmuxGateway: Bool?
 
+            /// The surviving Mosh or TSSH PTY fell back to a normal shell.
+            var muxAutoStartFellBack: Bool? = nil
+
             /// True when the user cancelled restored tmux recovery before the
             /// resumed pty was ready to accept `tmux_resume_abort`. On restore,
             /// the gateway still enters tmux-resume handling, then aborts
@@ -273,6 +276,8 @@ extension SplitTree where ViewType == SplitPaneView {
                     || view.tmuxResumeRequested
                     || view.tmuxResumeCancelRequested
                 ) && view.connectionConfig.isTrzsz,
+                muxAutoStartFellBack: (configToSerialize.isMosh || configToSerialize.isTrzsz)
+                    ? view.muxAutoStartFallback.persistedValue : nil,
                 tmuxResumeCancelRequested: view.tmuxResumeCancelRequested ? true : nil,
                 localMultiplexerAttachment: view.localMultiplexerAttachmentForPersistence
             )

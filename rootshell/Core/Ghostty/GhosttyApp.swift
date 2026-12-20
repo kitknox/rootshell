@@ -487,6 +487,15 @@ extension Ghostty {
             registerCommandFunction("whatismyip6") { argc, argv in whatismyip6_main(argc, argv) }
             registerCommandFunction("bssid") { argc, argv in bssid_main(argc, argv) }
             registerCommandFunction("imgtext") { argc, argv in imgtext_main(argc, argv) }
+            #if ENABLE_DEVTOOLS && os(iOS)
+            if let path = Bundle.main.path(forResource: "commands", ofType: "plist", inDirectory: "Wasm") {
+                if let error = addCommandList(path) {
+                    logger.error("Failed to load editor command: \(error.localizedDescription)")
+                } else {
+                    registerCommandFunction("rs-lsp") { _, _ in VimLanguageService.command() }
+                }
+            }
+            #endif
             registerCommandFunction("rex") { argc, argv in rex_main(argc, argv) }
 
             // Setup joe text editor (debug builds only - GPL licensed, excluded from distribution)

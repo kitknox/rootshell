@@ -120,6 +120,11 @@ extension MainView {
         duoLayout.usesSideRail && !duoRailLayout.replacesSystemRail
     }
 
+    /// The cramped front display swaps the centered tab-switch card for a
+    /// slim pill under the camera, held for less time.
+    var tabIndicatorUsesPill: Bool { duoLayout.hasHinge && duoLayout.isFrontDisplay }
+    var tabIndicatorHold: Duration { tabIndicatorUsesPill ? .milliseconds(800) : .milliseconds(1500) }
+
     /// The inner display reserves the rail's column even when the rail is
     /// hidden, so only the top tab bar follows the global setting there.
     var showsDuoSideRail: Bool {

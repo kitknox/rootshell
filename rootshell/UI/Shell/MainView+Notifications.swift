@@ -486,6 +486,19 @@ extension MainView {
             self.scheduleMuxDetachBannerDismiss()
         }
 
+        observerBag.observeOnMainActor(.muxAutoStartDidFallback) { [self] notification in
+            guard let terminal = notification.object as? Ghostty.TerminalView, terminal.windowId == self.windowId,
+                  let type = notification.userInfo?["type"] as? MultiplexerType else { return }
+            self.muxDetachBanner = MuxDetachBannerState(
+                message: String(
+                    localized: "\(type.rawValue) was not found on the remote host. Started a normal shell.",
+                    comment: "Banner when multiplexer auto-start falls back to the user's shell"
+                ),
+                offer: nil
+            )
+            self.scheduleMuxDetachBannerDismiss()
+        }
+
         observerBag.observeOnMainActor(.increaseFontSize) { [self] notification in
             guard self.shouldHandleNotification(notification) else { return }
             if let browser = self.focusedBrowserPane { browser.stepZoom(1); return }

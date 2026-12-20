@@ -63,7 +63,7 @@ extension MainView {
     /// Returns the reconnection overlay if needed for the current focused terminal.
     @ViewBuilder
     var reconnectionOverlay: some View {
-        TerminalReconnectionOverlayHost(tabsModel: tabsModel, windowId: windowId)
+        TerminalReconnectionOverlayHost(tabsModel: tabsModel, windowId: windowId, onSSHRetry: handleSSHRetry)
     }
 
     /// Returns the search overlay if the focused terminal has search active.
@@ -207,8 +207,10 @@ extension MainView {
     @ViewBuilder
     func terminalOverlays() -> some View {
         Group {
-            // Reconnection overlay for restored sessions
-            reconnectionOverlay
+            // The editor owns the retry controls while it is open.
+            if sshRetryRequest == nil {
+                reconnectionOverlay
+            }
 
             multiplexerRestoreOverlay
 
@@ -244,8 +246,19 @@ extension MainView {
     /// Draggable HUDs. Laid over the docked sidebar and the terminal column so
     /// they can be dragged across both.
     @ViewBuilder
-    func floatingHUDOverlays() -> some View {
+    func floatingHUDOverlays(theme: ResolvedTabBarTheme) -> some View {
         Group {
+            // The front display's tab-switch pill, under the camera and
+            // clear of where swipes start.
+            if tabIndicatorUsesPill, tabIndicator.isShowing, !showsHorizontalTabs {
+                tabIndicatorOverlay(compact: true, theme: theme)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
             // Search overlay for focused terminal
             searchOverlay
 
@@ -1473,7 +1486,7 @@ extension MainView {
         }
         // Above the docked column's zIndex, so HUDs can float over the sidebar.
         .overlay(alignment: .leading) {
-            floatingHUDOverlays()
+            floatingHUDOverlays(theme: theme)
                 .modifier(DuoControlClearance())
                 // On Duo's front display in Side Rail mode the terminal canvas
                 // extends to the vertical screen edges, stripping safe area
@@ -2139,33 +2152,41 @@ private func overlayFocusedTerminal(in tabsModel: TabsModel) -> Ghostty.Terminal
 private struct TerminalReconnectionOverlayHost: View {
     let tabsModel: TabsModel
     let windowId: String
+    let onSSHRetry: (Ghostty.TerminalView, SSHRetryAction) -> Void
 
     var body: some View {
         if let focusedTerminal = overlayFocusedTerminal(in: tabsModel),
            focusedTerminal.state.showsReconnectionOverlay {
-            ReconnectionOverlayView(
-                state: focusedTerminal.state.restorationState,
-                connectionConfig: focusedTerminal.connectionConfig,
-                onReconnect: {
-                    if focusedTerminal.state.isLiveDisconnectionOverlay {
-                        focusedTerminal.state.isLiveDisconnectionOverlay = false
-                        focusedTerminal.state.restorationState = .none
-                        focusedTerminal.manualReconnect()
-                    } else {
-                        TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
-                    }
-                },
-                onEnterPassword: { password in
-                    TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
-                },
-                onClose: {
-                    NotificationCenter.default.post(
-                        name: .closeSplit,
-                        object: focusedTerminal,
-                        userInfo: ["windowId": windowId]
-                    )
-                }
-            )
+            let close = {
+                NotificationCenter.default.post(
+                    name: .closeSplit, object: focusedTerminal, userInfo: ["windowId": windowId])
+            }
+            if let failure = focusedTerminal.state.initialSSHFailure,
+               case .ssh(let config) = focusedTerminal.connectionConfig {
+                SSHFailureOverlay(failure: failure, config: config,
+                                  onRetry: { onSSHRetry(focusedTerminal, $0) }, onClose: close)
+            } else {
+                ReconnectionOverlayView(
+                    state: focusedTerminal.state.restorationState,
+                    connectionConfig: focusedTerminal.connectionConfig,
+                    onReconnect: {
+                        if focusedTerminal.state.restorationState == .needsAuthentication,
+                           case .ssh(let config) = focusedTerminal.connectionConfig {
+                            focusedTerminal.terminalRequestAuthentication(config)
+                        } else if focusedTerminal.state.isLiveDisconnectionOverlay {
+                            focusedTerminal.state.isLiveDisconnectionOverlay = false
+                            focusedTerminal.state.restorationState = .none
+                            focusedTerminal.manualReconnect()
+                        } else {
+                            TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
+                        }
+                    },
+                    onEnterPassword: { password in
+                        TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
+                    },
+                    onClose: close
+                )
+            }
         }
     }
 }

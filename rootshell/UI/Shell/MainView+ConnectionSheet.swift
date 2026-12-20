@@ -24,7 +24,9 @@ extension MainView {
     @ViewBuilder
     var connectionSheetContentForPhone: some View {
         SSHConnectionView(
-            initialConfig: reconnectConfig,
+            initialConfig: sshRetryRequest?.config ?? reconnectConfig,
+            retryFailure: sshRetryRequest?.failure,
+            onRetryAutoStartEdit: { sshRetryRequest?.didEditAutoStart = true },
             initialBrowseSelection: pendingBrowseSelection,
             onConnect: { (config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) in
                 pendingBrowseSelection = nil
@@ -74,13 +76,16 @@ extension MainView {
             initialTab: connectionSidebarInitialTab,
             sectionRequest: connectionSectionRequest
         )
+        .id(sshRetryRequest?.terminalID)
     }
 
     /// iPad/Catalyst/visionOS variant: onClose set (shows "Done"), initialTab for starting tab
     @ViewBuilder
     var connectionSheetContent: some View {
         SSHConnectionView(
-            initialConfig: reconnectConfig,
+            initialConfig: sshRetryRequest?.config ?? reconnectConfig,
+            retryFailure: sshRetryRequest?.failure,
+            onRetryAutoStartEdit: { sshRetryRequest?.didEditAutoStart = true },
             initialBrowseSelection: pendingBrowseSelection,
             onConnect: { (config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) in
                 pendingBrowseSelection = nil  // Clear after use
@@ -131,6 +136,7 @@ extension MainView {
             initialTab: connectionSidebarInitialTab,
             sectionRequest: connectionSectionRequest
         )
+        .id(sshRetryRequest?.terminalID)
     }
 
     private var allowsNewConnectionWindow: Bool {
@@ -171,7 +177,7 @@ extension MainView {
     private func handleSSHOrLocalConnection(config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) {
         if let config = config {
             // SSH connection
-            if let request = authenticationRetryRequest {
+            if let request = sshRetryRequest {
                 // Resolve the failing pane, never the current selection/index.
                 reconnectTerminal(for: request, with: config)
             } else {
@@ -188,7 +194,7 @@ extension MainView {
             }
         }
         // Clear reconnection state
-        authenticationRetryRequest = nil
+        sshRetryRequest = nil
         reconnectConfig = nil
     }
 

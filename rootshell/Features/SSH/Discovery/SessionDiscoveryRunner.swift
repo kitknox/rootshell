@@ -187,7 +187,7 @@ enum SessionDiscoveryCommand {
             // an exported prefix would silently point `history` at a different
             // session. The same neutralisation is applied in
             // `TerminalView+Session.attachToSession` and
-            // `SSHConfig.zmxExecCommandLine`.
+            // `MuxAutoStart.zmx`.
             var section = "_zt=\"\"; command -v timeout >/dev/null 2>&1 && _zt=\"timeout 2\";"
                 + " _zl=$(ZMX_SESSION_PREFIX= ${_zt:+timeout 5} zmx list 2>/dev/null);"
                 + " echo \"::SESSIONS::\";"

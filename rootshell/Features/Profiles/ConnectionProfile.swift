@@ -606,7 +606,7 @@ struct ConnectionProfile: Codable, Identifiable, Hashable, SyncableRecord {
         case .mosh:
             return "mosh \(displayString)"
         case .trzsz:
-            return "trzsz \(displayString)"
+            return "tssh \(displayString)"
         case .vnc:
             return "vnc \(displayString)"
         case .kvm:
@@ -664,6 +664,15 @@ struct ConnectionProfile: Codable, Identifiable, Hashable, SyncableRecord {
 
         // Check username
         if sshConfig.username.lowercased().contains(lowercaseSearch) { return true }
+
+        // A pasted login spans both fields, and may include an explicit :22.
+        if isSSHBased {
+            let endpoint = "\(sshConfig.username)@\(sshConfig.host):\(sshConfig.port)"
+            if endpoint.lowercased().contains(lowercaseSearch) { return true }
+            if sshConfig.jumpChainDisplayName?.lowercased().contains(lowercaseSearch) == true { return true }
+        } else if displayString.lowercased().contains(lowercaseSearch) {
+            return true
+        }
 
         // Check folder path
         if folderPath.lowercased().contains(lowercaseSearch) { return true }

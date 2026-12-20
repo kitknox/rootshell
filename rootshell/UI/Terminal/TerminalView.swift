@@ -721,6 +721,8 @@ extension Ghostty {
         /// attention or depend on alternate-screen ownership.
         var passthroughMultiplexer: RawMultiplexerBinding?
 
+        var muxAutoStartFallback = MuxAutoStartFallbackState()
+
         nonisolated(unsafe) var tmuxDetachInProgressAtomic: Bool = false
 
         var isTmuxDetachInProgress: Bool {
@@ -1582,7 +1584,11 @@ extension Ghostty {
         var markedTextSelectedRange: NSRange = NSRange(location: NSNotFound, length: 0)
         var markedTextStyle: [NSAttributedString.Key: Any]?
         var koreanCompositionModel = TerminalKoreanCompositionModel()
-        var inputDelegate: (any UITextInputDelegate)?
+        var inputDelegate: (any UITextInputDelegate)? {
+            willSet {
+                if inputDelegate !== newValue { finishHardwareTextChange() }
+            }
+        }
         lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
 
         /// Tracks what iOS thinks the editable text contains, so UITextInput
@@ -1600,6 +1606,9 @@ extension Ghostty {
         var writingAssistanceSource: String?
         var lastWritingAssistanceInputMode: UITextInputMode?
         var writingAssistanceRequeryPending = false
+        #if targetEnvironment(macCatalyst)
+        var pendingHardwareTextChange: DispatchWorkItem?
+        #endif
         /// A document notification skipped under the secure-draw latch;
         /// replayed on didBecomeActive.
         var writingAssistanceRequeryDeferred = false
@@ -1645,9 +1654,10 @@ extension Ghostty {
         var floatingCursorSpeedScale: CGFloat = 1
 
         /// Notifies iOS's text input system that our document changed externally.
-        /// Must wrap every mutation of documentBuffer that happens OUTSIDE of
-        /// insertText/deleteBackward/replace (iOS already brackets those).
+        /// UIKit brackets insertText/deleteBackward/replace itself. Mac hardware
+        /// edits share one pair of notifications per burst.
         func notifyInputDelegateOfExternalChange(_ mutation: () -> Void) {
+            finishHardwareTextChange()
             // The keyboard redraws in response, which lands in the lock
             // snapshot (FrontBoard 0x2BAD45EC). Replay once unlocked.
             guard !Ghostty.isSecureDrawProhibitedAtomic else {
@@ -3742,7 +3752,7 @@ extension Ghostty {
             return Self.firstResponder(in: window) == nil
         }
 
-        private static func firstResponder(in view: UIView) -> UIView? {
+        static func firstResponder(in view: UIView) -> UIView? {
             if view.isFirstResponder { return view }
             return view.subviews.lazy.compactMap { firstResponder(in: $0) }.first
         }
@@ -4139,6 +4149,13 @@ extension Ghostty {
         // Ghostty's Metal renderer creates and manages its own CAMetalLayer,
         // which it adds as a sublayer to our view's default layer (per Metal.zig iOS path)
         
+        #if targetEnvironment(macCatalyst)
+        override func willMove(toWindow newWindow: UIWindow?) {
+            if newWindow !== window { finishHardwareTextChange() }
+            super.willMove(toWindow: newWindow)
+        }
+        #endif
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
 

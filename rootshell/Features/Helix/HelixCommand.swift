@@ -48,7 +48,22 @@ final class HelixCommand {
         self.onComplete = onComplete
     }
 
+    // The Swift package accepts an optional host transport. Configure the
+    // editor once, before any of its threads resolve ~ or workspace trust.
+    private static let configureHost: Void = {
+        #if os(iOS)
+        ShellTilde.defaultHome.withCString { home in
+            #if ENABLE_DEVTOOLS
+            helix_configure_host(home, rootshellStartLanguageServer)
+            #else
+            helix_configure_host(home, nil)
+            #endif
+        }
+        #endif
+    }()
+
     func start() {
+        _ = Self.configureHost
         // Create pipe pairs
         var inPipe: [Int32] = [0, 0]
         var outPipe: [Int32] = [0, 0]

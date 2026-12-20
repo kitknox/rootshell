@@ -76,37 +76,7 @@ final class ConnectionProfileManager {
 
     /// All unique folders extracted from profile paths
     var allFolders: [ProfileFolder] {
-        var folderCounts: [String: (direct: Int, total: Int)] = [:]
-
-        for profile in profiles {
-            guard !profile.folderPath.isEmpty else { continue }
-
-            // Count direct profiles in this folder
-            folderCounts[profile.folderPath, default: (0, 0)].direct += 1
-
-            // Also count in all parent folders for total count
-            var path = profile.folderPath
-            while !path.isEmpty {
-                folderCounts[path, default: (0, 0)].total += 1
-                if let lastSlash = path.lastIndex(of: "/") {
-                    path = String(path[..<lastSlash])
-                } else {
-                    break
-                }
-            }
-        }
-
-        // Build folder objects
-        var folders: [ProfileFolder] = []
-        for (path, counts) in folderCounts {
-            folders.append(ProfileFolder(
-                path: path,
-                profileCount: counts.direct,
-                totalProfileCount: counts.total
-            ))
-        }
-
-        return folders.sorted { $0.path.localizedCaseInsensitiveCompare($1.path) == .orderedAscending }
+        ProfileFolder.counted(in: profiles)
     }
 
     /// All unique tags with usage counts (including other platforms for editors).
@@ -324,11 +294,19 @@ final class ConnectionProfileManager {
 
     /// Delete a profile (soft delete for sync)
     func deleteProfile(id: UUID) throws {
+        // The profile may have changed or disappeared while confirmation was open.
+        guard let profile = store.record(for: id), !profile.isDeleted else { return }
         try store.softDelete(id: id)
         KeybindManager.shared.clearProfileShortcut(profileID: id)
-        // Deleting here reaches every device through iCloud Keychain.
-        deleteKVMHostPassword(profileID: id)
-        BrowserSessions.removeData(forProfile: id)
+        if profile.connectionProtocol == .kvm {
+            // Deleting here reaches every device through iCloud Keychain.
+            deleteKVMHostPassword(profileID: id)
+        }
+        // Only browser profiles own website data. Deleting an SSH route must
+        // not start WebKit, even if a browser used that route.
+        if profile.connectionProtocol == .browser {
+            BrowserSessions.removeData(forProfile: id)
+        }
         pruneRemoteScreenSnapshots()
         updateProfilesFromStore()
 
@@ -359,14 +337,6 @@ final class ConnectionProfileManager {
         }
     }
 
-    private func copyKVMHostPassword(from sourceID: UUID, to destinationID: UUID) {
-        let passwords = VNCPasswordManager.kvmHost
-        guard let password = try? passwords.loadPassword(for: KVMConnectionConfig.hostPasswordKey(profileID: sourceID)) else {
-            return
-        }
-        try? passwords.savePassword(password, for: KVMConnectionConfig.hostPasswordKey(profileID: destinationID))
-    }
-
     /// Move a profile to a different folder
     func moveProfile(id: UUID, toFolder newPath: String) throws {
         guard var profile = store.record(for: id) else {
@@ -379,47 +349,6 @@ final class ConnectionProfileManager {
         updateProfilesFromStore()
 
         Self.logger.info("Moved profile '\(profile.name)' to folder '\(newPath)'")
-    }
-
-    /// Duplicate a profile
-    @discardableResult
-    func duplicateProfile(id: UUID, newName: String? = nil) throws -> ConnectionProfile? {
-        guard let original = store.record(for: id), !original.isDeleted else {
-            Self.logger.warning("Attempted to duplicate non-existent profile \(id.uuidString)")
-            return nil
-        }
-
-        let duplicateName = newName ?? "\(original.name) (Copy)"
-
-        let duplicate = ConnectionProfile(
-            name: duplicateName,
-            sshConfig: original.sshConfig,
-            connectionProtocol: original.connectionProtocol,
-            trzszTransportMode: original.trzszTransportMode,
-            trzszMTU: original.trzszMTU,
-            trzszPortMin: original.trzszPortMin,
-            trzszPortMax: original.trzszPortMax,
-            trzszServerPath: original.trzszServerPath,
-            notes: original.notes,
-            iconName: original.iconName,
-            colorTag: original.colorTag,
-            folderPath: original.folderPath,
-            tags: original.tags,
-            vpnEnabled: original.vpnEnabled,
-            vpnDNSServers: original.vpnDNSServers,
-            vpnExcludedRoutes: original.vpnExcludedRoutes,
-            vpnBlockQUIC: original.vpnBlockQUIC,
-            extensionPayload: original.extensionPayload
-        )
-
-        try persistProfile(duplicate)
-        if original.connectionProtocol == .kvm {
-            copyKVMHostPassword(from: original.id, to: duplicate.id)
-        }
-        updateProfilesFromStore()
-
-        Self.logger.info("Duplicated profile '\(original.name)' as '\(duplicateName)'")
-        return store.record(for: duplicate.id) ?? sanitizeProfileForPersistence(duplicate)
     }
 
     /// Record that a profile was used
@@ -559,20 +488,6 @@ final class ConnectionProfileManager {
 
     var hasUnavailableProfiles: Bool {
         profiles.contains { !$0.isAvailableOnCurrentPlatform }
-    }
-
-    /// Folder counts must reflect the same platform filter as their rows.
-    func subfolders(of parentPath: String, showAllPlatforms: Bool) -> [ProfileFolder] {
-        let visible = showAllPlatforms ? profiles : availableProfiles
-        return subfolders(of: parentPath).compactMap { folder in
-            let descendants = visible.filter {
-                $0.folderPath == folder.path || $0.folderPath.hasPrefix(folder.path + "/")
-            }
-            guard !descendants.isEmpty else { return nil }
-            return ProfileFolder(path: folder.path,
-                                 profileCount: descendants.filter { $0.folderPath == folder.path }.count,
-                                 totalProfileCount: descendants.count)
-        }
     }
 
     /// Get a profile by ID
@@ -1176,3 +1091,19 @@ extension VPNPinnedHostKey {
     }
 }
 #endif
+
+/// A failed atomic write can mention a temporary UUID instead of the
+/// profile. Explain common storage failures without exposing that path.
+enum ProfileWriteError {
+    static func message(for error: Error) -> String {
+        guard let error = error as? CocoaError else { return error.localizedDescription }
+        switch error.code {
+        case .fileWriteNoPermission, .fileWriteVolumeReadOnly:
+            return String(localized: "rootshell doesn’t have permission to write to the profiles folder.")
+        case .fileWriteOutOfSpace:
+            return String(localized: "Free up some storage and try again.")
+        default:
+            return error.localizedDescription
+        }
+    }
+}

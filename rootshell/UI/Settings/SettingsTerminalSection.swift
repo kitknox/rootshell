@@ -504,6 +504,12 @@ struct SettingsTerminalSection: View {
 
             localeRow
             terminalTypeRow
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+            NavigationLink(value: SettingsSearchDestination.developerTools) {
+                Label("Developer Tools", systemImage: "hammer")
+            }
+            .themedRow()
+            #endif
             geolocationRow
 
             SettingToggle(Settings.Gestures.scrollMode, title: "Scroll Mode", icon: "hand.draw") { _ in

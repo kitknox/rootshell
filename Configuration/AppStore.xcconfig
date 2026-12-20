@@ -14,7 +14,7 @@ CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = rootshell/Entitlements/AppStore-MacCatalys
 
 // Exclude the bundled rootshell-helper app for App Store builds.
 // Also exclude UpdateManager.swift (Sparkle integration - Standalone only)
-// and the Wasm resources unless ROOTSHELL_ENABLE_WASM=YES (see Base.xcconfig).
+// and omit the Wasm resources when both WASM build flags are off (see Base.xcconfig).
 EXCLUDED_SOURCE_FILE_NAMES = rootshell-helper.app UpdateManager.swift rootshellvpn.app $(ROOTSHELL_WASM_EXCLUDED_RESOURCES)
 
 // Swift conditional compilation flag
@@ -27,3 +27,6 @@ OTHER_SWIFT_FLAGS = $(inherited) -D APPSTORE -D DISABLE_MFI_LIGHTNING
 // is broken on the current SDK so we forward-declare the C entry points in
 // InputSourceCarbonShim.swift instead of importing Carbon.HIToolbox.
 OTHER_LDFLAGS[sdk=macosx*] = $(inherited) -framework Carbon
+
+// Reviewed developer tools only. The generic WASM command stays disabled.
+ROOTSHELL_ENABLE_DEVTOOLS[sdk=iphone*] = YES

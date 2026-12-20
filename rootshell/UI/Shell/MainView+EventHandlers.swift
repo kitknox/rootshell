@@ -495,7 +495,7 @@ extension MainView {
         if tabsModel.isRapidTabSwitching {
             let shouldSuppressIndicator = tabIndicator.consumeSuppressHiddenIndicator()
             if !showsHorizontalTabs && terminals.count > 1 && !shouldSuppressIndicator {
-                tabIndicator.showBriefly()
+                tabIndicator.showBriefly(holding: tabIndicatorHold)
             }
             return
         }
@@ -621,7 +621,7 @@ extension MainView {
         // vertical tab sidebar that is already visible.
         let shouldSuppressIndicator = tabIndicator.consumeSuppressHiddenIndicator()
         if !showsHorizontalTabs && terminals.count > 1 && !shouldSuppressIndicator {
-            tabIndicator.showBriefly()
+            tabIndicator.showBriefly(holding: tabIndicatorHold)
         }
 
         // Tab-switch occlusion + focus backstop. The imperative setOcclusion(true)
@@ -694,10 +694,8 @@ extension MainView {
         // Ghostty focus was already set when the tab was created
         if oldValue == true && newValue == false {
             pendingBrowseSelection = nil  // Clear browse selection on dismissal
-            if authenticationRetryRequest != nil {
-                authenticationRetryRequest = nil
-                reconnectConfig = nil
-            }
+            sshRetryRequest = nil
+            reconnectConfig = nil
 
             // Safety net: if no terminals exist and the tab bar is hidden,
             // re-show the sheet immediately. Without this, the user lands on an

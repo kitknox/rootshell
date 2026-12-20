@@ -38,7 +38,7 @@ If this summary differs from an upstream license, the upstream license controls.
 | [Vim](https://github.com/vim/vim) | Copyright (c) 1991-2024 Bram Moolenaar and the Vim contributors | Vim License |
 | [curl](https://github.com/curl/curl) | Copyright (c) 1996-2026 Daniel Stenberg and many contributors | curl License |
 | [Helix Editor](https://github.com/helix-editor/helix) | Copyright (c) 2020 Blaž Hrastnik and Helix contributors | MPL 2.0 |
-| [Merry](https://github.com/locez/merry) | Copyright (c) 2026 Locez | [MIT](https://github.com/kitknox/merry-rootshell/blob/v0.1.8/LICENSE-MIT) or [Apache 2.0](https://github.com/kitknox/merry-rootshell/blob/v0.1.8/LICENSE-APACHE) |
+| [Merry](https://github.com/locez/merry) | Copyright (c) 2026 Locez | [MIT](https://github.com/kitknox/merry-rootshell/blob/v0.2.0/LICENSE-MIT) or [Apache 2.0](https://github.com/kitknox/merry-rootshell/blob/v0.2.0/LICENSE-APACHE) |
 | [bat](https://github.com/sharkdp/bat) | Copyright (c) 2018-2023 bat-developers | MIT or Apache 2.0 |
 | [ripgrep](https://github.com/BurntSushi/ripgrep) | Copyright (c) 2015 Andrew Gallant | Unlicense or MIT |
 | [libgit2](https://github.com/libgit2/libgit2) | Copyright (c) the libgit2 contributors | GPL 2.0 with linking exception |
@@ -55,6 +55,26 @@ GPL. Its package and the support files under `Resources/joe` are stripped from
 distribution builds and are not covered by the rootshell MIT license. See the
 [rootshell JOE fork](https://github.com/kitknox/joe-rootshell) for its source
 and complete licensing information.
+
+The editor builds used here correspond to the [HelixKit 0.1.9 source](https://github.com/kitknox/helix-rootshell/tree/v0.1.9)
+and [Vim and xxd 0.2.5 source](https://github.com/kitknox/vim-rootshell/tree/v0.2.5).
+The app includes the matching Vim language-service plugin in its runtime bundle.
+
+## Optional WebAssembly developer tools
+
+The app downloads these tools separately from the [signed catalog](https://www.rootshell.com/wasm/catalog.json).
+Each ZIP contains its license files. See the [packaging scripts](scripts/wasm/)
+for the upstream versions, SDK sources and assembly steps.
+
+| Tool | Upstream distribution | Notice files in the package |
+| --- | --- | --- |
+| esbuild | [esbuild WASI Preview 1](https://www.npmjs.com/package/@esbuild/wasi-preview1) | LICENSE |
+| TypeScript | [TypeScript for WASI](https://www.npmjs.com/package/@typescript/typescript-wasip1-wasm) | LICENSE, NOTICE.txt |
+| Clang and LLD | [YoWASP Clang](https://www.npmjs.com/package/@yowasp/clang) | LICENSE, WASI-LICENSE |
+| Python | [CPython WASI builds](https://github.com/brettcannon/cpython-wasi-build) | LICENSE |
+| Go | [Go compiler and standard library](https://go.dev/) | LICENSE |
+| Swift | [LiveCodes Swift](https://www.npmjs.com/package/@live-codes/swift-wasm) and [Swift.org WASI SDK](https://www.swift.org/install/) | LICENSE, MIT, LLVM-LICENSE, WASI-LICENSE, THIRD-PARTY-NOTICES.md |
+| Rust | [WASI rustc](https://www.npmjs.com/package/@ai-ecoverse/wasi-rustc) | LICENSE, THIRD-PARTY-NOTICES.md |
 
 ## Fonts
 

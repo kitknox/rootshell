@@ -26,6 +26,7 @@ final class TerminalPaneState {
         case pendingReconnection            // Waiting to reconnect
         case connectingFromRestore          // Actively reconnecting
         case needsPassword(SSHConfig)       // Needs password entry before connect
+        case needsAuthentication            // Restored SSH credentials were rejected
         case failed(String)                 // Reconnection failed
 
         static func == (lhs: RestorationState, rhs: RestorationState) -> Bool {
@@ -38,6 +39,8 @@ final class TerminalPaneState {
                 return true
             case (.needsPassword(let lhsConfig), .needsPassword(let rhsConfig)):
                 return lhsConfig.host == rhsConfig.host && lhsConfig.username == rhsConfig.username
+            case (.needsAuthentication, .needsAuthentication):
+                return true
             case (.failed(let lhsMsg), .failed(let rhsMsg)):
                 return lhsMsg == rhsMsg
             default:
@@ -223,10 +226,19 @@ final class TerminalPaneState {
     /// Whether the current overlay is from a live disconnection (vs state restoration).
     var isLiveDisconnectionOverlay: Bool = false
 
+    /// A fresh connection that never established a session. Keep this
+    /// separate from restoration and live reconnect (neither can edit a host).
+    var initialSSHFailure: SSHConnectionFailure? {
+        didSet {
+            if oldValue != initialSSHFailure { onSurfaceOverlayActivityChanged?() }
+        }
+    }
+
     /// Whether this terminal shows a reconnection overlay.
     var showsReconnectionOverlay: Bool {
+        if initialSSHFailure != nil { return true }
         switch restorationState {
-        case .pendingReconnection, .needsPassword, .failed:
+        case .pendingReconnection, .needsPassword, .needsAuthentication, .failed:
             return true
         case .none, .connectingFromRestore:
             return false

@@ -534,6 +534,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         // A byte-stream host can use the same redirects as builtins, even
         // for commands that never pass through ios_system (e.g. SSH).
         let builtin = ShellBuiltins.lookup(commandName)
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        let processHost: ProcessHost? = WasmToolRunner.handles(expandedWords) && self.processHost == nil
+            ? WasmToolRunner.dispatch : self.processHost
+        #endif
         if builtin != nil || processHost != nil {
             let args = Array(expandedWords.dropFirst())
 
@@ -1400,6 +1404,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                   !commandName.isEmpty else {
                 return false
             }
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+            if WasmToolRunner.names.contains(commandName) { return true }
+            #endif
             if ShellBuiltins.lookup(commandName) != nil {
                 return true
             }

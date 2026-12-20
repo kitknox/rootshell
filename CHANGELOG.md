@@ -3,6 +3,63 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-198 - December 19, 2026
+
+### iOS Local Shell Developer Tools
+
+- On **iPhone and iPad**, install TypeScript, esbuild, C/C++ (clang), Python, Go, Swift, and Rust under Settings > Terminal > Developer Tools or run `toolchain install --all`. The seven signed WebAssembly downloads total about 250 MB. They run offline in Apple’s WKWebView. You can build and export the output, but you can’t run it.
+- Try `tsc --noEmit main.ts`, `clang -Wall main.c -o app.wasm`, `go check main.go`, `python-check main.py`, or `swiftc -typecheck main.swift`.
+- **Helix and Vim** use the installed tools as language servers. C, C++, Python, Go, Swift, and Rust show compiler diagnostics as you type. Swift files that import SwiftUI or UIKit get syntax checks only.
+- In **Helix**, run `hx main.ts` and choose **Always** at the trust prompt. Errors appear inline. Press `Space d` to list them. TypeScript also supports completion and hover (`Space k`).
+- In **Vim**, open a file and run `:LspStart`. Use `:LspDiagnostics` to list problems and `:LspStop` to stop the server. For TypeScript and JavaScript, use `:LspHover` or add `imap <C-Space> <Plug>(RootshellComplete)` to `~/.vimrc` for completion.
+- Run `toolchain servers` in another pane to see active editor connections and errors.
+
+### Quick Connect
+
+- **Matching profiles** appear above the keyboard as you type. Tap one to connect or press Tab to fill in the form and edit it.
+- **Paste an SSH command** such as `ssh -p 2222 -J bastion user@host` to fill in the form. Quick Connect handles repeated options the same way OpenSSH does.
+- **Save & Connect** creates a named profile without saving a one-time password. Thanks to @jvanderen1.
+
+### Profiles
+
+- Profiles with **open sessions** show a count. Tap to switch to an existing session instead of opening another.
+- Use the **tag button** to filter profiles by tag. **Duplicate & Edit** opens a copy that’s saved only when you tap Save.
+- If a save or delete fails, you can now choose **Retry**.
+
+### SSH Connections
+
+- Failed connections now show the reason, such as a refused connection, timeout, or authentication failure. Choose **Retry** or **Edit & Retry** in the same pane, including floating panes.
+- Changing **jump hosts** in Edit & Retry starts a fresh session and keeps your Mosh and tssh settings.
+- If **tmux, herdr, or zmx** is missing on the server, a banner lets you know and you get a normal shell. Thanks to @jvanderen1.
+
+### Performance
+
+- On **Mac**, median time from keystroke to screen dropped from 5.4 ms to 0.85 ms with logs streaming in another split and from 8.4 ms to 1.5 ms when idle.
+- Scanning output for **program links** is up to 100 times faster. Reading heavy output from a local shell on Mac took 29–39% less time. Thanks to @jvanderen1.
+
+### Updated Components
+
+- **Vim 9.2.1547** includes security fixes for C completion, netrw, Hare filetype detection, spell files, and libvterm.
+
+### iOS Local Shell Fixes
+
+These fixes address regressions introduced with per-tab environments in build 197.
+
+- Commands see **variables exported in the tab** again. This fixes `curl` (HTTPS certificates and proxies), `jq` (`env` and `$ENV`), `rg` (`RIPGREP_CONFIG_PATH`), `xz` (`XZ_OPT`), and `tar` (`TAPE`). Color also returns to `jq` output at the end of a pipeline such as `curl URL | jq .`.
+- **Tab completion**, Git commit signing, and Helix resolve `~` to the shell’s home directory again. Helix reads its configuration and workspace trust settings from `~/.config/helix`.
+- In **Vim**, `environ()` and `$VARIABLE` completion list the tab’s variables.
+
+#### Other Local Shell Fixes
+
+- **Merry** runs commands through the iOS local shell, so pipes, redirects, `ssh`, `scp`, and `ping` work.
+- Fixed file handle leaks, slow recursive `diff`, handling of `tail` options, `date` across daylight saving time changes, and commands that could miss a timeout or Ctrl-C.
+- **git and bat** size their pagers to the pane they run in.
+
+### Other Fixes
+
+- Closing a **Rex or Rootplex** Quick Look preview returns the keyboard to the terminal.
+- After you disconnect **Tailscale** in rootshell Only mode, the Connect card at the top of VPN settings turns it back on.
+
 ## 1.0.20-197 - December 18, 2026
 
 ### Terminal Keyboard Layouts
