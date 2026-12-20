@@ -186,6 +186,7 @@ extension MainView {
                     get: { showingTabSwitcher && !tabSidebarIsDocked },
                     set: { newValue in if !newValue { showingTabSwitcher = false } }
                 ),
+                leavesSideRailLive: showsDuoSideRail,
                 themeColors: sheetTheme.themeColors,
                 accentColor: sheetTheme.accentColor,
                 colorScheme: sheetTheme.colorScheme,

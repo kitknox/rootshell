@@ -132,6 +132,9 @@ extension MainView {
             staysOpenOnSelect: tabSidebarStaysOpenOnSelect,
             isDocked: isDocked,
             dockedBottomClearance: dockedBottomClearance,
+            // The floating panel hands the rail all its actions; beside a docked
+            // column the rail keeps the window's own.
+            railActions: !showsDuoSideRail ? .none : isDocked ? .newTabAndSettings : .all,
             canPin: canPinTabSidebar,
             isPinned: tabSidebarIsDocked,
             onTogglePin: { actions.main.tabSidebarPinned.toggle() },

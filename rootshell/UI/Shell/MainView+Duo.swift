@@ -149,57 +149,11 @@ extension MainView {
                 ))
                 .toolbarVisibility(showsDuoSideRail ? .visible : .hidden, for: .navigationBar)
                 .toolbar {
-                    if showsDuoSideRail {
-                        // Replace the tab item if UIKit drops it after a fold.
-                        if duoTabItemGeneration.isMultiple(of: 2) {
-                            duoMainRailItems(showsTerminalWidth: showsTerminalWidth)
-                        } else {
-                            duoMainRailItems(showsTerminalWidth: showsTerminalWidth)
-                        }
-                    }
-                    if duoTabletopAvailable && showsDuoSideRail {
-                        ToolbarOverflowMenu {
-                            Toggle("Tabletop Mode", isOn: duoTabletopBinding)
-                        }
-                    }
-                    // The open panel's actions, in place of its own small header buttons.
-                    if fileManagerActionsInRail, let model = fileManagerModel {
-                        FileManagerRailItems(
-                            manager: model,
-                            presentation: fileManagerPresentation,
-                            onSwitchPresentation: { switchFileManagerPresentation($0) },
-                            onClose: { closeFileManager() }
-                        )
-                    } else if gitDiffActionsInRail, let store = gitDiffStore {
-                        GitDiffRailItems(
-                            store: store,
-                            presentation: gitDiffPresentation,
-                            onSwitchPresentation: { switchGitDiffPresentation($0) },
-                            onCollapse: gitDiffPresentation == .overlay ? { setGitDiffCollapsed(true) } : nil,
-                            onClose: { closeGitDiff() }
-                        )
-                    }
-                    // A focused web page's controls, so its own bar keeps only the address.
-                    if paneActionsInRail, let browser = focusedBrowserPane {
-                        BrowserRailItems(pane: browser, offersWideView: wideViewCandidate === browser)
-                    }
-                    #if !CHINA_BUILD
-                    if httpCaptureActionsInRail, let model = httpCaptureModel {
-                        HTTPCaptureRailItems(
-                            model: model,
-                            presentation: httpCapturePresentation,
-                            onSwitchPresentation: { switchHTTPCapturePresentation($0) },
-                            onClose: { closeHTTPCapture() }
-                        )
-                    }
-                    #endif
-                    if agentInboxActionsInRail {
-                        AgentInboxRailItems(
-                            model: agentInboxModel,
-                            presentation: agentInboxPresentation,
-                            onSwitchPresentation: { switchAgentInboxPresentation($0) },
-                            onClose: { closeAgentInbox() }
-                        )
+                    // The floating tab sidebar covers the workspace, so it owns the rail.
+                    if tabSidebarActionsInRail {
+                        tabSidebarRailItems
+                    } else {
+                        duoWorkspaceRailItems(showsTerminalWidth: showsTerminalWidth)
                     }
                 }
         } else {
@@ -210,7 +164,107 @@ extension MainView {
         #endif
     }
 
+    /// The floating tab sidebar's actions move into the rail, which stays live
+    /// beside it (`TabSidebarModifier.leavesSideRailLive`).
+    var tabSidebarActionsInRail: Bool {
+        showsDuoSideRail && showingTabSwitcher && !tabSidebarIsDocked
+    }
+
     #if !targetEnvironment(macCatalyst) && !os(visionOS)
+    @available(iOS 27.1, *)
+    @ToolbarContentBuilder
+    private func duoWorkspaceRailItems(showsTerminalWidth: Bool) -> some ToolbarContent {
+        if showsDuoSideRail {
+            // Replace the tab item if UIKit drops it after a fold.
+            if duoTabItemGeneration.isMultiple(of: 2) {
+                duoMainRailItems(showsTerminalWidth: showsTerminalWidth)
+            } else {
+                duoMainRailItems(showsTerminalWidth: showsTerminalWidth)
+            }
+        }
+        if duoTabletopAvailable && showsDuoSideRail {
+            ToolbarOverflowMenu {
+                Toggle("Tabletop Mode", isOn: duoTabletopBinding)
+            }
+        }
+        // The open panel's actions, in place of its own small header buttons.
+        if fileManagerActionsInRail, let model = fileManagerModel {
+            FileManagerRailItems(
+                manager: model,
+                presentation: fileManagerPresentation,
+                onSwitchPresentation: { switchFileManagerPresentation($0) },
+                onClose: { closeFileManager() }
+            )
+        } else if gitDiffActionsInRail, let store = gitDiffStore {
+            GitDiffRailItems(
+                store: store,
+                presentation: gitDiffPresentation,
+                onSwitchPresentation: { switchGitDiffPresentation($0) },
+                onCollapse: gitDiffPresentation == .overlay ? { setGitDiffCollapsed(true) } : nil,
+                onClose: { closeGitDiff() }
+            )
+        }
+        // A focused web page's controls, so its own bar keeps only the address.
+        if paneActionsInRail, let browser = focusedBrowserPane {
+            BrowserRailItems(pane: browser, offersWideView: wideViewCandidate === browser)
+        }
+        #if !CHINA_BUILD
+        if httpCaptureActionsInRail, let model = httpCaptureModel {
+            HTTPCaptureRailItems(
+                model: model,
+                presentation: httpCapturePresentation,
+                onSwitchPresentation: { switchHTTPCapturePresentation($0) },
+                onClose: { closeHTTPCapture() }
+            )
+        }
+        #endif
+        if agentInboxActionsInRail {
+            AgentInboxRailItems(
+                model: agentInboxModel,
+                presentation: agentInboxPresentation,
+                onSwitchPresentation: { switchAgentInboxPresentation($0) },
+                onClose: { closeAgentInbox() }
+            )
+        }
+    }
+
+    /// Close leads in its own group, like a sheet's rail; the rest are the
+    /// header buttons the sidebar drops (`VerticalTabSidebar.RailActions.all`).
+    @available(iOS 27.1, *)
+    @ToolbarContentBuilder
+    private var tabSidebarRailItems: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(String(localized: "Close Tab Switcher", comment: "Duo rail button"), systemImage: "xmark") {
+                dismissTabSidebar()
+            }
+            .labelStyle(.iconOnly)
+        }
+        .visibilityPriority(.high)
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Open Connections", systemImage: "plus") {
+                dismissTabSidebar()
+                addNewTab()
+            }
+            .labelStyle(.iconOnly)
+        }
+        .visibilityPriority(.high)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Tab Exposé", systemImage: "rectangle.grid.2x2") {
+                dismissTabSidebar()
+                toggleTabExpose()
+            }
+            .labelStyle(.iconOnly)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Settings", systemImage: "gearshape") {
+                dismissTabSidebar()
+                requestSettingsPresentation()
+            }
+            .labelStyle(.iconOnly)
+        }
+        .visibilityPriority(.high)
+    }
     private var duoTabletopBinding: Binding<Bool> {
         Binding(get: { !duoTabletopDisabled }, set: { duoTabletopDisabled = !$0 })
     }

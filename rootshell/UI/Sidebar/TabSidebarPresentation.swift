@@ -45,6 +45,8 @@ extension Notification.Name {
 
 struct TabSidebarModifier<SidebarContent: View>: ViewModifier {
     @Binding var showSidebar: Bool
+    /// The Duo side rail carries the sidebar's actions, so it stays live beside the panel.
+    var leavesSideRailLive = false
 
     let themeColors: SheetThemeColors?
     let accentColor: Color?
@@ -70,6 +72,7 @@ struct TabSidebarModifier<SidebarContent: View>: ViewModifier {
             .overlay {
                 TabSidebarUIKitOverlay(
                     showSidebar: $showSidebar,
+                    leavesSideRailLive: leavesSideRailLive,
                     themeColors: themeColors,
                     accentColor: accentColor,
                     colorScheme: colorScheme,
@@ -88,6 +91,7 @@ struct TabSidebarModifier<SidebarContent: View>: ViewModifier {
 
 private struct TabSidebarUIKitOverlay<SidebarContent: View>: UIViewControllerRepresentable {
     @Binding var showSidebar: Bool
+    let leavesSideRailLive: Bool
     let themeColors: SheetThemeColors?
     let accentColor: Color?
     let colorScheme: ColorScheme?
@@ -129,6 +133,7 @@ private struct TabSidebarUIKitOverlay<SidebarContent: View>: UIViewControllerRep
         let onClose = makeOnCloseAction()
         let controller = installer.overlayController
         controller.onClose = onClose
+        controller.uncoversFarSafeArea = leavesSideRailLive
 
         controller.update(
             isPresented: showSidebar,

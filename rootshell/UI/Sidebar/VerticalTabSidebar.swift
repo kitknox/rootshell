@@ -259,6 +259,9 @@ struct VerticalTabSidebar: View {
     /// Docked only: clearance for the keyboard or toolbar, since the sidebar
     /// ignores the keyboard safe area (see MainView.dockedSidebarBottomClearance).
     var dockedBottomClearance = DockedClearance()
+    /// What the window's side rail (iPhone Duo) already offers; the header leaves it out.
+    enum RailActions { case none, newTabAndSettings, all }
+    var railActions = RailActions.none
     /// iPad/Catalyst only.
     let canPin: Bool
     let isPinned: Bool
@@ -368,9 +371,10 @@ struct VerticalTabSidebar: View {
 
     @State private var showingAppearance = false
 
-    /// Duplicates the top bar's actions only when it is hidden or obscured (iPhone).
+    /// Duplicates the top bar's actions only when it is hidden or obscured (iPhone),
+    /// unless the side rail carries them.
     private var showsHeaderActionButtons: Bool {
-        tabBarHidden || usesCompactLayout
+        railActions != .all && (tabBarHidden || usesCompactLayout)
     }
 
     /// Rendering only; detection has its own toggle. (id=agent-attention)
@@ -575,8 +579,19 @@ struct VerticalTabSidebar: View {
 
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
-                header
-                searchField(rows: rows, proxy: proxy)
+                if searchRowHoldsHeader {
+                    HStack(spacing: 4) {
+                        searchField(rows: rows, proxy: proxy)
+                        headerToggleButtons
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.top, 8)
+                    .contentShape(Rectangle())
+                    .gesture(dismissDragGesture(minimumDistance: 10))
+                } else {
+                    header
+                    searchField(rows: rows, proxy: proxy)
+                }
                 agentSummaryBar
 
                 Divider()
@@ -856,19 +871,30 @@ struct VerticalTabSidebar: View {
         }
     }
 
+    /// The phone panel's Close is in the side rail, so the grabber and the
+    /// header's own row go; its toggles join the search row.
+    private var searchRowHoldsHeader: Bool {
+        usesCompactLayout && !isDocked && railActions == .all
+    }
+
+    @ViewBuilder
+    private var headerToggleButtons: some View {
+        headerButton(tabBarHidden ? "eye.slash" : "eye", help: "Show or hide the top tab bar") {
+            NotificationCenter.default.post(name: .toggleTabBar, object: nil)
+        }
+
+        headerButton("textformat.size", help: "Text size, button size and row layout") {
+            showingAppearance = true
+        }
+        // UIKit-presented for the reason `AnchoredUsagePopover` gives.
+        .background(AnchoredUsagePopover(isPresented: $showingAppearance) {
+            SidebarAppearancePopover()
+        })
+    }
+
     private var headerRow: some View {
         HStack(spacing: 4) {
-            headerButton(tabBarHidden ? "eye.slash" : "eye", help: "Show or hide the top tab bar") {
-                NotificationCenter.default.post(name: .toggleTabBar, object: nil)
-            }
-
-            headerButton("textformat.size", help: "Text size, button size and row layout") {
-                showingAppearance = true
-            }
-            // UIKit-presented for the reason `AnchoredUsagePopover` gives.
-            .background(AnchoredUsagePopover(isPresented: $showingAppearance) {
-                SidebarAppearancePopover()
-            })
+            headerToggleButtons
 
             if canPin {
                 headerButton(
@@ -884,20 +910,26 @@ struct VerticalTabSidebar: View {
                 .layoutPriority(-1)
 
             if showsHeaderActionButtons {
-                headerButton("gearshape", action: onOpenSettings)
+                if railActions == .none {
+                    headerButton("gearshape", action: onOpenSettings)
+                }
 
                 // Vertical-tabs-only users have no tab bar band to pull down.
                 headerButton("rectangle.grid.2x2", help: "Tab Exposé", action: onExposeRequested)
 
-                headerButton("plus", action: onNewTab)
-                    .background {
-                        if let previewAnchors {
-                            TabHoverPreviewAnchor(tabID: nil, source: .sidebar, registry: previewAnchors)
+                if railActions == .none {
+                    headerButton("plus", action: onNewTab)
+                        .background {
+                            if let previewAnchors {
+                                TabHoverPreviewAnchor(tabID: nil, source: .sidebar, registry: previewAnchors)
+                            }
                         }
-                    }
+                }
             }
 
-            headerButton("xmark", action: onDismiss)
+            if railActions != .all {
+                headerButton("xmark", action: onDismiss)
+            }
         }
         .padding(.leading, 16)
         // List inset + row inset, to share the rows' trailing rail.

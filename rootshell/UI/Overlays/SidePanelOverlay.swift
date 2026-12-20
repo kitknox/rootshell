@@ -168,8 +168,22 @@ class SidePanelOverlayViewController: UIViewController {
 
     var onClose: (() -> Void)?
 
+    /// Leaves the far-side safe area undimmed and live, for a panel whose
+    /// actions move into the side rail there (iPhone Duo).
+    var uncoversFarSafeArea = false {
+        didSet { if oldValue != uncoversFarSafeArea { viewIfLoaded?.setNeedsLayout() } }
+    }
+    private var backdropFarEdgeConstraint: NSLayoutConstraint?
+    /// Behind the backdrop, so it only sees the uncovered column: a tap there
+    /// dismisses unless it lands on one of the rail's controls.
+    private let uncoveredTapCatcher = SidePanelUncoveredTapCatcher()
+
     private var usesCompactLayout: Bool {
         view.traitCollection.horizontalSizeClass != .regular
+    }
+
+    override func loadView() {
+        view = SidePanelOverlayRootView()
     }
 
     override func viewDidLoad() {
@@ -179,6 +193,11 @@ class SidePanelOverlayViewController: UIViewController {
         view.isOpaque = false
         view.isUserInteractionEnabled = false
         view.insetsLayoutMarginsFromSafeArea = false
+
+        uncoveredTapCatcher.translatesAutoresizingMaskIntoConstraints = false
+        uncoveredTapCatcher.isHidden = true
+        uncoveredTapCatcher.addTarget(self, action: #selector(handleBackdropTap), for: .touchUpInside)
+        view.addSubview(uncoveredTapCatcher)
 
         backdropView.translatesAutoresizingMaskIntoConstraints = false
         backdropView.backgroundColor = UIColor.black.withAlphaComponent(0.5)
@@ -206,7 +225,8 @@ class SidePanelOverlayViewController: UIViewController {
         let widthConstraint = hostingController.view.widthAnchor.constraint(equalToConstant: effectiveWidth)
         self.widthConstraint = widthConstraint
 
-        // Anchor the panel to its edge; the backdrop always fills the view.
+        // Anchor the panel to its edge; the backdrop fills the view up to
+        // `uncoversFarSafeArea`'s column.
         let horizontalAnchor: NSLayoutConstraint
         switch edge {
         case .leading:
@@ -214,10 +234,18 @@ class SidePanelOverlayViewController: UIViewController {
         case .trailing:
             horizontalAnchor = hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         }
+        let backdropLeading = backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
+        let backdropTrailing = backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        backdropFarEdgeConstraint = edge == .leading ? backdropTrailing : backdropLeading
 
         NSLayoutConstraint.activate([
-            backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            uncoveredTapCatcher.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            uncoveredTapCatcher.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            uncoveredTapCatcher.topAnchor.constraint(equalTo: view.topAnchor),
+            uncoveredTapCatcher.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            backdropLeading,
+            backdropTrailing,
             backdropView.topAnchor.constraint(equalTo: view.topAnchor),
             backdropView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
@@ -347,6 +375,12 @@ class SidePanelOverlayViewController: UIViewController {
         if widthConstraint?.constant != effectiveWidth {
             widthConstraint?.constant = effectiveWidth
         }
+        let farInset = uncoversFarSafeArea ? oppositeSafeAreaInset : 0
+        let farConstant = edge == .leading ? -farInset : farInset
+        if backdropFarEdgeConstraint?.constant != farConstant {
+            backdropFarEdgeConstraint?.constant = farConstant
+        }
+        uncoveredTapCatcher.isHidden = !uncoversFarSafeArea
     }
 
     @objc
@@ -496,6 +530,29 @@ class SidePanelOverlayViewController: UIViewController {
         guard unmountsContentWhenHidden, hostsLiveContent, !currentPresented else { return }
         hostingController.rootView = AnyView(EmptyView())
         hostsLiveContent = false
+    }
+}
+
+/// Lets the window's own controls beneath it (the side rail's items) take their taps.
+private final class SidePanelUncoveredTapCatcher: UIControl {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard super.point(inside: point, with: event),
+              let content = window?.rootViewController?.view,
+              !isDescendant(of: content) else { return false }
+        var hit = content.hitTest(convert(point, to: content), with: event)
+        while let view = hit {
+            if view is UIControl { return false }
+            hit = view.superview
+        }
+        return true
+    }
+}
+
+/// Points the backdrop and panel leave uncovered reach the window beneath.
+private final class SidePanelOverlayRootView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
     }
 }
 
