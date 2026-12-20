@@ -318,24 +318,37 @@ nonisolated final class SSHKeyParser {
         }
 
         let firstByte = derData[offset]
+        let length: Int
+        let contentOffset: Int
 
         if firstByte & 0x80 == 0 {
             // Short form: length is in the first byte
-            return (Int(firstByte), offset + 1)
+            length = Int(firstByte)
+            contentOffset = offset + 1
         } else {
-            // Long form: first byte tells us how many bytes encode the length
+            // Long form: at most 4 length bytes keeps the value non-negative; 0x80 (indefinite) is not DER.
             let numLengthBytes = Int(firstByte & 0x7F)
-            guard offset + 1 + numLengthBytes <= derData.count else {
+            guard numLengthBytes >= 1, numLengthBytes <= 4 else {
+                throw ParserError.parseError("Unsupported ASN.1 length encoding")
+            }
+            guard numLengthBytes <= derData.count - offset - 1 else {
                 throw ParserError.parseError("Truncated ASN.1 long length")
             }
 
-            var length = 0
+            var value = 0
             for i in 0..<numLengthBytes {
-                length = (length << 8) | Int(derData[offset + 1 + i])
+                value = (value << 8) | Int(derData[offset + 1 + i])
             }
-
-            return (length, offset + 1 + numLengthBytes)
+            length = value
+            contentOffset = offset + 1 + numLengthBytes
         }
+
+        // Callers add length to contentOffset, so it must fit in what remains.
+        guard length <= derData.count - contentOffset else {
+            throw ParserError.parseError("ASN.1 length exceeds data")
+        }
+
+        return (length, contentOffset)
     }
 
     private static func parseASN1Integer(derData: Data, offset: Int) throws -> (Data, Int) {
