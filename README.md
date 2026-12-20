@@ -63,6 +63,7 @@ rootshell is **completely free** with no ads, subscriptions, or in-app purchases
 
 ```bash
 brew tap kitknox/rootshell
+brew trust --cask kitknox/rootshell/rootshell
 brew install --cask rootshell
 ```
 
