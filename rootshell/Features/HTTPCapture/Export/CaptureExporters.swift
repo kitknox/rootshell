@@ -103,7 +103,35 @@ nonisolated enum CaptureMessageExport {
 // MARK: - HAR
 
 nonisolated enum CaptureHAR {
-    static let sensitiveHeaders: Set<String> = ["authorization", "proxy-authorization", "cookie", "set-cookie"]
+    private static let sensitiveHeaders: Set<String> = [
+        "authorization", "proxy-authorization", "cookie", "cookie2", "set-cookie", "set-cookie2",
+        "api-key", "apikey", "x-api-key", "x-apikey", "x-auth-token", "x-access-token",
+        "x-csrf-token", "x-xsrf-token", "x-amz-security-token", "x-amz-sso_bearer_token", "private-token",
+    ]
+    private static let sensitiveParameters: Set<String> = [
+        "access_token", "refresh_token", "id_token", "token", "auth_token", "oauth_token",
+        "api_key", "api-key", "apikey", "key", "code", "client_secret", "password",
+        "csrf_token", "xsrf_token", "signature", "sig", "x-amz-signature", "x-amz-security-token",
+    ]
+
+    private static func sanitizedURL(_ value: String) -> String {
+        guard var url = URLComponents(string: value) else { return "" }
+        url.user = nil
+        url.password = nil
+        // OAuth redirects can also carry credentials in the fragment.
+        url.fragment = nil
+        // Preserve escaping and duplicate fields while matching decoded names.
+        if let items = url.percentEncodedQueryItems {
+            url.percentEncodedQueryItems = items.map { item in
+                guard let name = item.name.removingPercentEncoding,
+                      !sensitiveParameters.contains(name.lowercased()) else {
+                    return URLQueryItem(name: item.name, value: "REDACTED")
+                }
+                return item
+            }
+        }
+        return url.string ?? ""
+    }
 
     struct Body: Sendable {
         var request: Data?
@@ -131,16 +159,26 @@ nonisolated enum CaptureHAR {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let headers = { (list: [CaptureHeader]) -> [[String: String]] in
-            list.regular
-                .filter { !sanitize || !sensitiveHeaders.contains($0.name.lowercased()) }
-                .map { ["name": $0.name, "value": $0.value] }
+            list.regular.compactMap { header in
+                var value = header.value
+                if sanitize {
+                    let name = header.name.lowercased()
+                    if sensitiveHeaders.contains(name) { return nil }
+                    if ["location", "content-location", "referer", "referrer"].contains(name) {
+                        value = sanitizedURL(value)
+                    }
+                }
+                return ["name": header.name, "value": value]
+            }
         }
-        let query = (tx.components?.queryItems ?? []).map { ["name": $0.name, "value": $0.value ?? ""] }
+        let url = sanitize ? sanitizedURL(tx.url) : tx.url
+        let query = (URLComponents(string: url)?.queryItems ?? []).map { ["name": $0.name, "value": $0.value ?? ""] }
+        let responseHeaders = headers(tx.responseHeaders)
         let httpVersion = tx.proto.isEmpty ? "HTTP/1.1" : tx.proto
 
         var request: [String: Any] = [
             "method": tx.method,
-            "url": tx.url,
+            "url": url,
             "httpVersion": httpVersion,
             "cookies": [] as [Any],
             "headers": headers(tx.requestHeaders),
@@ -180,9 +218,9 @@ nonisolated enum CaptureHAR {
             "statusText": tx.reasonPhrase ?? "",
             "httpVersion": tx.responseProto ?? httpVersion,
             "cookies": [] as [Any],
-            "headers": headers(tx.responseHeaders),
+            "headers": responseHeaders,
             "content": content,
-            "redirectURL": tx.responseHeaders.first("location") ?? "",
+            "redirectURL": responseHeaders.first { $0["name"]?.lowercased() == "location" }?["value"] ?? "",
             "headersSize": -1,
             "bodySize": tx.responseBytes,
         ]
