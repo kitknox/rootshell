@@ -80,6 +80,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case aiTextSize
     case mcpServer
     case voiceAgent
+    case softwareUpdates
     case iCloudSync
     case backupRestore
     case syncedGroups
@@ -381,6 +382,9 @@ extension SettingsSearchDestination {
         case .voiceAgent:
             Meta(section: .aiAssistant, title: String(localized: "Voice Agent"), systemImage: "waveform",
                  keywords: ["voice", "gemini", "audio", "speech"])
+        case .softwareUpdates:
+            Meta(section: .general, title: String(localized: "Software Updates"), systemImage: "arrow.triangle.2.circlepath",
+                 keywords: ["sparkle", "check for updates", "review update", "version", "release notes", "last checked"])
         case .iCloudSync:
             Meta(section: .general, title: String(localized: "iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud",
                  keywords: ["sync", "cloudkit", "backup"])
@@ -455,7 +459,7 @@ extension SettingsSearchDestination {
             #else
             return SearchBuild.isStandalone && SearchBuild.isCatalyst
             #endif
-        case .localShell, .localSSHAgent, .externalSSHAgents:
+        case .localShell, .localSSHAgent, .externalSSHAgents, .softwareUpdates:
             return SearchBuild.isStandalone && SearchBuild.isCatalyst
         case .backgroundEffectSidebar:
             // Phones are filtered per search; see `isShownOnCurrentDisplay`.
@@ -498,7 +502,7 @@ extension SettingsSection {
         case .connections: ["ssh", "cloud", "hosts", "tmux", "vnc", "screen sharing", "remote desktop", "storage", "s3"]
         case .aiAssistant: ["providers", "mcp", "agent", "text size"]
         case .general: ["privacy", "data", "icloud", "location", "sync", "live activity",
-                        "notifications", "sound", "bell", "reminders", "updates"]
+                        "notifications", "sound", "bell", "reminders"]
         case .vpn: ["networking", "tunnel", "tailscale", "tailnet", "headscale", "coordination server", "auth key", "pre-auth key", "wireguard", "disconnect", "dns servers",
                     "route exclusions", "split tunnel", "cidr", "auto recovery", "reconnect", "debug"]
         case .about: ["version", "acknowledgements", "licenses"]
@@ -1282,10 +1286,14 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["audio", "reminders"]),
             row("volume", String(localized: "Volume"), in: .general, icon: "speaker.wave.3",
                 keywords: ["sound level", "bell volume"]),
-            row("updates-automatic", String(localized: "Automatically Check for Updates"), in: .general, icon: "arrow.down.circle",
-                keywords: ["sparkle", "update", "check interval", "daily", "weekly"], available: isStandaloneMac),
-            row("updates-check-now", String(localized: "Check for Updates Now"), in: .general, icon: "arrow.clockwise.circle",
-                keywords: ["update", "check now", "version"], available: isStandaloneMac),
+
+            // MARK: Software Updates
+            row("updates-automatic", String(localized: "Automatic Updates"), in: .softwareUpdates, icon: "arrow.down.app",
+                keywords: ["automatically check for updates", "download and install", "notify me", "install on quit"]),
+            row("updates-interval", String(localized: "Check Interval"), in: .softwareUpdates, icon: "calendar.badge.clock",
+                keywords: ["schedule", "frequency", "hourly", "daily", "weekly"]),
+            row("updates-check-now", String(localized: "Check for Updates…"), in: .softwareUpdates, icon: "arrow.clockwise.circle",
+                keywords: ["check now", "review update", "try again"]),
         ]
     }
 }
@@ -1486,6 +1494,12 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
     case .voiceAgent:
         #if !CHINA_BUILD
         VoiceAgentSettingsView()
+        #else
+        EmptyView()
+        #endif
+    case .softwareUpdates:
+        #if STANDALONE && targetEnvironment(macCatalyst)
+        SoftwareUpdatesView()
         #else
         EmptyView()
         #endif
