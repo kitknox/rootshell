@@ -246,8 +246,19 @@ extension MainView {
     /// Draggable HUDs. Laid over the docked sidebar and the terminal column so
     /// they can be dragged across both.
     @ViewBuilder
-    func floatingHUDOverlays() -> some View {
+    func floatingHUDOverlays(theme: ResolvedTabBarTheme) -> some View {
         Group {
+            // The front display's tab-switch pill, under the camera and
+            // clear of where swipes start.
+            if tabIndicatorUsesPill, tabIndicator.isShowing, !showsHorizontalTabs {
+                tabIndicatorOverlay(compact: true, theme: theme)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
             // Search overlay for focused terminal
             searchOverlay
 
@@ -1475,7 +1486,7 @@ extension MainView {
         }
         // Above the docked column's zIndex, so HUDs can float over the sidebar.
         .overlay(alignment: .leading) {
-            floatingHUDOverlays()
+            floatingHUDOverlays(theme: theme)
                 .modifier(DuoControlClearance())
                 // On Duo's front display in Side Rail mode the terminal canvas
                 // extends to the vertical screen edges, stripping safe area

@@ -495,7 +495,7 @@ extension MainView {
         if tabsModel.isRapidTabSwitching {
             let shouldSuppressIndicator = tabIndicator.consumeSuppressHiddenIndicator()
             if !showsHorizontalTabs && terminals.count > 1 && !shouldSuppressIndicator {
-                tabIndicator.showBriefly()
+                tabIndicator.showBriefly(holding: tabIndicatorHold)
             }
             return
         }
@@ -621,7 +621,7 @@ extension MainView {
         // vertical tab sidebar that is already visible.
         let shouldSuppressIndicator = tabIndicator.consumeSuppressHiddenIndicator()
         if !showsHorizontalTabs && terminals.count > 1 && !shouldSuppressIndicator {
-            tabIndicator.showBriefly()
+            tabIndicator.showBriefly(holding: tabIndicatorHold)
         }
 
         // Tab-switch occlusion + focus backstop. The imperative setOcclusion(true)

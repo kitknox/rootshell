@@ -26,7 +26,7 @@ import SwiftUI
     @ObservationIgnored private var hideTask: Task<Void, Never>?
 
     /// Show the tab indicator overlay briefly when switching tabs with tab bar hidden
-    func showBriefly() {
+    func showBriefly(holding hold: Duration = .milliseconds(1500)) {
         // Cancel any existing dismiss task
         hideTask?.cancel()
 
@@ -37,7 +37,7 @@ import SwiftUI
 
         // Schedule auto-hide after delay
         hideTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_500_000_000) // 1.5 seconds
+            try? await Task.sleep(for: hold)
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.3)) {
                 self?.isShowing = false

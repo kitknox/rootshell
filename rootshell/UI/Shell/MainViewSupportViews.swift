@@ -171,6 +171,8 @@ struct TabIndicatorOverlay: View {
     let tmuxBadgePalette: TmuxTabBadgePalette
     /// Appearance of the themed terminal, for panes with no live color.
     let terminalScheme: ColorScheme?
+    /// The slim one-row pill for the Duo front display.
+    var compact = false
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var paneBackgroundRevision = 0
@@ -200,33 +202,21 @@ struct TabIndicatorOverlay: View {
     var body: some View {
         // A recolored pane re-resolves the logo.
         let _ = paneBackgroundRevision
-        VStack(spacing: 12) {
-            // Tab title with optional keyboard shortcut
-            if let tab {
-                TabTitleLine(
-                    tab: tab,
-                    allTabs: allTabs,
-                    tmuxBadgePalette: tmuxBadgePalette,
-                    keyboardShortcut: keyboardShortcut,
-                    surfaceScheme: { surfaceScheme(under: $0) }
-                )
-            } else {
-                Text("Terminal")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
+        Group {
+            if compact { pill } else { card }
+        }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: .terminalPaneBackgroundDidChange) {
+                paneBackgroundRevision &+= 1
             }
+        }
+    }
 
-            // Position indicator dots
+    private var card: some View {
+        VStack(spacing: 12) {
+            titleLine(font: .system(size: 16, weight: .semibold), logoSize: 14, shortcut: keyboardShortcut)
             if totalCount > 1 {
-                HStack(spacing: 6) {
-                    ForEach(0..<totalCount, id: \.self) { index in
-                        Circle()
-                            .fill(index == currentIndex ? Color.white : Color.white.opacity(0.4))
-                            .frame(width: index == currentIndex ? 8 : 6, height: index == currentIndex ? 8 : 6)
-                            .animation(.easeInOut(duration: 0.15), value: currentIndex)
-                    }
-                }
+                positionDots(size: 6, currentSize: 8, spacing: 6)
             }
         }
         .padding(.horizontal, 24)
@@ -240,9 +230,61 @@ struct TabIndicatorOverlay: View {
                 )
         )
         .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
-        .task {
-            for await _ in NotificationCenter.default.notifications(named: .terminalPaneBackgroundDidChange) {
-                paneBackgroundRevision &+= 1
+    }
+
+    /// One row: title, then dots while they stay short, else "3/7".
+    private var pill: some View {
+        HStack(spacing: 8) {
+            titleLine(font: .system(size: 13, weight: .semibold), logoSize: 12, shortcut: nil)
+            if totalCount > 1 {
+                if totalCount <= 5 {
+                    positionDots(size: 5, currentSize: 6, spacing: 4)
+                } else {
+                    Text(verbatim: "\(currentIndex + 1)/\(totalCount)")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundColor(.white.opacity(0.7))
+                        .fixedSize()
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.3)))
+        )
+        .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 4)
+    }
+
+    @ViewBuilder
+    private func titleLine(font: Font, logoSize: CGFloat, shortcut: String?) -> some View {
+        if let tab {
+            TabTitleLine(
+                tab: tab,
+                allTabs: allTabs,
+                tmuxBadgePalette: tmuxBadgePalette,
+                keyboardShortcut: shortcut,
+                titleFont: font,
+                logoSize: logoSize,
+                surfaceScheme: { surfaceScheme(under: $0) }
+            )
+        } else {
+            Text("Terminal")
+                .font(font)
+                .foregroundColor(.white)
+                .lineLimit(1)
+        }
+    }
+
+    private func positionDots(size: CGFloat, currentSize: CGFloat, spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(0..<totalCount, id: \.self) { index in
+                Circle()
+                    .fill(index == currentIndex ? Color.white : Color.white.opacity(0.4))
+                    .frame(width: index == currentIndex ? currentSize : size,
+                           height: index == currentIndex ? currentSize : size)
+                    .animation(.easeInOut(duration: 0.15), value: currentIndex)
             }
         }
     }

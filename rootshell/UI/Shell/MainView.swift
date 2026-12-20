@@ -710,27 +710,16 @@ struct MainView: View {
                 // not the title — keeps the title read inside the overlay's body
                 // so per-tab title mutations don't invalidate MainView.body.
                 if tabIndicator.isShowing && !showsHorizontalTabs && tabRailInsets == nil
-                    && terminals.indices.contains(selectedTabIndex) {
-                    // Position/count/shortcut reflect navigable tabs; hidden
-                    // tmux windows are skipped, and grouped mode scopes this
-                    // to the active group.
-                    let visiblePosition = tabsModel.navigationIndex(of: terminals[selectedTabIndex].id)
-                        ?? selectedTabIndex
-                    TabIndicatorOverlay(
-                        tab: terminals[selectedTabIndex],
-                        allTabs: terminals,
-                        currentIndex: visiblePosition,
-                        totalCount: tabsModel.navigationTabs.count,
-                        keyboardShortcut: keyboardShortcut(for: visiblePosition),
-                        tmuxBadgePalette: TmuxTabBadgePalette(theme: resolvedTheme),
-                        terminalScheme: resolvedTheme.terminalSurfaceScheme
-                    )
+                    && !tabIndicatorUsesPill {
+                    tabIndicatorOverlay(compact: false, theme: resolvedTheme)
                     // Center over the terminal, not the window: the docked
                     // (pinned) tab sidebar consumes the leading edge and the
                     // AI agent sidebar the trailing edge.
                     .padding(.leading, dockedTabSidebarWidth(windowWidth: geometry.size.width))
                     .padding(.trailing, aiAgentSidebarCurrentWidth() + fileManagerSidebarCurrentWidth + httpCaptureDockedWidth
                         + agentInboxSidebarCurrentWidth + gitDiffSidebarCurrentWidth)
+                    // Display only: swipes that start on it must reach the terminal.
+                    .allowsHitTesting(false)
                     .transition(.opacity)
                 }
             }
