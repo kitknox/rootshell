@@ -577,9 +577,17 @@ private nonisolated struct JSONLayoutParser {
     var floating: [TmuxFloatingPane] = []
     var nodes = 0
 
+    /// Sizes stop at tmux's PANE_MAXIMUM. Offsets are tmux's `int`: move-pane
+    /// can push a floating pane past ±WINDOW_MAXIMUM. Both keep layout and
+    /// refloat arithmetic from overflowing.
+    static let sizes = 1...10_000
+    static let offsets = Int(Int32.min)...Int(Int32.max)
+
     static func box(_ object: [String: Any]) -> (width: Int, height: Int, x: Int, y: Int)? {
-        guard let width = object["w"] as? Int, width > 0, let height = object["h"] as? Int, height > 0,
-              let x = object["x"] as? Int, let y = object["y"] as? Int else { return nil }
+        guard let width = object["w"] as? Int, sizes.contains(width),
+              let height = object["h"] as? Int, sizes.contains(height),
+              let x = object["x"] as? Int, offsets.contains(x),
+              let y = object["y"] as? Int, offsets.contains(y) else { return nil }
         return (width, height, x, y)
     }
 

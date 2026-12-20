@@ -691,11 +691,20 @@ final class TmuxLayoutTests: XCTestCase {
             #"{"V":2,"L":{"t":"p","w":8,"h":2,"x":-1,"y":0,"i":0,"I":"%1"}}"#,
             #"{"V":2,"L":{"t":"p","w":8,"h":2,"x":0,"y":0,"i":0}}"#,
             #"{"V":2,"L":{"t":"h","w":8,"h":2,"x":0,"y":0,"c":[{"t":"p","w":4,"h":2,"x":0,"y":0,"I":"%1"},{"t":"p","w":3,"h":2,"x":5,"y":0,"I":"%1"}]}}"#,
+            // Out-of-range geometry would overflow refloat and equalize arithmetic.
+            #"{"V":2,"L":{"t":"p","w":9223372036854775807,"h":2,"x":0,"y":0,"i":0,"z":0,"I":"%1"}}"#,
+            #"{"V":2,"L":{"t":"p","w":8,"h":2,"x":-9223372036854775808,"y":0,"i":0,"z":0,"I":"%1"}}"#,
+            #"{"V":2,"L":{"t":"h","w":8,"h":2,"x":9223372036854775807,"y":0,"c":[{"t":"p","w":4,"h":2,"x":0,"y":0,"I":"%1"},{"t":"p","w":3,"h":2,"x":5,"y":0,"I":"%2"}]}}"#,
         ] {
             XCTAssertNil(TmuxWindowLayout.parse(bad), bad)
         }
         // A floating pane may hang off the window.
         XCTAssertEqual(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"h","w":80,"h":24,"x":0,"y":0,"c":[{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0,"I":"%1"},{"t":"p","w":20,"h":5,"x":-3,"y":-1,"i":1,"z":0,"I":"%2"}]}}"#)?.floating.first?.x, -3)
+        // move-pane can push one past tmux's WINDOW_MAXIMUM.
+        let far = try XCTUnwrap(TmuxWindowLayout.parse(#"{"V":2,"L":{"t":"h","w":80,"h":24,"x":0,"y":0,"c":[{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0,"I":"%1"},{"t":"p","w":20,"h":5,"x":10001,"y":-10001,"i":1,"z":0,"I":"%2"}]}}"#))
+        XCTAssertEqual(far.floating.first?.x, 10_001)
+        XCTAssertEqual(far.floating.first?.y, -10_001)
+        XCTAssertEqual(far.floating.first?.refloatCommand, "break-pane -d -W -s %2 -x 22 -y 7 -X 10000 -Y -10002")
         let legacy = try XCTUnwrap(TmuxWindowLayout.parse("b25d,80x24,0,0,0"))
         XCTAssertFalse(legacy.supportsFloating)
         XCTAssertEqual(legacy.tiled, pane(0, width: 80, height: 24))
