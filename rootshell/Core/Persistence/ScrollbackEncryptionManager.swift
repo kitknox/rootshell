@@ -15,14 +15,11 @@ final class ScrollbackEncryptionManager {
     // MARK: - Errors
 
     enum ScrollbackEncryptionError: LocalizedError {
-        case keyGenerationFailed
         case encryptionFailed(Error)
         case decryptionFailed(Error)
 
         var errorDescription: String? {
             switch self {
-            case .keyGenerationFailed:
-                return "Failed to generate or retrieve scrollback encryption key"
             case .encryptionFailed(let error):
                 return "Scrollback encryption failed: \(error.localizedDescription)"
             case .decryptionFailed(let error):
@@ -38,27 +35,15 @@ final class ScrollbackEncryptionManager {
             return cached
         }
 
-        // Try loading from Keychain
-        if let keyData = try? KeychainManager.shared.loadScrollbackEncryptionKey() {
-            let key = SymmetricKey(data: keyData)
-            cachedKey = key
-            Self.logger.debug("Loaded scrollback encryption key from Keychain")
-            return key
-        }
-
-        // Generate new key
-        let key = SymmetricKey(size: .bits256)
-        let keyData = key.withUnsafeBytes { Data($0) }
-
+        let key: SymmetricKey
         do {
-            try KeychainManager.shared.saveScrollbackEncryptionKey(keyData)
-        } catch {
-            Self.logger.error("Failed to save scrollback encryption key: \(error.localizedDescription)")
-            throw ScrollbackEncryptionError.keyGenerationFailed
+            key = SymmetricKey(data: try KeychainManager.shared.loadScrollbackEncryptionKey())
+        } catch KeychainManager.KeychainError.itemNotFound {
+            key = SymmetricKey(size: .bits256)
+            try KeychainManager.shared.saveScrollbackEncryptionKey(key.withUnsafeBytes { Data($0) })
         }
 
         cachedKey = key
-        Self.logger.info("Generated and saved new scrollback encryption key")
         return key
     }
 
@@ -87,6 +72,24 @@ final class ScrollbackEncryptionManager {
         } catch {
             throw ScrollbackEncryptionError.encryptionFailed(error)
         }
+    }
+
+    /// Missing and corrupt files have no replay. Other failures must defer saves.
+    func readEncryptedFile(at url: URL) throws -> Data? {
+        let combined: Data
+        do {
+            combined = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+        guard !combined.isEmpty else { return nil }
+        do {
+            return try decrypt(combined)
+        } catch ScrollbackEncryptionError.decryptionFailed(let error) {
+            Self.logger.warning("Deleting corrupted scrollback file: \(error.localizedDescription)")
+            try? FileManager.default.removeItem(at: url)
+        }
+        return nil
     }
 
     func decrypt(_ combined: Data) throws -> Data {

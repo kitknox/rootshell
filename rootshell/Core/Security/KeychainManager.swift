@@ -1045,23 +1045,10 @@ class KeychainManager {
 
         let status = SecItemAdd(query as CFDictionary, nil)
 
+        // Another process may have created the key since our lookup.
+        // Never replace a key that may already protect saved history.
         if status == errSecDuplicateItem {
-            // Upsert: update existing key
-            let searchQuery: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: scrollbackEncryptionService,
-                kSecAttrAccount as String: "default",
-                kSecAttrAccessGroup as String: accessGroup
-            ]
-            let attributes: [String: Any] = [
-                kSecValueData as String: keyData
-            ]
-            let updateStatus = SecItemUpdate(searchQuery as CFDictionary, attributes as CFDictionary)
-            guard updateStatus == errSecSuccess else {
-                Self.logger.error("saveScrollbackEncryptionKey update failed - Status: \(updateStatus)")
-                throw KeychainError.unexpectedStatus(updateStatus)
-            }
-            return
+            throw KeychainError.duplicateItem
         }
 
         guard status == errSecSuccess else {
@@ -1115,23 +1102,10 @@ class KeychainManager {
 
         let status = SecItemAdd(query as CFDictionary, nil)
 
+        // Another process may have created the key since our lookup.
+        // Never replace a key that may already protect saved history.
         if status == errSecDuplicateItem {
-            // Upsert: update existing key
-            let searchQuery: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: clipboardEncryptionService,
-                kSecAttrAccount as String: "default",
-                kSecAttrAccessGroup as String: accessGroup
-            ]
-            let attributes: [String: Any] = [
-                kSecValueData as String: keyData
-            ]
-            let updateStatus = SecItemUpdate(searchQuery as CFDictionary, attributes as CFDictionary)
-            guard updateStatus == errSecSuccess else {
-                Self.logger.error("saveClipboardEncryptionKey update failed - Status: \(updateStatus)")
-                throw KeychainError.unexpectedStatus(updateStatus)
-            }
-            return
+            throw KeychainError.duplicateItem
         }
 
         guard status == errSecSuccess else {

@@ -228,6 +228,7 @@ nonisolated final class TerminalSaveOrder: @unchecked Sendable {
         var entries: [UUID: Entry] = [:]
         var registrations: [UUID: UInt64] = [:]
         var registered: UInt64 = 0
+        var deferredRestores: Set<UUID> = []
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
     /// Held while one save writes its files.
@@ -249,7 +250,31 @@ nonisolated final class TerminalSaveOrder: @unchecked Sendable {
     }
 
     func registration(of uuid: UUID) -> UInt64? {
-        state.withLock { $0.registrations[uuid] }
+        state.withLock { $0.deferredRestores.contains(uuid) ? nil : $0.registrations[uuid] }
+    }
+
+    /// Block every save path, including work already gathered before the
+    /// failed read. Re-registering the UUID alone does not restore its history.
+    func setRestoreDeferred(_ deferred: Bool, for uuid: UUID) {
+        state.withLock { state in
+            if deferred {
+                state.deferredRestores.insert(uuid)
+                if state.registrations[uuid] != nil {
+                    state.registered &+= 1
+                    state.registrations[uuid] = state.registered
+                }
+            } else {
+                state.deferredRestores.remove(uuid)
+            }
+        }
+    }
+
+    func isRestoreDeferred(for uuid: UUID) -> Bool {
+        state.withLock { $0.deferredRestores.contains(uuid) }
+    }
+
+    func clearDeferredRestores() {
+        state.withLock { $0.deferredRestores.removeAll() }
     }
 
     /// Registers a capture right after it was taken. From then on no older
@@ -259,7 +284,7 @@ nonisolated final class TerminalSaveOrder: @unchecked Sendable {
     /// have been read last.
     func accept(_ uuid: UUID, capture: UInt64, registration: UInt64) -> Standing {
         state.withLock { state in
-            guard state.registrations[uuid] == registration else { return .superseded }
+            guard !state.deferredRestores.contains(uuid), state.registrations[uuid] == registration else { return .superseded }
             var entry = state.entries[uuid] ?? Entry()
             guard capture > entry.accepted else { return .superseded }
             let pending = entry.accepted != entry.onDisk
@@ -284,7 +309,8 @@ nonisolated final class TerminalSaveOrder: @unchecked Sendable {
     func beginWrite(_ uuid: UUID, capture: UInt64, registration: UInt64) -> Bool {
         writing.lock()
         let mayWrite = state.withLock { state in
-            state.registrations[uuid] == registration && state.entries[uuid]?.accepted == capture
+            !state.deferredRestores.contains(uuid) && state.registrations[uuid] == registration
+                && state.entries[uuid]?.accepted == capture
         }
         if !mayWrite { writing.unlock() }
         return mayWrite

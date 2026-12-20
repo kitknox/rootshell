@@ -46,10 +46,10 @@ nonisolated struct ClipboardEntry: Codable, Identifiable, Equatable, Sendable {
     private(set) var byteCount: Int
     private(set) var preview: String
 
-    init(text: String, source: Source) {
+    init(text: String, source: Source, capturedAt: Date = Date()) {
         self.id = UUID()
         self.text = text
-        self.createdAt = Date()
+        self.createdAt = capturedAt
         self.lastUsedAt = self.createdAt
         self.source = source
         self.pinned = false
@@ -246,9 +246,10 @@ final class ClipboardHistoryManager {
     private let store = ClipboardHistoryStore()
     private var settingsLoaded = false
     private var isLoaded = false
+    private var isLoading = false
     /// Captures arriving before the initial store load; replayed after load so
     /// an early capture can't clobber the file with a one-entry store.
-    private var pendingRecords: [(text: String, source: ClipboardEntry.Source)] = []
+    private var pendingRecords: [(text: String, source: ClipboardEntry.Source, capturedAt: Date)] = []
     private var saveDebounceTask: Task<Void, Never>?
     private var lifecycleObservers: [NSObjectProtocol] = []
 
@@ -260,6 +261,16 @@ final class ClipboardHistoryManager {
         SettingsRefreshHub.shared.register(keys: Self.ownedKeys) { [weak self] keys in
             self?.reload(keys: keys)
         }
+
+        lifecycleObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.willEnterForegroundNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.loadHistoryIfNeeded() }
+            }
+        )
 
         lifecycleObservers.append(
             NotificationCenter.default.addObserver(
@@ -289,20 +300,34 @@ final class ClipboardHistoryManager {
             return
         }
 
+        loadHistoryIfNeeded()
+    }
+
+    private func loadHistoryIfNeeded() {
+        guard settingsLoaded, isEnabled, !isLoaded, !isLoading else { return }
+        isLoading = true
         Task { [weak self] in
             guard let self else { return }
-            let loaded = await self.store.load()
+            defer { self.isLoading = false }
+            guard !self.isLoaded else { return }
+            let loaded: [ClipboardEntry]
+            do {
+                loaded = try await self.store.load()
+            } catch {
+                Self.logger.error("Clipboard history load deferred: \(error.localizedDescription)")
+                return
+            }
             guard !self.isLoaded else { return }
             self.entries = loaded
             self.isLoaded = true
-            var dirty = self.sweepRetention()
+            let pruned = self.sweepRetention()
             let pending = self.pendingRecords
             self.pendingRecords = []
             for record in pending {
-                self.insert(record.text, source: record.source)
-                dirty = true
+                self.insert(record.text, source: record.source, capturedAt: record.capturedAt)
             }
-            if dirty { self.scheduleSave() }
+            self.sweepRetention()
+            if pruned || !pending.isEmpty { self.scheduleSave() }
         }
     }
 
@@ -318,21 +343,28 @@ final class ClipboardHistoryManager {
             Self.logger.info("Skipping clipboard capture: \(bytes) bytes exceeds cap")
             return
         }
+        let capturedAt = Date()
         guard isLoaded else {
-            pendingRecords.append((text, source))
+            // Bound the queue if Keychain remains unavailable across captures.
+            pendingRecords.append((text, source, capturedAt))
+            var pendingBytes = pendingRecords.reduce(0) { $0 + $1.text.utf8.count }
+            while pendingRecords.count > Self.maxUnpinned || pendingBytes > Self.maxTotalBytes {
+                pendingBytes -= pendingRecords.removeFirst().text.utf8.count
+            }
+            loadHistoryIfNeeded()
             return
         }
-        insert(text, source: source)
+        insert(text, source: source, capturedAt: capturedAt)
         scheduleSave()
     }
 
-    private func insert(_ text: String, source: ClipboardEntry.Source) {
+    private func insert(_ text: String, source: ClipboardEntry.Source, capturedAt: Date) {
         // Dedup: identical text bumps the existing entry instead of duplicating.
         // byteCount first so length mismatches reject on an Int compare.
         let byteCount = text.utf8.count
         if let index = entries.firstIndex(where: { $0.byteCount == byteCount && $0.text == text }) {
             var entry = entries.remove(at: index)
-            entry.lastUsedAt = Date()
+            entry.lastUsedAt = capturedAt
             entry.source = source
             entries.insert(entry, at: 0)
             return
@@ -345,15 +377,15 @@ final class ClipboardHistoryManager {
            let newest = entries.first,
            case .selectionCopy = newest.source,
            !newest.pinned,
-           Date().timeIntervalSince(newest.lastUsedAt) < 10,
+           (0..<10).contains(capturedAt.timeIntervalSince(newest.lastUsedAt)),
            text.hasPrefix(newest.text) || newest.text.hasPrefix(text)
             || text.hasSuffix(newest.text) || newest.text.hasSuffix(text) {
             entries[0].replaceText(text)
-            entries[0].lastUsedAt = Date()
+            entries[0].lastUsedAt = capturedAt
             return
         }
 
-        entries.insert(ClipboardEntry(text: text, source: source), at: 0)
+        entries.insert(ClipboardEntry(text: text, source: source, capturedAt: capturedAt), at: 0)
         enforceCaps()
     }
 
@@ -379,11 +411,8 @@ final class ClipboardHistoryManager {
 
     /// Clears all entries (including pinned) but keeps the feature enabled.
     func clearAll() {
-        guard isLoaded else { return }
-        saveDebounceTask?.cancel()
-        entries = []
-        pendingRecords = []
-        store.write([])
+        // Clearing must also work while the old history cannot be decrypted.
+        wipe()
     }
 
     func markUsed(_ id: UUID) {
@@ -452,7 +481,7 @@ final class ClipboardHistoryManager {
         pendingRecords = []
         entries = []
         isUnlocked = false
-        // Mark loaded so an in-flight load() (started before disable) bails at its
+        // Mark loaded so an in-flight load() (started before clear or disable) bails at its
         // `guard !isLoaded` instead of writing the old decrypted snapshot back over
         // the wipe. This is also the correct post-wipe state: the store is gone, so
         // there is nothing left to load, and a later re-enable starts empty.

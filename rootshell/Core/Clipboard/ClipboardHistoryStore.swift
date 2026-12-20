@@ -21,14 +21,11 @@ final class ClipboardEncryptionManager {
     private var cachedKey: SymmetricKey?
 
     enum ClipboardEncryptionError: LocalizedError {
-        case keyGenerationFailed
         case encryptionFailed(Error)
         case decryptionFailed(Error)
 
         var errorDescription: String? {
             switch self {
-            case .keyGenerationFailed:
-                return "Failed to generate or retrieve clipboard encryption key"
             case .encryptionFailed(let error):
                 return "Clipboard encryption failed: \(error.localizedDescription)"
             case .decryptionFailed(let error):
@@ -43,24 +40,15 @@ final class ClipboardEncryptionManager {
             return cached
         }
 
-        if let keyData = try? KeychainManager.shared.loadClipboardEncryptionKey() {
-            let key = SymmetricKey(data: keyData)
-            cachedKey = key
-            return key
-        }
-
-        let key = SymmetricKey(size: .bits256)
-        let keyData = key.withUnsafeBytes { Data($0) }
-
+        let key: SymmetricKey
         do {
-            try KeychainManager.shared.saveClipboardEncryptionKey(keyData)
-        } catch {
-            Self.logger.error("Failed to save clipboard encryption key: \(error.localizedDescription)")
-            throw ClipboardEncryptionError.keyGenerationFailed
+            key = SymmetricKey(data: try KeychainManager.shared.loadClipboardEncryptionKey())
+        } catch KeychainManager.KeychainError.itemNotFound {
+            key = SymmetricKey(size: .bits256)
+            try KeychainManager.shared.saveClipboardEncryptionKey(key.withUnsafeBytes { Data($0) })
         }
 
         cachedKey = key
-        Self.logger.info("Generated and saved new clipboard encryption key")
         return key
     }
 
@@ -134,34 +122,41 @@ final class ClipboardHistoryStore {
 
     // MARK: Load
 
-    /// Loads and decrypts the history file. A corrupt or undecryptable file is
-    /// deleted so the store self-heals (matches scrollback persistence behavior).
-    func load() async -> [ClipboardEntry] {
-        guard FileManager.default.fileExists(atPath: Self.fileURL.path) else { return [] }
-        guard let key = try? encryption.getKey() else {
-            Self.logger.error("Clipboard history load skipped: no encryption key available")
-            return []
+    /// Only a missing file or confirmed corruption starts an empty history.
+    /// Keychain and filesystem failures leave the manager waiting to retry.
+    func load() async throws -> [ClipboardEntry] {
+        let key = try encryption.getKey()
+        let task = Task.detached(priority: .userInitiated) {
+            try Self.readHistory(at: Self.fileURL, using: key)
         }
 
-        let task = Task.detached(priority: .userInitiated) { () -> [ClipboardEntry]? in
-            do {
-                let encrypted = try Data(contentsOf: Self.fileURL)
-                let plaintext = try ClipboardEncryptionManager.decrypt(encrypted, using: key)
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                let file = try decoder.decode(HistoryFile.self, from: plaintext)
-                return file.entries
-            } catch {
-                Self.logger.error("Clipboard history unreadable, deleting file: \(error.localizedDescription)")
-                try? FileManager.default.removeItem(at: Self.fileURL)
-                return nil
-            }
-        }
-
-        guard let entries = await task.value else { return [] }
+        // A clear can race this initial read. Finish any corrupt-file cleanup
+        // before the wipe and subsequent writes reuse the same path.
+        saveTask = Task { _ = await task.result }
+        let entries = try await task.value
         let count = entries.count
         Self.logger.debug("Loaded \(count) clipboard history entries")
         return entries
+    }
+
+    nonisolated static func readHistory(at url: URL, using key: SymmetricKey) throws -> [ClipboardEntry] {
+        let encrypted: Data
+        do {
+            encrypted = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
+
+        do {
+            let plaintext = try ClipboardEncryptionManager.decrypt(encrypted, using: key)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(HistoryFile.self, from: plaintext).entries
+        } catch {
+            Self.logger.error("Deleting corrupt clipboard history: \(error.localizedDescription)")
+            try FileManager.default.removeItem(at: url)
+            return []
+        }
     }
 
     // MARK: Save

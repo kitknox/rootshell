@@ -211,7 +211,7 @@ extension Ghostty.TerminalView {
         }
         if let trailer, !trailer.isEmpty {
             outputPipeline.writeRestoreTrailer(trailer)
-            didQueueScrollbackRestoreReplay()
+            didQueueScrollbackRestoreReplay(completeSnapshot: TerminalRestorationSnapshot.isReplay(trailer))
         }
     }
 
@@ -420,7 +420,7 @@ extension Ghostty.TerminalView {
                 // Everything the gate buffered while we waited for `.running`
                 // lands now — hold the mute until it has actually drained.
                 TerminalBellSuppressor.suppress(uuid, untilDrained: outputPipeline)
-                didQueueScrollbackRestoreReplay()
+                didQueueScrollbackRestoreReplay(completeSnapshot: trailer.map(TerminalRestorationSnapshot.isReplay) ?? false)
             }
         } else {
             // Top-level `.trzsz` (pendingScrollbackRestore-driven) or any
@@ -435,7 +435,7 @@ extension Ghostty.TerminalView {
     /// Ensures the restore replay's final cursor positioning is rendered after
     /// Ghostty has parsed the saved bytes and any gated live output, and
     /// keeps the surface from being saved until then.
-    func didQueueScrollbackRestoreReplay() {
+    func didQueueScrollbackRestoreReplay(completeSnapshot: Bool = false) {
         let pipe = outputPipeline.bufferedWriter.pipePosition.pipe
         scrollbackRestoreReplayPipe = pipe
         scrollbackRestoreReplayGeneration &+= 1
@@ -447,6 +447,9 @@ extension Ghostty.TerminalView {
                 guard await self?.restoreReplayWasParsed(pipe: pipe, generation: generation) == true,
                       let self else { return }
                 self.flushPostScrollbackRestoreRender()
+                if completeSnapshot {
+                    ScrollbackPersistenceManager.shared.didParseLateSnapshot(for: self)
+                }
                 self.scrollbackRestoreReplayPipe = nil
                 #if targetEnvironment(macCatalyst)
                 self.reopenedScrollback = nil

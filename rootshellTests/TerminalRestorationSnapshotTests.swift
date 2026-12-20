@@ -268,4 +268,23 @@ final class TerminalRestorationSnapshotTests: XCTestCase {
         XCTAssertTrue(order.beginWrite(terminal, capture: 9, registration: new))
         order.endWrite(terminal, capture: 9, succeeded: true)
     }
+
+    func testDeferredRestoreBlocksGatheredAndFutureSavesUntilRestored() throws {
+        let order = TerminalSaveOrder()
+        let terminal = UUID()
+        let old = order.register(terminal)
+        XCTAssertEqual(order.accept(terminal, capture: 1, registration: old), .current)
+        order.setRestoreDeferred(true, for: terminal)
+        XCTAssertNil(order.registration(of: terminal))
+        XCTAssertFalse(order.beginWrite(terminal, capture: 1, registration: old))
+        XCTAssertEqual(order.accept(terminal, capture: 2, registration: old), .superseded)
+        let replacement = order.register(terminal)
+        XCTAssertNil(order.registration(of: terminal))
+        XCTAssertEqual(order.accept(terminal, capture: 3, registration: replacement), .superseded)
+        order.setRestoreDeferred(false, for: terminal)
+        let restored = try XCTUnwrap(order.registration(of: terminal))
+        XCTAssertNotEqual(order.accept(terminal, capture: 4, registration: restored), .superseded)
+        guard order.beginWrite(terminal, capture: 4, registration: restored) else { return XCTFail() }
+        order.endWrite(terminal, capture: 4, succeeded: true)
+    }
 }

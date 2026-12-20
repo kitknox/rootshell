@@ -563,6 +563,17 @@ final class ScrollbackPersistenceManager {
 
     // MARK: - Restore
 
+    /// Layout and replay callbacks can outlive the view registered for this UUID.
+    private func setRestoreDeferred(_ deferred: Bool, for terminal: Ghostty.TerminalView) {
+        guard registeredTerminals[terminal.uuid]?.terminal === terminal else { return }
+        Self.saveOrder.setRestoreDeferred(deferred, for: terminal.uuid)
+    }
+
+    /// Embedded trzsz can supply a full snapshot after layout failed to read history.
+    func didParseLateSnapshot(for terminal: Ghostty.TerminalView) {
+        setRestoreDeferred(false, for: terminal)
+    }
+
     /// Restore scrollback for a terminal by writing saved ANSI data through the bufferedWriter.
     ///
     /// - Parameter trailer: Optional bytes appended to the scrollback byte stream
@@ -609,6 +620,12 @@ final class ScrollbackPersistenceManager {
             }
         }
 
+        // A later gated restore can safely replay history. Never inject old ANSI
+        // into a running terminal after live output has been released.
+        let uuid = terminal.uuid
+        var deferred = false
+        defer { setRestoreDeferred(deferred, for: terminal) }
+
         // A complete replay resets the terminal and carries the scrollback
         // itself. The saved copy queued ahead of it would be parsed only to
         // be discarded, and the two together can overflow the writer.
@@ -621,27 +638,26 @@ final class ScrollbackPersistenceManager {
         }
         #endif
 
-        let uuid = terminal.uuid
         let encryptedURL = scrollbackFileURL(for: uuid)
         let legacyURL = legacyScrollbackFileURL(for: uuid)
 
         // Try encrypted file first
-        if FileManager.default.fileExists(atPath: encryptedURL.path) {
-            do {
-                let combined = try Data(contentsOf: encryptedURL)
-                guard !combined.isEmpty else { return }
-
-                let data = try ScrollbackEncryptionManager.shared.decrypt(combined)
+        let hadEncryptedFile = FileManager.default.fileExists(atPath: encryptedURL.path)
+        do {
+            if let data = try ScrollbackEncryptionManager.shared.readEncryptedFile(at: encryptedURL) {
                 let byteCount = data.count
                 Self.logger.info("Restoring \(byteCount) bytes of encrypted scrollback for \(uuid.uuidString.prefix(8))")
                 terminal.outputPipeline.writeDirect(data)
                 return
-            } catch {
-                Self.logger.warning("Decryption failed for \(uuid.uuidString.prefix(8)), deleting corrupted file: \(error.localizedDescription)")
-                try? FileManager.default.removeItem(at: encryptedURL)
-                return
             }
+        } catch {
+            deferred = true
+            Self.logger.warning("Deferring scrollback restore and saves for \(uuid.uuidString.prefix(8)): \(error.localizedDescription)")
+            return
         }
+
+        // Never revive a stale plaintext copy after a corrupt encrypted file.
+        guard !hadEncryptedFile else { return }
 
         // Fall back to legacy plaintext file (migration path)
         if FileManager.default.fileExists(atPath: legacyURL.path) {
@@ -668,6 +684,7 @@ final class ScrollbackPersistenceManager {
     /// A debounced disk save can predate the last command. Take the same
     /// bounded primary dump while the closing pane still owns its surface.
     static func captureForReopening(_ terminal: Ghostty.TerminalView) -> Data? {
+        guard !saveOrder.isRestoreDeferred(for: terminal.uuid) else { return nil }
         guard let surface = terminal.surface, let contents = terminal.persistableTerminalContents else {
             return terminal.reopenedScrollback
         }
@@ -753,16 +770,7 @@ final class ScrollbackPersistenceManager {
 
     /// Check if the alternate screen was active when scrollback was last saved.
     func wasAlternateScreenActive(for uuid: UUID) -> Bool {
-        let url = alternateScreenFlagURL(for: uuid)
-        guard let combined = try? Data(contentsOf: url), !combined.isEmpty else {
-            return false
-        }
-        guard let data = try? ScrollbackEncryptionManager.shared.decrypt(combined) else {
-            // Corrupted — clean it up
-            try? FileManager.default.removeItem(at: url)
-            return false
-        }
-        return data.first == 1
+        (try? ScrollbackEncryptionManager.shared.readEncryptedFile(at: alternateScreenFlagURL(for: uuid)))?.first == 1
     }
 
     // MARK: - At-Prompt Query
@@ -770,60 +778,28 @@ final class ScrollbackPersistenceManager {
     /// Check if the local shell was at a prompt when scrollback was last saved.
     /// Used to decide whether to suppress the initial prompt on session restore.
     func wasAtPrompt(for uuid: UUID) -> Bool {
-        let url = atPromptFlagURL(for: uuid)
-        guard let combined = try? Data(contentsOf: url), !combined.isEmpty else {
-            return false
-        }
-        guard let data = try? ScrollbackEncryptionManager.shared.decrypt(combined) else {
-            try? FileManager.default.removeItem(at: url)
-            return false
-        }
-        return data.first == 1
+        (try? ScrollbackEncryptionManager.shared.readEncryptedFile(at: atPromptFlagURL(for: uuid)))?.first == 1
     }
 
     // MARK: - Mouse Capture Query
 
     /// Check if mouse capture was active when scrollback was last saved.
     func wasMouseCaptureActive(for uuid: UUID) -> Bool {
-        let url = mouseCaptureURL(for: uuid)
-        guard let combined = try? Data(contentsOf: url), !combined.isEmpty else {
-            return false
-        }
-        guard let data = try? ScrollbackEncryptionManager.shared.decrypt(combined) else {
-            try? FileManager.default.removeItem(at: url)
-            return false
-        }
-        return data.first == 1
+        (try? ScrollbackEncryptionManager.shared.readEncryptedFile(at: mouseCaptureURL(for: uuid)))?.first == 1
     }
 
     // MARK: - Cursor Key Mode Query
 
     /// Check if application cursor key mode was active when scrollback was last saved.
     func wasCursorKeyModeActive(for uuid: UUID) -> Bool {
-        let url = cursorKeyModeURL(for: uuid)
-        guard let combined = try? Data(contentsOf: url), !combined.isEmpty else {
-            return false
-        }
-        guard let data = try? ScrollbackEncryptionManager.shared.decrypt(combined) else {
-            try? FileManager.default.removeItem(at: url)
-            return false
-        }
-        return data.first == 1
+        (try? ScrollbackEncryptionManager.shared.readEncryptedFile(at: cursorKeyModeURL(for: uuid)))?.first == 1
     }
 
     // MARK: - Focus Event Mode Query
 
     /// Check if focus event reporting (DEC mode 1004) was active when scrollback was last saved.
     func wasFocusEventModeActive(for uuid: UUID) -> Bool {
-        let url = focusEventModeURL(for: uuid)
-        guard let combined = try? Data(contentsOf: url), !combined.isEmpty else {
-            return false
-        }
-        guard let data = try? ScrollbackEncryptionManager.shared.decrypt(combined) else {
-            try? FileManager.default.removeItem(at: url)
-            return false
-        }
-        return data.first == 1
+        (try? ScrollbackEncryptionManager.shared.readEncryptedFile(at: focusEventModeURL(for: uuid)))?.first == 1
     }
 
     // MARK: - Cleanup
@@ -881,6 +857,7 @@ final class ScrollbackPersistenceManager {
     /// Remove all scrollback files (when feature is disabled).
     func removeAllScrollbackFiles() {
         try? FileManager.default.removeItem(at: scrollbackDirectory)
+        Self.saveOrder.clearDeferredRestores()
         Self.lastSaves.withLock { $0.removeAll() }
         Self.logger.info("Removed all scrollback files")
     }
