@@ -289,13 +289,18 @@ extension MainView {
 
     func navigateSplit(direction: SplitTree<SplitPaneView>.FocusDirection) {
         guard terminals.indices.contains(selectedTabIndex) else { return }
-        guard let focusedPane = terminals[selectedTabIndex].focusedPane else { return }
-        let tree = terminals[selectedTabIndex].splitTree
-        guard let currentNode = tree.node(view: focusedPane) else { return }
+        let tab = terminals[selectedTabIndex]
+        let tree = tab.splitTree
+        guard let focusedPane = tab.focusedPane,
+              let currentNode = tree.node(view: focusedPane),
+              let targetView = tree.focusTarget(for: direction, from: currentNode) else { return }
 
-        if let targetView = terminals[selectedTabIndex].splitTree.focusTarget(for: direction, from: currentNode) {
-            setFocusedPane(targetView, inTab: selectedTabIndex)
+        // Zoom hides tiled siblings, but floating panes remain visible.
+        if !tab.isMultiplexerWindow, let zoomed = tree.zoomed,
+           tree.root?.contains(targetView) == true, !zoomed.contains(targetView) {
+            tab.splitTree = tree.toggleZoom(for: zoomed)
         }
+        setFocusedPane(targetView, inTab: selectedTabIndex)
     }
 
     /// Navigate to a specific terminal from a notification click
