@@ -11,7 +11,7 @@ import Foundation
 
 /// Server → Client message containing terminal output
 ///
-/// Wire format (protobuf) from hostinput.proto:
+/// Protobuf wire format:
 /// - Field 1 (repeated): Instruction submessage
 ///
 /// Instruction submessage (extensions):

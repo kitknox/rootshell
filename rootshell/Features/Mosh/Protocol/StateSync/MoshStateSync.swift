@@ -151,7 +151,6 @@ final class MoshStateSync {
         self.lastRemoteSize = (width: initialWidth, height: initialHeight)
         self.connectingNotification = "No packets from server on UDP port \(transport.port)."
 
-        // Match reference client defaults
         sender.setMinimumTransmitGap(ProtocolTiming.defaultMinimumTransmitGapMs)
 
         // Set up transport delegate synchronously to avoid race conditions
@@ -181,7 +180,6 @@ final class MoshStateSync {
         // Without this, our first packet would have ackNum=0, confusing the server
         sender.updatePeerStateVersion(resumeState.lastReceivedStateNum)
 
-        // Match reference client defaults
         sender.setMinimumTransmitGap(ProtocolTiming.defaultMinimumTransmitGapMs)
 
         // On resume, suppress send loop repaints until we receive actual server data.

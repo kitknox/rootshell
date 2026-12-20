@@ -9,6 +9,9 @@ import Foundation
 import zlib
 
 enum MoshProtocolCompression {
+    // Bound memory use per instruction even for highly compressed input.
+    private static let maxDecompressedSize = 4 * 1024 * 1024
+
     static func zlibCompress(_ data: Data) throws -> Data {
         var stream = z_stream()
         let initResult = deflateInit_(&stream, Z_DEFAULT_COMPRESSION, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
@@ -53,7 +56,7 @@ enum MoshProtocolCompression {
         defer { inflateEnd(&stream) }
 
         var output = Data()
-        let chunkSize = max(4096, data.count * 2)
+        let chunkSize = 16 * 1024
 
         try data.withUnsafeBytes { inputPtr in
             guard let inputBase = inputPtr.baseAddress else {
@@ -84,6 +87,9 @@ enum MoshProtocolCompression {
                     return outputPtr.count - Int(stream.avail_out)
                 }
 
+                guard produced <= maxDecompressedSize - output.count else {
+                    throw MoshError.compressionError(reason: "Decompressed instruction exceeds \(maxDecompressedSize) bytes")
+                }
                 if produced > 0 {
                     output.append(contentsOf: buffer.prefix(produced))
                 }

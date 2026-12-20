@@ -230,14 +230,9 @@ struct MoshConfig: Codable, Hashable, Sendable {
     /// The post-`--` command, with `TERM` forced when the user asked for a value
     /// mosh-server would not produce on its own.
     ///
-    /// mosh-server ignores both `export TERM=` in its own environment and
-    /// `-l TERM=`: after forking it unconditionally runs
-    /// `setenv("TERM", colors == 256 ? "xterm-256color" : "xterm", 1)` in the
-    /// child (mosh-server.cc). The only place left to set it is inside the
-    /// command mosh-server execs, so wrap that command when — and only when —
-    /// the resolved value differs from what mosh-server would pick anyway.
-    /// Leaving the default path unwrapped keeps the usual command line
-    /// byte-identical to before.
+    /// mosh-server resets TERM when starting the session, overriding both the
+    /// inherited environment and `-l TERM=`. Wrap the session command only
+    /// when the requested terminal type differs from the server default.
     private var moshSessionCommandWithTerm: String {
         let sessionCommand = sshConfig.effectiveMoshSessionCommand
         let desired = sshConfig.effectiveTerminalType

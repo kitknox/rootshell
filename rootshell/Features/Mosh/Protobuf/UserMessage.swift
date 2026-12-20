@@ -11,7 +11,7 @@ import Foundation
 
 /// Client → Server message containing user input
 ///
-/// Wire format (protobuf) from userinput.proto:
+/// Protobuf wire format:
 /// - Field 1 (repeated): Instruction submessage
 ///
 /// Instruction submessage (extensions):
