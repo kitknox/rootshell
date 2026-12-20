@@ -662,6 +662,178 @@ nonisolated enum ShellConformanceTest {
              script: "FOO_BGTEST=xyz123 env & wait",
              expect: .contains("xyz123"),
              tier: .external),
+        Case(id: "git-checkout.deleted-file-from-index",
+             script: #"""
+             d=$(mktemp -d)
+             git init "$d/src" >/dev/null
+             mkdir "$d/src/sub"
+             echo root >"$d/src/file"
+             echo staged >"$d/src/sub/file"
+             git -C "$d/src" add file sub/file
+             echo local >"$d/src/file"
+             rm "$d/src/sub/file"
+             git -C "$d/src/sub" checkout file >/dev/null
+             rc=$?
+             cat "$d/src/sub/file" "$d/src/file"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("staged\nlocal\n"),
+             expectedExit: 0,
+             tier: .external),
+        Case(id: "git-checkout.retains-cached-removal",
+             script: #"""
+             d=$(mktemp -d)
+             git init "$d/src" >/dev/null
+             git -C "$d/src" config user.name shelltest
+             git -C "$d/src" config user.email shelltest@example.invalid
+             echo kept >"$d/src/keep"
+             echo tracked >"$d/src/file"
+             git -C "$d/src" add keep file
+             git -C "$d/src" commit -m initial >/dev/null
+             git -C "$d/src" rm --cached keep >/dev/null
+             rm "$d/src/file"
+             git -C "$d/src" checkout -- . >/dev/null
+             rc=$?
+             cat "$d/src/keep" "$d/src/file"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("kept\ntracked\n"),
+             expectedExit: 0,
+             tier: .external),
+        Case(id: "git-checkout.literal-working-directory",
+             script: #"""
+             d=$(mktemp -d)
+             git init "$d/src" >/dev/null
+             mkdir "$d/src/a*" "$d/src/abc"
+             echo staged >"$d/src/a*/file"
+             echo sibling >"$d/src/abc/file"
+             git -C "$d/src" add "a*/file" abc/file
+             echo edited >"$d/src/abc/file"
+             rm "$d/src/a*/file"
+             git -C "$d/src/a*" checkout 'f*' >/dev/null
+             rc=$?
+             cat "$d/src/a*/file" "$d/src/abc/file"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("staged\nedited\n"),
+             expectedExit: 0,
+             tier: .external),
+        Case(id: "git-checkout.missing-hash-path",
+             script: #"""
+             d=$(mktemp -d)
+             git init "$d/src" >/dev/null
+             echo original >"$d/src/file"
+             echo tracked >"$d/src/#tracked"
+             git -C "$d/src" add file '#tracked'
+             echo edited >"$d/src/file"
+             rm "$d/src/#tracked"
+             git -C "$d/src" checkout -- file '#missing' >/dev/null 2>&1
+             rc=$?
+             cat "$d/src/file"
+             git -C "$d/src" checkout -- '#tracked' >/dev/null
+             cat "$d/src/#tracked" "$d/src/file"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("edited\ntracked\nedited\n"),
+             expectedExit: 1,
+             tier: .external),
+        Case(id: "git-checkout.directory-under-literal-wildcard",
+             script: #"""
+             d=$(mktemp -d)
+             git init "$d/src" >/dev/null
+             mkdir -p "$d/src/a*/sub/deep" "$d/src/abc/sub"
+             echo staged >"$d/src/a*/sub/deep/file"
+             echo sibling >"$d/src/abc/sub/file"
+             git -C "$d/src" add "a*/sub/deep/file" abc/sub/file
+             echo edited >"$d/src/abc/sub/file"
+             rm -rf "$d/src/a*/sub"
+             git -C "$d/src/a*" checkout -- sub >/dev/null
+             rc=$?
+             cat "$d/src/a*/sub/deep/file" "$d/src/abc/sub/file"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("staged\nedited\n"),
+             expectedExit: 0,
+             tier: .external),
+        Case(id: "git-checkout.missing-whitespace-path",
+             script: #"""
+             d=$(mktemp -d)
+             git init "$d/src" >/dev/null
+             echo original >"$d/src/file"
+             git -C "$d/src" add file
+             echo edited >"$d/src/file"
+             git -C "$d/src" checkout -- file ' ' >/dev/null 2>&1
+             rc=$?
+             cat "$d/src/file"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("edited\n"),
+             expectedExit: 1,
+             tier: .external),
+        Case(id: "git-checkout.revision-overlay",
+             script: #"""
+             d=$(mktemp -d)
+             git init "$d/src" >/dev/null
+             git -C "$d/src" config user.name shelltest
+             git -C "$d/src" config user.email shelltest@example.invalid
+             echo older >"$d/src/file"
+             git -C "$d/src" add file
+             git -C "$d/src" commit -m initial >/dev/null
+             echo newer >"$d/src/file"
+             echo introduced >"$d/src/extra"
+             git -C "$d/src" add file extra
+             git -C "$d/src" commit -m second >/dev/null
+             echo staged >"$d/src/extra"
+             git -C "$d/src" add extra
+             echo local >"$d/src/extra"
+             git -C "$d/src" checkout HEAD~1 -- . >/dev/null
+             rc=$?
+             cat "$d/src/file" "$d/src/extra"
+             rm "$d/src/file" "$d/src/extra"
+             git -C "$d/src" checkout -- file extra >/dev/null
+             cat "$d/src/file" "$d/src/extra"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("older\nlocal\nolder\nstaged\n"),
+             expectedExit: 0,
+             tier: .external),
+        Case(id: "git-checkout.protects-unmerged-paths",
+             script: #"""
+             d=$(mktemp -d)
+             git init -b main "$d/src" >/dev/null
+             git -C "$d/src" config user.name shelltest
+             git -C "$d/src" config user.email shelltest@example.invalid
+             echo base >"$d/src/conflict"
+             echo tracked >"$d/src/file"
+             git -C "$d/src" add conflict file
+             git -C "$d/src" commit -m initial >/dev/null
+             git -C "$d/src" checkout -b other >/dev/null 2>&1
+             echo other >"$d/src/conflict"
+             git -C "$d/src" add conflict
+             git -C "$d/src" commit -m other >/dev/null
+             git -C "$d/src" checkout main >/dev/null 2>&1
+             echo main >"$d/src/conflict"
+             git -C "$d/src" add conflict
+             git -C "$d/src" commit -m main >/dev/null
+             git -C "$d/src" merge other >/dev/null 2>&1
+             echo resolved >"$d/src/conflict"
+             echo edited >"$d/src/file"
+             git -C "$d/src" checkout -- . >/dev/null 2>&1
+             rc=$?
+             cat "$d/src/conflict" "$d/src/file"
+             rm -rf "$d"
+             (exit "$rc")
+             """#,
+             expect: .exact("resolved\nedited\n"),
+             expectedExit: 1,
+             tier: .external),
         Case(id: "git-pipeline.clone-stdout-clean",
              script: "d=$(mktemp -d); git init \"$d/src\" >/dev/null; git -C \"$d/src\" config user.name shelltest; git -C \"$d/src\" config user.email shelltest@example.invalid; echo seed >\"$d/src/seed\"; git -C \"$d/src\" add seed; git -C \"$d/src\" commit -m seed >/dev/null; n=$(git clone --progress \"$d/src\" \"$d/dst\" | wc -c); rm -rf \"$d\"; echo \"$n\"",
              expect: .exact("0\n"),

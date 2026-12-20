@@ -22,6 +22,19 @@ protocol GitSubcommand: SendableMetatype {
     ) throws -> Int32
 }
 
+/// Commands that resolve pathspecs relative to the shell directory (including git -C).
+protocol GitWorkingDirectorySubcommand: GitSubcommand {
+    static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32
+}
+
+extension GitWorkingDirectorySubcommand {
+    static func run(repo: OpaquePointer?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+        try run(repo: repo, workingDirectory: nil, args: args, cols: cols, output: output)
+    }
+}
+
 /// Central dispatch table mapping subcommand names to implementations.
 enum GitCommandDispatch {
     nonisolated enum RepoRequirement: Sendable {
@@ -157,6 +170,10 @@ enum GitCommandDispatch {
         }
 
         do {
+            if let command = entry.handler as? GitWorkingDirectorySubcommand.Type {
+                return try command.run(repo: repo, workingDirectory: workingDirectory, args: args,
+                                       cols: cols, output: output)
+            }
             if let progressCommand = entry.handler as? GitProgressSubcommand.Type {
                 return try progressCommand.run(
                     repo: repo,
