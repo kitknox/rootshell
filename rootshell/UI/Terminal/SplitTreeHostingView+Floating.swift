@@ -44,9 +44,19 @@ extension SplitTreeHostingView {
             if card.superview !== host { host.addSubview(card) }
             host.bringSubviewToFront(card)
             card.fillsWindow = layer.fillsWindow
-            card.frame = layer.fillsWindow
-                ? floatingBounds(for: layer.id)
-                : floatingFrameOverrides[layer.id] ?? cardFrame(for: layer)
+            let area = floatingBounds(for: layer.id)
+            if layer.fillsWindow || card.pendingMove?.applies(to: layer.frame, aspect: layer.simulatorAspect, in: area) == false {
+                card.pendingMove = nil
+            }
+            if let drag = card.dragStart, layer.fillsWindow || drag.bounds != area {
+                card.dragStart = nil
+                card.isLifted = false
+            }
+            if layer.fillsWindow {
+                card.frame = area
+            } else if card.dragStart == nil {
+                card.frame = card.pendingMove?.frame ?? cardFrame(for: layer)
+            }
             configureFloatingCard(card, for: layer)
             card.layoutIfNeeded()
             layoutFloating(node: layer.node, in: card.contentView.bounds, content: card.contentView, used: &usedPanes)
@@ -62,7 +72,6 @@ extension SplitTreeHostingView {
             }
             card.removeFromSuperview()
             floatingLayerViews.removeValue(forKey: id)
-            floatingFrameOverrides.removeValue(forKey: id)
         }
         for (identifier, container) in floatingContainers where !usedPanes.contains(identifier) {
             // Left alone once the layout below, or another host, has it.
@@ -118,7 +127,6 @@ extension SplitTreeHostingView {
         floatingContainers.removeAll()
         for card in floatingLayerViews.values { card.removeFromSuperview() }
         floatingLayerViews.removeAll()
-        floatingFrameOverrides.removeAll()
         floatingTaskbar?.removeFromSuperview()
         floatingTaskbar = nil
     }
@@ -186,15 +194,6 @@ extension SplitTreeHostingView {
         return content.isDescendant(of: host)
     }
 
-    /// A dragged group's place is kept until the server reports a move.
-    func dropSettledFloatingOverrides(old: [SplitTree<SplitPaneView>.Floating], new: [SplitTree<SplitPaneView>.Floating]) {
-        for id in Array(floatingFrameOverrides.keys) {
-            let before = old.first { $0.id == id }?.frame
-            let after = new.first { $0.id == id }?.frame
-            if before != after { floatingFrameOverrides.removeValue(forKey: id) }
-        }
-    }
-
     private func layoutFloating(
         node: SplitTree<SplitPaneView>.Node,
         in rect: CGRect,
@@ -254,14 +253,14 @@ extension SplitTreeHostingView {
         card.onDrag = { [weak self, weak card] translation, point, phase in
             guard let self, let card else { return }
             if self.paneRearrangement.dragCard(id, pane: card.header.pane, at: point, phase: phase) { return }
-            self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: self.floatingBounds(for: id))
+            self.dragFloating(id: id, card: card, phase: phase) { start, area in
+                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: area)
             }
         }
         card.onResize = { [weak self, weak card] edges, translation, phase in
             guard let self, let card else { return }
-            self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.resized(start, edges: edges, by: translation, in: self.floatingBounds(for: id))
+            self.dragFloating(id: id, card: card, phase: phase) { start, area in
+                Self.resized(start, edges: edges, by: translation, in: area)
             }
         }
         let header = card.header
@@ -270,7 +269,15 @@ extension SplitTreeHostingView {
             self?.floatingAction(id: id) { $0.requestLayerState(id, in: $1, minimized: true) }
         }
         header.onClose = { [weak self] in self?.floatingAction(id: id) { $0.requestCloseLayer(id, in: $1) } }
-        header.onRaise = { [weak self] in self?.floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) } }
+        header.onRaise = { [weak self, weak header] in
+            // An explicit tap takes keyboard focus and ownership through
+            // the same path as a terminal tap. A drag only raises the card.
+            if let terminal = header?.pane?.asTerminal, terminal.isRexPane {
+                NotificationCenter.default.post(name: .focusSplit, object: terminal)
+            } else {
+                self?.floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) }
+            }
+        }
         header.menu = { [weak header] in
             guard let header, let pane = header.pane else { return [] }
             let close = UIAction(title: String(localized: "Close", comment: "Floating panes: close a floating pane"),
@@ -286,7 +293,6 @@ extension SplitTreeHostingView {
         guard let card = floatingLayerViews[id] else { return }
         card.dragStart = nil
         card.isLifted = false
-        floatingFrameOverrides.removeValue(forKey: id)
         setNeedsLayout()
     }
 
@@ -294,35 +300,43 @@ extension SplitTreeHostingView {
         id: String,
         card: FloatingPaneLayerView,
         phase: UIGestureRecognizer.State,
-        frame: (CGRect) -> CGRect
+        frame: (CGRect, CGRect) -> CGRect
     ) {
         switch phase {
         case .began:
-            card.dragStart = card.frame
+            card.dragStart = (card.frame, floatingBounds(for: id))
             card.isLifted = true
             floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) }
-        case .changed:
-            guard let start = card.dragStart else { return }
-            let next = frame(start)
-            floatingFrameOverrides[id] = next
+        case .changed, .ended:
+            guard let (start, area) = card.dragStart else { return }
+            // The viewport can change before the next layout pass.
+            guard area == floatingBounds(for: id) else {
+                cancelFloatingDrag(id: id)
+                return
+            }
+            // A short pan can end without a changed event. Always commit
+            // the release location, even if the owner relaid out mid-drag.
+            let next = frame(start, area)
             card.frame = next
             card.layoutIfNeeded()
             if let layer = tree?.floating.first(where: { $0.id == id }) {
                 var used = Set<ObjectIdentifier>()
                 layoutFloating(node: layer.node, in: card.contentView.bounds, content: card.contentView, used: &used)
             }
-        case .ended:
-            let start = card.dragStart
+            guard phase == .ended else { return }
             card.dragStart = nil
             card.isLifted = false
-            guard let start, let moved = floatingFrameOverrides[id], bounds.width > 0, bounds.height > 0 else { return }
-            let bounds = floatingBounds(for: id)
-            floatingAction(id: id) { controller, tab in
-                controller.requestMoveLayer(id, in: tab, from: start, to: moved, bounds: bounds) { [weak self] moved in
-                    guard !moved else { return }
-                    self?.floatingFrameOverrides.removeValue(forKey: id)
-                    self?.setNeedsLayout()
-                }
+            guard next != start, !area.isEmpty, let layer = tree?.floating.first(where: { $0.id == id }),
+                  let (controller, tab) = floatingContext else {
+                setNeedsLayout()
+                return
+            }
+            let move = PendingFloatingMove(frame: next, original: layer.frame, aspect: layer.simulatorAspect, bounds: area)
+            card.pendingMove = move
+            controller.requestMoveLayer(id, in: tab, from: start, to: next, bounds: area) { [weak self, weak card] accepted in
+                guard !accepted, let card, card.pendingMove === move else { return }
+                card.pendingMove = nil
+                self?.setNeedsLayout()
             }
         default:
             cancelFloatingDrag(id: id)
@@ -356,7 +370,7 @@ extension SplitTreeHostingView {
         if edges.contains(.right) { maxX = max(min(start.maxX + translation.x, bounds.maxX), minX + minimum.width) }
         if edges.contains(.top) { minY = min(max(start.minY + translation.y, bounds.minY), maxY - minimum.height) }
         if edges.contains(.bottom) { maxY = max(min(start.maxY + translation.y, bounds.maxY), minY + minimum.height) }
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).integral
+        return clamped(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).integral, in: bounds)
     }
 
     /// Keeps a group inside the tab, no smaller than a usable card.
@@ -407,7 +421,8 @@ final class FloatingPaneLayerView: UIView {
 
     var onDrag: ((CGPoint, CGPoint, UIGestureRecognizer.State) -> Void)?
     var onResize: ((FloatingResizeEdges, CGPoint, UIGestureRecognizer.State) -> Void)?
-    var dragStart: CGRect?
+    var dragStart: (frame: CGRect, bounds: CGRect)?
+    var pendingMove: PendingFloatingMove?
 
     let header: FloatingPaneHeaderModel
     let contentView = FloatingPaneContentView()

@@ -363,11 +363,15 @@ extension RexController {
     /// The server keeps each client's last size and uses the owner's, so the
     /// size is always reported, owner or not.
     func reportOwnGrid(for session: RexPaneSession, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
-        guard cols > 0, rows > 0 else { return }
         let cell = cellWidthPx > 0 && cellHeightPx > 0
         let size = RexTerminalMethod.Resize(
             columns: cols, rows: rows,
             cellWidthPx: cell ? cellWidthPx : nil, cellHeightPx: cell ? cellHeightPx : nil)
+        reportOwnGrid(for: session, size: size)
+    }
+
+    func reportOwnGrid(for session: RexPaneSession, size: RexTerminalMethod.Resize) {
+        guard size.columns > 0, size.rows > 0 else { return }
         session.ownSize = size
         // The surface can report its constructor's provisional grid before
         // start(). Attach samples the current surface when the session starts.
@@ -381,7 +385,10 @@ extension RexController {
     private func sendResize(_ size: RexTerminalMethod.Resize, for session: RexPaneSession, on channel: RexControlChannel) {
         let sessionID = session.sessionID
         guard let response = channel.rendererCall("resize", RexBlockCall(
-            sessionId: sessionID, blockId: session.blockID, args: size)) else { return }
+            sessionId: sessionID, blockId: session.blockID, args: size)) else {
+            _ = session.resizes.completed(success: false)
+            return
+        }
         Task { [weak self, weak session] in
             let reply = try? await channel.reply(to: response, as: RexEmptyPayload.self)
             guard let self, let session, self.channel === channel,

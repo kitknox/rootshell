@@ -42,6 +42,27 @@ nonisolated struct RexResizeQueue {
     }
 }
 
+/// A dragged card's pixel frame is valid only in its original viewport,
+/// until the owner reports new geometry. Rootplex can acknowledge placement
+/// by clearing the simulator hint without changing the fractional bounds.
+nonisolated final class PendingFloatingMove {
+    let frame: CGRect
+    private let original: CGRect
+    private let aspect: Double?
+    private let bounds: CGRect
+
+    init(frame: CGRect, original: CGRect, aspect: Double?, bounds: CGRect) {
+        self.frame = frame
+        self.original = original
+        self.aspect = aspect
+        self.bounds = bounds
+    }
+
+    func applies(to frame: CGRect, aspect: Double?, in bounds: CGRect) -> Bool {
+        self.bounds == bounds && original == frame && self.aspect == aspect
+    }
+}
+
 nonisolated enum RexGridPolicy {
     /// Reserve the card header, terminal padding and the viewer's toolbar row.
     static func simulatorFrame(aspect: Double, bounds: CGRect, chrome: CGSize, rowHeight: CGFloat,
@@ -59,17 +80,28 @@ nonisolated enum RexGridPolicy {
 
     typealias Grid = (cols: Int, rows: Int)
 
-    /// While pinned, the surface can be smaller than its slot. Only the
-    /// pane's normal font tells us how many cells it can actually use.
-    static func gridWhilePinned(
-        slot: CGSize, chrome: CGSize, cellPixels: CGSize, scale: CGFloat, fittingFont: Bool
-    ) -> Grid? {
-        guard !fittingFont, scale > 0, cellPixels.width > 0, cellPixels.height > 0,
-              slot.width > chrome.width, slot.height > chrome.height else { return nil }
-        return (
-            HerdrGeometry.cellBudget(extent: slot.width, chrome: chrome.width, cell: cellPixels.width / scale),
-            HerdrGeometry.cellBudget(extent: slot.height, chrome: chrome.height, cell: cellPixels.height / scale)
-        )
+    /// A fitted surface uses smaller cells. Remember the normal font in
+    /// points so the pane can move between displays while it stays fitted.
+    struct PinnedMetrics {
+        private var normalCell: CGSize?
+
+        mutating func resize(slot: CGSize, chrome: CGSize, cellPixels: CGSize, scale: CGFloat,
+                             fittingFont: Bool) -> RexTerminalMethod.Resize? {
+            guard scale > 0 else { return nil }
+            if !fittingFont {
+                guard cellPixels.width > 0, cellPixels.height > 0 else { return nil }
+                normalCell = CGSize(width: cellPixels.width / scale, height: cellPixels.height / scale)
+            }
+            guard let normalCell, slot.width > chrome.width, slot.height > chrome.height else { return nil }
+            // Budget with the same whole pixels the server receives.
+            let widthPx = max(1, Int((normalCell.width * scale).rounded()))
+            let heightPx = max(1, Int((normalCell.height * scale).rounded()))
+            return RexTerminalMethod.Resize(
+                columns: HerdrGeometry.cellBudget(extent: slot.width, chrome: chrome.width, cell: CGFloat(widthPx) / scale),
+                rows: HerdrGeometry.cellBudget(extent: slot.height, chrome: chrome.height, cell: CGFloat(heightPx) / scale),
+                cellWidthPx: widthPx, cellHeightPx: heightPx
+            )
+        }
     }
 
     struct Decision: Equatable {

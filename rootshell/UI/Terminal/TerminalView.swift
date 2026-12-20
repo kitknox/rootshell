@@ -625,6 +625,7 @@ extension Ghostty {
         /// The font size a Rex pane is drawn at while another client sizes
         /// its block larger than the pane shows at its own. Nil: its own.
         var rexFitFontSize: Double?
+        var rexPinnedMetrics = RexGridPolicy.PinnedMetrics()
         /// A size found too large for a grid in a slot: growing back stops
         /// short of it, so rounding of the cell size cannot swing the size.
         var rexFitCeiling: (cols: Int, rows: Int, slot: CGSize, size: Double)?

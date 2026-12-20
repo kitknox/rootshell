@@ -598,7 +598,6 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var floatingHost: FloatingPaneHostView?
     var floatingLayerViews: [String: FloatingPaneLayerView] = [:]
     var floatingContainers: [ObjectIdentifier: UIView] = [:]
-    var floatingFrameOverrides: [String: CGRect] = [:]
     var floatingTaskbar: FloatingTaskbarView?
     /// Duo Wide View widens the layout under the rail; floating cards and
     /// capsules stay inside these physical insets.
@@ -797,7 +796,6 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // tree or focus change may relayout every attached pane.
         let treeChanged = self.tree?.root != tree.root || self.tree?.zoomed != tree.zoomed
             || self.tree?.floating != tree.floating || self.tree?.minimized != tree.minimized
-        if self.tree?.floating != tree.floating { dropSettledFloatingOverrides(old: self.tree?.floating ?? [], new: tree.floating) }
         if let old = self.tree,
            old.floating.map(\.id) != tree.floating.map(\.id) || old.minimized.map(\.id) != tree.minimized.map(\.id) {
             floatingTransitionPending = true
@@ -1793,14 +1791,12 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         let chrome = terminal.herdrLayoutChrome
         // A snapshot can pin a new pane before its first real layout.
         // Report the full slot even if the clamped frame never changes.
-        if let session = terminal.session as? RexPaneSession, !terminal.suppressPTYSizeUpdates,
-           let own = RexGridPolicy.gridWhilePinned(
-               slot: slot.size, chrome: chrome,
-               cellPixels: CGSize(width: CGFloat(size.cell_width_px), height: CGFloat(size.cell_height_px)),
-               scale: scale, fittingFont: terminal.rexFitFontSize != nil || terminal.rexFitInFlight != nil) {
-            session.controller?.reportOwnGrid(
-                for: session, cols: own.cols, rows: own.rows,
-                cellWidthPx: Int(size.cell_width_px), cellHeightPx: Int(size.cell_height_px))
+        let own = terminal.rexPinnedMetrics.resize(
+            slot: slot.size, chrome: chrome,
+            cellPixels: CGSize(width: CGFloat(size.cell_width_px), height: CGFloat(size.cell_height_px)),
+            scale: scale, fittingFont: terminal.rexFitFontSize != nil || terminal.rexFitInFlight != nil)
+        if let own, let session = terminal.session as? RexPaneSession, !terminal.suppressPTYSizeUpdates {
+            session.controller?.reportOwnGrid(for: session, size: own)
         }
         var frame = slot
         let width = HerdrGeometry.requiredExtent(

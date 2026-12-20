@@ -332,6 +332,17 @@ final class RexSessionManagementTests: XCTestCase {
 }
 
 final class RexProtocolTests: XCTestCase {
+    func testSimulatorMoveExpiresOnPlacementOrViewportChange() {
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let original = CGRect(x: 0.63, y: 0.05, width: 0.35, height: 0.9)
+        let move = PendingFloatingMove(frame: CGRect(x: 630, y: 40, width: 350, height: 720),
+                                       original: original, aspect: 0.46, bounds: bounds)
+        XCTAssertTrue(move.applies(to: original, aspect: 0.46, in: bounds))
+        XCTAssertFalse(move.applies(to: original, aspect: 0.46, in: bounds.insetBy(dx: 0, dy: 100)))
+        XCTAssertFalse(move.applies(to: original, aspect: nil, in: bounds))
+        XCTAssertFalse(move.applies(to: original.offsetBy(dx: -0.1, dy: 0), aspect: 0.46, in: bounds))
+    }
+
     func testSimulatorFloatSizing() throws {
         let layer = try Rex.decoder.decode(RexLayer.self, from: Data(#"{"kind":"floating","simulator_aspect":0.5}"#.utf8))
         XCTAssertEqual(layer.simulatorAspect, 0.5)
@@ -2000,16 +2011,47 @@ final class RexStreamRecoveryTests: XCTestCase {
     func testInitialSnapshotDoesNotLimitTheNewPanesOwnGrid() throws {
         let slot = CGSize(width: 1330, height: 790)
         let chrome = CGSize(width: 16, height: 16)
-        let own = try XCTUnwrap(RexGridPolicy.gridWhilePinned(
+        var metrics = RexGridPolicy.PinnedMetrics()
+        let own = try XCTUnwrap(metrics.resize(
             slot: slot, chrome: chrome, cellPixels: CGSize(width: 16, height: 32),
             scale: 2, fittingFont: false))
-        XCTAssertEqual(own.cols, 164)
+        XCTAssertEqual(own.columns, 164)
         XCTAssertEqual(own.rows, 48)
-        XCTAssertEqual(decide((164, 48), own: own, surface: (80, 24), ownedHere: true),
+        XCTAssertEqual(decide((164, 48), own: (own.columns, own.rows), surface: (80, 24), ownedHere: true),
                        .init(pinned: nil, releaseNow: false))
-        XCTAssertNil(RexGridPolicy.gridWhilePinned(
+        var unmeasured = RexGridPolicy.PinnedMetrics()
+        XCTAssertNil(unmeasured.resize(
             slot: slot, chrome: chrome, cellPixels: CGSize(width: 8, height: 16),
             scale: 2, fittingFont: true))
+    }
+
+    func testResizingWhileFittedUsesNormalCellsForTheNewSlot() throws {
+        var metrics = RexGridPolicy.PinnedMetrics()
+        let chrome = CGSize(width: 16, height: 16)
+        let slot = CGSize(width: 496, height: 656)
+        _ = metrics.resize(slot: CGSize(width: 816, height: 816), chrome: chrome,
+                           cellPixels: CGSize(width: 16, height: 32), scale: 2, fittingFont: false)
+        for scale: CGFloat in [2, 1, 3, 2] {
+            let resized = try XCTUnwrap(metrics.resize(
+                slot: slot, chrome: chrome, cellPixels: CGSize(width: 4 * scale, height: 8 * scale),
+                scale: scale, fittingFont: true))
+            XCTAssertEqual(resized, .init(columns: 60, rows: 40, cellWidthPx: Int(8 * scale), cellHeightPx: Int(16 * scale)))
+        }
+    }
+
+    func testFittedGridUsesRoundedCellPixelsAcrossDisplayScales() {
+        var metrics = RexGridPolicy.PinnedMetrics()
+        let slot = CGSize(width: 850, height: 825)
+        let original = metrics.resize(slot: slot, chrome: .zero, cellPixels: CGSize(width: 17, height: 33),
+                                      scale: 2, fittingFont: false)
+        XCTAssertEqual(original, .init(columns: 100, rows: 50, cellWidthPx: 17, cellHeightPx: 33))
+        let fitted = CGSize(width: 4, height: 8)
+        XCTAssertEqual(metrics.resize(slot: slot, chrome: .zero, cellPixels: fitted, scale: 1, fittingFont: true),
+                       .init(columns: 94, rows: 48, cellWidthPx: 9, cellHeightPx: 17))
+        XCTAssertEqual(metrics.resize(slot: slot, chrome: .zero, cellPixels: fitted, scale: 3, fittingFont: true),
+                       .init(columns: 98, rows: 49, cellWidthPx: 26, cellHeightPx: 50))
+        XCTAssertEqual(metrics.resize(slot: slot, chrome: .zero, cellPixels: fitted, scale: 2, fittingFont: true),
+                       original)
     }
 
     func testGridReturnToOwnWhilePinnedWaitsForParser() {
