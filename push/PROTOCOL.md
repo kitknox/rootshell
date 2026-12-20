@@ -52,7 +52,9 @@ The object a sender posts:
 - `v`: protocol version, `1`.
 - `enc`: HPKE encapsulated key, base64url without padding.
 - `ct`: AEAD ciphertext of the header JSON, base64url without padding.
-- `eid`: event id, `^[A-Za-z0-9._:-]{1,64}$`. Used for dedupe and as AAD.
+- `eid` is the event ID used for deduplication and as AAD. The entire value
+  must consist of 1–64 ASCII characters from `[A-Za-z0-9._:-]`. The exact
+  values `.` and `..` are reserved because the device uses IDs as filenames.
 
 Structural limits the relay checks without keys: `enc` decodes to exactly
 1120 bytes; `ct` decodes to between 16 and 1616 bytes. The whole envelope

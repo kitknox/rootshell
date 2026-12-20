@@ -72,9 +72,17 @@ func TestOpenRejectsTampering(t *testing.T) {
 	if err := short.Validate(); !errors.Is(err, ErrBadEnvelope) {
 		t.Fatalf("short enc: %v", err)
 	}
-	for _, bad := range []string{"", "a b", strings.Repeat("x", 65), "é"} {
-		if err := ValidateEventID(bad); err == nil {
-			t.Fatalf("event id %q accepted", bad)
+}
+
+func TestValidateEventID(t *testing.T) {
+	for _, bad := range []string{"", ".", "..", "abc\n", "abc\r\n", "a/b", "a b", "é", strings.Repeat("x", 65)} {
+		if err := ValidateEventID(bad); !errors.Is(err, ErrBadEnvelope) {
+			t.Errorf("event id %q: expected ErrBadEnvelope, got %v", bad, err)
+		}
+	}
+	for _, good := range []string{"a", ".event", "a..b_0:-", strings.Repeat("x", 64)} {
+		if err := ValidateEventID(good); err != nil {
+			t.Errorf("event id %q rejected: %v", good, err)
 		}
 	}
 }

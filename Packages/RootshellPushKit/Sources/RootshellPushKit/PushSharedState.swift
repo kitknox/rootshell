@@ -143,8 +143,9 @@ public struct PushSharedState: Sendable {
     /// Undoes a claim whose notification could not be scheduled, so a retry
     /// of the same event is not mistaken for a replay.
     public func release(eid: String) {
-        guard let eventsURL, let claimsURL else { return }
-        try? FileManager.default.removeItem(at: claimsURL.appendingPathComponent(eid))
+        guard let eventsURL, let claimsURL, PushProtocol.isValidEventID(eid) else { return }
+        // Claim markers are files. Never recursively remove a directory.
+        unlink(claimsURL.appendingPathComponent(eid).path)
         let records = load().filter { $0.eid != eid }
         if let data = try? JSONEncoder().encode(records) {
             try? data.write(to: eventsURL, options: .atomic)
@@ -158,7 +159,7 @@ public struct PushSharedState: Sendable {
         let cutoff = Date().addingTimeInterval(-Self.retention)
         for url in entries {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            if modified < cutoff { try? FileManager.default.removeItem(at: url) }
+            if modified < cutoff { unlink(url.path) }
         }
     }
 

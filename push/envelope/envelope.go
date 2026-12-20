@@ -69,7 +69,7 @@ func aad(eid string) []byte { return []byte("eid:" + eid) }
 
 // ValidateEventID reports whether eid is safe to use as a dedupe key and AAD.
 func ValidateEventID(eid string) error {
-	if !eventIDRe.MatchString(eid) {
+	if eid == "." || eid == ".." || !eventIDRe.MatchString(eid) {
 		return fmt.Errorf("%w: event id", ErrBadEnvelope)
 	}
 	return nil

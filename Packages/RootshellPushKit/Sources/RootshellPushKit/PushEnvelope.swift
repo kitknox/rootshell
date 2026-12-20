@@ -11,10 +11,11 @@ public enum PushProtocol {
     public static let version = 1
     public static let info = Data("rootshell-push/v1".utf8)
     public static let maxHeaderBytes = 1600
-    static let eventIDPattern = try! NSRegularExpression(pattern: "^[A-Za-z0-9._:-]{1,64}$")
+    static let eventIDPattern = try! NSRegularExpression(pattern: #"\A[A-Za-z0-9._:-]{1,64}\z"#)
 
     public static func isValidEventID(_ eid: String) -> Bool {
-        eventIDPattern.firstMatch(in: eid, range: NSRange(eid.startIndex..., in: eid)) != nil
+        guard eid != ".", eid != ".." else { return false }
+        return eventIDPattern.firstMatch(in: eid, range: NSRange(eid.startIndex..., in: eid)) != nil
     }
 
     static func aad(eid: String) -> Data { Data("eid:\(eid)".utf8) }
