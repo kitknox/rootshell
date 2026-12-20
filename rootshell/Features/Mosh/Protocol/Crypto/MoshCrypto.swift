@@ -90,7 +90,7 @@ final class MoshCryptoSession {
     /// - Returns: The decrypted plaintext (timestamps + payload), and whether the
     ///   packet advances the incoming sequence. Reordered or duplicate packets
     ///   within the window still decrypt, but must not update timestamp tracking.
-    /// - Throws: MoshError.decryptionFailed if decryption or authentication fails
+    /// - Throws: MoshError if the nonce direction, sequence, or authentication is invalid
     func decrypt(_ packet: Data) throws -> (plaintext: Data, nonce: MoshNonce, isInOrder: Bool) {
         // Minimum packet size: 8 (nonce) + 16 (tag) = 24 bytes
         guard packet.count >= 24 else {
@@ -103,6 +103,11 @@ final class MoshCryptoSession {
         let nonceData = packet.prefix(8)
         let nonce = try MoshNonce(wireBytes: Data(nonceData))
 
+        // Both directions share a key, so our own packets would authenticate too.
+        guard nonce.direction != outgoingDirection else {
+            throw MoshError.invalidNonceDirection
+        }
+
         // Validate nonce sequence (allow some reordering)
         guard nonce.isValidAfter(expected: expectedIncomingSequence) else {
             throw MoshError.nonceSequenceError(
@@ -112,7 +117,7 @@ final class MoshCryptoSession {
         }
 
         guard let cryptor else {
-            throw MoshError.decryptionFailed(reason: "Invalid session key")
+            throw MoshError.invalidSessionKey(reason: "Could not initialize OCB")
         }
         // Ciphertext + tag is everything after the nonce
         guard let plaintext = cryptor.open(packet, from: 8, nonce: nonce.bytes) else {

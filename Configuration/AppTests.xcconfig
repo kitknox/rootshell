@@ -19,6 +19,6 @@ SWIFT_EMIT_LOC_STRINGS = NO
 SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES
 SWIFT_VERSION = 5.0
 // Project-level configs inject the app's bridging header and linker flags.
-SWIFT_OBJC_BRIDGING_HEADER =
+SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/rootshell/Features/Mosh/Protocol/Crypto/MoshOCB.h
 OTHER_LDFLAGS =
 HEADER_SEARCH_PATHS =

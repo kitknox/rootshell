@@ -44,6 +44,9 @@ enum MoshError: LocalizedError, Equatable, Sendable {
     /// Encryption failed
     case encryptionFailed(reason: String)
 
+    /// Received a packet addressed to the peer
+    case invalidNonceDirection
+
     /// Nonce sequence error (replay attack or out-of-order)
     case nonceSequenceError(expected: UInt64, received: UInt64)
 
@@ -132,6 +135,8 @@ enum MoshError: LocalizedError, Equatable, Sendable {
             return "Decryption failed: \(reason)"
         case .encryptionFailed(let reason):
             return "Encryption failed: \(reason)"
+        case .invalidNonceDirection:
+            return "Unexpected packet direction"
         case .nonceSequenceError(let expected, let received):
             return "Nonce sequence error: expected \(expected), received \(received)"
         case .invalidPacketFormat(let reason):
@@ -180,7 +185,9 @@ enum MoshError: LocalizedError, Equatable, Sendable {
             return true
         case .udpConnectionFailed, .holePunchFailed:
             return true  // Network path may change
-        case .nonceSequenceError, .invalidPacketFormat, .compressionError, .fragmentReassemblyFailed:
+        case .decryptionFailed, .invalidNonceDirection, .nonceSequenceError:
+            return true  // Reject only the affected datagram.
+        case .invalidPacketFormat, .compressionError, .fragmentReassemblyFailed:
             return true
         default:
             return false
@@ -190,7 +197,7 @@ enum MoshError: LocalizedError, Equatable, Sendable {
     /// Whether this error indicates an authentication problem
     var isAuthenticationRelated: Bool {
         switch self {
-        case .invalidSessionKey, .decryptionFailed, .nonceSequenceError:
+        case .invalidSessionKey, .decryptionFailed, .invalidNonceDirection, .nonceSequenceError:
             return true
         case .sshConnectionFailed(let reason):
             return reason.lowercased().contains("auth")

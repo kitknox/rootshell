@@ -209,6 +209,13 @@
 		47AF06A10000000000000A01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06A10000000000000B01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift */; };
 		47AF07890000000000000B01 /* rootshell/Core/Shell/CursorTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */; };
 		47AF08540000000000000A01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */; };
+		47AF0C8B0000000000000A01 /* rootshell/Features/Mosh/Errors/MoshError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */; };
+		47AF0C8B0000000000000A02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift */; };
+		47AF0C8B0000000000000A03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift */; };
+		47AF0C8B0000000000000A04 /* rootshell/Features/Mosh/Protocol/Crypto/MoshCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B04 /* rootshell/Features/Mosh/Protocol/Crypto/MoshCrypto.swift */; };
+		47AF0C8B0000000000000A05 /* rootshell/Features/Mosh/Protocol/Crypto/MoshNonce.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B05 /* rootshell/Features/Mosh/Protocol/Crypto/MoshNonce.swift */; };
+		47AF0C8B0000000000000A06 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCB.c in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B06 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCB.c */; };
+		47AF0C8B0000000000000A07 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCBCryptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B07 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCBCryptor.swift */; };
 		47AF0F1D0000000000000B01 /* rootshell/Core/Shell/InitialDirectoryCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0F1D0000000000000A01 /* rootshell/Core/Shell/InitialDirectoryCommand.swift */; };
 		47AF0F1D0000000000000B02 /* rootshell/Core/Terminal/TerminalTargetKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0F1D0000000000000A02 /* rootshell/Core/Terminal/TerminalTargetKey.swift */; };
 		47AF0F1D0000000000000B03 /* rootshell/Features/Tmux/TmuxCommandQuoting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0F1D0000000000000A03 /* rootshell/Features/Tmux/TmuxCommandQuoting.swift */; };
@@ -810,6 +817,13 @@
 		47AF06A10000000000000B01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalPaneMetadata.swift; sourceTree = SOURCE_ROOT; };
 		47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Shell/CursorTracker.swift; sourceTree = SOURCE_ROOT; };
 		47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Config/MoshPortRange.swift; sourceTree = SOURCE_ROOT; };
+		47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Errors/MoshError.swift; sourceTree = SOURCE_ROOT; };
+		47AF0C8B0000000000000B02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift; sourceTree = SOURCE_ROOT; };
+		47AF0C8B0000000000000B03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift; sourceTree = SOURCE_ROOT; };
+		47AF0C8B0000000000000B04 /* rootshell/Features/Mosh/Protocol/Crypto/MoshCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/Crypto/MoshCrypto.swift; sourceTree = SOURCE_ROOT; };
+		47AF0C8B0000000000000B05 /* rootshell/Features/Mosh/Protocol/Crypto/MoshNonce.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/Crypto/MoshNonce.swift; sourceTree = SOURCE_ROOT; };
+		47AF0C8B0000000000000B06 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCB.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = rootshell/Features/Mosh/Protocol/Crypto/MoshOCB.c; sourceTree = SOURCE_ROOT; };
+		47AF0C8B0000000000000B07 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCBCryptor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/Crypto/MoshOCBCryptor.swift; sourceTree = SOURCE_ROOT; };
 		47AF0F1D0000000000000A01 /* rootshell/Core/Shell/InitialDirectoryCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Shell/InitialDirectoryCommand.swift; sourceTree = SOURCE_ROOT; };
 		47AF0F1D0000000000000A02 /* rootshell/Core/Terminal/TerminalTargetKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalTargetKey.swift; sourceTree = SOURCE_ROOT; };
 		47AF0F1D0000000000000A03 /* rootshell/Features/Tmux/TmuxCommandQuoting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Tmux/TmuxCommandQuoting.swift; sourceTree = SOURCE_ROOT; };
@@ -1595,6 +1609,13 @@
 				47AF04990000000000000B01 /* rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift */,
 				47AF04A10000000000000B01 /* rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift */,
 				47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */,
+				47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */,
+				47AF0C8B0000000000000B02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift */,
+				47AF0C8B0000000000000B03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift */,
+				47AF0C8B0000000000000B04 /* rootshell/Features/Mosh/Protocol/Crypto/MoshCrypto.swift */,
+				47AF0C8B0000000000000B05 /* rootshell/Features/Mosh/Protocol/Crypto/MoshNonce.swift */,
+				47AF0C8B0000000000000B06 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCB.c */,
+				47AF0C8B0000000000000B07 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCBCryptor.swift */,
 				47AF05740000000000000B01 /* rootshell/Core/Terminal/TerminalURLRequestParser.swift */,
 				47AF05740000000000000B02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift */,
 				47AF05880000000000000B01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift */,
@@ -2734,6 +2755,13 @@
 				47AF04990000000000000A01 /* rootshell/Core/Keybinds/MenuKeyEquivalentPolicy.swift in Sources */,
 				47AF04A10000000000000A01 /* rootshell/Features/Mosh/Protocol/Transport/MoshTimestampEcho.swift in Sources */,
 				47AF08540000000000000A01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift in Sources */,
+				47AF0C8B0000000000000A01 /* rootshell/Features/Mosh/Errors/MoshError.swift in Sources */,
+				47AF0C8B0000000000000A02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift in Sources */,
+				47AF0C8B0000000000000A03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift in Sources */,
+				47AF0C8B0000000000000A04 /* rootshell/Features/Mosh/Protocol/Crypto/MoshCrypto.swift in Sources */,
+				47AF0C8B0000000000000A05 /* rootshell/Features/Mosh/Protocol/Crypto/MoshNonce.swift in Sources */,
+				47AF0C8B0000000000000A06 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCB.c in Sources */,
+				47AF0C8B0000000000000A07 /* rootshell/Features/Mosh/Protocol/Crypto/MoshOCBCryptor.swift in Sources */,
 				47AF05740000000000000A01 /* rootshell/Core/Terminal/TerminalURLRequestParser.swift in Sources */,
 				47AF05740000000000000A02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift in Sources */,
 				47AF05880000000000000A01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift in Sources */,
