@@ -110,10 +110,10 @@
 	<string>$(ROOTSHELL_LINODE_OAUTH_CLIENT_SECRET)</string>
 	<key>RootshellPushServer</key>
 	<string>$(ROOTSHELL_PUSH_SERVER)</string>
-	<key>SUAllowsAutomaticUpdates</key>
-	<true/>
 	<key>SUAutomaticallyUpdate</key>
 	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://beta.rootshell.com/downloads/appcast.xml</string>
 	<key>SUPublicEDKey</key>

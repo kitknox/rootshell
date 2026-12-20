@@ -66,6 +66,12 @@ brew tap kitknox/rootshell
 brew install --cask rootshell
 ```
 
+### Updating the standalone Mac app
+
+Open **Settings → General → Software Updates** to see the installed build and when rootshell last checked. By default, **Notify Me** checks daily while the app is running and asks before downloading. Choose **Install on Quit** to download updates in the background and install them when you next quit rootshell. Some updates require approval. Choose **Off** for manual checks only.
+
+If you keep terminals open for days, use **Review Update…** in the rootshell menu to see a pending update without quitting. You can finish your work before restarting.
+
 ## Key Features
 
 ### Terminal & Rendering

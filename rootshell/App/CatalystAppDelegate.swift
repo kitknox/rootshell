@@ -562,6 +562,9 @@ class CatalystAppDelegate: AppDelegate {
     /// Rebuilds the menu bar when keybinds change or shortcut recording starts
     /// or stops, so key equivalents set in buildMenu(with:) stay current.
     private var menuShortcutObserver: AnyCancellable?
+    #if STANDALONE
+    private var updateMenuObserver: AnyCancellable?
+    #endif
 
     // MARK: - Application Lifecycle
 
@@ -574,8 +577,15 @@ class CatalystAppDelegate: AppDelegate {
         _ = NSScriptSuiteRegistry.shared()
 
         #if STANDALONE
-        // Force Sparkle scheduler to start at launch (UpdateManager.shared is lazy)
-        _ = UpdateManager.shared
+        let updates = UpdateManager.shared
+        updates.start()
+        // Coalesce the quick availability changes while Sparkle probes for
+        // an existing installation and schedules the next check.
+        updateMenuObserver = updates.$status.map(\.actionTitle)
+            .combineLatest(updates.$canCheckForUpdates)
+            .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
+            .removeDuplicates { $0 == $1 }
+            .sink { _ in UIMenuSystem.main.setNeedsRebuild() }
 
         // Visor: register the global hotkey if the user has it enabled.
         VisorHotkeyManager.shared.registerIfEnabled()
@@ -1035,15 +1045,16 @@ class CatalystAppDelegate: AppDelegate {
             return [aboutCommand]
         }
 
-        // Add "Check for Updates..." menu item (Standalone builds only)
         #if STANDALONE
+        let updates = UpdateManager.shared
         let checkForUpdatesMenu = UIMenu(
             title: "",
             options: .displayInline,
             children: [
                 UICommand(
-                    title: "Check for Updates...",
-                    action: #selector(UIApplication.ghostty_checkForUpdates(_:))
+                    title: updates.status.actionTitle,
+                    action: #selector(UIApplication.ghostty_checkForUpdates(_:)),
+                    attributes: updates.canCheckForUpdates ? [] : .disabled
                 )
             ]
         )

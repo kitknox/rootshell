@@ -591,6 +591,11 @@ struct SettingsAISection: View {
 struct SettingsGeneralSection: View {
     var body: some View {
         List {
+            #if STANDALONE && targetEnvironment(macCatalyst)
+            Section {
+                SoftwareUpdatesLink()
+            }
+            #endif
             SettingsPrivacyContent()
             SettingsNotificationsContent()
         }
@@ -802,7 +807,7 @@ struct SettingsPrivacyContent: View {
     }
 }
 
-/// Notifications, Sounds and Updates sections of General.
+/// Notifications and Sounds sections of General.
 struct SettingsNotificationsContent: View {
     @ObservedObject var notificationManager = NotificationManager.shared
     @ObservedObject var soundManager = SoundManager.shared
@@ -811,9 +816,6 @@ struct SettingsNotificationsContent: View {
     @Setting(Settings.Notifications.agentPolicy) private var agentNotificationPolicy
     @Setting(Settings.Notifications.taskDetection) private var taskDetectionEnabled
     @Setting(Settings.Notifications.taskPolicy) private var taskNotificationPolicy
-#if STANDALONE && targetEnvironment(macCatalyst)
-    @ObservedObject var updateManager = UpdateManager.shared
-#endif
 
     var body: some View {
         Group {
@@ -1000,52 +1002,6 @@ struct SettingsNotificationsContent: View {
             } header: {
                 SettingGroupHeader("Sounds", group: .sounds)
             }
-
-            // Updates section (Standalone Mac Catalyst only)
-            #if STANDALONE && targetEnvironment(macCatalyst)
-            Section {
-                Toggle(isOn: Binding(
-                    get: { UpdateManager.shared.automaticallyChecksForUpdates },
-                    set: { UpdateManager.shared.setAutomaticallyChecksForUpdates($0) }
-                )) {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "arrow.down.circle")
-                        Text("Automatically Check for Updates")
-                    }
-                }
-                .themedRow()
-
-                if UpdateManager.shared.automaticallyChecksForUpdates {
-                    Picker(selection: Binding(
-                        get: { UpdateManager.shared.updateCheckInterval },
-                        set: { UpdateManager.shared.setUpdateCheckInterval($0) }
-                    )) {
-                        ForEach(UpdateManager.UpdateCheckInterval.allCases) { interval in
-                            Text(interval.displayName).tag(interval)
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            SettingsIcon(systemName: "calendar.badge.clock")
-                            Text("Check Interval")
-                        }
-                    }
-                    .themedRow()
-                }
-
-                Button {
-                    UpdateManager.shared.checkForUpdates()
-                } label: {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "arrow.clockwise.circle")
-                        Text("Check for Updates Now")
-                    }
-                }
-                .disabled(!UpdateManager.shared.canCheckForUpdates)
-                .themedRow()
-            } header: {
-                Text("Updates")
-            }
-            #endif
         }
     }
 }
@@ -1113,6 +1069,10 @@ struct SettingsAboutSection: View {
                     }
                     .themedRow()
                 }
+
+                #if STANDALONE && targetEnvironment(macCatalyst)
+                SoftwareUpdatesLink()
+                #endif
 
                 SettingsReviewLink()
 
