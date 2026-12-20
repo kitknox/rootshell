@@ -49,7 +49,8 @@ enum GitReflog: GitSubcommand {
         }
 
         var out = GitOutput(write: output)
-        let entriesToShow = min(Int(count), maxCount)
+        // Like git, a negative count means no limit.
+        let entriesToShow = maxCount < 0 ? Int(count) : min(Int(count), maxCount)
 
         for idx in 0..<entriesToShow {
             guard let entry = git_reflog_entry_byindex(reflog, idx) else { continue }

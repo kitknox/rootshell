@@ -40,6 +40,9 @@ enum GitForEachRef: GitSubcommand {
             }
             i += 1
         }
+        if maxCount < 0 {
+            throw GitError.invalidArguments("invalid --count argument: `\(maxCount)'")
+        }
 
         // Collect refs
         var refs: [RefEntry] = []

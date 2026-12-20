@@ -19,7 +19,7 @@ enum GitClone: GitProgressSubcommand {
         var url: String?
         var path: String?
         var bare = false
-        var depth: UInt32 = 0
+        var depth: Int32 = 0
         var progressControl = GitProgressControl()
 
         var i = 0
@@ -31,13 +31,14 @@ enum GitClone: GitProgressSubcommand {
             switch args[i] {
             case "--bare": bare = true
             case "--depth":
-                if i + 1 < args.count, let d = UInt32(args[i + 1]) {
-                    depth = d
-                    i += 1
+                guard i + 1 < args.count else {
+                    throw GitError.invalidArguments("option `depth' requires a value")
                 }
+                depth = try parseDepth(args[i + 1])
+                i += 1
             default:
-                if args[i].hasPrefix("--depth="), let d = UInt32(String(args[i].dropFirst(8))) {
-                    depth = d
+                if args[i].hasPrefix("--depth=") {
+                    depth = try parseDepth(String(args[i].dropFirst(8)))
                 } else if !args[i].hasPrefix("-") {
                     if url == nil {
                         url = args[i]
@@ -76,7 +77,7 @@ enum GitClone: GitProgressSubcommand {
         }
 
         if depth > 0 {
-            cloneOpts.fetch_opts.depth = Int32(depth)
+            cloneOpts.fetch_opts.depth = depth
         }
 
         // Set up fetch progress callback
@@ -183,6 +184,14 @@ enum GitClone: GitProgressSubcommand {
         }
 
         return name.isEmpty ? nil : name
+    }
+
+    /// libgit2 takes the depth as a C int, so it must be a positive Int32.
+    private static func parseDepth(_ value: String) throws -> Int32 {
+        guard let depth = Int32(value), depth > 0 else {
+            throw GitError.invalidArguments("depth \(value) is not a positive number")
+        }
+        return depth
     }
 }
 
