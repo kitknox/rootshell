@@ -55,7 +55,12 @@ final class RemoteFileEditorDocument: Identifiable {
     /// Untracked so typing never re-renders SwiftUI; `isDirty` and
     /// `externalTextRevision` carry the changes views need.
     @ObservationIgnored var text = "" {
-        didSet { refreshDirty() }
+        didSet {
+            refreshDirty()
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+            languageSession?.changed()
+            #endif
+        }
     }
     @ObservationIgnored private var originalText = "" {
         didSet { refreshDirty() }
@@ -71,6 +76,10 @@ final class RemoteFileEditorDocument: Identifiable {
     var byteCount = 0
     /// Bumped when the text is replaced from outside the text view.
     private(set) var externalTextRevision = 0
+    #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+    private(set) var languageSession: FileLanguageSession?
+    @ObservationIgnored var pendingLanguageRange: [String: Any]?
+    #endif
     var fontSize: CGFloat = 13
     var inlineBanner: String?
     var conflict: Conflict?
@@ -157,6 +166,10 @@ final class RemoteFileEditorDocument: Identifiable {
     func close() {
         guard !isClosed else { return }
         isClosed = true
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        languageSession?.stop()
+        languageSession = nil
+        #endif
         loadTask?.cancel()
         loadTask = nil
         queuedSave = nil
@@ -192,6 +205,10 @@ final class RemoteFileEditorDocument: Identifiable {
     }
 
     private func load(usePreloaded: Bool) async {
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        languageSession?.stop()
+        languageSession = nil
+        #endif
         loadState = .loading
         // The text view is rebuilt when loading ends; let it take the keyboard again.
         consumedFocusRequestID = 0
@@ -241,6 +258,9 @@ final class RemoteFileEditorDocument: Identifiable {
                 contentPrefix: String(decoded.text.prefix(512))
             )
             indentation = EditableTextDocument.detectIndentation(in: decoded.text, filename: request.entry.name)
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+            languageSession = FileLanguageSession(self)
+            #endif
             loadState = .ready
             refreshDirty()
         } catch is CancellationError {
@@ -299,6 +319,9 @@ final class RemoteFileEditorDocument: Identifiable {
                 // The background copy goes once no further upload will run and the buffer matches
                 // what was committed; until then it may be the only copy of the text.
                 if next == nil, !isDirty { discardCheckpoint() }
+                #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+                if !differs(text, snapshotText) { languageSession?.saved(snapshotText) }
+                #endif
                 saveState = .saved
                 RemoteFileEditCenter.shared.notifyUploaded(endpoint: request.endpoint, remotePath: request.entry.path)
 

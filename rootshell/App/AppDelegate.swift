@@ -80,6 +80,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        EditorScratchDirectory.recover()
+        #endif
         // Capture any wedge tombstone from the previous run BEFORE any
         // checkpoints from this session can grow the file past the rotation
         // size. The scanner only reads ~4KB so it's safe to call here.

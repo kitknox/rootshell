@@ -152,6 +152,29 @@ separate catalog URL for newer clients.
 
 ## Editors
 
+### File manager
+
+On iPhone and iPad, open a supported file in the built-in editor and tap
+the `</>` button. Install the matching package from this menu if needed.
+Installed servers start when a tab loads. Tap the issue count to see
+diagnostics and select a message to jump to the affected text.
+
+The menu follows the server's advertised features. Use Control-Space for
+completions or Option-Command-K for Quick Help. Typing a trigger character
+such as the dot in `console.` can also show completions. Use the arrow keys
+and Tab to insert a suggestion, or Escape to dismiss the list.
+
+Each tab owns a separate connection. A local file inside Documents uses
+its containing directory as the workspace. Other files, including SFTP and
+object storage buffers, use an isolated empty workspace on the device.
+The server sees the open text in memory. Remote dependencies are unavailable.
+Navigation can open regular files inside the local workspace. Rename and
+code actions only apply edits confined to the current buffer. Changes use
+the editor's undo and save workflow. Use Restart Server to refresh the
+workspace or Stop Server to disconnect the tab.
+
+### Optional editor package
+
 Install the optional services with `toolchain install editor`. This package
 adds no executable shell commands. The editor host runs the signed, pinned
 adapter in an isolated WebKit view per server. The Zig adapter is based on

@@ -119,6 +119,11 @@ struct RemoteFileEditorView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if isActive, isReady {
                 Divider()
+                #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+                if let session = document.languageSession {
+                    FileLanguagePanel(session: session, manager: manager).background(chromeBackground)
+                }
+                #endif
                 RemoteFileEditorStatusBar(document: document, chromeBackground: chromeBackground)
             }
         }
@@ -133,28 +138,53 @@ struct RemoteFileEditorView: View {
 
     // MARK: - Toolbar
 
+    private var displayPath: String {
+        guard request.endpoint.isLocal else { return request.entry.path }
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        let prefix = WasmPathSandbox.canonical(.documentsDirectory).path + "/"
+        let path = WasmPathSandbox.canonical(URL(fileURLWithPath: request.entry.path)).path
+        #else
+        let prefix = URL.documentsDirectory.path + "/"
+        let path = request.entry.path
+        #endif
+        guard path.hasPrefix(prefix) else { return request.entry.path }
+        return "~/" + path.dropFirst(prefix.count)
+    }
+
     private var toolbar: some View {
         HStack(spacing: touchSized ? 0 : 12) {
-            // The host gives up its middle only after the path has given up its start,
-            // and the row never grows past the panel (that pushed the text under a side rail).
-            HStack(spacing: 6) {
+            // Leave the actions intact in narrow sidebars. The tab already shows the filename.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(request.endpoint.displayName)
+                        .font(.caption.weight(.semibold))
+                        .themedDetail()
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    Text(verbatim: displayPath)
+                        .font(.caption.monospaced())
+                        .themedDetail(tertiary: true)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+                .frame(minWidth: 148)
                 Text(request.endpoint.displayName)
-                    .font(.caption.weight(.semibold))
-                    .themedDetail()
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(1)
-                Text(verbatim: request.entry.path)
-                    .font(.caption.monospaced())
-                    .themedDetail(tertiary: true)
-                    .lineLimit(1)
-                    .truncationMode(.head)
+                    .font(.caption.weight(.semibold)).themedDetail().lineLimit(1)
+                Image(systemName: isRemote ? "network" : "internaldrive")
+                    .font(.caption).themedDetail()
+                Color.clear.frame(width: 0, height: 1)
             }
             .help(Text(verbatim: "\(request.endpoint.displayName):\(request.entry.path)"))
             .accessibilityElement(children: .combine)
             .layoutPriority(-1)
             Spacer(minLength: 4)
             statusIndicator
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+            if let session = document.languageSession {
+                FileLanguageControls(session: session, touchSized: touchSized)
+            }
+            #endif
             if !actionsInRail {
                 if isReady {
                     Button {
@@ -638,19 +668,30 @@ private struct RemoteFileEditorStatusBar: View {
     let document: RemoteFileEditorDocument
     let chromeBackground: Color
 
+    private var languageName: String {
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        if let session = document.languageSession { return session.displayName }
+        #endif
+        return document.language.displayName
+    }
+
     var body: some View {
         HStack(spacing: 12) {
-            Text(document.language.displayName)
+            Text(languageName)
                 .font(.caption.weight(.medium))
                 .themedDetail()
             Text("Ln \(document.cursorPosition.line), Col \(document.cursorPosition.column)")
                 .font(.caption.monospacedDigit())
                 .themedDetail()
+                .lineLimit(1).layoutPriority(1)
             Spacer(minLength: 4)
-            Text("\(document.lineCount) \(document.lineCount == 1 ? String(localized: "line", comment: "Singular line count") : String(localized: "lines", comment: "Plural line count")) · \(FileRowView.sizeText(Int64(document.byteCount)))")
-                .font(.caption.monospacedDigit())
-                .themedDetail()
-                .lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                Text("\(document.lineCount) \(document.lineCount == 1 ? String(localized: "line", comment: "Singular line count") : String(localized: "lines", comment: "Plural line count")) · \(FileRowView.sizeText(Int64(document.byteCount)))")
+                    .font(.caption.monospacedDigit())
+                    .themedDetail()
+                    .lineLimit(1)
+                Color.clear.frame(width: 0, height: 1)
+            }.layoutPriority(-1)
             Text("\(document.document.encoding.rawValue) · \(document.document.lineEnding.rawValue)")
                 .font(.caption.monospaced())
                 .themedDetail(tertiary: true)
@@ -860,6 +901,10 @@ private struct RemoteCodeTextView: UIViewRepresentable {
         textView.onSaveShortcut = onSaveShortcut
         textView.onCloseShortcut = onCloseShortcut
         textView.onToggleZoom = onToggleZoom
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        document.languageSession?.view = textView
+        textView.languageSession = document.languageSession
+        #endif
         textView.onEscape = onEscape
         if !isActive {
             // Its find bar holds the keyboard while open, so close that too.
@@ -923,6 +968,9 @@ private struct RemoteCodeTextView: UIViewRepresentable {
             textView.selectedRange = NSRange(location: clampedLocation, length: clampedLength)
             coordinator.isApplyingExternalText = false
 
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+            document.languageSession?.decorate()
+            #endif
             coordinator.rebuildLineIndex(from: text)
             container.updateLineIndex(coordinator.lineIndex, activeLine: coordinator.currentCursorLine, needsFullLayout: true)
             coordinator.scheduleHighlight(immediate: true)
@@ -961,6 +1009,18 @@ private struct RemoteCodeTextView: UIViewRepresentable {
             container.refreshVisibleGutterLines()
         }
 
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        if isActive, let target = document.pendingLanguageRange {
+            document.pendingLanguageRange = nil
+            if let range = EditorLSPBuffer(text).displayRange(target) {
+                DispatchQueue.main.async { [weak textView] in
+                    guard let textView, NSMaxRange(range) <= textView.textStorage.length else { return }
+                    textView.selectedRange = range
+                    textView.scrollRangeToVisible(range)
+                }
+            }
+        }
+        #endif
         if coordinator.lastFindTrigger != findTrigger {
             coordinator.lastFindTrigger = findTrigger
             if findTrigger > 0 {
@@ -1088,6 +1148,9 @@ private struct RemoteCodeTextView: UIViewRepresentable {
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard !isApplyingExternalText else { return }
             parent.document.savedSelection = textView.selectedRange
+            #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+            parent.document.languageSession?.selectionChanged()
+            #endif
             reportCursor(for: textView)
         }
 
@@ -1400,9 +1463,41 @@ private final class CodeEditorUITextView: UITextView, PanelKeyboardClaiming {
         onToggleZoom?()
     }
 
+    #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+    weak var languageSession: FileLanguageSession?
+
+    override func unmarkText() {
+        super.unmarkText()
+        languageSession?.retryDecoration()
+    }
+
+    @objc private func previousSuggestion() { languageSession?.moveCompletion(-1) }
+    @objc private func nextSuggestion() { languageSession?.moveCompletion(1) }
+    @objc private func acceptSuggestion() { languageSession?.acceptCompletion() }
+    @objc private func completeWord() { languageSession?.run(.completion) }
+    @objc private func quickHelp() { languageSession?.run(.hover) }
+    #endif
+
     /// Without a menu rail (or with no menu item on these chords) they arrive here.
     override var keyCommands: [UIKeyCommand]? {
         var commands = super.keyCommands ?? []
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        if let languageSession, languageSession.completing, !languageSession.results.isEmpty, markedTextRange == nil {
+            for (input, action) in [(UIKeyCommand.inputUpArrow, #selector(previousSuggestion)),
+                                    (UIKeyCommand.inputDownArrow, #selector(nextSuggestion)),
+                                    ("\t", #selector(acceptSuggestion))] {
+                let command = UIKeyCommand(input: input, modifierFlags: [], action: action)
+                command.wantsPriorityOverSystemBehavior = true
+                commands.append(command)
+            }
+        }
+        if languageSession?.supports("completionProvider") == true {
+            commands.append(UIKeyCommand(input: " ", modifierFlags: .control, action: #selector(completeWord)))
+        }
+        if languageSession?.supports("hoverProvider") == true {
+            commands.append(UIKeyCommand(input: "k", modifierFlags: [.command, .alternate], action: #selector(quickHelp)))
+        }
+        #endif
         commands.append(UIKeyCommand(input: MenuShortcutState.saveChordInput,
                                      modifierFlags: MenuShortcutState.saveChordModifiers,
                                      action: #selector(handleSaveKey)))
@@ -1433,6 +1528,12 @@ private final class CodeEditorUITextView: UITextView, PanelKeyboardClaiming {
     }
 
     @objc private func handleEscapeKey() {
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        if let languageSession, languageSession.title != nil || languageSession.hasPendingCompletion {
+            languageSession.dismiss()
+            return
+        }
+        #endif
         _ = onEscape?()
     }
 

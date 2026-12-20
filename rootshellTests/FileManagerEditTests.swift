@@ -1131,3 +1131,87 @@ final class FileManagerEditTests: XCTestCase {
         )
     }
 }
+
+final class EditorLSPBufferTests: XCTestCase {
+    func testReferencesBoundTheCopyOnMinifiedLines() {
+        let large = String(repeating: "a", count: 2_000_000)
+        let buffer = EditorLSPBuffer(large + "target" + large)
+        let snippets = (0..<1000).map { buffer.snippet(at: 2_000_000 + $0 % 6) }
+        XCTAssertTrue(snippets.allSatisfy {
+            $0.utf16.count <= 164 && $0.hasPrefix("…") && $0.hasSuffix("…") && $0.contains("target")
+        })
+    }
+
+    func testSnippetKeepsUTF16PairsAndStaysOnOneLine() {
+        let middle = String(repeating: "x", count: 158)
+        let buffer = EditorLSPBuffer("before\n😀" + middle + "😀\nafter\n")
+        XCTAssertEqual(buffer.snippet(at: 7 + 61), "😀" + middle + "😀")
+        XCTAssertEqual(buffer.snippet(at: 0), "before")
+        XCTAssertEqual(buffer.snippet(at: buffer.text.length), "")
+    }
+
+    func testReadOnlyRangesClampColumnsWithoutRelaxingEdits() {
+        let buffer = EditorLSPBuffer("a😀\nabc")
+        let range = ["start": buffer.position(1), "end": ["line": 0, "character": Int.max]]
+        XCTAssertEqual(buffer.displayRange(range), NSRange(location: 1, length: 2))
+        XCTAssertNil(buffer.replacement([["range": range, "newText": "x"]]))
+        XCTAssertNil(buffer.displayRange(["start": buffer.position(0), "end": ["line": 0, "character": 2]]))
+        XCTAssertNil(buffer.displayRange(["start": buffer.position(0), "end": ["line": 2, "character": 0]]))
+    }
+
+    func testInsertsPrecedeSamePositionReplacementInServerOrder() throws {
+        let buffer = EditorLSPBuffer("abc")
+        let start = buffer.position(1)
+        let point = ["start": start, "end": start]
+        let span = ["start": start, "end": buffer.position(2)]
+        let (range, value) = try XCTUnwrap(buffer.replacement([
+            ["range": span, "newText": "c"],
+            ["range": point, "newText": "a"],
+            ["range": point, "newText": "b"]
+        ]))
+        XCTAssertEqual(range, NSRange(location: 1, length: 1))
+        XCTAssertEqual(value, "abc")
+    }
+
+    func testParagraphSeparatorAndEndOfFileInsertion() throws {
+        let source = "ab\u{2029}cd"
+        XCTAssertEqual(EditorLineIndex(text: source).lineCount, 2)
+        let buffer = EditorLSPBuffer(source)
+        let end = buffer.position(5)
+        XCTAssertEqual(end, ["line": 0, "character": 5])
+        let insertion = ["start": end, "end": end]
+        let (span, value) = try XCTUnwrap(buffer.replacement([
+            ["range": insertion, "newText": "x"], ["range": insertion, "newText": "y"]
+        ]))
+        XCTAssertEqual(span, NSRange(location: 5, length: 0))
+        XCTAssertEqual(value, "xy")
+    }
+
+    func testUTF16PositionsAndInvalidCoordinates() {
+        let buffer = EditorLSPBuffer("a😀b\nβ\n")
+        for offset in [0, 1, 3, 4, 5, 6, 7] {
+            XCTAssertEqual(buffer.offset(buffer.position(offset)), offset)
+        }
+        XCTAssertEqual(buffer.position(3), ["line": 0, "character": 3])
+        XCTAssertNil(buffer.offset(["line": 0, "character": 2]))
+        XCTAssertNil(buffer.offset(["line": 0, "character": 5]))
+        XCTAssertNil(buffer.offset(["line": -1, "character": 0]))
+        XCTAssertNil(buffer.offset(["line": 1, "character": Int.max]))
+        XCTAssertNil(buffer.offset(["line": 3, "character": 0]))
+    }
+
+    func testUnsortedEditsPreserveGapsAndRejectOverlap() throws {
+        let buffer = EditorLSPBuffer("one 😀 three")
+        func edit(_ start: Int, _ end: Int, _ text: String) -> [String: Any] {
+            ["range": ["start": buffer.position(start), "end": buffer.position(end)], "newText": text]
+        }
+        let first = edit(0, 3, "1")
+        let last = edit(7, 12, "3\r\n")
+        let (span, replacement) = try XCTUnwrap(buffer.replacement([last, first]))
+        XCTAssertEqual(span, NSRange(location: 0, length: 12))
+        XCTAssertEqual(replacement, "1 😀 3\n")
+        XCTAssertNil(buffer.replacement([first, edit(1, 4, "")]))
+        XCTAssertNil(buffer.replacement([first, edit(7, 4, "")]))
+        XCTAssertNil(buffer.replacement([first, [:]]))
+    }
+}

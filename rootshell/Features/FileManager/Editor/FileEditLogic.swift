@@ -1373,7 +1373,7 @@ nonisolated struct EditorLineIndex: Equatable, Sendable {
         self.utf16Length = 0
     }
 
-    init(text: String) {
+    init(text: String, paragraphBreaks: Bool = true) {
         var starts: [Int] = [0]
         var utf16Offset = 0
 
@@ -1390,7 +1390,7 @@ nonisolated struct EditorLineIndex: Equatable, Sendable {
                     } else if byte == 0x0D && (i + 1 >= count || bytes[i + 1] != 0x0A) {
                         starts.append(utf16Offset)
                     }
-                } else if byte == 0xE2 && i + 2 < count && bytes[i + 1] == 0x80 && bytes[i + 2] == 0xA9 {
+                } else if paragraphBreaks && byte == 0xE2 && i + 2 < count && bytes[i + 1] == 0x80 && bytes[i + 2] == 0xA9 {
                     // Unicode paragraph separator (U+2029), treated by TextKit as a paragraph break.
                     utf16Offset += 1
                     starts.append(utf16Offset)
@@ -1413,7 +1413,7 @@ nonisolated struct EditorLineIndex: Equatable, Sendable {
                     starts.append(utf16Offset)
                 }
                 utf16Offset += 1
-                if unit == 0x0A || unit == 0x2029 {
+                if unit == 0x0A || (paragraphBreaks && unit == 0x2029) {
                     starts.append(utf16Offset)
                     prevWasCR = false
                 } else {
@@ -1678,3 +1678,82 @@ enum EditorGutterLayout {
     }
 }
 #endif
+
+/// The editor normalizes line endings to LF. Both LSP and TextKit count UTF-16
+/// units. Reject malformed coordinates instead of clamping an edit onto new text.
+nonisolated struct EditorLSPBuffer {
+    let text: NSString
+    let index: EditorLineIndex
+
+    init(_ source: String) {
+        text = source as NSString
+        // LSP counts U+2029 as content, even though TextKit breaks a line there.
+        index = EditorLineIndex(text: source, paragraphBreaks: false)
+    }
+
+    func position(_ offset: Int) -> [String: Int] {
+        let (line, column) = index.lineAndColumn(forUTF16Offset: offset)
+        return ["line": line - 1, "character": column - 1]
+    }
+
+    private func lineEnd(_ line: Int) -> Int {
+        line + 1 < index.lineCount ? index.lineStarts[line + 1] - 1 : text.length
+    }
+
+    /// Limit both the scan and the copy, even for a single-line minified file.
+    func snippet(at offset: Int) -> String {
+        let line = index.lineNumber(forUTF16Offset: offset) - 1
+        let start = index.lineStarts[line]
+        let end = lineEnd(line)
+        var lower = max(start, offset - 60)
+        var upper = min(end, offset + 100)
+        if lower > start, (0xDC00...0xDFFF).contains(text.character(at: lower)) { lower -= 1 }
+        if upper < end, (0xDC00...0xDFFF).contains(text.character(at: upper)) { upper += 1 }
+        let excerpt = text.substring(with: NSRange(location: lower, length: upper - lower))
+        return (lower > start ? "…" : "") + excerpt.trimmingCharacters(in: .whitespaces) + (upper < end ? "…" : "")
+    }
+
+    func offset(_ value: Any?, clampColumn: Bool = false) -> Int? {
+        guard let pos = value as? [String: Int], let line = pos["line"],
+              index.lineStarts.indices.contains(line), let column = pos["character"], column >= 0 else { return nil }
+        let start = index.lineStarts[line]
+        let end = lineEnd(line)
+        guard column <= end - start else { return clampColumn ? end : nil }
+        let offset = start + column
+        if offset < text.length, (0xDC00...0xDFFF).contains(text.character(at: offset)) { return nil }
+        return offset
+    }
+
+    /// Display positions may point past end of line. Edits must match exactly.
+    func displayRange(_ value: Any?) -> NSRange? {
+        range(value, clampColumn: true)
+    }
+
+    private func range(_ value: Any?, clampColumn: Bool = false) -> NSRange? {
+        guard let span = value as? [String: Any],
+              let start = offset(span["start"], clampColumn: clampColumn),
+              let end = offset(span["end"], clampColumn: clampColumn), end >= start else { return nil }
+        return NSRange(location: start, length: end - start)
+    }
+
+    /// Produce one undoable replacement, validating the entire batch first.
+    func replacement(_ edits: [[String: Any]]) -> (NSRange, String)? {
+        guard !edits.isEmpty else { return nil }
+        var parts = [(NSRange, String)]()
+        for edit in edits {
+            guard let span = range(edit["range"]), let value = edit["newText"] as? String else { return nil }
+            parts.append((span, value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")))
+        }
+        parts.sort { ($0.0.location, $0.0.length) < ($1.0.location, $1.0.length) }
+        let start = parts[0].0.location
+        var cursor = start
+        var result = ""
+        for (span, value) in parts {
+            guard span.location >= cursor else { return nil }
+            result += text.substring(with: NSRange(location: cursor, length: span.location - cursor))
+            result += value
+            cursor = NSMaxRange(span)
+        }
+        return (NSRange(location: start, length: cursor - start), result)
+    }
+}
