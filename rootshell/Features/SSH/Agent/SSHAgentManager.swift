@@ -39,14 +39,13 @@ final class SSHAgentManager: ObservableObject {
     /// Set of keys that have been approved for this session
     @Published private(set) var sessionApprovedKeys: Set<UUID> = []
 
-    /// Current pending approval request (if any)
-    @Published var pendingApproval: SSHAgentApprovalRequest?
-
     /// Counter for sign requests (for debugging)
     private var signRequestCount = 0
 
-    /// Publisher for approval requests
-    let approvalRequestPublisher = PassthroughSubject<SSHAgentApprovalRequest, Never>()
+    /// Approval requests for the UI. Buffered so concurrent sign requests all
+    /// arrive; a subject dropped any sent while its consumer was mid-iteration.
+    let approvalRequests: AsyncStream<SSHAgentApprovalRequest>
+    private let approvalRequestContinuation: AsyncStream<SSHAgentApprovalRequest>.Continuation
 
     init(
         config: SSHAgentConfig,
@@ -60,6 +59,7 @@ final class SSHAgentManager: ObservableObject {
         let resolvedKeyManager = keyManager ?? .shared
         self.keyManager = resolvedKeyManager
         self.signer = SSHAgentSigner(keyManager: resolvedKeyManager)
+        (approvalRequests, approvalRequestContinuation) = AsyncStream.makeStream()
     }
 
     /// Creates a Sendable delegate wrapper for use in Citadel
@@ -265,8 +265,9 @@ final class SSHAgentManager: ObservableObject {
     // MARK: - Approval UI
 
     private func requestApproval(for key: SSHKey, purpose: SSHAgentSignPurpose) async -> Bool {
+        let requests = approvalRequestContinuation
         return await withCheckedContinuation { continuation in
-            let request = SSHAgentApprovalRequest(
+            let result = requests.yield(SSHAgentApprovalRequest(
                 keyName: key.name,
                 fingerprint: key.formattedFingerprint,
                 remoteHost: remoteHost,
@@ -275,21 +276,12 @@ final class SSHAgentManager: ObservableObject {
                 completion: { approved in
                     continuation.resume(returning: approved)
                 }
-            )
-
-            // Dispatch to main actor for UI update
-            Task { @MainActor in
-                self.pendingApproval = request
-                self.approvalRequestPublisher.send(request)
+            ))
+            // The session tore down its consumer: no UI will ever answer.
+            if case .terminated = result {
+                continuation.resume(returning: false)
             }
         }
-    }
-
-    /// Called by UI when user responds to approval request
-    func respondToApproval(_ approved: Bool) {
-        guard let request = pendingApproval else { return }
-        pendingApproval = nil
-        request.completion(approved)
     }
 
     // MARK: - Public Key Blob Generation

@@ -62,6 +62,8 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
 
     // Agent forwarding
     private var agentManager: SSHAgentManager?
+    /// Pump for `agentManager.approvalRequests`; the stream never finishes, so cancel in cleanup().
+    private var agentApprovalTask: Task<Void, Never>?
 
     // GPG agent forwarding (Unix-socket forward via Citadel streamlocal)
     private var gpgAgentManager: GPGAgentManager?
@@ -852,11 +854,6 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         fireSessionEnd()
     }
 
-    /// Respond to an agent approval request from the UI
-    func respondToAgentApproval(_ approved: Bool) {
-        agentManager?.respondToApproval(approved)
-    }
-
     func sendInput(_ data: Data) {
         directInput.send(data, fromMainActor: true, receiptSentBefore: nil)
     }
@@ -1045,10 +1042,10 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             self.agentManager = manager
 
             // Forward approval requests to the UI
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
-                for await request in manager.approvalRequestPublisher.values {
-                    self.onAgentApprovalRequest?(request)
+            agentApprovalTask?.cancel()
+            agentApprovalTask = Task { @MainActor [weak self] in
+                for await request in manager.approvalRequests {
+                    self?.onAgentApprovalRequest?(request)
                 }
             }
 
@@ -1531,6 +1528,8 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         pendingChannelSwap?.abandon()
         stdinWriter = nil
         pendingResize = nil
+        agentApprovalTask?.cancel()
+        agentApprovalTask = nil
         agentManager = nil
         gpgForwardTask?.cancel()
         gpgForwardTask = nil

@@ -300,6 +300,8 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
 
     /// SSH agent manager for agent forwarding
     private var agentManager: SSHAgentManager?
+    /// Pump for `agentManager.approvalRequests`; the stream never finishes, so cancel on teardown.
+    private var agentApprovalTask: Task<Void, Never>?
 
     /// Agent bridge (strong ref to prevent dealloc while Go holds it)
     private var agentBridge: TrzszAgentBridge?
@@ -1351,8 +1353,9 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
             self.agentManager = manager
 
             // Forward approval requests to UI
-            Task { @MainActor [weak self] in
-                for await request in manager.approvalRequestPublisher.values {
+            agentApprovalTask?.cancel()
+            agentApprovalTask = Task { @MainActor [weak self] in
+                for await request in manager.approvalRequests {
                     self?.onAgentApprovalRequest?(request)
                 }
             }
@@ -2057,6 +2060,8 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         adHocTrzszPortForwardManager?.stopAllForwards()
         adHocTrzszPortForwardManager = nil
 
+        agentApprovalTask?.cancel()
+        agentApprovalTask = nil
         agentManager = nil
         agentBridge?.close()
         agentBridge = nil
