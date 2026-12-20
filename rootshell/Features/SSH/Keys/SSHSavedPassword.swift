@@ -111,3 +111,61 @@ nonisolated struct SSHSavedPassword: Codable, Identifiable, Hashable, Sendable {
         lastUsedDate = nil
     }
 }
+
+extension Array where Element == SSHSavedPassword {
+    /// A local credential overrides the synced one on this device, regardless
+    /// of the list's display order. An explicit domain never falls back.
+    func passwordIndex(for connectionKey: String, storageLevel: KeyStorageLevel? = nil) -> Int? {
+        if let storageLevel {
+            let requested = SSHPasswordKeychain.Item(connectionKey: connectionKey, storageLevel: storageLevel)
+            return firstIndex { $0.keychainItem == requested }
+        }
+        for item in SSHPasswordKeychain.Item.inPreferenceOrder(for: connectionKey) {
+            if let index = firstIndex(where: { $0.keychainItem == item }) { return index }
+        }
+        return nil
+    }
+}
+
+/// Usage is local to this device and never rewrites synced Keychain metadata.
+struct SSHPasswordLastUsedDates {
+    private static let key = "sshPasswordLastUsedDates"
+    let defaults: UserDefaults
+
+    private var dates: [String: Date] {
+        get {
+            guard let data = defaults.data(forKey: Self.key) else { return [:] }
+            return (try? JSONDecoder().decode([String: Date].self, from: data)) ?? [:]
+        }
+        nonmutating set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: Self.key)
+        }
+    }
+
+    func set(_ date: Date?, for id: UUID) {
+        dates[id.uuidString] = date
+    }
+
+    func apply(to entries: inout [SSHSavedPassword]) {
+        var map = dates
+        // Legacy keys included the host, port and username. Migrate only
+        // unambiguous dates, never attribute one login to both credentials.
+        let legacyKeys = map.keys.filter { $0.contains(":") }
+        if !legacyKeys.isEmpty && !entries.isEmpty {
+            let grouped = Dictionary(grouping: entries, by: \.connectionKey)
+            for key in legacyKeys {
+                // A partial Keychain read may omit an entire account.
+                guard let matches = grouped[key] else { continue }
+                guard let date = map.removeValue(forKey: key), matches.count == 1,
+                      let entry = matches.first, date >= entry.createdDate,
+                      map[entry.id.uuidString] == nil else { continue }
+                map[entry.id.uuidString] = date
+            }
+            dates = map
+        }
+        for index in entries.indices {
+            entries[index].lastUsedDate = map[entries[index].id.uuidString]
+        }
+    }
+}

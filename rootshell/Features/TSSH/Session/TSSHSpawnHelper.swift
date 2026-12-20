@@ -536,11 +536,8 @@ enum TrzszSpawnHelper {
     ) async throws -> SSHAuthenticationMethod {
         var authMethod = sshConfig.authMethod
         if case .savedPassword = authMethod {
-            let connectionKey = "\(sshConfig.host):\(sshConfig.port):\(sshConfig.username)"
-            guard let password = try? KeychainManager.shared.loadSSHPassword(
-                connectionKey: connectionKey,
-                authRequirement: .none,
-                context: nil
+            guard let password = try? await SSHPasswordManager.shared.loadPassword(
+                host: sshConfig.host, port: sshConfig.port, username: sshConfig.username
             ) else {
                 throw TrzszError.sshConnectionFailed(reason: "Saved password not found")
             }
@@ -564,11 +561,8 @@ enum TrzszSpawnHelper {
     ) async throws -> SSHAuthAttempt {
         var resolved = jumpHost
         if case .savedPassword = jumpHost.authMethod {
-            let connectionKey = "\(jumpHost.host):\(jumpHost.port):\(jumpHost.username)"
-            guard let password = try? KeychainManager.shared.loadSSHPassword(
-                connectionKey: connectionKey,
-                authRequirement: .none,
-                context: nil
+            guard let password = try? await SSHPasswordManager.shared.loadPassword(
+                host: jumpHost.host, port: jumpHost.port, username: jumpHost.username
             ) else {
                 throw TrzszError.sshConnectionFailed(reason: "Jump host saved password not found")
             }

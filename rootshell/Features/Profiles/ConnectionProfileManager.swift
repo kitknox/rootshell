@@ -699,11 +699,8 @@ final class ConnectionProfileManager {
 
     /// Removes any inline `.password(secret)` a profile still holds for the
     /// given connection (`host:port:username`), in both the main config and a
-    /// jump host. Called by `SSHPasswordManager.deletePassword` so that profile
-    /// sanitization can't later re-migrate the secret into the Keychain and
-    /// resurrect the password the user just deleted. Saved directly (bypassing
-    /// `sanitizeProfileForPersistence`, which would re-create the entry), and
-    /// the cleared profile is propagated to sync so peers drop the secret too.
+    /// jump host. Called by `SSHPasswordManager.deletePassword` to clear
+    /// any legacy copies and propagate the change to synced profiles.
     func stripInlinePassword(forConnectionKey connectionKey: String) {
         var changed = 0
 
@@ -867,62 +864,18 @@ final class ConnectionProfileManager {
 
     private func sanitizeSSHConfigForPersistence(_ config: SSHConfig) -> SSHConfig {
         var sanitized = config
-        sanitized.authMethod = sanitizeAuthMethod(
-            sanitized.authMethod,
-            host: sanitized.host,
-            port: sanitized.port,
-            username: sanitized.username
+        let passwords = SSHPasswordManager.shared
+        sanitized.authMethod = config.authMethod.forProfile(
+            hasSavedPassword: passwords.hasPassword(host: config.host, port: config.port, username: config.username)
         )
-
-        if var jumpHost = sanitized.jumpHost {
-            jumpHost.authMethod = sanitizeAuthMethod(
-                jumpHost.authMethod,
-                host: jumpHost.host,
-                port: jumpHost.port,
-                username: jumpHost.username
+        sanitized.jumpChain = config.jumpChain.map { hop in
+            var sanitizedHop = hop
+            sanitizedHop.authMethod = hop.authMethod.forProfile(
+                hasSavedPassword: passwords.hasPassword(host: hop.host, port: hop.port, username: hop.username)
             )
-            sanitized.jumpHost = jumpHost
+            return sanitizedHop
         }
-
         return sanitized
-    }
-
-    private func sanitizeAuthMethod(
-        _ authMethod: SSHConfig.AuthMethod,
-        host: String,
-        port: Int,
-        username: String
-    ) -> SSHConfig.AuthMethod {
-        guard case .password(let password) = authMethod else {
-            return authMethod
-        }
-
-        guard !password.isEmpty else {
-            return .password("")
-        }
-
-        let connectionKey = SSHSavedPassword.makeConnectionKey(host: host, port: port, username: username)
-
-        // If a saved password already exists, just reference it — don't re-save
-        // the inline secret. A re-save re-touches the synchronizable Keychain
-        // item and can resurrect a password deleted on another device.
-        if SSHPasswordManager.shared.hasPassword(connectionKey: connectionKey) {
-            return .savedPassword
-        }
-
-        do {
-            try SSHPasswordManager.shared.savePassword(
-                password,
-                host: host,
-                port: port,
-                username: username,
-                refreshVPNProfiles: false
-            )
-            return .savedPassword
-        } catch {
-            Self.logger.error("Failed to migrate inline password for \(connectionKey): \(error.localizedDescription)")
-            return .password("")
-        }
     }
 
     private func syncVPNSharedProfiles() {

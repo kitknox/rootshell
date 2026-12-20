@@ -879,11 +879,8 @@ final class UDPHolePuncher {
             return .passwordBased(username: config.username, password: password)
 
         case .savedPassword:
-            let connectionKey = "\(config.host):\(config.port):\(config.username)"
-            if let password = try? KeychainManager.shared.loadSSHPassword(
-                connectionKey: connectionKey,
-                authRequirement: .none,
-                context: nil
+            if let password = try? await SSHPasswordManager.shared.loadPassword(
+                host: config.host, port: config.port, username: config.username
             ) {
                 return .passwordBased(username: config.username, password: password)
             }
@@ -912,11 +909,8 @@ final class UDPHolePuncher {
             return .passwordBased(username: jumpHost.username, password: password)
 
         case .savedPassword:
-            let connectionKey = "\(jumpHost.host):\(jumpHost.port):\(jumpHost.username)"
-            if let password = try? KeychainManager.shared.loadSSHPassword(
-                connectionKey: connectionKey,
-                authRequirement: .none,
-                context: nil
+            if let password = try? await SSHPasswordManager.shared.loadPassword(
+                host: jumpHost.host, port: jumpHost.port, username: jumpHost.username
             ) {
                 return .passwordBased(username: jumpHost.username, password: password)
             }

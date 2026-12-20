@@ -99,12 +99,8 @@ extension LocalShellSession {
             let password = passwordBuffer
             passwordBuffer = ""
 
-            // Build full config with password and start session
+            // Terminal prompts authorize this connection only. Never queue a Keychain save.
             let config = context.partialConfig.toSSHConfig(password: password)
-
-            // Store password for potential saving after successful connection
-            pendingPasswordToSave = (host: context.partialConfig.host, port: context.partialConfig.port,
-                                     username: context.partialConfig.username, password: password)
 
             Task { @MainActor in
                 switch context {
@@ -157,12 +153,6 @@ extension LocalShellSession {
             // Build full Mosh config with password and start session
             let moshConfig = partialConfig.toMoshConfig(password: password)
 
-            // Store password for potential saving after successful connection
-            pendingPasswordToSave = (host: partialConfig.sshPartialConfig.host,
-                                     port: partialConfig.sshPartialConfig.port,
-                                     username: partialConfig.sshPartialConfig.username,
-                                     password: password)
-
             Task { @MainActor in
                 await startEmbeddedMoshSession(config: moshConfig)
             }
@@ -204,12 +194,6 @@ extension LocalShellSession {
 
             // Build full Trzsz config with password and start session
             let trzszConfig = partialConfig.toTrzszConfig(password: password)
-
-            // Store password for potential saving after successful connection
-            pendingPasswordToSave = (host: partialConfig.sshPartialConfig.host,
-                                     port: partialConfig.sshPartialConfig.port,
-                                     username: partialConfig.sshPartialConfig.username,
-                                     password: password)
 
             Task { @MainActor in
                 await startEmbeddedTrzszSession(config: trzszConfig, terminalId: terminalId)
@@ -316,61 +300,6 @@ extension LocalShellSession {
             if char.isASCII && !char.isNewline {
                 hostKeyResponseBuffer.append(char)
                 // Echo the character
-                onOutput?(String(char))
-            }
-        }
-    }
-
-    // MARK: - Save Password Prompt
-
-    /// Prompt the user to save their password after a successful SSH connection
-    private func promptToSavePassword(_ pending: (host: String, port: Int, username: String, password: String)) {
-        sessionMode = .savePasswordPrompt(host: pending.host, port: pending.port,
-                                          username: pending.username, password: pending.password)
-        savePasswordResponseBuffer = ""
-        let prompt = "\r\nSave password for \(pending.username)@\(pending.host)? (yes/no): "
-        onOutput?(normalizeLineEndings(prompt))
-    }
-
-    /// Handle input during the save password prompt
-    func handleSavePasswordInput(_ char: Character) {
-        guard case .savePasswordPrompt(let host, let port, let username, let password) = sessionMode else { return }
-
-        let scalar = char.unicodeScalars.first?.value ?? 0
-
-        switch scalar {
-        case 0x0D, 0x0A:  // Enter
-            onOutput?(normalizeLineEndings("\n"))
-            let response = savePasswordResponseBuffer.lowercased().trimmingCharacters(in: .whitespaces)
-            savePasswordResponseBuffer = ""
-
-            if response == "yes" || response == "y" {
-                do {
-                    try SSHPasswordManager.shared.savePassword(password, host: host, port: port, username: username)
-                    onOutput?(normalizeLineEndings("Password saved.\r\n"))
-                } catch {
-                    onOutput?(normalizeLineEndings("Failed to save password: \(error.localizedDescription)\r\n"))
-                }
-            }
-
-            sessionMode = .sshSession
-            pendingPasswordToSave = nil
-
-        case 0x7F, 0x08:  // Backspace
-            if !savePasswordResponseBuffer.isEmpty {
-                savePasswordResponseBuffer.removeLast()
-                onOutput?("\u{08} \u{08}")
-            }
-
-        case 0x03:  // Ctrl-C - skip saving
-            savePasswordResponseBuffer = ""
-            sessionMode = .sshSession
-            pendingPasswordToSave = nil
-            onOutput?(normalizeLineEndings("^C\r\n"))
-
-        default:
-            if char.isASCII && !char.isNewline {
-                savePasswordResponseBuffer.append(char)
                 onOutput?(String(char))
             }
         }

@@ -476,11 +476,8 @@ final class MoshServerSpawner {
     private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthenticationMethod {
         var authMethod = config.authMethod
         if case .savedPassword = authMethod {
-            let connectionKey = "\(config.host):\(config.port):\(config.username)"
-            guard let password = try? KeychainManager.shared.loadSSHPassword(
-                connectionKey: connectionKey,
-                authRequirement: .none,
-                context: nil
+            guard let password = try? await SSHPasswordManager.shared.loadPassword(
+                host: config.host, port: config.port, username: config.username
             ) else {
                 throw MoshError.sshConnectionFailed(reason: "Saved password not found in keychain")
             }
@@ -500,11 +497,8 @@ final class MoshServerSpawner {
     private func buildAuthMethod(for jumpHost: SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt {
         var resolved = jumpHost
         if case .savedPassword = resolved.authMethod {
-            let connectionKey = "\(jumpHost.host):\(jumpHost.port):\(jumpHost.username)"
-            guard let password = try? KeychainManager.shared.loadSSHPassword(
-                connectionKey: connectionKey,
-                authRequirement: .none,
-                context: nil
+            guard let password = try? await SSHPasswordManager.shared.loadPassword(
+                host: jumpHost.host, port: jumpHost.port, username: jumpHost.username
             ) else {
                 throw MoshError.sshConnectionFailed(reason: "Jump host saved password not found")
             }

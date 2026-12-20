@@ -36,7 +36,6 @@ enum VPNCredentialResolver {
     private static let accessGroup = AppIdentifiers.keychainAccessGroup
     private static let privateKeyService = "com.ghostty.ssh.privatekey"
     private static let passphraseService = "com.ghostty.ssh.passphrase"
-    private static let passwordService = "com.ghostty.ssh.password"
 
     /// Build the full resolved config (snapshot + secrets) for a profile.
     static func resolve(snapshot: VPNSharedProfileSnapshot) throws -> VPNResolvedConfig {
@@ -86,7 +85,9 @@ enum VPNCredentialResolver {
             return nil
         case .savedPassword:
             let connectionKey = "\(host.lowercased()):\(port):\(username.lowercased())"
-            guard let password = loadString(service: passwordService, account: connectionKey), !password.isEmpty else {
+            guard let password = SSHPasswordKeychain.backgroundPassword(
+                connectionKey: connectionKey, accessGroup: accessGroup
+            ) else {
                 throw VPNCredentialResolverError.passwordMissing
             }
             return .password(password)

@@ -157,16 +157,16 @@ enum BackupImporter {
         var skipped = 0
         var errors: [String] = []
 
-        let existingKeys = Set(passwordManager.savedPasswords.map(\.connectionKey))
+        var existingItems = Set(passwordManager.savedPasswords.map(\.keychainItem))
 
         for entry in backup.entries {
-            if existingKeys.contains(entry.metadata.connectionKey) {
+            if existingItems.contains(entry.metadata.keychainItem) {
                 skipped += 1
                 continue
             }
 
             do {
-                try passwordManager.savePassword(
+                let saved = try passwordManager.savePassword(
                     entry.password,
                     host: entry.metadata.host,
                     port: entry.metadata.port,
@@ -175,6 +175,7 @@ enum BackupImporter {
                     authRequirement: entry.metadata.authRequirement,
                     refreshVPNProfiles: false
                 )
+                existingItems.insert(saved.keychainItem)
                 restored += 1
             } catch {
                 errors.append("Failed to restore password for \(entry.metadata.displayName): \(error.localizedDescription)")

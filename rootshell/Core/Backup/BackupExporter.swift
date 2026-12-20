@@ -176,7 +176,7 @@ enum BackupExporter {
 
         for saved in passwordManager.savedPasswords {
             do {
-                let password = try await passwordManager.loadPassword(connectionKey: saved.connectionKey)
+                let password = try passwordManager.loadPassword(id: saved.id)
                 entries.append(SSHPasswordBackupEntry(metadata: saved, password: password))
             } catch {
                 logger.warning("Skipping password for \(saved.connectionKey): \(error.localizedDescription)")

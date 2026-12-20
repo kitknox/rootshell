@@ -351,27 +351,12 @@ extension LocalShellSession {
         )
     }
 
-    /// Save pending password if provided and not already stored.
-    private func finalizePendingPasswordSaveIfNeeded() {
-        if let pending = pendingPasswordToSave,
-           !SSHPasswordManager.shared.hasPassword(host: pending.host, port: pending.port, username: pending.username) {
-            do {
-                try SSHPasswordManager.shared.savePassword(pending.password, host: pending.host, port: pending.port, username: pending.username)
-                Self.logger.info("Password saved for \(pending.username)@\(pending.host)")
-            } catch {
-                Self.logger.warning("Failed to save password: \(error.localizedDescription)")
-            }
-        }
-        pendingPasswordToSave = nil
-    }
-
     /// Shared cleanup for embedded session end.
     private func handleEmbeddedSessionEnd(stopSession: () -> Void) {
         stopSession()
         sessionMode = .localShell
         lastCommandSucceeded = true
         scriptCommandExitCode = 0
-        pendingPasswordToSave = nil
 
         // Notify that we've returned to local shell
         onEmbeddedConnectionConfigChanged?(nil)
@@ -409,7 +394,6 @@ extension LocalShellSession {
         sessionMode = .localShell
         lastCommandSucceeded = false
         scriptCommandExitCode = 130 // Standard SIGINT exit code
-        pendingPasswordToSave = nil
 
         // Notify that we've returned to local shell
         onEmbeddedConnectionConfigChanged?(nil)
@@ -451,7 +435,6 @@ extension LocalShellSession {
 
         cleanupInlineSpinner()
         lastAttempted = nil
-        pendingPasswordToSave = nil
         beginPasswordPrompt(promptMode(config))
         return true
     }
@@ -618,9 +601,6 @@ extension LocalShellSession {
             // Record successful connection to history
             recordSSHConnectionHistory(for: resolvedConfig, protocol: .ssh)
 
-            // Auto-save password if user entered it manually and it's not already saved
-            finalizePendingPasswordSaveIfNeeded()
-
             Self.logger.info("Embedded SSH session started successfully")
         } catch is CancellationError {
             Self.logger.info("Embedded SSH connection cancelled")
@@ -676,7 +656,6 @@ extension LocalShellSession {
         sessionMode = .localShell
         lastCommandSucceeded = false
         scriptCommandExitCode = 1
-        pendingPasswordToSave = nil
         lastAttemptedSSHConfig = nil
 
         // Notify that we've returned to local shell (in case session was previously running)
@@ -1029,18 +1008,6 @@ extension LocalShellSession {
         lastAttemptedSCPCommand = nil
         lastAttemptedSCPConfig = nil
 
-        // Auto-save password if user entered it manually and it's not already saved
-        if let pending = pendingPasswordToSave,
-           !SSHPasswordManager.shared.hasPassword(host: pending.host, port: pending.port, username: pending.username) {
-            do {
-                try SSHPasswordManager.shared.savePassword(pending.password, host: pending.host, port: pending.port, username: pending.username)
-                Self.logger.info("Password saved for \(pending.username)@\(pending.host)")
-            } catch {
-                Self.logger.warning("Failed to save password: \(error.localizedDescription)")
-            }
-        }
-        pendingPasswordToSave = nil
-
         // Clean up spinner
         let cleanup = inlineSpinnerAnimator?.getCleanupSequence() ?? ""
         inlineSpinnerAnimator?.stop()
@@ -1064,7 +1031,6 @@ extension LocalShellSession {
         if let scpError = error as? SCPError, !scpError.showsFailureAnimation {
             lastAttemptedSCPCommand = nil
             lastAttemptedSCPConfig = nil
-            pendingPasswordToSave = nil
             sessionMode = .localShell
             lastCommandSucceeded = false
             scriptCommandExitCode = 1
@@ -1115,7 +1081,6 @@ extension LocalShellSession {
         scriptCommandExitCode = 1
         lastAttemptedSCPCommand = nil
         lastAttemptedSCPConfig = nil
-        pendingPasswordToSave = nil
 
         // Clean up spinner first
         let spinnerCleanup = inlineSpinnerAnimator?.getCleanupSequence() ?? ""
@@ -1318,18 +1283,6 @@ extension LocalShellSession {
             // Clear config on success
             lastAttemptedSFTPConfig = nil
 
-            // Auto-save password if user entered it manually and it's not already saved
-            if let pending = pendingPasswordToSave,
-               !SSHPasswordManager.shared.hasPassword(host: pending.host, port: pending.port, username: pending.username) {
-                do {
-                    try SSHPasswordManager.shared.savePassword(pending.password, host: pending.host, port: pending.port, username: pending.username)
-                    Self.logger.info("Password saved for \(pending.username)@\(pending.host)")
-                } catch {
-                    Self.logger.warning("Failed to save password: \(error.localizedDescription)")
-                }
-            }
-            pendingPasswordToSave = nil
-
             Self.logger.info("Embedded SFTP session started successfully")
         } catch is CancellationError {
             Self.logger.info("Embedded SFTP connection cancelled")
@@ -1366,7 +1319,6 @@ extension LocalShellSession {
         // Determine if it was just cancelled
         if let sftpError = error as? SFTPError, case .cancelled = sftpError {
             lastAttemptedSFTPConfig = nil
-            pendingPasswordToSave = nil
             sessionMode = .localShell
             lastCommandSucceeded = false
             scriptCommandExitCode = 1
@@ -1410,7 +1362,6 @@ extension LocalShellSession {
         lastCommandSucceeded = false
         scriptCommandExitCode = 1
         lastAttemptedSFTPConfig = nil
-        pendingPasswordToSave = nil
 
         // Clean up spinner first
         let spinnerCleanup = inlineSpinnerAnimator?.getCleanupSequence() ?? ""
@@ -1559,18 +1510,6 @@ extension LocalShellSession {
         lastAttemptedSSHCopyIDCommand = nil
         lastAttemptedSSHCopyIDConfig = nil
 
-        // Auto-save password
-        if let pending = pendingPasswordToSave,
-           !SSHPasswordManager.shared.hasPassword(host: pending.host, port: pending.port, username: pending.username) {
-            do {
-                try SSHPasswordManager.shared.savePassword(pending.password, host: pending.host, port: pending.port, username: pending.username)
-                Self.logger.info("Password saved for \(pending.username)@\(pending.host)")
-            } catch {
-                Self.logger.warning("Failed to save password: \(error.localizedDescription)")
-            }
-        }
-        pendingPasswordToSave = nil
-
         // Clean up spinner
         cleanupInlineSpinner()
 
@@ -1606,7 +1545,6 @@ extension LocalShellSession {
             sessionMode = .localShell
             lastAttemptedSSHCopyIDCommand = nil
             lastAttemptedSSHCopyIDConfig = nil
-            pendingPasswordToSave = nil
             cleanupInlineSpinner()
             lastCommandSucceeded = true
             scriptCommandExitCode = 0
@@ -1649,7 +1587,6 @@ extension LocalShellSession {
         sessionMode = .localShell
         lastAttemptedSSHCopyIDCommand = nil
         lastAttemptedSSHCopyIDConfig = nil
-        pendingPasswordToSave = nil
 
         cleanupInlineSpinner()
 
@@ -1868,9 +1805,6 @@ extension LocalShellSession {
             // Record successful connection to history (using SSH config info)
             recordSSHConnectionHistory(for: resolvedSSHConfig, protocol: .mosh)
 
-            // Auto-save password if user entered it manually and it's not already saved
-            finalizePendingPasswordSaveIfNeeded()
-
             Self.logger.info("Embedded Mosh session started successfully")
         } catch {
             handleMoshSessionError(error)
@@ -1916,7 +1850,6 @@ extension LocalShellSession {
 
         // Not an auth error or already tried password - show error normally
         sessionMode = .localShell
-        pendingPasswordToSave = nil
         lastAttemptedMoshConfig = nil
 
         // Notify that we've returned to local shell (in case session was previously running)
@@ -2184,9 +2117,6 @@ extension LocalShellSession {
             // Record successful connection to history (using SSH config info)
             recordSSHConnectionHistory(for: resolvedSSHConfig, protocol: .trzsz)
 
-            // Auto-save password if user entered it manually and it's not already saved
-            finalizePendingPasswordSaveIfNeeded()
-
             Self.logger.info("Embedded Trzsz session started successfully")
         } catch is CancellationError {
             // User closed the tab during the resume retry loop. terminate()
@@ -2245,7 +2175,6 @@ extension LocalShellSession {
 
         // Not an auth error or already tried password - show error normally
         sessionMode = .localShell
-        pendingPasswordToSave = nil
         lastAttemptedTrzszConfig = nil
 
         // Notify that we've returned to local shell (in case session was previously running)

@@ -23,7 +23,6 @@ nonisolated enum VPNSSHConnector {
     private static let accessGroup = AppIdentifiers.keychainAccessGroup
     private static let privateKeyService = "com.ghostty.ssh.privatekey"
     private static let passphraseService = "com.ghostty.ssh.passphrase"
-    private static let passwordService = "com.ghostty.ssh.password"
 
     struct ConnectionResult {
         let client: SSHClient
@@ -284,8 +283,9 @@ nonisolated enum VPNSSHConnector {
                 return .passwordBased(username: username, password: provided)
             }
             let connectionKey = "\(host.lowercased()):\(port):\(username.lowercased())"
-            if let password = loadKeychainString(service: passwordService, account: connectionKey),
-               !password.isEmpty {
+            if let password = SSHPasswordKeychain.backgroundPassword(
+                connectionKey: connectionKey, accessGroup: accessGroup
+            ) {
                 return .passwordBased(username: username, password: password)
             }
             throw VPNSSHError.invalidConfig("Saved password missing for \(username)@\(host):\(port)")

@@ -4,7 +4,7 @@ import os.log
 import Security
 
 @MainActor
-class KeychainManager {
+class KeychainManager: SSHPasswordStorage {
     private nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "KeychainManager")
 
     nonisolated static let shared = KeychainManager()
@@ -1718,7 +1718,7 @@ class KeychainManager {
 
     // MARK: - SSH Password Storage
 
-    private let sshPasswordService = "com.ghostty.ssh.password"
+    nonisolated private let sshPasswordService = SSHPasswordKeychain.service
     nonisolated private let sshPasswordMetadataService = "com.ghostty.ssh.password.metadata"
 
     /// Saves an SSH password to the Keychain
@@ -1836,7 +1836,7 @@ class KeychainManager {
     /// Mirrors the extension's interaction-free read in `VPNSSHConnector`, so a
     /// `true` here means the tunnel's Keychain lookup will succeed.
     func sshPasswordIsBackgroundReadable(connectionKey: String) -> Bool {
-        keychainBackgroundReadability(service: sshPasswordService, account: connectionKey) == .readable
+        SSHPasswordKeychain.backgroundPassword(connectionKey: connectionKey, accessGroup: accessGroup) != nil
     }
 
     /// Whether a saved SSH private key is present but biometric/passcode-gated
@@ -1855,19 +1855,13 @@ class KeychainManager {
     /// - Returns: The password string
     /// - Throws: KeychainError if load fails or authentication is cancelled/failed
     func loadSSHPassword(
-        connectionKey: String,
+        _ item: SSHPasswordKeychain.Item,
         authRequirement: KeyAuthRequirement,
         context: LAContext?
     ) throws -> String {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordService,
-            kSecAttrAccount as String: connectionKey,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
+        var query = item.query(service: sshPasswordService, accessGroup: accessGroup)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         // Add authentication context if provided
         if authRequirement != .none, let laContext = context {
@@ -1898,14 +1892,8 @@ class KeychainManager {
     /// Deletes an SSH password from the Keychain
     /// - Parameter connectionKey: The connection key
     /// - Throws: KeychainError if deletion fails
-    func deleteSSHPassword(connectionKey: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordService,
-            kSecAttrAccount as String: connectionKey,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
+    func deleteSSHPassword(_ item: SSHPasswordKeychain.Item) throws {
+        let query = item.query(service: sshPasswordService, accessGroup: accessGroup)
 
         let status = SecItemDelete(query as CFDictionary)
 
@@ -1919,18 +1907,12 @@ class KeychainManager {
     ///   - password: The new password
     ///   - connectionKey: The connection key
     /// - Throws: KeychainError if update fails
-    func updateSSHPassword(_ password: String, connectionKey: String) throws {
+    func updateSSHPassword(_ password: String, item: SSHPasswordKeychain.Item) throws {
         guard let passwordData = password.data(using: .utf8) else {
             throw KeychainError.dataConversionFailed
         }
 
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordService,
-            kSecAttrAccount as String: connectionKey,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
+        let query = item.query(service: sshPasswordService, accessGroup: accessGroup)
 
         let attributes: [String: Any] = [
             kSecValueData as String: passwordData
@@ -2018,16 +2000,10 @@ class KeychainManager {
     /// - Parameter connectionKey: The connection key
     /// - Returns: The metadata as JSON Data
     /// - Throws: KeychainError if load fails
-    nonisolated func loadSSHPasswordMetadata(connectionKey: String) throws -> Data {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordMetadataService,
-            kSecAttrAccount as String: connectionKey,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
+    nonisolated func loadSSHPasswordMetadata(_ item: SSHPasswordKeychain.Item) throws -> Data {
+        var query = item.query(service: sshPasswordMetadataService, accessGroup: accessGroup)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
@@ -2052,14 +2028,8 @@ class KeychainManager {
     ///   - metadata: The new metadata encoded as JSON Data
     ///   - connectionKey: The connection key
     /// - Throws: KeychainError if update fails
-    func updateSSHPasswordMetadata(_ metadata: Data, connectionKey: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordMetadataService,
-            kSecAttrAccount as String: connectionKey,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
+    func updateSSHPasswordMetadata(_ metadata: Data, item: SSHPasswordKeychain.Item) throws {
+        let query = item.query(service: sshPasswordMetadataService, accessGroup: accessGroup)
 
         let attributes: [String: Any] = [
             kSecValueData as String: metadata
@@ -2079,14 +2049,8 @@ class KeychainManager {
     /// Deletes SSH password metadata from the Keychain
     /// - Parameter connectionKey: The connection key
     /// - Throws: KeychainError if deletion fails
-    func deleteSSHPasswordMetadata(connectionKey: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordMetadataService,
-            kSecAttrAccount as String: connectionKey,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
+    func deleteSSHPasswordMetadata(_ item: SSHPasswordKeychain.Item) throws {
+        let query = item.query(service: sshPasswordMetadataService, accessGroup: accessGroup)
 
         let status = SecItemDelete(query as CFDictionary)
 
@@ -2096,17 +2060,10 @@ class KeychainManager {
     }
 
     /// Lists all SSH password connection keys stored in the Keychain
-    /// - Returns: Array of connection keys
-    nonisolated func listSSHPasswordConnectionKeys() -> [String] {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordMetadataService,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
-
+    /// Enumerate the credentials by attributes only. Metadata syncs separately
+    /// and can outlive its credential, so it cannot establish that one exists.
+    nonisolated func listSSHPasswordItems() -> Set<SSHPasswordKeychain.Item> {
+        let query = SSHPasswordKeychain.listQuery(accessGroup: accessGroup)
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
 
@@ -2115,9 +2072,7 @@ class KeychainManager {
             return []
         }
 
-        return items.compactMap { item in
-            item[kSecAttrAccount as String] as? String
-        }
+        return Set(items.compactMap(SSHPasswordKeychain.Item.init(attributes:)))
     }
 
     /// Discovers all SSH password metadata items for sync detection

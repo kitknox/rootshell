@@ -97,7 +97,11 @@ struct SSHConnectionView: View {
     @State private var hostname: String = ""
     @State private var port: String = "22"
     @State private var username: String = ""
-    @State private var password: String = ""
+    @State private var passwordDraft = SSHPasswordDraft()
+    private var password: String {
+        get { passwordDraft.text }
+        nonmutating set { passwordDraft.text = newValue }
+    }
     @State private var savePassword: Bool = true  // Save password to Keychain
     
     @State private var authMethod: AuthType = .password
@@ -595,6 +599,11 @@ struct SSHConnectionView: View {
                     password = ""
                 }
             }
+            .onChange(of: prefilledPasswordIsStale) { _, missing in
+                if missing {
+                    password = ""
+                }
+            }
             .onChange(of: jumpHops.isEmpty) { _, isEmpty in
                 if !isEmpty {
                     isJumpHostExpanded = true
@@ -917,7 +926,7 @@ struct SSHConnectionView: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
                     } else {
-                        SecureField("Password", text: $password)
+                        SecureField("Password", text: $passwordDraft.text)
                         Toggle("Save Password", isOn: $savePassword)
                     }
                 } else if authMethod == .key {
@@ -2042,18 +2051,7 @@ struct SSHConnectionView: View {
         cachedConsoleCapableAccounts = computeConsoleCapableAccounts()
         
         if let config = initialConfig, authMethod == .password {
-            do {
-                let savedPassword = try await SSHPasswordManager.shared.loadPassword(
-                    host: config.host,
-                    port: config.port,
-                    username: config.username
-                )
-                guard !Task.isCancelled,
-                      canFillPassword(host: config.host, user: config.username, port: config.port) else { return }
-                password = savedPassword
-            } catch {
-                // No saved password or load failed - leave empty for user to enter
-            }
+            await prefillPassword(host: config.host, user: config.username, port: config.port)
         }
     }
     
@@ -2340,6 +2338,10 @@ struct SSHConnectionView: View {
 
         switch authMethod {
         case .password:
+            guard !prefilledPasswordIsStale else {
+                password = ""
+                return
+            }
             resolvedAuthMethod = .password(password)
 
         case .key:
@@ -2490,7 +2492,9 @@ struct SSHConnectionView: View {
                 if required { throw error }
             }
         }
-        if authMethod == .password && savePassword && !password.isEmpty, let port = Int(port) {
+        // A prefilled value may have been deleted while this sheet was open.
+        if authMethod == .password, let password = passwordDraft.valueToSave(requested: savePassword),
+           let port = Int(port) {
             try save(password, host: hostname.trimmingCharacters(in: .whitespacesAndNewlines), port: port,
                      username: username.trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -2672,6 +2676,25 @@ struct SSHConnectionView: View {
         multiplexerSessionName = ""
         if carriedOverrideEndpoint != nil { rexSessionJoinMode = .server }
         carriedOverrideEndpoint = nil
+    }
+
+    private var prefilledPasswordIsStale: Bool {
+        guard passwordDraft.isPrefilled else { return false }
+        let current = Int(port).flatMap {
+            SSHPasswordManager.shared.findPassword(host: hostname, port: $0, username: username)
+        }
+        return passwordDraft.isStale(current: current)
+    }
+
+    private func prefillPassword(host: String, user: String, port: Int) async {
+        let manager = SSHPasswordManager.shared
+        guard canFillPassword(host: host, user: user, port: port),
+              let entry = manager.findPassword(host: host, port: port, username: user),
+              let value = try? await manager.loadPassword(connectionKey: entry.connectionKey),
+              !Task.isCancelled, canFillPassword(host: host, user: user, port: port) else { return }
+        let draft = SSHPasswordDraft(prefilling: value, entry: entry)
+        guard !draft.isStale(current: manager.findPassword(host: host, port: port, username: user)) else { return }
+        passwordDraft = draft
     }
 
     /// A password request can finish after a different suggestion or command
@@ -2920,19 +2943,7 @@ struct SSHConnectionView: View {
 
         // Always check for a saved password, regardless of recorded auth type
         if authMethod == .password {
-            Task {
-                do {
-                    let savedPassword = try await SSHPasswordManager.shared.loadPassword(
-                        host: entry.host,
-                        port: entry.port,
-                        username: entry.username
-                    )
-                    guard canFillPassword(host: entry.host, user: entry.username, port: entry.port) else { return }
-                    password = savedPassword
-                } catch {
-                    // No saved password or load failed - leave empty for user to enter
-                }
-            }
+            Task { await prefillPassword(host: entry.host, user: entry.username, port: entry.port) }
         }
         
         // Restore jump host settings if present
@@ -3041,22 +3052,7 @@ struct SSHConnectionView: View {
 
         // Always check for a saved password, regardless of recorded auth type
         if authMethod == .password {
-            let host = config.host
-            let port = config.port
-            let username = config.username
-            Task {
-                do {
-                    let savedPassword = try await SSHPasswordManager.shared.loadPassword(
-                        host: host,
-                        port: port,
-                        username: username
-                    )
-                    guard canFillPassword(host: host, user: username, port: port) else { return }
-                    password = savedPassword
-                } catch {
-                    // No saved password or load failed - leave empty for user to enter
-                }
-            }
+            Task { await prefillPassword(host: config.host, user: config.username, port: config.port) }
         }
         
         restoreSSHOptions(from: config)
