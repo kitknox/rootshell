@@ -166,11 +166,11 @@ nonisolated enum AgentFleetRows {
             let trimmed = prefix.drop(while: \.isWhitespace)
             if let first = trimmed.first, spinnerGlyphs.contains(first) { continue }
             let label = name(from: trimmed)
-            guard !label.isEmpty, label.lowercased() != "main" else { continue }
-            let hours = match.output.1.flatMap { Double($0) } ?? 0
-            let minutes = match.output.2.flatMap { Double($0) } ?? 0
-            let seconds = Double(match.output.3) ?? 0
-            result.append(Row(label: label, elapsed: hours * 3600 + minutes * 60 + seconds))
+            guard !label.isEmpty, label.lowercased() != "main",
+                  let elapsed = AgentElapsedFormat.screenTimer(
+                      hours: match.output.1, minutes: match.output.2, seconds: match.output.3)
+            else { continue }
+            result.append(Row(label: label, elapsed: elapsed))
         }
         return result
     }

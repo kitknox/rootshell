@@ -185,9 +185,31 @@ nonisolated struct AgentAttentionEventHistory: Sendable {
 /// formatter: the card sits beside the terminal that printed it.
 nonisolated enum AgentElapsedFormat {
 
+    /// Longest on-screen agent timer we believe. Any program can print a
+    /// status-line lookalike, so a larger value is noise, not a clock.
+    static let maxScreenTimer: TimeInterval = 30 * 24 * 3600
+
+    /// Seconds from an on-screen "1h 2m 3s" timer's captured digit runs,
+    /// or nil when they add up past `maxScreenTimer`.
+    static func screenTimer(
+        hours: Substring?, minutes: Substring?, seconds: Substring
+    ) -> TimeInterval? {
+        let total = (hours.flatMap { Double($0) } ?? 0) * 3600
+            + (minutes.flatMap { Double($0) } ?? 0) * 60
+            + (Double(seconds) ?? 0)
+        return total <= maxScreenTimer ? total : nil
+    }
+
+    /// Saturating: NaN and negatives give 0, huge values Int.max.
+    private static func wholeSeconds(_ seconds: TimeInterval) -> Int {
+        guard seconds > 0 else { return 0 }
+        guard seconds < Double(Int.max) else { return Int.max }
+        return Int(seconds)
+    }
+
     /// "17s", "2m 49s", "1h 5m".
     static func elapsed(seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds))
+        let total = wholeSeconds(seconds)
         if total < 60 {
             return String(
                 localized: "\(total)s",
@@ -210,7 +232,7 @@ nonisolated enum AgentElapsedFormat {
 
     /// "just now", "12m ago", "3h ago", "2d ago".
     static func relative(from start: Date, to now: Date) -> String {
-        let seconds = max(0, Int(now.timeIntervalSince(start)))
+        let seconds = wholeSeconds(now.timeIntervalSince(start))
         if seconds < 60 {
             return String(localized: "just now", comment: "Agent status relative time")
         }

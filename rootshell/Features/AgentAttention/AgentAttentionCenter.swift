@@ -2488,11 +2488,11 @@ final class AgentAttentionCenter {
     private static func screenElapsed(in lines: [String]) -> TimeInterval? {
         for line in lines.reversed() {
             guard line.utf8.contains(UInt8(ascii: "(")),
-                  let match = line.firstMatch(of: screenElapsedRegex) else { continue }
-            let hours = match.output.1.flatMap { Double($0) } ?? 0
-            let minutes = match.output.2.flatMap { Double($0) } ?? 0
-            let seconds = Double(match.output.3) ?? 0
-            return hours * 3600 + minutes * 60 + seconds
+                  let match = line.firstMatch(of: screenElapsedRegex),
+                  let elapsed = AgentElapsedFormat.screenTimer(
+                      hours: match.output.1, minutes: match.output.2, seconds: match.output.3)
+            else { continue }
+            return elapsed
         }
         return nil
     }
