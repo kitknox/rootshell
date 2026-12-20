@@ -29,7 +29,8 @@ extension MainView {
     }
 
     /// The whole workspace resizes. Terminal splits can share the extra
-    /// columns, but never put a floating card or another pane type under the rail.
+    /// columns, but never put another pane type under the rail. Floating
+    /// cards and minimized capsules keep to the safe column (`floatingRailInsets`).
     private var wideViewCandidate: SplitPaneView? {
         guard duoLayout.hasHinge, duoLayout.wantsInnerRailHidden || paneActionsInRail,
               !externalDisplay.isPresenting, !tabSidebarIsDocked,
@@ -46,14 +47,14 @@ extension MainView {
             #endif
         }
         let tree = tab.splitTree
-        // Minimized groups still have a taskbar that needs the safe column.
-        guard tree.floating.isEmpty, tree.minimized.isEmpty,
-              let root = tree.root, root.contains(pane) else { return nil }
+        guard tree.contains(pane) else { return nil }
         if pane is BrowserPaneView {
-            return duoLayout.supportsWideView(.browser) && !tree.isSplit ? pane : nil
+            let tiled = tree.root?.contains(pane) ?? false
+            return duoLayout.supportsWideView(.browser) && tiled && !tree.isSplit ? pane : nil
         }
+        // The focus may sit in a floating card; only tiled panes reach the rail.
         guard pane is Ghostty.TerminalView,
-              root.leaves().allSatisfy({ $0 is Ghostty.TerminalView }) else { return nil }
+              (tree.root?.leaves() ?? []).allSatisfy({ $0 is Ghostty.TerminalView }) else { return nil }
         return pane
     }
 

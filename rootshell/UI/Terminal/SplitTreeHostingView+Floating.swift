@@ -45,7 +45,7 @@ extension SplitTreeHostingView {
             host.bringSubviewToFront(card)
             card.fillsWindow = layer.fillsWindow
             card.frame = layer.fillsWindow
-                ? serverBounds
+                ? floatingBounds(for: layer.id)
                 : floatingFrameOverrides[layer.id] ?? cardFrame(for: layer)
             configureFloatingCard(card, for: layer)
             card.layoutIfNeeded()
@@ -160,7 +160,7 @@ extension SplitTreeHostingView {
             // A restored browser's favicon can arrive after the group was minimized.
             let mark = item.layer?.node.leftmostLeaf().presentation.paneMark ?? item.mark
             return .init(id: item.id, title: item.title, mark: mark)
-        }, in: host.bounds.inset(by: host.safeAreaInsets))
+        }, in: host.bounds.inset(by: host.safeAreaInsets).intersection(bounds.inset(by: floatingRailInsets)))
     }
 
     /// The tab's floating pane controller, found through any of its panes, or
@@ -174,7 +174,9 @@ extension SplitTreeHostingView {
     }
 
     private func floatingBounds(for id: String) -> CGRect {
-        LocalFloatingPanes.isLocalLayer(id) ? bounds : serverBounds
+        let base = LocalFloatingPanes.isLocalLayer(id) ? bounds : serverBounds
+        let clear = base.intersection(bounds.inset(by: floatingRailInsets))
+        return clear.isNull || clear.isEmpty ? base : clear
     }
 
     private func cardFrame(for layer: SplitTree<SplitPaneView>.Floating) -> CGRect {

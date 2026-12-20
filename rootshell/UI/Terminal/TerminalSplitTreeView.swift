@@ -19,6 +19,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
     @Environment(\.paneCardBackdrop) private var paneCardBackdrop
     @Environment(\.paneCardRimPalette) private var paneCardRimPalette
     @Environment(\.floatingPaneTheme) private var floatingPaneTheme
+    @Environment(\.duoRailInsets) private var duoRailInsets
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     let tree: SplitTree<SplitPaneView>
     let onResize: (SplitTree<SplitPaneView>.Node, Double) -> Void
@@ -61,6 +62,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
         uiView.cardBackdropColor = paneCardBackdrop.map { UIColor($0) }
         uiView.cardRimPalette = paneCardRimPalette ?? .fallback
         uiView.floatingTheme = floatingPaneTheme
+        uiView.floatingRailInsets = duoRailInsets
         uiView.cardRimIncreasedContrast = colorSchemeContrast == .increased
         uiView.integratedTabJoin = integratedTabJoin
         uiView.surfaceTabID = tabID
@@ -598,6 +600,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var floatingContainers: [ObjectIdentifier: UIView] = [:]
     var floatingFrameOverrides: [String: CGRect] = [:]
     var floatingTaskbar: FloatingTaskbarView?
+    /// Duo Wide View widens the layout under the rail; floating cards and
+    /// capsules stay inside these physical insets.
+    var floatingRailInsets: UIEdgeInsets = .zero {
+        didSet { if oldValue != floatingRailInsets { setNeedsLayout() } }
+    }
     /// The tab bar's look, which the cards' headers wear.
     var floatingTheme = FloatingPaneTheme.fallback {
         didSet { if oldValue != floatingTheme { refreshFloatingCards() } }
