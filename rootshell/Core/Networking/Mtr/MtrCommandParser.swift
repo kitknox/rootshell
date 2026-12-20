@@ -280,7 +280,8 @@ nonisolated struct MtrCommandParser {
         default:
             // Handle --flag=value patterns
             if flag.contains("=") {
-                let parts = flag.split(separator: "=", maxSplits: 1)
+                // Keep empty pieces: "--=" would otherwise split to [] and trap on parts[0].
+                let parts = flag.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let name = String(parts[0])
                 let value = parts.count > 1 ? String(parts[1]) : ""
                 switch name {

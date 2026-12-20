@@ -239,7 +239,7 @@ struct AWSSignatureV4 {
         let canonicalQueryString: String
         if let query = url.query {
             let items = query.split(separator: "&").map { param -> (String, String) in
-                let parts = param.split(separator: "=", maxSplits: 1)
+                let parts = param.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let key = String(parts[0])
                 let value = parts.count > 1 ? String(parts[1]) : ""
                 return (key, value)
