@@ -176,7 +176,7 @@ final class VTSequenceDispatcher: Equatable {
         if oscString[0] == 0x3B {
             cmdNum = 0
             offset = 1
-        } else if oscString.count >= 2, oscString[1] == 0x3B {
+        } else if oscString.count >= 2, oscString[1] == 0x3B, (0x30...0x39).contains(oscString[0]) {
             cmdNum = Int(oscString[0] - 0x30)
             offset = 2
         }
