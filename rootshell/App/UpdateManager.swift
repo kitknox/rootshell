@@ -143,7 +143,10 @@ final class UpdateManager: NSObject, ObservableObject {
 
     func checkForUpdates() {
         guard controller.updater.canCheckForUpdates else { return }
-        if case .failed = status { status = .idle }
+        switch status {
+        case .failed, .upToDate: status = .idle
+        default: break
+        }
         // Sparkle brings an existing alert forward or resumes a staged update
         // for review. It still asks the user before relaunching.
         controller.updater.checkForUpdates()
@@ -175,9 +178,9 @@ extension UpdateManager: SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
         guard let error = error as NSError? else {
-            // Dismissing a reminder or scheduling an install also ends a cycle.
+            // Cancellation has no error. Keep any reminder or queued install.
             switch status {
-            case .failed, .preparing: status = .idle
+            case .failed, .preparing, .upToDate: status = .idle
             default: break
             }
             return
@@ -185,9 +188,11 @@ extension UpdateManager: SPUUpdaterDelegate {
         if error.domain == SUSparkleErrorDomain, let code = Int32(exactly: error.code) {
             switch SUError(rawValue: code) {
             case .noUpdateError:
-                // An incompatible or skipped release can also produce this error.
+                // Background checks filter skipped releases before determining
+                // the latest version. Only a manual check can confirm it here.
                 let reason = error.userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber
-                status = reason?.int32Value == SPUNoUpdateFoundReason.onLatestVersion.rawValue ? .upToDate : .idle
+                let onLatest = reason?.int32Value == SPUNoUpdateFoundReason.onLatestVersion.rawValue
+                status = updateCheck == .updates && onLatest ? .upToDate : .idle
                 return
             case .installationCanceledError, .installationAuthorizeLaterError:
                 status = .idle

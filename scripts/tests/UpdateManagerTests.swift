@@ -89,9 +89,22 @@ struct UpdateManagerTests {
             finish(updater, check, NSError(domain: SUSparkleErrorDomain, code: Int(code.rawValue)))
             precondition(manager.status == .idle)
         }
-        finish(updater, check, NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue),
-            userInfo: [SPUNoUpdateFoundReasonKey: SPUNoUpdateFoundReason.onLatestVersion.rawValue]))
+        let latest = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue),
+            userInfo: [SPUNoUpdateFoundReasonKey: SPUNoUpdateFoundReason.onLatestVersion.rawValue])
+        // A scheduled check can report onLatestVersion after filtering a skipped release.
+        finish(updater, .updates, latest)
         precondition(manager.status == .upToDate)
+        finish(updater, .updatesInBackground, latest)
+        precondition(manager.status == .idle, "A filtered result cannot confirm the installed version")
+
+        // Cancelling a manual check before the feed loads ends the cycle without an error.
+        finish(updater, .updates, latest)
+        precondition(manager.status == .upToDate)
+        finish(updater, .updates, nil)
+        precondition(manager.status == .idle, "Cancellation must clear the previous success")
+        delegate.updater!(updater, didFindValidUpdate: item)
+        finish(updater, .updates, nil)
+        precondition(manager.status == .available(version))
         print("Update manager tests passed")
     }
 }
