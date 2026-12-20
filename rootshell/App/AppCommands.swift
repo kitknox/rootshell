@@ -72,14 +72,7 @@ extension FocusedValues {
 final class MenuShortcutState: ObservableObject {
     static let shared = MenuShortcutState()
 
-    // Catalyst builds the menu before protected settings are ready. Keep that
-    // first pass from building every command with a temporary set of bindings.
-    // An empty table is a loaded menu, including while recording a shortcut.
-    #if targetEnvironment(macCatalyst)
-    @Published private(set) var shortcuts: [KeybindAction: KeyboardShortcut]?
-    #else
-    @Published private(set) var shortcuts: [KeybindAction: KeyboardShortcut]? = [:]
-    #endif
+    @Published var shortcuts: [KeybindAction: KeyboardShortcut] = [:]
     /// Nested count so overlapping capture views don't restore the menu rail
     /// while another is still recording.
     private var recordingCaptureCount = 0
@@ -457,6 +450,17 @@ final class MenuShortcutState: ObservableObject {
 struct AppCommands: Commands {
     @ObservedObject var shortcutState = MenuShortcutState.shared
 
+    private var shouldBuildCommands: Bool {
+        #if targetEnvironment(macCatalyst)
+        // Catalyst 27 asks for commands before settings are ready. Once ready,
+        // MenuShortcutState publishes even an empty table and triggers a rebuild.
+        if #available(macCatalyst 27.0, *) {
+            return LaunchReadiness.shared.isReady
+        }
+        #endif
+        return true
+    }
+
     var body: some Commands {
         #if os(visionOS)
         // visionOS has no menu rail, and SwiftUI's command availability
@@ -467,7 +471,7 @@ struct AppCommands: Commands {
         // builds every menu via UIMenuBuilder, and running both sources put duplicate
         // commands in File/Edit/View — UIKit then refuses to display a menu that
         // repeats an action, so the legacy insertions were silently dropped.
-        if #available(macCatalyst 26.0, iOS 26.0, *), shortcutState.shortcuts != nil {
+        if #available(macCatalyst 26.0, iOS 26.0, *), shouldBuildCommands {
             FileCommands(shortcutState: shortcutState)
             EditCommands(shortcutState: shortcutState)
             AppViewCommands(shortcutState: shortcutState)
@@ -591,10 +595,14 @@ struct FileCommands: Commands {
 /// View modifier that applies a keyboard shortcut from the current binding state
 struct DynamicShortcut: ViewModifier {
     let action: KeybindAction
-    let shortcuts: [KeybindAction: KeyboardShortcut]?
+    let shortcuts: [KeybindAction: KeyboardShortcut]
 
     func body(content: Content) -> some View {
-        content.keyboardShortcut(shortcuts?[action])
+        if let shortcut = shortcuts[action] {
+            content.keyboardShortcut(shortcut)
+        } else {
+            content
+        }
     }
 }
 

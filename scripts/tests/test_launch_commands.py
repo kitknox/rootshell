@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the launch command builder without starting the app or loading user settings."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -8,17 +9,27 @@ app = Path(__file__).resolve().parents[2] / "rootshell/App/AppCommands.swift"
 commands = app.read_text()
 builder = commands[commands.index("struct AppCommands: Commands"):commands.index("// MARK: - File Commands")]
 
-# SwiftUI evaluates the commands before a window exists. Count the groups created
-# by the real builder without dispatching actions through UIKit.
+# Native macOS takes the non-Catalyst path. Compile a second copy with simulated
+# Catalyst availability so one host can exercise both sides of each OS check.
+catalyst = builder.replace("struct AppCommands:", "struct CatalystCommands:")
+catalyst = catalyst.replace("#if targetEnvironment(macCatalyst)", "#if true")
+catalyst = re.sub(r"#available\(macCatalyst (\d+)\.0,[^)]*\)", r"CommandProbe.version >= \1", catalyst)
+
 source = """
 import SwiftUI
 
+@MainActor final class LaunchReadiness {
+    static let shared = LaunchReadiness()
+    var isReady = false
+}
+
 @MainActor final class MenuShortcutState: ObservableObject {
     static let shared = MenuShortcutState()
-    @Published var shortcuts: [String: KeyboardShortcut]?
+    @Published var shortcuts: [String: KeyboardShortcut] = [:]
 }
 
 struct CommandProbe: Commands {
+    @MainActor static var version = 0
     @MainActor static var count = 0
     @MainActor init(shortcutState: MenuShortcutState) { Self.count += 1 }
     var body: some Commands { EmptyCommands() }
@@ -30,19 +41,32 @@ typealias AppViewCommands = CommandProbe
 typealias TerminalCommands = CommandProbe
 typealias ShellCommands = CommandProbe
 typealias WindowCommands = CommandProbe
-""" + builder + """
-@MainActor func check(_ shortcuts: [String: KeyboardShortcut]?, expected: Int) {
-    MenuShortcutState.shared.shortcuts = shortcuts
+""" + builder + catalyst + r"""
+@MainActor func check(_ version: Int, expected: Int) {
+    CommandProbe.version = version
+    CommandProbe.count = 0
+    _ = CatalystCommands().body
+    precondition(CommandProbe.count == expected, "Unexpected group count for Catalyst \(version)")
+
     CommandProbe.count = 0
     _ = AppCommands().body
-    precondition(CommandProbe.count == expected)
+    precondition(CommandProbe.count == 6, "Non-Catalyst commands must not wait for launch")
 }
 
-check(nil, expected: 0)                             // Waiting for protected data
-check([:], expected: 6)                            // No bindings configured
-check(["newTab": KeyboardShortcut("t")], expected: 6)
-check([:], expected: 6)                            // Recording a shortcut
-check(["newTab": KeyboardShortcut("y")], expected: 6)
+check(18, expected: 0)  // UIKit alone builds the menus
+check(26, expected: 6)
+check(27, expected: 0)
+
+LaunchReadiness.shared.isReady = true
+check(18, expected: 0)
+check(26, expected: 6)
+check(27, expected: 6)  // No bindings configured
+MenuShortcutState.shared.shortcuts = ["newTab": KeyboardShortcut("t")]
+check(27, expected: 6)
+MenuShortcutState.shared.shortcuts = [:]  // Recording a shortcut
+check(27, expected: 6)
+MenuShortcutState.shared.shortcuts = ["newTab": KeyboardShortcut("y")]
+check(27, expected: 6)
 """
 
 with tempfile.TemporaryDirectory() as directory:

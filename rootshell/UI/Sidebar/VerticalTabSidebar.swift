@@ -728,7 +728,7 @@ struct VerticalTabSidebar: View {
             if needsShortcutCatchers,
                isPanelVisible,
                hasSingleChordBinding(for: .toggle_tab_switcher),
-               let shortcut = menuShortcuts.shortcuts?[.toggle_tab_switcher] {
+               let shortcut = menuShortcuts.shortcuts[.toggle_tab_switcher] {
                 Button("") { onDismiss() }
                     .keyboardShortcut(shortcut)
                     .opacity(0)
@@ -738,7 +738,7 @@ struct VerticalTabSidebar: View {
             if needsShortcutCatchers,
                isPanelVisible,
                hasSingleChordBinding(for: .toggle_group_mode),
-               let shortcut = menuShortcuts.shortcuts?[.toggle_group_mode] {
+               let shortcut = menuShortcuts.shortcuts[.toggle_group_mode] {
                 Button("") {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                         tabsModel.isGroupedModeEnabled.toggle()
