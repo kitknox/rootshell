@@ -284,7 +284,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                   $0.tmuxPaneBinding?.parentUUID == binding.parentUUID &&
                   $0.tmuxPaneBinding?.windowId == binding.windowId
               }) else { return nil }
-        let ids = Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
+        let ids = Dictionary(firstWins: panes.compactMap { pane in
             pane.tmuxPaneBinding.map { (pane.uuid, $0.paneId) }
         })
         return { [weak controller, weak source, weak self] viewID in
@@ -311,7 +311,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                $0.tmuxPaneBinding?.parentUUID == binding.parentUUID &&
                $0.tmuxPaneBinding?.windowId == binding.windowId
            }) {
-            let ids = Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
+            let ids = Dictionary(firstWins: panes.compactMap { pane in
                 pane.tmuxPaneBinding.map { (pane.uuid, $0.paneId) }
             })
             return { [weak controller] viewID in
@@ -327,7 +327,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                $0.herdrPaneBinding?.gatewayUUID == binding.gatewayUUID &&
                $0.herdrPaneBinding?.tabId == binding.tabId
            }) {
-            let bindings = Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
+            let bindings = Dictionary(firstWins: panes.compactMap { pane in
                 pane.herdrPaneBinding.map { (pane.uuid, $0) }
             })
             return { [weak controller] viewID in
@@ -356,7 +356,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                   $0.rexPaneBinding?.gatewayUUID == binding.gatewayUUID &&
                   $0.rexPaneBinding?.sessionID == binding.sessionID
               }) else { return nil }
-        return (controller, Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
+        return (controller, Dictionary(firstWins: panes.compactMap { pane in
             pane.rexPaneBinding.map { (pane.uuid, $0) }
         }))
     }

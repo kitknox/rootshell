@@ -128,10 +128,10 @@ nonisolated enum HerdrWorkspaceRules {
 
     static func groups(_ workspaces: [HerdrControl.WorkspaceInfo]) -> [[HerdrControl.WorkspaceInfo]] {
         let sorted = ordered(workspaces)
-        let parents = Dictionary(sorted.compactMap { workspace -> (String, String)? in
+        let parents = Dictionary(firstWins: sorted.compactMap { workspace -> (String, String)? in
             guard let tree = workspace.worktree, !tree.is_linked_worktree else { return nil }
             return (tree.repo_key, workspace.workspace_id)
-        }, uniquingKeysWith: { first, _ in first })
+        })
         var seen = Set<String>()
         return sorted.compactMap { workspace in
             let root = workspace.worktree.flatMap { parents[$0.repo_key] } ?? workspace.workspace_id

@@ -132,8 +132,7 @@ enum BackupImporter {
             // Build fingerprint → new UUID lookup from current state
             // Fingerprints can repeat (e.g. a software key kept beside its YubiKey copy).
             let fingerprintToNewID: [String: UUID] = Dictionary(
-                keyManager.savedKeys.map { ($0.fingerprint, $0.id) },
-                uniquingKeysWith: { first, _ in first }
+                firstWins: keyManager.savedKeys.map { ($0.fingerprint, $0.id) }
             )
 
             // Map old default UUIDs → fingerprints → new UUIDs, preserving order

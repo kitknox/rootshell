@@ -514,7 +514,7 @@ nonisolated struct RexFileTransfer: Sendable {
             try Task.checkCancellation()
             for (source, target) in zip(roots, targets) { try Self.checkMerge(source, into: target) }
             // Folders already here keep their mode and time; only new ones take the archive's.
-            let placed = Dictionary(zip(reader.topLevel, targets), uniquingKeysWith: { first, _ in first })
+            let placed = Dictionary(firstWins: zip(reader.topLevel, targets))
             let created = reader.directories.compactMap { directory -> (URL, UInt32, Date)? in
                 let parts = directory.name.split(separator: "/", maxSplits: 1).map(String.init)
                 guard let base = placed[parts[0]] else { return nil }

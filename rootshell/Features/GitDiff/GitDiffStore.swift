@@ -141,7 +141,7 @@ final class GitDiffStore {
 
     func setAllExpanded(_ expanded: Bool) {
         guard let snapshot else { return }
-        foldOverrides = Dictionary(snapshot.files.map { ($0.id, expanded) }, uniquingKeysWith: { first, _ in first })
+        foldOverrides = Dictionary(firstWins: snapshot.files.map { ($0.id, expanded) })
     }
 
     var allCollapsed: Bool {

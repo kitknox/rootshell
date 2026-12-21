@@ -197,7 +197,7 @@ final class BookmarkedLocationsManager: ObservableObject {
         locations = Self.loadLocations(from: storageURL)
 
         let resolved = await Self.resolveLocations(locations)
-        let resolvedByID = Dictionary(resolved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let resolvedByID = Dictionary(firstWins: resolved.map { ($0.id, $0) })
 
         // Release access for locations removed while resolving.
         let currentIDs = Set(locations.map(\.id))

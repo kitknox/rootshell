@@ -60,18 +60,16 @@ nonisolated struct HerdrExposeAdapter: MultiplexerExposeAdapter {
         let focusedWorkspace = snap.mxString("focused_workspace_id")
         let focusedTab = snap.mxString("focused_tab_id")
         let layoutsByTab = Dictionary(
-            snap.mxArray("layouts").compactMap { layout -> (String, [String: Any])? in
+            firstWins: snap.mxArray("layouts").compactMap { layout -> (String, [String: Any])? in
                 guard let id = layout.mxString("tab_id") else { return nil }
                 return (id, layout)
-            },
-            uniquingKeysWith: { first, _ in first }
+            }
         )
         let panesByID = Dictionary(
-            snap.mxArray("panes").compactMap { pane -> (String, [String: Any])? in
+            firstWins: snap.mxArray("panes").compactMap { pane -> (String, [String: Any])? in
                 guard let id = pane.mxString("pane_id") else { return nil }
                 return (id, pane)
-            },
-            uniquingKeysWith: { first, _ in first }
+            }
         )
 
         // Raw sessions use the focused workspace. Native fallback previews

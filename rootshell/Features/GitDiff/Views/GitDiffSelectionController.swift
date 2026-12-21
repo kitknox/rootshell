@@ -68,7 +68,7 @@ final class GitDiffSelectionController {
 
     func update(files: [GitDiffFile], style: GitDiffRowStyle, isExpanded: @escaping (Int) -> Bool) {
         if self.files.map(\.id) != files.map(\.id) {
-            fileIndices = Dictionary(files.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+            fileIndices = Dictionary(firstWins: files.enumerated().map { ($1.id, $0) })
         }
         self.files = files
         self.style = style

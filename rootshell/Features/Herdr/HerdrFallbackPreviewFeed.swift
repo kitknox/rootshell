@@ -67,7 +67,7 @@ final class HerdrFallbackPreviewFeed: MuxPreviewFrameSource {
                 frames.removeAll()
                 lastFetch.removeAll()
             } else {
-                let oldTabs = Dictionary(uniqueKeysWithValues: (context?.tabs ?? []).map { ($0.id, $0) })
+                let oldTabs = Dictionary(firstWins: (context?.tabs ?? []).map { ($0.id, $0) })
                 for tab in current.tabs where oldTabs[tab.id] != tab {
                     tabs.removeValue(forKey: tab.id)
                     for pane in tab.panes { frames.removeValue(forKey: pane.id) }
@@ -133,12 +133,12 @@ final class HerdrFallbackPreviewFeed: MuxPreviewFrameSource {
         let fetched = Set(requested.fetch)
         for tab in capturedTabs {
             // A partial batch cannot keep a frame drawn for a previous grid.
-            let previous = Dictionary(uniqueKeysWithValues: (tabs[tab.id]?.panes ?? []).map { ($0.id, $0.rect) })
+            let previous = Dictionary(firstWins: (tabs[tab.id]?.panes ?? []).map { ($0.id, $0.rect) })
             for pane in tab.panes where previous[pane.id] != pane.rect {
                 frames.removeValue(forKey: pane.id)
             }
         }
-        tabs = Dictionary(uniqueKeysWithValues: capturedTabs.map { ($0.id, $0) })
+        tabs = Dictionary(firstWins: capturedTabs.map { ($0.id, $0) })
         frames = frames.filter { live.contains($0.key) }
         for (id, frame) in result.frames where live.contains(id) && fetched.contains(id) && !frame.ansi.isEmpty {
             frames[id] = frame

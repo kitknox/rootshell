@@ -1095,7 +1095,7 @@ class SSHKeyManager: ObservableObject {
     /// real foreground resume will pick up the latest Keychain state.
     func refreshKeysAsync(shouldApply: (@MainActor () -> Bool)? = nil) async {
         let oldKeys = savedKeys
-        let oldKeysByID = Dictionary(oldKeys.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let oldKeysByID = Dictionary(firstWins: oldKeys.map { ($0.id, $0) })
 
         let (loaded, discovered) = await Task.detached(priority: .utility) {
             () -> (loaded: [SSHKey], discovered: [SSHKey]) in

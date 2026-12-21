@@ -128,7 +128,7 @@ nonisolated struct TmuxExposeAdapter: MultiplexerExposeAdapter {
             // The zoom target fills the window under the floats kept above
             // it, stacked as shown: its saved place may be in front of them.
             if let shown = shownWhileZoomed {
-                let byID = Dictionary(rows.map { ($0.paneID, $0) }, uniquingKeysWith: { a, _ in a })
+                let byID = Dictionary(firstWins: rows.map { ($0.paneID, $0) })
                 group = ([shown.zoomed] + shown.above).compactMap { byID[$0] }
             }
             var panes: [MuxPane] = []
@@ -185,7 +185,7 @@ nonisolated struct TmuxExposeAdapter: MultiplexerExposeAdapter {
         let floating = rows.filter(\.floating)
         guard !floating.isEmpty else { return rows }
         let depth = rows.lazy.compactMap { $0.layout.isEmpty ? nil : TmuxWindowLayout.parse($0.layout) }.first
-            .map { Dictionary($0.floating.map { ("%\($0.paneId)", $0.z) }, uniquingKeysWith: { a, _ in a }) } ?? [:]
+            .map { Dictionary(firstWins: $0.floating.map { ("%\($0.paneId)", $0.z) }) } ?? [:]
         let stacked = floating.enumerated().sorted { lhs, rhs in
             let a = depth[lhs.element.paneID] ?? -lhs.offset, b = depth[rhs.element.paneID] ?? -rhs.offset
             return a > b

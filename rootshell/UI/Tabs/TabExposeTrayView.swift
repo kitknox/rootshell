@@ -71,7 +71,14 @@ final class TabExposeTrayView: UIScrollView {
     ) -> [TabExposeCellView] {
         self.appearance = appearance
         self.muxFeed = muxFeed
-        var byID = Dictionary(uniqueKeysWithValues: cells.map { ($0.tabID, $0) })
+        // A server can repeat a tab id; one cell per id, extras retire below.
+        var seen = Set<UUID>()
+        let ids = ids.filter { seen.insert($0).inserted }
+        var byID: [UUID: TabExposeCellView] = [:]
+        var stale: [TabExposeCellView] = []
+        for cell in cells {
+            if byID[cell.tabID] == nil { byID[cell.tabID] = cell } else { stale.append(cell) }
+        }
         var ordered: [TabExposeCellView] = []
         var entering: [TabExposeCellView] = []
         for (index, id) in ids.enumerated() {
@@ -110,9 +117,9 @@ final class TabExposeTrayView: UIScrollView {
             }
             ordered.append(cell)
         }
-        for (_, stale) in byID {
-            stale.prepareForRemoval()
-            stale.removeFromSuperview()
+        for cell in stale + byID.values {
+            cell.prepareForRemoval()
+            cell.removeFromSuperview()
         }
         cells = ordered
         tabIDs = ids

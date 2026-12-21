@@ -334,10 +334,9 @@ enum KeyCode: String, Codable, CaseIterable, Hashable, Sendable {
     /// for a translated chord and must never reach a terminal as literal text.
     /// Derived from `uiKeyInput` so the two cannot drift apart.
     static let uiKeyInputSentinels: [String: KeyCode] = Dictionary(
-        allCases
+        firstWins: allCases
             .filter { $0.uiKeyInput.hasPrefix("UIKeyInput") }
-            .map { ($0.uiKeyInput, $0) },
-        uniquingKeysWith: { first, _ in first }
+            .map { ($0.uiKeyInput, $0) }
     )
 
     /// The key a UIKit sentinel denotes, or nil when `text` is real text.

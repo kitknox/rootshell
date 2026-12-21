@@ -79,6 +79,14 @@ nonisolated struct MuxExposeSnapshot: Equatable, Sendable {
     let tabs: [MuxTab]
     let activeTabID: String?
 
+    /// A server can list one tab id twice (zellij `list-tabs`, herdr
+    /// snapshots); views key tabs by id, so the first one wins.
+    init(tabs: [MuxTab], activeTabID: String?) {
+        var seen = Set<String>()
+        self.tabs = tabs.filter { seen.insert($0.id).inserted }
+        self.activeTabID = activeTabID
+    }
+
     var allPanes: [MuxPane] { tabs.flatMap(\.panes) }
 
     func tab(withID id: String) -> MuxTab? {

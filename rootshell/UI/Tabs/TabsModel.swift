@@ -1656,8 +1656,7 @@ final class TabsModel {
             effectiveIDs: effectiveIDs,
             groupOrder: order,
             groupTabIDs: buckets,
-            visibleIndexByID: Dictionary(visibleTabs.enumerated().map { ($1.id, $0) },
-                                         uniquingKeysWith: { first, _ in first }),
+            visibleIndexByID: Dictionary(firstWins: visibleTabs.enumerated().map { ($1.id, $0) }),
             groupPositionByID: groupPositionByID,
             gatewayOwnerIDs: gatewayOwnerIDs,
             availableGroups: resolvedGroups
@@ -2724,7 +2723,7 @@ final class TabsModel {
         let tabs = self.tabs
         if let cache = indexByIDCache { return cache[id] }
         // First occurrence wins, as `firstIndex` did.
-        let cache = Dictionary(tabs.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let cache = Dictionary(firstWins: tabs.enumerated().map { ($1.id, $0) })
         indexByIDCache = cache
         return cache[id]
     }

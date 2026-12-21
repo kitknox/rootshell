@@ -3487,9 +3487,8 @@ struct VerticalTabSidebar: View {
         var listed = Set<UUID>()
         if let controller = HerdrCoreController.controller(forGateway: ownerID) {
             let openTabs = Dictionary(
-                tabs.filter { $0.isHerdrCoreWindow && $0.owningGatewayTerminalUUID == ownerID }
-                    .compactMap { tab in tab.herdrCoreAddress.map { ($0, tab) } },
-                uniquingKeysWith: { first, _ in first })
+                firstWins: tabs.filter { $0.isHerdrCoreWindow && $0.owningGatewayTerminalUUID == ownerID }
+                    .compactMap { tab in tab.herdrCoreAddress.map { ($0, tab) } })
             // Live only: Open and Keep have no meaning for a finished program.
             for row in controller.rows where row.terminal.isLive {
                 let depth = 1 + min(row.depth, 4)
