@@ -79,8 +79,8 @@ final class MoshRenderedTerminal: MoshSyncableState, Equatable {
         return (try? message.serialize()) ?? Data()
     }
 
-    func applyDelta(_ payload: Data) {
-        guard let msg = try? HostMessage.deserialize(payload) else { return }
+    func applyDelta(_ payload: Data) throws {
+        let msg = try HostMessage.deserialize(payload)
         for instruction in msg.instructions {
             switch instruction {
             case .hostBytes(let bytes):

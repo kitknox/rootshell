@@ -252,9 +252,11 @@ struct HostMessage: Sendable {
             }
         }
 
-        // The framebuffer preconditions on a non-empty size. mosh-server sizes come
-        // from struct winsize (unsigned short), so nothing legitimate exceeds UInt16.
-        guard (1...maxResizeDimension).contains(width), (1...maxResizeDimension).contains(height) else {
+        // The framebuffer preconditions on a non-empty size, and the renderer walks and
+        // reserves per cell, so cap the area too: a hostile 65535x65535 is 4.3G cells.
+        // The server echoes our own grid, which stays far below these bounds.
+        guard (1...maxResizeDimension).contains(width), (1...maxResizeDimension).contains(height),
+              UInt64(width) * UInt64(height) <= maxResizeCells else {
             throw MoshError.protobufDeserializationFailed(
                 messageType: "ResizeMessage",
                 reason: "Size \(width)x\(height) out of range"
@@ -264,7 +266,15 @@ struct HostMessage: Sendable {
         return (width, height)
     }
 
-    nonisolated private static let maxResizeDimension = UInt32(UInt16.max)
+    nonisolated private static let maxResizeDimension: UInt32 = 4096
+    nonisolated private static let maxResizeCells: UInt64 = 1 << 20
+
+    /// Fits an outgoing size inside the bounds the parser accepts, since the server echoes it.
+    nonisolated static func clampedResize(width: UInt32, height: UInt32) -> (width: UInt32, height: UInt32) {
+        let width = min(max(width, 1), maxResizeDimension)
+        let height = min(max(height, 1), maxResizeDimension, UInt32(maxResizeCells / UInt64(width)))
+        return (width, height)
+    }
 
     nonisolated private static func parseEchoAck(_ data: Data) throws -> EchoAck {
         var offset = 0

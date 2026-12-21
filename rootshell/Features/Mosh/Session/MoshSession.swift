@@ -587,7 +587,13 @@ final class MoshSession: TerminalSession {
             // 2. Send resize to correct size (another SIGWINCH, shell redraws at correct size)
             //
             // This ensures the shell sends complete screen content, not just diffs.
-            let currentSize = pendingResize ?? pty.windowSize
+            let requestedSize = pendingResize ?? pty.windowSize
+            // Jiggle and wait on the size sendResize actually sends, or an oversized grid
+            // times out both acks and can collapse the jiggle into the final size.
+            let clamped = HostMessage.clampedResize(width: UInt32(requestedSize.cols), height: UInt32(requestedSize.rows))
+            var currentSize = requestedSize
+            currentSize.cols = UInt16(clamped.width)
+            currentSize.rows = UInt16(clamped.height)
             do {
                 // Send resize jiggle to trigger SIGWINCH on the server.
                 // Use requestRepaint: false to avoid premature repaints with garbage state.
@@ -640,7 +646,7 @@ final class MoshSession: TerminalSession {
                     Self.logger.warning("Resume final resize ack timed out (\(currentSize.cols)x\(currentSize.rows))")
                 }
 
-                lastSentResize = currentSize
+                lastSentResize = requestedSize
                 self.pendingResize = nil
                 Self.logger.info("Sent final resize after resume: \(currentSize.cols)x\(currentSize.rows)")
 

@@ -401,7 +401,8 @@ final class MoshStateSync {
     func sendResize(width: UInt32, height: UInt32, requestRepaint: Bool = true, wakeSender: Bool = true) async throws {
         guard isRunning, !sender.getShutdownInProgress() else { return }
 
-        sender.getCurrentState().append(resize: Int(width), height: Int(height))
+        let size = HostMessage.clampedResize(width: width, height: height)
+        sender.getCurrentState().append(resize: Int(size.width), height: Int(size.height))
         overlays.getPredictionEngine().reset()
         if requestRepaint {
             repaintRequested = true

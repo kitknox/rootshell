@@ -69,8 +69,8 @@ final class MoshInputEventStream: MoshSyncableState, Equatable {
         return (try? message.serialize()) ?? Data()
     }
 
-    func applyDelta(_ payload: Data) {
-        guard let msg = try? UserMessage.deserialize(payload) else { return }
+    func applyDelta(_ payload: Data) throws {
+        let msg = try UserMessage.deserialize(payload)
         for instruction in msg.instructions {
             switch instruction {
             case .keystroke(let data):

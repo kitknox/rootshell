@@ -110,7 +110,8 @@ struct InboundAssembler<RemoteState: MoshSyncableState> {
         }
 
         if !inst.diff.isEmpty {
-            referenceState.applyDelta(inst.diff)
+            // Throw before storing the version, so an unapplied diff is never acked.
+            try referenceState.applyDelta(inst.diff)
         }
         let newSnapshot = VersionedSnapshot(capturedAt: ProtocolTiming.monotonicNowMs(), version: inst.newNum, state: referenceState)
 
