@@ -100,7 +100,8 @@ enum WebSearchParser {
         output += "\n---\n\n"
 
         // Main content
-        let remainingChars = maxChars - output.count - 500 // Reserve space for links
+        // Reserve space for links; a huge header can leave nothing for the body.
+        let remainingChars = max(0, maxChars - output.count - 500)
         let mainText: String
         if content.mainText.count > remainingChars {
             mainText = truncateAtSentence(content.mainText, maxChars: remainingChars)
