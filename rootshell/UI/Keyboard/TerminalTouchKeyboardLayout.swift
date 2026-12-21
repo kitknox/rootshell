@@ -496,7 +496,7 @@ nonisolated extension TerminalTouchKeyboardModel {
             // layouts type, then ASCII. є ends its row, which puts it under the
             // finger and ʼ beside it.
             .ukrainian: [
-                "г": "ґ г", "і": "ї і", "є": "' ʼ є"
+                "г": "ґ г", "і": "і ї", "є": "' ʼ є"
             ],
         ]
     }

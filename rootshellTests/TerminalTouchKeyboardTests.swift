@@ -2591,8 +2591,8 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         let layout = Model.Layout.ukrainian
         XCTAssertEqual(layout.variants(for: "г", shifted: false), ["ґ", "г"])
         XCTAssertEqual(layout.variants(for: "г", shifted: true), ["Ґ", "Г"])
-        XCTAssertEqual(layout.variants(for: "і", shifted: false), ["ї", "і"])
-        XCTAssertEqual(layout.variants(for: "і", shifted: true), ["Ї", "І"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: false), ["і", "ї"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: true), ["І", "Ї"])
         // The apostrophe is the letter U+02BC beside є, with ASCII after it.
         XCTAssertEqual(layout.variants(for: "є", shifted: false), ["'", "\u{2BC}", "є"])
         XCTAssertEqual(layout.variants(for: "є", shifted: true), ["'", "\u{2BC}", "Є"])
