@@ -1,4 +1,5 @@
 import CoreGraphics
+import Observation
 import XCTest
 #if canImport(UIKit)
 import UIKit
@@ -2491,21 +2492,22 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         for layout in Model.Layout.allCases {
             // Commands and English words are typed on every Latin layout; Ukrainian has no key for them.
             let expected = [own[layout] ?? unlisted[layout]].compactMap { $0 } + (layout.isLatin ? ["en_US"] : [])
-            XCTAssertEqual(layout.predictionLanguages(available: available), expected, "\(layout)")
+            XCTAssertEqual(layout.predictionLanguageCandidates(available: available).compactMap(\.first), expected, "\(layout)")
         }
-        // English follows the user's order, as it did before other layouts predicted.
-        XCTAssertEqual(Model.Layout.us.predictionLanguages(available: ["de_DE", "en_GB", "en_US"]), ["en_GB"])
-        XCTAssertEqual(Model.Layout.german.predictionLanguages(available: ["de_DE", "en_GB", "en_US"]), ["de_DE", "en_GB"])
-        // A region the device lacks falls back to the language; separators and case vary by source.
-        XCTAssertEqual(Model.Layout.portuguese.predictionLanguages(available: ["pt_BR"]), ["pt_BR"])
-        XCTAssertEqual(Model.Layout.brazilianPortuguese.predictionLanguages(available: ["pt_PT", "pt-br"]), ["pt-br"])
-        XCTAssertEqual(Model.Layout.ukrainian.predictionLanguages(available: ["ru_RU", "uk", "en_US"]), ["uk"])
+        // Regional preferences determine probe order, including the English supplement.
+        let regions = ["de_DE", "en_GB", "en_US"]
+        XCTAssertEqual(Model.Layout.us.predictionLanguageCandidates(available: regions), [["en_GB", "en_US"]])
+        XCTAssertEqual(Model.Layout.german.predictionLanguageCandidates(available: regions), [["de_DE"], ["en_GB", "en_US"]])
+        XCTAssertEqual(Model.Layout.portuguese.predictionLanguageCandidates(available: ["pt_BR"]), [["pt_BR"]])
+        XCTAssertEqual(Model.Layout.brazilianPortuguese.predictionLanguageCandidates(available: ["pt_PT", "pt-br"]),
+                       [["pt-br", "pt_PT"]])
+        XCTAssertEqual(Model.Layout.ukrainian.predictionLanguageCandidates(available: ["ru_RU", "uk", "en_US"]), [["uk"]])
         // Bokmål never reads Nynorsk; Norwegian with no written form named is Bokmål.
-        XCTAssertEqual(Model.Layout.norwegian.predictionLanguages(available: ["nn"]), ["nb"])
-        XCTAssertEqual(Model.Layout.norwegian.predictionLanguages(available: ["nn", "no_NO"]), ["no_NO"])
-        XCTAssertEqual(Model.Layout.norwegian.predictionLanguages(available: ["no", "nb_NO"]), ["nb_NO"])
-        XCTAssertEqual(Model.Layout.ukrainian.predictionLanguages(available: ["en_US", "ru_RU"]), ["uk"])
-        XCTAssertEqual(Model.Layout.brazilianPortuguese.predictionLanguages(available: []), ["pt_BR"])
+        XCTAssertEqual(Model.Layout.norwegian.predictionLanguageCandidates(available: ["nn"]), [["nb"]])
+        XCTAssertEqual(Model.Layout.norwegian.predictionLanguageCandidates(available: ["nn", "no_NO"]), [["no_NO"]])
+        XCTAssertEqual(Model.Layout.norwegian.predictionLanguageCandidates(available: ["no", "nb_NO"]), [["nb_NO", "no"]])
+        XCTAssertEqual(Model.Layout.ukrainian.predictionLanguageCandidates(available: ["en_US", "ru_RU"]), [["uk"]])
+        XCTAssertEqual(Model.Layout.brazilianPortuguese.predictionLanguageCandidates(available: []), [["pt_BR"]])
     }
 
     func testPredictionAsksADictionaryWhatItCanDo() {
@@ -2524,8 +2526,93 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertNil(dictionary(.us, words: ["a", "s", "d"], spells: true))
     }
 
+    @MainActor
+    func testPredictionFallsBackToWorkingRegionsInPreferenceOrder() async {
+        let cache = PredictionDictionaryCache()
+        var probes: [String] = []
+        let found = await cache.load(.portuguese, available: ["pt_BR", "pt_PT", "en_GB", "en_US", "en_CA"]) { language in
+            probes.append(language)
+            guard ["pt_BR", "en_US"].contains(language) else { return nil }
+            return .init(language: language, spells: true)
+        }
+        XCTAssertEqual(probes, ["pt_PT", "pt_BR", "en_GB", "en_US"])
+        XCTAssertEqual(found?.map(\.language), ["pt_BR", "en_US"])
+    }
+
+    @MainActor
+    func testPredictionSharesDiscoveryAndPublishesOnlyFinishedResults() async {
+        let cache = PredictionDictionaryCache()
+        var probes: [String] = []
+        let requests = (0..<2).map { _ in
+            Task { @MainActor in
+                await cache.load(.german, available: ["de_DE", "en_US"]) { language in
+                    XCTAssertNil(cache.cached(.german))
+                    probes.append(language)
+                    return .init(language: language, spells: true)
+                }
+            }
+        }
+        for request in requests {
+            let result = await request.value
+            XCTAssertEqual(result?.map(\.language), ["de_DE", "en_US"])
+            XCTAssertEqual(cache.cached(.german), result)
+        }
+        XCTAssertEqual(probes, ["de_DE", "en_US"])
+    }
+
+    @MainActor
+    func testPredictionRetriesMissingDictionaryWithoutLeavingApp() async {
+        let cache = PredictionDictionaryCache()
+        let available = ["de_DE", "en_US"]
+        XCTAssertNil(cache.cached(.german))
+        let missing = await cache.load(.german, available: available) { language in
+            XCTAssertEqual(language, "de_DE")
+            return nil
+        }
+        XCTAssertEqual(missing, [])
+        XCTAssertEqual(cache.cached(.german), [])
+        _ = await cache.load(.german, available: available) { _ in
+            XCTFail("Typing must respect the retry interval")
+            return nil
+        }
+        XCTAssertNil(cache.cached(.german, now: .now + .seconds(31)))
+        let recovered = expectation(description: "Settings observes dictionary recovery")
+        withObservationTracking {
+            XCTAssertTrue(cache.isMissing(.german))
+        } onChange: {
+            recovered.fulfill()
+        }
+        let found = await cache.load(.german, available: available, retryMissing: true) {
+            .init(language: $0, spells: true)
+        }
+        await fulfillment(of: [recovered], timeout: 1)
+        XCTAssertFalse(cache.isMissing(.german))
+        XCTAssertEqual(found?.map(\.language), available)
+        XCTAssertEqual(cache.cached(.german, now: .now + .seconds(31)), found)
+        cache.reset()
+        XCTAssertNil(cache.cached(.german))
+    }
+
+    @MainActor
+    func testPredictionResetInterruptsDiscoveryWithoutReportingAMiss() async {
+        let cache = PredictionDictionaryCache()
+        let result = await cache.load(.german, available: ["de_DE", "en_US"]) { language in
+            XCTAssertEqual(language, "de_DE")
+            cache.reset()
+            return nil
+        }
+        XCTAssertNil(result)
+        XCTAssertNil(cache.cached(.german))
+        XCTAssertFalse(cache.isMissing(.german))
+
+        let resumed = await cache.load(.german, available: ["de_DE"]) {
+            .init(language: $0, spells: true)
+        }
+        XCTAssertEqual(resumed?.map(\.language), ["de_DE"])
+    }
+
     /// The dictionaries of this machine: which ones there are differs by device.
-    func testSystemDictionariesSupplyPredictionsForTheirLayouts() throws {
+    func testSystemDictionariesSupplyPredictionsForTheirLayouts() async throws {
         let checker = UITextChecker()
         func completions(_ prefix: String, _ language: String) -> [String] {
             checker.completions(forPartialWordRange: NSRange(location: 0, length: prefix.utf16.count),
@@ -2534,7 +2621,9 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         var found = 0
         for layout in Model.Layout.allCases {
             let keys = Model.rows(page: .letters, layout: layout).flatMap { $0 }.compactMap(\.letter)
-            for dictionary in layout.predictionDictionaries {
+            let loaded = await layout.loadPredictionDictionaries()
+            let dictionaries = try XCTUnwrap(loaded)
+            for dictionary in dictionaries {
                 found += 1
                 // Whatever the words are, their next letters land on keys of this layout.
                 XCTAssertTrue(keys.contains { prefix in
@@ -2544,10 +2633,10 @@ final class TerminalTouchKeyboardTests: XCTestCase {
                 }, "\(layout) \(dictionary.language)")
             }
             // Only a Latin layout reads a second dictionary, and that one is English.
-            XCTAssertLessThanOrEqual(layout.predictionDictionaries.count, layout.isLatin ? 2 : 1, "\(layout)")
+            XCTAssertLessThanOrEqual(dictionaries.count, layout.isLatin ? 2 : 1, "\(layout)")
         }
         if found == 0 { throw XCTSkip("No spelling dictionary is available") }
-        guard let ukrainian = Model.Layout.ukrainian.predictionDictionaries.first?.language,
+        guard let ukrainian = Model.Layout.ukrainian.cachedPredictionDictionaries?.first?.language,
               case let words = completions("укра", ukrainian), words.first?.lowercased().hasPrefix("украї") == true else { return }
         // "україна": the next letter is held on "і".
         let prior = Model.LetterPrior(prefix: "укра", completions: words, layout: .ukrainian)

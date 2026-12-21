@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UIKit
 
 nonisolated extension TerminalTouchKeyboardModel {
@@ -73,7 +74,7 @@ nonisolated extension TerminalTouchKeyboardModel {
         var accessibilityLanguage: String? { isLatin ? nil : languageIdentifier }
 
         /// Suggestions and writing assistance are English only. Letter prediction
-        /// reads the dictionaries `predictionLanguages` names.
+        /// reads the dictionaries `predictionLanguageCandidates` names.
         var usesEnglishTextModels: Bool { self == .us || self == .englishQWERTZ }
 
         /// The language code tagged on Space ("DE", "FR"); US English shows none.
@@ -135,20 +136,24 @@ nonisolated extension TerminalTouchKeyboardModel {
         /// list, in the user's order of preference; a regional layout takes its
         /// own region ahead of that order. A language missing from the list is
         /// still asked for by name: UIKit completes Croatian without listing it.
-        func predictionLanguages(available: [String]) -> [String] {
+        func predictionLanguageCandidates(available: [String]) -> [[String]] {
             func parts(_ identifier: String) -> [String] {
                 identifier.lowercased().split { $0 == "_" || $0 == "-" }.map(String.init)
             }
-            func dictionary(_ identifier: String) -> String? {
+            func candidates(_ identifier: String) -> [String] {
                 let wanted = parts(identifier)
-                // Whole components: Bokmål ("nb") must not read Nynorsk ("nn").
-                let sameLanguage = available.filter { parts($0).first == wanted.first }
-                guard wanted.count > 1 else { return sameLanguage.first }
-                return sameLanguage.first { parts($0) == wanted } ?? sameLanguage.first
+                var matches = available.filter { parts($0).first == wanted.first }
+                if wanted.count > 1, let exact = matches.firstIndex(where: { parts($0) == wanted }) {
+                    let preferred = matches.remove(at: exact)
+                    matches.insert(preferred, at: 0)
+                }
+                return matches
             }
-            // Norwegian with no written form named is Bokmål.
-            let own = dictionary(languageIdentifier) ?? (self == .norwegian ? dictionary("no") : nil) ?? languageIdentifier
-            guard isLatin, let english = dictionary("en"), english != own else { return [own] }
+            var own = candidates(languageIdentifier)
+            if self == .norwegian { own += candidates("no") }
+            if own.isEmpty { own = [languageIdentifier] }
+            let english = candidates("en")
+            guard isLatin, !usesEnglishTextModels, !english.isEmpty else { return [own] }
             return [own, english]
         }
 
@@ -532,24 +537,85 @@ nonisolated extension TerminalTouchKeyboardModel {
     }
 }
 
+/// UIKit requires main-actor access. Share probes across keyboards and Settings,
+/// leaving time for input and rendering between cold dictionary loads.
+@MainActor
+@Observable
+final class PredictionDictionaryCache {
+    typealias Layout = TerminalTouchKeyboardModel.Layout
+    typealias DictionaryInfo = TerminalTouchKeyboardModel.PredictionDictionary
+    private var results: [Layout: [DictionaryInfo]] = [:]
+    @ObservationIgnored private var retryAfter: [Layout: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var pending: [Layout: Task<[DictionaryInfo]?, Never>] = [:]
+
+    /// Settings observes the last completed result, even when a retry is due.
+    func isMissing(_ layout: Layout) -> Bool {
+        results[layout]?.isEmpty == true
+    }
+
+    func reset() {
+        for task in pending.values { task.cancel() }
+        pending.removeAll()
+        results.removeAll()
+        retryAfter.removeAll()
+    }
+
+    func cached(_ layout: Layout, now: ContinuousClock.Instant = .now) -> [DictionaryInfo]? {
+        if let deadline = retryAfter[layout], now >= deadline { return nil }
+        return results[layout]
+    }
+
+    /// nil means discovery was interrupted. Only a completed probe can report no words.
+    func load(_ layout: Layout, available: [String], retryMissing: Bool = false,
+              probe: @escaping @MainActor (String) -> DictionaryInfo?) async -> [DictionaryInfo]? {
+        guard !Task.isCancelled else { return nil }
+        if let task = pending[layout] { return await task.value }
+        if let found = cached(layout), !found.isEmpty || !retryMissing { return found }
+        let task = Task<[DictionaryInfo]?, Never> { @MainActor in
+            var found: [DictionaryInfo] = []
+            for candidates in layout.predictionLanguageCandidates(available: available) {
+                for language in candidates {
+                    do { try await Task.sleep(for: .milliseconds(20)) } catch { return nil }
+                    if let dictionary = probe(language) {
+                        found.append(dictionary)
+                        break
+                    }
+                }
+                // English supplements a working local dictionary only.
+                if found.isEmpty { break }
+            }
+            guard !Task.isCancelled else { return nil }
+            results[layout] = found
+            retryAfter[layout] = found.isEmpty ? .now + .seconds(30) : nil
+            pending[layout] = nil
+            return found
+        }
+        pending[layout] = task
+        return await task.value
+    }
+}
+
+@MainActor
 extension TerminalTouchKeyboardModel.Layout {
-    private static var foundDictionaries: [Self: [TerminalTouchKeyboardModel.PredictionDictionary]] = [:]
+    private static let dictionaries = PredictionDictionaryCache()
     private static let dictionaryChecker = UITextChecker()
-    /// A dictionary can arrive or go while the app is away, so each is asked again after that.
     private static let forgetsDictionariesWhenAway: any NSObjectProtocol = NotificationCenter.default.addObserver(
         forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-    ) { _ in MainActor.assumeIsolated { foundDictionaries.removeAll() } }
+    ) { _ in MainActor.assumeIsolated { dictionaries.reset() } }
 
-    /// The system dictionaries Letter Prediction reads on this layout on this
-    /// device, each asked once what it can do; empty when none has words.
-    /// The first ask loads them, about a tenth of a second each.
-    var predictionDictionaries: [TerminalTouchKeyboardModel.PredictionDictionary] {
+    var predictionDictionaryMissing: Bool { Self.dictionaries.isMissing(self) }
+
+    var cachedPredictionDictionaries: [TerminalTouchKeyboardModel.PredictionDictionary]? {
+        Self.dictionaries.cached(self)
+    }
+
+    @discardableResult
+    func loadPredictionDictionaries(retryMissing: Bool = false) async -> [TerminalTouchKeyboardModel.PredictionDictionary]? {
+        guard UIApplication.shared.applicationState == .active else { return nil }
         _ = Self.forgetsDictionariesWhenAway
-        if let found = Self.foundDictionaries[self] { return found }
-        let checker = Self.dictionaryChecker
-        let languages = predictionLanguages(available: UITextChecker.availableLanguages)
-        let found = languages.compactMap { language in
-            predictionDictionary(language: language, completions: { prefix in
+        return await Self.dictionaries.load(self, available: UITextChecker.availableLanguages, retryMissing: retryMissing) { language in
+            let checker = Self.dictionaryChecker
+            return predictionDictionary(language: language, completions: { prefix in
                 checker.completions(forPartialWordRange: NSRange(location: 0, length: prefix.utf16.count),
                                     in: prefix, language: language) ?? []
             }, isMisspelled: { word in
@@ -557,10 +623,6 @@ extension TerminalTouchKeyboardModel.Layout {
                                               startingAt: 0, wrap: false, language: language).location != NSNotFound
             })
         }
-        // English is read beside the layout's own words, never in their place.
-        let dictionaries = found.first?.language == languages.first ? found : []
-        Self.foundDictionaries[self] = dictionaries
-        return dictionaries
     }
 }
 

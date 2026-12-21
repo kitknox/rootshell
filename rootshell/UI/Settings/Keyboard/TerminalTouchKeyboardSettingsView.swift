@@ -17,10 +17,9 @@ struct TerminalTouchKeyboardSettingsView: View {
     @State private var sample = ""
     @State private var previewHeight: CGFloat = 280
     @State private var previewFloating = false
-    /// Enabled layouts the device has no dictionary for: Letter Prediction does nothing on those.
-    /// Found once the screen is up, since asking loads each dictionary.
-    @State private var layoutsFoundWithoutDictionary: [Model.Layout] = []
-    private var layoutsWithoutDictionary: [Model.Layout] { enabledLayouts.filter(layoutsFoundWithoutDictionary.contains) }
+    private var layoutsWithoutDictionary: [Model.Layout] {
+        enabledLayouts.filter(\.predictionDictionaryMissing)
+    }
     /// Counts returns to the app: a dictionary can arrive while it is away.
     @State private var activations = 0
 
@@ -65,7 +64,9 @@ struct TerminalTouchKeyboardSettingsView: View {
         .navigationTitle("Terminal Keyboard")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: enabledLayouts.map(\.rawValue) + [String(activations)]) {
-            layoutsFoundWithoutDictionary = enabledLayouts.filter(\.predictionDictionaries.isEmpty)
+            for layout in enabledLayouts {
+                guard !Task.isCancelled, await layout.loadPredictionDictionaries(retryMissing: true) != nil else { return }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             activations += 1
@@ -295,7 +296,7 @@ struct TerminalTouchKeyboardSettingsView: View {
                 title: "Letter Prediction",
                 description: "Uses recent typing to choose between nearby keys. Turn it off for literal key targeting."
             )
-            .disabled(enabledLayouts.allSatisfy(layoutsWithoutDictionary.contains))
+            .disabled(enabledLayouts.allSatisfy(\.predictionDictionaryMissing))
             .themedRow()
             SettingDescribedToggle(
                 Settings.Keyboard.touchSuggestions,
