@@ -771,7 +771,8 @@ private struct FilePaneBreadcrumbMenu: View, Equatable {
     private var ancestors: [String] {
         var result: [String] = []
         var current = path
-        while !current.isEmpty, current != "/" {
+        // A server may answer REALPATH with a relative path; `parent(of:)` bottoms out at ".".
+        while !current.isEmpty, current != "/", current != "." {
             result.append(current)
             current = FileTransferLogic.parent(of: current)
         }
