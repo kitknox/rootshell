@@ -1425,7 +1425,11 @@ final class RexController {
     /// What a relaunch needs to open this connection again. `selected` is
     /// the window's selected tab.
     func connectionForPersistence(selected: TabModel?) -> SerializableRexConnection? {
-        guard !didEnd, let endpointJSON = try? JSONEncoder().encode(endpoint) else { return nil }
+        guard !didEnd else { return nil }
+        // Window autosave compares the encoded endpoint byte for byte.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let endpointJSON = try? encoder.encode(endpoint) else { return nil }
         let mine = selected.flatMap { $0.isRexWindow && $0.rexGatewayUUID == gatewayUUID ? $0 : nil }
         // Until the first connect finishes, what it was asked to show is
         // still what should come back.
