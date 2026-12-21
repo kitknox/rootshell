@@ -20301,6 +20301,166 @@
         }
       }
     },
+    "%@ on YubiKey + %@ in rootshell" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ على YubiKey + %2$@ في rootshell"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ a la YubiKey + %2$@ a rootshell"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ na YubiKey + %2$@ v rootshell"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ på YubiKey + %2$@ i rootshell"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ auf dem YubiKey + %2$@ in rootshell"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ on YubiKey + %2$@ in rootshell"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ en YubiKey + %2$@ en rootshell"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ YubiKeyllä + %2$@ rootshellissä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ sur le YubiKey + %2$@ dans rootshell"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ב-YubiKey + %2$@ ב-rootshell"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ a YubiKey-en + %2$@ a rootshellben"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ su YubiKey + %2$@ in rootshell"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey上の%1$@ + rootshell内の%2$@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey의 %1$@ + rootshell의 %2$@"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ på YubiKey + %2$@ i rootshell"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ op YubiKey + %2$@ in rootshell"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ na YubiKey + %2$@ w rootshell"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ no YubiKey + %2$@ no rootshell"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ no YubiKey + %2$@ no rootshell"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ pe YubiKey + %2$@ în rootshell"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ na YubiKeyu + %2$@ v rootshell"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ på YubiKey + %2$@ i rootshell"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ на YubiKey + %2$@ у rootshell"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ trên YubiKey + %2$@ trong rootshell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 上的 %1$@ + rootshell 中的 %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 上的 %1$@ + rootshell 中的 %2$@"
+          }
+        }
+      }
+    },
     "%@ over SSH" : {
       "localizations" : {
         "ar" : {
@@ -81002,6 +81162,7 @@
       }
     },
     "Add the public key below to your server's authorized_keys file." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -99071,6 +99232,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已經插上了？該金鑰的智慧卡（PIV）介面可能已針對 USB 關閉。請在 Yubico Authenticator 中將其開啟，或執行 `ykman config usb --enable PIV`。"
+          }
+        }
+      }
+    },
+    "Already using [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Connect the same YubiKey and choose Import under Keys on YubiKey to reuse your hybrid SSH keys." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تستخدم [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2 بالفعل؟ قم بتوصيل YubiKey نفسه واختر «استيراد» ضمن «المفاتيح على YubiKey» لإعادة استخدام مفاتيح SSH الهجينة."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja feu servir [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Connecteu la mateixa YubiKey i trieu Importar a Claus al YubiKey per reutilitzar les vostres claus SSH híbrides."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Už používáte [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Připojte stejný YubiKey a v části Klíče na YubiKey zvolte Import, abyste znovu použili své hybridní SSH klíče."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruger du allerede [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Tilslut den samme YubiKey, og vælg Importer under Nøgler på YubiKey for at genbruge dine hybride SSH-nøgler."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwenden Sie bereits [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Verbinden Sie denselben YubiKey und wählen Sie unter „Schlüssel auf dem YubiKey“ die Option „Importieren“, um Ihre hybriden SSH-Schlüssel weiterzuverwenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Ya usas [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Conecta la misma YubiKey y elige Importar en Claves en YubiKey para reutilizar tus claves SSH híbridas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytätkö jo [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2 -versiota? Liitä sama YubiKey ja valitse Tuo kohdassa Avaimet YubiKeyllä, niin voit käyttää hybridejä SSH-avaimiasi uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous utilisez déjà [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2 ? Connectez le même YubiKey et choisissez Importer sous Clés sur le YubiKey pour réutiliser vos clés SSH hybrides."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "כבר משתמש ב-[yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? חבר את אותו YubiKey ובחר ״ייבוא״ תחת ״מפתחות ב-YubiKey״ כדי להשתמש שוב במפתחות ה-SSH ההיברידיים שלך."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Már használja a [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2-es verzióját? Csatlakoztassa ugyanazt a YubiKey-t, és válassza az Importálás lehetőséget a Kulcsok a YubiKey-en részben a hibrid SSH-kulcsai újrafelhasználásához."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usi già [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Collega la stessa YubiKey e scegli Importa in Chiavi su YubiKey per riutilizzare le tue chiavi SSH ibride."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2をすでにお使いですか？同じYubiKeyを接続し、「YubiKey上のキー」で「読み込み」を選択すると、ハイブリッドSSHキーを再利用できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2를 사용하고 있나요? 같은 YubiKey를 연결하고 YubiKey의 키에서 가져오기를 선택하면 하이브리드 SSH 키를 재사용할 수 있습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruker du allerede [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Koble til den samme YubiKey-en og velg Importer under Nøkler på YubiKey for å bruke de hybride SSH-nøklene dine på nytt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik je al [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Sluit dezelfde YubiKey aan en kies Importeer onder Sleutels op YubiKey om je hybride SSH-sleutels opnieuw te gebruiken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używasz już [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Podłącz ten sam YubiKey i wybierz Importuj w sekcji Klucze na YubiKey, aby ponownie użyć swoich hybrydowych kluczy SSH."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já usa o [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Conecte o mesmo YubiKey e escolha Importar em Chaves no YubiKey para reutilizar suas chaves SSH híbridas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já utiliza o [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Ligue o mesmo YubiKey e escolha Importar em Chaves no YubiKey para reutilizar as suas chaves SSH híbridas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folosești deja [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Conectează același YubiKey și alege Importare din Chei pe YubiKey pentru a refolosi cheile SSH hibride."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Že uporabljate [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Povežite isti YubiKey in v razdelku Ključi na YubiKeyu izberite Uvozi, da znova uporabite svoje hibridne ključe SSH."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använder du redan [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Anslut samma YubiKey och välj Importera under Nycklar på YubiKey för att återanvända dina hybrida SSH-nycklar."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже використовуєте [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Підключіть той самий YubiKey і виберіть «Імпорт» у розділі «Ключі на YubiKey», щоб повторно використати свої гібридні ключі SSH."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã dùng [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Hãy kết nối cùng YubiKey đó và chọn Nhập trong Khóa trên YubiKey để dùng lại các khóa SSH lai của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在使用 [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2？连接同一个 YubiKey，然后在“YubiKey 上的密钥”下选择“导入”，即可重复使用您的混合 SSH 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在使用 [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2？連接同一個 YubiKey，然後在「YubiKey 上的金鑰」下選擇「匯入」，即可重複使用您的混合 SSH 金鑰。"
           }
         }
       }
@@ -153944,6 +154259,166 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "兩邊都有設定"
+          }
+        }
+      }
+    },
+    "Both signatures are required. The %@ private key stays on your YubiKey. rootshell decrypts the PIN-protected %@ seed in memory to sign on this device." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التوقيعان كلاهما مطلوبان. يبقى المفتاح الخاص %1$@ على YubiKey الخاص بك. يفك rootshell تشفير بذرة %2$@ المحمية برمز PIN في الذاكرة للتوقيع على هذا الجهاز."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calen totes dues signatures. La clau privada %1$@ roman a la vostra YubiKey. rootshell desxifra la llavor %2$@ protegida amb PIN a la memòria per signar en aquest dispositiu."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jsou vyžadovány oba podpisy. Soukromý klíč %1$@ zůstává na vašem YubiKey. rootshell dešifruje seed %2$@ chráněný PINem v paměti, aby mohl podepisovat na tomto zařízení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begge signaturer er påkrævet. Den private %1$@-nøgle bliver på din YubiKey. rootshell dekrypterer det PIN-beskyttede %2$@-seed i hukommelsen for at signere på denne enhed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beide Signaturen sind erforderlich. Der private %1$@-Schlüssel bleibt auf Ihrem YubiKey. rootshell entschlüsselt den PIN-geschützten %2$@-Seed im Arbeitsspeicher, um auf diesem Gerät zu signieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Both signatures are required. The %1$@ private key stays on your YubiKey. rootshell decrypts the PIN-protected %2$@ seed in memory to sign on this device."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se requieren ambas firmas. La clave privada %1$@ permanece en tu YubiKey. rootshell descifra en memoria la semilla %2$@ protegida por PIN para firmar en este dispositivo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Molemmat allekirjoitukset vaaditaan. %1$@ -yksityinen avain pysyy YubiKeylläsi. rootshell purkaa PIN-suojatun %2$@ -siemenen salauksen muistissa allekirjoittaakseen tällä laitteella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les deux signatures sont requises. La clé privée %1$@ reste sur votre YubiKey. rootshell déchiffre en mémoire la graine %2$@ protégée par PIN pour signer sur cet appareil."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "שתי החתימות נדרשות. המפתח הפרטי %1$@ נשאר ב-YubiKey שלך. rootshell מפענח בזיכרון את זרע %2$@ המוגן ב-PIN כדי לחתום במכשיר זה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mindkét aláírás szükséges. A(z) %1$@ privát kulcs a YubiKey-en marad. A rootshell az aláíráshoz ezen az eszközön a memóriában visszafejti a PIN-kóddal védett %2$@ magot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sono necessarie entrambe le firme. La chiave privata %1$@ rimane sulla tua YubiKey. rootshell decifra in memoria il seed %2$@ protetto da PIN per firmare su questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "両方の署名が必要です。%1$@の秘密鍵はYubiKey上に残ります。rootshellはこのデバイスで署名するために、PINで保護された%2$@のシードをメモリ内で復号します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 서명이 모두 필요합니다. %1$@ 개인 키는 YubiKey에 그대로 있습니다. rootshell은 이 기기에서 서명하기 위해 PIN으로 보호된 %2$@ 시드를 메모리에서 복호화합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begge signaturene kreves. %1$@-privatnøkkelen blir værende på YubiKey-en din. rootshell dekrypterer det PIN-beskyttede %2$@-frøet i minnet for å signere på denne enheten."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beide handtekeningen zijn vereist. De %1$@-privésleutel blijft op je YubiKey. rootshell ontsleutelt de met PIN beveiligde %2$@-seed in het geheugen om op dit apparaat te ondertekenen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wymagane są oba podpisy. Klucz prywatny %1$@ pozostaje na Twoim YubiKey. rootshell odszyfrowuje w pamięci chronione PIN-em ziarno %2$@, aby podpisywać na tym urządzeniu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As duas assinaturas são obrigatórias. A chave privada %1$@ permanece no seu YubiKey. O rootshell descriptografa na memória a semente %2$@ protegida por PIN para assinar neste dispositivo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ambas as assinaturas são obrigatórias. A chave privada %1$@ permanece no seu YubiKey. O rootshell desencripta em memória a semente %2$@ protegida por PIN para assinar neste dispositivo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ambele semnături sunt necesare. Cheia privată %1$@ rămâne pe YubiKey-ul tău. rootshell decriptează în memorie seed-ul %2$@ protejat prin PIN pentru a semna pe acest dispozitiv."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potrebna sta oba podpisa. Zasebni ključ %1$@ ostane na vašem YubiKeyu. rootshell v pomnilniku dešifrira s PIN-om zaščiteno seme %2$@ za podpisovanje v tej napravi."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Båda signaturerna krävs. Den privata %1$@-nyckeln stannar på din YubiKey. rootshell dekrypterar det PIN-skyddade %2$@-fröet i minnet för att signera på den här enheten."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потрібні обидва підписи. Закритий ключ %1$@ залишається на вашому YubiKey. rootshell розшифровує захищене PIN зерно %2$@ у пам'яті, щоб підписувати на цьому пристрої."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cần cả hai chữ ký. Khóa riêng tư %1$@ nằm lại trên YubiKey của bạn. rootshell giải mã hạt giống %2$@ được bảo vệ bằng PIN trong bộ nhớ để ký trên thiết bị này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "两个签名都是必需的。%1$@ 私钥保留在您的 YubiKey 上。rootshell 会在内存中解密受 PIN 保护的 %2$@ 种子，以便在此设备上签名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兩個簽章皆為必要。%1$@ 私密金鑰會保留在您的 YubiKey 上。rootshell 會在記憶體中解密受 PIN 保護的 %2$@ 種子，以便在此裝置上簽署。"
           }
         }
       }
@@ -250810,6 +251285,160 @@
         }
       }
     },
+    "Copy the strongest key your server supports into its authorized_keys file." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انسخ أقوى مفتاح يدعمه خادمك إلى ملف authorized_keys الخاص به."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copieu la clau més forta que admeti el vostre servidor al seu fitxer authorized_keys."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkopírujte nejsilnější klíč, který váš server podporuje, do jeho souboru authorized_keys."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiér den stærkeste nøgle, som din server understøtter, til dens authorized_keys-fil."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieren Sie den stärksten Schlüssel, den Ihr Server unterstützt, in dessen authorized_keys-Datei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia la clave más robusta que admita tu servidor en su archivo authorized_keys."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopioi vahvin palvelimesi tukema avain sen authorized_keys-tiedostoon."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiez la clé la plus robuste prise en charge par votre serveur dans son fichier authorized_keys."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "העתק את המפתח החזק ביותר שהשרת שלך תומך בו לקובץ authorized_keys שלו."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Másolja a szervere által támogatott legerősebb kulcsot a szerver authorized_keys fájljába."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia la chiave più robusta supportata dal server nel suo file authorized_keys."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーがサポートする最も強力なキーを、サーバーのauthorized_keysファイルにコピーしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 지원하는 가장 강력한 키를 서버의 authorized_keys 파일에 복사하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopier den sterkeste nøkkelen som serveren støtter, til authorized_keys-filen på serveren."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieer de sterkste sleutel die je server ondersteunt naar het authorized_keys-bestand van de server."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skopiuj najsilniejszy klucz obsługiwany przez serwer do jego pliku authorized_keys."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie a chave mais forte que seu servidor suporta para o arquivo authorized_keys dele."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie a chave mais forte suportada pelo seu servidor para o respetivo ficheiro authorized_keys."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiază cea mai puternică cheie acceptată de server în fișierul său authorized_keys."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Najmočnejši ključ, ki ga podpira vaš strežnik, kopirajte v njegovo datoteko authorized_keys."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiera den starkaste nyckeln som din server stöder till dess authorized_keys-fil."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопіюйте найнадійніший ключ, який підтримує ваш сервер, до його файлу authorized_keys."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sao chép khóa mạnh nhất mà máy chủ của bạn hỗ trợ vào tệp authorized_keys của máy chủ đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将服务器支持的最强密钥复制到其 authorized_keys 文件中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將伺服器支援的最強金鑰複製到其 authorized_keys 檔案中。"
+          }
+        }
+      }
+    },
     "Copy Time-Series Log" : {
       "localizations" : {
         "ar" : {
@@ -272312,6 +272941,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前 PIN"
+          }
+        }
+      }
+    },
+    "Current PIV PIN" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رمز PIN الحالي لـ PIV"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN PIV actual"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktuální PIV PIN"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuværende PIV-PIN"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktuelle PIV-PIN"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN PIV actual"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nykyinen PIV PIN"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN PIV actuel"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN נוכחי של PIV"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jelenlegi PIV PIN"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN PIV attuale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のPIV PIN"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 PIV PIN"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nåværende PIV-PIN"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Huidige PIV-PIN"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bieżący PIN PIV"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN PIV Atual"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN PIV atual"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN-ul PIV curent"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trenutna PIV PIN"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuvarande PIV-PIN"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поточний PIN PIV"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN PIV hiện tại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前 PIV PIN"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前 PIV PIN"
           }
         }
       }
@@ -422243,6 +423026,166 @@
         }
       }
     },
+    "Generate keys in retired slots %@ on YubiKey %@? Setup stops for detected keys. Older firmware may not detect keys without certificates. Any undetected key in these slots will be permanently replaced." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد إنشاء مفاتيح في الفتحات المتقاعدة %1$@ على YubiKey %2$@؟ يتوقف الإعداد عند اكتشاف مفاتيح. قد لا يكتشف البرنامج الثابت الأقدم المفاتيح التي لا تحتوي على شهادات. سيُستبدل نهائيًا أي مفتاح غير مكتشف في هذه الفتحات."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voleu generar claus a les ranures retirades %1$@ de la YubiKey %2$@? La configuració s'atura si detecta claus. El firmware antic pot no detectar les claus sense certificats. Qualsevol clau no detectada en aquestes ranures serà reemplaçada permanentment."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vygenerovat klíče ve vyřazených slotech %1$@ na YubiKey %2$@? Nastavení se u rozpoznaných klíčů zastaví. Starší firmware nemusí rozpoznat klíče bez certifikátů. Každý nerozpoznaný klíč v těchto slotech bude trvale nahrazen."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vil du generere nøgler i de udfasede slots %1$@ på YubiKey %2$@? Opsætningen stopper ved fundne nøgler. Ældre firmware finder muligvis ikke nøgler uden certifikater. Enhver ikke-fundet nøgle i disse slots bliver erstattet permanent."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüssel in den ausgemusterten Slots %1$@ auf YubiKey %2$@ generieren? Die Einrichtung stoppt bei erkannten Schlüsseln. Ältere Firmware erkennt Schlüssel ohne Zertifikate möglicherweise nicht. Jeder nicht erkannte Schlüssel in diesen Slots wird dauerhaft ersetzt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Generate keys in retired slots %1$@ on YubiKey %2$@? Setup stops for detected keys. Older firmware may not detect keys without certificates. Any undetected key in these slots will be permanently replaced."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Generar claves en las ranuras retiradas %1$@ de la YubiKey %2$@? La configuración se detiene si detecta claves. Es posible que un firmware antiguo no detecte claves sin certificado. Cualquier clave no detectada en estas ranuras se reemplazará permanentemente."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luodaanko avaimet YubiKeyn %2$@ käytöstä poistettuihin paikkoihin %1$@? Määritys pysähtyy, jos avaimia havaitaan. Vanhempi laiteohjelmisto ei välttämättä havaitse avaimia, joilla ei ole varmennetta. Kaikki näissä paikoissa olevat havaitsemattomat avaimet korvataan pysyvästi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Générer des clés dans les slots retirés %1$@ du YubiKey %2$@ ? La configuration s’arrête si des clés sont détectées. Un firmware ancien peut ne pas détecter les clés sans certificat. Toute clé non détectée dans ces slots sera définitivement remplacée."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ליצור מפתחות בחריצים שהוצאו משימוש %1$@ ב-YubiKey %2$@? ההגדרה נעצרת אם מזוהים מפתחות. קושחה ישנה עלולה שלא לזהות מפתחות ללא אישורים. כל מפתח שלא זוהה בחריצים אלה יוחלף לצמיתות."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Létrehozza a kulcsokat a(z) %2$@ YubiKey kivezetett slotjaiban (%1$@)? A beállítás leáll, ha kulcsot észlel. Előfordulhat, hogy a régebbi firmware nem észleli a tanúsítvány nélküli kulcsokat. Az ezekben a slotokban lévő, nem észlelt kulcsok véglegesen lecserélődnek."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generare chiavi negli slot ritirati %1$@ sulla YubiKey %2$@? La configurazione si interrompe se vengono rilevate chiavi. I firmware meno recenti potrebbero non rilevare le chiavi senza certificato. Qualsiasi chiave non rilevata in questi slot verrà sostituita permanentemente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey %2$@のリタイア済みスロット%1$@にキーを生成しますか？キーが検出された場合、セットアップは中止されます。古いファームウェアでは、証明書のないキーを検出できないことがあります。これらのスロット内の検出されなかったキーは完全に置き換えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey %2$@의 사용 중지된 슬롯 %1$@에 키를 생성하시겠습니까? 키가 감지되면 설정이 중단됩니다. 이전 펌웨어에서는 인증서가 없는 키를 감지하지 못할 수 있습니다. 이 슬롯에서 감지되지 않은 키는 영구적으로 교체됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generere nøkler i utfasede spor %1$@ på YubiKey %2$@? Oppsettet stopper ved oppdagede nøkler. Eldre fastvare oppdager kanskje ikke nøkler uten sertifikater. Eventuelle uoppdagede nøkler i disse sporene blir permanent erstattet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleutels genereren in buiten gebruik gestelde slots %1$@ op YubiKey %2$@? De configuratie stopt bij gedetecteerde sleutels. Oudere firmware detecteert sleutels zonder certificaten mogelijk niet. Niet-gedetecteerde sleutels in deze slots worden permanent vervangen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wygenerować klucze w wycofanych slotach %1$@ na kluczu YubiKey %2$@? Konfiguracja zatrzymuje się, jeśli wykryje klucze. Starsze oprogramowanie układowe może nie wykrywać kluczy bez certyfikatów. Każdy niewykryty klucz w tych slotach zostanie trwale zastąpiony."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerar chaves nos slots retirados %1$@ no YubiKey %2$@? A configuração é interrompida se forem detectadas chaves. Firmwares mais antigos podem não detectar chaves sem certificados. Qualquer chave não detectada nesses slots será substituída permanentemente."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerar chaves nos slots retirados %1$@ no YubiKey %2$@? A configuração é interrompida se forem detetadas chaves. O firmware mais antigo pode não detetar chaves sem certificados. Qualquer chave não detetada nestes slots será permanentemente substituída."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generezi chei în sloturile retrase %1$@ pe YubiKey %2$@? Configurarea se oprește dacă sunt detectate chei. Firmware-ul mai vechi poate să nu detecteze cheile fără certificate. Orice cheie nedetectată din aceste sloturi va fi înlocuită permanent."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Želite ustvariti ključe v umaknjenih slotih %1$@ na YubiKey %2$@? Nastavitev se ustavi, če zazna ključe. Starejša vdelana programska oprema morda ne zazna ključev brez potrdil. Vsak nezaznan ključ v teh slotih bo trajno zamenjan."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generera nycklar i arkivplatserna %1$@ på YubiKey %2$@? Konfigurationen avbryts om nycklar upptäcks. Äldre firmware kanske inte upptäcker nycklar utan certifikat. Alla oupptäckta nycklar i dessa platser ersätts permanent."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Згенерувати ключі в архівних слотах %1$@ на YubiKey %2$@? Налаштування зупиниться, якщо буде виявлено ключі. Старіша мікропрограма може не виявляти ключі без сертифікатів. Будь-який невиявлений ключ у цих слотах буде остаточно замінено."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tạo khóa trong các khe lưu trữ %1$@ trên YubiKey %2$@? Quá trình thiết lập sẽ dừng nếu phát hiện khóa. Firmware cũ hơn có thể không phát hiện được khóa không có chứng chỉ. Mọi khóa không được phát hiện trong các khe này sẽ bị thay thế vĩnh viễn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在 YubiKey %2$@ 的退役槽位 %1$@ 中生成密钥吗？如果检测到密钥，设置将停止。较旧的固件可能无法检测到没有证书的密钥。这些槽位中任何未被检测到的密钥都将被永久替换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在 YubiKey %2$@ 的退役插槽 %1$@ 中產生金鑰嗎？如果偵測到金鑰，設定將會停止。較舊的韌體可能無法偵測到沒有憑證的金鑰。這些插槽中任何未偵測到的金鑰都將被永久取代。"
+          }
+        }
+      }
+    },
     "Generate New Key" : {
       "localizations" : {
         "ar" : {
@@ -423015,6 +423958,7 @@
       }
     },
     "Generate YubiKey Key" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -450987,6 +451931,161 @@
         }
       }
     },
+    "Hide Keyboard in Full-Screen Apps" : {
+      "comment" : "Setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إخفاء لوحة المفاتيح في التطبيقات بملء الشاشة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amaga el teclat a les apps a pantalla completa"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skrýt klávesnici v aplikacích na celou obrazovku"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skjul tastatur i fuldskærmsapps"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tastatur in Vollbild-Apps ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar teclado en apps a pantalla completa"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piilota näppäimistö koko näytön sovelluksissa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le clavier dans les apps plein écran"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הסתר מקלדת באפליקציות במסך מלא"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Billentyűzet elrejtése teljes képernyős alkalmazásokban"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascondi tastiera nelle app a schermo intero"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フルスクリーンのアプリではキーボードを隠す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전체 화면 앱에서 키보드 숨기기"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skjul tastatur i fullskjermapper"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toetsenbord verbergen in apps op volledig scherm"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukryj klawiaturę w aplikacjach pełnoekranowych"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar Teclado em Apps de Tela Cheia"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar teclado em aplicações de ecrã inteiro"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascunde tastatura în aplicațiile pe ecran complet"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skrij tipkovnico v celozaslonskih aplikacijah"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dölj tangentbordet i helskärmsappar"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ховати клавіатуру в повноекранних програмах"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ẩn bàn phím trong ứng dụng toàn màn hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在全屏 App 中隐藏键盘"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在全螢幕 App 中隱藏鍵盤"
+          }
+        }
+      }
+    },
     "Hide Keyboard in Scrollback" : {
       "comment" : "Setting title",
       "localizations" : {
@@ -466419,6 +467518,468 @@
         }
       }
     },
+    "Hybrid keys require a PIN policy other than Never." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تتطلب المفاتيح الهجينة سياسة PIN غير «أبدًا»."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les claus híbrides requereixen una política de PIN diferent de Mai."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridní klíče vyžadují jinou zásadu PIN než Nikdy."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride nøgler kræver en anden PIN-politik end Aldrig."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride Schlüssel erfordern eine andere PIN-Richtlinie als „Nie“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las claves híbridas requieren una política de PIN distinta de Nunca."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridiavaimet vaativat muun PIN-käytännön kuin Ei koskaan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés hybrides nécessitent une politique de PIN autre que Jamais."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מפתחות היברידיים דורשים מדיניות PIN שאינה ״אף פעם״."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A hibrid kulcsokhoz a Soha értéktől eltérő PIN-házirend szükséges."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiavi ibride richiedono un criterio PIN diverso da Mai."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハイブリッドキーには「なし」以外のPINポリシーが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하이브리드 키에는 사용 안 함 이외의 PIN 정책이 필요합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridnøkler krever en annen PIN-retningslinje enn Aldri."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride sleutels vereisen een ander PIN-beleid dan Nooit."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klucze hybrydowe wymagają zasady PIN innej niż „Nigdy”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaves híbridas exigem uma política de PIN diferente de “Nunca”."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chaves híbridas requerem uma política de PIN diferente de \"Nunca\"."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheile hibride necesită o politică PIN diferită de „Niciodată”."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hibridni ključi zahtevajo pravilnik PIN, ki ni »Nikoli«."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridnycklar kräver en annan PIN-policy än Aldrig."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гібридні ключі потребують політики PIN, відмінної від «Ніколи»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa lai yêu cầu chính sách PIN khác “Không bao giờ”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合密钥需要“从不”以外的 PIN 策略。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合金鑰需要「從不」以外的 PIN 政策。"
+          }
+        }
+      }
+    },
+    "Hybrid keys require both signatures. The hardware key stays on your YubiKey. rootshell decrypts the PIN-protected software seed in memory to sign." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تتطلب المفاتيح الهجينة كلا التوقيعين. يبقى مفتاح الأجهزة على YubiKey الخاص بك. يفك rootshell تشفير البذرة البرمجية المحمية برمز PIN في الذاكرة للتوقيع."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les claus híbrides requereixen totes dues signatures. La clau de maquinari roman a la vostra YubiKey. rootshell desxifra la llavor de programari protegida amb PIN a la memòria per signar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridní klíče vyžadují oba podpisy. Hardwarový klíč zůstává na vašem YubiKey. rootshell dešifruje softwarový seed chráněný PINem v paměti, aby mohl podepisovat."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride nøgler kræver begge signaturer. Hardwarenøglen bliver på din YubiKey. rootshell dekrypterer det PIN-beskyttede software-seed i hukommelsen for at signere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride Schlüssel erfordern beide Signaturen. Der Hardware-Schlüssel bleibt auf Ihrem YubiKey. rootshell entschlüsselt den PIN-geschützten Software-Seed im Arbeitsspeicher, um zu signieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las claves híbridas requieren ambas firmas. La clave de hardware permanece en tu YubiKey. rootshell descifra en memoria la semilla de software protegida por PIN para firmar."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridiavaimet vaativat molemmat allekirjoitukset. Laitteistoavain pysyy YubiKeylläsi. rootshell purkaa PIN-suojatun ohjelmistosiemenen salauksen muistissa allekirjoittamista varten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés hybrides nécessitent les deux signatures. La clé matérielle reste sur votre YubiKey. rootshell déchiffre en mémoire la graine logicielle protégée par PIN pour signer."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מפתחות היברידיים דורשים את שתי החתימות. מפתח החומרה נשאר ב-YubiKey שלך. rootshell מפענח בזיכרון את זרע התוכנה המוגן ב-PIN כדי לחתום."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A hibrid kulcsokhoz mindkét aláírás szükséges. A hardveres kulcs a YubiKey-en marad. A rootshell az aláíráshoz a memóriában visszafejti a PIN-kóddal védett szoftveres magot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiavi ibride richiedono entrambe le firme. La chiave hardware rimane sulla tua YubiKey. rootshell decifra in memoria il seed software protetto da PIN per firmare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハイブリッドキーには両方の署名が必要です。ハードウェアキーはYubiKey上に残ります。rootshellは署名するために、PINで保護されたソフトウェアのシードをメモリ内で復号します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하이브리드 키에는 두 서명이 모두 필요합니다. 하드웨어 키는 YubiKey에 그대로 있습니다. rootshell은 서명하기 위해 PIN으로 보호된 소프트웨어 시드를 메모리에서 복호화합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridnøkler krever begge signaturene. Maskinvarenøkkelen blir værende på YubiKey-en din. rootshell dekrypterer det PIN-beskyttede programvarefrøet i minnet for å signere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride sleutels vereisen beide handtekeningen. De hardwaresleutel blijft op je YubiKey. rootshell ontsleutelt de met PIN beveiligde software-seed in het geheugen om te ondertekenen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klucze hybrydowe wymagają obu podpisów. Klucz sprzętowy pozostaje na Twoim YubiKey. rootshell odszyfrowuje w pamięci chronione PIN-em ziarno programowe, aby podpisywać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaves híbridas exigem as duas assinaturas. A chave de hardware permanece no seu YubiKey. O rootshell descriptografa na memória a semente de software protegida por PIN para assinar."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chaves híbridas requerem ambas as assinaturas. A chave de hardware permanece no seu YubiKey. O rootshell desencripta em memória a semente de software protegida por PIN para assinar."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheile hibride necesită ambele semnături. Cheia hardware rămâne pe YubiKey-ul tău. rootshell decriptează în memorie seed-ul software protejat prin PIN pentru a semna."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hibridni ključi zahtevajo oba podpisa. Strojni ključ ostane na vašem YubiKeyu. rootshell v pomnilniku dešifrira s PIN-om zaščiteno programsko seme za podpisovanje."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridnycklar kräver båda signaturerna. Hårdvarunyckeln stannar på din YubiKey. rootshell dekrypterar det PIN-skyddade mjukvarufröet i minnet för att signera."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гібридні ключі потребують обох підписів. Апаратний ключ залишається на вашому YubiKey. rootshell розшифровує захищене PIN програмне зерно в пам'яті, щоб підписувати."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa lai cần cả hai chữ ký. Khóa phần cứng nằm lại trên YubiKey của bạn. rootshell giải mã hạt giống phần mềm được bảo vệ bằng PIN trong bộ nhớ để ký."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合密钥需要两个签名。硬件密钥保留在您的 YubiKey 上。rootshell 会在内存中解密受 PIN 保护的软件种子以进行签名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合金鑰需要兩個簽章。硬體金鑰會保留在您的 YubiKey 上。rootshell 會在記憶體中解密受 PIN 保護的軟體種子以進行簽署。"
+          }
+        }
+      }
+    },
+    "Hybrid keys require both signatures. The hardware private key stays on the YubiKey. rootshell reads the encrypted software seed from the YubiKey and decrypts it in memory to sign." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تتطلب المفاتيح الهجينة كلا التوقيعين. يبقى المفتاح الخاص للأجهزة على YubiKey. يقرأ rootshell البذرة البرمجية المشفّرة من YubiKey ويفك تشفيرها في الذاكرة للتوقيع."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les claus híbrides requereixen totes dues signatures. La clau privada de maquinari roman a la YubiKey. rootshell llegeix la llavor de programari xifrada de la YubiKey i la desxifra a la memòria per signar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridní klíče vyžadují oba podpisy. Hardwarový soukromý klíč zůstává na YubiKey. rootshell přečte zašifrovaný softwarový seed z YubiKey a dešifruje ho v paměti, aby mohl podepisovat."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride nøgler kræver begge signaturer. Den private hardwarenøgle bliver på din YubiKey. rootshell læser det krypterede software-seed fra din YubiKey og dekrypterer det i hukommelsen for at signere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride Schlüssel erfordern beide Signaturen. Der private Hardware-Schlüssel bleibt auf dem YubiKey. rootshell liest den verschlüsselten Software-Seed vom YubiKey und entschlüsselt ihn im Arbeitsspeicher, um zu signieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las claves híbridas requieren ambas firmas. La clave privada de hardware permanece en la YubiKey. rootshell lee de la YubiKey la semilla de software cifrada y la descifra en memoria para firmar."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridiavaimet vaativat molemmat allekirjoitukset. Yksityinen laitteistoavain pysyy YubiKeyllä. rootshell lukee salatun ohjelmistosiemenen YubiKeyltä ja purkaa sen salauksen muistissa allekirjoittamista varten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés hybrides nécessitent les deux signatures. La clé privée matérielle reste sur le YubiKey. rootshell lit la graine logicielle chiffrée depuis le YubiKey et la déchiffre en mémoire pour signer."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מפתחות היברידיים דורשים את שתי החתימות. המפתח הפרטי של החומרה נשאר ב-YubiKey. rootshell קורא את זרע התוכנה המוצפן מה-YubiKey ומפענח אותו בזיכרון כדי לחתום."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A hibrid kulcsokhoz mindkét aláírás szükséges. A hardveres privát kulcs a YubiKey-en marad. A rootshell beolvassa a titkosított szoftveres magot a YubiKey-ről, és az aláíráshoz a memóriában visszafejti."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiavi ibride richiedono entrambe le firme. La chiave privata hardware rimane sulla YubiKey. rootshell legge dalla YubiKey il seed software cifrato e lo decifra in memoria per firmare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハイブリッドキーには両方の署名が必要です。ハードウェアの秘密鍵はYubiKey上に残ります。rootshellは署名するために、暗号化されたソフトウェアのシードをYubiKeyから読み取り、メモリ内で復号します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하이브리드 키에는 두 서명이 모두 필요합니다. 하드웨어 개인 키는 YubiKey에 그대로 있습니다. rootshell은 서명하기 위해 YubiKey에서 암호화된 소프트웨어 시드를 읽어 메모리에서 복호화합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridnøkler krever begge signaturene. Den private maskinvarenøkkelen blir værende på YubiKey-en. rootshell leser det krypterte programvarefrøet fra YubiKey-en og dekrypterer det i minnet for å signere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride sleutels vereisen beide handtekeningen. De hardware-privésleutel blijft op de YubiKey. rootshell leest de versleutelde software-seed van de YubiKey en ontsleutelt die in het geheugen om te ondertekenen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klucze hybrydowe wymagają obu podpisów. Sprzętowy klucz prywatny pozostaje na YubiKey. rootshell odczytuje zaszyfrowane ziarno programowe z YubiKey i odszyfrowuje je w pamięci, aby podpisywać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaves híbridas exigem as duas assinaturas. A chave privada de hardware permanece no YubiKey. O rootshell lê do YubiKey a semente de software criptografada e a descriptografa na memória para assinar."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chaves híbridas requerem ambas as assinaturas. A chave privada de hardware permanece no YubiKey. O rootshell lê a semente de software encriptada a partir do YubiKey e desencripta-a em memória para assinar."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheile hibride necesită ambele semnături. Cheia privată hardware rămâne pe YubiKey. rootshell citește de pe YubiKey seed-ul software criptat și îl decriptează în memorie pentru a semna."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hibridni ključi zahtevajo oba podpisa. Strojni zasebni ključ ostane na YubiKeyu. rootshell prebere šifrirano programsko seme z YubiKeya in ga dešifrira v pomnilniku za podpisovanje."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridnycklar kräver båda signaturerna. Den privata hårdvarunyckeln stannar på YubiKey. rootshell läser det krypterade mjukvarufröet från YubiKey och dekrypterar det i minnet för att signera."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гібридні ключі потребують обох підписів. Апаратний закритий ключ залишається на YubiKey. rootshell зчитує зашифроване програмне зерно з YubiKey і розшифровує його в пам'яті, щоб підписувати."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa lai cần cả hai chữ ký. Khóa riêng tư phần cứng nằm lại trên YubiKey. rootshell đọc hạt giống phần mềm đã mã hóa từ YubiKey và giải mã nó trong bộ nhớ để ký."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合密钥需要两个签名。硬件私钥保留在 YubiKey 上。rootshell 会从 YubiKey 读取加密的软件种子，并在内存中解密以进行签名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合金鑰需要兩個簽章。硬體私密金鑰會保留在 YubiKey 上。rootshell 會從 YubiKey 讀取加密的軟體種子，並在記憶體中解密以進行簽署。"
+          }
+        }
+      }
+    },
     "Hybrid post-quantum key combining ML-DSA-44 with Ed25519, secure as long as either algorithm holds. Requires OpenSSH 10.6 or later on the server; some servers also need it added to PubkeyAcceptedAlgorithms. Use ECDSA P-384 for older servers." : {
       "comment" : "SSH key generation: hybrid ML-DSA-44 + Ed25519 footer",
       "localizations" : {
@@ -466570,6 +468131,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 ML-DSA-44 與 Ed25519 結合的混合後量子金鑰，只要其中一種演算法未被攻破即保持安全。伺服器需要 OpenSSH 10.6 或以上版本；部分伺服器還需要將其加入 PubkeyAcceptedAlgorithms。若為較舊的伺服器，請使用 ECDSA P-384。"
+          }
+        }
+      }
+    },
+    "Hybrid signing" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التوقيع الهجين"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signatura híbrida"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridní podepisování"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybrid signering"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride Signatur"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firma híbrida"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridiallekirjoitus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signature hybride"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חתימה היברידית"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hibrid aláírás"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firma ibrida"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハイブリッド署名"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하이브리드 서명"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridsignering"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybride ondertekening"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podpisywanie hybrydowe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assinatura híbrida"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assinatura híbrida"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semnare hibridă"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hibridno podpisovanje"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybridsignering"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гібридне підписування"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ký lai"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合签名"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混合簽署"
           }
         }
       }
@@ -511241,6 +512956,160 @@
         }
       }
     },
+    "Key details" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تفاصيل المفتاح"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalls de la clau"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrobnosti klíče"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøgledetaljer"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüsseldetails"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalles de la clave"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaimen tiedot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détails de la clé"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "פרטי מפתח"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kulcs részletei"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dettagli chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーの詳細"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 세부 정보"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøkkeldetaljer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleuteldetails"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szczegóły klucza"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalhes da chave"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalhes da chave"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalii cheie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrobnosti ključa"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyckeldetaljer"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Деталі ключа"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi tiết khóa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥详情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰詳細資訊"
+          }
+        }
+      }
+    },
     "Key Details" : {
       "localizations" : {
         "ar" : {
@@ -511860,6 +513729,7 @@
       }
     },
     "Key Generated Successfully" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -513710,6 +515580,314 @@
         }
       }
     },
+    "Key ready" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المفتاح جاهز"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clau a punt"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč je připraven"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøgle klar"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüssel bereit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave lista"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avain valmis"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé prête"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "המפתח מוכן"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A kulcs elkészült"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiave pronta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーの準備完了"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 준비 완료"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøkkelen er klar"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleutel gereed"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klucz gotowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chave pronta"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chave pronta"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheie pregătită"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ključ je pripravljen"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyckeln är klar"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ готовий"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa đã sẵn sàng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥已就绪"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰已就緒"
+          }
+        }
+      }
+    },
+    "Key reference storage" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تخزين مرجع المفتاح"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emmagatzematge de la referència de la clau"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úložiště odkazu na klíč"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lagring af nøglereference"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicherort der Schlüsselreferenz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Almacenamiento de la referencia de la clave"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avainviitteen tallennus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stockage de la référence de clé"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אחסון הפניית המפתח"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kulcshivatkozás tárolása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archiviazione del riferimento alla chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キー参照の保存先"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 참조 저장소"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lagring av nøkkelreferanse"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opslag van sleutelreferentie"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przechowywanie odwołania do klucza"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Armazenamento da referência da chave"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Armazenamento da referência da chave"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stocarea referinței cheii"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shramba sklica na ključ"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lagring av nyckelreferens"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сховище посилань на ключі"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nơi lưu tham chiếu khóa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥引用存储"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰參照儲存"
+          }
+        }
+      }
+    },
     "Key Repeat" : {
       "comment" : "Setting title",
       "localizations" : {
@@ -514169,6 +516347,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "金鑰已儲存"
+          }
+        }
+      }
+    },
+    "Key set ready" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مجموعة المفاتيح جاهزة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunt de claus a punt"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sada klíčů je připravena"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøglesæt klar"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüsselsatz bereit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de claves listo"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avainsarja valmis"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeu de clés prêt"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ערכת המפתחות מוכנה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A kulcskészlet elkészült"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set di chiavi pronto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーセットの準備完了"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 세트 준비 완료"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøkkelsettet er klart"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleutelset gereed"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zestaw kluczy gotowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de chaves pronto"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de chaves pronto"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set de chei pregătit"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nabor ključev je pripravljen"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyckeluppsättningen är klar"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Набір ключів готовий"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bộ khóa đã sẵn sàng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥组已就绪"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰組已就緒"
           }
         }
       }
@@ -521579,6 +523911,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "金鑰在設定 > SSH 金鑰中管理"
+          }
+        }
+      }
+    },
+    "Keys Generated" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم إنشاء المفاتيح"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claus generades"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíče vygenerovány"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøgler genereret"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüssel generiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claves generadas"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaimet luotu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clés générées"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "המפתחות נוצרו"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kulcsok generálva"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiavi generate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーを生成しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 생성됨"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøkler generert"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleutels gegenereerd"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klucze wygenerowane"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaves Geradas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaves Geradas"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chei generate"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ključi ustvarjeni"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nycklar genererade"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключі згенеровано"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã tạo các khóa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥已生成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰已產生"
           }
         }
       }
@@ -540881,6 +543367,160 @@
         }
       }
     },
+    "Lets yubikey-agent 0.2 discover these keys in retired slots. It treats them as its own during setup. Only newly generated keys are affected." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتيح لـ yubikey-agent 0.2 اكتشاف هذه المفاتيح في الفتحات المتقاعدة، ويعاملها كمفاتيحه الخاصة أثناء الإعداد. تتأثر المفاتيح المُنشأة حديثًا فقط."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet que yubikey-agent 0.2 detecti aquestes claus a les ranures retirades. Les tracta com a pròpies durant la configuració. Només afecta les claus generades de nou."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umožní yubikey-agent 0.2 najít tyto klíče ve vyřazených slotech. Při nastavení je považuje za své vlastní. Týká se to pouze nově vygenerovaných klíčů."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lader yubikey-agent 0.2 finde disse nøgler i udfasede slots. Den behandler dem som sine egne under opsætningen. Kun nygenererede nøgler påvirkes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ermöglicht yubikey-agent 0.2, diese Schlüssel in ausgemusterten Slots zu finden. Er behandelt sie bei der Einrichtung als seine eigenen. Nur neu generierte Schlüssel sind betroffen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que yubikey-agent 0.2 detecte estas claves en ranuras retiradas. Las trata como propias durante la configuración. Solo afecta a las claves recién generadas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sallii yubikey-agent 0.2:n löytää nämä avaimet käytöstä poistetuista paikoista. Se käsittelee niitä omina avaiminaan määrityksen aikana. Koskee vain juuri luotuja avaimia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet à yubikey-agent 0.2 de détecter ces clés dans les slots retirés. Il les considère comme les siennes lors de la configuration. Seules les clés nouvellement générées sont concernées."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מאפשר ל-yubikey-agent 0.2 לגלות את המפתחות האלה בחריצים שהוצאו משימוש. במהלך ההגדרה הוא מתייחס אליהם כאל מפתחות שלו. רק מפתחות שנוצרו זה עתה מושפעים."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lehetővé teszi, hogy a yubikey-agent 0.2 megtalálja ezeket a kulcsokat a kivezetett slotokban. A beállítás során sajátjaként kezeli őket. Csak az újonnan generált kulcsokat érinti."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consente a yubikey-agent 0.2 di rilevare queste chiavi negli slot ritirati. yubikey-agent le tratta come proprie durante la configurazione. Riguarda solo le chiavi appena generate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent 0.2がリタイア済みスロット内のこれらのキーを検出できるようにします。yubikey-agentはセットアップ時にこれらを自身のキーとして扱います。新しく生成したキーにのみ適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent 0.2가 사용 중지된 슬롯에서 이 키들을 찾을 수 있게 합니다. 설정 중에 yubikey-agent는 이 키들을 자신의 키로 취급합니다. 새로 생성한 키에만 적용됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lar yubikey-agent 0.2 finne disse nøklene i utfasede spor. yubikey-agent behandler dem som sine egne under oppsettet. Bare nygenererte nøkler påvirkes."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laat yubikey-agent 0.2 deze sleutels in buiten gebruik gestelde slots vinden. yubikey-agent behandelt ze tijdens de configuratie als eigen sleutels. Alleen nieuw gegenereerde sleutels worden beïnvloed."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwala yubikey-agent 0.2 wykryć te klucze w wycofanych slotach. Podczas konfiguracji traktuje je jako własne. Dotyczy to tylko nowo wygenerowanych kluczy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que o yubikey-agent 0.2 descubra essas chaves nos slots retirados. Ele as trata como próprias durante a configuração. Somente as chaves recém-geradas são afetadas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que o yubikey-agent 0.2 descubra estas chaves nos slots retirados. Este trata-as como suas durante a configuração. Apenas as chaves recém-geradas são afetadas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite ca yubikey-agent 0.2 să descopere aceste chei din sloturile retrase. Le tratează ca pe ale sale în timpul configurării. Sunt afectate doar cheile nou generate."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omogoča, da yubikey-agent 0.2 odkrije te ključe v umaknjenih slotih. Med nastavitvijo jih obravnava kot svoje. To vpliva samo na novo ustvarjene ključe."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Låter yubikey-agent 0.2 hitta de här nycklarna i arkivplatserna. Den behandlar dem som sina egna vid konfigurationen. Endast nygenererade nycklar påverkas."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дозволяє yubikey-agent 0.2 знаходити ці ключі в архівних слотах. Під час налаштування він вважає їх своїми. Діє лише на щойно згенеровані ключі."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cho phép yubikey-agent 0.2 tìm thấy các khóa này trong các khe lưu trữ. Công cụ này coi chúng là khóa của chính nó khi thiết lập. Chỉ các khóa mới tạo bị ảnh hưởng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让 yubikey-agent 0.2 发现退役槽位中的这些密钥。它会在设置期间将其视为自己的密钥。仅影响新生成的密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 yubikey-agent 0.2 找到退役插槽中的這些金鑰。它會在設定期間將其視為自己的金鑰。僅影響新產生的金鑰。"
+          }
+        }
+      }
+    },
     "Letter Prediction" : {
       "localizations" : {
         "ar" : {
@@ -541036,6 +543676,7 @@
       }
     },
     "Letter Prediction and Suggestions need an English layout." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -541185,6 +543826,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「字母預測」和「輸入建議」需要英文佈局。"
+          }
+        }
+      }
+    },
+    "Letter Prediction has no system dictionary for %@." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يتوفر لـ«تنبؤ الأحرف» قاموس نظام لـ %@."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La predicció de lletres no té cap diccionari del sistema per a %@."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predikce písmen nemá systémový slovník pro %@."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bogstavforudsigelse har ingen systemordbog for %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buchstabenvorhersage hat kein Systemwörterbuch für %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predicción de letras no tiene diccionario del sistema para %@."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kirjainennustuksella ei ole järjestelmän sanakirjaa seuraaville kielille: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prédiction de lettres ne dispose d’aucun dictionnaire système pour %@."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ל״חיזוי אותיות״ אין מילון מערכת עבור %@."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Betű-előrejelzéshez nincs rendszerszótár a következő nyelvekhez: %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predizione delle lettere non dispone di un dizionario di sistema per %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字予測には%@のシステム辞書がありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "글자 예측에 %@용 시스템 사전이 없습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bokstavprediksjon har ingen systemordbok for %@."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lettervoorspelling heeft geen systeemwoordenboek voor %@."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predykcja liter nie ma słownika systemowego dla: %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Predição de Letras não tem dicionário do sistema para %@."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Previsão de Letras não tem dicionário do sistema para %@."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predicția literelor nu are dicționar de sistem pentru %@."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napovedovanje črk nima sistemskega slovarja za %@."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bokstavsförutsägelse har ingen systemordlista för %@."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Передбачення літер» не має системного словника для таких мов: %@."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dự đoán chữ cái không có từ điển hệ thống cho %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“字母预测”没有适用于 %@ 的系统词典。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「字母預測」沒有適用於 %@ 的系統辭典。"
           }
         }
       }
@@ -610574,6 +613369,160 @@
         }
       }
     },
+    "New Key" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مفتاح جديد"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clau nova"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nový klíč"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ny nøgle"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Schlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nueva clave"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uusi avain"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle clé"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מפתח חדש"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Új kulcs"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuova chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいキー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 키"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ny nøkkel"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuwe sleutel"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowy klucz"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova Chave"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova Chave"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheie nouă"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nov ključ"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ny nyckel"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новий ключ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa mới"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新金鑰"
+          }
+        }
+      }
+    },
     "New name" : {
       "localizations" : {
         "ar" : {
@@ -677168,6 +680117,160 @@
         }
       }
     },
+    "OpenSSH public key" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مفتاح OpenSSH العام"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clau pública d'OpenSSH"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veřejný klíč OpenSSH"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offentlig OpenSSH-nøgle"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffentlicher OpenSSH-Schlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave pública de OpenSSH"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH-julkinen avain"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé publique OpenSSH"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מפתח ציבורי של OpenSSH"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH nyilvános kulcs"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiave pubblica OpenSSH"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH公開鍵"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 공개 키"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offentlig OpenSSH-nøkkel"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publieke OpenSSH-sleutel"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klucz publiczny OpenSSH"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chave pública OpenSSH"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chave pública OpenSSH"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheie publică OpenSSH"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Javni ključ OpenSSH"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publik OpenSSH-nyckel"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Публічний ключ OpenSSH"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa công khai OpenSSH"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 公钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 公鑰"
+          }
+        }
+      }
+    },
     "OpenSSH Public Key Compatibility" : {
       "comment" : "Setting title",
       "localizations" : {
@@ -705126,6 +708229,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PIN 或指紋，一次"
+          }
+        }
+      }
+    },
+    "PIN required" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتطلب رمز PIN"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cal el PIN"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vyžadován PIN"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN påkrævet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN erforderlich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requiere PIN"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaatii PIN-koodin"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN requis"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "דורש PIN"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN szükséges"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN richiesto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN必須"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN 필요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN kreves"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN vereist"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wymagany PIN"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN necessário"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN necessário"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN necesar"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potreben je PIN"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN krävs"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потрібен PIN"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yêu cầu PIN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 PIN"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 PIN"
           }
         }
       }
@@ -734169,6 +737426,7 @@
       }
     },
     "Public Key (for authorized_keys)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -751466,6 +754724,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "建議設定"
+          }
+        }
+      }
+    },
+    "Recommended key set" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مجموعة المفاتيح الموصى بها"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunt de claus recomanat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doporučená sada klíčů"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anbefalet nøglesæt"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empfohlener Schlüsselsatz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de claves recomendado"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suositeltu avainsarja"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeu de clés recommandé"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ערכת מפתחות מומלצת"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajánlott kulcskészlet"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set di chiavi consigliato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推奨キーセット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "권장 키 세트"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anbefalt nøkkelsett"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aanbevolen sleutelset"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zalecany zestaw kluczy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de chaves recomendado"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de chaves recomendado"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set de chei recomandat"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priporočeni nabor ključev"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rekommenderad nyckeluppsättning"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Рекомендований набір ключів"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bộ khóa khuyến nghị"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推荐密钥组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建議金鑰組"
           }
         }
       }
@@ -808221,6 +811633,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "僅 rootshell"
+          }
+        }
+      }
+    },
+    "rootshell software" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "برنامج rootshell"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programari rootshell"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software rootshell"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell-software"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell-Software"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software de rootshell"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell-ohjelmisto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logiciel rootshell"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "תוכנת rootshell"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell szoftver"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software rootshell"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshellソフトウェア"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell 소프트웨어"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell-programvare"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell-software"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oprogramowanie rootshell"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software rootshell"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software rootshell"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software rootshell"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programska oprema rootshell"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell-mjukvara"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Програмно в rootshell"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phần mềm rootshell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell 软件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rootshell 軟體"
           }
         }
       }
@@ -902314,6 +905880,160 @@
         }
       }
     },
+    "Slot %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الفتحة %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ranura %@"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ranura %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paikka %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חריץ %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ slot"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スロット%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "슬롯 %@"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spor %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slot %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plats %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слот %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khe %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "槽位 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插槽 %@"
+          }
+        }
+      }
+    },
     "Slot Default" : {
       "comment" : "YubiKey PIN policy: the slot's default\nYubiKey touch policy: the slot's default",
       "localizations" : {
@@ -917008,6 +920728,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SSH 代理"
+          }
+        }
+      }
+    },
+    "SSH algorithm" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خوارزمية SSH"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algorisme SSH"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algoritmus SSH"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-algoritme"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-Algorithmus"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algoritmo SSH"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-algoritmi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algorithme SSH"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אלגוריתם SSH"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-algoritmus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algoritmo SSH"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSHアルゴリズム"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 알고리즘"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-algoritme"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-algoritme"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algorytm SSH"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algoritmo SSH"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algoritmo SSH"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algoritm SSH"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algoritem SSH"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-algoritm"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Алгоритм SSH"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thuật toán SSH"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 算法"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 演算法"
           }
         }
       }
@@ -939428,6 +943302,160 @@
         }
       }
     },
+    "Suggestions need an English layout." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تتطلب «الاقتراحات» تخطيطًا إنجليزيًا."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Els suggeriments necessiten una disposició anglesa."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Návrhy vyžadují anglické rozložení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forslag kræver et engelsk layout."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorschläge erfordern ein englisches Layout."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las sugerencias requieren una disposición de teclado en inglés."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ehdotukset vaativat englanninkielisen asettelun."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les suggestions nécessitent une disposition anglaise."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הצעות דורשות פריסה באנגלית."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Javaslatokhoz angol elrendezés szükséges."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I suggerimenti richiedono un layout inglese."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力候補には英語のレイアウトが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제안을 사용하려면 영어 레이아웃이 필요합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forslag krever et engelsk oppsett."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggesties vereisen een Engelse indeling."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sugestie wymagają angielskiego układu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As sugestões precisam de um layout em inglês."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As sugestões requerem uma disposição em inglês."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sugestiile necesită un aspect în engleză."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predlogi zahtevajo angleško postavitev."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Förslag kräver en engelsk layout."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для «Пропозицій» потрібна англійська розкладка."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gợi ý cần bố cục tiếng Anh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“输入建议”需要英文布局。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「輸入建議」需要英文佈局。"
+          }
+        }
+      }
+    },
     "Summary" : {
       "localizations" : {
         "ar" : {
@@ -943750,6 +947778,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "從分頁列向下滑動以顯示分頁的即時預覽。雙指滑動在終端機上方同樣有效。"
+          }
+        }
+      }
+    },
+    "Swipe down to hide the keyboard and tap to bring it back. The app receives both gestures and the grid always resizes." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مرّر لأسفل لإخفاء لوحة المفاتيح واضغط لإعادتها. يتلقى التطبيق كلتا الإيماءتين ويتغير حجم الشبكة دائمًا."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En lliscar cap avall s'amaga el teclat, i en tocar torna a aparèixer. L'app rep tots dos gestos i la graella sempre canvia de mida."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přejetím dolů klávesnici skryjete a klepnutím ji vrátíte. Aplikace dostává obě gesta a mřížka vždy změní velikost."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stryg ned for at skjule tastaturet, og tryk for at hente det frem igen. Appen modtager begge bevægelser, og gitteret tilpasser altid sin størrelse."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wischen Sie nach unten, um die Tastatur auszublenden, und tippen Sie, um sie wieder einzublenden. Die App erhält beide Gesten, und das Raster passt seine Größe immer an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desliza hacia abajo para ocultar el teclado y toca para volver a mostrarlo. La app recibe ambos gestos y la cuadrícula siempre cambia de tamaño."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piilota näppäimistö pyyhkäisemällä alas ja tuo se takaisin napauttamalla. Sovellus vastaanottaa molemmat eleet, ja ruudukon koko muuttuu aina."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balayez vers le bas pour masquer le clavier et touchez pour le faire réapparaître. L’app reçoit les deux gestes et la grille est toujours redimensionnée."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "החלק למטה כדי להסתיר את המקלדת והקש כדי להחזיר אותה. האפליקציה מקבלת את שתי המחוות, והרשת תמיד משנה את גודלה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Húzza lefelé az ujját a billentyűzet elrejtéséhez, és koppintson a visszahozásához. Az alkalmazás mindkét kézmozdulatot megkapja, és a rács mindig átméreteződik."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scorri verso il basso per nascondere la tastiera e tocca per farla riapparire. L'app riceve entrambi i gesti e la griglia si ridimensiona sempre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下にスワイプするとキーボードが隠れ、タップすると再表示されます。どちらのジェスチャもアプリに送られ、グリッドは常にサイズが変更されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아래로 쓸어내리면 키보드가 숨겨지고 탭하면 다시 나타납니다. 두 제스처 모두 앱에 전달되며 그리드는 항상 크기가 조정됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sveip ned for å skjule tastaturet, og trykk for å hente det tilbake. Appen mottar begge bevegelsene, og rutenettet endrer alltid størrelse."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veeg omlaag om het toetsenbord te verbergen en tik om het terug te halen. De app ontvangt beide gebaren en het raster past altijd zijn grootte aan."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przesuń palcem w dół, aby ukryć klawiaturę, i dotknij, aby ją przywrócić. Aplikacja otrzymuje oba gesty, a siatka zawsze zmienia rozmiar."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deslize para baixo para ocultar o teclado e toque para trazê-lo de volta. O app recebe os dois gestos e a grade sempre é redimensionada."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deslize para baixo para ocultar o teclado e toque para o voltar a mostrar. A aplicação recebe ambos os gestos e a grelha é sempre redimensionada."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glisează în jos pentru a ascunde tastatura și atinge pentru a o readuce. Aplicația primește ambele gesturi, iar grila se redimensionează întotdeauna."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrsajte navzdol, da skrijete tipkovnico, in tapnite, da jo znova prikažete. Aplikacija prejme obe potezi, mreža pa vedno spremeni velikost."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Svep nedåt för att dölja tangentbordet och tryck för att visa det igen. Appen tar emot båda gesterna och rutnätet ändrar alltid storlek."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проведіть униз, щоб сховати клавіатуру, і торкніться, щоб повернути її. Програма отримує обидва жести, а сітка завжди змінює розмір."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuốt xuống để ẩn bàn phím và chạm để hiện lại. Ứng dụng nhận cả hai cử chỉ và lưới luôn thay đổi kích thước."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下滑动可隐藏键盘，轻点可重新显示。App 会收到这两种手势，且网格始终会调整大小。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下滑動可隱藏鍵盤，點一下可重新顯示。App 會收到這兩種手勢，且網格一律會調整大小。"
           }
         }
       }
@@ -1020043,6 +1024225,166 @@
         }
       }
     },
+    "The YubiKey signs with %@ in hardware. rootshell signs with %@ in software." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يوقّع YubiKey باستخدام %1$@ عبر الأجهزة. ويوقّع rootshell باستخدام %2$@ برمجيًا."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La YubiKey signa amb %1$@ per maquinari. rootshell signa amb %2$@ per programari."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey podepisuje pomocí %1$@ v hardwaru. rootshell podepisuje pomocí %2$@ v softwaru."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey signerer med %1$@ i hardware. rootshell signerer med %2$@ i software."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der YubiKey signiert mit %1$@ in Hardware. rootshell signiert mit %2$@ in Software."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The YubiKey signs with %1$@ in hardware. rootshell signs with %2$@ in software."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La YubiKey firma con %1$@ en hardware. rootshell firma con %2$@ en software."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey allekirjoittaa laitteistossa algoritmilla %1$@. rootshell allekirjoittaa ohjelmistossa algoritmilla %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le YubiKey signe avec %1$@ côté matériel. rootshell signe avec %2$@ côté logiciel."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ה-YubiKey חותם עם %1$@ בחומרה. rootshell חותם עם %2$@ בתוכנה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A YubiKey hardveresen ír alá ezzel: %1$@. A rootshell szoftveresen ír alá ezzel: %2$@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La YubiKey firma con %1$@ in hardware. rootshell firma con %2$@ in software."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKeyはハードウェアで%1$@を使って署名します。rootshellはソフトウェアで%2$@を使って署名します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey는 하드웨어에서 %1$@(으)로 서명합니다. rootshell은 소프트웨어에서 %2$@(으)로 서명합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey-en signerer med %1$@ i maskinvare. rootshell signerer med %2$@ i programvare."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De YubiKey ondertekent met %1$@ in hardware. rootshell ondertekent met %2$@ in software."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey podpisuje sprzętowo algorytmem %1$@. rootshell podpisuje programowo algorytmem %2$@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O YubiKey assina com %1$@ em hardware. O rootshell assina com %2$@ em software."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O YubiKey assina com %1$@ em hardware. O rootshell assina com %2$@ em software."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey semnează cu %1$@ în hardware. rootshell semnează cu %2$@ în software."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey podpisuje z %1$@ strojno. rootshell podpisuje z %2$@ programsko."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey signerar med %1$@ i hårdvara. rootshell signerar med %2$@ i mjukvara."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey підписує за допомогою %1$@ апаратно. rootshell підписує за допомогою %2$@ програмно."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey ký bằng %1$@ trong phần cứng. rootshell ký bằng %2$@ trong phần mềm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 在硬件中使用 %1$@ 签名。rootshell 在软件中使用 %2$@ 签名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 在硬體中使用 %1$@ 簽署。rootshell 在軟體中使用 %2$@ 簽署。"
+          }
+        }
+      }
+    },
     "The zmx command used when auto-start is enabled on a connection." : {
       "localizations" : {
         "ar" : {
@@ -1066565,6 +1070907,160 @@
         }
       }
     },
+    "Touch required" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتطلب اللمس"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cal tocar la clau"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vyžadován dotyk"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berøring påkrævet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berührung erforderlich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requiere toque"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaatii kosketuksen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact requis"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "דורש נגיעה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Érintés szükséges"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocco richiesto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タッチ必須"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터치 필요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berøring kreves"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aanraking vereist"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wymagane dotknięcie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque necessário"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque necessário"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atingere necesară"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potreben je dotik"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beröring krävs"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потрібен дотик"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yêu cầu chạm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要触控"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要觸控"
+          }
+        }
+      }
+    },
     "Touch Scroll Mode (legacy)" : {
       "comment" : "Setting title",
       "localizations" : {
@@ -1110311,6 +1114807,160 @@
         }
       }
     },
+    "Use 6–8 characters, up to 8 UTF-8 bytes." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم من 6 إلى 8 أحرف، بحد أقصى 8 بايت UTF-8."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feu servir 6–8 caràcters, fins a 8 bytes UTF-8."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použijte 6–8 znaků, nejvýše 8 bajtů UTF-8."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brug 6–8 tegn, højst 8 UTF-8-byte."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwenden Sie 6–8 Zeichen, höchstens 8 UTF-8-Bytes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa entre 6 y 8 caracteres, hasta 8 bytes UTF-8."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytä 6–8 merkkiä, enintään 8 UTF-8-tavua."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez 6 à 8 caractères, jusqu’à 8 octets UTF-8."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "השתמש ב-6 עד 8 תווים, עד 8 בתים ב-UTF-8."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Használjon 6–8 karaktert, legfeljebb 8 UTF-8 bájtot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa da 6 a 8 caratteri, fino a 8 byte UTF-8."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6〜8文字（UTF-8で最大8バイト）にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6~8자를 사용하세요(UTF-8 기준 최대 8바이트)."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruk 6–8 tegn, opptil 8 UTF-8-byte."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik 6-8 tekens, maximaal 8 UTF-8-bytes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj 6–8 znaków, maksymalnie 8 bajtów UTF-8."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use de 6 a 8 caracteres, até 8 bytes UTF-8."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilize de 6 a 8 caracteres, até 8 bytes UTF-8."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folosește 6–8 caractere, maximum 8 octeți UTF-8."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uporabite 6–8 znakov, največ 8 bajtov UTF-8."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använd 6–8 tecken, högst 8 UTF-8-byte."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Використовуйте 6–8 символів, не більше 8 байтів UTF-8."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng 6–8 ký tự, tối đa 8 byte UTF-8."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 6–8 个字符，最多 8 个 UTF-8 字节。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 6–8 個字元，最多 8 個 UTF-8 位元組。"
+          }
+        }
+      }
+    },
     "Use a Different Account" : {
       "localizations" : {
         "ar" : {
@@ -1117259,6 +1121909,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用安全金鑰上的指紋感測器。"
+          }
+        }
+      }
+    },
+    "Use the hardware-only key for servers without hybrid support." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم المفتاح المعتمد على الأجهزة فقط للخوادم التي لا تدعم المفاتيح الهجينة."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feu servir la clau només de maquinari per als servidors sense suport híbrid."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro servery bez podpory hybridních klíčů použijte čistě hardwarový klíč."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brug den rene hardwarenøgle til servere uden hybridunderstøttelse."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwenden Sie den reinen Hardware-Schlüssel für Server ohne Hybrid-Unterstützung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa la clave solo de hardware para servidores sin compatibilidad híbrida."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytä pelkkää laitteistoavainta palvelimilla, jotka eivät tue hybridiavaimia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez la clé uniquement matérielle pour les serveurs sans prise en charge hybride."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "השתמש במפתח החומרה בלבד עבור שרתים שאינם תומכים במפתחות היברידיים."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hibrid támogatás nélküli szerverekhez használja a csak hardveres kulcsot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa la chiave solo hardware per i server senza supporto ibrido."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハイブリッドに対応していないサーバーには、ハードウェアのみのキーを使用してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하이브리드를 지원하지 않는 서버에는 하드웨어 전용 키를 사용하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruk den rene maskinvarenøkkelen for servere uten hybridstøtte."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik de sleutel met alleen hardware voor servers zonder hybride ondersteuning."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dla serwerów bez obsługi kluczy hybrydowych użyj klucza wyłącznie sprzętowego."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a chave somente de hardware para servidores sem suporte híbrido."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilize a chave apenas de hardware para servidores sem suporte híbrido."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folosește cheia doar hardware pentru serverele fără suport hibrid."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Za strežnike brez podpore za hibridne ključe uporabite samo strojni ključ."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använd nyckeln med endast hårdvara för servrar utan hybridstöd."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для серверів без підтримки гібридних ключів використовуйте лише апаратний ключ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng khóa chỉ phần cứng cho máy chủ không hỗ trợ khóa lai."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对于不支持混合密钥的服务器，请使用仅限硬件的密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對於不支援混合金鑰的伺服器，請使用僅限硬體的金鑰。"
           }
         }
       }
@@ -1171183,6 +1175987,468 @@
         }
       }
     },
+    "YubiKey hardware" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جهاز YubiKey"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maquinari YubiKey"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hardware YubiKey"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey-hardware"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey-Hardware"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hardware YubiKey"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey-laitteisto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matériel YubiKey"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חומרת YubiKey"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey hardver"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hardware YubiKey"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKeyハードウェア"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 하드웨어"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey-maskinvare"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey-hardware"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprzęt YubiKey"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hardware YubiKey"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hardware YubiKey"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hardware YubiKey"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strojna oprema YubiKey"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey-hårdvara"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Апаратний YubiKey"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phần cứng YubiKey"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 硬件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 硬體"
+          }
+        }
+      }
+    },
+    "YubiKey hardware only" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جهاز YubiKey فقط"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Només maquinari YubiKey"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pouze hardware YubiKey"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun YubiKey-hardware"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur YubiKey-Hardware"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo hardware YubiKey"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vain YubiKey-laitteisto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matériel YubiKey uniquement"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חומרת YubiKey בלבד"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Csak YubiKey hardver"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo hardware YubiKey"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKeyハードウェアのみ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 하드웨어 전용"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun YubiKey-maskinvare"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alleen YubiKey-hardware"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko sprzęt YubiKey"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Somente hardware YubiKey"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas hardware YubiKey"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doar hardware YubiKey"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Samo strojna oprema YubiKey"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endast YubiKey-hårdvara"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лише апаратний YubiKey"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ phần cứng YubiKey"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅 YubiKey 硬件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅 YubiKey 硬體"
+          }
+        }
+      }
+    },
+    "YubiKey hardware only, %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جهاز YubiKey فقط، %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Només maquinari YubiKey, %@"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pouze hardware YubiKey, %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun YubiKey-hardware, %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur YubiKey-Hardware, %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo hardware YubiKey, %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vain YubiKey-laitteisto, %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matériel YubiKey uniquement, %@"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חומרת YubiKey בלבד, %@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Csak YubiKey hardver, %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo hardware YubiKey, %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKeyハードウェアのみ、%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YubiKey 하드웨어 전용, %@"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun YubiKey-maskinvare, %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alleen YubiKey-hardware, %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko sprzęt YubiKey, %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Somente hardware YubiKey, %@"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas hardware YubiKey, %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doar hardware YubiKey, %@"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Samo strojna oprema YubiKey, %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endast YubiKey-hårdvara, %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лише апаратний YubiKey, %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ phần cứng YubiKey, %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅 YubiKey 硬件，%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅 YubiKey 硬體，%@"
+          }
+        }
+      }
+    },
     "YubiKey Serial" : {
       "localizations" : {
         "ar" : {
@@ -1171487,6 +1176753,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "YubiKey 狀態"
+          }
+        }
+      }
+    },
+    "yubikey-agent compatibility" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التوافق مع yubikey-agent"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilitat amb yubikey-agent"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kompatibilita s yubikey-agent"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent-kompatibilitet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent-Kompatibilität"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilidad con yubikey-agent"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent-yhteensopivuus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilité yubikey-agent"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "תאימות ל-yubikey-agent"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent kompatibilitás"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilità yubikey-agent"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent互換"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent 호환성"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent-kompatibilitet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent-compatibiliteit"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zgodność z yubikey-agent"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilidade com yubikey-agent"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilidade com yubikey-agent"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilitate yubikey-agent"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Združljivost z yubikey-agent"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kompatibilitet med yubikey-agent"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сумісність із yubikey-agent"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tương thích yubikey-agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent 兼容性"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yubikey-agent 相容性"
           }
         }
       }
