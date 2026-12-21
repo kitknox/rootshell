@@ -67,7 +67,7 @@ struct MoshFragment: Sendable {
 
         while offset < data.count {
             let end = min(offset + maxPayloadSize, data.count)
-            let payload = data[offset..<end]
+            let payload = data[(data.startIndex + offset)..<(data.startIndex + end)]
             let isFinal = (end == data.count)
 
             fragments.append(MoshFragment(
@@ -122,21 +122,18 @@ struct MoshFragment: Sendable {
             )
         }
 
-        // Parse fragment ID (8 bytes, big-endian)
-        let fragmentId = data.withUnsafeBytes { ptr -> UInt64 in
-            var result: UInt64 = 0
+        // Fragment ID (8 bytes) then combined field (2 bytes), big-endian
+        let (fragmentId, combined) = data.withUnsafeBytes { ptr -> (UInt64, UInt16) in
+            var id: UInt64 = 0
             for i in 0..<8 {
-                result = (result << 8) | UInt64(ptr[i])
+                id = (id << 8) | UInt64(ptr[i])
             }
-            return result
+            return (id, UInt16(ptr[8]) << 8 | UInt16(ptr[9]))
         }
-
-        // Parse combined field (2 bytes, big-endian)
-        let combined = UInt16(data[8]) << 8 | UInt16(data[9])
         let isFinal = (combined & 0x8000) != 0
         let fragmentNum = combined & 0x7FFF
 
-        let payload = data.count > headerSize ? Data(data.suffix(from: headerSize)) : Data()
+        let payload = Data(data.dropFirst(headerSize))
 
         return MoshFragment(
             fragmentId: fragmentId,

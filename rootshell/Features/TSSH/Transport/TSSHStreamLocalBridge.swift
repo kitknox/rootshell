@@ -119,7 +119,7 @@ nonisolated final class TrzszStreamLocalPipe: AsyncBytePipe, @unchecked Sendable
                     userInfo: [NSLocalizedDescriptionKey: "streamlocal write made no progress"]
                 )
             }
-            remaining = remaining.subdata(in: written..<remaining.count)
+            remaining = Data(remaining.dropFirst(written))
         }
     }
 

@@ -77,7 +77,7 @@ nonisolated final class TrzszExecPipe: AsyncBytePipe, @unchecked Sendable {
                     userInfo: [NSLocalizedDescriptionKey: "exec write made no progress"]
                 )
             }
-            remaining = remaining.subdata(in: written..<remaining.count)
+            remaining = Data(remaining.dropFirst(written))
         }
     }
 

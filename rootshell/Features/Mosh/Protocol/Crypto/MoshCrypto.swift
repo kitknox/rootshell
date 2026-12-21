@@ -169,9 +169,9 @@ enum MoshTimestamp {
     /// - Returns: (current, reply) timestamps
     nonisolated static func decode(_ data: Data) -> (current: UInt16, reply: UInt16)? {
         guard data.count >= 4 else { return nil }
-        let current = UInt16(data[0]) << 8 | UInt16(data[1])
-        let reply = UInt16(data[2]) << 8 | UInt16(data[3])
-        return (current, reply)
+        return data.withUnsafeBytes { ptr in
+            (UInt16(ptr[0]) << 8 | UInt16(ptr[1]), UInt16(ptr[2]) << 8 | UInt16(ptr[3]))
+        }
     }
 
     /// Returns current time as a 16-bit timestamp (ms mod 65536)

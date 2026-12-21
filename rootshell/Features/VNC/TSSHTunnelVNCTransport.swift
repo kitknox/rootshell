@@ -175,7 +175,7 @@ actor TSSHTunnelVNCTransport: RFBConnection {
             if written <= 0 {
                 throw VNCProtocolError.ioError("tssh tunnel write made no progress")
             }
-            remaining = remaining.subdata(in: written..<remaining.count)
+            remaining = Data(remaining.dropFirst(written))
         }
     }
 

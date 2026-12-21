@@ -597,7 +597,8 @@ nonisolated final class TrzszTransferChannel: @unchecked Sendable {
             // honors the deadline itself, splitting bounds the worst-
             // case copy size we hand to the runloop thread per round.
             let chunkSize = min(total - offset, 64 * 1024)
-            let chunk = data.subdata(in: offset..<(offset + chunkSize))
+            let start = data.startIndex + offset
+            let chunk = data.subdata(in: start..<(start + chunkSize))
             let written = try submitWrite(chunk, deadline: deadline)
             if written <= 0 {
                 throw TrzszTransferError.streamClosed
