@@ -72,7 +72,8 @@ nonisolated extension TerminalTouchKeyboardModel {
         /// to the system voice.
         var accessibilityLanguage: String? { isLatin ? nil : languageIdentifier }
 
-        /// Letter prediction, suggestions, and writing assistance are English only.
+        /// Suggestions and writing assistance are English only. Letter prediction
+        /// reads the dictionaries `predictionLanguages` names.
         var usesEnglishTextModels: Bool { self == .us || self == .englishQWERTZ }
 
         /// The language code tagged on Space ("DE", "FR"); US English shows none.
@@ -128,7 +129,93 @@ nonisolated extension TerminalTouchKeyboardModel {
             }
         }
 
+        /// The system spelling dictionaries Letter Prediction asks for on this
+        /// layout: its own language's, then English on a Latin layout, where
+        /// commands and English words are typed too. `available` is UIKit's
+        /// list, in the user's order of preference; a regional layout takes its
+        /// own region ahead of that order. A language missing from the list is
+        /// still asked for by name: UIKit completes Croatian without listing it.
+        func predictionLanguages(available: [String]) -> [String] {
+            func parts(_ identifier: String) -> [String] {
+                identifier.lowercased().split { $0 == "_" || $0 == "-" }.map(String.init)
+            }
+            func dictionary(_ identifier: String) -> String? {
+                let wanted = parts(identifier)
+                // Whole components: Bokmål ("nb") must not read Nynorsk ("nn").
+                let sameLanguage = available.filter { parts($0).first == wanted.first }
+                guard wanted.count > 1 else { return sameLanguage.first }
+                return sameLanguage.first { parts($0) == wanted } ?? sameLanguage.first
+            }
+            // Norwegian with no written form named is Bokmål.
+            let own = dictionary(languageIdentifier) ?? (self == .norwegian ? dictionary("no") : nil) ?? languageIdentifier
+            guard isLatin, let english = dictionary("en"), english != own else { return [own] }
+            return [own, english]
+        }
+
+        /// What a dictionary can do for this layout, found by asking it: UIKit
+        /// lists languages it has no words for, and some whose checker passes
+        /// any string. `completions` and `isMisspelled` are that dictionary's
+        /// answers; nil when it completes nothing.
+        func predictionDictionary(language: String, completions: (String) -> [String],
+                                  isMisspelled: (String) -> Bool) -> PredictionDictionary? {
+            let rows = letterRows.map { lowercased($0).filter(\.isLetter) }
+            // A dictionary with words completes some letter of the home row.
+            guard rows[1].contains(where: { letter in
+                !LetterPrior(prefix: String(letter), completions: completions(String(letter)), layout: self).isEmpty
+            }) else { return nil }
+            // The bottom row twice is no word: a checker that passes it cannot tell a finished one.
+            return PredictionDictionary(language: language, spells: isMisspelled(rows[2] + rows[2]))
+        }
+
+        /// Lowercase letters each layout types: its rows and their long-press
+        /// variants. English keeps to ASCII, as prediction always has there.
+        private static let predictionLetters: [Layout: Set<Character>] = Dictionary(
+            uniqueKeysWithValues: allCases.map { layout in
+                guard layout.languageIdentifier != "en" else { return (layout, asciiLetters) }
+                let variants = (tables[layout] ?? [:]).values.joined()
+                return (layout, Set(layout.lowercased(layout.letterRows.joined() + variants).filter(\.isLetter)))
+            })
+
+        /// The row key each long-press letter is held on: "ї" on "і".
+        private static let predictionKeys: [Layout: [Character: String]] = Dictionary(
+            uniqueKeysWithValues: allCases.map { layout in
+                let rows = Set(layout.lowercased(layout.letterRows.joined()))
+                var keys: [Character: String] = [:]
+                for (key, variants) in (tables[layout] ?? [:]).sorted(by: { $0.key < $1.key })
+                where key.count == 1 && rows.contains(Character(key)) {
+                    for letter in layout.lowercased(variants)
+                    where letter.isLetter && !rows.contains(letter) && keys[letter] == nil {
+                        keys[letter] = key
+                    }
+                }
+                return (layout, keys)
+            })
+
+        /// A word lowercased the way this layout types it; nil when it holds
+        /// anything the layout cannot type.
+        func predictionWord(_ word: String) -> String? {
+            let lower = lowercased(word)
+            guard let letters = Self.predictionLetters[self], lower.allSatisfy(letters.contains) else { return nil }
+            return lower
+        }
+
+        /// The word so far, as a dictionary is asked to complete it. A
+        /// caseless first letter, the Ukrainian apostrophe, starts no word.
+        func predictionPrefix(_ token: String) -> String? {
+            guard token.first?.isCased == true else { return nil }
+            return predictionWord(token)
+        }
+
+        /// The key a finger goes to for a letter: its own, or the one it is held on.
+        func predictionKey(for letter: Character) -> String {
+            Self.predictionKeys[self]?[letter] ?? String(letter)
+        }
+
         private var locale: Locale? { self == .turkish ? Locale(identifier: "tr") : nil }
+
+        private func lowercased(_ text: String) -> String {
+            locale.map { text.lowercased(with: $0) } ?? text.lowercased()
+        }
 
         /// One character in, one out: ß becomes ẞ, never "SS".
         func shifted(_ text: String) -> String {
@@ -442,6 +529,37 @@ nonisolated extension TerminalTouchKeyboardModel {
         }
 
         mutating func cancel() { layout = nil }
+    }
+}
+
+extension TerminalTouchKeyboardModel.Layout {
+    private static var foundDictionaries: [Self: [TerminalTouchKeyboardModel.PredictionDictionary]] = [:]
+    private static let dictionaryChecker = UITextChecker()
+    /// A dictionary can arrive or go while the app is away, so each is asked again after that.
+    private static let forgetsDictionariesWhenAway: any NSObjectProtocol = NotificationCenter.default.addObserver(
+        forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+    ) { _ in MainActor.assumeIsolated { foundDictionaries.removeAll() } }
+
+    /// The system dictionaries Letter Prediction reads on this layout on this
+    /// device, each asked once what it can do; empty when none has words.
+    var predictionDictionaries: [TerminalTouchKeyboardModel.PredictionDictionary] {
+        _ = Self.forgetsDictionariesWhenAway
+        if let found = Self.foundDictionaries[self] { return found }
+        let checker = Self.dictionaryChecker
+        let languages = predictionLanguages(available: UITextChecker.availableLanguages)
+        let found = languages.compactMap { language in
+            predictionDictionary(language: language, completions: { prefix in
+                checker.completions(forPartialWordRange: NSRange(location: 0, length: prefix.utf16.count),
+                                    in: prefix, language: language) ?? []
+            }, isMisspelled: { word in
+                checker.rangeOfMisspelledWord(in: word, range: NSRange(location: 0, length: word.utf16.count),
+                                              startingAt: 0, wrap: false, language: language).location != NSNotFound
+            })
+        }
+        // English is read beside the layout's own words, never in their place.
+        let dictionaries = found.first?.language == languages.first ? found : []
+        Self.foundDictionaries[self] = dictionaries
+        return dictionaries
     }
 }
 
