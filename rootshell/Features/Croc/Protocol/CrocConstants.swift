@@ -36,6 +36,10 @@ nonisolated enum CrocConstants {
     /// Default number of transfer ports (multiplexed data channels).
     static let defaultTransfers = 4
 
+    /// Ports scanned when looking for free relay ports. Bounds `--transfers`:
+    /// a standalone relay needs one port per transfer, the local relay one more.
+    static let portSearchWindow = 200
+
     /// Default multicast address for LAN peer discovery.
     static let defaultMulticastAddress = "239.255.255.250"
 

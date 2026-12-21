@@ -109,7 +109,9 @@ nonisolated enum CrocCommandParser {
                 i += 1
                 options.port = port
             case "--transfers":
-                guard i + 1 < args.count, let t = Int(args[i + 1]) else { return .error("--transfers requires a number") }
+                guard i + 1 < args.count, let t = Int(args[i + 1]), (1..<CrocConstants.portSearchWindow).contains(t) else {
+                    return .error("--transfers requires a number from 1 to \(CrocConstants.portSearchWindow - 1)")
+                }
                 i += 1
                 options.transfers = t
             case "--exclude":
@@ -210,7 +212,9 @@ nonisolated enum CrocCommandParser {
                 i += 1
                 options.port = port
             case "--transfers":
-                guard i + 1 < args.count, let t = Int(args[i + 1]) else { return .error("--transfers requires a number") }
+                guard i + 1 < args.count, let t = Int(args[i + 1]), (1...CrocConstants.portSearchWindow).contains(t) else {
+                    return .error("--transfers requires a number from 1 to \(CrocConstants.portSearchWindow)")
+                }
                 i += 1
                 options.transfers = t
             default:

@@ -1235,7 +1235,7 @@ nonisolated final class CrocClient: @unchecked Sendable {
         guard starting <= Int(in_port_t.max) else { return [] }
         var openPorts: [Int] = []
 
-        for port in starting..<(starting + 200) {
+        for port in starting..<(starting + CrocConstants.portSearchWindow) {
             guard let candidatePort = in_port_t(exactly: port) else { continue }
             let socketFD = socket(AF_INET, SOCK_STREAM, 0)
             if socketFD < 0 {
