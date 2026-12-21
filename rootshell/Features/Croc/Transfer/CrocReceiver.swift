@@ -64,20 +64,31 @@ nonisolated enum CrocReceiver {
 
     /// Convert chunk ranges to individual chunk positions.
     /// Matches Go's `utils.ChunkRangesToChunks()`.
-    static func chunkRangesToChunks(_ ranges: [Int64]) -> Set<UInt64> {
+    /// Ranges can come from the peer, and an empty result means "send everything",
+    /// so a range reaching outside `0..<fileSize` throws rather than being dropped.
+    static func chunkRangesToChunks(_ ranges: [Int64], fileSize: Int64) throws -> Set<UInt64> {
+        // Valid shapes: [] or [chunkSize, (start, count)...].
+        guard ranges.isEmpty || ranges.count % 2 == 1 else {
+            throw CrocError.protocolError("incomplete chunk range list (\(ranges.count) values)")
+        }
         guard ranges.count >= 3 else { return [] }
 
         let chunkSize = ranges[0]
+        guard chunkSize > 0 else { throw CrocError.protocolError("invalid chunk size \(chunkSize)") }
         var chunks = Set<UInt64>()
 
         var i = 1
         while i + 1 < ranges.count {
             let start = ranges[i]
             let count = ranges[i + 1]
+            i += 2
+            guard start >= 0, start < fileSize, count > 0,
+                  count <= (fileSize - start - 1) / chunkSize + 1 else {
+                throw CrocError.protocolError("invalid chunk range \(start)+\(count)")
+            }
             for j in 0..<count {
                 chunks.insert(UInt64(start + j * chunkSize))
             }
-            i += 2
         }
 
         return chunks
@@ -86,7 +97,14 @@ nonisolated enum CrocReceiver {
     /// Validate file info for security.
     /// Matches Go's filepath.Clean + .ssh check + ValidFileName (IsGraphic, IsAbs, IsLocal).
     static func validateFileInfo(_ files: [CrocFileInfo]) throws {
+        var totalSize: Int64 = 0
         for file in files {
+            // Sizes come from the peer; the receive path sums them and converts to UInt64.
+            guard file.size >= 0 else { throw CrocError.protocolError("invalid size for '\(file.name)'") }
+            let (sum, overflow) = totalSize.addingReportingOverflow(file.size)
+            guard !overflow else { throw CrocError.protocolError("total transfer size overflows") }
+            totalSize = sum
+
             // Go cleans FolderRemote before validation (croc.go:1330)
             let cleanedFolder = cleanPath(file.folderRemote)
             let fullPath = cleanedFolder.isEmpty ? file.name : cleanedFolder + "/" + file.name

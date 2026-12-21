@@ -781,8 +781,8 @@ nonisolated final class CrocClient: @unchecked Sendable {
                     }
                 }
 
-                let chunkMap = CrocReceiver.chunkRangesToChunks(request.currentFileChunkRanges)
                 let file = filesToTransfer[request.filesToTransferCurrentNum]
+                let chunkMap = try CrocReceiver.chunkRangesToChunks(request.currentFileChunkRanges, fileSize: file.size)
                 let fileIdx = request.filesToTransferCurrentNum
 
                 phase = .transferringData(fileIndex: fileIdx, totalFiles: filesToTransfer.count, progress: 0)
@@ -947,8 +947,9 @@ nonisolated final class CrocClient: @unchecked Sendable {
                     fileIndex += 1
                     continue
                 } else if !options.overwrite && !options.sendingText {
-                    let missingChunks = CrocReceiver.chunkRangesToChunks(
-                        CrocReceiver.missingChunks(at: destPath, fileSize: file.size, chunkSize: CrocConstants.chunkSize)
+                    let missingChunks = try CrocReceiver.chunkRangesToChunks(
+                        CrocReceiver.missingChunks(at: destPath, fileSize: file.size, chunkSize: CrocConstants.chunkSize),
+                        fileSize: file.size
                     )
                     let percentDone = 100 - (Double(missingChunks.count * CrocConstants.chunkSize) / Double(max(file.size, 1)) * 100)
                     let formattedPercent = String(format: "%.1f", percentDone)
@@ -968,7 +969,7 @@ nonisolated final class CrocClient: @unchecked Sendable {
 
             // Calculate missing chunks for resume support
             let chunkRanges = CrocReceiver.missingChunks(at: destPath, fileSize: file.size, chunkSize: CrocConstants.chunkSize)
-            currentFileChunks = CrocReceiver.chunkRangesToChunks(chunkRanges).sorted().map { Int64($0) }
+            currentFileChunks = try CrocReceiver.chunkRangesToChunks(chunkRanges, fileSize: file.size).sorted().map { Int64($0) }
 
             // Open file and set up state for long-lived data tasks.
             // Lock protects against concurrent data task access.
