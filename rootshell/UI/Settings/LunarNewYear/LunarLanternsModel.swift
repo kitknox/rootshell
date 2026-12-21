@@ -221,7 +221,7 @@ nonisolated struct SkyLantern: Sendable {
         let newest = Int((time / slot).rounded(.down))
         var lanterns: [SkyLantern] = []
         // The slowest crossing is about 30 seconds.
-        for index in max(-30, newest - 30)...newest {
+        for index in (newest - 30)...newest {
             func roll(_ salt: Int) -> Double { noise(index, salt) }
             guard roll(1) < 0.78 else { continue }
             let depth = pow(roll(2), 1.4)
