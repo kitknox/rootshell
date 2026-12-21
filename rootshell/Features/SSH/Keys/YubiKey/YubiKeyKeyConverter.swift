@@ -238,17 +238,6 @@ final class YubiKeyKeyConverter {
         return blob
     }
 
-    /// X.509 AlgorithmIdentifier OID TLV for an ML-DSA parameter set (RFC 9881).
-    nonisolated static func mldsaOID(_ parameterSet: YubiKit.MLDSA.ParameterSet) -> Data {
-        let suffix: UInt8
-        switch parameterSet {
-        case .mlDSA44: suffix = 0x11
-        case .mlDSA65: suffix = 0x12
-        case .mlDSA87: suffix = 0x13
-        }
-        return Data([0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, suffix])
-    }
-
     /// Minimal self-signed X.509 shell for an ML-DSA slot. Like the app's other
     /// slot certificates the signature is empty: discovery only reads the key
     /// back out of it.
@@ -264,7 +253,7 @@ final class YubiKeyKeyConverter {
 
         var serial = Data((0..<8).map { _ in UInt8.random(in: 0...255) })
         serial[0] = (serial[0] & 0x7F) | 0x01  // positive, no leading zero byte
-        let signatureAlgorithm = tlv(0x30, mldsaOID(key.parameterSet))
+        let signatureAlgorithm = tlv(0x30, YubiKeyAlgorithm.mldsaOID(key.parameterSet))
         let name = tlv(0x30, tlv(0x31, tlv(0x30, Data([0x06, 0x03, 0x55, 0x04, 0x03]) + tlv(0x0C, Data(commonName.utf8)))))
         let now = Date()
         let validity = tlv(0x30, utcTime(now) + utcTime(now.addingTimeInterval(365 * 24 * 60 * 60)))

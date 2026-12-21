@@ -136,6 +136,15 @@ struct SSHKeyDetailView: View {
                 }
             }
 
+            if let algorithm = currentKey.yubiKeyInfo?.algorithm, let roles = algorithm.signingRoles {
+                Section("Hybrid signing") {
+                    HybridSigningView(roles: roles, detailed: true)
+                        .themedRow()
+                    LabeledContent("SSH algorithm", value: algorithm.sshKeyTypeString)
+                        .themedRow()
+                }
+            }
+
             // Details section
             Section("Details") {
                 LabeledRow(label: "Type", value: currentKey.keyType.displayName)
@@ -362,7 +371,7 @@ struct SSHKeyDetailView: View {
                     .themedRow()
                 } else {
                     HStack {
-                        Label("Storage", systemImage: currentKey.storageLevel.iconName)
+                        Label(currentKey.yubiKeyInfo == nil ? "Storage" : "Key reference storage", systemImage: currentKey.storageLevel.iconName)
                         Spacer()
                         Text(currentKey.storageLevel.displayName)
                             .themedForeground(.secondary)

@@ -67,23 +67,34 @@ final class YubiKeyKeyGenerator {
         pinPolicy: YubiKeyPINPolicy = .slotDefault,
         touchPolicy: YubiKeyTouchPolicy = .slotDefault,
         managementKey: Data? = nil,
-        pin: String? = nil
+        pin: String? = nil,
+        yubikeyAgentCompatibility: Bool = false
     ) async throws -> GeneratedYubiKeyKey {
         let slot = target.slot
+        let useAgentIssuer = yubikeyAgentCompatibility && slot.supportsAgentIssuer(for: algorithm)
+        if algorithm.isHybrid {
+            guard let pin else { throw YubiKeyError.pinRequired }
+            guard PIVPIN.isValid(pin) else {
+                throw YubiKeyError.keyGenerationFailed("Enter a PIV PIN of 6–8 characters, up to 8 UTF-8 bytes.")
+            }
+        }
         Self.logger.info("Generating \(algorithm.rawValue) key in slot \(slot.rawValue)")
 
         // A re-tap or re-plug can bring up another YubiKey than the one confirmed.
         // The session is tied to the connection that was checked.
         let (session, method, _) = try await connectionManager.verifiedPIVSession(serial: target.serial)
         let pivSlot = slot.toYubiKitSlot
+        let onFIPSKey = connectionManager.lastReadDevice?.requiresPIVPIN == true
+        let resolvedPIN = pinPolicy.resolved(for: slot, onFIPSKey: onFIPSKey)
+        if algorithm.isHybrid && !resolvedPIN.requiresPIN { throw YubiKeyError.pinRequired }
 
         // Check Ed25519 support (requires YubiKey 5.7+)
-        if algorithm == .ed25519 {
+        if algorithm == .ed25519 || algorithm == .hybrid44 {
             guard await session.supports(.ed25519) else {
                 throw YubiKeyError.unsupportedFeature("Ed25519 requires YubiKey 5.7 or later")
             }
         }
-        if algorithm.isPostQuantum {
+        if algorithm.mldsaParameterSet != nil || algorithm == .nativeHybrid44 {
             guard await session.supports(.mlDSA) else {
                 throw YubiKeyError.unsupportedFeature("ML-DSA requires YubiKey firmware 6.0 or later")
             }
@@ -96,30 +107,41 @@ final class YubiKeyKeyGenerator {
 
         try await Self.checkUsagePolicies(
             session: session, pin: pinPolicy, touch: touchPolicy,
-            onFIPSKey: connectionManager.lastReadDevice?.requiresPIVPIN == true
+            onFIPSKey: onFIPSKey
         )
 
         // Authenticate with management key (SDK auto-detects key type)
         try await authenticateManagement(session: session, customKey: managementKey)
 
         // Verify PIN if required for this slot
-        if slot.requiresPIN, let pin = pin {
+        if resolvedPIN.requiresPIN, let pin {
             try await verifyPIN(session: session, pin: pin)
         }
 
-        // Generate the key pair on the YubiKey using new SDK
-        // Returns PublicKey enum (not PIV.PublicKey)
+        // Validate the data objects before replacing the hardware key.
+        let wrappingKey = algorithm.isHybrid
+            ? try await PIVHybridStorage.prepare(session: session, slot: pivSlot) : nil
+
+        func generate() async throws -> PublicKey {
+            do {
+                return try await session.generateKey(
+                    in: pivSlot,
+                    type: algorithm.toYubiKitKeyType,
+                    pinPolicy: pinPolicy.toYubiKit,
+                    touchPolicy: touchPolicy.toYubiKit
+                )
+            } catch {
+                throw YubiKeyError.keyGenerationFailed(String(describing: error))
+            }
+        }
+
         let generatedKey: PublicKey
-        do {
-            generatedKey = try await session.generateKey(
-                in: pivSlot,
-                type: algorithm.toYubiKitKeyType,
-                pinPolicy: pinPolicy.toYubiKit,
-                touchPolicy: touchPolicy.toYubiKit
+        if algorithm.isHybrid {
+            generatedKey = try await generate()
+        } else {
+            generatedKey = try await PIVHybridStorage.replaceWithConventionalKey(
+                session: session, slot: pivSlot, write: generate
             )
-        } catch {
-            // SDK uses typed throws(PIVSessionError)
-            throw YubiKeyError.keyGenerationFailed(String(describing: error))
         }
 
         Self.logger.info("Key generated successfully, creating self-signed certificate")
@@ -128,7 +150,13 @@ final class YubiKeyKeyGenerator {
         let sshPublicKeyData: Data
         let fingerprint: String
 
-        if case .mlDSA(let mldsaKey) = generatedKey {
+        if let wrappingKey {
+            sshPublicKeyData = try await PIVHybridKey.provision(
+                session: session, slot: pivSlot, hardware: generatedKey,
+                algorithm: algorithm, wrappingKey: wrappingKey, yubikeyAgent: useAgentIssuer
+            )
+            fingerprint = generateFingerprint(sshPublicKeyData)
+        } else if case .mlDSA(let mldsaKey) = generatedKey {
             sshPublicKeyData = YubiKeyKeyConverter.sshPublicKeyBlob(for: mldsaKey)
             fingerprint = generateFingerprint(sshPublicKeyData)
             try await storeCertificate(
@@ -142,25 +170,32 @@ final class YubiKeyKeyGenerator {
             sshPublicKeyData = convertEd25519ToSSHPublicKey(rawKey)
             fingerprint = generateFingerprint(sshPublicKeyData)
 
-            // Create and store Ed25519 certificate
-            try await createAndStoreEd25519Certificate(session: session, slot: pivSlot, publicKey: rawKey)
+            if !useAgentIssuer {
+                try await createAndStoreEd25519Certificate(session: session, slot: pivSlot, publicKey: rawKey)
+            }
         } else {
             // RSA/ECDSA: use SecKey path
             let publicKey = try extractSecKey(from: generatedKey, algorithm: algorithm)
 
-            // Create and store a self-signed certificate (PIV requires a cert in the slot)
-            try await createAndStoreCertificate(session: session, slot: pivSlot, publicKey: publicKey, algorithm: algorithm)
+            if !useAgentIssuer {
+                try await createAndStoreCertificate(session: session, slot: pivSlot, publicKey: publicKey, algorithm: algorithm)
+            }
 
             // Convert public key to SSH format
             sshPublicKeyData = try convertToSSHPublicKey(publicKey, algorithm: algorithm)
             fingerprint = generateFingerprint(sshPublicKeyData)
         }
 
+        if useAgentIssuer && !algorithm.isHybrid {
+            let certificate = PIVSSHCertificate.encode(hardware: generatedKey, yubikeyAgent: true)
+            try await storeCertificate(certificate, session: session, slot: pivSlot)
+        }
+
         Self.logger.info("Key generation complete. Fingerprint: \(fingerprint.prefix(16))...")
 
         // Record what the key reports: FIPS firmware gives 9e a PIN by default.
         let written = await Self.writtenPolicies(
-            session: session, slot: slot, pin: pinPolicy, touch: touchPolicy
+            session: session, slot: slot, pin: pinPolicy, touch: touchPolicy, onFIPSKey: onFIPSKey
         )
 
         return GeneratedYubiKeyKey(
@@ -172,6 +207,33 @@ final class YubiKeyKeyGenerator {
             pinPolicy: written.pin,
             touchPolicy: written.touch
         )
+    }
+
+    /// Check the entire set before the first write. Older applets cannot
+    /// report imported keys without certificates, so the UI names every slot.
+    func checkEmptySlots(_ slots: [PIVSlot], serial: UInt32) async throws {
+        let (session, _, _) = try await connectionManager.verifiedPIVSession(serial: serial)
+        for slot in slots {
+            try Task.checkCancellation()
+            let piv = slot.toYubiKitSlot
+            try await PIVHybridStorage.checkReplacement(session: session, slot: piv)
+            let occupied = YubiKeyError.keyGenerationFailed("Slot \(slot.shortName) is in use. Choose individual keys and unused slots.")
+            do {
+                _ = try await session.getCertificate(in: piv)
+                throw occupied
+            } catch let error as PIVSessionError where error.responseStatus?.status == .fileNotFound {}
+            if await session.supports(.metadata) {
+                do {
+                    _ = try await session.getMetadata(in: piv)
+                    throw occupied
+                } catch let error as PIVSessionError where error.responseStatus?.status == .referencedDataNotFound {}
+            } else if await session.supports(.attestation) {
+                do {
+                    _ = try await session.attestKey(in: piv)
+                    throw occupied
+                } catch let error as PIVSessionError where error.responseStatus?.rawStatus == 0x6a80 {}
+            }
+        }
     }
 
     // MARK: - Management Key Authentication
@@ -623,7 +685,7 @@ final class YubiKeyKeyGenerator {
             writeSSHString(&buffer, "ssh-ed25519")
             writeSSHBuffer(&buffer, publicKeyData)
 
-        case .mldsa44, .mldsa65, .mldsa87:
+        case .mldsa44, .mldsa65, .mldsa87, .hybrid87, .hybrid44, .nativeHybrid44:
             throw YubiKeyError.keyConversionFailed("ML-DSA keys have no SecKey form")
         }
 
@@ -704,13 +766,14 @@ extension YubiKeyKeyGenerator {
         session: PIVSession,
         slot: PIVSlot,
         pin: YubiKeyPINPolicy,
-        touch: YubiKeyTouchPolicy
+        touch: YubiKeyTouchPolicy,
+        onFIPSKey: Bool
     ) async -> (pin: YubiKeyPINPolicy, touch: YubiKeyTouchPolicy) {
         guard let metadata = try? await session.getMetadata(in: slot.toYubiKitSlot) else {
-            return (pin.resolved(for: slot), touch.resolved)
+            return (pin.resolved(for: slot, onFIPSKey: onFIPSKey), touch.resolved)
         }
         return (
-            YubiKeyPINPolicy(metadata.pinPolicy).resolved(for: slot),
+            YubiKeyPINPolicy(metadata.pinPolicy).resolved(for: slot, onFIPSKey: onFIPSKey),
             YubiKeyTouchPolicy(metadata.touchPolicy).resolved
         )
     }

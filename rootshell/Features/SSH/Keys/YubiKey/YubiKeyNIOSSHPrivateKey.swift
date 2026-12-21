@@ -483,6 +483,9 @@ nonisolated protocol YubiKeyMLDSAVariant: Sendable {
 
 nonisolated enum YubiKeyMLDSA44: YubiKeyMLDSAVariant { static var algorithm: YubiKeyAlgorithm { .mldsa44 } }
 nonisolated enum YubiKeyMLDSA65: YubiKeyMLDSAVariant { static var algorithm: YubiKeyAlgorithm { .mldsa65 } }
+nonisolated enum YubiKeyHybrid87: YubiKeyMLDSAVariant { static var algorithm: YubiKeyAlgorithm { .hybrid87 } }
+nonisolated enum YubiKeyHybrid44: YubiKeyMLDSAVariant { static var algorithm: YubiKeyAlgorithm { .hybrid44 } }
+nonisolated enum YubiKeyNativeHybrid44: YubiKeyMLDSAVariant { static var algorithm: YubiKeyAlgorithm { .nativeHybrid44 } }
 nonisolated enum YubiKeyMLDSA87: YubiKeyMLDSAVariant { static var algorithm: YubiKeyAlgorithm { .mldsa87 } }
 
 /// Same wire format as the app's software `ssh-mldsa*` keys: `string pk`.
@@ -596,6 +599,12 @@ final class YubiKeyNIOSSHPrivateKey: NIOSSHPrivateKeyProtocol, @unchecked Sendab
             self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyMLDSA44>(reference: reference)
         case .mldsa65:
             self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyMLDSA65>(reference: reference)
+        case .hybrid87:
+            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyHybrid87>(reference: reference)
+        case .hybrid44:
+            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyHybrid44>(reference: reference)
+        case .nativeHybrid44:
+            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyNativeHybrid44>(reference: reference)
         case .mldsa87:
             self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyMLDSA87>(reference: reference)
         }
@@ -632,6 +641,12 @@ func createYubiKeyPrivateKey(reference: YubiKeyReference) -> any NIOSSHPrivateKe
         return YubiKeyMLDSAPrivateKey<YubiKeyMLDSA44>(reference: reference)
     case .mldsa65:
         return YubiKeyMLDSAPrivateKey<YubiKeyMLDSA65>(reference: reference)
+    case .hybrid87:
+        return YubiKeyMLDSAPrivateKey<YubiKeyHybrid87>(reference: reference)
+    case .hybrid44:
+        return YubiKeyMLDSAPrivateKey<YubiKeyHybrid44>(reference: reference)
+    case .nativeHybrid44:
+        return YubiKeyMLDSAPrivateKey<YubiKeyNativeHybrid44>(reference: reference)
     case .mldsa87:
         return YubiKeyMLDSAPrivateKey<YubiKeyMLDSA87>(reference: reference)
     }

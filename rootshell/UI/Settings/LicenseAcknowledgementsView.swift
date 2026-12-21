@@ -315,6 +315,13 @@ struct LicenseAcknowledgementsView: View {
                 licenseText: mitLicenseText
             ),
             LicenseEntry(
+                name: "yubikey-agent",
+                licenseType: "BSD 3-Clause",
+                copyright: "Copyright 2020 Google LLC\nCopyright 2026 Filippo Valsorda",
+                repositoryURL: "https://github.com/FiloSottile/yubikey-agent",
+                licenseText: bsd3ClauseLicenseText.replacingOccurrences(of: "the copyright holder", with: "Google LLC")
+            ),
+            LicenseEntry(
                 name: "YubiKit",
                 licenseType: "Apache 2.0",
                 copyright: "Copyright (c) Yubico AB",

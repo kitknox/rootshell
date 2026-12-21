@@ -80,6 +80,7 @@ final class HardwareKeyActivityCoordinator {
     /// A user-visible PIV signing activity.
     struct Activity: Equatable, Sendable {
         var phase: Phase
+        var signingRoles: YubiKeyAlgorithm.SigningRoles? = nil
     }
 
     /// The activity currently being presented, if any. Observed by the UI. Only
@@ -89,6 +90,9 @@ final class HardwareKeyActivityCoordinator {
     /// The current op's full intent (tracks every phase, shown or not). Distinct
     /// from `activity`, which is gated by `isUserActionable` + the grace delay.
     @ObservationIgnored private var intent: Activity?
+
+    /// PIN requests can occur while the insert/touch overlay is hidden.
+    var signingRoles: YubiKeyAlgorithm.SigningRoles? { intent?.signingRoles }
 
     @ObservationIgnored private var graceTask: Task<Void, Never>?
 
@@ -100,9 +104,9 @@ final class HardwareKeyActivityCoordinator {
 
     /// Begin tracking an SSH/agent PIV signing op. Nothing is shown yet — the
     /// phase driver decides if/when an overlay appears.
-    func beginActivity() {
+    func beginActivity(algorithm: YubiKeyAlgorithm) {
         cancelGrace()
-        intent = Activity(phase: .working)
+        intent = Activity(phase: .working, signingRoles: algorithm.signingRoles)
         activity = nil
     }
 

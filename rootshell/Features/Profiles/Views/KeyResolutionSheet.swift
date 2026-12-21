@@ -181,6 +181,9 @@ struct KeyResolutionSheet: View {
                 }
             }
             .pickerStyle(.menu)
+            if let id = selection.wrappedValue, let roles = keyManager.findKey(id: id)?.yubiKeyInfo?.algorithm.signingRoles {
+                HybridSigningView(roles: roles)
+            }
         }
     }
 

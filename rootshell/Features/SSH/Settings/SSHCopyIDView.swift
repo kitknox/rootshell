@@ -169,6 +169,10 @@ struct SSHCopyIDView: View {
                             .cornerRadius(4)
                     }
                     .themedRow()
+                if let roles = key.yubiKeyInfo?.algorithm.signingRoles {
+                    HybridSigningView(roles: roles)
+                        .themedRow()
+                }
                 }
 
                 // Options

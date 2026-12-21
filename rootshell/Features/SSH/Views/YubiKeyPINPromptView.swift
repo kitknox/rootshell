@@ -21,6 +21,7 @@ struct YubiKeyPINPromptView: View {
         ScrollView {
             SecurityKeyPINEntry(
                 purpose: .piv(slot: request.keyName, attemptsRemaining: request.attemptsRemaining),
+                signingRoles: request.signingRoles,
                 onSubmit: onSubmit,
                 onCancel: onCancel
             )

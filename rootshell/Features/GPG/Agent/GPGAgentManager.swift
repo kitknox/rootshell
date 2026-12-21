@@ -161,7 +161,7 @@ final class GPGAgentManager: ObservableObject {
                     case .ecdsaP384: return .ecdsaP384
                     case .ed25519: return .ed25519
                     // No OpenPGP mapping; unreachable like the software ML-DSA case below.
-                    case .mldsa44, .mldsa65, .mldsa87: return .rsa
+                    case .mldsa44, .mldsa65, .mldsa87, .hybrid87, .hybrid44, .nativeHybrid44: return .rsa
                     }
                 }
                 switch key.keyType {

@@ -168,7 +168,7 @@ final class YubiKeySigner {
         // or touch); a present key signs fast enough to never show it. Settings
         // / management ops don't go through the signer, so they never trigger
         // it.
-        HardwareKeyActivityCoordinator.shared.beginActivity()
+        HardwareKeyActivityCoordinator.shared.beginActivity(algorithm: algorithm)
         defer { HardwareKeyActivityCoordinator.shared.finishActivity() }
 
         // For NFC: collect PIN BEFORE starting NFC session
@@ -568,7 +568,7 @@ final class YubiKeySigner {
                     in: pivSlot,
                     using: .pkcs1v15
                 )
-            case .ecdsaP256, .ecdsaP384, .ed25519, .mldsa44, .mldsa65, .mldsa87:
+            case .ecdsaP256, .ecdsaP384, .ed25519, .mldsa44, .mldsa65, .mldsa87, .hybrid87, .hybrid44, .nativeHybrid44:
                 throw YubiKeyError.signingFailed("Slot algorithm \(algorithm.rawValue) doesn't support PIV decrypt")
             }
         } catch {
@@ -704,7 +704,7 @@ final class YubiKeySigner {
                     throw YubiKeyError.signingFailed("Failed to parse P-384 peer public key")
                 }
                 shared = try await session.deriveSharedSecret(in: pivSlot, with: pub)
-            case .rsa2048, .rsa4096, .ed25519, .mldsa44, .mldsa65, .mldsa87:
+            case .rsa2048, .rsa4096, .ed25519, .mldsa44, .mldsa65, .mldsa87, .hybrid87, .hybrid44, .nativeHybrid44:
                 throw YubiKeyError.signingFailed("ECDH not applicable for \(algorithm.rawValue)")
             }
         } catch {
@@ -852,7 +852,7 @@ final class YubiKeySigner {
             prepared = digest
             pivKeyType = .ed25519
             pivAlgorithm = .ed25519
-        case .mldsa44, .mldsa65, .mldsa87:
+        case .mldsa44, .mldsa65, .mldsa87, .hybrid87, .hybrid44, .nativeHybrid44:
             // Pure ML-DSA signs the message itself; there is no prehashed form.
             throw YubiKeyError.unsupportedFeature("ML-DSA keys cannot sign OpenPGP digests")
         }
@@ -1042,6 +1042,8 @@ final class YubiKeySigner {
                 return try await session.sign(data, in: slot, keyType: .ec(.secp384r1), using: .hash(.sha384))
             case .ed25519:
                 return try await session.sign(data, in: slot, keyType: .ed25519)
+            case .hybrid44, .hybrid87, .nativeHybrid44:
+                return try await PIVHybridKey.sign(session: session, slot: slot, algorithm: algorithm, data: data)
             // Pure ML-DSA with an empty context, as SSH specifies.
             case .mldsa44:
                 return try await session.sign(data, in: slot, keyType: .mlDSA(.mlDSA44))
@@ -1050,8 +1052,7 @@ final class YubiKeySigner {
             case .mldsa87:
                 return try await session.sign(data, in: slot, keyType: .mlDSA(.mlDSA87))
             }
-        } catch {
-            // SDK uses typed throws(PIVSessionError)
+        } catch let error as PIVSessionError {
             throw YubiKeyError.from(error)
         }
     }
@@ -1117,7 +1118,7 @@ final class YubiKeySigner {
         slot: PIVSlot
     ) -> YubiKeyPINPolicy {
         guard let metadata else { return expected }
-        let actual = YubiKeyPINPolicy(metadata.pinPolicy).resolved(for: slot)
+        let actual = YubiKeyPINPolicy(metadata.pinPolicy).resolved(for: slot, onFIPSKey: isStrictFIPSKey(serial))
         SSHKeyManager.shared.updateYubiKeyPolicies(
             serial: serial,
             slot: slot,

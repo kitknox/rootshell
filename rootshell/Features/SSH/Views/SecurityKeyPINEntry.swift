@@ -8,6 +8,7 @@ struct SecurityKeyPINEntry: View {
     }
 
     let purpose: Purpose
+    var signingRoles: YubiKeyAlgorithm.SigningRoles? = nil
     let onSubmit: (String) -> Void
     let onCancel: () -> Void
 
@@ -26,7 +27,7 @@ struct SecurityKeyPINEntry: View {
 
     private var canSubmit: Bool {
         guard isPIV else { return !pin.isEmpty }
-        return !isBlocked && (6...8).contains(pin.count) && pin.utf8.count <= 8
+        return !isBlocked && PIVPIN.isValid(pin)
     }
 
     var body: some View {
@@ -39,6 +40,9 @@ struct SecurityKeyPINEntry: View {
             case .piv(let slot, _):
                 Text("Unlock YubiKey").font(.headline)
                 Text(slot).font(.subheadline).themedForeground(.secondary)
+                if let signingRoles {
+                    HybridSigningView(roles: signingRoles)
+                }
             case .fido2(let fingerprint, _):
                 Text("Sign with Security Key").font(.headline)
                 Text("SHA256:\(fingerprint)")

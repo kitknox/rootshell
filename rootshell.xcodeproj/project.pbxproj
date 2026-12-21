@@ -140,6 +140,13 @@
 		47AC7E57000000000000CB05 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB06 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift */; };
 		47AC7E57000000000000CD01 /* rootshell/UI/Overlays/SessionPickerGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CD02 /* rootshell/UI/Overlays/SessionPickerGeometry.swift */; };
 		47AC7E57000000000000CE91 /* rootshell/UI/Terminal/PaneCursorTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CE92 /* rootshell/UI/Terminal/PaneCursorTransition.swift */; };
+		47AC7E57000000000000D1A0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000D1B0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift */; };
+		47AC7E57000000000000D1A1 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000D1B1 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridStorage.swift */; };
+		47AC7E57000000000000D1A2 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000D1B2 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyModels.swift */; };
+		47AC7E57000000000000D1A3 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000D1B3 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyError.swift */; };
+		47AC7E57000000000000D1A4 /* rootshell/Features/SSH/Agent/Local/SSHAgentWireCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000D1B4 /* rootshell/Features/SSH/Agent/Local/SSHAgentWireCodec.swift */; };
+		47AC7E57000000000000D2A0 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = 4739D0592ED3A4F4000EE57A /* Citadel */; };
+		47AC7E57000000000000D2A1 /* YubiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4747A10A2F2ADF800080DE63 /* YubiKit */; };
 		47AC7E57000000000000DA01 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */; };
 		47AC7E57000000000000DC01 /* rootshell/Features/Dictation/Core/DictationFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */; };
 		47AC7E57000000000000DC03 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */; };
@@ -766,6 +773,11 @@
 		47AC7E57000000000000CB06 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CD02 /* rootshell/UI/Overlays/SessionPickerGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Overlays/SessionPickerGeometry.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CE92 /* rootshell/UI/Terminal/PaneCursorTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Terminal/PaneCursorTransition.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000D1B0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000D1B1 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/YubiKey/PIVHybridStorage.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000D1B2 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/YubiKey/YubiKeyModels.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000D1B3 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/YubiKey/YubiKeyError.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000D1B4 /* rootshell/Features/SSH/Agent/Local/SSHAgentWireCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Agent/Local/SSHAgentWireCodec.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Transfer/Attachments/PasteAttachment.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationFormatter.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationVocabulary.swift; sourceTree = SOURCE_ROOT; };
@@ -1280,6 +1292,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				47AC7E57000000000000D2A0 /* Citadel in Frameworks */,
+				47AC7E57000000000000D2A1 /* YubiKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1529,6 +1543,11 @@
 				47AF04710000000000000004 /* rootshell/Core/Keybinds/KeyTrigger.swift */,
 				47AF04710000000000000006 /* rootshell/Core/Keybinds/HardwareKeyboardText.swift */,
 				47AF04710000000000000002 /* rootshell/Core/Keybinds/ModTapState.swift */,
+				47AC7E57000000000000D1B0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift */,
+				47AC7E57000000000000D1B1 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridStorage.swift */,
+				47AC7E57000000000000D1B2 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyModels.swift */,
+				47AC7E57000000000000D1B3 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyError.swift */,
+				47AC7E57000000000000D1B4 /* rootshell/Features/SSH/Agent/Local/SSHAgentWireCodec.swift */,
 				47AC7E570000000000000010 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift */,
 				47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */,
 				47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */,
@@ -1853,6 +1872,10 @@
 				47AC7E570000000000000020 /* rootshellTests */,
 			);
 			name = rootshellTests;
+			packageProductDependencies = (
+				4739D0592ED3A4F4000EE57A /* Citadel */,
+				4747A10A2F2ADF800080DE63 /* YubiKit */,
+			);
 			productName = rootshellTests;
 			productReference = 47AC7E570000000000000012 /* rootshellTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -2684,6 +2707,11 @@
 				47AF04710000000000000003 /* rootshell/Core/Keybinds/KeyTrigger.swift in Sources */,
 				47AF04710000000000000005 /* rootshell/Core/Keybinds/HardwareKeyboardText.swift in Sources */,
 				47AF04710000000000000001 /* rootshell/Core/Keybinds/ModTapState.swift in Sources */,
+				47AC7E57000000000000D1A0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift in Sources */,
+				47AC7E57000000000000D1A1 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridStorage.swift in Sources */,
+				47AC7E57000000000000D1A2 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyModels.swift in Sources */,
+				47AC7E57000000000000D1A3 /* rootshell/Features/SSH/Keys/YubiKey/YubiKeyError.swift in Sources */,
+				47AC7E57000000000000D1A4 /* rootshell/Features/SSH/Agent/Local/SSHAgentWireCodec.swift in Sources */,
 				47AC7E570000000000000001 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift in Sources */,
 				47AC7E57000000000000DA01 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift in Sources */,
 				47AC7E57000000000000DC01 /* rootshell/Features/Dictation/Core/DictationFormatter.swift in Sources */,

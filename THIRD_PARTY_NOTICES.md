@@ -94,6 +94,7 @@ The rootshell MIT license does not apply to the font files under
 | --- | --- | --- |
 | [Citadel](https://github.com/orlandos-nl/Citadel) | Copyright (c) 2022 Orlandos | MIT |
 | [trzsz-ssh (tssh)](https://github.com/trzsz/trzsz-ssh) | Copyright (c) 2023-2026 The Trzsz SSH Authors | MIT |
+| [yubikey-agent](https://github.com/FiloSottile/yubikey-agent/tree/v0.2.0) (hybrid PIV design and test fixtures) | Copyright 2020 Google LLC, Copyright 2026 Filippo Valsorda | BSD 3-Clause |
 | [YubiKit](https://github.com/kitknox/yubikit-swift-rootshell) | Copyright (c) Yubico AB | Apache 2.0 |
 | [IPinfo data](https://ipinfo.io) | IP address data powered by IPinfo | CC BY-SA 4.0 |
 | [croc](https://github.com/schollz/croc) | Copyright (c) 2017-2025 Zack Scholl | MIT |

@@ -214,9 +214,10 @@ final class YubiKeyKeyImporter {
             )
         }
 
+        let onFIPSKey = connectionManager.lastReadDevice?.requiresPIVPIN == true
         try await YubiKeyKeyGenerator.checkUsagePolicies(
             session: session, pin: pinPolicy, touch: touchPolicy,
-            onFIPSKey: connectionManager.lastReadDevice?.requiresPIVPIN == true
+            onFIPSKey: onFIPSKey
         )
 
         // 4. Authenticate
@@ -331,7 +332,7 @@ final class YubiKeyKeyImporter {
 
         // Record what the key reports: FIPS firmware gives 9e a PIN by default.
         let written = await YubiKeyKeyGenerator.writtenPolicies(
-            session: session, slot: slot, pin: pinPolicy, touch: touchPolicy
+            session: session, slot: slot, pin: pinPolicy, touch: touchPolicy, onFIPSKey: onFIPSKey
         )
 
         let yubiKeyInfo = YubiKeyInfo(
@@ -420,12 +421,14 @@ final class YubiKeyKeyImporter {
         }
 
         // Import to YubiKey
-        try await session.putPrivateKey(
-            yubiKitKey,
-            in: slot.toYubiKitSlot,
-            pinPolicy: pinPolicy,
-            touchPolicy: touchPolicy
-        )
+        try await PIVHybridStorage.replaceWithConventionalKey(session: session, slot: slot.toYubiKitSlot) {
+            _ = try await session.putPrivateKey(
+                yubiKitKey,
+                in: slot.toYubiKitSlot,
+                pinPolicy: pinPolicy,
+                touchPolicy: touchPolicy
+            )
+        }
 
         // Build SSH public key data
         var publicKeyBuffer = Data()
@@ -450,12 +453,14 @@ final class YubiKeyKeyImporter {
         Self.logger.info("Importing ML-DSA key")
 
         do {
-            try await session.putPrivateKey(
-                yubiKitKey,
-                in: slot.toYubiKitSlot,
-                pinPolicy: pinPolicy,
-                touchPolicy: touchPolicy
-            )
+            try await PIVHybridStorage.replaceWithConventionalKey(session: session, slot: slot.toYubiKitSlot) {
+                _ = try await session.putPrivateKey(
+                    yubiKitKey,
+                    in: slot.toYubiKitSlot,
+                    pinPolicy: pinPolicy,
+                    touchPolicy: touchPolicy
+                )
+            }
             guard case .mlDSA(let publicKey) = try await session.getMetadata(in: slot.toYubiKitSlot).publicKey else {
                 throw YubiKeyError.importFailed("The YubiKey did not report an ML-DSA public key")
             }
@@ -491,12 +496,14 @@ final class YubiKeyKeyImporter {
         }
 
         // Import to YubiKey
-        try await session.putPrivateKey(
-            yubiKitKey,
-            in: slot.toYubiKitSlot,
-            pinPolicy: pinPolicy,
-            touchPolicy: touchPolicy
-        )
+        try await PIVHybridStorage.replaceWithConventionalKey(session: session, slot: slot.toYubiKitSlot) {
+            _ = try await session.putPrivateKey(
+                yubiKitKey,
+                in: slot.toYubiKitSlot,
+                pinPolicy: pinPolicy,
+                touchPolicy: touchPolicy
+            )
+        }
 
         // Build SSH public key data
         var publicKeyBuffer = Data()
@@ -580,12 +587,14 @@ final class YubiKeyKeyImporter {
         }
 
         // Import to YubiKey
-        try await session.putPrivateKey(
-            yubiKitKey,
-            in: slot.toYubiKitSlot,
-            pinPolicy: pinPolicy,
-            touchPolicy: touchPolicy
-        )
+        try await PIVHybridStorage.replaceWithConventionalKey(session: session, slot: slot.toYubiKitSlot) {
+            _ = try await session.putPrivateKey(
+                yubiKitKey,
+                in: slot.toYubiKitSlot,
+                pinPolicy: pinPolicy,
+                touchPolicy: touchPolicy
+            )
+        }
 
         // Verify the imported key by doing a test sign/verify
         Self.logger.info("Performing signature verification test...")

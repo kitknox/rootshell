@@ -234,6 +234,11 @@ struct SSHKeyRow: View {
                     }
                 }
 
+                if let roles = key.yubiKeyInfo?.algorithm.signingRoles {
+                    HybridSigningView(roles: roles)
+                        .padding(.vertical, 3)
+                }
+
                 // Fingerprint with middle truncation to show both ends
                 Text("SHA256:\(key.fingerprint)").font(.caption.monospaced()).themedDetail().lineLimit(1).truncationMode(.middle)
 

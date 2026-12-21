@@ -1144,7 +1144,12 @@ struct ProfileEditorSheet: View {
                                 HStack {
                                     Image(systemName: agentSelectedKeyIDs.contains(key.id) ? "checkmark.circle.fill" : "circle")
                                         .foregroundColor(agentSelectedKeyIDs.contains(key.id) ? profileAccent : .secondary)
-                                    Text(key.name)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(key.name)
+                                        if let roles = key.yubiKeyInfo?.algorithm.signingRoles {
+                                            HybridSigningView(roles: roles)
+                                        }
+                                    }
                                     Spacer()
                                     Text(key.badgeLabel)
                                         .font(.caption)
@@ -1697,6 +1702,9 @@ struct ProfileEditorSheet: View {
                 ForEach(keys) { key in
                     Text(key.name).tag(key.id as UUID?)
                 }
+            }
+            if let id = selection.wrappedValue, let roles = sshKeyManager.findKey(id: id)?.yubiKeyInfo?.algorithm.signingRoles {
+                HybridSigningView(roles: roles)
             }
         }
     }

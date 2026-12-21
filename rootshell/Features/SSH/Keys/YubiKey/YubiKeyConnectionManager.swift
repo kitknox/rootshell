@@ -952,14 +952,9 @@ final class YubiKeyConnectionManager {
     private func readDeviceInfo(over connection: any SmartCardConnection) async throws -> DeviceInfo {
         Self.logger.info("Getting device info")
 
-        let session: Management.Session
-        do {
-            session = try await Management.Session.makeSession(connection: connection)
-        } catch {
-            // SDK uses typed throws(ManagementSessionError)
-            throw YubiKeyError.yubiKitError(String(describing: error))
-        }
-        let deviceInfo = try await session.getDeviceInfo()
+        // YubiKit also reads the OTP serial on older firmware without
+        // Management device info. Keep the same connection for both paths.
+        let deviceInfo = try await YubiKit.YubiKey(connection: connection).deviceInfo
         Self.logger.info("Device info: formFactor=\(String(describing: deviceInfo.formFactor)), firmware=\(deviceInfo.version.description)")
 
         return deviceInfo
@@ -1066,6 +1061,7 @@ final class YubiKeyConnectionManager {
                     sceneSessionID: sceneSessionID,
                     subSheetID: pinSubSheets.last { $0.sceneID == sceneSessionID }?.id,
                     keyName: keyName,
+                    signingRoles: HardwareKeyActivityCoordinator.shared.signingRoles,
                     attemptsRemaining: attemptsRemaining
                 ) { pin in
                     if let pin = pin {

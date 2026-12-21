@@ -61,6 +61,11 @@ struct HardwareKeyPromptView: View {
                         .contentTransition(.opacity)
                 }
 
+                if let roles = activity.signingRoles {
+                    HybridSigningView(roles: roles)
+                        .frame(maxWidth: 280)
+                }
+
                 buttons
             }
             .padding(24)
@@ -190,11 +195,12 @@ struct HardwareKeyPromptView: View {
     // MARK: - Accessibility
 
     private var accessibilityLabel: String {
+        let signing = activity.signingRoles.map { ". " + $0.spokenDescription } ?? ""
         switch activity.phase {
         case .waitingForDevice:
-            return title + ". " + detail
+            return title + ". " + detail + signing
         case .touchRequired:
-            return title
+            return title + signing
         case .working:
             return title
         case .failed(let message):

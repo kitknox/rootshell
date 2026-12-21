@@ -37,6 +37,7 @@ final class YubiKeyKeyDiscovery {
     /// Discover all PIV keys on the connected YubiKey
     func discoverPIVKeys(yubiKeySerial: UInt32) async throws -> [DiscoveredYubiKeyKey] {
         let session = try await connectionManager.getPIVSession()
+        let onFIPSKey = connectionManager.lastReadDevice?.requiresPIVPIN == true
         var discoveredKeys: [DiscoveredYubiKeyKey] = []
 
         // Check each PIV slot
@@ -51,7 +52,10 @@ final class YubiKeyKeyDiscovery {
                 let algorithm: YubiKeyAlgorithm
                 let sshPublicKeyData: Data
 
-                if case .mlDSA(let mldsaKey)? = certificate.publicKey {
+                if let hybrid = try PIVHybridKey.parse(certificate) {
+                    algorithm = hybrid.algorithm
+                    sshPublicKeyData = try hybrid.publicBlob()
+                } else if case .mlDSA(let mldsaKey)? = certificate.publicKey {
                     algorithm = YubiKeyKeyConverter.algorithm(for: mldsaKey.parameterSet)
                     sshPublicKeyData = YubiKeyKeyConverter.sshPublicKeyBlob(for: mldsaKey)
                 } else if let ed25519Algorithm = detectAlgorithmFromCertificate(certificate), ed25519Algorithm == .ed25519 {
@@ -77,7 +81,7 @@ final class YubiKeyKeyDiscovery {
                     algorithm: algorithm,
                     publicKeyData: sshPublicKeyData,
                     fingerprint: fingerprint,
-                    pinPolicy: metadata.map { YubiKeyPINPolicy($0.pinPolicy).resolved(for: slot) },
+                    pinPolicy: metadata.map { YubiKeyPINPolicy($0.pinPolicy).resolved(for: slot, onFIPSKey: onFIPSKey) },
                     touchPolicy: metadata.map { YubiKeyTouchPolicy($0.touchPolicy).resolved }
                 )
                 discoveredKeys.append(discovered)
@@ -290,7 +294,7 @@ final class YubiKeyKeyDiscovery {
             writeSSHString(&buffer, "ssh-ed25519")
             writeSSHBuffer(&buffer, publicKeyData)
 
-        case .mldsa44, .mldsa65, .mldsa87:
+        case .mldsa44, .mldsa65, .mldsa87, .hybrid87, .hybrid44, .nativeHybrid44:
             throw YubiKeyError.keyConversionFailed("ML-DSA keys have no SecKey form")
         }
 

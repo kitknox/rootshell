@@ -80,6 +80,11 @@ final class YubiKeySlotManager {
 
             let pivSlot = slot.toYubiKitSlot
 
+            if let hybrid = try PIVHybridKey.parse(await session.getCertificate(in: pivSlot)) {
+                let storage = PIVHybridStorage(slot: pivSlot, spki: hybrid.hardware.spki)
+                try await storage.removeHybrid(session: session)
+            }
+
             // Delete the certificate from the slot using new SDK
             // This is what discovery reads, so deleting it makes the slot appear empty
             do {
