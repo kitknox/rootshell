@@ -155,6 +155,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var faviconTask: Task<Void, Never>?
     private var pendingTrust: (trust: SecTrust, host: String, port: Int)?
     private var certificatePrompt: BrowserCertificatePrompt?
+    /// Answers the page dialog on screen with its fallback.
+    private var cancelDialog: (() -> Void)?
     private var backgroundObserver: NSObjectProtocol?
     /// Downloads in flight and where each is saved.
     private var downloadFiles: [ObjectIdentifier: URL] = [:]
@@ -252,7 +254,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { certificatePrompt?.cancel() }
+        if window == nil { cancelPrompts() }
         if isLogicallyFocused, !isClosed {
             MenuShortcutState.shared.setPaneShortcutPolicy(window == nil ? .standard : .releaseTerminalOnly, for: self)
         }
@@ -343,7 +345,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             if window != nil { ensureWebView() }
             webView?.setAllMediaPlaybackSuspended(false)
         } else {
-            certificatePrompt?.cancel()
+            cancelPrompts()
             webView?.setAllMediaPlaybackSuspended(true)
         }
     }
@@ -374,7 +376,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
-        certificatePrompt?.cancel()
+        cancelPrompts()
         MenuShortcutState.shared.setPaneShortcutPolicy(.standard, for: self)
         pendingLoad?.cancel()
         stateSaveTask?.cancel()
@@ -684,7 +686,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     func stopLoading() {
-        certificatePrompt?.cancel()
+        cancelPrompts()
         pendingLoad?.cancel()
         pendingGET = nil
         webView?.stopLoading()
@@ -770,7 +772,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             return
         }
         pendingLoad?.cancel()
-        certificatePrompt?.cancel()
+        cancelPrompts()
         // A queued route change can arrive before the first GET commits.
         let nextPage = destination ?? (webView?.url == nil ? pendingGET : nil)
         pendingGET = nil
@@ -1086,7 +1088,7 @@ extension BrowserPaneView: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        certificatePrompt?.cancel()
+        cancelPrompts()
         expandChrome()
         setOverlay(nil)
     }
@@ -1272,34 +1274,84 @@ extension BrowserPaneView: WKNavigationDelegate {
     }
 
     private func promptForCredential(space: URLProtectionSpace, failed: Bool) async -> URLCredential? {
-        guard let presenter = presentingController() else { return nil }
-        return await withCheckedContinuation { continuation in
-            let alert = UIAlertController(
-                title: String(localized: "Sign in to \(space.host)", comment: "Browser HTTP authentication title"),
-                message: failed ? String(localized: "The user name or password was not accepted.", comment: "Browser HTTP authentication retry")
-                                : space.realm,
-                preferredStyle: .alert)
-            alert.addTextField { field in
-                field.placeholder = String(localized: "User Name", comment: "Browser HTTP authentication field")
-                field.textContentType = .username
-                field.autocapitalizationType = .none
-                field.autocorrectionType = .no
-            }
-            alert.addTextField { field in
-                field.placeholder = String(localized: "Password", comment: "Browser HTTP authentication field")
-                field.textContentType = .password
-                field.isSecureTextEntry = true
-            }
-            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in
-                continuation.resume(returning: nil)
-            })
-            alert.addAction(UIAlertAction(title: String(localized: "Sign In", comment: "Button"), style: .default) { _ in
-                let user = alert.textFields?[0].text ?? ""
-                let password = alert.textFields?[1].text ?? ""
-                continuation.resume(returning: URLCredential(user: user, password: password, persistence: .forSession))
-            })
-            presenter.present(alert, animated: true)
+        let alert = UIAlertController(
+            title: String(localized: "Sign in to \(space.host)", comment: "Browser HTTP authentication title"),
+            message: failed ? String(localized: "The user name or password was not accepted.", comment: "Browser HTTP authentication retry")
+                            : space.realm,
+            preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = String(localized: "User Name", comment: "Browser HTTP authentication field")
+            field.textContentType = .username
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
         }
+        alert.addTextField { field in
+            field.placeholder = String(localized: "Password", comment: "Browser HTTP authentication field")
+            field.textContentType = .password
+            field.isSecureTextEntry = true
+        }
+        return await runDialog(alert, fallback: nil) { reply in [
+            UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in reply(nil) },
+            UIAlertAction(title: String(localized: "Sign In", comment: "Button"), style: .default) { [weak alert] _ in
+                let user = alert?.textFields?[0].text ?? ""
+                let password = alert?.textFields?[1].text ?? ""
+                reply(URLCredential(user: user, password: password, persistence: .forSession))
+            },
+        ] }
+    }
+
+    /// Shows a page dialog, or answers `fallback` when UIKit can't present it
+    /// (a sheet is up), so WebKit's completion handler always runs.
+    private func runDialog<T: Sendable>(_ alert: UIAlertController, fallback: T,
+                                        actions: (_ reply: @escaping (T) -> Void) -> [UIAlertAction]) async -> T {
+        guard cancelDialog == nil, !isClosed, !isOccluded, window != nil, let presenter = presentingController(),
+              presenter.presentedViewController == nil, !presenter.isBeingDismissed else { return fallback }
+        let reply = DialogReply(alert, fallback: fallback)
+        cancelDialog = { reply.cancel() }
+        defer { cancelDialog = nil }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                reply.continuation = continuation
+                actions { reply.resume($0) }.forEach(alert.addAction)
+                presenter.present(alert, animated: true)
+                if alert.presentingViewController == nil { reply.cancel() }
+            }
+        } onCancel: {
+            Task { @MainActor in reply.cancel() }
+        }
+    }
+
+    /// Answers any prompt on screen with its cancel result.
+    private func cancelPrompts() {
+        certificatePrompt?.cancel()
+        cancelDialog?()
+    }
+}
+
+/// One page dialog. A button, a refused presentation, or the pane's teardown
+/// can answer it; only the first wins.
+private final class DialogReply<T: Sendable> {
+    var continuation: CheckedContinuation<T, Never>?
+    private weak var alert: UIAlertController?
+    private let fallback: T
+
+    init(_ alert: UIAlertController, fallback: T) {
+        self.alert = alert
+        self.fallback = fallback
+    }
+
+    func resume(_ value: T) {
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(returning: value)
+    }
+
+    func cancel() {
+        guard continuation != nil else { return }
+        if let alert, alert.presentingViewController != nil, !alert.isBeingDismissed {
+            alert.dismiss(animated: true)
+        }
+        resume(fallback)
     }
 }
 
@@ -1328,45 +1380,31 @@ extension BrowserPaneView: WKUIDelegate {
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async {
-        guard let presenter = presentingController() else { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in
-                continuation.resume()
-            })
-            presenter.present(alert, animated: true)
-        }
+        let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
+        await runDialog(alert, fallback: ()) { reply in [
+            UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in reply(()) },
+        ] }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async -> Bool {
-        guard let presenter = presentingController() else { return false }
-        return await withCheckedContinuation { continuation in
-            let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in
-                continuation.resume(returning: false)
-            })
-            alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in
-                continuation.resume(returning: true)
-            })
-            presenter.present(alert, animated: true)
-        }
+        let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
+        return await runDialog(alert, fallback: false) { reply in [
+            UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in reply(false) },
+            UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in reply(true) },
+        ] }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String? {
-        guard let presenter = presentingController() else { return nil }
-        return await withCheckedContinuation { continuation in
-            let alert = UIAlertController(title: frame.securityOrigin.host, message: prompt, preferredStyle: .alert)
-            alert.addTextField { $0.text = defaultText }
-            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in
-                continuation.resume(returning: nil)
-            })
-            alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { _ in
-                continuation.resume(returning: alert.textFields?.first?.text ?? "")
-            })
-            presenter.present(alert, animated: true)
-        }
+        let alert = UIAlertController(title: frame.securityOrigin.host, message: prompt, preferredStyle: .alert)
+        alert.addTextField { $0.text = defaultText }
+        return await runDialog(alert, fallback: nil) { reply in [
+            UIAlertAction(title: String(localized: "Cancel", comment: "Button"), style: .cancel) { _ in reply(nil) },
+            UIAlertAction(title: String(localized: "OK", comment: "Button"), style: .default) { [weak alert] _ in
+                reply(alert?.textFields?.first?.text ?? "")
+            },
+        ] }
     }
 
     func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? {
