@@ -17,6 +17,8 @@ struct TerminalTouchKeyboardSettingsView: View {
     @State private var sample = ""
     @State private var previewHeight: CGFloat = 280
     @State private var previewFloating = false
+    /// Counts returns to the app: a dictionary can arrive while it is away.
+    @State private var activations = 0
 
     private typealias Model = TerminalTouchKeyboardModel
 
@@ -28,6 +30,11 @@ struct TerminalTouchKeyboardSettingsView: View {
     }
 
     private var enabledLayouts: [Model.Layout] { keyboardLayout.enabledLayouts(keyboardLayouts) }
+    /// Enabled layouts the device has no dictionary for: Letter Prediction is off on those.
+    private var layoutsWithoutDictionary: [Model.Layout] {
+        _ = activations
+        return enabledLayouts.filter(\.predictionDictionaries.isEmpty)
+    }
 
     private var frontHeight: Binding<Model.Height> {
         Binding(
@@ -283,7 +290,7 @@ struct TerminalTouchKeyboardSettingsView: View {
                 title: "Letter Prediction",
                 description: "Uses recent typing to choose between nearby keys. Turn it off for literal key targeting."
             )
-            .disabled(!keyboardLayout.usesEnglishTextModels)
+            .disabled(layoutsWithoutDictionary.count == enabledLayouts.count)
             .themedRow()
             SettingDescribedToggle(
                 Settings.Keyboard.touchSuggestions,
@@ -315,9 +322,18 @@ struct TerminalTouchKeyboardSettingsView: View {
         } header: {
             Text("Typing")
         } footer: {
-            if !keyboardLayout.usesEnglishTextModels {
-                Text("Letter Prediction and Suggestions need an English layout.")
+            VStack(alignment: .leading, spacing: 4) {
+                if !layoutsWithoutDictionary.isEmpty {
+                    let names = layoutsWithoutDictionary.map(\.displayName).formatted(.list(type: .and))
+                    Text("Letter Prediction has no system dictionary for \(names).")
+                }
+                if !keyboardLayout.usesEnglishTextModels {
+                    Text("Suggestions need an English layout.")
+                }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            activations += 1
         }
     }
 
