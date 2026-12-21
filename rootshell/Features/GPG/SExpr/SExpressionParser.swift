@@ -81,17 +81,23 @@ nonisolated enum SExpressionParseError: Error, LocalizedError, Equatable {
     case truncated
     case malformed
     case lengthOverflow
+    case nestingTooDeep
 
     var errorDescription: String? {
         switch self {
         case .truncated: return "S-expression input ended mid-token."
         case .malformed: return "S-expression input was malformed."
         case .lengthOverflow: return "S-expression atom length exceeded the allowed bound."
+        case .nestingTooDeep: return "S-expression input was nested too deeply."
         }
     }
 }
 
 nonisolated enum SExpressionParser {
+
+    /// enc-val blobs nest 3-4 levels; the cap keeps hostile `(((` input
+    /// from recursing once per byte on a detached task's stack.
+    static let maxDepth = 16
 
     /// Parse a single top-level canonical S-expression from `data`.
     /// `maxAtomLength` caps any single atom to defend against malicious
@@ -100,16 +106,17 @@ nonisolated enum SExpressionParser {
     /// bytes; 64 KB is plenty).
     static func parse(_ data: Data, maxAtomLength: Int = 65_536) throws -> SExpr {
         var cursor = Cursor(data: data, maxAtomLength: maxAtomLength)
-        let result = try parseValue(&cursor)
+        let result = try parseValue(&cursor, depth: 0)
         // Trailing bytes are tolerated — Assuan sometimes pads the final
         // INQUIRE chunk with a newline. The caller has already framed
         // the payload, so anything left over is conservatively ignored.
         return result
     }
 
-    private static func parseValue(_ c: inout Cursor) throws -> SExpr {
+    private static func parseValue(_ c: inout Cursor, depth: Int) throws -> SExpr {
         guard let first = c.peek() else { throw SExpressionParseError.truncated }
         if first == 0x28 {  // '('
+            guard depth < maxDepth else { throw SExpressionParseError.nestingTooDeep }
             c.advance()
             var items: [SExpr] = []
             while true {
@@ -118,7 +125,7 @@ nonisolated enum SExpressionParser {
                     c.advance()
                     return .list(items)
                 }
-                items.append(try parseValue(&c))
+                items.append(try parseValue(&c, depth: depth + 1))
             }
         } else if first >= 0x30 && first <= 0x39 {  // digit → atom
             return .atom(try parseAtom(&c))
