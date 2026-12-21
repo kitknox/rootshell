@@ -76,7 +76,7 @@ final class VPNManager {
 #endif
         // Re-mirror snapshots so the pinned host key reflects the latest
         // known-hosts state at the moment of an app-initiated start.
-        ConnectionProfileManager.shared.refreshVPNSharedProfiles()
+        await ConnectionProfileManager.shared.updateVPNSharedProfiles()
 #if STANDALONE && targetEnvironment(macCatalyst)
         // Catalyst can't host a packet tunnel; drive the native host agent,
         // which forwards the resolved config to its system extension.
@@ -144,7 +144,7 @@ final class VPNManager {
         // The in-app engine holds the same node key.
         await TailnetInAppEngine.shared.stopForVPN()
         // Mirrors the SSH egress profile with its current host key.
-        ConnectionProfileManager.shared.refreshVPNSharedProfiles()
+        await ConnectionProfileManager.shared.updateVPNSharedProfiles()
 #if STANDALONE && targetEnvironment(macCatalyst)
         try await MacVPNController.shared.activateExtension()
         try await MacVPNController.shared.startTailnet(restart: restart)
@@ -912,6 +912,7 @@ final class VPNManager {
                 return true
             }
             #endif
+            await ConnectionProfileManager.shared.updateVPNSharedProfiles()
             _ = try await VPNStartController.start(profileID: profileID)
             await refreshStatusFromSystem()
             return isVPNActive(for: profileID) || (activeProfileID == profileID && status == .connecting)

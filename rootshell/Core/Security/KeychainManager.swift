@@ -1790,9 +1790,9 @@ class KeychainManager: SSHPasswordStorage {
     /// Background-readability classification for a shared-Keychain credential,
     /// from the perspective of a process that cannot present authentication UI
     /// (i.e. the VPN Network Extension running in the background).
-    enum BackgroundReadability {
+    nonisolated enum BackgroundReadability {
         /// Item exists and can be read without any user interaction.
-        case readable
+        case readable(Data)
         /// Item exists but is biometric/passcode-gated (needs interaction).
         case requiresInteraction
         /// No matching item is present in the shared Keychain.
@@ -1806,7 +1806,7 @@ class KeychainManager: SSHPasswordStorage {
     /// Never surfaces UI: the read uses an interaction-disallowed `LAContext`, so
     /// a biometric-gated item returns `errSecInteractionNotAllowed` rather than
     /// prompting for Face ID / passcode. A `.none`-protected item returns its data.
-    private func keychainBackgroundReadability(service: String, account: String) -> BackgroundReadability {
+    private nonisolated func keychainBackgroundReadability(service: String, account: String) -> BackgroundReadability {
         let context = LAContext()
         context.interactionNotAllowed = true
         let query: [String: Any] = [
@@ -1823,7 +1823,7 @@ class KeychainManager: SSHPasswordStorage {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         switch status {
         case errSecSuccess:
-            return .readable
+            return (result as? Data).map(BackgroundReadability.readable) ?? .notFound
         case errSecInteractionNotAllowed:
             return .requiresInteraction
         default:
@@ -1835,16 +1835,14 @@ class KeychainManager: SSHPasswordStorage {
     /// background VPN extension — it exists and is not biometric/passcode-gated.
     /// Mirrors the extension's interaction-free read in `VPNSSHConnector`, so a
     /// `true` here means the tunnel's Keychain lookup will succeed.
-    func sshPasswordIsBackgroundReadable(connectionKey: String) -> Bool {
+    nonisolated func sshPasswordIsBackgroundReadable(connectionKey: String) -> Bool {
         SSHPasswordKeychain.backgroundPassword(connectionKey: connectionKey, accessGroup: accessGroup) != nil
     }
 
-    /// Whether a saved SSH private key is present but biometric/passcode-gated
-    /// (so the background VPN extension's interaction-free read would fail).
-    /// Returns `false` for keys that are readable or simply absent locally — the
-    /// latter preserves existing behavior for cross-device / iCloud-synced keys.
-    func sshPrivateKeyRequiresInteraction(keyID: UUID) -> Bool {
-        keychainBackgroundReadability(service: "com.ghostty.ssh.privatekey", account: keyID.uuidString) == .requiresInteraction
+    /// Reads a saved SSH private key the way the background VPN extension does:
+    /// a biometric/passcode-gated key reports `requiresInteraction`, no prompt.
+    nonisolated func readSSHPrivateKeyInBackground(keyID: UUID) -> BackgroundReadability {
+        keychainBackgroundReadability(service: "com.ghostty.ssh.privatekey", account: keyID.uuidString)
     }
 
     /// Loads an SSH password from the Keychain
