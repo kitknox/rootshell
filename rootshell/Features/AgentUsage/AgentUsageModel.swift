@@ -606,7 +606,7 @@ nonisolated enum CodexUsageResponse {
         headerWindow("x-codex-secondary-used-percent", kind: .weekly,
                      length: AgentUsageWindowLength.weekly)
         if credits == nil, let raw = headers["x-codex-credits-balance"] {
-            credits = Double(raw)
+            credits = Double(raw).flatMap(finiteCredits)
         }
 
         guard !windows.isEmpty else { return nil }
@@ -665,8 +665,13 @@ nonisolated enum CodexUsageResponse {
     private static func creditsBalance(_ value: Any?) -> Double? {
         guard let object = value as? [String: Any] else { return nil }
         if let number = object["balance"] as? Double { return number }
-        if let string = object["balance"] as? String { return Double(string) }
+        if let string = object["balance"] as? String { return Double(string).flatMap(finiteCredits) }
         return nil
+    }
+
+    /// `Double("nan")` and `Double("1e400")` both parse; drop them here.
+    private static func finiteCredits(_ value: Double) -> Double? {
+        value.isFinite ? value : nil
     }
 }
 

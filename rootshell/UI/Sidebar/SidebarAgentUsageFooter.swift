@@ -600,7 +600,7 @@ private struct AccountUsageSection: View {
             }
 
             if let credits = snapshot.creditsBalance {
-                Text("Credits: \(Int(credits.rounded()))")
+                Text("Credits: \(AgentUsageFormat.saturatingInt(credits.rounded()))")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundColor(colors.secondary)
             }
@@ -712,7 +712,7 @@ private struct UsageWindowDetail: View {
                 // "3% used" of 50 Free-plan chats reads healthier than it is.
                 if let remaining = window.remainingCount,
                    let entitlement = window.entitlement, entitlement > 0 {
-                    Text("\(Int(remaining.rounded())) of \(Int(entitlement.rounded())) left")
+                    Text("\(AgentUsageFormat.saturatingInt(remaining.rounded())) of \(AgentUsageFormat.saturatingInt(entitlement.rounded())) left")
                         .font(.system(size: 10).monospacedDigit())
                         .foregroundColor(colors.secondary)
                 }
