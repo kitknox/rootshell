@@ -1092,10 +1092,9 @@ extension MainView {
             terminalEffectsEnabled: false
         )
         ZStack {
-            ForEach(Array(terminals.enumerated()), id: \.element.id) { index, tab in
+            ForEach(terminals) { tab in
                 TerminalTabSlotView(
                     tab: tab,
-                    index: index,
                     layer: layer,
                     width: stageWidth ?? width,
                     appTabSwipeState: appTabSwipeState,
@@ -1128,9 +1127,6 @@ extension MainView {
                             containerBottomSafeAreaExpansion: containerBottomSafeAreaExpansion,
                             terminalEffectsEnabled: effectsEnabled
                         )
-                    },
-                    onResize: { node, ratio in
-                        handleSplitResize(tabIndex: index, node: node, ratio: ratio)
                     },
                     onMove: { source, destination, zone in
                         handlePaneMove(tabID: tab.id, source: source, destination: destination, zone: zone)
@@ -1871,7 +1867,6 @@ private struct TerminalTabSlotLayoutSignature: Equatable {
 /// `terminalBottomPadding` and `TerminalSplitTreeView.updateUIView` on all hidden tabs.
 private struct TerminalTabSlotView: View, Equatable {
     let tab: TabModel
-    let index: Int
     let layer: MainView.TerminalTabsLayer
     let width: CGFloat
     let appTabSwipeState: MainView.AppTabSwipeState?
@@ -1893,14 +1888,12 @@ private struct TerminalTabSlotView: View, Equatable {
     /// area changes nothing else when presenting starts or stops.
     let presentsExternally: Bool
     let computeBottomPadding: (CGFloat, Bool) -> CGFloat
-    let onResize: (SplitTree<SplitPaneView>.Node, Double) -> Void
     let onMove: (SplitPaneView, SplitPaneView, PaneDropZone) -> Void
     let tabMove: PaneTabMove
     let onZoom: (SplitPaneView) -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.tab === rhs.tab
-            && lhs.index == rhs.index
             && lhs.layer == rhs.layer
             && lhs.width == rhs.width
             && lhs.appTabSwipeState == rhs.appTabSwipeState
@@ -1961,8 +1954,8 @@ private struct TerminalTabSlotView: View, Equatable {
                     PaneUnderlay(model: tab.paneUnderlay)
                 case .content:
                     TerminalSplitTreeView(
-                        tree: tab.splitTree,
-                        onResize: onResize,
+                        tree: tab.splitLayout,
+                        onResize: tab.resizeSplit,
                         onMove: onMove,
                         tabMove: tabMove,
                         onZoom: onZoom,
@@ -1973,7 +1966,10 @@ private struct TerminalTabSlotView: View, Equatable {
                         routesFocusedProgressToIntegratedEdge: topTabStyle == .integrated
                             && showsHorizontalTabs,
                         progressBarPosition: horizontalTabPosition,
-                        integratedTabJoin: integratedTabsJoinCards && showsHorizontalTabs ? integratedTabJoin : nil,
+                        // Both cards are visible during a swipe. During a delayed
+                        // switch the displayed tab can differ from the selected one.
+                        integratedTabJoin: metrics.opacity > 0 && integratedTabsJoinCards && showsHorizontalTabs
+                            ? integratedTabJoin : nil,
                         tracksSwipe: appTabSwipeState.map { $0.sourceTabID == tab.id || $0.targetTabID == tab.id } ?? false,
                         paneUnderlay: tab.paneUnderlay,
                         integratedTabSurface: topTabStyle == .integrated && showsHorizontalTabs

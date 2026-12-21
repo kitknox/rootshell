@@ -125,31 +125,6 @@ extension MainView {
         }
     }
 
-    func handleSplitResize(tabIndex: Int, node: SplitTree<SplitPaneView>.Node, ratio: Double) {
-        guard tabIndex < terminals.count else { return }
-
-        // Update the split ratio in the tree
-        do {
-            if case .split(let split) = node {
-                let newSplit = SplitTree<SplitPaneView>.Node.Split(
-                    direction: split.direction,
-                    ratio: ratio,
-                    left: split.left,
-                    right: split.right
-                )
-                terminals[tabIndex].splitTree = try terminals[tabIndex].splitTree.replace(
-                    node: node,
-                    with: .split(newSplit)
-                )
-
-                // Post layout invalidation to ensure terminals receive resize notification
-                NotificationCenter.default.post(name: .terminalLayoutInvalidation, object: nil)
-            }
-        } catch {
-            Ghostty.logger.error("Failed to resize split: \(error)")
-        }
-    }
-
     /// `startDirectory` (absolute, on the pane's target) makes the new shell
     /// start there instead of inheriting; nil keeps today's behaviour.
     func createSplit(direction: SplitTree<SplitPaneView>.NewDirection, startDirectory: String? = nil) {

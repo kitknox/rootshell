@@ -276,6 +276,21 @@ extension SplitTree {
         return .init(root: newRoot, zoomed: newZoomed, floating: floating, minimized: minimized)
     }
 
+    /// Find a live divider even if its ratio has changed since the last layout.
+    func divider(matching node: Node) -> Node? {
+        func find(in current: Node) -> Node? {
+            guard case .split(let split) = current else { return nil }
+            if current.structuralIdentity == node.structuralIdentity { return current }
+            return find(in: split.left) ?? find(in: split.right)
+        }
+
+        if let root, let match = find(in: root) { return match }
+        for layer in floating where LocalFloatingPanes.isLocalLayer(layer.id) {
+            if let match = find(in: layer.node) { return match }
+        }
+        return nil
+    }
+
     /// Replace a node wherever it lives, preserving its group's geometry and order.
     func replace(node: Node, with newNode: Node) throws -> Self {
         if let root, let path = root.path(to: node) {

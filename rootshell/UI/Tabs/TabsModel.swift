@@ -422,10 +422,42 @@ final class TabModel: Identifiable {
     var isSelectedInWindow: Bool = false
     var isDisplayedInWindow: Bool = false
 
+    // One authoritative tree for layout, commands and persistence. Readers
+    // interested only in pane membership needn't observe every divider tick.
+    @ObservationIgnored private var storedTree: SplitTree<SplitPaneView>
+
     var splitTree: SplitTree<SplitPaneView> {
-        didSet {
-            groupingRevision &+= 1
-            AgentAttentionCenter.shared.topologyDidChange()
+        get {
+            access(keyPath: \.splitTree)
+            return storedTree
+        }
+        set {
+            withMutation(keyPath: \.splitTree) {
+                storedTree = newValue
+                groupingRevision &+= 1
+                AgentAttentionCenter.shared.topologyDidChange()
+            }
+        }
+    }
+
+    /// The content host observes both ordinary tree edits and live ratios.
+    var splitLayout: SplitTree<SplitPaneView> {
+        access(keyPath: \.splitLayout)
+        return splitTree
+    }
+
+    func resizeSplit(_ node: SplitTree<SplitPaneView>.Node, ratio: Double) {
+        // Several pan samples can arrive before UIKit lays out the divider
+        // again. Match its structure and preserve the latest child ratios.
+        guard let current = storedTree.divider(matching: node),
+              case .split(let split) = current, split.ratio != ratio else { return }
+        let resized = SplitTree<SplitPaneView>.Node.split(.init(
+            direction: split.direction, ratio: ratio, left: split.left, right: split.right))
+        do {
+            let updated = try storedTree.replace(node: current, with: resized)
+            withMutation(keyPath: \.splitLayout) { storedTree = updated }
+        } catch {
+            Ghostty.logger.error("Failed to resize split: \(error)")
         }
     }
 
@@ -580,10 +612,10 @@ final class TabModel: Identifiable {
         self.title = title
 
         if let paneView {
-            self.splitTree = SplitTree(view: paneView)
+            self.storedTree = SplitTree(view: paneView)
             self.focusedPane = paneView
         } else {
-            self.splitTree = SplitTree()
+            self.storedTree = SplitTree()
             self.focusedPane = nil
         }
 
@@ -605,7 +637,7 @@ final class TabModel: Identifiable {
          focusedPane: SplitPaneView?,
          windowId: String) {
         self.windowId = windowId
-        self.splitTree = splitTree
+        self.storedTree = splitTree
         // Order matters: this didSet fires during init and would overwrite the
         // saved title, so restore it afterwards and re-observe preserving it.
         self.focusedPane = focusedPane
