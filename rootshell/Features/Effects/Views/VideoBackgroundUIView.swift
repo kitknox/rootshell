@@ -352,8 +352,11 @@ class VideoBackgroundUIView: UIView {
         secondaryPlayer?.pause()
 
         // Setup observer on new primary
+        // Nil it now: setupCrossfadeObserver replaces it only after an await,
+        // and cleanupPlayers would remove it from the wrong player meanwhile.
         if let observer = endTimeObserver {
             secondaryPlayer?.removeTimeObserver(observer)
+            endTimeObserver = nil
         }
         setupCrossfadeObserver()
 
