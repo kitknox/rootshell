@@ -206,12 +206,8 @@ nonisolated struct AppleFIDO2SignatureResult: Sendable {
 
         flags = auth[32]
         counter = auth[33..<37].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        let raw = parsed.rawRepresentation
-        var inner = Data()
-        SSHAgentWriter.appendMPInt(raw.prefix(32), to: &inner)
-        SSHAgentWriter.appendMPInt(raw.suffix(32), to: &inner)
         var writer = SSHAgentWriter()
-        writer.writeString(inner)
+        writer.writeString(SSHAgentWriter.ecdsaSignature(fromRaw: parsed.rawRepresentation))
         writer.writeByte(flags)
         writer.writeUInt32(counter)
         writer.writeString(origin)

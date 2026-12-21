@@ -37,56 +37,20 @@ private let yubiKeyNIOSSHSigningTimeout: TimeInterval = 660.0
 
 /// Extract key data portion from full SSH public key blob
 /// SSH public key blob format: string(algorithm) + key-specific-data
-private func extractKeyData(from blob: Data, algorithm: YubiKeyAlgorithm) -> Data {
-    var offset = 0
-    let bytes = [UInt8](blob)
-
-    guard bytes.count > 4 else { return blob }
-
-    // Read algorithm string length
-    let algorithmLength = Int(UInt32(bigEndian: bytes[offset..<offset+4].withUnsafeBytes { $0.load(as: UInt32.self) }))
-    offset += 4 + algorithmLength
-
-    // Return the rest as key data
-    guard offset < bytes.count else { return Data() }
-    return Data(bytes[offset...])
+private func extractKeyData(from blob: Data) -> Data {
+    var buffer = ByteBuffer(bytes: blob)
+    guard readYubiKeySSHString(&buffer) != nil else { return Data() }
+    return Data(buffer.readableBytesView)
 }
 
-/// Write ECDSA key data to buffer
+/// Read both SSH strings before writing so a truncated point cannot leave a partial key.
 private func writeECDSAKeyData(to buffer: inout ByteBuffer, keyData: Data, curveId: String) -> Int {
-    var offset = 0
-    let bytes = [UInt8](keyData)
-    var written = 0
+    var key = ByteBuffer(bytes: keyData)
+    guard readYubiKeySSHString(&key) != nil,
+          let point = readYubiKeySSHString(&key) else { return 0 }
 
-    // Read curve identifier string from key data
-    if bytes.count > 4 {
-        let curveLength = Int(UInt32(bigEndian: bytes[offset..<offset+4].withUnsafeBytes { $0.load(as: UInt32.self) }))
-        offset += 4
-
-        if offset + curveLength <= bytes.count {
-            // Write curve identifier
-            written += writeYubiKeySSHStringBytes(&buffer, curveId)
-            offset += curveLength
-
-            // Read and write the EC point
-            if offset + 4 <= bytes.count {
-                let pointLength = Int(UInt32(bigEndian: bytes[offset..<offset+4].withUnsafeBytes { $0.load(as: UInt32.self) }))
-                offset += 4
-
-                if offset + pointLength <= bytes.count {
-                    let pointData = Data(bytes[offset..<offset+pointLength])
-                    written += writeYubiKeySSHData(&buffer, pointData)
-                }
-            }
-        }
-    }
-
-    // Fallback: just write the raw key data if parsing failed
-    if written == 0 {
-        buffer.writeBytes(keyData)
-        return keyData.count
-    }
-
+    var written = writeYubiKeySSHData(&buffer, Data(curveId.utf8))
+    written += writeYubiKeySSHData(&buffer, Data(point.readableBytesView))
     return written
 }
 
@@ -106,7 +70,7 @@ struct YubiKeyRSAPublicKey: NIOSSHPublicKeyProtocol, Hashable, Sendable {
     init(reference: YubiKeyReference) {
         self.algorithm = reference.algorithm
         self.publicKeyBlob = reference.publicKeyBlob
-        self.keyData = extractKeyData(from: reference.publicKeyBlob, algorithm: reference.algorithm)
+        self.keyData = extractKeyData(from: reference.publicKeyBlob)
     }
 
     func isValidSignature<D: DataProtocol>(_ signature: NIOSSHSignatureProtocol, for data: D) -> Bool {
@@ -184,7 +148,7 @@ struct YubiKeyECDSAP256PublicKey: NIOSSHPublicKeyProtocol, Hashable, Sendable {
     init(reference: YubiKeyReference) {
         self.algorithm = reference.algorithm
         self.publicKeyBlob = reference.publicKeyBlob
-        self.keyData = extractKeyData(from: reference.publicKeyBlob, algorithm: reference.algorithm)
+        self.keyData = extractKeyData(from: reference.publicKeyBlob)
     }
 
     func isValidSignature<D: DataProtocol>(_ signature: NIOSSHSignatureProtocol, for data: D) -> Bool {
@@ -260,7 +224,7 @@ struct YubiKeyECDSAP384PublicKey: NIOSSHPublicKeyProtocol, Hashable, Sendable {
     init(reference: YubiKeyReference) {
         self.algorithm = reference.algorithm
         self.publicKeyBlob = reference.publicKeyBlob
-        self.keyData = extractKeyData(from: reference.publicKeyBlob, algorithm: reference.algorithm)
+        self.keyData = extractKeyData(from: reference.publicKeyBlob)
     }
 
     func isValidSignature<D: DataProtocol>(_ signature: NIOSSHSignatureProtocol, for data: D) -> Bool {
@@ -336,7 +300,7 @@ struct YubiKeyEd25519PublicKey: NIOSSHPublicKeyProtocol, Hashable, Sendable {
     init(reference: YubiKeyReference) {
         self.algorithm = reference.algorithm
         self.publicKeyBlob = reference.publicKeyBlob
-        self.keyData = extractKeyData(from: reference.publicKeyBlob, algorithm: reference.algorithm)
+        self.keyData = extractKeyData(from: reference.publicKeyBlob)
     }
 
     func isValidSignature<D: DataProtocol>(_ signature: NIOSSHSignatureProtocol, for data: D) -> Bool {
@@ -533,7 +497,7 @@ struct YubiKeyMLDSAPublicKey<Variant: YubiKeyMLDSAVariant>: NIOSSHPublicKeyProto
 
     init(reference: YubiKeyReference) {
         self.publicKeyBlob = reference.publicKeyBlob
-        self.keyData = extractKeyData(from: reference.publicKeyBlob, algorithm: reference.algorithm)
+        self.keyData = extractKeyData(from: reference.publicKeyBlob)
     }
 
     func isValidSignature<D: DataProtocol>(_ signature: NIOSSHSignatureProtocol, for data: D) -> Bool {
@@ -765,14 +729,6 @@ private func readYubiKeySSHString(_ buffer: inout ByteBuffer) -> ByteBuffer? {
         return nil
     }
     return buffer.readSlice(length: Int(length))
-}
-
-@discardableResult
-private func writeYubiKeySSHStringBytes(_ buffer: inout ByteBuffer, _ string: String) -> Int {
-    let data = string.data(using: .utf8) ?? Data()
-    var written = buffer.writeInteger(UInt32(data.count))
-    written += buffer.writeBytes(data)
-    return written
 }
 
 @discardableResult

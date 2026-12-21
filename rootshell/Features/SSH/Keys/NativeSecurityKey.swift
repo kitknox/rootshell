@@ -343,8 +343,7 @@ nonisolated struct NativeSecurityKey: Sendable, Identifiable {
                 guard key.isValidSignature(sig, for: signed) else { throw SecurityKeyFailure.invalid }
                 raw = sig.rawRepresentation
             }
-            SSHAgentWriter.appendMPInt(raw.prefix(raw.count / 2), to: &inner)
-            SSHAgentWriter.appendMPInt(raw.suffix(raw.count / 2), to: &inner)
+            inner = SSHAgentWriter.ecdsaSignature(fromRaw: raw)
         }
         var writer = SSHAgentWriter()
         writer.writeString(algorithm.rawValue)

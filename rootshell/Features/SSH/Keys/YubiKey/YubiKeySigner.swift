@@ -323,7 +323,7 @@ final class YubiKeySigner {
         }
 
         // Format signature for SSH
-        return formatSSHSignature(signature, algorithm: algorithm, flags: flags)
+        return try formatSSHSignature(signature, algorithm: algorithm, flags: flags)
     }
 
     // MARK: - PIV Prehashed Signing (for GPG agent forwarding)
@@ -1253,108 +1253,33 @@ final class YubiKeySigner {
         _ rawSignature: Data,
         algorithm: YubiKeyAlgorithm,
         flags: UInt32
-    ) -> ByteBuffer {
-        var buffer = ByteBufferAllocator().buffer(capacity: 256)
-
-        // Determine algorithm name
-        let algorithmName: String
+    ) throws -> ByteBuffer {
+        var writer = SSHAgentWriter()
         switch algorithm {
         case .rsa2048, .rsa4096:
-            algorithmName = (flags & 4 != 0) ? "rsa-sha2-512" : "rsa-sha2-256"
-        case .ecdsaP256:
-            algorithmName = "ecdsa-sha2-nistp256"
-        case .ecdsaP384:
-            algorithmName = "ecdsa-sha2-nistp384"
-        case .ed25519:
-            algorithmName = "ssh-ed25519"
-        case .mldsa44, .mldsa65, .mldsa87:
-            algorithmName = algorithm.sshKeyTypeString
+            writer.writeString((flags & 4 != 0) ? "rsa-sha2-512" : "rsa-sha2-256")
+        default:
+            writer.writeString(algorithm.sshKeyTypeString)
         }
 
-        // Write algorithm name
-        writeSSHStringToBuffer(&buffer, algorithmName)
-
-        // Write signature blob
         switch algorithm {
         case .ecdsaP256, .ecdsaP384:
-            // ECDSA signatures need to be converted from DER to SSH format
-            let sshSignature = convertECDSASignatureToSSH(rawSignature)
-            writeSSHBufferToBuffer(&buffer, sshSignature)
+            // Let Crypto validate the DER sequence and both integers for this curve.
+            let raw: Data
+            do {
+                if algorithm == .ecdsaP256 {
+                    raw = try P256.Signing.ECDSASignature(derRepresentation: rawSignature).rawRepresentation
+                } else {
+                    raw = try P384.Signing.ECDSASignature(derRepresentation: rawSignature).rawRepresentation
+                }
+            } catch {
+                throw YubiKeyError.signingFailed("Invalid ECDSA signature")
+            }
+
+            writer.writeString(SSHAgentWriter.ecdsaSignature(fromRaw: raw))
         default:
-            writeSSHBufferToBuffer(&buffer, rawSignature)
+            writer.writeString(rawSignature)
         }
-
-        return buffer
-    }
-
-    private func convertECDSASignatureToSSH(_ derSignature: Data) -> Data {
-        // ECDSA DER signature: SEQUENCE { INTEGER r, INTEGER s }
-        // SSH format: mpint r + mpint s
-
-        guard derSignature.count > 6,
-              derSignature[0] == 0x30 else {
-            return derSignature
-        }
-
-        var index = 2  // Skip SEQUENCE tag and length
-
-        // Read r
-        guard derSignature[index] == 0x02 else { return derSignature }
-        index += 1
-        let rLength = Int(derSignature[index])
-        index += 1
-        let r = derSignature.subdata(in: index..<index+rLength)
-        index += rLength
-
-        // Read s
-        guard derSignature[index] == 0x02 else { return derSignature }
-        index += 1
-        let sLength = Int(derSignature[index])
-        index += 1
-        let s = derSignature.subdata(in: index..<index+sLength)
-
-        // Build SSH format
-        var sshSignature = Data()
-        writeSSHMPInt(&sshSignature, r)
-        writeSSHMPInt(&sshSignature, s)
-
-        return sshSignature
-    }
-
-    // MARK: - Wire Format Helpers (ByteBuffer)
-
-    private func writeSSHStringToBuffer(_ buffer: inout ByteBuffer, _ string: String) {
-        let data = string.data(using: .utf8) ?? Data()
-        buffer.writeInteger(UInt32(data.count))
-        buffer.writeBytes(data)
-    }
-
-    private func writeSSHBufferToBuffer(_ buffer: inout ByteBuffer, _ data: Data) {
-        buffer.writeInteger(UInt32(data.count))
-        buffer.writeBytes(data)
-    }
-
-    // MARK: - Wire Format Helpers (Data - for ECDSA conversion)
-
-    private func writeSSHMPInt(_ buffer: inout Data, _ data: Data) {
-        var bytes = [UInt8](data)
-
-        // Remove leading zeros
-        while bytes.count > 1 && bytes[0] == 0 {
-            bytes.removeFirst()
-        }
-
-        // Add leading zero if high bit is set
-        if let first = bytes.first, first & 0x80 != 0 {
-            bytes.insert(0, at: 0)
-        }
-
-        writeSSHBuffer(&buffer, Data(bytes))
-    }
-
-    private func writeSSHBuffer(_ buffer: inout Data, _ data: Data) {
-        var length = UInt32(data.count).bigEndian
-        buffer.append(Data(bytes: &length, count: 4))
-        buffer.append(data)
+        return ByteBuffer(bytes: writer.data)
     }
 }

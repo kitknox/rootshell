@@ -462,6 +462,15 @@ nonisolated struct SSHAgentWriter {
         data.append(value)
     }
 
+    /// Convert a decoded, fixed-width ECDSA r || s pair to two SSH mpints.
+    static func ecdsaSignature(fromRaw raw: Data) -> Data {
+        let width = raw.count / 2
+        var signature = Data()
+        appendMPInt(raw.prefix(width), to: &signature)
+        appendMPInt(raw.suffix(width), to: &signature)
+        return signature
+    }
+
     static func appendMPInt(_ value: Data, to data: inout Data) {
         var bytes = Array(value)
         while bytes.first == 0, bytes.count > 1 {
