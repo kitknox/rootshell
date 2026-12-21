@@ -12,7 +12,7 @@ import Foundation
 import Combine
 @preconcurrency import NIOCore
 @preconcurrency import NIOPosix
-import os.log
+import os
 
 /// TCP server for accepting MCP client connections
 /// Based on patterns from PortForwardManager.LocalForwardListener
@@ -208,9 +208,8 @@ nonisolated final class MCPClientConnection: @unchecked Sendable {
     let id: UUID
     private let channel: Channel
 
-    /// Callback for received messages - set by MCPServer on MainActor
-    /// Access synchronized via channel's event loop
-    private var _onMessage: (@Sendable (Data) -> Void)?
+    /// Set on the main actor, read on the NIO event loop.
+    private let onMessage = OSAllocatedUnfairLock<(@Sendable (Data) -> Void)?>(initialState: nil)
 
     init(id: UUID, channel: Channel) {
         self.id = id
@@ -219,7 +218,7 @@ nonisolated final class MCPClientConnection: @unchecked Sendable {
 
     /// Set the message handler (called from MainActor context)
     func setMessageHandler(_ handler: @escaping @Sendable (Data) -> Void) {
-        _onMessage = handler
+        onMessage.withLock { $0 = handler }
     }
 
     /// Send data to the client
@@ -241,7 +240,8 @@ nonisolated final class MCPClientConnection: @unchecked Sendable {
 
     /// Receive data from the handler (called from NIO event loop)
     func receive(_ data: Data) {
-        _onMessage?(data)
+        // Called outside the lock so a handler can't deadlock against setMessageHandler.
+        onMessage.withLock { $0 }?(data)
     }
 }
 

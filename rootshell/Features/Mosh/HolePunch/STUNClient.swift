@@ -157,11 +157,11 @@ final class STUNClient {
     ) async throws -> DiscoveryResult {
         Self.logger.debug("Querying STUN server \(server.host):\(server.port)")
 
-        // Create UDP endpoint
-        let endpoint = NWEndpoint.hostPort(
-            host: NWEndpoint.Host(server.host),
-            port: NWEndpoint.Port(rawValue: UInt16(server.port))!
-        )
+        // Custom servers come from settings, so the port may be out of range.
+        guard let rawPort = UInt16(exactly: server.port), rawPort != 0, let port = NWEndpoint.Port(rawValue: rawPort) else {
+            throw STUNError.connectionFailed(reason: "Invalid port \(server.port)")
+        }
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(server.host), port: port)
 
         // Configure UDP parameters with IP version constraint
         // This forces Network.framework to use IPv4 or IPv6 exclusively

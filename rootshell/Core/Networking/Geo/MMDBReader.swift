@@ -461,17 +461,22 @@ struct MMDBReader: Sendable {
             throw MMDBReaderError.invalidDatabase("metadata is not a map")
         }
 
-        guard let nodeCount = map["node_count"]?.unsignedIntegerValue,
-              let recordSize = map["record_size"]?.unsignedIntegerValue,
-              let ipVersion = map["ip_version"]?.unsignedIntegerValue,
+        guard let rawNodeCount = map["node_count"]?.unsignedIntegerValue,
+              let rawRecordSize = map["record_size"]?.unsignedIntegerValue,
+              let rawIPVersion = map["ip_version"]?.unsignedIntegerValue,
               let databaseType = map["database_type"]?.stringValue else {
             throw MMDBReaderError.invalidDatabase("missing metadata fields")
         }
+        guard let nodeCount = UInt32(exactly: rawNodeCount),
+              let recordSize = Int(exactly: rawRecordSize),
+              let ipVersion = Int(exactly: rawIPVersion) else {
+            throw MMDBReaderError.invalidDatabase("metadata field out of range")
+        }
 
         return MMDBMetadata(
-            nodeCount: UInt32(nodeCount),
-            recordSize: Int(recordSize),
-            ipVersion: Int(ipVersion),
+            nodeCount: nodeCount,
+            recordSize: recordSize,
+            ipVersion: ipVersion,
             databaseType: databaseType,
             buildEpoch: map["build_epoch"]?.unsignedIntegerValue
         )

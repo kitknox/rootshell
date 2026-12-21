@@ -529,7 +529,8 @@ final class ToolbarLayoutEditorController: UIViewController {
         revealedToken = pulse.token
         // Off the SwiftUI update this is called from, which may not change state.
         Task { @MainActor [weak self] in
-            guard let self, let section = self.manager.section(holding: pulse.slot, in: self.context) else { return }
+            guard let self, self.isViewLoaded,
+                  let section = self.manager.section(holding: pulse.slot, in: self.context) else { return }
             if self.collapsed.contains(section) {
                 self.setCollapsed(false, section)
                 // The list around the editor takes a moment to grow to its new height.
@@ -542,7 +543,7 @@ final class ToolbarLayoutEditorController: UIViewController {
     }
 
     private func scrollToAndFlash(_ item: Item) {
-        guard let indexPath = dataSource.indexPath(for: item) else { return }
+        guard isViewLoaded, let indexPath = dataSource.indexPath(for: item) else { return }
         collectionView.layoutIfNeeded()
         guard let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else { return }
         var ancestor = collectionView.superview
