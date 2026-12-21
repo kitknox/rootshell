@@ -321,9 +321,7 @@ enum SessionDiscoveryParser {
 
         // Extract and parse tmux section
         if (!skipTmuxSessions || discoverTmuxBindings),
-           let tmuxStart = output.range(of: "::TMUX_START_\(nonce)::"),
-           let tmuxEnd = output.range(of: "::TMUX_END_\(nonce)::") {
-            let tmuxOutput = String(output[tmuxStart.upperBound..<tmuxEnd.lowerBound])
+           let tmuxOutput = section("TMUX", in: output, nonce: nonce) {
             if !skipTmuxSessions {
                 tmuxSessions = TmuxDiscoveryParser.parse(output: tmuxOutput)
             }
@@ -334,9 +332,7 @@ enum SessionDiscoveryParser {
 
         // Extract and parse zellij section
         if (!skipZellijSessions || discoverZellijBindings),
-           let zellijStart = output.range(of: "::ZELLIJ_START_\(nonce)::"),
-           let zellijEnd = output.range(of: "::ZELLIJ_END_\(nonce)::") {
-            let zellijOutput = String(output[zellijStart.upperBound..<zellijEnd.lowerBound])
+           let zellijOutput = section("ZELLIJ", in: output, nonce: nonce) {
             if !skipZellijSessions {
                 zellijSessions = ZellijDiscoveryParser.parse(output: zellijOutput)
             }
@@ -347,24 +343,19 @@ enum SessionDiscoveryParser {
 
         // Extract and parse herdr section
         if !skipHerdrSessions,
-           let herdrStart = output.range(of: "::HERDR_START_\(nonce)::"),
-           let herdrEnd = output.range(of: "::HERDR_END_\(nonce)::") {
-            let herdrOutput = String(output[herdrStart.upperBound..<herdrEnd.lowerBound])
+           let herdrOutput = section("HERDR", in: output, nonce: nonce) {
             herdrSessions = HerdrDiscoveryParser.parse(output: herdrOutput)
         }
 
         // Extract and parse zmx section
         if !skipZmxSessions,
-           let zmxStart = output.range(of: "::ZMX_START_\(nonce)::"),
-           let zmxEnd = output.range(of: "::ZMX_END_\(nonce)::") {
-            let zmxOutput = String(output[zmxStart.upperBound..<zmxEnd.lowerBound])
+           let zmxOutput = section("ZMX", in: output, nonce: nonce) {
             zmxSessions = ZmxDiscoveryParser.parse(output: zmxOutput)
         }
 
         var herdrCoreInstalled = false
-        if let start = output.range(of: "::HC_START_\(nonce)::"),
-           let end = output.range(of: "::HC_END_\(nonce)::"), start.upperBound <= end.lowerBound {
-            herdrCoreInstalled = output[start.upperBound..<end.lowerBound].contains("::HC:INSTALLED::")
+        if let hcOutput = section("HC", in: output, nonce: nonce) {
+            herdrCoreInstalled = hcOutput.contains("::HC:INSTALLED::")
         }
 
         let rexSessions = RexDiscoveryParser.parse(output: output, nonce: nonce)
@@ -378,6 +369,13 @@ enum SessionDiscoveryParser {
             rex: rexSessions,
             swipeBindings: swipeBindings
         )
+    }
+
+    /// Text between a section's START and the first END after it; a stray earlier END would trap the slice.
+    private static func section(_ name: String, in output: String, nonce: String) -> String? {
+        guard let start = output.range(of: "::\(name)_START_\(nonce)::"),
+              let end = output.range(of: "::\(name)_END_\(nonce)::", range: start.upperBound..<output.endIndex) else { return nil }
+        return String(output[start.upperBound..<end.lowerBound])
     }
 
     private static func merge(
