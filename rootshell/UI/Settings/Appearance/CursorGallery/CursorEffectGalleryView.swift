@@ -290,7 +290,8 @@ struct CursorStageAmbience: View {
     static func glowColor(effect: CursorEffect, look: CursorStageLook, time: Double) -> PreviewRGB {
         let chips = effect.swatches(cursor: look.cursor, aurora: look.aurora)
         guard chips.count > 1 else { return chips.first ?? look.cursor }
-        let position = (time * 0.35).truncatingRemainder(dividingBy: 1) * Double(chips.count)
+        // Staggered Reduce Motion stills sit at negative times; floor keeps the index in range.
+        let position = (time * 0.35 - floor(time * 0.35)) * Double(chips.count)
         let index = Int(position) % chips.count
         let blend = position - floor(position)
         return chips[index].mix(chips[(index + 1) % chips.count], PreviewKit.ease(blend))
