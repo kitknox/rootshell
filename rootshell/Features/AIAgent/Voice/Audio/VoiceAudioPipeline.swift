@@ -227,7 +227,8 @@ final class VoiceAudioPipeline {
         pcmData.withUnsafeBytes { rawBuffer in
             guard let src = rawBuffer.baseAddress else { return }
             if let dest = srcBuffer.int16ChannelData?[0] {
-                memcpy(dest, src, pcmData.count)
+                // Whole samples only: an odd trailing byte would overrun the buffer.
+                memcpy(dest, src, srcFrameCount * MemoryLayout<Int16>.size)
             }
         }
 
@@ -393,10 +394,11 @@ final class VoiceAudioPipeline {
         guard sampleCount > 0 else { return 0 }
 
         return pcmData.withUnsafeBytes { rawBuffer -> Float in
-            guard let ptr = rawBuffer.bindMemory(to: Int16.self).baseAddress else { return 0 }
+            // Data slices can start at an odd address, so read unaligned.
             var sum: Float = 0
             for i in 0..<sampleCount {
-                let sample = Float(ptr[i]) / Float(Int16.max)
+                let raw = rawBuffer.loadUnaligned(fromByteOffset: i * MemoryLayout<Int16>.size, as: Int16.self)
+                let sample = Float(raw) / Float(Int16.max)
                 sum += sample * sample
             }
             let rms = sqrt(sum / Float(sampleCount))
