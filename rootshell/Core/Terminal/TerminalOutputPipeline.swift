@@ -199,20 +199,11 @@ final class TerminalOutputPipeline {
     func makeSessionOutputSink(
         useOutputCoalescer: Bool,
         keepsReplaysWhole: Bool = false,
-        terminalUUID: UUID,
         noteGatewayInboundBytes: @escaping @Sendable (Int) -> Void
     ) -> @Sendable (Data) -> Void {
         let outputCoalescer: TerminalOutputCoalescer? = useOutputCoalescer ? self.outputCoalescer : nil
         let bufferedWriter = self.bufferedWriter
         let scrollbackRestoreOutputGate = self.scrollbackRestoreOutputGate
-        struct PersistenceNotifyState {
-            var pending = false
-            var lastNotifiedUptimeNs: UInt64 = 0
-        }
-        let persistenceNotifyState = OSAllocatedUnfairLock(initialState: PersistenceNotifyState())
-        // ScrollbackPersistenceManager already debounces saves by 2s; throttling
-        // the MainActor wakeup to 250ms avoids spawning a Task on every keystroke echo.
-        let persistenceThrottleNs: UInt64 = 250_000_000
         // A new session starts with its connection progress on screen. The
         // sink keeps its session's id: output of a replaced session can still
         // arrive and must not count as the new one's.
@@ -244,24 +235,6 @@ final class TerminalOutputPipeline {
                 outputCoalescer.enqueue(data, onWritten: mark)
             } else {
                 scrollbackRestoreOutputGate.writeOrBuffer(data, to: bufferedWriter, onWritten: mark)
-            }
-
-            guard !Ghostty.isAppBackgroundedAtomic else { return }
-
-            let nowNs = DispatchTime.now().uptimeNanoseconds
-            let shouldSpawn = persistenceNotifyState.withLock { state -> Bool in
-                guard !state.pending else { return false }
-                guard nowNs &- state.lastNotifiedUptimeNs >= persistenceThrottleNs else { return false }
-                state.pending = true
-                state.lastNotifiedUptimeNs = nowNs
-                return true
-            }
-            guard shouldSpawn else { return }
-
-            Task { @MainActor in
-                persistenceNotifyState.withLock { $0.pending = false }
-                guard !Ghostty.isAppBackgroundedAtomic else { return }
-                ScrollbackPersistenceManager.shared.notifyOutputReceived(terminalUUID: terminalUUID)
             }
         }
     }

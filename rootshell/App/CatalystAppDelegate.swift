@@ -874,6 +874,7 @@ class CatalystAppDelegate: AppDelegate {
 
     func applicationWillTerminate(_ application: UIApplication) {
         persistCatalystStateAndWindowGeometry(reason: "terminate")
+        ScrollbackPersistenceManager.shared.flushForTermination()
 
         #if STANDALONE
         // Destroy the visor scene on clean termination so the OS never

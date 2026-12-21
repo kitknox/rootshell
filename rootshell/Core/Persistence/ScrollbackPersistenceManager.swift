@@ -33,11 +33,9 @@ final class ScrollbackPersistenceManager {
     /// Maximum file size before truncation (10 MB)
     private nonisolated static let maxFileSize = 10 * 1024 * 1024
 
-    /// Debounce interval after output stops before saving
-    private let debounceDuration: TimeInterval = 2.0
-
-    /// Periodic save interval as fallback for continuous output
-    private let periodicInterval: TimeInterval = 30.0
+    /// Checkpoint active terminals once a minute. Backgrounding and finalization
+    /// also save immediately, regardless of the foreground timer.
+    private let periodicInterval: TimeInterval = 60
 
     /// Orphan file age threshold before cleanup (72 hours)
     private let orphanAgeThreshold: TimeInterval = 72 * 3600
@@ -49,8 +47,10 @@ final class ScrollbackPersistenceManager {
     }
 
     private var registeredTerminals: [UUID: TerminalRef] = [:]
-    private var outputDebounceTasks: [UUID: Task<Void, Never>] = [:]
     private var periodicTimer: Timer?
+    /// Join at dispatch time, including saves still queued by BackgroundStatePersistence.
+    /// Any of these batches can capture a newer screen and supersede the quit save.
+    let pendingSaves = DispatchGroup()
     private var lifecycleObservers: [NSObjectProtocol] = []
 
     /// Saves gather on the main actor and capture and write off it, so they
@@ -118,7 +118,7 @@ final class ScrollbackPersistenceManager {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.handleDidEnterBackground()
+                    self?.stopPeriodicTimer()
                 }
             }
         )
@@ -159,26 +159,9 @@ final class ScrollbackPersistenceManager {
         // scene teardown is still in flight and is the terminal's last.
         registeredTerminals.removeValue(forKey: uuid)
         Self.lastSaves.withLock { $0[uuid] = nil }
-        outputDebounceTasks[uuid]?.cancel()
-        outputDebounceTasks.removeValue(forKey: uuid)
 
         if registeredTerminals.isEmpty {
             stopPeriodicTimer()
-        }
-    }
-
-    // MARK: - Save Triggers
-
-    /// Called when a terminal receives output. Starts/resets debounce timer.
-    func notifyOutputReceived(terminalUUID uuid: UUID) {
-        guard Self.isEnabled else { return }
-        guard registeredTerminals[uuid] != nil else { return }
-
-        outputDebounceTasks[uuid]?.cancel()
-        outputDebounceTasks[uuid] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled, let self else { return }
-            self.saveInBackground(self.gatherRefs(for: [uuid], skippingUnchanged: true))
         }
     }
 
@@ -280,6 +263,8 @@ final class ScrollbackPersistenceManager {
         let rows: UInt16
         let totalRows: UInt
         let snapshotParseTarget: UInt64?
+        // Restore suppresses the shell prompt only if the saved screen has
+        // one. Never persist a newer prompt flag independently of its screen.
         let isAtPrompt: Bool
         // Read again right after the capture: see `resamplingModes`.
         var isAlternate: Bool
@@ -302,21 +287,12 @@ final class ScrollbackPersistenceManager {
     /// Gather terminal references for background save. MainActor, no I/O.
     /// The app-background save leaves `skippingUnchanged` off: a reset or a
     /// resize can change the screen without changing the cached inputs.
-    /// Also cancels pending debounce tasks since the caller will perform a full save.
     /// Marks gathered surfaces as in-flight to prevent premature free by cleanup().
     func gatherTerminalRefs(skippingUnchanged: Bool = false) -> [BackgroundTerminalRef] {
         guard Self.isEnabled else { return [] }
-        outputDebounceTasks.values.forEach { $0.cancel() }
-        outputDebounceTasks.removeAll()
-        return gatherRefs(for: Array(registeredTerminals.keys), skippingUnchanged: skippingUnchanged)
-    }
-
-    /// Terminals whose screen may differ from their saved files, retained
-    /// for the background save.
-    private func gatherRefs(for uuids: [UUID], skippingUnchanged: Bool) -> [BackgroundTerminalRef] {
         var refs: [BackgroundTerminalRef] = []
-        for uuid in uuids {
-            guard let terminal = registeredTerminals[uuid]?.terminal,
+        for (uuid, ref) in registeredTerminals {
+            guard let terminal = ref.terminal,
                   let contents = terminal.persistableTerminalContents,
                   let registration = Self.saveOrder.registration(of: uuid),
                   let surface = terminal.surface else { continue }
@@ -375,6 +351,18 @@ final class ScrollbackPersistenceManager {
         return refs
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// Catalyst can quit without backgrounding. Drain all scrollback batches
+    /// before tearing down scenes, with a single deadline for the whole group.
+    func flushForTermination() {
+        stopPeriodicTimer()
+        saveInBackground(gatherTerminalRefs())
+        if pendingSaves.wait(timeout: .now() + 2) == .timedOut {
+            Self.logger.warning("Timed out saving scrollback during termination")
+        }
+    }
+    #endif
+
     /// Captures, encrypts and writes `refs` off the main actor.
     private func saveInBackground(_ refs: [BackgroundTerminalRef]) {
         guard !refs.isEmpty else { return }
@@ -386,7 +374,7 @@ final class ScrollbackPersistenceManager {
             Self.clearInFlightSurfaces(refs)
             return
         }
-        Task.detached(priority: .utility) {
+        DispatchQueue.global(qos: .utility).async(group: pendingSaves) {
             for ref in refs {
                 Self.saveScrollbackInBackground(ref: ref, encryptionKey: key)
             }
@@ -549,12 +537,6 @@ final class ScrollbackPersistenceManager {
     private func stopPeriodicTimer() {
         periodicTimer?.invalidate()
         periodicTimer = nil
-    }
-
-    private func handleDidEnterBackground() {
-        outputDebounceTasks.values.forEach { $0.cancel() }
-        outputDebounceTasks.removeAll()
-        stopPeriodicTimer()
     }
 
     private func periodicSave() {

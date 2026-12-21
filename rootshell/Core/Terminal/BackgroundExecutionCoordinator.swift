@@ -77,7 +77,8 @@ enum BackgroundStatePersistence {
             MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(id) }
         })
 
-        BackgroundPersistenceQueue.queue.async {
+        let pendingSaves = encryptionKey == nil ? nil : ScrollbackPersistenceManager.shared.pendingSaves
+        BackgroundPersistenceQueue.queue.async(group: pendingSaves) {
             defer { endSaveTask() }
             let persistStart = CFAbsoluteTimeGetCurrent()
             LifecycleDebugLogger.shared.criticalCheckpoint("\(label).persist.start", ms: nil, [

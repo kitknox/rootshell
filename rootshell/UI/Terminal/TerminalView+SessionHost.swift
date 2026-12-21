@@ -60,7 +60,6 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
         let base = outputPipeline.makeSessionOutputSink(
             useOutputCoalescer: shouldUseOutputCoalescer,
             keepsReplaysWhole: isRexPane,
-            terminalUUID: uuid,
             noteGatewayInboundBytes: { [weak self] byteCount in
                 guard let self else { return }
                 let ownerKey = self.tmuxGatewayOwnerKey
