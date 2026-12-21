@@ -241,9 +241,18 @@ enum BackupImporter {
         let existingNames = Set(themeManager.customThemes.map { $0.name.lowercased() })
         var restored = 0
         var skipped = 0
-        let errors: [String] = []
+        var errors: [String] = []
 
         for entry in backup.themes {
+            // Same rule the editor and import sheet enforce; the name is a file name.
+            switch themeManager.validateName(entry.theme.name) {
+            case .empty, .containsPathSeparator:
+                errors.append("Theme \"\(entry.theme.name)\": invalid name")
+                continue
+            default:
+                break
+            }
+
             if existingNames.contains(entry.theme.name.lowercased()) {
                 skipped += 1
                 continue
