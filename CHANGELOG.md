@@ -3,6 +3,68 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-199 - December 21, 2026
+
+### Post-Quantum SSH Keys on YubiKey
+
+- **Generate recommended SSH key set** now supports post-quantum SSH on YubiKey 4 and 5. It pairs hardware P-384 with ML-DSA-87. Firmware 5.7 also supports Ed25519 paired with ML-DSA-44.
+- On **firmware 6**, the set pairs hardware ML-DSA-44 with Ed25519. A separate P-384 key works with older servers.
+- rootshell creates the second signature in memory using a seed sealed on the YubiKey and protected by your PIN.
+- Import **yubikey-agent 0.2** keys from **Keys on YubiKey** without resetting the device. Turn on yubikey-agent compatibility in **New Key** to use a new key in both apps.
+
+### Language Servers on iPhone and iPad
+
+- The **file manager’s editor** now uses the same language servers as Helix and Vim. Open the `</>` menu for Completion, Quick Help, Go to Definition, References, Rename, and Format.
+- A **6 MB editor package** adds Zig, shell, Lua, Ruby, TOML, HTML, CSS, JSON, and YAML alongside TypeScript, C/C++, Python, Go, Swift, and Rust.
+
+### Rex and Rootplex
+
+- rootshell supports **API revisions 31 through 57** of Rex and Rootplex.
+- **Browse Files in Split** opens the server’s files beside the current pane. You can now drop folders to upload them. Pasted text arrives in a single paste.
+- You once again have **one minute** to undo closing a pane, window, or session.
+
+### iPhone Duo and Floating Panes
+
+- On the **iPhone Duo front display**, sheet buttons and actions for the floating tab sidebar appear in the side rail. Switching tabs shows a small pill below the camera.
+- **Floating panes** have a simpler title bar with Minimize, a menu that includes Dock Pane, and Close. You can keep using Wide View with floating panes open.
+
+### Keyboard on iPhone and iPad
+
+- In **full-screen apps**, swipe down to hide the keyboard and tap to bring it back. To disable the gesture, turn off **Hide Keyboard in Full-Screen Apps**.
+- **Letter Prediction** works on every layout with a system dictionary. Thanks to @o-borovets.
+
+### iOS Local Shell
+
+- **Git** now handles options, paths, and revisions like standard Git, with matching output and exit codes. New commands include `restore`, `grep`, `ls-tree`, and `merge-base`.
+- Fixed cases where **Git could lose work** when stashing a single path, merging over an untracked file, or cleaning a folder containing ignored files.
+- Tabs share **one command history**. Esc no longer swallows subsequent keystrokes, and `printf` writes octal and hex escapes as raw bytes.
+- In lists joined by `;`, `&&`, or `||`, each **command substitution** (`$(...)`) runs with its own command. Large output no longer hangs the shell, and Ctrl-C stops the entire line.
+- Runaway recursion stops with an error. Long pastes are much faster, and running `git` from an rc file no longer freezes the shell.
+- Fixed crashes in `printf`, `sleep`, `shift`, arithmetic, `git`, `mtr`, `croc`, `nc`, `wol`, `ping`, `telnet`, `rf`, and rc files.
+
+### Software Updates on Mac
+
+- In the **direct download** version, go to Settings > General > Software Updates to choose **Off**, **Notify Me**, or **Install on Quit** and set how often to check for updates. Thanks to @jvanderen1.
+
+### SSH and Mosh
+
+- **SFTP, scp, tunnels, and Merry** can use a saved password on hosts that only allow keyboard-interactive authentication. Merry also displays SSH challenge prompts.
+- rootshell no longer automatically saves passwords entered at a terminal `ssh` prompt. Deleted passwords stay deleted.
+- SSH reads attached option values such as `-p2222` the same way OpenSSH does. Concurrent agent signing requests no longer hang.
+- **Mosh** drops forged packets, oversized resize requests, and updates it can’t decode.
+
+### Security
+
+- A crafted backup can no longer modify files outside the fonts folder. Transfers using **scp wildcards** and drag-and-drop stay within the destination folder.
+- `rf` quotes the path it passes to your editor. **Sanitized HAR exports** now also redact API keys, tokens, and credentials in URLs.
+
+### Other Fixes
+
+- **Clipboard history and scrollback** survive temporary Keychain outages. On Mac, quitting saves the latest scrollback.
+- Large JSON bodies in **HTTP Capture** and relative server paths in the file manager no longer freeze the app.
+- Fixed crashes involving empty theme names, nested `.promptrc.toml` files, malformed SSH, YubiKey, and GPG data, and kubeconfig CA bundles.
+- Fixed crashes involving tmux, zellij, and herdr output, mouse reports, MCP requests, Mosh ports, Ctrl with accented letters, and voice playback.
+
 ## 1.0.20-198 - December 19, 2026
 
 ### iOS Local Shell Developer Tools
