@@ -176,7 +176,7 @@ final class RFLayout {
 
         parentRegion = TUIRegion(row: currentRow, col: 0, width: parentW, height: bodyHeight)
         currentRegion = TUIRegion(row: currentRow, col: parentW + 1, width: currentW, height: bodyHeight)
-        previewRegion = TUIRegion(row: currentRow, col: separator2Col + 1, width: cols - separator2Col - 1, height: bodyHeight)
+        previewRegion = TUIRegion(row: currentRow, col: separator2Col + 1, width: max(0, cols - separator2Col - 1), height: bodyHeight)
     }
 }
 

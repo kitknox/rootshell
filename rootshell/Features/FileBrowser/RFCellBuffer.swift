@@ -145,6 +145,7 @@ final class RFCellBuffer {
 
     /// Fill a rectangular region with a cell.
     func fill(row: Int, col: Int, width: Int, height: Int, cell: TUICell = .empty) {
+        guard width > 0, height > 0, row < rows, col < cols else { return }
         for r in row..<min(row + height, rows) {
             guard r >= 0 else { continue }
             for c in col..<min(col + width, cols) {
