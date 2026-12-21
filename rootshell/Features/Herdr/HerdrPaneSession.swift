@@ -428,8 +428,10 @@ nonisolated final class HerdrOutputRouter: @unchecked Sendable {
     /// is relative to the scrolling region, and setting DECOM homes the
     /// cursor, so it has to be positioned after the modes, in their terms.
     static func cursorPosition(for snapshot: HerdrControl.TerminalSnapshot) -> (row: Int, column: Int) {
-        var row = snapshot.cursor.y + 1
-        var column = snapshot.cursor.x + 1
+        // Server-supplied: clamp so `+ 1` can't trap on a hostile value.
+        let limit = Int(UInt16.max) - 1
+        var row = min(max(snapshot.cursor.y, 0), limit) + 1
+        var column = min(max(snapshot.cursor.x, 0), limit) + 1
         let state = snapshot.state_ansi
         guard state.contains("\u{1b}[?6h") else { return (row, column) }
         if let top = lastMargin(in: state, final: "r") {
