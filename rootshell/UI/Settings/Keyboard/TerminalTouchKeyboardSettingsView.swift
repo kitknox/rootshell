@@ -19,7 +19,8 @@ struct TerminalTouchKeyboardSettingsView: View {
     @State private var previewFloating = false
     /// Enabled layouts the device has no dictionary for: Letter Prediction does nothing on those.
     /// Found once the screen is up, since asking loads each dictionary.
-    @State private var layoutsWithoutDictionary: [Model.Layout] = []
+    @State private var layoutsFoundWithoutDictionary: [Model.Layout] = []
+    private var layoutsWithoutDictionary: [Model.Layout] { enabledLayouts.filter(layoutsFoundWithoutDictionary.contains) }
     /// Counts returns to the app: a dictionary can arrive while it is away.
     @State private var activations = 0
 
@@ -64,7 +65,7 @@ struct TerminalTouchKeyboardSettingsView: View {
         .navigationTitle("Terminal Keyboard")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: enabledLayouts.map(\.rawValue) + [String(activations)]) {
-            layoutsWithoutDictionary = enabledLayouts.filter(\.predictionDictionaries.isEmpty)
+            layoutsFoundWithoutDictionary = enabledLayouts.filter(\.predictionDictionaries.isEmpty)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             activations += 1
