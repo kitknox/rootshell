@@ -134,7 +134,7 @@ struct CaptureBodyViewer: View {
     private func viewer(for mode: Mode, data: Data) -> some View {
         switch mode {
         case .tree: CaptureJSONTree(data: data, format: kind == .plist ? .plist : .json)
-        case .pretty: CaptureCodeView(text: CaptureJSONFormatter.pretty(String(decoding: data, as: UTF8.self)), language: .json)
+        case .pretty: CapturePrettyJSON(data: data)
         case .preview:
             CaptureHTMLPreview(data: data, mimeType: contentType ?? "text/html")
                 .frame(minHeight: 320)
@@ -194,51 +194,24 @@ struct CaptureShareItem: Identifiable {
 
 // MARK: - JSON
 
-enum CaptureJSONFormatter {
-    /// Re-indents JSON without parsing, so key order and number formatting survive.
-    static func pretty(_ text: String, indent: String = "  ") -> String {
-        var out = ""
-        out.reserveCapacity(text.count + text.count / 4)
-        var level = 0
-        var inString = false
-        var escaped = false
-        var pendingEmpty = false
-        for ch in text {
-            if inString {
-                out.append(ch)
-                if escaped { escaped = false } else if ch == "\\" { escaped = true } else if ch == "\"" { inString = false }
-                continue
-            }
-            if pendingEmpty {
-                pendingEmpty = false
-                if ch == "}" || ch == "]" {
-                    out.append(ch)
-                    continue
-                }
-                out.append("\n" + String(repeating: indent, count: level))
-            }
-            switch ch {
-            case "\"":
-                inString = true
-                out.append(ch)
-            case "{", "[":
-                out.append(ch)
-                level += 1
-                pendingEmpty = true
-            case "}", "]":
-                level = max(0, level - 1)
-                out.append("\n" + String(repeating: indent, count: level) + String(ch))
-            case ",":
-                out.append(",\n" + String(repeating: indent, count: level))
-            case ":":
-                out.append(": ")
-            case " ", "\n", "\r", "\t":
-                break
-            default:
-                out.append(ch)
+private struct CapturePrettyJSON: View {
+    let data: Data
+    @State private var text: String?
+
+    var body: some View {
+        Group {
+            if let text {
+                CaptureCodeView(text: text, language: .json)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 80)
             }
         }
-        return out
+        .task(id: data) {
+            text = nil
+            let formatted = await CaptureJSONFormatter.pretty(data)
+            guard !Task.isCancelled else { return }
+            text = formatted
+        }
     }
 }
 
