@@ -490,7 +490,8 @@ final class RFInputParser {
         guard parts.count == 3,
               let buttonCode = Int(parts[0]),
               let col1 = Int(parts[1]),
-              let row1 = Int(parts[2]) else { return nil }
+              let row1 = Int(parts[2]),
+              col1 >= 1, row1 >= 1 else { return nil }
 
         // Convert to 0-indexed
         let col = col1 - 1
