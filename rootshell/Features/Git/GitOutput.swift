@@ -50,6 +50,86 @@ struct GitOutput: @unchecked Sendable {
     func writeDirect(_ text: String) {
         write(text)
     }
+
+    /// Runs `body` against a scratch output and returns what it wrote with
+    /// "\n" line endings, and without colour unless `stripStyle` is false.
+    static func capture(stripStyle: Bool = true, _ body: (inout GitOutput) throws -> Void) rethrows -> String {
+        final class Box: @unchecked Sendable { var text = "" }
+        let box = Box()
+        var out = GitOutput(write: { box.text += $0 })
+        try body(&out)
+        out.flush()
+        var text = box.text.replacingOccurrences(of: "\r\n", with: "\n")
+        if stripStyle {
+            text = text.replacingOccurrences(of: "\u{1b}\\[[0-9;]*m", with: "", options: .regularExpression)
+        }
+        return text
+    }
+}
+
+/// The diagnostic stream (stderr) of the git subcommand running on this
+/// thread. Lets a command keep hints and errors out of piped stdout.
+nonisolated enum GitDiagnostics {
+    private static let key = "com.rootshell.git.diagnostics"
+    private static let closedKey = "com.rootshell.git.outputClosed"
+    private static let terminalKey = "com.rootshell.git.terminal"
+
+    /// Set once a write to stdout fails (the pager quit); long walks stop then.
+    static var isOutputClosed: Bool {
+        get { Thread.current.threadDictionary[closedKey] as? Bool ?? false }
+        set { Thread.current.threadDictionary[closedKey] = newValue }
+    }
+
+    private static let directoryKey = "com.rootshell.git.workingDirectory"
+
+    /// The shell directory of the running command, for commands whose entry
+    /// point does not receive it.
+    static var workingDirectory: String? {
+        get { Thread.current.threadDictionary[directoryKey] as? String }
+        set { Thread.current.threadDictionary[directoryKey] = newValue }
+    }
+
+    private static let rawKey = "com.rootshell.git.rawOutput"
+
+    /// Byte-exact stdout for file contents, when the caller provides one.
+    static func installRaw(_ write: (@Sendable (UnsafeRawBufferPointer) -> Void)?) {
+        Thread.current.threadDictionary[rawKey] = write.map(RawBox.init)
+    }
+
+    /// Writes object contents untouched. Without a raw stream the bytes go
+    /// through `fallback` as text with terminal line endings.
+    static func writeRaw(_ bytes: UnsafeRawBufferPointer, fallback: (String) -> Void) {
+        if let box = Thread.current.threadDictionary[rawKey] as? RawBox {
+            box.write(bytes)
+        } else {
+            let text = String(decoding: bytes, as: UTF8.self)
+            fallback(text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n"))
+        }
+    }
+
+    private nonisolated final class RawBox {
+        let write: @Sendable (UnsafeRawBufferPointer) -> Void
+        init(_ write: @escaping @Sendable (UnsafeRawBufferPointer) -> Void) { self.write = write }
+    }
+
+    /// Whether stdout is the terminal, for defaults git ties to a tty.
+    static var isTerminal: Bool {
+        get { Thread.current.threadDictionary[terminalKey] as? Bool ?? true }
+        set { Thread.current.threadDictionary[terminalKey] = newValue }
+    }
+
+    static func install(_ write: (@Sendable (String) -> Void)?) {
+        Thread.current.threadDictionary[key] = write.map(OutputBox.init)
+    }
+
+    /// Writes `text` to stderr, or to `fallback` outside a dispatched command.
+    static func write(_ text: String, fallback: (String) -> Void) {
+        if let box = Thread.current.threadDictionary[key] as? OutputBox {
+            box.write(text)
+        } else {
+            fallback(text)
+        }
+    }
 }
 
 #endif

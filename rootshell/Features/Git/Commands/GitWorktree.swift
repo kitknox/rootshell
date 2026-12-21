@@ -115,10 +115,11 @@ enum GitWorktree: GitSubcommand {
                 }
             }
             let shortHash = oidShortString(&headOid)
-            out.raw(path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+            // Drop only the trailing slash; the leading one is part of the path.
+            out.raw(path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path)
             out.raw("  \(GitStyle.fg(GitStyle.hash, shortHash))")
             if !headBranch.isEmpty {
-                out.raw("  [\(GitStyle.fg(GitStyle.branch, headBranch))]")
+                out.raw(" [\(GitStyle.fg(GitStyle.branch, headBranch))]")
             }
             out.line()
         }

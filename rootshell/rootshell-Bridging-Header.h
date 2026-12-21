@@ -52,6 +52,7 @@ static inline void rootshell_cancel_command(ios_command_t *command, const void *
 #if !TARGET_OS_MACCATALYST
 #include <libgit2/git2.h>
 #include <libgit2/git2/sys/errors.h>
+#include <libgit2/git2/sys/config.h>
 #include "Features/Git/GitSSHTransportBridge.h"
 #include "Features/Git/GitTailnetStream.h"
 #endif

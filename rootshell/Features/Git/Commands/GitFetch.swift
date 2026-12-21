@@ -2,11 +2,39 @@
 
 import Foundation
 
-/// `git fetch [<remote>]` — fetch from a remote with progress.
+/// `git fetch`: download objects and refs from another repository.
 enum GitFetch: GitProgressSubcommand {
     static var helpText: String {
-        "usage: git fetch [<options>] [<remote>]\r\n\r\n    Download objects and refs from a remote repository\r\n\r\nOptions:\r\n    -p, --prune          Remove remote-tracking refs that no longer exist on the remote\r\n    -q, --quiet          Suppress status and progress output\r\n    --progress           Force progress output\r\n    --no-progress        Suppress progress output\r\n"
+        """
+        usage: git fetch [<options>] [<repository> [<refspec>...]]\r
+               git fetch [<options>] --all\r
+        \r
+            Download objects and refs from another repository\r
+        \r
+        Options:\r
+            --all                Fetch from all remotes\r
+            -p, --prune          Remove remote-tracking refs that no longer exist on the remote\r
+            -t, --tags           Fetch all tags\r
+            --no-tags            Do not fetch tags\r
+            --depth <n>          Limit history to <n> commits\r
+            --unshallow          Convert a shallow repository to a complete one\r
+            -f, --force          Allow non-fast-forward updates of local refs\r
+            --dry-run            Show what would be done, without making any changes\r
+            -q, --quiet          Suppress status and progress output\r
+            --progress           Force progress output\r
+            --no-progress        Suppress progress output\r
+
+        """
     }
+
+    static let optionSpec = [
+        "all", "p|prune", "no-prune", "t|tags", "no-tags", "q|quiet", "v|verbose", "dry-run", "depth=",
+        "unshallow", "f|force", "progress", "no-progress", "multiple", "j|jobs=", "recurse-submodules=?",
+        "no-recurse-submodules", "u|update-head-ok", "atomic", "k|keep", "prune-tags", "a|append",
+        "shallow-since=", "refetch", "auto-gc", "no-auto-gc", "write-fetch-head", "no-write-fetch-head",
+        "4|ipv4", "6|ipv6", "set-upstream",
+    ]
+    private static let options = GitOptions(optionSpec)
 
     static func run(
         repo: OpaquePointer?,
@@ -17,167 +45,119 @@ enum GitFetch: GitProgressSubcommand {
         progressDefault: Bool
     ) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
+        let parsed = try options.parse(args)
+        let names = parsed.positional + parsed.paths
 
-        // Parse args
-        var remoteName = "origin"
-        var prune = false
+        var remotes: [String]
         var refspecs: [String] = []
-        var positional: [String] = []
-        var progressControl = GitProgressControl()
-
-        var i = 0
-        while i < args.count {
-            if progressControl.consume(args[i]) {
-                i += 1
-                continue
+        if parsed.has("all") {
+            guard names.isEmpty else {
+                throw GitError.invalidArguments("fetch --all does not take a repository argument")
             }
-            switch args[i] {
-            case "--prune", "-p": prune = true
-            default:
-                if !args[i].hasPrefix("-") {
-                    positional.append(args[i])
-                }
+            remotes = GitRemoteSupport.remoteNames(repo: repo)
+        } else if let first = names.first {
+            remotes = [first]
+            refspecs = Array(names.dropFirst())
+        } else {
+            guard let remote = GitRemoteSupport.defaultRemote(repo: repo) else {
+                throw GitError.invalidArguments(
+                    "No remote repository specified; please specify either a URL or a\n"
+                    + "remote name from which new revisions should be fetched")
             }
-            i += 1
+            remotes = [remote]
         }
 
-        if let first = positional.first {
-            remoteName = first
-            refspecs = Array(positional.dropFirst())
-        }
-
-        // Look up the remote
-        var remote: OpaquePointer?
-        try lg2Check(git_remote_lookup(&remote, repo, remoteName), "failed to lookup remote '\(remoteName)'")
-        guard let remote else { return 1 }
-        defer { git_remote_free(remote) }
-
-        let url = git_remote_url(remote).map { String(cString: $0) } ?? remoteName
-        if !progressControl.quiet {
-            statusOutput("Fetching \(GitStyle.fg(GitStyle.remote, remoteName)) (\(url))...\r\n")
-        }
-
-        // Set up fetch options with progress
-        var fetchOpts = git_fetch_options()
-        git_fetch_options_init(&fetchOpts, UInt32(GIT_FETCH_OPTIONS_VERSION))
-
-        if prune {
-            fetchOpts.prune = GIT_FETCH_PRUNE
-        }
-
-        let reporter = GitProgressReporter(
-            enabled: progressControl.isEnabled(default: progressDefault),
-            cols: cols,
-            output: statusOutput
-        )
-        let ctx = FetchProgressContext(reporter: reporter)
-        let ctxPtr = Unmanaged.passRetained(ctx).toOpaque()
-
-        fetchOpts.callbacks.transfer_progress = { stats, payload in
-            guard let stats, let payload else { return 0 }
-            let ctx = Unmanaged<FetchProgressContext>.fromOpaque(payload).takeUnretainedValue()
-
-            let total = stats.pointee.total_objects
-            let received = stats.pointee.received_objects
-            let indexed = stats.pointee.indexed_objects
-            let bytes = stats.pointee.received_bytes
-            let bytesStr = formatBytes(Int(bytes))
-
-            let totalDeltas = stats.pointee.total_deltas
-            let indexedDeltas = stats.pointee.indexed_deltas
-
-            if received < total {
-                ctx.reporter.report(
-                    phase: "Receiving", current: Int(received), total: Int(total),
-                    suffix: "  \(bytesStr)")
-            } else if !ctx.didFinishReceiving {
-                ctx.didFinishReceiving = true
-                ctx.reporter.report(
-                    phase: "Receiving", current: Int(total), total: Int(total),
-                    suffix: "  \(bytesStr)")
-            } else if totalDeltas > 0, indexedDeltas < totalDeltas {
-                ctx.reporter.report(
-                    phase: "Resolving deltas", current: Int(indexedDeltas), total: Int(totalDeltas))
-            } else if totalDeltas > 0, !ctx.didFinishDeltas {
-                ctx.didFinishDeltas = true
-                ctx.reporter.report(
-                    phase: "Resolving deltas", current: Int(totalDeltas), total: Int(totalDeltas))
-            } else if indexed < total {
-                ctx.reporter.report(
-                    phase: "Indexing", current: Int(indexed), total: Int(total))
-            } else if !ctx.didFinishIndexing {
-                ctx.didFinishIndexing = true
-                ctx.reporter.report(
-                    phase: "Indexing", current: Int(total), total: Int(total))
-            }
-
-            return 0
-        }
-        fetchOpts.callbacks.payload = ctxPtr
-
-        // Perform fetch
-        let result = withGitStrarray(refspecs) { refspecArray in
-            git_remote_fetch(remote, refspecArray, &fetchOpts, nil)
-        }
-
-        Unmanaged<FetchProgressContext>.fromOpaque(ctxPtr).release()
-
-        reporter.finish()
-
-        if result != 0 {
-            let err = git_error_last()?.pointee.message.map { String(cString: $0) } ?? "unknown error"
-            statusOutput(GitStyle.fg(GitStyle.errorColor, "fatal: \(err)\r\n"))
-            return 128
-        }
-
-        // Show updated refs summary
-        if !progressControl.quiet {
-            try printRefUpdates(repo: repo, remoteName: remoteName, output: statusOutput)
-        }
-
-        if !progressControl.quiet {
-            statusOutput(GitStyle.fg(GitStyle.success, "\(GitStyle.checkIcon) Fetch complete\r\n"))
+        for remote in remotes {
+            if parsed.has("all"), !parsed.has("quiet") { statusOutput("Fetching \(remote)\r\n") }
+            _ = try perform(repo: repo, remoteName: remote, refspecs: refspecs, parsed: parsed, cols: cols,
+                            statusOutput: statusOutput, progressDefault: progressDefault)
         }
         return 0
     }
 
-    private static func printRefUpdates(repo: OpaquePointer, remoteName: String, output: @escaping @Sendable (String) -> Void) throws {
-        // List remote tracking refs
-        var refIter: OpaquePointer?
-        let pattern = "refs/remotes/\(remoteName)/*"
-        guard git_reference_iterator_glob_new(&refIter, repo, pattern) == 0, let refIter else { return }
-        defer { git_reference_iterator_free(refIter) }
+    /// Fetches from one remote and prints git's summary of what changed.
+    @discardableResult
+    static func perform(repo: OpaquePointer, remoteName: String, refspecs: [String], parsed: GitParsedArgs,
+                        cols: UInt16, statusOutput: @escaping @Sendable (String) -> Void,
+                        progressDefault: Bool) throws -> [GitRemoteSession.RefUpdate] {
+        var progress = GitProgressControl()
+        for option in parsed.options where ["quiet", "progress", "no-progress"].contains(option.name) {
+            _ = progress.consume("--" + option.name)
+        }
+        let (remote, _) = try GitRemoteSupport.open(repo: repo, remoteName)
+        defer { git_remote_free(remote) }
+        let url = git_remote_url(remote).map { String(cString: $0) } ?? remoteName
 
-        var ref: OpaquePointer?
-        var count = 0
-        while git_reference_next(&ref, refIter) == 0, let ref {
-            defer { git_reference_free(ref) }
-            count += 1
+        var fetchOptions = git_fetch_options()
+        git_fetch_options_init(&fetchOptions, UInt32(GIT_FETCH_OPTIONS_VERSION))
+        if let prune = parsed.options.last(where: { $0.name == "prune" || $0.name == "no-prune" }) {
+            fetchOptions.prune = prune.name == "prune" ? GIT_FETCH_PRUNE : GIT_FETCH_NO_PRUNE
+        }
+        if let tags = parsed.options.last(where: { $0.name == "tags" || $0.name == "no-tags" }) {
+            fetchOptions.download_tags = tags.name == "tags" ? GIT_REMOTE_DOWNLOAD_TAGS_ALL : GIT_REMOTE_DOWNLOAD_TAGS_NONE
+        }
+        if let depth = try parsed.int("depth") {
+            guard depth > 0, depth <= Int(Int32.max) else {
+                throw GitError.invalidArguments("depth \(depth) is not a positive number")
+            }
+            fetchOptions.depth = Int32(depth)
+        }
+        if parsed.has("unshallow") { fetchOptions.depth = Int32(GIT_FETCH_DEPTH_UNSHALLOW.rawValue) }
 
-            if count <= 10 {
-                let name = git_reference_shorthand(ref).map { String(cString: $0) } ?? ""
-                var oid = git_oid()
-                if git_reference_name_to_id(&oid, repo, git_reference_name(ref)) == 0 {
-                    let shortHash = oidShortString(&oid)
-                    output("  \(GitStyle.fg(GitStyle.hash, shortHash)) \(GitStyle.fg(GitStyle.remote, name))\r\n")
-                }
+        let reporter = GitProgressReporter(enabled: progress.isEnabled(default: progressDefault), cols: cols,
+                                           output: statusOutput)
+        let session = GitRemoteSession(reporter: reporter, quiet: progress.quiet, status: statusOutput)
+        session.install(into: &fetchOptions.callbacks)
+
+        if parsed.has("dry-run") {
+            let lines = try dryRun(repo: repo, remote: remote, remoteName: remoteName, url: url,
+                                   callbacks: fetchOptions.callbacks)
+            if !progress.quiet { for line in lines { statusOutput(line + "\r\n") } }
+            return []
+        }
+
+        // `-f` lets a named ref move backwards, like a leading "+".
+        let specs = refspecs.map { parsed.has("force") && !$0.hasPrefix("+") && $0.contains(":") ? "+\($0)" : $0 }
+        let result = withGitStrarray(specs) { array in
+            git_remote_fetch(remote, array, &fetchOptions, nil)
+        }
+        reporter.finish()
+        guard result == 0 else { throw GitRemoteSupport.transportFailure(url) }
+
+        if !progress.quiet {
+            let requested = refspecs.filter { !$0.contains(":") }
+            for line in GitRemoteSupport.fetchReport(repo: repo, url: url, updates: session.updates, requested: requested) {
+                statusOutput(line + "\r\n")
             }
         }
-
-        if count > 10 {
-            output(GitStyle.fg(GitStyle.dimColor, "  ... and \(count - 10) more refs\r\n"))
-        }
+        return session.updates
     }
-}
 
-/// Progress context for fetch callbacks.
-private final class FetchProgressContext: @unchecked Sendable {
-    let reporter: GitProgressReporter
-    var didFinishReceiving = false
-    var didFinishDeltas = false
-    var didFinishIndexing = false
-    init(reporter: GitProgressReporter) {
-        self.reporter = reporter
+    /// Compares the remote's branches with our tracking refs without downloading.
+    private static func dryRun(repo: OpaquePointer, remote: OpaquePointer, remoteName: String, url: String,
+                               callbacks: git_remote_callbacks) throws -> [String] {
+        var connect = git_remote_connect_options()
+        git_remote_connect_options_init(&connect, UInt32(GIT_REMOTE_CONNECT_OPTIONS_VERSION))
+        connect.callbacks = callbacks
+        guard git_remote_connect_ext(remote, GIT_DIRECTION_FETCH, &connect) == 0 else {
+            throw GitRemoteSupport.transportFailure(url)
+        }
+        defer { git_remote_disconnect(remote) }
+        var heads: UnsafeMutablePointer<UnsafePointer<git_remote_head>?>?
+        var count = 0
+        try lg2Check(git_remote_ls(&heads, &count, remote), "failed to list remote refs")
+
+        var updates: [GitRemoteSession.RefUpdate] = []
+        for index in 0..<count {
+            guard let head = heads?[index]?.pointee, let raw = head.name else { continue }
+            let name = String(cString: raw)
+            guard name.hasPrefix("refs/heads/") else { continue }
+            let local = "refs/remotes/\(remoteName)/" + name.dropFirst("refs/heads/".count)
+            var current = git_oid()
+            if git_reference_name_to_id(&current, repo, local) != 0 { current = git_oid() }
+            updates.append(.init(name: local, old: current, new: head.oid))
+        }
+        return GitRemoteSupport.fetchReport(repo: repo, url: url, updates: updates, requested: [])
     }
 }
 

@@ -2,165 +2,84 @@
 
 import Foundation
 
-/// `git for-each-ref [--sort=<key>] [--count=<count>] [<pattern>]` — list refs.
+/// `git for-each-ref`: output information on each ref.
 enum GitForEachRef: GitSubcommand {
     static var helpText: String {
-        "usage: git for-each-ref [<options>] [<pattern>...]\r\n\r\n    Output information on each ref\r\n\r\nOptions:\r\n    --sort <key>         Sort by a field name\r\n    --count <n>          Limit the number of refs to output\r\n"
+        """
+        usage: git for-each-ref [<options>] [<pattern>...]\r
+        \r
+            Output information on each ref\r
+        \r
+        Options:\r
+            --format=<format>    Fields to show, e.g. '%(refname:short) %(objectname:short)'\r
+            --sort=<key>         Sort by a field (prefix with - to reverse)\r
+            --count=<n>          Show only <n> matched refs\r
+            --points-at <object>, --contains <commit>, --no-contains <commit>\r
+            --merged [<commit>], --no-merged [<commit>]\r
+
+        """
     }
+
+    private static let options = GitOptions([
+        "format=", "sort=", "count=", "points-at=", "contains=?", "no-contains=?", "merged=?",
+        "no-merged=?", "ignore-case", "exclude=", "s|shell", "p|perl", "python", "tcl",
+        "color=?", "no-color", "omit-empty", "stdin",
+    ])
 
     static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
-
-        // Parse flags
-        var sortKey = "refname"
-        var maxCount = Int.max
-        var patterns: [String] = []
-
-        var i = 0
-        while i < args.count {
-            switch args[i] {
-            case "--sort":
-                if i + 1 < args.count {
-                    sortKey = args[i + 1]
-                    i += 1
-                }
-            case "--count":
-                if i + 1 < args.count, let n = Int(args[i + 1]) {
-                    maxCount = n
-                    i += 1
-                }
-            default:
-                if args[i].hasPrefix("--sort=") {
-                    sortKey = String(args[i].dropFirst(7))
-                } else if args[i].hasPrefix("--count="), let n = Int(String(args[i].dropFirst(8))) {
-                    maxCount = n
-                } else if !args[i].hasPrefix("-") {
-                    patterns.append(args[i])
-                }
-            }
-            i += 1
-        }
-        if maxCount < 0 {
-            throw GitError.invalidArguments("invalid --count argument: `\(maxCount)'")
+        let parsed = try options.parse(GitOptions.attachingValues(
+            args, to: ["--merged", "--no-merged", "--contains", "--no-contains"]))
+        let count = try parsed.int("count")
+        if let count, count < 0 {
+            throw GitError.invalidArguments("invalid --count argument: `\(count)'")
         }
 
-        // Collect refs
-        var refs: [RefEntry] = []
-
-        var refIter: OpaquePointer?
-        let iterResult: Int32
-        if let pattern = patterns.first {
-            iterResult = git_reference_iterator_glob_new(&refIter, repo, pattern)
-        } else {
-            iterResult = git_reference_iterator_new(&refIter, repo)
+        var refs = GitRefs.list(repo: repo)
+        let patterns = parsed.positional + parsed.paths
+        refs = refs.filter { GitRefs.matches($0, patterns: patterns, short: false) }
+        let excluded = parsed.values("exclude")
+        if !excluded.isEmpty {
+            refs = refs.filter { !GitRefs.matches($0, patterns: excluded, short: false) }
         }
 
-        guard iterResult == 0, let refIter else {
-            output(GitStyle.fg(GitStyle.errorColor, "fatal: failed to iterate refs\r\n"))
-            return 1
+        func commit(_ option: String) throws -> git_oid? {
+            guard parsed.has(option) else { return nil }
+            return try GitRevisions.oid(repo: repo, parsed.value(option) ?? "HEAD")
         }
-        defer { git_reference_iterator_free(refIter) }
-
-        var ref: OpaquePointer?
-        while git_reference_next(&ref, refIter) == 0, let ref {
-            defer { git_reference_free(ref) }
-
-            let refName = git_reference_name(ref).map { String(cString: $0) } ?? ""
-
-            // Resolve to the final target OID
-            var resolved: OpaquePointer?
-            var oid = git_oid()
-            if git_reference_resolve(&resolved, ref) == 0, let resolved {
-                defer { git_reference_free(resolved) }
-                if let targetOid = git_reference_target(resolved) {
-                    oid = targetOid.pointee
-                }
-            } else if let directOid = git_reference_target(ref) {
-                oid = directOid.pointee
-            }
-
-            // Determine object type by peeling
-            var peeled: OpaquePointer?
-            var objType = "commit"
-            if git_reference_peel(&peeled, ref, GIT_OBJECT_ANY) == 0, let peeled {
-                let t = git_object_type(peeled)
-                objType = git_object_type2string(t).map { String(cString: $0) } ?? "commit"
-                git_object_free(peeled)
-            }
-
-            // Get commit date for date sorting
-            var commitTime: git_time_t = 0
-            var commit: OpaquePointer?
-            if git_commit_lookup(&commit, repo, &oid) == 0, let commit {
-                commitTime = git_commit_time(commit)
-                git_commit_free(commit)
-            }
-
-            refs.append(RefEntry(
-                refName: refName,
-                oid: oid,
-                objectType: objType,
-                commitTime: commitTime
-            ))
+        if let base = try commit("merged") {
+            refs = refs.filter { $0.commit.map { GitRefs.isAncestor(repo: repo, $0, of: base) } ?? false }
         }
-
-        // Sort
-        let descending = sortKey.hasPrefix("-")
-        let key = descending ? String(sortKey.dropFirst()) : sortKey
-
-        switch key {
-        case "creatordate", "committerdate", "date":
-            refs.sort { a, b in
-                descending ? a.commitTime > b.commitTime : a.commitTime < b.commitTime
-            }
-        default:
-            // Sort by refname
-            refs.sort { a, b in
-                descending ? a.refName > b.refName : a.refName < b.refName
+        if let base = try commit("no-merged") {
+            refs = refs.filter { $0.commit.map { !GitRefs.isAncestor(repo: repo, $0, of: base) } ?? false }
+        }
+        if let target = try commit("contains") {
+            refs = refs.filter { $0.commit.map { GitRefs.isAncestor(repo: repo, target, of: $0) } ?? false }
+        }
+        if let target = try commit("no-contains") {
+            refs = refs.filter { $0.commit.map { !GitRefs.isAncestor(repo: repo, target, of: $0) } ?? false }
+        }
+        if let pointsAt = parsed.value("points-at") {
+            var target = try GitRevisions.oid(repo: repo, pointsAt)
+            refs = refs.filter { ref in
+                var direct = ref.oid
+                var peeled = ref.commit ?? ref.oid
+                return git_oid_equal(&direct, &target) != 0 || git_oid_equal(&peeled, &target) != 0
             }
         }
+        try GitRefs.sort(&refs, keys: parsed.values("sort"), repo: repo)
+        if let count, count > 0 { refs = Array(refs.prefix(count)) }
 
-        // Limit output
-        let limited = refs.prefix(maxCount)
-
+        let format = parsed.value("format") ?? "%(objectname) %(objecttype)\t%(refname)"
+        let head = GitWorktreeStatus.branchInfo(repo: repo, aheadBehind: false).name.map { "refs/heads/\($0)" }
         var out = GitOutput(write: output)
-
-        for entry in limited {
-            var oid = entry.oid
-            let hashStr = oidFullString(&oid)
-
-            let color = colorForRef(entry.refName)
-
-            out.raw(GitStyle.fg(GitStyle.hash, hashStr))
-            out.raw(" ")
-            out.raw(GitStyle.fg(GitStyle.dimColor, entry.objectType.padding(toLength: 6, withPad: " ", startingAt: 0)))
-            out.raw(" ")
-            out.raw(GitStyle.fg(color, entry.refName))
-            out.line()
+        for ref in refs {
+            let line = GitRefs.format(format, ref: ref, repo: repo, head: head)
+            if line.isEmpty && parsed.has("omit-empty") { continue }
+            out.line(line)
         }
-
         out.flush()
         return 0
-    }
-
-    // MARK: - Helpers
-
-    private struct RefEntry {
-        let refName: String
-        var oid: git_oid
-        let objectType: String
-        let commitTime: git_time_t
-    }
-
-    private static func colorForRef(_ refName: String) -> GitStyle.Color {
-        if refName.hasPrefix("refs/heads/") {
-            return GitStyle.branch
-        } else if refName.hasPrefix("refs/tags/") {
-            return GitStyle.tag
-        } else if refName.hasPrefix("refs/remotes/") {
-            return GitStyle.remote
-        }
-        return GitStyle.dimColor
     }
 }
 

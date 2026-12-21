@@ -2,11 +2,37 @@
 
 import Foundation
 
-/// `git pull` — fetch from remote and merge into current branch.
+/// `git pull`: fetch from a remote and integrate into the current branch.
 enum GitPull: GitProgressSubcommand {
     static var helpText: String {
-        "usage: git pull [<options>] [<remote>]\r\n\r\n    Fetch from and merge with a remote repository\r\n\r\nOptions:\r\n    -p, --prune          Remove remote-tracking refs that no longer exist on the remote\r\n    -q, --quiet          Suppress fetch status and progress output\r\n    --progress           Force fetch progress output\r\n    --no-progress        Suppress fetch progress output\r\n"
+        """
+        usage: git pull [<options>] [<repository> [<refspec>]]\r
+        \r
+            Fetch from and integrate with another repository or a local branch\r
+        \r
+        Options:\r
+            -r, --rebase         Rebase the current branch on top of the upstream branch\r
+            --no-rebase          Merge the upstream branch (the default strategy)\r
+            --ff-only            Refuse to merge unless a fast-forward is possible\r
+            --no-ff, --squash, --no-commit, -X <option>\r
+                                 Passed on to git merge\r
+            --autostash          Stash local changes around a rebase\r
+            -p, --prune, -t, --tags, --depth <n>\r
+                                 Passed on to git fetch\r
+            -q, --quiet          Suppress status and progress output\r
+            --progress           Force progress output\r
+            --no-progress        Suppress progress output\r
+
+        """
     }
+
+    private static let mergeFlags = ["ff", "no-ff", "ff-only", "squash", "no-squash", "commit", "no-commit",
+                                     "no-edit", "allow-unrelated-histories", "stat", "no-stat"]
+    private static let options = GitOptions(GitFetch.optionSpec + mergeFlags.filter { $0 != "no-stat" } + [
+        "r|rebase=?", "no-rebase", "n|no-stat", "e|edit", "X|strategy-option=", "s|strategy=", "autostash",
+        "no-autostash", "S|gpg-sign=?", "no-gpg-sign", "signoff", "no-signoff", "log=?", "no-log",
+        "verify", "no-verify", "summary", "no-summary",
+    ])
 
     static func run(
         repo: OpaquePointer?,
@@ -17,163 +43,155 @@ enum GitPull: GitProgressSubcommand {
         progressDefault: Bool
     ) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
-
-        // Step 1: Fetch
-        let fetchResult = try GitFetch.run(
-            repo: repo,
-            args: args,
-            cols: cols,
-            output: output,
-            statusOutput: statusOutput,
-            progressDefault: progressDefault
-        )
-        if fetchResult != 0 {
-            return fetchResult
+        let parsed = try options.parse(args)
+        let names = parsed.positional + parsed.paths
+        guard names.count <= 2 else {
+            throw GitError.invalidArguments("pulling more than one branch at a time is not supported in this build")
+        }
+        let quiet = parsed.has("quiet")
+        let branch = GitWorktreeStatus.branchInfo(repo: repo, aheadBehind: false)
+        if git_repository_state(repo) == Int32(GIT_REPOSITORY_STATE_MERGE.rawValue) {
+            throw GitError.failed("You have not concluded your merge (MERGE_HEAD exists).\nhint: Please, commit your changes before merging.\nfatal: Exiting because of unfinished merge.")
         }
 
-        // Step 2: Determine upstream branch
-        var headRef: OpaquePointer?
-        guard git_repository_head(&headRef, repo) == 0, let headRef else {
-            statusOutput(GitStyle.fg(GitStyle.errorColor, "fatal: not on any branch, cannot pull\r\n"))
-            return 128
-        }
-        defer { git_reference_free(headRef) }
-
-        guard let branchNameC = git_reference_shorthand(headRef) else { return 1 }
-        let branchName = String(cString: branchNameC)
-
-        guard let mergeSource = mergeTargetFromFetchHead(repo: repo) else {
-            statusOutput(GitStyle.fg(GitStyle.errorColor, "fatal: no merge candidates found in FETCH_HEAD\r\n"))
-            return 1
+        let trackedRemote = branch.name.flatMap { GitRemoteSupport.configString(repo: repo, "branch.\($0).remote") }
+        let trackedMerge = branch.name.flatMap { GitRemoteSupport.configString(repo: repo, "branch.\($0).merge") }
+        guard let remoteName = names.first ?? trackedRemote ?? GitRemoteSupport.defaultRemote(repo: repo) else {
+            throw GitError.message(1,
+                "There is no tracking information for the current branch.\n"
+                + "Please specify which branch you want to merge with.\n"
+                + "See git-pull(1) for details.\n\n    git pull <remote> <branch>\n\n"
+                + "If you wish to set tracking information for this branch you can do so with:\n\n"
+                + "    git branch --set-upstream-to=<remote>/<branch> \(branch.name ?? "<branch>")\n")
         }
 
-        // Step 3: Resolve the remote branch's commit
-        var remoteOid = mergeSource.oid
+        let requested = names.count > 1 ? [names[1]] : []
+        try GitFetch.perform(repo: repo, remoteName: remoteName, refspecs: requested, parsed: parsed, cols: cols,
+                             statusOutput: statusOutput, progressDefault: progressDefault)
+        // Nothing was fetched, so there is nothing new to integrate.
+        if parsed.has("dry-run") { return 0 }
 
-        // Check if we're already up to date
-        var headOid = git_oid()
-        try lg2Check(git_reference_name_to_id(&headOid, repo, "HEAD"), "failed to resolve HEAD")
-
-        if git_oid_equal(&headOid, &remoteOid) != 0 {
-            output("Already up to date.\r\n")
-            return 0
-        }
-
-        // Step 4: Try fast-forward merge
-        var remoteCommit: OpaquePointer?
-        try lg2Check(git_commit_lookup(&remoteCommit, repo, &remoteOid), "failed to lookup remote commit")
-        guard let remoteCommit else { return 1 }
-        defer { git_commit_free(remoteCommit) }
-
-        // Check merge analysis
-        var analysis = GIT_MERGE_ANALYSIS_NONE
-        var preference = GIT_MERGE_PREFERENCE_NONE
-        var annotatedCommit: OpaquePointer?
-        try lg2Check(git_annotated_commit_lookup(&annotatedCommit, repo, &remoteOid), "failed to create annotated commit")
-        guard let annotatedCommit else { return 1 }
-        defer { git_annotated_commit_free(annotatedCommit) }
-
-        var commits: [OpaquePointer?] = [annotatedCommit]
-        _ = commits.withUnsafeMutableBufferPointer { buf in
-            git_merge_analysis(&analysis, &preference, repo, buf.baseAddress, 1)
-        }
-
-        if analysis.rawValue & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue != 0 {
-            output("Already up to date.\r\n")
-            return 0
-        }
-
-        if analysis.rawValue & GIT_MERGE_ANALYSIS_FASTFORWARD.rawValue != 0 {
-            // Fast-forward
-            let shortHash = oidShortString(&headOid)
-            let newShortHash = oidShortString(&remoteOid)
-            output("Updating \(GitStyle.fg(GitStyle.hash, shortHash))..\(GitStyle.fg(GitStyle.hash, newShortHash))\r\n")
-            output("Fast-forward\r\n")
-
-            // Checkout the target tree BEFORE updating HEAD.
-            // git_checkout_tree uses HEAD's tree as the baseline for diffing.
-            // If HEAD is moved first, baseline == target and no files get updated.
-            var remoteTree: OpaquePointer?
-            try lg2Check(git_commit_tree(&remoteTree, remoteCommit), "failed to get commit tree")
-            guard let remoteTree else { return 1 }
-            defer { git_tree_free(remoteTree) }
-
-            var opts = git_checkout_options()
-            git_checkout_options_init(&opts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
-            opts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
-            try lg2Check(git_checkout_tree(repo, remoteTree, &opts), "failed to checkout")
-
-            // Update HEAD to point to the remote commit.
-            // If this fails, roll back the checkout so the worktree stays
-            // consistent with HEAD rather than stranded ahead of it.
-            var newRef: OpaquePointer?
-            let refResult = git_reference_set_target(&newRef, headRef, &remoteOid, "pull: fast-forward")
-            if let newRef { git_reference_free(newRef) }
-
-            if refResult != 0 {
-                var headCommit: OpaquePointer?
-                git_commit_lookup(&headCommit, repo, &headOid)
-                if let headCommit {
-                    var oldTree: OpaquePointer?
-                    if git_commit_tree(&oldTree, headCommit) == 0, let oldTree {
-                        var rollbackOpts = git_checkout_options()
-                        git_checkout_options_init(&rollbackOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
-                        rollbackOpts.checkout_strategy = GIT_CHECKOUT_FORCE.rawValue
-                        git_checkout_tree(repo, oldTree, &rollbackOpts)
-                        git_tree_free(oldTree)
-                    }
-                    git_commit_free(headCommit)
-                }
-                try lg2Check(refResult, "failed to update HEAD")
+        // What to integrate: the named branch, or the one this branch tracks.
+        let remoteBranch: String
+        var target: String
+        if let named = requested.first {
+            remoteBranch = GitWorktreeStatus.shortRefName(named)
+            target = "FETCH_HEAD"
+        } else {
+            guard let trackedMerge, trackedRemote == remoteName || names.isEmpty else {
+                let current = branch.name ?? "<branch>"
+                throw GitError.message(1,
+                    "There is no tracking information for the current branch.\n"
+                    + "Please specify which branch you want to merge with.\n"
+                    + "See git-pull(1) for details.\n\n    git pull <remote> <branch>\n\n"
+                    + "If you wish to set tracking information for this branch you can do so with:\n\n"
+                    + "    git branch --set-upstream-to=\(remoteName)/<branch> \(current)\n")
             }
-
-            return 0
-        }
-
-        if analysis.rawValue & GIT_MERGE_ANALYSIS_NORMAL.rawValue != 0 {
-            // Normal merge required — delegate to git merge
-            let remoteBranchShort = mergeSource.displayName ?? "FETCH_HEAD"
-            output("Merging \(GitStyle.fg(GitStyle.branch, remoteBranchShort)) into \(GitStyle.fg(GitStyle.branch, branchName))...\r\n")
-            return try GitMerge.run(repo: repo, args: [remoteBranchShort], cols: cols, output: output)
-        }
-
-        statusOutput(GitStyle.fg(GitStyle.errorColor, "fatal: unable to determine merge strategy\r\n"))
-        return 1
-    }
-
-    private static func mergeTargetFromFetchHead(repo: OpaquePointer) -> (oid: git_oid, displayName: String?)? {
-        let box = FetchHeadSelection()
-        let payload = Unmanaged.passUnretained(box).toOpaque()
-
-        let result = git_repository_fetchhead_foreach(repo, { refName, _, oid, isMerge, payload in
-            guard let oid, let payload else { return 0 }
-            guard isMerge != 0 else { return 0 }
-
-            let selection = Unmanaged<FetchHeadSelection>.fromOpaque(payload).takeUnretainedValue()
-            selection.oid = oid.pointee
-            if let refName {
-                selection.displayName = String(cString: refName)
-                    .replacingOccurrences(of: "refs/heads/", with: "")
-                    .replacingOccurrences(of: "refs/remotes/", with: "")
+            remoteBranch = GitWorktreeStatus.shortRefName(trackedMerge)
+            target = "\(remoteName)/\(remoteBranch)"
+            guard GitRevisions.isRevision(repo: repo, target) else {
+                throw GitError.message(1,
+                    "Your configuration specifies to merge with the ref '\(trackedMerge)'\n"
+                    + "from the remote, but no such ref was fetched.")
             }
-            return 1
-        }, payload)
-
-        if result == GIT_ENOTFOUND.rawValue {
-            return nil
         }
 
-        guard let oid = box.oid else {
-            return nil
+        var theirs = try GitRevisions.oid(repo: repo, target)
+        var ours = git_oid()
+        let hasHead = git_reference_name_to_id(&ours, repo, "HEAD") == 0
+        if hasHead {
+            if git_oid_equal(&ours, &theirs) != 0 || git_graph_descendant_of(repo, &ours, &theirs) == 1 {
+                if !quiet { output("Already up to date.\r\n") }
+                return 0
+            }
+        }
+        let fastForward = !hasHead || git_graph_descendant_of(repo, &theirs, &ours) == 1
+
+        // --rebase or pull.rebase picks rebase; otherwise merge.
+        var rebase = GitRemoteSupport.configString(repo: repo, "pull.rebase").map { $0 == "true" || $0 == "merges" } ?? false
+        var decided = GitRemoteSupport.configString(repo: repo, "pull.rebase") != nil
+        var rebaseTyped = false
+        var fastForwardTyped: String?
+        for option in parsed.options {
+            switch option.name {
+            case "rebase":
+                rebase = option.value != "false"
+                rebaseTyped = true
+                decided = true
+            case "no-rebase":
+                rebase = false
+                rebaseTyped = true
+                decided = true
+            case "ff", "no-ff", "ff-only":
+                fastForwardTyped = option.name
+                decided = true
+            case "squash":
+                decided = true
+            default: break
+            }
+        }
+        let ffConfig = GitRemoteSupport.configString(repo: repo, "pull.ff")
+        if ffConfig != nil { decided = true }
+        // --ff-only wins over any rebase setting; pull.ff=only gives way
+        // only to a rebase asked for on the command line.
+        let fastForwardOnly = fastForwardTyped == "ff-only"
+            || (fastForwardTyped == nil && ffConfig == "only" && !rebaseTyped)
+        if fastForwardOnly {
+            rebase = false
+            if !fastForward {
+                GitDiagnostics.write(
+                    "hint: Diverging branches can't be fast-forwarded, you need to either:\r\n"
+                    + "hint:\r\nhint: \tgit merge --no-ff\r\nhint:\r\nhint: or:\r\nhint:\r\nhint: \tgit rebase\r\nhint:\r\n"
+                    + "hint: Disable this message with \"git config set advice.diverging false\"\r\n",
+                    fallback: statusOutput)
+                throw GitError.invalidArguments("Not possible to fast-forward, aborting.")
+            }
         }
 
-        return (oid, box.displayName)
+        if !fastForward && !decided {
+            GitDiagnostics.write(
+                "hint: You have divergent branches and need to specify how to reconcile them.\r\n"
+                + "hint: You can do so by running one of the following commands sometime before\r\n"
+                + "hint: your next pull:\r\n"
+                + "hint:\r\n"
+                + "hint:   git config pull.rebase false  # merge\r\n"
+                + "hint:   git config pull.rebase true   # rebase\r\n"
+                + "hint:   git config pull.ff only       # fast-forward only\r\n"
+                + "hint:\r\n"
+                + "hint: You can replace \"git config\" with \"git config --global\" to set a default\r\n"
+                + "hint: preference for all repositories. You can also pass --rebase, --no-rebase,\r\n"
+                + "hint: or --ff-only on the command line to override the configured default per\r\n"
+                + "hint: invocation.\r\n", fallback: statusOutput)
+            throw GitError.invalidArguments("Need to specify how to reconcile divergent branches.")
+        }
+
+        if rebase && !fastForward {
+            var rebaseArgs: [String] = []
+            if quiet { rebaseArgs.append("--quiet") }
+            if parsed.toggle("autostash", off: "no-autostash", default: false) { rebaseArgs.append("--autostash") }
+            for value in parsed.values("strategy-option") { rebaseArgs.append("-X\(value)") }
+            // FETCH_HEAD does not survive the rebase; name the commit itself.
+            rebaseArgs.append(target == "FETCH_HEAD" ? oidFullString(&theirs) : target)
+            return try GitRebase.run(repo: repo, workingDirectory: GitDiagnostics.workingDirectory, args: rebaseArgs, cols: cols, output: output)
+        }
+
+        var mergeArgs: [String] = []
+        for flag in mergeFlags where parsed.has(flag) { mergeArgs.append("--\(flag)") }
+        if fastForwardOnly, fastForwardTyped == nil { mergeArgs.append("--ff-only") }
+        if ffConfig == "false", fastForwardTyped == nil { mergeArgs.append("--no-ff") }
+        if quiet { mergeArgs.append("--quiet") }
+        for value in parsed.values("strategy-option") { mergeArgs.append("-X\(value)") }
+        if let strategy = parsed.value("strategy") { mergeArgs.append("--strategy=\(strategy)") }
+
+        // The message names the remote the commits came from.
+        let (remote, _) = try GitRemoteSupport.open(repo: repo, remoteName)
+        let url = git_remote_url(remote).map { String(cString: $0) } ?? remoteName
+        git_remote_free(remote)
+        var message = "Merge branch '\(remoteBranch)' of \(GitRemoteSupport.displayURL(url))"
+        if let current = branch.name, current != "main", current != "master" { message += " into \(current)" }
+        mergeArgs += ["-m", message, target == "FETCH_HEAD" ? oidFullString(&theirs) : target]
+        return try GitMerge.run(repo: repo, workingDirectory: GitDiagnostics.workingDirectory, args: mergeArgs, cols: cols, output: output)
     }
-}
-
-private final class FetchHeadSelection: @unchecked Sendable {
-    var oid: git_oid?
-    var displayName: String?
 }
 
 #endif

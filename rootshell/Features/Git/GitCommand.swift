@@ -48,7 +48,7 @@ final class GitCommand {
     private var isCancelled = false
 
     /// Subcommands that should use the pager by default.
-    private static let pagedSubcommands: Set<String> = ["diff", "log", "blame", "reflog"]
+    private static let pagedSubcommands: Set<String> = ["diff", "log", "blame", "reflog", "show"]
 
     /// Whether this command should buffer output for paging.
     var shouldPage: Bool {
@@ -78,6 +78,8 @@ final class GitCommand {
         let subcommand = config.subcommand
         let args = config.args
         let workDir = config.workingDirectory
+        let gitDir = config.gitDir
+        let configOverrides = config.configOverrides
         let termCols = cols
         let paging = shouldPage
 
@@ -101,35 +103,31 @@ final class GitCommand {
             defer { git_libgit2_shutdown() }
 
             let exitCode: Int32
-
-            if subcommand == "version" {
-                outputCb("git (libgit2 \(LIBGIT2_VERSION))\r\n")
-                exitCode = 0
-            } else {
-                do {
-                    exitCode = try GitCommandDispatch.run(
-                        subcommand: subcommand,
-                        workingDirectory: workDir,
-                        args: args,
-                        cols: termCols,
-                        output: outputCb,
-                        statusOutput: outputCb,
-                        progressDefault: true
-                    )
-                } catch let error as GitError {
-                    if case .editorNeeded(let request) = error {
-                        Self.logger.info("git \(subcommand) requesting editor for \(request.filePath)")
-                        Task { @MainActor [weak self] in
-                            self?.onEditorNeeded?(request)
-                        }
-                        return  // Don't call onComplete — editor flow handles completion
+            do {
+                exitCode = try GitCommandDispatch.run(
+                    subcommand: subcommand,
+                    workingDirectory: workDir,
+                    args: args,
+                    cols: termCols,
+                    output: outputCb,
+                    statusOutput: outputCb,
+                    progressDefault: true,
+                    gitDir: gitDir,
+                    configOverrides: configOverrides
+                )
+            } catch let error as GitError {
+                if case .editorNeeded(let request) = error {
+                    Self.logger.info("git \(subcommand) requesting editor for \(request.filePath)")
+                    Task { @MainActor [weak self] in
+                        self?.onEditorNeeded?(request)
                     }
-                    outputCb(error.styledDescription)
-                    exitCode = 1
-                } catch {
-                    outputCb(GitStyle.fg(GitStyle.errorColor, "fatal: \(error.localizedDescription)\r\n"))
-                    exitCode = 1
+                    return  // The editor flow completes the command instead.
                 }
+                outputCb(error.styledDescription)
+                exitCode = error.exitCode
+            } catch {
+                outputCb(GitStyle.fg(GitStyle.errorColor, "fatal: \(error.localizedDescription)\r\n"))
+                exitCode = 128
             }
 
             let code = exitCode

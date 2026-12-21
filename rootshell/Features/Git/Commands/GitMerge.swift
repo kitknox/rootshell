@@ -2,490 +2,388 @@
 
 import Foundation
 
-/// `git merge [<options>] <branch>` — merge a branch.
-enum GitMerge: GitSubcommand {
+/// `git merge`: join two development histories together.
+enum GitMerge: GitWorkingDirectorySubcommand {
     static var helpText: String {
-        "usage: git merge [<options>] <branch>\r\n\r\n    Join two or more development histories together\r\n\r\nOptions:\r\n    --no-commit          Perform the merge but don't create a commit\r\n    --no-ff              Create a merge commit even if fast-forward\r\n    --ff-only            Fail if not fast-forwardable\r\n    --squash             Squash commits into working tree\r\n    -m <msg>             Custom merge message\r\n    -X ours              Favor our side on conflicts\r\n    -X theirs            Favor their side on conflicts\r\n    --continue           Continue after conflict resolution\r\n    --abort              Abort the current merge operation\r\n"
+        """
+        usage: git merge [<options>] [<commit>]\r
+               git merge --abort\r
+               git merge --continue\r
+        \r
+            Join two or more development histories together\r
+        \r
+        Options:\r
+            --ff, --no-ff, --ff-only  Control fast-forwarding\r
+            --no-commit               Merge but stop before committing\r
+            --squash                  Stage the merged changes without a merge commit\r
+            -m, --message <msg>       Merge commit message\r
+            -X <option>               ours, theirs, ignore-space-change, patience, ...\r
+            -s ours                   Record the merge but keep our tree\r
+            --allow-unrelated-histories\r
+            --stat, -n, --no-stat     Show or hide the diffstat\r
+            -q, --quiet               Be quiet\r
+            --abort                   Abort the current merge\r
+            --continue                Conclude the merge after resolving conflicts\r
+
+        """
     }
 
-    static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+    private static let options = GitOptions([
+        "no-commit", "commit", "ff", "no-ff", "ff-only", "squash", "no-squash", "m|message=", "F|file=",
+        "e|edit", "no-edit", "X|strategy-option=", "s|strategy=", "q|quiet", "v|verbose", "stat",
+        "n|no-stat", "summary", "no-summary", "abort", "continue", "quit", "allow-unrelated-histories",
+        "no-verify", "verify", "S|gpg-sign=?", "no-gpg-sign", "log=?", "no-log", "signoff", "no-signoff",
+        "autostash", "no-autostash", "progress", "no-progress", "into-name=", "rerere-autoupdate",
+        "no-rerere-autoupdate", "overwrite-ignore", "no-overwrite-ignore",
+    ])
+
+    static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
+        let parsed = try options.parse(args)
+        let quiet = parsed.has("quiet")
+        func note(_ text: String) {
+            GitDiagnostics.write(text + "\r\n", fallback: output)
+        }
+        let merging = git_repository_state(repo) == Int32(GIT_REPOSITORY_STATE_MERGE.rawValue)
 
-        // Parse flags
-        var noCommit = false
-        var noFF = false
-        var ffOnly = false
-        var squash = false
-        var customMessage: String?
-        var fileFavor: git_merge_file_favor_t = GIT_MERGE_FILE_FAVOR_NORMAL
-        var branchName: String?
-
-        var i = 0
-        while i < args.count {
-            switch args[i] {
-            case "--no-commit": noCommit = true
-            case "--no-ff": noFF = true
-            case "--ff-only": ffOnly = true
-            case "--squash": squash = true
-            case "-m":
-                if i + 1 < args.count {
-                    customMessage = args[i + 1]
-                    i += 1
-                }
-            case "-X":
-                if i + 1 < args.count {
-                    switch args[i + 1] {
-                    case "ours": fileFavor = GIT_MERGE_FILE_FAVOR_OURS
-                    case "theirs": fileFavor = GIT_MERGE_FILE_FAVOR_THEIRS
-                    default: break
-                    }
-                    i += 1
-                }
-            case "--abort":
-                return try abortMerge(repo: repo, output: output)
-            case "--continue":
-                return try continueMerge(repo: repo, output: output)
-            default:
-                if !args[i].hasPrefix("-") {
-                    branchName = args[i]
-                }
+        if parsed.has("abort") {
+            guard merging else {
+                throw GitError.invalidArguments("There is no merge to abort (MERGE_HEAD missing).")
             }
-            i += 1
-        }
-
-        guard let branchName else {
-            output("usage: git merge [--no-commit] [--no-ff] [--ff-only] [--squash] [-m <msg>] <branch>\r\n")
-            return 1
-        }
-
-        // Resolve branch to annotated commit
-        var annotatedCommit: OpaquePointer?
-        annotatedCommit = try resolveToAnnotatedCommit(repo: repo, name: branchName)
-
-        guard let annotatedCommit else {
-            output(GitStyle.fg(GitStyle.errorColor, "fatal: '\(branchName)' does not point to a commit\r\n"))
-            return 1
-        }
-        defer { git_annotated_commit_free(annotatedCommit) }
-
-        // Perform merge analysis
-        var preference = GIT_MERGE_PREFERENCE_NONE
-        var analysis = GIT_MERGE_ANALYSIS_NONE
-
-        var theirHeads: OpaquePointer? = annotatedCommit
-        try withUnsafeMutablePointer(to: &theirHeads) { ptr in
-            try lg2Check(
-                git_merge_analysis(&analysis, &preference, repo, ptr, 1),
-                "failed to analyze merge"
-            )
-        }
-
-        // Already up to date
-        if analysis.rawValue & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue != 0 {
-            output("Already up to date.\r\n")
+            try abort(repo: repo)
             return 0
         }
-
-        // Fast-forward
-        if analysis.rawValue & GIT_MERGE_ANALYSIS_FASTFORWARD.rawValue != 0 {
-            if noFF {
-                // Force merge commit even though FF is possible
-                return try normalMerge(repo: repo, annotatedCommit: annotatedCommit,
-                                        branchName: branchName, noCommit: noCommit, squash: squash,
-                                        customMessage: customMessage, fileFavor: fileFavor, output: output)
-            }
-            return try fastForward(repo: repo, annotatedCommit: annotatedCommit, branchName: branchName, output: output)
-        }
-
-        // Normal merge
-        if analysis.rawValue & GIT_MERGE_ANALYSIS_NORMAL.rawValue != 0 {
-            if ffOnly {
-                output(GitStyle.fg(GitStyle.errorColor, "fatal: not possible to fast-forward, aborting.\r\n"))
-                return 128
-            }
-            return try normalMerge(repo: repo, annotatedCommit: annotatedCommit,
-                                    branchName: branchName, noCommit: noCommit, squash: squash,
-                                    customMessage: customMessage, fileFavor: fileFavor, output: output)
-        }
-
-        output(GitStyle.fg(GitStyle.errorColor, "fatal: merge analysis returned unexpected result\r\n"))
-        return 1
-    }
-
-    // MARK: - Resolve ref
-
-    private static func resolveToAnnotatedCommit(repo: OpaquePointer, name: String) throws -> OpaquePointer? {
-        var annotatedCommit: OpaquePointer?
-
-        // Try as branch ref first
-        var ref: OpaquePointer?
-        let fullRef = "refs/heads/\(name)"
-        if git_reference_lookup(&ref, repo, fullRef) == 0, let ref {
-            defer { git_reference_free(ref) }
-            var refOid = git_oid()
-            if git_reference_name_to_id(&refOid, repo, fullRef) == 0 {
-                try lg2Check(
-                    git_annotated_commit_lookup(&annotatedCommit, repo, &refOid),
-                    "failed to lookup commit for '\(name)'"
-                )
-                return annotatedCommit
-            }
-        }
-
-        // Try as remote tracking branch
-        let remoteRef = "refs/remotes/origin/\(name)"
-        if git_reference_lookup(&ref, repo, remoteRef) == 0, let ref {
-            defer { git_reference_free(ref) }
-            var refOid = git_oid()
-            if git_reference_name_to_id(&refOid, repo, remoteRef) == 0 {
-                try lg2Check(
-                    git_annotated_commit_lookup(&annotatedCommit, repo, &refOid),
-                    "failed to lookup commit for '\(name)'"
-                )
-                return annotatedCommit
-            }
-        }
-
-        // Try as arbitrary revision
-        var obj: OpaquePointer?
-        try lg2Check(git_revparse_single(&obj, repo, name), "failed to resolve '\(name)'")
-        guard let obj else { return nil }
-        defer { git_object_free(obj) }
-
-        let oid = git_object_id(obj)!
-        var mutableOid = oid.pointee
-        try lg2Check(
-            git_annotated_commit_lookup(&annotatedCommit, repo, &mutableOid),
-            "failed to lookup annotated commit"
-        )
-        return annotatedCommit
-    }
-
-    // MARK: - Fast-forward merge
-
-    private static func fastForward(repo: OpaquePointer, annotatedCommit: OpaquePointer, branchName: String, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
-        let targetOid = git_annotated_commit_id(annotatedCommit)!
-
-        // Get current HEAD for display
-        var headOid = git_oid()
-        git_reference_name_to_id(&headOid, repo, "HEAD")
-        let oldHash = oidShortString(&headOid)
-
-        var mutableTargetOid = targetOid.pointee
-        let newHash = oidShortString(&mutableTargetOid)
-
-        // Checkout the target tree
-        var targetCommit: OpaquePointer?
-        try lg2Check(git_commit_lookup(&targetCommit, repo, targetOid), "failed to lookup commit")
-        guard let targetCommit else { return 1 }
-        defer { git_commit_free(targetCommit) }
-
-        var tree: OpaquePointer?
-        try lg2Check(git_commit_tree(&tree, targetCommit), "failed to get tree")
-        guard let tree else { return 1 }
-        defer { git_tree_free(tree) }
-
-        var checkoutOpts = git_checkout_options()
-        git_checkout_options_init(&checkoutOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
-        checkoutOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
-
-        try lg2Check(git_checkout_tree(repo, tree, &checkoutOpts), "failed to checkout")
-
-        // Update HEAD
-        var headRef: OpaquePointer?
-        if git_repository_head(&headRef, repo) == 0, let headRef {
-            defer { git_reference_free(headRef) }
-            var newRef: OpaquePointer?
-            var oid = targetOid.pointee
-            try lg2Check(
-                git_reference_set_target(&newRef, headRef, &oid, "merge: fast-forward"),
-                "failed to update HEAD"
-            )
-            if let newRef { git_reference_free(newRef) }
-        }
-
-        output("Fast-forward\r\n")
-        output("  \(GitStyle.fg(GitStyle.hash, oldHash))..\(GitStyle.fg(GitStyle.hash, newHash))\r\n")
-        return 0
-    }
-
-    // MARK: - Normal merge
-
-    private static func normalMerge(repo: OpaquePointer, annotatedCommit: OpaquePointer, branchName: String, noCommit: Bool, squash: Bool, customMessage: String?, fileFavor: git_merge_file_favor_t, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
-        // Perform merge
-        var mergeOpts = git_merge_options()
-        git_merge_options_init(&mergeOpts, UInt32(GIT_MERGE_OPTIONS_VERSION))
-        mergeOpts.file_favor = fileFavor
-
-        var checkoutOpts = git_checkout_options()
-        git_checkout_options_init(&checkoutOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
-        checkoutOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue | GIT_CHECKOUT_ALLOW_CONFLICTS.rawValue
-
-        var theirHeads: OpaquePointer? = annotatedCommit
-        let result = withUnsafeMutablePointer(to: &theirHeads) { ptr -> Int32 in
-            return git_merge(repo, ptr, 1, &mergeOpts, &checkoutOpts)
-        }
-
-        try lg2Check(result, "merge failed")
-
-        // Check for conflicts
-        var index: OpaquePointer?
-        try lg2Check(git_repository_index(&index, repo), "failed to open index")
-        guard let index else { return 1 }
-        defer { git_index_free(index) }
-
-        if git_index_has_conflicts(index) != 0 {
-            output(GitStyle.fg(GitStyle.warning, "Merge conflict(s) detected:\r\n"))
-
-            // List conflicted files
-            var conflictIter: OpaquePointer?
-            if git_index_conflict_iterator_new(&conflictIter, index) == 0, let conflictIter {
-                defer { git_index_conflict_iterator_free(conflictIter) }
-
-                var ancestor: UnsafePointer<git_index_entry>?
-                var ours: UnsafePointer<git_index_entry>?
-                var theirs: UnsafePointer<git_index_entry>?
-
-                while git_index_conflict_next(&ancestor, &ours, &theirs, conflictIter) == 0 {
-                    let path: String
-                    if let ours, let p = ours.pointee.path {
-                        path = String(cString: p)
-                    } else if let theirs, let p = theirs.pointee.path {
-                        path = String(cString: p)
-                    } else {
-                        path = "(unknown)"
-                    }
-                    output("  \(GitStyle.fg(GitStyle.errorColor, "\(GitStyle.conflictIcon) \(path)"))\r\n")
-                }
-            }
-
-            output("\r\nFix conflicts and then commit the result.\r\n")
-            return 1
-        }
-
-        if squash {
-            output("Squash commit -- not updating HEAD\r\n")
+        if parsed.has("quit") {
             git_repository_state_cleanup(repo)
             return 0
         }
+        if parsed.has("continue") {
+            guard merging else {
+                throw GitError.invalidArguments("There is no merge in progress (MERGE_HEAD missing).")
+            }
+            return try GitCommit.run(repo: repo, workingDirectory: workingDirectory, args: ["--no-edit"],
+                                     cols: cols, output: output)
+        }
+        if merging {
+            throw GitError.invalidArguments(
+                "You have not concluded your merge (MERGE_HEAD exists).\nPlease, commit your changes before you merge.")
+        }
 
-        if noCommit {
-            output("Automatic merge went well; stopped before committing as requested\r\n")
+        // What to merge: the named commit, or the branch's upstream.
+        let current = GitWorktreeStatus.branchInfo(repo: repo, aheadBehind: false)
+        var names = parsed.positional + parsed.paths
+        if names.isEmpty {
+            guard let upstream = current.upstream, !current.upstreamGone else {
+                throw GitError.invalidArguments("No remote for the current branch.")
+            }
+            names = [upstream]
+        }
+        guard names.count == 1 else {
+            throw GitError.invalidArguments("merging more than one commit at a time is not supported in this build")
+        }
+        let name = names[0]
+        var theirs: OpaquePointer?
+        guard git_annotated_commit_from_revspec(&theirs, repo, name) == 0, let theirs else {
+            throw GitError.message(1, "merge: \(name) - not something we can merge")
+        }
+        defer { git_annotated_commit_free(theirs) }
+        var theirOid = git_annotated_commit_id(theirs).pointee
+        var theirCommit: OpaquePointer?
+        try lg2Check(git_commit_lookup(&theirCommit, repo, &theirOid), "failed to read '\(name)'")
+        defer { git_commit_free(theirCommit) }
+
+        var analysis = git_merge_analysis_t(rawValue: 0)
+        var preference = git_merge_preference_t(rawValue: 0)
+        var heads: [OpaquePointer?] = [theirs]
+        try lg2Check(git_merge_analysis(&analysis, &preference, repo, &heads, 1), "failed to analyze merge")
+        func has(_ flag: git_merge_analysis_t) -> Bool { analysis.rawValue & flag.rawValue != 0 }
+
+        let fastForwardMode = parsed.options.last { ["ff", "no-ff", "ff-only"].contains($0.name) }?.name
+        let squash = parsed.toggle("squash", off: "no-squash", default: false)
+        let commits = parsed.toggle("commit", off: "no-commit", default: true)
+        let showStat = !quiet && parsed.toggle("stat", off: "no-stat", default: true)
+        var out = GitOutput(write: output)
+
+        if has(GIT_MERGE_ANALYSIS_UP_TO_DATE) {
+            if !quiet { out.line("Already up to date.") }
+            out.flush()
             return 0
         }
 
-        // Create merge commit
-        return try createMergeCommit(repo: repo, index: index, annotatedCommit: annotatedCommit,
-                                      branchName: branchName, customMessage: customMessage, output: output)
-    }
+        let ours = GitRevisions.headCommit(repo: repo)
+        defer { git_commit_free(ours) }
 
-    // MARK: - Create merge commit
-
-    private static func createMergeCommit(repo: OpaquePointer, index: OpaquePointer, annotatedCommit: OpaquePointer, branchName: String, customMessage: String?, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
-        var treeOid = git_oid()
-        try lg2Check(git_index_write_tree(&treeOid, index), "failed to write tree")
-        try lg2Check(git_index_write(index), "failed to write index")
-
-        var tree: OpaquePointer?
-        try lg2Check(git_tree_lookup(&tree, repo, &treeOid), "failed to lookup tree")
-        guard let tree else { return 1 }
-        defer { git_tree_free(tree) }
-
-        // Get signature
-        var sig: UnsafeMutablePointer<git_signature>?
-        if git_signature_default(&sig, repo) != 0 {
-            git_signature_now(&sig, "User", "user@localhost")
-        }
-        guard let sig else { return 1 }
-        defer { git_signature_free(sig) }
-
-        // Get both parent commits
-        var headRef: OpaquePointer?
-        guard git_repository_head(&headRef, repo) == 0, let headRef else { return 1 }
-        defer { git_reference_free(headRef) }
-
-        var headCommit: OpaquePointer?
-        var headOid = git_oid()
-        git_reference_name_to_id(&headOid, repo, git_reference_name(headRef))
-        git_commit_lookup(&headCommit, repo, &headOid)
-        guard let headCommit else { return 1 }
-        defer { git_commit_free(headCommit) }
-
-        let theirOid = git_annotated_commit_id(annotatedCommit)!
-        var theirCommit: OpaquePointer?
-        git_commit_lookup(&theirCommit, repo, theirOid)
-        guard let theirCommit else { return 1 }
-        defer { git_commit_free(theirCommit) }
-
-        let mergeMessage = customMessage ?? "Merge branch '\(branchName)'"
-        var commitOid = git_oid()
-
-        // Create commit with two parents
-        var parents: [OpaquePointer?] = [headCommit, theirCommit]
-
-        let commitResult = parents.withUnsafeMutableBufferPointer { buf in
-            git_commit_create(
-                &commitOid, repo, "HEAD",
-                sig, sig,
-                nil, mergeMessage,
-                tree,
-                2, buf.baseAddress
-            )
+        // Fast-forward: move the branch, no new commit.
+        if has(GIT_MERGE_ANALYSIS_UNBORN) || (has(GIT_MERGE_ANALYSIS_FASTFORWARD) && fastForwardMode != "no-ff" && !squash) {
+            if let ours, !quiet {
+                out.line("Updating \(oidShortString(git_commit_id(ours)))..\(oidShortString(&theirOid))")
+                out.flush()
+            }
+            let blockers = GitCheckoutBlockers()
+            var checkout = git_checkout_options()
+            git_checkout_options_init(&checkout, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
+            checkout.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
+            blockers.attach(to: &checkout)
+            var tree: OpaquePointer?
+            try lg2Check(git_commit_tree(&tree, theirCommit), "failed to read '\(name)'")
+            defer { git_tree_free(tree) }
+            let result = git_checkout_tree(repo, tree, &checkout)
+            if result != 0, !blockers.isEmpty {
+                blockers.report(action: "merge", before: "merge", output: output)
+                return 1
+            }
+            try lg2Check(result, "failed to update working tree")
+            try moveHead(repo: repo, to: &theirOid, logMessage: "merge \(name): Fast-forward")
+            if !quiet { out.line("Fast-forward") }
+            if showStat, let ours { try writeStat(repo: repo, from: ours, to: theirCommit!, cols: cols, out: &out) }
+            out.flush()
+            return 0
         }
 
-        try lg2Check(commitResult, "failed to create merge commit")
+        if fastForwardMode == "ff-only" {
+            throw GitError.invalidArguments("Not possible to fast-forward, aborting.")
+        }
+        guard let ours else { throw GitError.invalidArguments("could not resolve HEAD") }
 
-        // Clean up merge state
-        git_repository_state_cleanup(repo)
+        var base = git_oid()
+        var ourOid = git_commit_id(ours).pointee
+        if git_merge_base(&base, repo, &ourOid, &theirOid) != 0, !parsed.has("allow-unrelated-histories") {
+            throw GitError.invalidArguments("refusing to merge unrelated histories")
+        }
 
-        let shortHash = oidShortString(&commitOid)
-        output("Merge made by the 'ort' strategy.\r\n")
-        output("  \(GitStyle.fg(GitStyle.hash, shortHash)) \(mergeMessage)\r\n")
+        let message = try mergeMessage(repo: repo, parsed: parsed, name: name, current: current.name,
+                                       workingDirectory: workingDirectory)
+        let strategy = parsed.value("strategy")
+        if let strategy, !["ours", "ort", "recursive", "resolve"].contains(strategy) {
+            throw GitError.invalidArguments("Could not find merge strategy '\(strategy)'.")
+        }
 
-        return 0
-    }
+        // `-s ours` records the merge and keeps our tree untouched.
+        if strategy == "ours" {
+            if squash {
+                if !quiet {
+                    out.line("Squash commit -- not updating HEAD")
+                    out.flush()
+                    note("Automatic merge went well; stopped before committing as requested")
+                }
+                return 0
+            }
+            if !commits {
+                // Leave the merge for `git commit` to conclude, the tree as it is.
+                let gitDir = git_repository_path(repo).map { String(cString: $0) } ?? ""
+                try (oidFullString(&theirOid) + "\n").write(toFile: gitDir + "MERGE_HEAD", atomically: true, encoding: .utf8)
+                try "".write(toFile: gitDir + "MERGE_MODE", atomically: true, encoding: .utf8)
+                try message.write(toFile: gitDir + "MERGE_MSG", atomically: true, encoding: .utf8)
+                if !quiet { note("Automatic merge went well; stopped before committing as requested") }
+                return 0
+            }
+            var tree: OpaquePointer?
+            try lg2Check(git_commit_tree(&tree, ours), "failed to read HEAD")
+            defer { git_tree_free(tree) }
+            try createMergeCommit(repo: repo, tree: tree!, ours: ours, theirs: theirCommit!, message: message, name: name)
+            if !quiet { out.line("Merge made by the 'ours' strategy.") }
+            out.flush()
+            return 0
+        }
 
-    // MARK: - Continue merge
+        var mergeOptions = try GitMergeSupport.mergeOptions(strategyOptions: parsed.values("strategy-option"))
+        var ourTree: OpaquePointer?
+        var theirTree: OpaquePointer?
+        try lg2Check(git_commit_tree(&ourTree, ours), "failed to read HEAD")
+        try lg2Check(git_commit_tree(&theirTree, theirCommit), "failed to read '\(name)'")
+        let baseTree = GitMergeSupport.baseTree(repo: repo, ours, theirCommit!)
+        defer {
+            git_tree_free(ourTree)
+            git_tree_free(theirTree)
+            git_tree_free(baseTree)
+        }
+        let blocked = try GitCheckoutBlockers(repo: repo, incomingFrom: baseTree, to: theirTree)
+        if !blocked.isEmpty {
+            blocked.report(action: "merge", before: "merge", output: output)
+            note("Merge with strategy ort failed.")
+            return 2
+        }
+        let autoMerged = GitMergeSupport.autoMergedPaths(repo: repo, base: baseTree, ours: ourTree, theirs: theirTree)
 
-    private static func continueMerge(repo: OpaquePointer, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
-        let state = git_repository_state(repo)
-        guard state == GIT_REPOSITORY_STATE_MERGE.rawValue else {
-            output(GitStyle.fg(GitStyle.errorColor, "error: no merge in progress\r\n"))
+        let blockers = GitCheckoutBlockers()
+        let result = GitMergeSupport.withCheckout(ours: "HEAD", theirs: name, blockers: blockers) { checkout in
+            git_merge(repo, &heads, 1, &mergeOptions, &checkout)
+        }
+        if result != 0, !blockers.isEmpty {
+            git_repository_state_cleanup(repo)
+            blockers.report(action: "merge", before: "merge", output: output)
+            note("Merge with strategy ort failed.")
+            return 2
+        }
+        try lg2Check(result, "merge failed")
+
+        let gitDir = git_repository_path(repo).map { String(cString: $0) } ?? ""
+        let conflicts = GitMergeSupport.conflictedPaths(repo: repo)
+        if !quiet {
+            let announced = Set(autoMerged).union(conflicts.filter { $0.ours && $0.theirs }.map(\.path)).sorted()
+            for path in announced { out.line("Auto-merging \(path)") }
+        }
+        if !conflicts.isEmpty {
+            // Leave the message git would, with the conflict list as comments.
+            let list = conflicts.map { "#\t\($0.path)\n" }.joined()
+            try? (message + "\n# Conflicts:\n" + list).write(toFile: gitDir + "MERGE_MSG", atomically: true, encoding: .utf8)
+            for line in GitMergeSupport.conflictLines(repo: repo, ours: "HEAD", theirs: name) { out.line(line) }
+            out.line("Automatic merge failed; fix conflicts and then commit the result.")
+            out.flush()
             return 1
+        }
+        try? message.write(toFile: gitDir + "MERGE_MSG", atomically: true, encoding: .utf8)
+
+        if squash {
+            git_repository_state_cleanup(repo)
+            if !quiet {
+                out.line("Squash commit -- not updating HEAD")
+                out.flush()
+                note("Automatic merge went well; stopped before committing as requested")
+            }
+            return 0
+        }
+        if !commits {
+            if !quiet { note("Automatic merge went well; stopped before committing as requested") }
+            return 0
         }
 
         var index: OpaquePointer?
         try lg2Check(git_repository_index(&index, repo), "failed to open index")
-        guard let index else { return 1 }
         defer { git_index_free(index) }
-
-        if git_index_has_conflicts(index) != 0 {
-            output(GitStyle.fg(GitStyle.errorColor, "error: unresolved conflicts remain\r\n"))
-            return 1
-        }
-
-        // Write tree
         var treeOid = git_oid()
         try lg2Check(git_index_write_tree(&treeOid, index), "failed to write tree")
-        try lg2Check(git_index_write(index), "failed to write index")
-
         var tree: OpaquePointer?
-        try lg2Check(git_tree_lookup(&tree, repo, &treeOid), "failed to lookup tree")
-        guard let tree else { return 1 }
+        try lg2Check(git_tree_lookup(&tree, repo, &treeOid), "failed to read tree")
         defer { git_tree_free(tree) }
-
-        // Get signature
-        var sig: UnsafeMutablePointer<git_signature>?
-        if git_signature_default(&sig, repo) != 0 {
-            git_signature_now(&sig, "User", "user@localhost")
-        }
-        guard let sig else { return 1 }
-        defer { git_signature_free(sig) }
-
-        // Get HEAD as parent
-        var headRef: OpaquePointer?
-        guard git_repository_head(&headRef, repo) == 0, let headRef else { return 1 }
-        defer { git_reference_free(headRef) }
-
-        var headOid = git_oid()
-        git_reference_name_to_id(&headOid, repo, git_reference_name(headRef))
-        var headCommit: OpaquePointer?
-        git_commit_lookup(&headCommit, repo, &headOid)
-        guard let headCommit else { return 1 }
-        defer { git_commit_free(headCommit) }
-
-        // Read MERGE_HEAD
-        var mergeOid = git_oid()
-        try lg2Check(
-            git_reference_name_to_id(&mergeOid, repo, "MERGE_HEAD"),
-            "failed to read MERGE_HEAD"
-        )
-        var mergeCommit: OpaquePointer?
-        git_commit_lookup(&mergeCommit, repo, &mergeOid)
-        guard let mergeCommit else { return 1 }
-        defer { git_commit_free(mergeCommit) }
-
-        var commitOid = git_oid()
-        var parents: [OpaquePointer?] = [headCommit, mergeCommit]
-
-        // Read prepared merge message from .git/MERGE_MSG
-        let message: String
-        let gitDir = git_repository_path(repo).map { String(cString: $0) } ?? ""
-        let mergeMsgPath = gitDir + "MERGE_MSG"
-        if let msgData = FileManager.default.contents(atPath: mergeMsgPath),
-           let msg = String(data: msgData, encoding: .utf8),
-           !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            message = msg.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else {
-            message = "Merge commit"
-        }
-
-        let commitResult = parents.withUnsafeMutableBufferPointer { buf in
-            git_commit_create(
-                &commitOid, repo, "HEAD",
-                sig, sig, nil, message,
-                tree, 2, buf.baseAddress
-            )
-        }
-        try lg2Check(commitResult, "failed to create merge commit")
-
+        try createMergeCommit(repo: repo, tree: tree!, ours: ours, theirs: theirCommit!, message: message, name: name)
         git_repository_state_cleanup(repo)
 
-        let shortHash = oidShortString(&commitOid)
-        output("[\(GitStyle.fg(GitStyle.hash, shortHash))] \(message)\r\n")
+        if !quiet { out.line("Merge made by the 'ort' strategy.") }
+        if showStat, let merged = GitRevisions.headCommit(repo: repo) {
+            defer { git_commit_free(merged) }
+            try writeStat(repo: repo, from: ours, to: merged, cols: cols, out: &out)
+        }
+        out.flush()
         return 0
     }
 
-    // MARK: - Abort merge
+    // MARK: - Pieces
 
-    private static func abortMerge(repo: OpaquePointer, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
-        let state = git_repository_state(repo)
-        guard state == GIT_REPOSITORY_STATE_MERGE.rawValue else {
-            output(GitStyle.fg(GitStyle.errorColor, "error: no merge in progress\r\n"))
-            return 1
+    /// `Merge branch 'topic' into dev`, or the message given on the command line.
+    private static func mergeMessage(repo: OpaquePointer, parsed: GitParsedArgs, name: String, current: String?,
+                                     workingDirectory: String?) throws -> String {
+        if parsed.has("message") {
+            return GitCommit.cleanup(parsed.values("message").joined(separator: "\n\n"), stripComments: false)
         }
-
-        // Reset to HEAD
-        var headRef: OpaquePointer?
-        guard git_repository_head(&headRef, repo) == 0, let headRef else {
-            output(GitStyle.fg(GitStyle.errorColor, "fatal: failed to resolve HEAD\r\n"))
-            return 128
+        if let file = parsed.value("file") {
+            let base = workingDirectory ?? FileManager.default.currentDirectoryPath
+            let path = file.hasPrefix("/") ? file : (base as NSString).appendingPathComponent(file)
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+                throw GitError.invalidArguments("could not read file '\(file)'")
+            }
+            return GitCommit.cleanup(text, stripComments: false)
         }
-        defer { git_reference_free(headRef) }
+        var subject = "Merge commit '\(name)'"
+        var reference: OpaquePointer?
+        if git_reference_dwim(&reference, repo, name) == 0, let reference {
+            defer { git_reference_free(reference) }
+            let full = String(cString: git_reference_name(reference))
+            let short = GitWorktreeStatus.shortRefName(full)
+            if full.hasPrefix("refs/heads/") { subject = "Merge branch '\(short)'" }
+            else if full.hasPrefix("refs/remotes/") { subject = "Merge remote-tracking branch '\(short)'" }
+            else if full.hasPrefix("refs/tags/") { subject = "Merge tag '\(short)'" }
+        }
+        // git leaves the destination out for the default branch names.
+        if let current, current != "main", current != "master" { subject += " into \(current)" }
+        return subject + "\n"
+    }
 
-        var headCommit: OpaquePointer?
-        try lg2Check(git_reference_peel(&headCommit, headRef, GIT_OBJECT_COMMIT), "failed to peel HEAD")
-        guard let headCommit else { return 1 }
-        defer { git_object_free(headCommit) }
+    private static func createMergeCommit(repo: OpaquePointer, tree: OpaquePointer, ours: OpaquePointer,
+                                          theirs: OpaquePointer, message: String, name: String) throws {
+        var author: UnsafeMutablePointer<git_signature>?
+        var committer: UnsafeMutablePointer<git_signature>?
+        guard git_signature_default_from_env(&author, &committer, repo) == 0 else {
+            throw GitError.invalidArguments("unable to auto-detect email address\nhint: set user.name and user.email with git config")
+        }
+        defer {
+            git_signature_free(author)
+            git_signature_free(committer)
+        }
+        var parents: [OpaquePointer?] = [ours, theirs]
+        var oid = git_oid()
+        try lg2Check(git_commit_create(&oid, repo, nil, author, committer, nil, message, tree, 2, &parents),
+                     "failed to create merge commit")
+        try moveHead(repo: repo, to: &oid, logMessage: "merge \(name): Merge made by the 'ort' strategy.")
+    }
 
-        // Reset index to HEAD tree
-        var headCommitObj: OpaquePointer?
-        git_commit_lookup(&headCommitObj, repo, git_object_id(headCommit))
-        if let headCommitObj {
-            defer { git_commit_free(headCommitObj) }
-            var headTree: OpaquePointer?
-            if git_commit_tree(&headTree, headCommitObj) == 0, let headTree {
-                defer { git_tree_free(headTree) }
-                var index: OpaquePointer?
-                if git_repository_index(&index, repo) == 0, let index {
-                    defer { git_index_free(index) }
-                    git_index_read_tree(index, headTree)
-                    git_index_write(index)
-                }
+    /// Points the current branch (or a detached HEAD) at `oid`.
+    static func moveHead(repo: OpaquePointer, to oid: inout git_oid, logMessage: String) throws {
+        var head: OpaquePointer?
+        try lg2Check(git_reference_lookup(&head, repo, "HEAD"), "failed to read HEAD")
+        defer { git_reference_free(head) }
+        var updated: OpaquePointer?
+        defer { git_reference_free(updated) }
+        if let target = git_reference_symbolic_target(head) {
+            try lg2Check(git_reference_create(&updated, repo, target, &oid, 1, logMessage), "failed to update branch")
+        } else {
+            try lg2Check(git_reference_create(&updated, repo, "HEAD", &oid, 1, logMessage), "failed to update HEAD")
+        }
+    }
+
+    private static func writeStat(repo: OpaquePointer, from: OpaquePointer, to: OpaquePointer, cols: UInt16,
+                                  out: inout GitOutput) throws {
+        var oldTree: OpaquePointer?
+        var newTree: OpaquePointer?
+        try lg2Check(git_commit_tree(&oldTree, from), "failed to read commit")
+        try lg2Check(git_commit_tree(&newTree, to), "failed to read commit")
+        defer {
+            git_tree_free(oldTree)
+            git_tree_free(newTree)
+        }
+        let format = GitDiffOptions()
+        var diff: OpaquePointer?
+        defer { git_diff_free(diff) }
+        try format.withOptions { options in
+            try lg2Check(git_diff_tree_to_tree(&diff, repo, oldTree, newTree, options), "failed to diff")
+        }
+        guard let diff else { return }
+        try format.findSimilar(diff)
+        format.write(diff: diff, defaults: [.stat, .summary], cols: cols, to: &out)
+    }
+
+    /// Undoes an unfinished merge, leaving changes in files the merge did
+    /// not touch alone.
+    private static func abort(repo: OpaquePointer) throws {
+        guard let head = GitRevisions.headCommit(repo: repo) else { return }
+        defer { git_commit_free(head) }
+        var tree: OpaquePointer?
+        try lg2Check(git_commit_tree(&tree, head), "failed to read HEAD")
+        defer { git_tree_free(tree) }
+
+        // Everything the merge staged or left conflicted differs from HEAD in the index.
+        var diff: OpaquePointer?
+        try lg2Check(git_diff_tree_to_index(&diff, repo, tree, nil, nil), "failed to read index")
+        defer { git_diff_free(diff) }
+        var paths: Set<String> = []
+        for index in 0..<git_diff_num_deltas(diff) {
+            guard let delta = git_diff_get_delta(diff, index)?.pointee else { continue }
+            if let path = delta.old_file.path { paths.insert(String(cString: path)) }
+            if let path = delta.new_file.path { paths.insert(String(cString: path)) }
+        }
+        for conflict in GitMergeSupport.conflictedPaths(repo: repo) { paths.insert(conflict.path) }
+
+        if !paths.isEmpty {
+            var checkout = git_checkout_options()
+            git_checkout_options_init(&checkout, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
+            checkout.checkout_strategy = GIT_CHECKOUT_FORCE.rawValue | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH.rawValue
+            try GitPathspec.withStrArray(paths.sorted()) { array in
+                checkout.paths = array.pointee
+                try lg2Check(git_checkout_tree(repo, tree, &checkout), "failed to restore working tree")
             }
         }
-
-        var checkoutOpts = git_checkout_options()
-        git_checkout_options_init(&checkoutOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
-        checkoutOpts.checkout_strategy = GIT_CHECKOUT_FORCE.rawValue
-
-        try lg2Check(git_checkout_tree(repo, headCommit, &checkoutOpts), "failed to checkout HEAD")
-
-        // Clean up merge state
         git_repository_state_cleanup(repo)
-
-        output("Merge aborted.\r\n")
-        return 0
     }
 }
 

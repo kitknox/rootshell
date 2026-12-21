@@ -20,6 +20,8 @@ struct GitEditorRequest: Sendable {
     let filePath: String
     let workingDirectory: String
     let passthroughArgs: [String]  // flags to forward (e.g., ["--allow-empty"])
+    /// The file already holds a message (amend, merge, -c), so nothing should replace it.
+    var hasInitialMessage = false
 }
 
 /// Errors from git command execution.
@@ -29,6 +31,14 @@ enum GitError: LocalizedError {
     case notARepository
     case cancelled
     case editorNeeded(request: GitEditorRequest)
+    /// Bad command line: `error: <message>`, exit 129.
+    case usage(String)
+    /// Refused operation: `error: <message>`, exit 1.
+    case failed(String)
+    /// `error: <message>` with the exit status git documents for it.
+    case status(Int32, String)
+    /// A message git prints without a prefix, and its exit status.
+    case message(Int32, String)
 
     var errorDescription: String? {
         switch self {
@@ -36,7 +46,8 @@ enum GitError: LocalizedError {
             var desc = "\(message): \(detail)"
             if let extra { desc += " (\(extra))" }
             return desc
-        case .invalidArguments(let msg):
+        case .invalidArguments(let msg), .usage(let msg), .failed(let msg), .status(_, let msg),
+             .message(_, let msg):
             return msg
         case .notARepository:
             return "not a git repository (or any parent up to mount point /)"
@@ -48,8 +59,27 @@ enum GitError: LocalizedError {
     }
 
     var styledDescription: String {
-        let msg = errorDescription ?? "unknown error"
-        return "\(GitStyle.fg(GitStyle.errorColor, "fatal: "))\(msg)\r\n"
+        // A bare usage error prints only the usage text.
+        if case .usage(let text) = self, text.isEmpty { return "" }
+        let msg = (errorDescription ?? "unknown error").replacingOccurrences(of: "\n", with: "\r\n")
+        if case .message = self { return msg + "\r\n" }
+        let label: String
+        switch self {
+        case .usage, .failed, .status: label = "error: "
+        default: label = "fatal: "
+        }
+        return "\(GitStyle.fg(GitStyle.errorColor, label))\(msg)\r\n"
+    }
+
+    /// Exit status git uses for this kind of failure.
+    var exitCode: Int32 {
+        switch self {
+        case .usage: return 129
+        case .failed: return 1
+        case .status(let code, _), .message(let code, _): return code
+        case .cancelled: return 130
+        default: return 128
+        }
     }
 }
 

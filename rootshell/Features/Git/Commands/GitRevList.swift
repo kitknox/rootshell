@@ -2,106 +2,104 @@
 
 import Foundation
 
-/// `git rev-list [--count] [--max-count=N] [--reverse] <commit>` — list commit OIDs.
-enum GitRevList: GitSubcommand {
+/// `git rev-list`: list commit objects in reverse chronological order.
+enum GitRevList: GitWorkingDirectorySubcommand {
     static var helpText: String {
-        "usage: git rev-list [<options>] <commit>...\r\n\r\n    List commit objects in reverse chronological order\r\n\r\nOptions:\r\n    --count              Print a count of commits and exit\r\n    -n, --max-count <n>  Limit the number of commits to output\r\n    --reverse            Output commits in reverse order\r\n"
+        """
+        usage: git rev-list [<options>] <commit>... [--] [<path>...]\r
+        \r
+            Lists commit objects in reverse chronological order\r
+        \r
+        Options:\r
+            -n <n>, --max-count=<n>, --skip=<n>\r
+            --count                Print the number of commits instead\r
+            --left-right           With --count on A...B, count each side\r
+            --parents              Print each commit's parents after it\r
+            --all, --branches, --tags, --remotes\r
+            --author, --grep, --since, --until, --merges, --no-merges,\r
+            --first-parent, --reverse\r
+                                   Commit limiting, as in git log\r
+            --oneline, --format=<format>, --abbrev-commit\r
+
+        """
     }
 
-    static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+    private static let options = GitOptions(GitHistoryQuery.optionSpec + [
+        "count", "parents", "children", "timestamp", "quiet", "oneline", "pretty=?", "format=", "abbrev-commit",
+        "abbrev=?", "objects", "objects-edge", "header", "date=", "no-commit-header", "stdin", "use-bitmap-index",
+        "in-commit-order", "symmetric-difference",
+    ], numeric: "max-count")
+
+    static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
-
-        // Parse flags
-        var countOnly = false
-        var maxCount = Int.max
-        var reverse = false
-        var commitRef: String?
-
-        var i = 0
-        while i < args.count {
-            switch args[i] {
-            case "--count": countOnly = true
-            case "--reverse": reverse = true
-            case "--max-count":
-                if i + 1 < args.count, let n = Int(args[i + 1]) {
-                    maxCount = n
-                    i += 1
-                }
-            case "-n":
-                if i + 1 < args.count, let n = Int(args[i + 1]) {
-                    maxCount = n
-                    i += 1
-                }
-            default:
-                if args[i].hasPrefix("--max-count="), let n = Int(String(args[i].dropFirst(12))) {
-                    maxCount = n
-                } else if args[i].hasPrefix("-n"), let n = Int(String(args[i].dropFirst(2))) {
-                    maxCount = n
-                } else if !args[i].hasPrefix("-") {
-                    commitRef = args[i]
-                }
+        let parsed = try options.parse(args)
+        for unsupported in ["objects", "objects-edge", "stdin"] where parsed.has(unsupported) {
+            throw GitError.invalidArguments("git rev-list --\(unsupported) is not supported in this build")
+        }
+        var query = GitHistoryQuery()
+        var formatter = GitCommitFormatter()
+        var formatted = false
+        for option in parsed.options {
+            if try query.consume(option) { continue }
+            switch option.name {
+            case "oneline":
+                formatter.layout = .oneline
+                formatter.abbrevCommit = true
+                formatted = true
+            case "pretty", "format":
+                try formatter.setLayout(option.value, defaultTerminator: true)
+                formatted = true
+            case "abbrev-commit": formatter.abbrevCommit = true
+            case "abbrev":
+                if let text = option.value, let length = Int(text) { formatter.abbrev = min(max(length, 4), 40) }
+            case "date": formatter.dateStyle = try GitDate.Style(option.value ?? "default")
+            default: break
             }
-            i += 1
         }
 
-        // Default to HEAD
-        let ref = commitRef ?? "HEAD"
-
-        // Resolve the starting commit
-        var startOid = git_oid()
-        let resolveResult = git_reference_name_to_id(&startOid, repo, ref)
-        if resolveResult != 0 {
-            // Try as a revision spec
-            var obj: OpaquePointer?
-            try lg2Check(git_revparse_single(&obj, repo, ref), "failed to resolve '\(ref)'")
-            guard let obj else { return 1 }
-            defer { git_object_free(obj) }
-            startOid = git_object_id(obj)!.pointee
+        let (revisions, paths) = try GitRevisions.split(repo: repo, workingDirectory: workingDirectory, parsed: parsed)
+        guard !revisions.isEmpty || query.all || query.branches || query.tags || query.remotes else {
+            throw GitError.usage("")
         }
+        let pathspecs = try GitPathspec.resolve(repo: repo, workingDirectory: workingDirectory, paths: paths)
 
-        // Create revision walker
-        var walk: OpaquePointer?
-        try lg2Check(git_revwalk_new(&walk, repo), "failed to create revwalk")
-        guard let walk else { return 1 }
-        defer { git_revwalk_free(walk) }
-
-        git_revwalk_sorting(walk, GIT_SORT_TIME.rawValue)
-        git_revwalk_push(walk, &startOid)
-
-        if countOnly {
-            // Just count commits
-            var oid = git_oid()
-            var count = 0
-            while git_revwalk_next(&oid, walk) == 0 {
-                count += 1
-                if count >= maxCount { break }
-            }
-            output("\(count)\r\n")
+        // --left-right --count A...B counts each side of the fork.
+        if parsed.has("count"), parsed.has("left-right"), revisions.count == 1,
+           let range = GitRevisions.range(revisions[0]), range.symmetric {
+            var left = try GitRevisions.oid(repo: repo, range.from)
+            var right = try GitRevisions.oid(repo: repo, range.to)
+            var ahead = 0
+            var behind = 0
+            try lg2Check(git_graph_ahead_behind(&ahead, &behind, repo, &left, &right), "failed to count commits")
+            output("\(ahead)\t\(behind)\r\n")
             return 0
         }
 
-        // Collect OIDs
-        var oids: [git_oid] = []
-        var oid = git_oid()
-        var collected = 0
-
-        while git_revwalk_next(&oid, walk) == 0 && collected < maxCount {
-            oids.append(oid)
-            collected += 1
-        }
-
-        if reverse {
-            oids.reverse()
-        }
-
-        // Output
         var out = GitOutput(write: output)
-
-        for var commitOid in oids {
-            let hashStr = oidFullString(&commitOid)
-            out.line(hashStr)
+        var count = 0
+        let quiet = parsed.has("quiet")
+        try query.walk(repo: repo, revisions: revisions, pathspecs: pathspecs) { commit in
+            count += 1
+            guard !parsed.has("count"), !quiet else { return true }
+            let oid = git_commit_id(commit)!
+            if formatted {
+                if !formatter.isOneLine { out.line("commit \(oidFullString(oid))") }
+                out.line(formatter.render(commit).replacingOccurrences(of: "\n", with: "\r\n"))
+            } else {
+                var line = formatter.abbrevCommit ? oidShortString(oid, length: formatter.abbrev) : oidFullString(oid)
+                if parsed.has("timestamp") { line = "\(git_commit_time(commit)) " + line }
+                if parsed.has("parents") {
+                    for index in 0..<git_commit_parentcount(commit) {
+                        if let parent = git_commit_parent_id(commit, index) { line += " " + oidFullString(parent) }
+                    }
+                }
+                out.line(line)
+            }
+            out.flush()
+            return !GitDiagnostics.isOutputClosed
         }
-
+        if parsed.has("count") { out.line("\(count)") }
         out.flush()
         return 0
     }

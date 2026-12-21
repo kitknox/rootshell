@@ -19,6 +19,10 @@ enum GitCommandParser {
         var sshKeyName: String? = nil
         var forcePassword: Bool = false
         var profileName: String? = nil
+        /// `--git-dir`, relative to the working directory.
+        var gitDir: String? = nil
+        /// `-c name=value` settings, applied above every config file.
+        var configOverrides: [String] = []
     }
 
     enum ParseResult {
@@ -52,97 +56,121 @@ enum GitCommandParser {
     /// Core parsing logic operating on already-split tokens (after "git").
     private static func parseTokens(_ tokens: [String], workingDirectory: String) -> ParseResult {
         var index = 0
-        var gitDir: String?
-        var workDir = workingDirectory
-        var noPager = false
-        var colorMode: ColorMode = .auto
-        var sshKeyName: String?
-        var forcePassword = false
-        var profileName: String?
+        var config = GitCommandConfig(subcommand: "", args: [], workingDirectory: workingDirectory)
         var forwardedSubcommandOptions: [String] = []
+
+        func value(after option: String) -> String? {
+            index + 1 < tokens.count ? tokens[index + 1] : nil
+        }
 
         while index < tokens.count {
             let token = tokens[index]
-            if token == "--no-pager" {
-                noPager = true
-                index += 1
-            } else if token == "--color" || token == "--color=always" {
-                colorMode = .always
-                index += 1
-            } else if token == "--color=never" || token == "--no-color" {
-                colorMode = .never
-                index += 1
-            } else if token == "--color=auto" {
-                colorMode = .auto
-                index += 1
-            } else if token == "--progress" || token == "--no-progress" ||
-                        token == "-q" || token == "--quiet" {
+            guard token.hasPrefix("-"), token != "-" else { break }
+            switch token {
+            case "--no-pager", "-P":
+                config.noPager = true
+            case "-p", "--paginate", "--bare", "--no-optional-locks", "--literal-pathspecs",
+                 "--no-replace-objects", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs":
+                break
+            case "--color", "--color=always":
+                config.colorMode = .always
+            case "--color=never", "--no-color":
+                config.colorMode = .never
+            case "--progress", "--no-progress", "-q", "--quiet":
                 // The local-shell router may inject progress control directly
                 // after `git` so it can preserve the original quoted command.
                 // Forward it to the selected subcommand, where semantics live.
                 forwardedSubcommandOptions.append(token)
-                index += 1
-            } else if token.hasPrefix("--color=") {
-                // Unknown value, treat as auto
-                colorMode = .auto
-                index += 1
-            } else if token == "--help" || token == "-h" {
+            case "--help", "-h":
                 return .help
-            } else if token == "--version" {
-                return .success(GitCommandConfig(
-                    subcommand: "version",
-                    args: [],
-                    workingDirectory: workDir
-                ))
-            } else if token == "-C" && index + 1 < tokens.count {
-                workDir = resolveWorkingDirectory(base: workDir, change: tokens[index + 1])
-                index += 2
-            } else if token.hasPrefix("--git-dir=") {
-                gitDir = String(token.dropFirst(10))
+            case "--version", "-v":
+                config.subcommand = "version"
+                return .success(config)
+            case "-C", "--git-dir", "--work-tree", "--ssh-key", "--profile", "-c", "--namespace", "--exec-path",
+                 "--config-env":
+                guard let argument = value(after: token) else {
+                    return .error("option '\(token)' requires a value")
+                }
                 index += 1
-            } else if token == "--git-dir" && index + 1 < tokens.count {
-                gitDir = tokens[index + 1]
-                index += 2
-            } else if token == "--ssh-key" && index + 1 < tokens.count {
-                sshKeyName = tokens[index + 1]
-                index += 2
-            } else if token == "--password" {
-                forcePassword = true
-                index += 1
-            } else if token == "--profile" && index + 1 < tokens.count {
-                profileName = tokens[index + 1]
-                index += 2
-            } else if !token.hasPrefix("-") {
-                break
-            } else {
-                index += 1
+                switch token {
+                case "-C": config.workingDirectory = resolveWorkingDirectory(base: config.workingDirectory, change: argument)
+                case "--git-dir": config.gitDir = argument
+                case "--work-tree": config.workingDirectory = resolveWorkingDirectory(base: config.workingDirectory, change: argument)
+                case "--ssh-key": config.sshKeyName = argument
+                case "--profile": config.profileName = argument
+                case "-c": config.configOverrides.append(argument)
+                default: break
+                }
+            case "--password":
+                config.forcePassword = true
+            default:
+                if token.hasPrefix("--color=") {
+                    config.colorMode = .auto
+                } else if token.hasPrefix("--git-dir=") {
+                    config.gitDir = String(token.dropFirst("--git-dir=".count))
+                } else if token.hasPrefix("--work-tree=") {
+                    config.workingDirectory = resolveWorkingDirectory(
+                        base: config.workingDirectory, change: String(token.dropFirst("--work-tree=".count)))
+                } else if token.hasPrefix("--ssh-key=") {
+                    config.sshKeyName = String(token.dropFirst("--ssh-key=".count))
+                } else if token.hasPrefix("--profile=") {
+                    config.profileName = String(token.dropFirst("--profile=".count))
+                } else if token.hasPrefix("--exec-path") || token.hasPrefix("--namespace=") || token.hasPrefix("--config-env=") {
+                    break
+                } else {
+                    return .error("unknown option: \(token)")
+                }
             }
+            index += 1
         }
 
         guard index < tokens.count else {
             return .help
         }
 
-        let subcommand = tokens[index]
-        let args = Array(tokens[(index + 1)...])
+        config.subcommand = tokens[index]
+        var args = forwardedSubcommandOptions + Array(tokens[(index + 1)...])
 
-        // If --git-dir was provided, pass it as first arg
-        var fullArgs = args
-        fullArgs.insert(contentsOf: forwardedSubcommandOptions, at: 0)
-        if let gitDir {
-            fullArgs.insert("--git-dir=\(gitDir)", at: 0)
+        // `git log --color=always` is as good as `git --color=always log`.
+        let end = args.firstIndex(of: "--") ?? args.count
+        var kept: [String] = []
+        for (position, argument) in args.enumerated() {
+            guard position < end else {
+                kept.append(argument)
+                continue
+            }
+            switch argument {
+            case "--color", "--color=always": config.colorMode = .always
+            case "--color=never", "--no-color": config.colorMode = .never
+            case "--color=auto": config.colorMode = .auto
+            default: kept.append(argument)
+            }
         }
+        args = kept
+        config.args = args
+        return .success(config)
+    }
 
-        return .success(GitCommandConfig(
-            subcommand: subcommand,
-            args: fullArgs,
-            workingDirectory: workDir,
-            noPager: noPager,
-            colorMode: colorMode,
-            sshKeyName: sshKeyName,
-            forcePassword: forcePassword,
-            profileName: profileName
-        ))
+    /// Global options that consume the following word.
+    nonisolated static let valueOptions: Set<String> = [
+        "-C", "-c", "--git-dir", "--work-tree", "--ssh-key", "--profile", "--namespace", "--exec-path", "--config-env",
+    ]
+
+    /// Position of the subcommand in `tokens` (a full argv starting with
+    /// `git`), skipping global options and their values.
+    nonisolated static func subcommandIndex(in tokens: [String]) -> Int? {
+        var index = 1
+        while index < tokens.count {
+            let token = tokens[index]
+            if valueOptions.contains(token) {
+                index += 2
+            } else if token.hasPrefix("-"), token.count > 1 {
+                index += 1
+            } else {
+                return index
+            }
+        }
+        return nil
     }
 
     private static func resolveWorkingDirectory(base: String, change: String) -> String {

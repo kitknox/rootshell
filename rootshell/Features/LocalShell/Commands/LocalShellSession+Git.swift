@@ -128,9 +128,9 @@ extension LocalShellSession {
 
         case .error(let message):
             lastCommandSucceeded = false
-            scriptCommandExitCode = 1
-            onOutput?("git: \(message)\r\n")
-            displayPrompt()
+            scriptCommandExitCode = 129
+            onOutput?("\(message)\r\n")
+            displayGitHelp()
         }
     }
 
@@ -227,7 +227,8 @@ extension LocalShellSession {
         let creds = AICredentialsManager.shared
         let modelID = creds.aiCommitMessageModelID
 
-        if creds.aiCommitMessageEnabled && !modelID.isEmpty {
+        // An amend or merge already has its message; don't replace it.
+        if creds.aiCommitMessageEnabled && !modelID.isEmpty && !request.hasInitialMessage {
             generateAICommitMessage(for: request, modelID: modelID)
         } else {
             openEditorForCommit(request)
@@ -633,35 +634,9 @@ extension LocalShellSession {
             }
         }
 
-        // Find the subcommand (first non-flag token after "git")
-        var subcommand: String?
-        var hasMessageFlag = false
-        var idx = 1
-        while idx < tokens.count {
-            let token = tokens[idx]
-            if token == "-C" || token == "--git-dir" || token == "--ssh-key" || token == "--profile" {
-                idx += 2 // skip flag + value
-                continue
-            }
-            if token.hasPrefix("--") || (token.hasPrefix("-") && token.count > 1 && !token.hasPrefix("--")) {
-                idx += 1
-                continue
-            }
-            subcommand = token
-            break
-        }
-
-        // Check for "commit" without -m (needs editor)
-        if subcommand == "commit" {
-            for token in tokens {
-                if token == "-m" || token.hasPrefix("-m") || token == "--message" || token.hasPrefix("--message=") {
-                    hasMessageFlag = true
-                    break
-                }
-            }
-            if !hasMessageFlag {
-                return true // needs editor
-            }
+        // `git commit` needs the interactive path whenever it may open the editor.
+        if let position = GitCommandParser.subcommandIndex(in: tokens), tokens[position] == "commit" {
+            return GitCommit.mayNeedEditor(Array(tokens[(position + 1)...]))
         }
 
         return false
@@ -688,30 +663,7 @@ extension LocalShellSession {
             $0 == "--progress" || $0 == "--no-progress" || $0 == "-q" || $0 == "--quiet"
         }
 
-        // Find the subcommand (first non-flag token after "git")
-        var subcommand: String?
-        var idx = 1
-        while idx < tokens.count {
-            let token = tokens[idx]
-            if token == "-C" || token == "--git-dir" {
-                idx += 2
-                continue
-            }
-            if token == "--no-pager" || token.hasPrefix("--color") || token == "--no-color" {
-                idx += 1
-                continue
-            }
-            if token.hasPrefix("--") {
-                idx += 1
-                continue
-            }
-            if token.hasPrefix("-") && token.count > 1 {
-                idx += 1
-                continue
-            }
-            subcommand = token
-            break
-        }
+        let subcommand = GitCommandParser.subcommandIndex(in: tokens).map { tokens[$0] }
 
         var injectedOptions: [String] = []
 
@@ -739,7 +691,7 @@ extension LocalShellSession {
         var result = Self.injectGitOptions(injectedOptions, into: command)
 
         // Auto-paging: append the pager for paged subcommands when output goes to terminal
-        let hasNoPager = tokens.contains("--no-pager")
+        let hasNoPager = tokens.contains("--no-pager") || tokens.contains("-P")
         if let sub = subcommand,
            gitPagedSubcommands.contains(sub),
            !hasNoPager,
@@ -767,44 +719,7 @@ extension LocalShellSession {
 
     /// Display git usage help.
     private func displayGitHelp() {
-        let helpText = """
-usage: git [<options>] <command> [<args>]
-
-Options:
-  --ssh-key <name>    Use a specific SSH key for remote operations
-  --password          Prompt for SSH password before connecting
-  --profile <name>    Use a connection profile (auth method + jump host)
-
-Common commands:
-  init        Create an empty Git repository
-  clone       Clone a repository
-  status      Show the working tree status
-  add         Add file contents to the index
-  rm          Remove files from the working tree and index
-  mv          Move or rename a file
-  commit      Record changes to the repository
-  reset       Unstage files or reset HEAD
-  revert      Create a commit that undoes a previous commit
-  branch      List, create, or delete branches
-  checkout    Switch branches or restore working tree files
-  log         Show commit logs
-  show        Show a commit's details and diff
-  diff        Show changes between commits, commit and working tree, etc
-  fetch       Download objects and refs from another repository
-  pull        Fetch and merge from remote
-  push        Update remote refs along with associated objects
-  remote      Manage set of tracked repositories
-  merge       Join two or more development histories together
-  stash       Stash the changes in a dirty working directory
-  tag         Create, list, delete or verify a tag object
-  blame       Show what revision and author last modified each line
-  config      Get and set repository or global options
-  rev-parse   Pick out and massage parameters
-  ls-files    Show information about files in the index
-  general     Show libgit2 info and repo diagnostics
-
-Run 'git <command> --help' for help on a specific command.
-"""
+        let helpText = GitCommandDispatch.usageText
         onOutput?(normalizeLineEndings(helpText))
         displayPrompt()
     }

@@ -2,108 +2,151 @@
 
 import Foundation
 
-/// `git mv` — move or rename a file, directory, or symlink.
-enum GitMv: GitSubcommand {
+/// `git mv`: move or rename a file, a directory, or a symlink.
+enum GitMv: GitWorkingDirectorySubcommand {
     static var helpText: String {
-        "usage: git mv [<options>] <source> <destination>\r\n\r\n    Move or rename a file, directory, or symlink\r\n\r\nOptions:\r\n    -f, --force          Force renaming or moving even if target exists\r\n    -n, --dry-run        Dry run\r\n    -v, --verbose        Be verbose\r\n"
+        """
+        usage: git mv [<options>] <source>... <destination>\r
+        \r
+            Move or rename a file, a directory, or a symlink\r
+        \r
+        Options:\r
+            -f, --force          Force move/rename even if target exists\r
+            -k                   Skip move/rename errors\r
+            -n, --dry-run        Dry run\r
+            -v, --verbose        Be verbose\r
+
+        """
     }
 
-    static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+    private static let options = GitOptions(["f|force", "k", "n|dry-run", "v|verbose", "sparse"])
+
+    static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
-
-        var force = false
-        var dryRun = false
-        var verbose = false
-        var positional: [String] = []
-
-        for arg in args {
-            switch arg {
-            case "-f", "--force": force = true
-            case "-n", "--dry-run": dryRun = true
-            case "-v", "--verbose": verbose = true
-            default:
-                if !arg.hasPrefix("-") {
-                    positional.append(arg)
-                }
-            }
+        let parsed = try options.parse(args)
+        let operands = parsed.positional + parsed.paths
+        guard operands.count >= 2 else {
+            throw GitError.usage("")
         }
-
-        guard positional.count >= 2 else {
-            output(GitStyle.fg(GitStyle.errorColor, "usage: git mv <source> <destination>\r\n"))
-            return 1
-        }
-
-        let source = positional[0]
-        let destination = positional[1]
-
         guard let workdirC = git_repository_workdir(repo) else {
-            throw GitError.libgit2(code: -1, message: "cannot determine working directory", detail: "", extra: nil)
+            throw GitError.invalidArguments("this operation must be run in a work tree")
         }
         let workdir = String(cString: workdirC)
+        let manager = FileManager.default
+        let force = parsed.has("force")
+        let skipErrors = parsed.has("k")
+        let dryRun = parsed.has("dry-run")
 
-        let srcPath = workdir + source
-        let fm = FileManager.default
+        var index: OpaquePointer?
+        try lg2Check(git_repository_index(&index, repo), "failed to open index")
+        guard let index else { throw GitError.libgit2(code: -1, message: "index is nil", detail: "", extra: nil) }
+        defer { git_index_free(index) }
 
-        // Check source exists
-        guard fm.fileExists(atPath: srcPath) else {
-            output(GitStyle.fg(GitStyle.errorColor, "fatal: bad source, source=\(source), destination=\(destination)\r\n"))
-            return 128
+        let destination = try GitPathspec.literal(repo: repo, workingDirectory: workingDirectory, path: operands.last!)
+        var isDirectory: ObjCBool = false
+        let destinationIsDirectory = manager.fileExists(atPath: workdir + destination, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+        let sources = operands.dropLast()
+        if sources.count > 1 && !destinationIsDirectory {
+            throw GitError.invalidArguments("destination '\(operands.last!)' is not a directory")
         }
 
-        // Determine actual destination
-        var dstPath = workdir + destination
-        var dstIndexPath = destination
+        for operand in sources {
+            let source = try GitPathspec.literal(repo: repo, workingDirectory: workingDirectory, path: operand)
+            var target = destination
+            if destinationIsDirectory || operands.last!.hasSuffix("/") {
+                target = destination.isEmpty ? (source as NSString).lastPathComponent
+                    : destination + "/" + (source as NSString).lastPathComponent
+            }
+            func fail(_ reason: String) throws {
+                if skipErrors { return }
+                throw GitError.invalidArguments("\(reason), source=\(source), destination=\(target)")
+            }
 
-        // If destination is a directory, move source into it
-        var isDir: ObjCBool = false
-        if fm.fileExists(atPath: dstPath, isDirectory: &isDir), isDir.boolValue {
-            let fileName = (source as NSString).lastPathComponent
-            dstPath = (dstPath as NSString).appendingPathComponent(fileName)
-            dstIndexPath = (destination as NSString).appendingPathComponent(fileName)
-        }
+            var sourceIsDirectory: ObjCBool = false
+            guard (try? manager.attributesOfItem(atPath: workdir + source)) != nil,
+                  manager.fileExists(atPath: workdir + source, isDirectory: &sourceIsDirectory) || true else {
+                try fail("bad source")
+                continue
+            }
+            // Every tracked path under a directory moves with it.
+            let tracked: [String]
+            if sourceIsDirectory.boolValue {
+                tracked = (0..<git_index_entrycount(index)).compactMap { position in
+                    guard let path = git_index_get_byindex(index, position)?.pointee.path else { return nil }
+                    let name = String(cString: path)
+                    return name.hasPrefix(source + "/") ? name : nil
+                }
+                if tracked.isEmpty {
+                    try fail("source directory is empty")
+                    continue
+                }
+            } else {
+                guard git_index_get_bypath(index, source, 0) != nil else {
+                    if git_index_find_prefix(nil, index, source) == 0 || git_index_has_conflicts(index) != 0 {
+                        try fail("conflicted")
+                    } else {
+                        try fail("not under version control")
+                    }
+                    continue
+                }
+                tracked = [source]
+            }
+            if source == target || target.hasPrefix(source + "/") {
+                try fail("can not move directory into itself")
+                continue
+            }
+            var existing = stat()
+            if lstat(workdir + target, &existing) == 0 {
+                guard force else {
+                    try fail("destination exists")
+                    continue
+                }
+                // -f replaces a file or a link with a file, never a directory.
+                guard !sourceIsDirectory.boolValue else {
+                    try fail("destination already exists")
+                    continue
+                }
+                guard existing.st_mode & S_IFMT != S_IFDIR else {
+                    try fail("Cannot overwrite")
+                    continue
+                }
+            }
 
-        // Check destination doesn't already exist (unless -f)
-        if !force && fm.fileExists(atPath: dstPath) {
-            output(GitStyle.fg(GitStyle.errorColor, "fatal: destination exists, source=\(source), destination=\(dstIndexPath)\r\n"))
-            return 128
-        }
+            if dryRun { output("Checking rename of '\(source)' to '\(target)'\r\n") }
+            if parsed.has("verbose") || dryRun {
+                output("Renaming \(source) to \(target)\r\n")
+            }
+            guard !dryRun else { continue }
 
-        if verbose || dryRun {
-            output("Renaming \(source) to \(dstIndexPath)\r\n")
+            do {
+                let parent = ((workdir + target) as NSString).deletingLastPathComponent
+                try manager.createDirectory(atPath: parent, withIntermediateDirectories: true)
+            } catch {
+                throw GitError.invalidArguments("renaming '\(source)' failed: \(error.localizedDescription)")
+            }
+            // rename(2) replaces an existing file in one step, so a failed move loses nothing.
+            guard rename(workdir + source, workdir + target) == 0 else {
+                throw GitError.invalidArguments("renaming '\(source)' failed: \(String(cString: strerror(errno)))")
+            }
+
+            // Carry the staged entry over unchanged; content edits stay unstaged.
+            for path in tracked {
+                let moved = target + path.dropFirst(source.count)
+                guard let entry = git_index_get_bypath(index, path, 0) else { continue }
+                var copy = entry.pointee
+                try moved.withCString { name in
+                    copy.path = name
+                    try lg2Check(git_index_add(index, &copy), "failed to add '\(moved)' to index")
+                }
+                try lg2Check(git_index_remove_bypath(index, path), "failed to update index")
+            }
         }
 
         if !dryRun {
-            // Move file on disk
-            do {
-                // Create parent directory if needed
-                let parentDir = (dstPath as NSString).deletingLastPathComponent
-                if !fm.fileExists(atPath: parentDir) {
-                    try fm.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
-                }
-                try fm.moveItem(atPath: srcPath, toPath: dstPath)
-            } catch {
-                output(GitStyle.fg(GitStyle.errorColor, "fatal: renaming '\(source)' failed: \(error.localizedDescription)\r\n"))
-                return 128
-            }
-
-            // Update index: remove old path, add new path
-            var index: OpaquePointer?
-            try lg2Check(git_repository_index(&index, repo), "failed to open index")
-            guard let index else { return 1 }
-            defer { git_index_free(index) }
-
-            git_index_remove_bypath(index, source)
-
-            let addResult = git_index_add_bypath(index, dstIndexPath)
-            if addResult < 0 {
-                let err = git_error_last()?.pointee.message.map { String(cString: $0) } ?? "unknown"
-                output(GitStyle.fg(GitStyle.errorColor, "fatal: failed to add '\(dstIndexPath)' to index: \(err)\r\n"))
-                return 128
-            }
-
             try lg2Check(git_index_write(index), "failed to write index")
         }
-
         return 0
     }
 }

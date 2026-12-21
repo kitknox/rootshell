@@ -2,120 +2,126 @@
 
 import Foundation
 
-/// `git apply` — apply a patch to files and/or the index.
-enum GitApply: GitSubcommand {
+/// `git apply`: apply a patch to files and/or to the index.
+enum GitApply: GitWorkingDirectorySubcommand {
     static var helpText: String {
-        "usage: git apply [<options>] <patch>\r\n\r\n    Apply a patch to files and/or to the index\r\n\r\nOptions:\r\n    --cached             Apply to index only\r\n    --check              Check if patch applies cleanly (dry run)\r\n    --stat               Show diffstat instead of applying\r\n"
+        """
+        usage: git apply [<options>] <patch>...\r
+        \r
+            Apply a patch to files and/or to the index\r
+        \r
+        Options:\r
+            --check              Only check whether the patch applies\r
+            --stat, --numstat, --summary\r
+                                 Describe the patch instead of applying it\r
+            --cached             Apply to the index only\r
+            --index              Apply to the index and the working tree\r
+            -R, --reverse        Apply the patch in reverse\r
+
+        """
     }
 
-    static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+    private static let options = GitOptions([
+        "check", "stat", "numstat", "summary", "cached", "index", "R|reverse", "v|verbose", "q|quiet",
+        "3|3way", "p=", "C=", "whitespace=", "ignore-space-change", "ignore-whitespace", "unidiff-zero",
+        "apply", "no-add", "allow-empty", "recount", "inaccurate-eof", "reject", "z", "directory=", "exclude=",
+        "include=", "unsafe-paths", "allow-overlap",
+    ])
+
+    static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
+        let parsed = try options.parse(args)
+        for unsupported in ["3way", "reject", "directory"] where parsed.has(unsupported) {
+            throw GitError.invalidArguments("git apply --\(unsupported) is not supported in this build")
+        }
+        let files = parsed.positional + parsed.paths
+        guard !files.isEmpty else {
+            throw GitError.invalidArguments("reading a patch from standard input is not supported in this build")
+        }
+        let base = workingDirectory ?? FileManager.default.currentDirectoryPath
+        let describing = ["stat", "numstat", "summary"].filter(parsed.has)
+        var out = GitOutput(write: output)
 
-        var cached = false
-        var check = false
-        var stat = false
-        var patchFile: String?
-
-        for arg in args {
-            switch arg {
-            case "--cached": cached = true
-            case "--check": check = true
-            case "--stat": stat = true
-            default:
-                if !arg.hasPrefix("-") {
-                    patchFile = arg
-                }
+        for file in files {
+            let path = file.hasPrefix("/") ? file : (base as NSString).appendingPathComponent(file)
+            guard let data = GitPathspec.readFile(path) else {
+                throw GitError.failed("can't open patch '\(file)': No such file or directory")
             }
-        }
+            var text = String(decoding: data, as: UTF8.self)
+            if parsed.has("reverse") { text = reversed(text) }
 
-        guard let patchFile else {
-            output(GitStyle.fg(GitStyle.errorColor, "usage: git apply <patch>\r\n"))
-            return 1
-        }
+            var diff: OpaquePointer?
+            guard git_diff_from_buffer(&diff, text, text.utf8.count) == 0, let diff else {
+                throw GitError.failed("No valid patches in input (allow with \"--allow-empty\")")
+            }
+            defer { git_diff_free(diff) }
 
-        // Read patch file
-        let workdir = git_repository_workdir(repo).map { String(cString: $0) } ?? ""
-        let fullPath: String
-        if patchFile.hasPrefix("/") {
-            fullPath = patchFile
-        } else {
-            fullPath = workdir + patchFile
-        }
-
-        guard let patchData = FileManager.default.contents(atPath: fullPath),
-              let patchContent = String(data: patchData, encoding: .utf8) else {
-            output(GitStyle.fg(GitStyle.errorColor, "fatal: cannot read patch file '\(patchFile)'\r\n"))
-            return 1
-        }
-
-        // Parse the diff
-        var diff: OpaquePointer?
-        try patchContent.withCString { cStr in
-            try lg2Check(
-                git_diff_from_buffer(&diff, cStr, patchContent.utf8.count),
-                "failed to parse patch"
-            )
-        }
-        guard let diff else { return 1 }
-        defer { git_diff_free(diff) }
-
-        if stat {
-            // Show diffstat
-            var stats: OpaquePointer?
-            try lg2Check(git_diff_get_stats(&stats, diff), "failed to get diff stats")
-            defer { git_diff_stats_free(stats) }
-
-            var buf = git_buf()
-            let statsFormat = git_diff_stats_format_t(rawValue: GIT_DIFF_STATS_FULL.rawValue | GIT_DIFF_STATS_SHORT.rawValue)
-            try lg2Check(
-                git_diff_stats_to_buf(&buf, stats, statsFormat, 80),
-                "failed to format diff stats"
-            )
-            defer { git_buf_dispose(&buf) }
-
-            if let ptr = buf.ptr {
-                let statStr = String(cString: ptr)
-                let lines = statStr.components(separatedBy: "\n")
-                var out = GitOutput(write: output)
-                for line in lines where !line.isEmpty {
-                    out.line(line)
-                }
+            if !describing.isEmpty {
+                var format = GitDiffOptions()
+                for name in describing { _ = try format.consume((name, nil)) }
+                format.write(diff: diff, defaults: [.stat], cols: cols, to: &out)
                 out.flush()
+                if !parsed.has("apply") && !parsed.has("check") { continue }
             }
-            return 0
+
+            var applyOptions = git_apply_options()
+            git_apply_options_init(&applyOptions, UInt32(GIT_APPLY_OPTIONS_VERSION))
+            if parsed.has("check") { applyOptions.flags = GIT_APPLY_CHECK.rawValue }
+            let location = parsed.has("index") ? GIT_APPLY_LOCATION_BOTH
+                : (parsed.has("cached") ? GIT_APPLY_LOCATION_INDEX : GIT_APPLY_LOCATION_WORKDIR)
+            guard git_apply(repo, diff, location, &applyOptions) == 0 else {
+                let detail = git_error_last()?.pointee.message.map { String(cString: $0) } ?? "unknown error"
+                throw GitError.failed("patch does not apply: \(detail)")
+            }
         }
-
-        // Determine location (--cached applies to index, default is workdir)
-        let location: git_apply_location_t
-        if cached {
-            location = GIT_APPLY_LOCATION_INDEX
-        } else {
-            location = GIT_APPLY_LOCATION_WORKDIR
-        }
-
-        var applyOpts = git_apply_options()
-        git_apply_options_init(&applyOpts, UInt32(GIT_APPLY_OPTIONS_VERSION))
-
-        if check {
-            applyOpts.flags = GIT_APPLY_CHECK.rawValue
-        }
-
-        let result = git_apply(repo, diff, location, &applyOpts)
-
-        if result != 0 {
-            let lg2err = git_error_last()
-            let detail = lg2err?.pointee.message.map { String(cString: $0) } ?? "unknown error"
-            output(GitStyle.fg(GitStyle.errorColor, "error: patch does not apply: \(detail)\r\n"))
-            return 1
-        }
-
-        if check {
-            output("Patch applies cleanly.\r\n")
-        } else {
-            output("Applied patch '\(patchFile)'\r\n")
-        }
-
         return 0
+    }
+
+    /// Swaps the two sides of a unified diff so applying it undoes the change.
+    private static func reversed(_ patch: String) -> String {
+        var result: [String] = []
+        var inHunk = false
+        var pendingOld: String?
+        for line in patch.components(separatedBy: "\n") {
+            if line.hasPrefix("diff --git ") {
+                inHunk = false
+                result.append(line)
+            } else if line.hasPrefix("@@ "), let end = line.range(of: " @@", range: line.index(line.startIndex, offsetBy: 2)..<line.endIndex) {
+                inHunk = true
+                let ranges = line[line.index(line.startIndex, offsetBy: 3)..<end.lowerBound].split(separator: " ")
+                if ranges.count == 2 {
+                    result.append("@@ -\(ranges[1].dropFirst()) +\(ranges[0].dropFirst()) @@" + line[end.upperBound...])
+                } else {
+                    result.append(line)
+                }
+            } else if inHunk, line.hasPrefix("+") {
+                result.append("-" + line.dropFirst())
+            } else if inHunk, line.hasPrefix("-") {
+                result.append("+" + line.dropFirst())
+            } else if !inHunk, line.hasPrefix("--- ") {
+                pendingOld = line
+            } else if !inHunk, line.hasPrefix("+++ "), let old = pendingOld {
+                // "--- a/x" and "+++ b/x" trade places, keeping their prefixes.
+                func swapped(_ text: Substring, to prefix: String) -> String {
+                    text == "/dev/null" ? "/dev/null" : prefix + text.dropFirst(2)
+                }
+                result.append("--- " + swapped(line.dropFirst(4), to: "a/"))
+                result.append("+++ " + swapped(old.dropFirst(4), to: "b/"))
+                pendingOld = nil
+            } else if !inHunk, line.hasPrefix("new file mode ") {
+                result.append("deleted file mode " + line.dropFirst("new file mode ".count))
+            } else if !inHunk, line.hasPrefix("deleted file mode ") {
+                result.append("new file mode " + line.dropFirst("deleted file mode ".count))
+            } else if !inHunk, line.hasPrefix("index "), let dots = line.range(of: "..") {
+                let rest = line[dots.upperBound...]
+                let newID = rest.prefix { $0 != " " }
+                result.append("index \(newID)..\(line[line.index(line.startIndex, offsetBy: 6)..<dots.lowerBound])" + rest.dropFirst(newID.count))
+            } else {
+                result.append(line)
+            }
+        }
+        return result.joined(separator: "\n")
     }
 }
 

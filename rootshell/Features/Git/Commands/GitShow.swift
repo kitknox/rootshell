@@ -2,174 +2,194 @@
 
 import Foundation
 
-/// `git show` — show a commit's details and diff.
-enum GitShow: GitSubcommand {
+/// `git show`: show commits, tags, trees and file contents.
+enum GitShow: GitWorkingDirectorySubcommand {
     static var helpText: String {
-        "usage: git show [<options>] [<object>...]\r\n\r\n    Show various types of objects\r\n\r\nOptions:\r\n    --stat               Show diffstat instead of full diff\r\n"
+        """
+        usage: git show [<options>] [<object>...] [[--] <path>...]\r
+        \r
+            Show various types of objects\r
+        \r
+            <commit>              Log message and diff\r
+            <tag>                 Tag message and the tagged object\r
+            <commit>:<path>       Contents of a file or listing of a directory\r
+        \r
+        Options:\r
+            --oneline, --pretty=<fmt>, --format=<fmt>, --date=<fmt>\r
+                                  Commit header format, as in git log\r
+            -s, --no-patch        Suppress diff output\r
+            --stat, --shortstat, --numstat, --name-only, --name-status, --summary\r
+                                  Summarize the changes instead of a patch\r
+            -U<n>, -w, -b, -M     Diff options, as in git diff\r
+
+        """
     }
 
-    static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+    private static let options = GitOptions(GitDiffOptions.optionSpec + [
+        "oneline", "pretty=?", "format=", "abbrev-commit", "no-abbrev-commit", "abbrev=?",
+        "decorate=?", "no-decorate", "date=", "q|quiet", "m", "c", "cc", "first-parent",
+        "show-signature", "no-notes", "notes=?", "textconv", "no-textconv", "h",
+    ])
+
+    static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
+        let parsed = try options.parse(args)
 
-        var stat = false
-        var revision = "HEAD"
-
-        for arg in args {
-            switch arg {
-            case "--stat": stat = true
-            default:
-                if !arg.hasPrefix("-") {
-                    revision = arg
-                }
+        var diffFormat = GitDiffOptions()
+        var formatter = GitCommitFormatter()
+        var decorate: String? = GitDiagnostics.isTerminal ? "short" : nil
+        for option in parsed.options {
+            if try diffFormat.consume(option) { continue }
+            switch option.name {
+            case "oneline":
+                formatter.layout = .oneline
+                formatter.abbrevCommit = true
+            case "pretty", "format": try formatter.setLayout(option.value, defaultTerminator: true)
+            case "abbrev-commit": formatter.abbrevCommit = true
+            case "no-abbrev-commit": formatter.abbrevCommit = false
+            case "abbrev":
+                if let text = option.value, let length = Int(text) { formatter.abbrev = min(max(length, 4), 40) }
+            case "decorate": decorate = option.value == "no" ? nil : (option.value == "full" ? "full" : "short")
+            case "no-decorate": decorate = nil
+            case "date": formatter.dateStyle = try GitDate.Style(option.value ?? "default")
+            case "quiet": _ = try diffFormat.consume(("no-patch", nil))
+            default: break
             }
         }
-
-        // Resolve revision
-        var obj: OpaquePointer?
-        try lg2Check(git_revparse_single(&obj, repo, revision), "unknown revision '\(revision)'")
-        guard let obj else { return 1 }
-        defer { git_object_free(obj) }
-
-        // Peel to commit
-        var commitObj: OpaquePointer?
-        try lg2Check(git_object_peel(&commitObj, obj, GIT_OBJECT_COMMIT), "not a commit")
-        guard let commitObj else { return 1 }
-        defer { git_object_free(commitObj) }
-
-        var commit: OpaquePointer?
-        try lg2Check(git_commit_lookup(&commit, repo, git_object_id(commitObj)), "failed to lookup commit")
-        guard let commit else { return 1 }
-        defer { git_commit_free(commit) }
-
-        var out = GitOutput(write: output)
-
-        // Header
-        let hash = oidString(UnsafeMutablePointer(mutating: git_commit_id(commit)))
-        out.line("\(GitStyle.fg(GitStyle.hash, "commit \(hash)"))")
-
-        // Author
-        if let sig = git_commit_author(commit) {
-            let name = sig.pointee.name.map { String(cString: $0) } ?? ""
-            let email = sig.pointee.email.map { String(cString: $0) } ?? ""
-            out.line("Author: \(GitStyle.fg(GitStyle.author, name)) <\(email)>")
-
-            let time = sig.pointee.when.time
-            let date = Date(timeIntervalSince1970: TimeInterval(time))
-            let formatter = DateFormatter()
-            formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy Z"
-            out.line("Date:   \(formatter.string(from: date))")
+        var usesDecorations = decorate != nil
+        if case .custom(let format, _) = formatter.layout {
+            usesDecorations = format.contains("%d") || format.contains("%D")
+        }
+        if usesDecorations {
+            formatter.decorations = GitDecorations(repo: repo)
+            formatter.fullDecoration = decorate == "full"
         }
 
-        // Message
-        if let msg = git_commit_message(commit) {
-            let message = String(cString: msg).trimmingCharacters(in: .whitespacesAndNewlines)
-            out.line()
-            for line in message.components(separatedBy: "\n") {
-                out.line("    \(line)")
-            }
-        }
-
-        out.line()
-
-        // Diff
-        var commitTree: OpaquePointer?
-        try lg2Check(git_commit_tree(&commitTree, commit), "failed to get commit tree")
-        guard let commitTree else { return 1 }
-        defer { git_tree_free(commitTree) }
-
-        var parentTree: OpaquePointer?
-        if git_commit_parentcount(commit) > 0 {
-            var parent: OpaquePointer?
-            if git_commit_parent(&parent, commit, 0) == 0, let parent {
-                defer { git_commit_free(parent) }
-                git_commit_tree(&parentTree, parent)
-            }
-        }
-        defer { if let parentTree { git_tree_free(parentTree) } }
-
-        var diff: OpaquePointer?
-        try lg2Check(git_diff_tree_to_tree(&diff, repo, parentTree, commitTree, nil), "failed to create diff")
-        guard let diff else { return 1 }
-        defer { git_diff_free(diff) }
-
-        if stat {
-            // --stat mode
-            let numDeltas = git_diff_num_deltas(diff)
-            for idx in 0..<numDeltas {
-                guard let delta = git_diff_get_delta(diff, idx) else { continue }
-                let filePath: String
-                if let newPath = delta.pointee.new_file.path {
-                    filePath = String(cString: newPath)
-                } else if let oldPath = delta.pointee.old_file.path {
-                    filePath = String(cString: oldPath)
-                } else {
+        // `rev:path` contains a path, so it never passes the file test.
+        var specs: [String] = []
+        var paths = parsed.paths
+        for argument in parsed.positional {
+            if !parsed.hasSeparator, !paths.isEmpty || !isObject(repo: repo, workingDirectory: workingDirectory, argument) {
+                guard !paths.isEmpty || FileManager.default.fileExists(atPath: absolute(argument, workingDirectory)) else {
+                    _ = try GitRevisions.object(repo: repo, argument)
                     continue
                 }
-
-                let statusChar: String
-                switch delta.pointee.status {
-                case GIT_DELTA_ADDED: statusChar = GitStyle.fg(GitStyle.added, "+")
-                case GIT_DELTA_DELETED: statusChar = GitStyle.fg(GitStyle.deleted, "-")
-                case GIT_DELTA_MODIFIED: statusChar = GitStyle.fg(GitStyle.modified, "~")
-                case GIT_DELTA_RENAMED: statusChar = GitStyle.fg(GitStyle.renamed, "→")
-                default: statusChar = "?"
-                }
-
-                out.line(" \(statusChar) \(filePath)")
+                paths.append(argument)
+            } else {
+                specs.append(argument)
             }
-        } else {
-            // Full diff output
-            let outputBox = OutputBox(output)
-            let payload = Unmanaged.passUnretained(outputBox).toOpaque()
-
-            git_diff_print(diff, GIT_DIFF_FORMAT_PATCH, { delta, hunk, line, payload in
-                guard let line, let payload else { return 0 }
-                let output = Unmanaged<OutputBox>.fromOpaque(payload).takeUnretainedValue()
-
-                let content: String
-                if let contentPtr = line.pointee.content {
-                    // bytesNoCopy is deprecated on iOS 16+; the copy is bounded by one
-                    // diff line and keeps the old nil-on-invalid-UTF-8 behavior.
-                    content = String(
-                        data: Data(bytes: contentPtr, count: line.pointee.content_len),
-                        encoding: .utf8
-                    ) ?? ""
-                } else {
-                    content = ""
-                }
-
-                let trimmed = content.hasSuffix("\n") ? String(content.dropLast()) : content
-
-                let origin = Int8(line.pointee.origin)
-                let plus = Int8(UInt8(ascii: "+"))
-                let minus = Int8(UInt8(ascii: "-"))
-                let h = Int8(UInt8(ascii: "H"))
-                let f = Int8(UInt8(ascii: "F"))
-
-                if origin == plus {
-                    output.write("\(GitStyle.fg(GitStyle.added, "+\(trimmed)"))\r\n")
-                } else if origin == minus {
-                    output.write("\(GitStyle.fg(GitStyle.deleted, "-\(trimmed)"))\r\n")
-                } else if origin == f {
-                    output.write("\(GitStyle.boldFg(GitStyle.headerColor, trimmed))\r\n")
-                } else if origin == h {
-                    output.write("\(GitStyle.fg(GitStyle.info, trimmed))\r\n")
-                } else {
-                    output.write(" \(trimmed)\r\n")
-                }
-                return 0
-            }, payload)
         }
+        if specs.isEmpty { specs = ["HEAD"] }
+        let pathspecs = try GitPathspec.resolve(repo: repo, workingDirectory: workingDirectory, paths: paths)
+        let prefix = GitPathspec.prefix(repo: repo, workingDirectory: workingDirectory)
 
+        var out = GitOutput(write: output)
+        for (index, spec) in specs.enumerated() {
+            let object = try GitRevisions.object(repo: repo, normalized(spec, prefix: prefix))
+            defer { git_object_free(object) }
+            if index > 0, !(formatter.isOneLine && git_object_type(object) == GIT_OBJECT_COMMIT) { out.line() }
+            try show(repo: repo, object: object, spec: spec, formatter: formatter, diffFormat: diffFormat,
+                     pathspecs: pathspecs, showMergeDiff: parsed.has("m") || parsed.has("first-parent"),
+                     cols: cols, out: &out, output: output)
+        }
         out.flush()
         return 0
     }
 
-    private static func oidString(_ oid: UnsafeMutablePointer<git_oid>) -> String {
-        let buf = UnsafeMutablePointer<CChar>.allocate(capacity: 41)
-        defer { buf.deallocate() }
-        git_oid_tostr(buf, 41, oid)
-        return String(cString: buf)
+    private static func absolute(_ path: String, _ workingDirectory: String?) -> String {
+        let base = workingDirectory ?? FileManager.default.currentDirectoryPath
+        return path.hasPrefix("/") ? path : (base as NSString).appendingPathComponent(path)
+    }
+
+    /// `rev:./file` and `rev:../file` are relative to the shell directory.
+    private static func normalized(_ spec: String, prefix: [String]) -> String {
+        guard let colon = spec.firstIndex(of: ":") else { return spec }
+        let path = String(spec[spec.index(after: colon)...])
+        guard path.hasPrefix("./") || path.hasPrefix("../") || path == "." else { return spec }
+        var parts = prefix
+        for part in path.split(separator: "/") {
+            switch part {
+            case ".": continue
+            case "..": if !parts.isEmpty { parts.removeLast() }
+            default: parts.append(String(part))
+            }
+        }
+        return String(spec[...colon]) + parts.joined(separator: "/")
+    }
+
+    private static func isObject(repo: OpaquePointer, workingDirectory: String?, _ spec: String) -> Bool {
+        let prefix = GitPathspec.prefix(repo: repo, workingDirectory: workingDirectory)
+        var object: OpaquePointer?
+        defer { git_object_free(object) }
+        return git_revparse_single(&object, repo, normalized(spec, prefix: prefix)) == 0
+    }
+
+    private static func show(repo: OpaquePointer, object: OpaquePointer, spec: String,
+                             formatter: GitCommitFormatter, diffFormat: GitDiffOptions, pathspecs: [String],
+                             showMergeDiff: Bool, cols: UInt16, out: inout GitOutput,
+                             output: @escaping @Sendable (String) -> Void) throws {
+        switch git_object_type(object) {
+        case GIT_OBJECT_COMMIT:
+            // With paths, a commit that leaves them alone is not shown at all.
+            if !pathspecs.isEmpty, try !GitHistoryQuery.touches(repo: repo, commit: object, pathspecs: pathspecs) {
+                return
+            }
+            let text = formatter.render(object)
+            var separatorOnly = false
+            if case .custom(_, let terminator) = formatter.layout { separatorOnly = !terminator }
+            out.line(text.replacingOccurrences(of: "\n", with: "\r\n"))
+            guard showMergeDiff || git_commit_parentcount(object) <= 1 else {
+                if !formatter.isOneLine && !formatter.isCustom && !diffFormat.suppressed { out.line() }
+                return
+            }
+            let diffText = try GitOutput.capture(stripStyle: false) { scratch in
+                try GitLog.writeDiff(repo: repo, commit: object, format: diffFormat, pathspecs: pathspecs,
+                                     cols: cols, to: &scratch)
+            }
+            guard !diffText.isEmpty else { return }
+            if !formatter.isOneLine && !separatorOnly { out.line() }
+            out.raw(diffText.replacingOccurrences(of: "\n", with: "\r\n"))
+
+        case GIT_OBJECT_TAG:
+            out.line(GitStyle.fg(GitStyle.hash, "tag \(git_tag_name(object).map { String(cString: $0) } ?? spec)"))
+            if let tagger = git_tag_tagger(object)?.pointee {
+                let name = tagger.name.map { String(cString: $0) } ?? ""
+                let email = tagger.email.map { String(cString: $0) } ?? ""
+                out.line("Tagger: \(name) <\(email)>")
+                out.line("Date:   \(GitDate.format(tagger.when, style: formatter.dateStyle))")
+            }
+            out.line()
+            var message = git_tag_message(object).map { String(cString: $0) } ?? ""
+            while message.hasSuffix("\n") { message.removeLast() }
+            for line in message.components(separatedBy: "\n") { out.line(line) }
+            out.line()
+            var target: OpaquePointer?
+            try lg2Check(git_tag_target(&target, object), "failed to read tag target")
+            defer { git_object_free(target) }
+            if let target {
+                try show(repo: repo, object: target, spec: spec, formatter: formatter, diffFormat: diffFormat,
+                         pathspecs: pathspecs, showMergeDiff: showMergeDiff, cols: cols, out: &out, output: output)
+            }
+
+        case GIT_OBJECT_TREE:
+            out.line(GitStyle.fg(GitStyle.hash, "tree \(spec)"))
+            out.line()
+            for index in 0..<git_tree_entrycount(object) {
+                guard let entry = git_tree_entry_byindex(object, index) else { continue }
+                let name = String(cString: git_tree_entry_name(entry))
+                out.line(git_tree_entry_type(entry) == GIT_OBJECT_TREE ? name + "/" : name)
+            }
+
+        case GIT_OBJECT_BLOB:
+            out.flush()
+            let size = Int(git_blob_rawsize(object))
+            GitDiagnostics.writeRaw(UnsafeRawBufferPointer(start: git_blob_rawcontent(object), count: size),
+                                    fallback: output)
+
+        default:
+            throw GitError.invalidArguments("unknown object type for '\(spec)'")
+        }
     }
 }
 

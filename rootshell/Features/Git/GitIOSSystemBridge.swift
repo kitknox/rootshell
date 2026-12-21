@@ -32,11 +32,12 @@ func git_main(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<C
 
     switch parseResult {
     case .error(let message):
-        IOSSystemBridge.writeError("git: \(message)\n")
-        return 1
+        IOSSystemBridge.writeError("\(message)\n")
+        IOSSystemBridge.writeError(GitCommandDispatch.usageText.replacingOccurrences(of: "\r\n", with: "\n"))
+        return 129
 
     case .help:
-        IOSSystemBridge.write(gitHelpText)
+        IOSSystemBridge.write(GitCommandDispatch.usageText.replacingOccurrences(of: "\r\n", with: "\n"))
         return 0
 
     case .success(let config):
@@ -48,18 +49,10 @@ func git_main(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<C
             return 1
         }
 
-        // Resolve color mode: auto → never (stdout is always a pipe in ios_system)
-        let colorEnabled: Bool
-        switch config.colorMode {
-        case .always:
-            colorEnabled = true
-        case .never:
-            colorEnabled = false
-        case .auto:
-            colorEnabled = false
-        }
-
-        return gitExecute(config: config, colorEnabled: colorEnabled)
+        // The shell marks terminal-bound commands with --color=always; without
+        // it stdout is a pipe, a file or a command substitution.
+        return gitExecute(config: config, colorEnabled: config.colorMode == .always,
+                          piped: config.colorMode == .auto)
     }
 }
 
@@ -73,7 +66,7 @@ private enum GitBridgeConstants {
     nonisolated static let sgrPattern = try! NSRegularExpression(pattern: "\u{1b}\\[[0-9;]*m")
 }
 
-private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled: Bool) -> Int32 {
+private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled: Bool, piped: Bool) -> Int32 {
     // Ensure libgit2 is initialized
     _ = GitInitializer.initOnce
 
@@ -90,15 +83,15 @@ private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled:
     }
     let threadStderr = ios_get_thread_stderr() ?? threadStdout
 
-    // Output callback: optionally strips ANSI codes, passes output to pipe.
-    //
-    // Line endings are NOT converted here. Git subcommands emit \r\n which
-    // normalizePipeOutput handles correctly (only adds \r before lone \n).
-    // Converting \r\n → \n would break when normalization is disabled by
-    // ScreenControlDetector (triggered by progress bar \e[K sequences),
-    // leaving lone \n that cascades in the terminal.
-    let makeOutputCallback: (UnsafeMutablePointer<FILE>) -> @Sendable (String) -> Void = { stream in
-        { text in
+    // Commands end lines with \r\n for the terminal, where a progress bar on
+    // stderr can switch off the session's LF normalization. A pipe or file
+    // gets plain \n so `$(git rev-parse HEAD)` and `git ... > file` are clean.
+    // An explicit --progress keeps \r\n: its output is usually on screen.
+    let plainNewlines = piped && !config.args.contains("--progress")
+
+    let makeOutputCallback: (UnsafeMutablePointer<FILE>, Bool) -> @Sendable (String) -> Void = { file, isStdout in
+        nonisolated(unsafe) let stream = file
+        return { text in
             var rendered = text
 
             // Strip ANSI SGR sequences when color is disabled. Terminal
@@ -111,21 +104,38 @@ private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled:
                     withTemplate: ""
                 )
             }
+            if isStdout && plainNewlines {
+                rendered = rendered.replacingOccurrences(of: "\r\n", with: "\n")
+            }
 
-            fputs(rendered, stream)
-            fflush(stream)
+            // fwrite keeps the NULs of `-z` output that fputs would stop at.
+            var utf8 = rendered
+            let failed = utf8.withUTF8 { bytes in
+                fwrite(bytes.baseAddress, 1, bytes.count, stream) != bytes.count || fflush(stream) != 0
+            }
+            // The reader went away (the pager quit): let long walks stop.
+            if failed && isStdout { GitDiagnostics.isOutputClosed = true }
         }
     }
-    let outputCb = makeOutputCallback(threadStdout)
-    let statusOutputCb = makeOutputCallback(threadStderr)
+    let outputCb = makeOutputCallback(threadStdout, true)
+    let statusOutputCb = makeOutputCallback(threadStderr, false)
+
+    GitDiagnostics.isOutputClosed = false
+    GitDiagnostics.isTerminal = !piped && colorEnabled
+    // File contents go out byte for byte, whatever the line-ending policy.
+    nonisolated(unsafe) let rawStream = threadStdout
+    GitDiagnostics.installRaw { bytes in
+        if fwrite(bytes.baseAddress, 1, bytes.count, rawStream) != bytes.count || fflush(rawStream) != 0 {
+            GitDiagnostics.isOutputClosed = true
+        }
+    }
+    defer {
+        GitDiagnostics.installRaw(nil)
+        GitDiagnostics.isTerminal = true
+        GitDiagnostics.isOutputClosed = false
+    }
 
     let subcommand = config.subcommand
-
-    // Handle "version" (not in GitCommandDispatch table)
-    if subcommand == "version" {
-        outputCb("git (libgit2 \(LIBGIT2_VERSION))\r\n")
-        return 0
-    }
 
     // Get terminal width from environment (set by ios_system session)
     let cols = ios_getenv("COLUMNS").flatMap { UInt16(String(cString: $0)) } ?? 80
@@ -139,7 +149,9 @@ private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled:
             cols: cols,
             output: outputCb,
             statusOutput: statusOutputCb,
-            progressDefault: false
+            progressDefault: false,
+            gitDir: config.gitDir,
+            configOverrides: config.configOverrides
         )
     } catch let error as GitError {
         if case .editorNeeded = error {
@@ -149,59 +161,14 @@ private func gitExecute(config: GitCommandParser.GitCommandConfig, colorEnabled:
             return 1
         }
         statusOutputCb(error.styledDescription)
-        return 1
+        return error.exitCode
     } catch {
         statusOutputCb("fatal: \(error.localizedDescription)\n")
-        return 1
+        return 128
     }
 
     logger.debug("git \(subcommand) exited with code \(exitCode)")
     return exitCode
 }
-
-// MARK: - Helpers
-
-/// Help text matching the native interactive path.
-private let gitHelpText = """
-usage: git [<options>] <command> [<args>]
-
-Options:
-  --color=<when>      Colorize output (always, never, auto)
-  --no-pager          Do not pipe output into a pager
-  --ssh-key <name>    Use a specific SSH key for remote operations (interactive only)
-  --password          Prompt for SSH password before connecting (interactive only)
-  --profile <name>    Use a connection profile (interactive only)
-
-Common commands:
-  init        Create an empty Git repository
-  clone       Clone a repository
-  status      Show the working tree status
-  add         Add file contents to the index
-  rm          Remove files from the working tree and index
-  mv          Move or rename a file
-  commit      Record changes to the repository
-  reset       Unstage files or reset HEAD
-  revert      Create a commit that undoes a previous commit
-  branch      List, create, or delete branches
-  checkout    Switch branches or restore working tree files
-  log         Show commit logs
-  show        Show a commit's details and diff
-  diff        Show changes between commits, commit and working tree, etc
-  fetch       Download objects and refs from another repository
-  pull        Fetch and merge from remote
-  push        Update remote refs along with associated objects
-  remote      Manage set of tracked repositories
-  merge       Join two or more development histories together
-  stash       Stash the changes in a dirty working directory
-  tag         Create, list, delete or verify a tag object
-  blame       Show what revision and author last modified each line
-  config      Get and set repository or global options
-  rev-parse   Pick out and massage parameters
-  ls-files    Show information about files in the index
-  general     Show libgit2 info and repo diagnostics
-
-Run 'git <command> --help' for help on a specific command.
-
-"""
 
 #endif // !targetEnvironment(macCatalyst)

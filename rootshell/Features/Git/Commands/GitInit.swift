@@ -2,77 +2,55 @@
 
 import Foundation
 
-/// `git init` — create a new repository.
+/// `git init`: create an empty Git repository or reinitialize an existing one.
 enum GitInit: GitSubcommand {
     static var helpText: String {
-        "usage: git init [<options>] [<directory>]\r\n\r\n    Create an empty Git repository or reinitialize an existing one\r\n\r\nOptions:\r\n    --bare               Create a bare repository\r\n    -b, --initial-branch <name>\r\n                         Use the specified name for the initial branch\r\n"
+        """
+        usage: git init [-q | --quiet] [--bare] [-b <branch-name>] [<directory>]\r
+        \r
+            Create an empty Git repository or reinitialize an existing one\r
+        \r
+        Options:\r
+            --bare                   Create a bare repository\r
+            -b, --initial-branch <name>\r
+                                     Name of the first branch\r
+            -q, --quiet              Be quiet\r
+
+        """
     }
 
+    private static let options = GitOptions(["bare", "b|initial-branch=", "q|quiet", "template=", "shared=?",
+                                             "separate-git-dir=", "object-format=", "ref-format="])
+
     static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
-        var bare = false
-        var initialBranch: String?
-        var path: String?
-
-        var i = 0
-        while i < args.count {
-            switch args[i] {
-            case "--bare": bare = true
-            case "-b", "--initial-branch":
-                if i + 1 < args.count {
-                    initialBranch = args[i + 1]
-                    i += 1
-                }
-            default:
-                if args[i].hasPrefix("--initial-branch=") {
-                    initialBranch = String(args[i].dropFirst(17))
-                } else if !args[i].hasPrefix("-") {
-                    path = args[i]
-                }
-            }
-            i += 1
+        let parsed = try options.parse(args)
+        if parsed.has("separate-git-dir") {
+            throw GitError.invalidArguments("git init --separate-git-dir is not supported in this build")
         }
+        let names = parsed.positional + parsed.paths
+        guard names.count <= 1 else { throw GitError.usage("") }
+        let base = GitDiagnostics.workingDirectory ?? FileManager.default.currentDirectoryPath
+        let target = names.first ?? "."
+        let path = target.hasPrefix("/") ? target : ((base as NSString).appendingPathComponent(target) as NSString).standardizingPath
+        let bare = parsed.has("bare")
+        let existed = FileManager.default.fileExists(atPath: bare ? path + "/HEAD" : path + "/.git/HEAD")
 
-        // Default to current directory
-        let repoPath = path ?? "."
+        var initOptions = git_repository_init_options()
+        git_repository_init_options_init(&initOptions, UInt32(GIT_REPOSITORY_INIT_OPTIONS_VERSION))
+        initOptions.flags = GIT_REPOSITORY_INIT_MKPATH.rawValue | (bare ? GIT_REPOSITORY_INIT_BARE.rawValue : 0)
 
-        var newRepo: OpaquePointer?
-
-        if bare {
-            try lg2Check(git_repository_init(&newRepo, repoPath, 1), "failed to init bare repository")
-        } else {
-            var initOpts = git_repository_init_options()
-            git_repository_init_options_init(&initOpts, UInt32(GIT_REPOSITORY_INIT_OPTIONS_VERSION))
-            initOpts.flags = GIT_REPOSITORY_INIT_MKPATH.rawValue
-
-            if let initialBranch {
-                initialBranch.withCString { cstr in
-                    initOpts.initial_head = cstr
-                    let result = git_repository_init_ext(&newRepo, repoPath, &initOpts)
-                    if result < 0 {
-                        let err = git_error_last()?.pointee.message.map { String(cString: $0) } ?? "unknown"
-                        output(GitStyle.fg(GitStyle.errorColor, "fatal: \(err)\r\n"))
-                    }
-                }
-            } else {
-                try lg2Check(git_repository_init_ext(&newRepo, repoPath, &initOpts), "failed to init repository")
-            }
+        var created: OpaquePointer?
+        let result: Int32 = (parsed.value("initial-branch") ?? "").withCString { branch in
+            if parsed.has("initial-branch") { initOptions.initial_head = branch }
+            return git_repository_init_ext(&created, path, &initOptions)
         }
+        try lg2Check(result, "failed to initialize repository")
+        defer { git_repository_free(created) }
 
-        guard let newRepo else {
-            return 1
+        if !parsed.has("quiet") {
+            let location = git_repository_path(created).map { String(cString: $0) } ?? path
+            output("\(existed ? "Reinitialized existing" : "Initialized empty") Git repository in \(location)\r\n")
         }
-        defer { git_repository_free(newRepo) }
-
-        // Get the actual path of the new repository
-        let repoWorkdir = git_repository_workdir(newRepo).map { String(cString: $0) } ?? repoPath
-        let repoBareDir = git_repository_path(newRepo).map { String(cString: $0) } ?? repoPath
-
-        if bare {
-            output("Initialized empty Git repository in \(repoBareDir)\r\n")
-        } else {
-            output("Initialized empty Git repository in \(repoWorkdir).git/\r\n")
-        }
-
         return 0
     }
 }

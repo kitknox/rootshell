@@ -2,286 +2,239 @@
 
 import Foundation
 
-/// `git blame <file>` — show file blame with colored annotations.
-enum GitBlame: GitSubcommand {
+/// `git blame`: show what revision and author last modified each line.
+enum GitBlame: GitWorkingDirectorySubcommand {
     static var helpText: String {
-        "usage: git blame [<options>] <file>\r\n\r\n    Show what revision and author last modified each line of a file\r\n\r\nOptions:\r\n    -C                   Detect lines moved or copied from other files\r\n    -M                   Detect moved or copied lines within a file\r\n    -L <start>,<end>     Restrict blame to line range\r\n    -w                   Ignore whitespace when comparing\r\n    --date=<format>      Date format: relative, iso, short (default)\r\n    <commit>             Blame from specific commit\r\n"
+        """
+        usage: git blame [<options>] [<rev>] [--] <file>\r
+        \r
+            Show what revision and author last modified each line of a file\r
+        \r
+        Options:\r
+            -L <start>,<end>     Annotate only the given line range (may repeat)\r
+            -s                   Suppress author name and date\r
+            -e, --show-email     Show author email instead of name\r
+            -l                   Show the full commit hash\r
+            -t                   Show raw timestamps\r
+            -f, --show-name      Show the original file name\r
+            -n, --show-number    Show the original line number\r
+            -w                   Ignore whitespace changes\r
+            -M, -C               Detect moved or copied lines\r
+            -p, --porcelain      Machine-readable output\r
+            --line-porcelain     Porcelain output with full details on every line\r
+            --date=<format>      Date format, as in git log\r
+
+        """
     }
 
-    /// Cycling author colors for visual distinction.
-    private static let authorColors: [GitStyle.Color] = [
-        GitStyle.Color(r: 100, g: 200, b: 200),   // cyan
-        GitStyle.Color(r: 200, g: 150, b: 255),   // purple
-        GitStyle.Color(r: 255, g: 180, b: 100),   // orange
-        GitStyle.Color(r: 100, g: 220, b: 140),   // green
-        GitStyle.Color(r: 255, g: 130, b: 130),   // red
-        GitStyle.Color(r: 130, g: 170, b: 255),   // blue
-        GitStyle.Color(r: 220, g: 220, b: 100),   // yellow
-        GitStyle.Color(r: 200, g: 140, b: 180),   // pink
-    ]
+    private static let options = GitOptions([
+        "L=", "s", "e|show-email", "l", "t", "f|show-name", "n|show-number", "w", "M=?", "C=?", "p|porcelain",
+        "line-porcelain", "date=", "abbrev=?", "root", "b", "c", "incremental", "first-parent", "reverse",
+        "color-lines", "color-by-age", "minimal", "progress", "no-progress", "show-stats", "score-debug",
+        "ignore-rev=", "ignore-revs-file=", "contents=", "S=",
+    ])
 
-    static func run(repo: OpaquePointer?, args: [String], cols: UInt16, output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+    static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
+                    output: @escaping @Sendable (String) -> Void) throws -> Int32 {
         guard let repo else { throw GitError.notARepository }
-
-        // Parse args
-        var filePath: String?
-        var detectCopies = false
-        var detectMoves = false
-        var startLine: UInt32 = 0
-        var endLine: UInt32 = 0
-        var ignoreWhitespace = false
-        var dateFormat = "short" // short, relative, iso
-        var commitRef: String?
-
-        var i = 0
-        while i < args.count {
-            switch args[i] {
-            case "-C": detectCopies = true
-            case "-M": detectMoves = true
-            case "-w": ignoreWhitespace = true
-            case "-L":
-                if i + 1 < args.count {
-                    let range = args[i + 1]
-                    let parts = range.components(separatedBy: ",")
-                    if parts.count == 2 {
-                        startLine = UInt32(parts[0]) ?? 0
-                        endLine = UInt32(parts[1]) ?? 0
-                    }
-                    i += 1
-                }
-            default:
-                if args[i].hasPrefix("-L") {
-                    let range = String(args[i].dropFirst(2))
-                    let parts = range.components(separatedBy: ",")
-                    if parts.count == 2 {
-                        startLine = UInt32(parts[0]) ?? 0
-                        endLine = UInt32(parts[1]) ?? 0
-                    }
-                } else if args[i].hasPrefix("--date=") {
-                    dateFormat = String(args[i].dropFirst(7))
-                } else if !args[i].hasPrefix("-") {
-                    if filePath == nil {
-                        // Could be a commit ref or file path — if it looks like a file, use it
-                        // Try as file first
-                        let workdir = git_repository_workdir(repo).map { String(cString: $0) } ?? ""
-                        if FileManager.default.fileExists(atPath: workdir + args[i]) {
-                            filePath = args[i]
-                        } else if commitRef == nil {
-                            commitRef = args[i]
-                        } else {
-                            filePath = args[i]
-                        }
-                    } else {
-                        // Second positional — must be commit if first was file
-                        if commitRef == nil {
-                            // Swap: first was file, second is also positional
-                            // In git blame, it's `git blame <commit> -- <file>` or `git blame <file>`
-                            commitRef = args[i]
-                        }
-                    }
-                }
-            }
-            i += 1
+        let parsed = try options.parse(args)
+        for unsupported in ["incremental", "reverse", "contents"] where parsed.has(unsupported) {
+            throw GitError.invalidArguments("git blame --\(unsupported) is not supported in this build")
         }
 
-        guard let filePath else {
-            output("usage: git blame [-L <start>,<end>] [-w] [<commit>] <file>\r\n")
-            return 1
-        }
-
-        // Set up blame options
-        var blameOpts = git_blame_options()
-        git_blame_options_init(&blameOpts, UInt32(GIT_BLAME_OPTIONS_VERSION))
-
-        var flags = blameOpts.flags
-        if detectCopies {
-            flags |= GIT_BLAME_TRACK_COPIES_SAME_FILE.rawValue
-        }
-        if detectMoves {
-            flags |= GIT_BLAME_TRACK_COPIES_SAME_COMMIT_MOVES.rawValue
-        }
-        if ignoreWhitespace {
-            flags |= GIT_BLAME_IGNORE_WHITESPACE.rawValue
-        }
-        blameOpts.flags = flags
-
-        if startLine > 0 {
-            blameOpts.min_line = Int(startLine)
-        }
-        if endLine > 0 {
-            blameOpts.max_line = Int(endLine)
-        }
-
-        // Set newest_commit for blaming from a specific commit
-        if let commitRef {
-            var obj: OpaquePointer?
-            try lg2Check(git_revparse_single(&obj, repo, commitRef), "unknown revision '\(commitRef)'")
-            guard let obj else { return 1 }
-            defer { git_object_free(obj) }
-            if let oid = git_object_id(obj) {
-                blameOpts.newest_commit = oid.pointee
-            }
-        }
-
-        // Run blame
-        var blame: OpaquePointer?
-        try lg2Check(git_blame_file(&blame, repo, filePath, &blameOpts), "failed to blame '\(filePath)'")
-        guard let blame else { return 1 }
-        defer { git_blame_free(blame) }
-
-        // Read the file to get line contents
-        let fileContents: String
-        if let commitRef {
-            // Historical blame — read file from the blob at that commit
-            var obj: OpaquePointer?
-            if git_revparse_single(&obj, repo, commitRef) == 0, let obj {
-                defer { git_object_free(obj) }
-                var commitObj: OpaquePointer?
-                if git_commit_lookup(&commitObj, repo, git_object_id(obj)) == 0, let commitObj {
-                    defer { git_commit_free(commitObj) }
-                    var tree: OpaquePointer?
-                    if git_commit_tree(&tree, commitObj) == 0, let tree {
-                        defer { git_tree_free(tree) }
-                        var entry: OpaquePointer?
-                        if git_tree_entry_bypath(&entry, tree, filePath) == 0, let entry {
-                            defer { git_tree_entry_free(entry) }
-                            var blob: OpaquePointer?
-                            if git_blob_lookup(&blob, repo, git_tree_entry_id(entry)) == 0, let blob {
-                                defer { git_blob_free(blob) }
-                                let size = git_blob_rawsize(blob)
-                                if let rawContent = git_blob_rawcontent(blob) {
-                                    let data = Data(bytes: rawContent, count: Int(size))
-                                    fileContents = String(data: data, encoding: .utf8) ?? ""
-                                } else {
-                                    fileContents = ""
-                                }
-                            } else {
-                                output(GitStyle.fg(GitStyle.errorColor, "fatal: cannot read file '\(filePath)' at \(commitRef)\r\n"))
-                                return 1
-                            }
-                        } else {
-                            output(GitStyle.fg(GitStyle.errorColor, "fatal: no such path '\(filePath)' in '\(commitRef)'\r\n"))
-                            return 1
-                        }
-                    } else {
-                        output(GitStyle.fg(GitStyle.errorColor, "fatal: cannot read tree for '\(commitRef)'\r\n"))
-                        return 1
-                    }
-                } else {
-                    output(GitStyle.fg(GitStyle.errorColor, "fatal: not a commit: '\(commitRef)'\r\n"))
-                    return 1
-                }
-            } else {
-                output(GitStyle.fg(GitStyle.errorColor, "fatal: unknown revision '\(commitRef)'\r\n"))
-                return 1
-            }
+        // `blame <rev> <file>`, `blame <file>`, or either with `--`.
+        var revision: String?
+        var operand: String?
+        let words = parsed.positional + parsed.paths
+        if parsed.hasSeparator {
+            revision = parsed.positional.first
+            operand = parsed.paths.first
+        } else if words.count >= 2 {
+            revision = words[0]
+            operand = words[1]
         } else {
-            // Working tree blame — read from disk
-            let workdir = git_repository_workdir(repo).map { String(cString: $0) } ?? ""
-            let fullPath = workdir + filePath
-            guard let fileData = FileManager.default.contents(atPath: fullPath),
-                  let contents = String(data: fileData, encoding: .utf8) else {
-                output(GitStyle.fg(GitStyle.errorColor, "fatal: cannot read file '\(filePath)'\r\n"))
-                return 1
-            }
-            fileContents = contents
+            operand = words.first
         }
+        guard let operand else { throw GitError.usage("") }
+        let path = try GitPathspec.literal(repo: repo, workingDirectory: workingDirectory, path: operand)
 
-        var lines = fileContents.components(separatedBy: "\n")
-        // A trailing newline ends the last line; it does not start another.
+        var blameOptions = git_blame_options()
+        git_blame_options_init(&blameOptions, UInt32(GIT_BLAME_OPTIONS_VERSION))
+        if parsed.has("M") { blameOptions.flags |= GIT_BLAME_TRACK_COPIES_SAME_FILE.rawValue }
+        if parsed.has("C") { blameOptions.flags |= GIT_BLAME_TRACK_COPIES_SAME_COMMIT_MOVES.rawValue }
+        if parsed.has("w") { blameOptions.flags |= GIT_BLAME_IGNORE_WHITESPACE.rawValue }
+        if parsed.has("first-parent") { blameOptions.flags |= GIT_BLAME_FIRST_PARENT.rawValue }
+        let commit = try revision.map { try GitRevisions.commit(repo: repo, $0) } ?? GitRevisions.headCommit(repo: repo)
+        defer { git_commit_free(commit) }
+        guard let commit else { throw GitError.invalidArguments("no such ref: HEAD") }
+        blameOptions.newest_commit = git_commit_id(commit).pointee
+
+        var committed: OpaquePointer?
+        guard git_blame_file(&committed, repo, path, &blameOptions) == 0, let committed else {
+            throw GitError.invalidArguments("no such path '\(path)' in \(revision ?? "HEAD")")
+        }
+        defer { git_blame_free(committed) }
+
+        // The text to annotate: the working file, or the blob at <rev>.
+        var contents = Data()
+        var blame = committed
+        var buffered: OpaquePointer?
+        defer { git_blame_free(buffered) }
+        if revision == nil, let workdir = git_repository_workdir(repo).map({ String(cString: $0) }),
+           let data = FileManager.default.contents(atPath: workdir + path) {
+            contents = data
+            // Lines not in HEAD yet come back with a zero commit id.
+            let result = data.withUnsafeBytes { bytes in
+                git_blame_buffer(&buffered, committed, bytes.bindMemory(to: CChar.self).baseAddress, bytes.count)
+            }
+            if result == 0, let buffered { blame = buffered }
+        } else {
+            var tree: OpaquePointer?
+            try lg2Check(git_commit_tree(&tree, commit), "failed to read commit")
+            defer { git_tree_free(tree) }
+            var entry: OpaquePointer?
+            try lg2Check(git_tree_entry_bypath(&entry, tree, path), "no such path '\(path)'")
+            defer { git_tree_entry_free(entry) }
+            var blob: OpaquePointer?
+            try lg2Check(git_blob_lookup(&blob, repo, git_tree_entry_id(entry)), "failed to read file")
+            defer { git_blob_free(blob) }
+            contents = Data(bytes: git_blob_rawcontent(blob), count: Int(git_blob_rawsize(blob)))
+        }
+        var lines = contents.split(separator: 0x0A, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
         if lines.last == "" { lines.removeLast() }
 
+        // -L ranges: "10,20", "10,+5", "10,-5", "10".
+        var wanted: [ClosedRange<Int>] = []
+        for spec in parsed.values("L") {
+            let parts = spec.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let start = Int(parts[0]), start > 0, start < Int.max / 2 else {
+                throw GitError.invalidArguments("-L argument '\(spec)' is not a line range")
+            }
+            var end = lines.count
+            if parts.count > 1, !parts[1].isEmpty {
+                // Counts are bounded by the file, so the arithmetic cannot overflow.
+                func bounded(_ text: Substring) -> Int? { Int(text).map { min(max($0, 1), lines.count + 1) } }
+                if parts[1].hasPrefix("+"), let extra = bounded(parts[1].dropFirst()) { end = start + extra - 1 }
+                else if parts[1].hasPrefix("-"), let extra = bounded(parts[1].dropFirst()) { end = start; wanted.append(max(start - extra + 1, 1)...start); continue }
+                else if let value = Int(parts[1]) { end = value }
+            }
+            guard start <= lines.count else {
+                throw GitError.invalidArguments("file \(operand) has only \(lines.count) lines")
+            }
+            wanted.append(start...max(min(end, lines.count), start))
+        }
+
+        struct Row {
+            var number: Int
+            var hunk: git_blame_hunk
+            var text: String
+        }
+        var rows: [Row] = []
+        for (offset, text) in lines.enumerated() {
+            let number = offset + 1
+            if !wanted.isEmpty, !wanted.contains(where: { $0.contains(number) }) { continue }
+            guard let hunk = git_blame_get_hunk_byline(blame, number)?.pointee else { continue }
+            rows.append(Row(number: number, hunk: hunk, text: text))
+        }
+
         var out = GitOutput(write: output)
-
-        // Track author -> color mapping
-        var authorColorMap: [String: GitStyle.Color] = [:]
-        var nextColorIndex = 0
-
-        // Determine line range to display
-        let displayStart = startLine > 0 ? Int(startLine) : 1
-        let displayEnd = endLine > 0 ? min(Int(endLine), lines.count) : lines.count
-        // The range comes from committed line numbers; the working file may be shorter.
-        guard startLine == 0 || displayStart <= displayEnd else {
-            let noun = lines.count == 1 ? "line" : "lines"
-            output(GitStyle.fg(GitStyle.errorColor, "fatal: file '\(filePath)' has only \(lines.count) \(noun)\r\n"))
-            return 1
+        let now = git_time(time: git_time_t(time(nil)),
+                           offset: Int32(TimeZone.current.secondsFromGMT() / 60), sign: 0)
+        func isUncommitted(_ hunk: git_blame_hunk) -> Bool {
+            var oid = hunk.final_commit_id
+            return git_oid_is_zero(&oid) != 0
+        }
+        func person(_ signature: UnsafeMutablePointer<git_signature>?, uncommitted: Bool) -> (name: String, mail: String, when: git_time) {
+            if uncommitted { return ("Not Committed Yet", "not.committed.yet", now) }
+            guard let signature = signature?.pointee else { return ("", "", git_time()) }
+            return (signature.name.map { String(cString: $0) } ?? "", signature.email.map { String(cString: $0) } ?? "", signature.when)
+        }
+        func zone(_ when: git_time) -> String {
+            String(format: "%@%02d%02d", when.offset < 0 ? "-" : "+", abs(when.offset) / 60, abs(when.offset) % 60)
         }
 
-        // Calculate max line number width for alignment
-        let lineNumWidth = String(displayEnd).count
-
-        for lineIndex in (displayStart - 1)..<displayEnd {
-            let lineNum = lineIndex + 1
-
-            guard let hunk = git_blame_get_hunk_byline(blame, lineNum) else {
-                // No blame info for this line
-                let paddedNum = String(lineNum).leftPadded(to: lineNumWidth)
-                out.line("\(GitStyle.fg(GitStyle.dimColor, "???????? ("))\(GitStyle.fg(GitStyle.dimColor, paddedNum)) \(GitStyle.fg(GitStyle.dimColor, "|")) \(lineIndex < lines.count ? lines[lineIndex] : "")")
-                continue
+        if parsed.has("porcelain") || parsed.has("line-porcelain") {
+            var described: Set<String> = []
+            var previous: (commit: String, line: Int)?
+            for (position, row) in rows.enumerated() {
+                var oid = row.hunk.final_commit_id
+                let hex = oidFullString(&oid)
+                let original = row.hunk.orig_start_line_number + (row.number - row.hunk.final_start_line_number)
+                // The first line of a run carries the run's length.
+                var header = "\(hex) \(original) \(row.number)"
+                if previous?.commit != hex || previous?.line != row.number - 1 {
+                    var length = 1
+                    while position + length < rows.count {
+                        var next = rows[position + length].hunk.final_commit_id
+                        guard oidFullString(&next) == hex, rows[position + length].number == row.number + length else { break }
+                        length += 1
+                    }
+                    header += " \(length)"
+                }
+                out.line(header)
+                if parsed.has("line-porcelain") || described.insert(hex).inserted {
+                    let uncommitted = isUncommitted(row.hunk)
+                    let author = person(row.hunk.final_signature, uncommitted: uncommitted)
+                    let committer = person(row.hunk.final_committer, uncommitted: uncommitted)
+                    out.line("author \(author.name)")
+                    out.line("author-mail <\(author.mail)>")
+                    out.line("author-time \(author.when.time)")
+                    out.line("author-tz \(zone(author.when))")
+                    out.line("committer \(committer.name)")
+                    out.line("committer-mail <\(committer.mail)>")
+                    out.line("committer-time \(committer.when.time)")
+                    out.line("committer-tz \(zone(committer.when))")
+                    out.line("summary \(uncommitted ? "Version of \(path) from \(path)" : (row.hunk.summary.map { String(cString: $0) } ?? ""))")
+                    if row.hunk.boundary != 0 { out.line("boundary") }
+                    out.line("filename \(row.hunk.orig_path.map { String(cString: $0) } ?? path)")
+                }
+                out.line("\t" + row.text)
+                previous = (hex, row.number)
+                if GitDiagnostics.isOutputClosed { break }
             }
+            out.flush()
+            return 0
+        }
 
-            var oid = hunk.pointee.final_commit_id
-            let shortHash = oidShortString(&oid)
+        let long = parsed.has("l")
+        let hashLength = long ? 40 : max(Int(parsed.value("abbrev") ?? "") ?? 7, 4) + 1
+        let dateStyle = try parsed.value("date").map { try GitDate.Style($0) } ?? GitDate.Style(mode: .iso)
+        let showName = parsed.has("show-name") || rows.contains { row in
+            row.hunk.orig_path.map { String(cString: $0) != path } ?? false
+        }
+        let authors = rows.map { row -> String in
+            let who = person(row.hunk.final_signature, uncommitted: isUncommitted(row.hunk))
+            return parsed.has("show-email") ? "<\(who.mail)>" : who.name
+        }
+        let authorWidth = authors.map(\.count).max() ?? 0
+        let numberWidth = String(rows.last?.number ?? 1).count
+        let nameWidth = rows.compactMap { $0.hunk.orig_path.map { String(cString: $0).count } }.max() ?? path.count
 
-            let authorName = hunk.pointee.final_signature.pointee.name.map { String(cString: $0) } ?? "unknown"
-            let time = hunk.pointee.final_signature.pointee.when.time
-            let dateStr = formatBlameDate(from: time, format: dateFormat)
-
-            // Assign cycling color to author
-            let authorColor: GitStyle.Color
-            if let existing = authorColorMap[authorName] {
-                authorColor = existing
+        for (row, author) in zip(rows, authors) {
+            var oid = row.hunk.final_commit_id
+            // A boundary commit is marked with a caret that takes one column.
+            let boundary = row.hunk.boundary != 0 && !parsed.has("root")
+            var line = boundary ? "^" + oidShortString(&oid, length: hashLength - 1) : oidShortString(&oid, length: hashLength)
+            if showName {
+                let name = row.hunk.orig_path.map { String(cString: $0) } ?? path
+                line += " " + name.padding(toLength: nameWidth, withPad: " ", startingAt: 0)
+            }
+            if parsed.has("show-number") {
+                line += " \(row.hunk.orig_start_line_number + (row.number - row.hunk.final_start_line_number))"
+            }
+            let number = String(repeating: " ", count: numberWidth - String(row.number).count) + String(row.number)
+            if parsed.has("s") {
+                line += " \(number)) "
             } else {
-                authorColor = authorColors[nextColorIndex % authorColors.count]
-                authorColorMap[authorName] = authorColor
-                nextColorIndex += 1
+                let who = person(row.hunk.final_signature, uncommitted: isUncommitted(row.hunk))
+                let date = parsed.has("t") ? "\(who.when.time) \(zone(who.when))" : GitDate.format(who.when, style: dateStyle)
+                line += " (" + author.padding(toLength: authorWidth, withPad: " ", startingAt: 0) + " \(date) \(number)) "
             }
-
-            let paddedNum = String(lineNum).leftPadded(to: lineNumWidth)
-            let truncatedAuthor = String(authorName.prefix(16)).padding(toLength: 16, withPad: " ", startingAt: 0)
-
-            let lineContent = lineIndex < lines.count ? lines[lineIndex] : ""
-
-            out.raw(GitStyle.fg(GitStyle.hash, shortHash))
-            out.raw(" (")
-            out.raw(GitStyle.fg(authorColor, truncatedAuthor))
-            out.raw(" ")
-            out.raw(GitStyle.fg(GitStyle.dateColor, dateStr))
-            out.raw(" ")
-            out.raw(GitStyle.fg(GitStyle.dimColor, paddedNum))
-            out.raw(GitStyle.fg(GitStyle.dimColor, " | "))
-            out.raw(lineContent)
-            out.line()
+            out.line(line + row.text)
+            if GitDiagnostics.isOutputClosed { break }
         }
-
         out.flush()
         return 0
-    }
-
-    private static func formatBlameDate(from epochTime: git_time_t, format: String) -> String {
-        switch format {
-        case "relative":
-            return GitLog.relativeTime(from: epochTime)
-        case "iso":
-            let date = Date(timeIntervalSince1970: TimeInterval(epochTime))
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss Z"
-            return formatter.string(from: date)
-        default: // "short"
-            let date = Date(timeIntervalSince1970: TimeInterval(epochTime))
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            return formatter.string(from: date)
-        }
-    }
-}
-
-// MARK: - String padding helper
-
-private extension String {
-    func leftPadded(to width: Int) -> String {
-        if count >= width { return self }
-        return String(repeating: " ", count: width - count) + self
     }
 }
 

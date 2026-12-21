@@ -1572,7 +1572,7 @@ extension LocalShellSession {
 
     /// Subcommands that route through `git-pager` for auto-paging when the output
     /// would otherwise go to the terminal.
-    nonisolated static let gitPagedSubcommands: Set<String> = ["diff", "log", "blame", "reflog"]
+    nonisolated static let gitPagedSubcommands: Set<String> = ["diff", "log", "blame", "reflog", "show"]
 
     /// argv-based twin of `LocalShellSession+Git.prepareGitForIOSSystem`.
     /// Injects `--color=always` (unless the user already specified a colour
@@ -1598,31 +1598,8 @@ extension LocalShellSession {
             token == "--progress" || token == "--no-progress" || token == "-q" || token == "--quiet"
         }
 
-        var subcommand: String?
-        var subcommandIndex: Int?
-        var idx = 1
-        while idx < argv.count {
-            let token = argv[idx]
-            if token == "-C" || token == "--git-dir" {
-                idx += 2
-                continue
-            }
-            if token == "--no-pager" || token.hasPrefix("--color") || token == "--no-color" {
-                idx += 1
-                continue
-            }
-            if token.hasPrefix("--") {
-                idx += 1
-                continue
-            }
-            if token.hasPrefix("-") && token.count > 1 {
-                idx += 1
-                continue
-            }
-            subcommand = token
-            subcommandIndex = idx
-            break
-        }
+        let subcommandIndex = GitCommandParser.subcommandIndex(in: argv)
+        let subcommand = subcommandIndex.map { argv[$0] }
 
         var workingArgv = argv
         if !hasPipeOrRedirect,
@@ -1638,7 +1615,7 @@ extension LocalShellSession {
 
         var result = workingArgv.map { posixShellEscapeForIOSSystem($0) }.joined(separator: " ")
 
-        let hasNoPager = argv.contains("--no-pager")
+        let hasNoPager = argv.contains("--no-pager") || argv.contains("-P")
         if let sub = subcommand,
            gitPagedSubcommands.contains(sub),
            !hasNoPager,
@@ -1671,30 +1648,9 @@ extension LocalShellSession {
             }
         }
 
-        var subcommand: String?
-        var idx = 1
-        while idx < argv.count {
-            let token = argv[idx]
-            if token == "-C" || token == "--git-dir" || token == "--ssh-key" || token == "--profile" {
-                idx += 2
-                continue
-            }
-            if token.hasPrefix("--") || (token.hasPrefix("-") && token.count > 1) {
-                idx += 1
-                continue
-            }
-            subcommand = token
-            break
-        }
-
-        if subcommand == "commit" {
-            for token in argv {
-                if token == "-m" || token.hasPrefix("-m") ||
-                   token == "--message" || token.hasPrefix("--message=") {
-                    return false
-                }
-            }
-            return true
+        // `git commit` needs the interactive path whenever it may open the editor.
+        if let position = GitCommandParser.subcommandIndex(in: argv), argv[position] == "commit" {
+            return GitCommit.mayNeedEditor(Array(argv[(position + 1)...]))
         }
 
         return false
