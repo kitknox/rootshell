@@ -586,6 +586,8 @@ enum ZellijSwipeBindingParser {
                 let keys = quotedStrings(in: item.header)
                 state.unbind(keys: keys, from: currentModes)
             default:
+                // Mode blocks only sit directly under keybinds; skipping nested ones bounds recursion at one level.
+                guard currentModes == nil else { continue }
                 let targetModes = targetModes(for: item.identifier, header: item.header)
                 guard !targetModes.isEmpty else { continue }
                 if item.header.lowercased().contains("clear-defaults=true") {
