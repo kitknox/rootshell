@@ -1232,6 +1232,7 @@ nonisolated final class CrocClient: @unchecked Sendable {
     // MARK: - Helpers
 
     private func findOpenPorts(starting: Int, count: Int) -> [Int] {
+        guard starting <= Int(in_port_t.max) else { return [] }
         var openPorts: [Int] = []
 
         for port in starting..<(starting + 200) {
