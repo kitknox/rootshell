@@ -794,7 +794,12 @@ struct GenerateYubiKeyKeyView: View {
         makeSet ? YubiKeyAlgorithm.recommendedSet(firmware: connectionManager.lastReadDevice?.firmwareVersion ?? "")
                 : [(selectedSlot, selectedAlgorithm)]
     }
-    private var needsPIN: Bool { makeSet || selectedAlgorithm.isHybrid }
+    private var needsPIN: Bool { plan.contains { $0.algorithm.isHybrid } }
+    private var firmwareLacksHybrid87: Bool {
+        guard let device = connectionManager.lastReadDevice,
+              let version = Version(device.firmwareVersion) else { return false }
+        return !YubiKeyAlgorithm.supportsHybrid87(version)
+    }
     private var resolvedPIN: YubiKeyPINPolicy {
         pinPolicy.resolved(
             for: makeSet ? .retired1 : selectedSlot,
@@ -824,7 +829,7 @@ struct GenerateYubiKeyKeyView: View {
     private var supportedAlgorithms: [YubiKeyAlgorithm] {
         var classic: [YubiKeyAlgorithm] = [.ecdsaP256, .ecdsaP384, .ed25519, .rsa2048, .rsa4096]
         if willUseNFC { classic.removeAll { $0 == .rsa4096 } }
-        classic.append(.hybrid87)
+        if !firmwareLacksHybrid87 { classic.append(.hybrid87) }
         let device = connectionManager.lastReadDevice
         if device == nil || YubiKeyAlgorithm.recommendedSet(firmware: device?.firmwareVersion ?? "").contains(where: { $0.algorithm == .hybrid44 }) {
             classic.append(.hybrid44)
@@ -871,7 +876,7 @@ struct GenerateYubiKeyKeyView: View {
                         .buttonStyle(.plain)
                         .themedRow()
                     }
-                    if needsPIN {
+                    if makeSet || needsPIN {
                         ForEach(plan, id: \.slot) { entry in
                             VStack(alignment: .leading, spacing: 10) {
                                 let layout = typeSize.isAccessibilitySize
@@ -894,6 +899,8 @@ struct GenerateYubiKeyKeyView: View {
                             .padding(.vertical, 4)
                             .themedRow()
                         }
+                    }
+                    if needsPIN {
                         SecureField("Current PIV PIN", text: $pin)
                             .themedRow()
                         if !pin.isEmpty && !PIVPIN.isValid(pin) {
@@ -917,6 +924,9 @@ struct GenerateYubiKeyKeyView: View {
                             }
                         } else {
                             Text("The private key will be generated on the YubiKey and never leaves the device.")
+                        }
+                        if firmwareLacksHybrid87 {
+                            Text("ML-DSA-87 + P-384 requires YubiKey firmware 5.4.3 or later.")
                         }
                         if willUseNFC {
                             Text("RSA-4096 isn't offered over NFC because the YubiKey can't finish generating it on NFC power. Connect it with USB-C to generate one.")
@@ -953,7 +963,7 @@ struct GenerateYubiKeyKeyView: View {
                 }
 
                 Section {
-                    if !needsPIN {
+                    if !makeSet && !needsPIN {
                         LabeledContent(selectedSlot.shortName, value: selectedAlgorithm.sshKeyTypeString)
                             .themedRow()
                     }
@@ -1047,6 +1057,7 @@ struct GenerateYubiKeyKeyView: View {
 
     private func generateKey(on target: YubiKeyWriteTarget) {
         let entries = plan
+        let requiresEmptySlots = makeSet
         let useAgentIssuer = canUseAgentIssuer && agentCompatibility
         let suppliedPIN = needsPIN ? pin : nil
         pin = ""
@@ -1076,7 +1087,7 @@ struct GenerateYubiKeyKeyView: View {
                 let touchPolicy = touchPolicy
                 let generated: [GeneratedYubiKeyKey]
                 do {
-                    if entries.count > 1 {
+                    if requiresEmptySlots {
                         try await generator.checkEmptySlots(entries.map(\.slot), serial: target.serial)
                     }
                     generated = try await YubiKeyWriteTarget.writeEach(

@@ -77,7 +77,34 @@ nonisolated struct PIVHybridStorage {
         guard try await session.getObject(objectId: id) == sealed else { throw Self.invalid }
     }
 
-    /// Retire the sealed seed only after the replacement key write succeeds.
+    /// Validates everything before the first change. Without a certificate this
+    /// finishes an interrupted deletion, using the binding in the object itself.
+    static func deleteCertificateAndHybrid(session: any PIVHybridSlotSession, slot: PIV.Slot) async throws {
+        let certificate = try await session.existingCertificate(in: slot)
+        let hybrid = try certificate.flatMap(PIVHybridKey.parse)
+        var storage: Self?
+        if certificate == nil || hybrid != nil,
+           let data = try await read(objectID(slot), session: session) {
+            let found = try hybrid.map { Self(slot: slot, spki: $0.hardware.spki) }
+                ?? Self(object: data, id: objectID(slot))
+            _ = try found.removingHybrid(from: data)
+            storage = found
+        }
+        try await retire(storage, certificate: certificate, in: slot, session: session)
+    }
+
+    /// The certificate goes first: firmware before 5.4.3 crashes when an object
+    /// stored ahead of a large certificate changes.
+    private static func retire(_ storage: Self?, certificate: X509Cert?, in slot: PIV.Slot,
+                               session: any PIVHybridSlotSession) async throws {
+        if certificate != nil {
+            try await session.deleteCertificate(in: slot)
+        }
+        // Re-reads the object to preserve other entries that may have changed.
+        try await storage?.removeHybrid(session: session)
+    }
+
+    /// Retire the certificate and seed only after the replacement key write succeeds.
     @MainActor
     static func replaceWithConventionalKey<Result>(
         session: any PIVHybridSlotSession, slot: PIV.Slot,
@@ -89,8 +116,8 @@ nonisolated struct PIVHybridStorage {
         // Validate the object itself and pin its binding across the key write.
         let storage = try Self(object: data, id: id)
         let remaining = try storage.removingHybrid(from: data)
-        if let certificate = try await session.existingCertificate(in: slot),
-           let hybrid = try PIVHybridKey.parse(certificate),
+        var certificate = try await session.existingCertificate(in: slot)
+        if let current = certificate, let hybrid = try PIVHybridKey.parse(current),
            Self(slot: slot, spki: hybrid.hardware.spki).binding != storage.binding {
             // Older provisioning could leave the previous hybrid certificate.
             // Only the live hardware key can corroborate a conflicting binding.
@@ -99,11 +126,11 @@ nonisolated struct PIVHybridStorage {
             // The certificate is provably stale. Clear it while we still have
             // that evidence so cleanup can be retried after another disconnect.
             try await session.deleteCertificate(in: slot)
+            certificate = nil
         }
         let result = try await write()
         if remaining != data {
-            // Re-read to preserve other entries that may have changed.
-            try await storage.removeHybrid(session: session)
+            try await retire(storage, certificate: certificate, in: slot, session: session)
         }
         return result
     }
@@ -125,11 +152,15 @@ nonisolated struct PIVHybridStorage {
         return (outer.value, SymmetricKey(data: key.value))
     }
 
-    /// A new slot key changes the binding for the entire object. Only our own
-    /// sealed record can be discarded when the user replaces a hybrid key.
+    /// Other tools store the seed unsealed (type 0) when the PIN policy is
+    /// Never. We can't sign with those, but they can be deleted or replaced.
+    private static func isRemovable(_ type: UInt8) -> Bool { type <= 1 }
+
+    /// A new slot key changes the binding for the entire object. Only the
+    /// hybrid record can be discarded when the user replaces a hybrid key.
     static func validateReplacement(_ data: Data, slot: PIV.Slot) throws {
         let records = try entries(data)
-        guard records.count == 1, records[name]?.type == 1 else {
+        guard records.count == 1, let entry = records[name], isRemovable(entry.type) else {
             throw YubiKeyError.keyGenerationFailed(
                 "PIV slot \(String(slot.rawValue, radix: 16)) contains other data. Choose a different slot."
             )
@@ -185,7 +216,7 @@ nonisolated struct PIVHybridStorage {
         // A previous attempt may have committed the object but lost the NFC
         // connection before deleting the certificate. Validate before skipping.
         guard let entry = try Self.entries(data)[Self.name] else { return data }
-        guard entry.type == 1 else { throw Self.invalid }
+        guard Self.isRemovable(entry.type) else { throw Self.invalid }
         var result = data
         result.removeSubrange(entry.range)
         return result.count == Self.magic.count + binding.count ? Data() : result

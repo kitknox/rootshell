@@ -27,7 +27,10 @@ final class PIVHybridTests: XCTestCase {
             XCTAssertEqual(PIVSlot.from(slot.toYubiKitSlot), slot)
         }
         for (version, expected) in [
-            ("4.3.7", [YubiKeyAlgorithm.hybrid87, .ecdsaP384]),
+            ("", [YubiKeyAlgorithm.ecdsaP384]),
+            ("4.3.7", [.ecdsaP384]),
+            ("5.4.2", [.ecdsaP384]),
+            ("5.4.3", [.hybrid87, .ecdsaP384]),
             ("5.6.1", [.hybrid87, .ecdsaP384]),
             ("5.7.0", [.hybrid44, .hybrid87, .ecdsaP384]),
             ("6.0.0", [.nativeHybrid44, .ecdsaP384])
@@ -82,6 +85,51 @@ final class PIVHybridTests: XCTestCase {
         var unknown = object
         unknown[header.count + 1 + PIVHybridStorage.name.count] = 2
         XCTAssertThrowsError(try PIVHybridStorage.validateReplacement(unknown, slot: .retired1))
+        XCTAssertThrowsError(try storage.removingHybrid(from: unknown))
+        XCTAssertNoThrow(try PIVHybridStorage.validateReplacement(unsealed(object), slot: .retired1))
+    }
+
+    /// The same record marked as plaintext, as written for a PIN policy of Never.
+    private func unsealed(_ object: Data) -> Data {
+        var object = object
+        object[PIVHybridStorage.magic.count + 32 + 1 + PIVHybridStorage.name.count] = 0
+        return object
+    }
+
+    func testDeletionRemovesCertificateBeforeSeed() async throws {
+        let (certificate, storage, data) = try replacementFixture()
+        let foreign = Data([1, 65, 0, 0, 1, 99])
+        // Without a certificate, this is a retry after an interrupted deletion.
+        for cert in [certificate, nil] {
+            for (object, expected) in [
+                (data, Data()), (unsealed(data), Data()),
+                (data + foreign, PIVHybridStorage.magic + storage.binding + foreign)
+            ] {
+                let session = ReplacementSession(certificate: cert, data: object)
+                try await PIVHybridStorage.deleteCertificateAndHybrid(session: session, slot: .retired1)
+                let after = await session.data
+                let remaining = await session.certificate
+                let atWrite = await session.certificateAtObjectWrite
+                let ids = await session.writtenIDs
+                XCTAssertEqual(after, expected)
+                XCTAssertEqual(ids, [storage.id])
+                XCTAssertNil(remaining)
+                XCTAssertNil(atWrite)
+            }
+        }
+    }
+
+    func testDeletionValidatesBeforeChangingAnything() async throws {
+        let (certificate, _, data) = try replacementFixture()
+        let session = ReplacementSession(certificate: certificate, data: data.dropLast())
+        do {
+            try await PIVHybridStorage.deleteCertificateAndHybrid(session: session, slot: .retired1)
+            XCTFail("Expected a malformed object error")
+        } catch YubiKeyError.keyConversionFailed {}
+        let remaining = await session.certificate
+        let ids = await session.writtenIDs
+        XCTAssertEqual(remaining?.der, certificate.der)
+        XCTAssertTrue(ids.isEmpty)
     }
 
     func testDeletionRetryPreservesOtherEntriesAndStillValidatesObject() throws {
@@ -123,10 +171,14 @@ final class PIVHybridTests: XCTestCase {
             let session = ReplacementSession(certificate: certificate, data: data + extra)
             let result = try await PIVHybridStorage.replaceWithConventionalKey(session: session, slot: .retired1) {
                 let before = await session.data
+                let current = await session.certificate
                 XCTAssertEqual(before, data + extra)
+                XCTAssertNotNil(current)
                 return 42
             }
             XCTAssertEqual(result, 42)
+            let atWrite = await session.certificateAtObjectWrite
+            XCTAssertNil(atWrite)
             let after = await session.data
             let ids = await session.writtenIDs
             XCTAssertEqual(ids, [storage.id])
@@ -244,7 +296,9 @@ final class PIVHybridTests: XCTestCase {
         let ids = await session.writtenIDs
         XCTAssertTrue(ids.isEmpty)
         let after = await session.data
+        let remaining = await session.certificate
         XCTAssertEqual(after, data)
+        XCTAssertEqual(remaining?.der, certificate.der)
     }
 
     func testConventionalReplacementRejectsWrongBindingBeforeWrite() async throws {
@@ -350,6 +404,8 @@ final class PIVHybridTests: XCTestCase {
             XCTAssertEqual(try PIVHybridKey.parse(X509Cert(der: agent))?.publicBlob(), blob)
             XCTAssertLessThan(agent.count, 3049)
             XCTAssertLessThan(cert.der.count, 3049)
+            // Only hybrid87 crosses the pre-5.4.3 crash threshold it is gated on.
+            XCTAssertEqual(min(agent.count, cert.der.count) > 2805, algorithm == .hybrid87)
             var noncritical = cert.der
             let marker = PIVHybridKey.oid + Data([1, 1, 0xff])
             let range = try XCTUnwrap(noncritical.range(of: marker))
