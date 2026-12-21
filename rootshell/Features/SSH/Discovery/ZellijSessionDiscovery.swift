@@ -126,17 +126,19 @@ enum ZellijDiscoveryParser {
 
             // Extract session name: everything before the first " ["
             let name: String
-            if let bracketRange = trimmed.range(of: " [") {
-                name = String(trimmed[trimmed.startIndex..<bracketRange.lowerBound])
+            let openBracket = trimmed.range(of: " [")
+            if let openBracket {
+                name = String(trimmed[trimmed.startIndex..<openBracket.lowerBound])
             } else {
                 // Fallback: entire line is the name (shouldn't normally happen)
                 name = trimmed
             }
 
-            // Extract "Created X ago" from brackets
+            // Extract "Created X ago" from brackets. Search for "]" after the
+            // "[" so a "]" earlier in the name can't invert the range.
             let createdAgo: String
-            if let openBracket = trimmed.range(of: "["),
-               let closeBracket = trimmed.range(of: "]") {
+            if let openBracket,
+               let closeBracket = trimmed.range(of: "]", range: openBracket.upperBound..<trimmed.endIndex) {
                 createdAgo = String(trimmed[openBracket.upperBound..<closeBracket.lowerBound])
                     .trimmingCharacters(in: .whitespaces)
             } else {
