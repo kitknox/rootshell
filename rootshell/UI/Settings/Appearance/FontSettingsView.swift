@@ -193,9 +193,10 @@ struct FontSettingsView: View {
                     .themedRow()
                 }
                 .onDelete { indexSet in
-                    for index in indexSet {
-                        let family = fontManager.customFontFamilies[index]
-                        fontManager.deleteCustomFontFamily(id: family.id)
+                    let families = fontManager.customFontFamilies
+                    let ids = indexSet.filter { families.indices.contains($0) }.map { families[$0].id }
+                    for id in ids {
+                        fontManager.deleteCustomFontFamily(id: id)
                     }
                 }
 

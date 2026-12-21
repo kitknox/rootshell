@@ -407,6 +407,7 @@ struct CustomKeyEditorView: View {
                         Spacer()
 
                         Button {
+                            guard sequence.indices.contains(index) else { return }
                             sequence.remove(at: index)
                         } label: {
                             Image(systemName: "xmark.circle.fill")

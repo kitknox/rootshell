@@ -114,8 +114,10 @@ struct DefaultKeysOrderView: View {
     }
 
     private func removeFromDefaults(at offsets: IndexSet) {
-        for index in offsets {
-            let keyID = sshKeyManager.defaultKeyIDs[index]
+        // Offsets index the displayed rows, which skip IDs with no saved key.
+        let shown = defaultKeys
+        let keyIDs = offsets.filter { shown.indices.contains($0) }.map { shown[$0].id }
+        for keyID in keyIDs {
             sshKeyManager.removeFromDefaults(id: keyID)
         }
     }
