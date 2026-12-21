@@ -571,6 +571,9 @@ final class WasmFilesystemBroker {
         }
         let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
         let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        // WASI timestamps are unsigned ns: pre-1970 and NaN clamp to 0; nextDown is the largest Double below 2^64.
+        let mtimeNs = mtime * 1_000_000_000
+        let mtimeWire: UInt64 = mtimeNs > 0 ? UInt64(min(mtimeNs, Double(UInt64.max).nextDown)) : 0
         let isDir: Bool = {
             if let hint = isDirectoryHint { return hint }
             return (attrs?[.type] as? FileAttributeType) == .typeDirectory
@@ -579,7 +582,7 @@ final class WasmFilesystemBroker {
             "errno": 0,
             "ino": (attrs?[.systemFileNumber] as? NSNumber)?.stringValue ?? "1",
             "size": NSNumber(value: size),
-            "mtime": NSNumber(value: UInt64(mtime * 1_000_000_000)),
+            "mtime": NSNumber(value: mtimeWire),
             "type": isDir ? 3 : 4   // WASI: 3 = dir, 4 = regular file
         ])
     }
