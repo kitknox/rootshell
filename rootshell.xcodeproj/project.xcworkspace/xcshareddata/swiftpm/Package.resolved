@@ -105,8 +105,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/jq-rootshell.git",
       "state" : {
-        "revision" : "4dd587579a74b3eddd8b4b3f7bf51afc52d45a92",
-        "version" : "0.1.1"
+        "revision" : "6622705b010462b4335bd619a0fc96513353e7f4",
+        "version" : "0.1.2"
       }
     },
     {
