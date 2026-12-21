@@ -253,7 +253,7 @@ final class MtrDisplay {
 
         let hopCount = trace.displayableHopCount
         let availableRows = max(1, Int(rows) - headerRowCount)
-        let visibleStart = scrollOffset
+        let visibleStart = clampScrollOffset(hopCount: hopCount, availableRows: availableRows)
         let visibleEnd = min(hopCount, visibleStart + availableRows)
 
         for hopIndex in visibleStart..<visibleEnd {
@@ -367,7 +367,7 @@ final class MtrDisplay {
         }
 
         let availableRows = max(1, Int(rows) - stripchartHeaderRowCount)
-        let visibleStart = scrollOffset
+        let visibleStart = clampScrollOffset(hopCount: hopCount, availableRows: availableRows)
         let visibleEnd = min(hopCount, visibleStart + availableRows)
 
         for hopIndex in visibleStart..<visibleEnd {
@@ -727,6 +727,13 @@ final class MtrDisplay {
 
     func resetScroll() {
         scrollOffset = 0
+    }
+
+    /// The hop count can shrink under the offset when the destination answers at a
+    /// lower TTL, and rows can grow on resize.
+    private func clampScrollOffset(hopCount: Int, availableRows: Int) -> Int {
+        scrollOffset = max(0, min(scrollOffset, hopCount - availableRows))
+        return scrollOffset
     }
 
     var isShowingHelp: Bool {
