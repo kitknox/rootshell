@@ -352,11 +352,14 @@ extension SplitTreeHostingView {
     }
 
     static func floatingFrame(_ fractions: CGRect, in bounds: CGRect) -> CGRect {
+        // A huge server fraction overflows to inf, and `.integral` turns that
+        // into a NaN size. `clamped` keeps the card inside anyway.
+        func unit(_ value: CGFloat) -> CGFloat { value.isFinite ? min(max(value, 0), 1) : 0 }
         let frame = CGRect(
-            x: bounds.minX + fractions.minX * bounds.width,
-            y: bounds.minY + fractions.minY * bounds.height,
-            width: fractions.width * bounds.width,
-            height: fractions.height * bounds.height
+            x: bounds.minX + unit(fractions.minX) * bounds.width,
+            y: bounds.minY + unit(fractions.minY) * bounds.height,
+            width: unit(fractions.width) * bounds.width,
+            height: unit(fractions.height) * bounds.height
         ).integral
         return clamped(frame, in: bounds)
     }
