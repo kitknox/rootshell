@@ -205,12 +205,20 @@ nonisolated enum YubiKeyAlgorithm: String, Codable, CaseIterable, Sendable {
 
     var isPostQuantum: Bool { isHybrid || mldsaParameterSet != nil }
 
+    /// Before 5.4.3, changing a PIV object stored ahead of one over 2805 bytes
+    /// crashes the applet and loses data. The hybrid87 certificate is that large.
+    static func supportsHybrid87(_ firmware: Version) -> Bool {
+        firmware >= Version("5.4.3")!
+    }
+
     static func recommendedSet(firmware: String) -> [(slot: PIVSlot, algorithm: Self)] {
-        let version = firmware.split(separator: ".").compactMap { Int($0) }
-        if (version.first ?? 0) >= 6 {
+        guard let version = Version(firmware), supportsHybrid87(version) else {
+            return [(.retired1, .ecdsaP384)]
+        }
+        if version.major >= 6 {
             return [(.retired1, .nativeHybrid44), (.retired2, .ecdsaP384)]
         }
-        if version.count > 1, version[0] == 5, version[1] >= 7 {
+        if version >= Version("5.7.0")! {
             return [(.retired1, .hybrid44), (.retired2, .hybrid87), (.retired3, .ecdsaP384)]
         }
         return [(.retired1, .hybrid87), (.retired2, .ecdsaP384)]

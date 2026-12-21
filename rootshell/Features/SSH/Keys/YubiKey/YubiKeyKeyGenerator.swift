@@ -88,6 +88,9 @@ final class YubiKeyKeyGenerator {
         let resolvedPIN = pinPolicy.resolved(for: slot, onFIPSKey: onFIPSKey)
         if algorithm.isHybrid && !resolvedPIN.requiresPIN { throw YubiKeyError.pinRequired }
 
+        if algorithm == .hybrid87, !YubiKeyAlgorithm.supportsHybrid87(session.version) {
+            throw YubiKeyError.unsupportedFeature("ML-DSA-87 + P-384 requires YubiKey firmware 5.4.3 or later")
+        }
         // Check Ed25519 support (requires YubiKey 5.7+)
         if algorithm == .ed25519 || algorithm == .hybrid44 {
             guard await session.supports(.ed25519) else {

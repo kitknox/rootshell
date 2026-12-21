@@ -584,30 +584,7 @@ final class YubiKeyNIOSSHPrivateKey: NIOSSHPrivateKeyProtocol, @unchecked Sendab
     init(reference: YubiKeyReference) {
         self.reference = reference
 
-        // Create the appropriate algorithm-specific key
-        switch reference.algorithm {
-        case .rsa2048, .rsa4096:
-            self.innerKey = YubiKeyRSAPrivateKey(reference: reference)
-        case .ecdsaP256:
-            self.innerKey = YubiKeyECDSAP256PrivateKey(reference: reference)
-        case .ecdsaP384:
-            self.innerKey = YubiKeyECDSAP384PrivateKey(reference: reference)
-        case .ed25519:
-            // Ed25519 is now supported on YubiKey 5.7+
-            self.innerKey = YubiKeyEd25519PrivateKey(reference: reference)
-        case .mldsa44:
-            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyMLDSA44>(reference: reference)
-        case .mldsa65:
-            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyMLDSA65>(reference: reference)
-        case .hybrid87:
-            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyHybrid87>(reference: reference)
-        case .hybrid44:
-            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyHybrid44>(reference: reference)
-        case .nativeHybrid44:
-            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyNativeHybrid44>(reference: reference)
-        case .mldsa87:
-            self.innerKey = YubiKeyMLDSAPrivateKey<YubiKeyMLDSA87>(reference: reference)
-        }
+        self.innerKey = createYubiKeyPrivateKey(reference: reference)
 
         yubiKeyNIOSSHLogger.info("Created YubiKeyNIOSSHPrivateKey (legacy wrapper) for key: \(reference.keyID), algorithm: \(reference.algorithm.rawValue)")
     }
