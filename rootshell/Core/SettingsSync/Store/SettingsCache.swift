@@ -25,16 +25,15 @@ nonisolated final class SettingsCache: Sendable {
 
     var isPrimed: Bool { state.withLock { $0.primed } }
 
-    /// Typed read: cache when primed, otherwise a direct UserDefaults read decoded by declared type.
+    /// Typed read: cache when primed, otherwise a direct UserDefaults read decoded by declared type and range.
     func value<V: SettingValue>(_ key: SettingKey<V>) -> V {
         let cached: (primed: Bool, value: CodableValue?) = state.withLock { ($0.primed, $0.values[key.name]) }
         if cached.primed {
-            return cached.value.flatMap(V.init(codableValue:)) ?? key.defaultValue
+            return key.typed(cached.value)
         }
-        guard let raw = UserDefaults.standard.object(forKey: key.name),
-              let cv = CodableValue(userDefaultsObject: raw, as: V.valueType),
-              let typed = V(codableValue: cv) else { return key.defaultValue }
-        return typed
+        return key.typed(UserDefaults.standard.object(forKey: key.name).flatMap {
+            CodableValue(userDefaultsObject: $0, as: V.valueType)
+        })
     }
 
     func raw(_ name: String) -> CodableValue? {

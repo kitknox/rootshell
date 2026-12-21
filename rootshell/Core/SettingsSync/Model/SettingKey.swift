@@ -226,6 +226,13 @@ nonisolated struct SettingKey<V: SettingValue>: Sendable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(name) }
 
     var erased: AnySettingDefinition { AnySettingDefinition(self) }
+
+    /// Typed value, or the default when absent, mistyped, or outside `range`.
+    /// Range applies here, not in `read`, so a bad stored value is not mistaken for a removal and synced as one.
+    func typed(_ value: CodableValue?) -> V {
+        guard let value, value.isWithin(range) else { return defaultValue }
+        return V(codableValue: value) ?? defaultValue
+    }
 }
 
 nonisolated extension SettingKey where V == Double {

@@ -27,7 +27,7 @@ struct Setting<V: SettingValue>: DynamicProperty {
     }
 
     var wrappedValue: V {
-        get { box.value.flatMap(V.init(codableValue:)) ?? key.defaultValue }
+        get { key.typed(box.value) }
         nonmutating set { SettingsStore.shared.set(key, newValue) }
     }
 

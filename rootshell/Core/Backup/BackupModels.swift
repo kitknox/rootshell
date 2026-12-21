@@ -316,6 +316,24 @@ nonisolated enum CodableValue: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+nonisolated extension CodableValue {
+    /// Older builds backed up numbers and Booleans through `string(forKey:)`, as "14" or "1", and restored them as strings.
+    func coercedFromLegacyString(to type: ValueType) -> CodableValue {
+        guard case .string(let s) = self else { return self }
+        switch type {
+        case .int: return Int(s).map(CodableValue.int) ?? self
+        case .double: return Double(s).map(CodableValue.double) ?? self
+        case .bool:
+            switch s.lowercased() {
+            case "1", "true", "yes": return .bool(true)
+            case "0", "false", "no": return .bool(false)
+            default: return self
+            }
+        case .string, .data, .stringArray: return self
+        }
+    }
+}
+
 // MARK: - Backup Manifest (for validation/preview)
 
 struct BackupManifest: Sendable {

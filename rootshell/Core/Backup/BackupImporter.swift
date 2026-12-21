@@ -546,14 +546,9 @@ enum BackupImporter {
         }
 
         // Restore AI settings (fill-only)
-        for (key, value) in backup.settings {
-            if UserDefaults.standard.object(forKey: key) == nil {
-                UserDefaults.standard.set(value.anyValue, forKey: key)
-                restored += 1
-            } else {
-                skipped += 1
-            }
-        }
+        let filled = fillUserDefaults(backup.settings)
+        restored += filled.restored
+        skipped += filled.skipped
 
         // Refresh in-memory state to reflect restored keys and settings
         credManager.reloadFromDefaults()
@@ -566,10 +561,24 @@ enum BackupImporter {
 
     @MainActor
     static func restoreAppPreferences(_ prefs: [String: CodableValue]) -> RestoreSummary.CategoryResult {
+        let filled = fillUserDefaults(prefs)
+        return RestoreSummary.CategoryResult(restored: filled.restored, skipped: filled.skipped, errors: [])
+    }
+
+    /// Fill-only write. Registered keys must pass their type and range check; unregistered ones pass through.
+    private static func fillUserDefaults(_ values: [String: CodableValue]) -> (restored: Int, skipped: Int) {
         var restored = 0
         var skipped = 0
-
-        for (key, value) in prefs {
+        for (key, value) in values {
+            var value = value
+            if let def = SettingsRegistry.shared.definition(for: key), let type = def.valueType {
+                value = value.coercedFromLegacyString(to: type)
+                guard def.validate(value) else {
+                    logger.warning("Skipping invalid backup value for \(key, privacy: .public)")
+                    skipped += 1
+                    continue
+                }
+            }
             if UserDefaults.standard.object(forKey: key) == nil {
                 UserDefaults.standard.set(value.anyValue, forKey: key)
                 restored += 1
@@ -577,8 +586,7 @@ enum BackupImporter {
                 skipped += 1
             }
         }
-
-        return RestoreSummary.CategoryResult(restored: restored, skipped: skipped, errors: [])
+        return (restored, skipped)
     }
 
     // MARK: - WiFi AP Manual Entries
