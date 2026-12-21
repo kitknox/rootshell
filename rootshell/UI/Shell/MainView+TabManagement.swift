@@ -1131,7 +1131,7 @@ extension MainView {
         #endif
 
         // Cleanup all panes in this tab before removing
-        for paneView in terminals[index].splitTree {
+        for paneView in closingTab.splitTree {
             // Resign first responder before cleanup if this pane has focus
             if paneView.isFirstResponder {
                 paneView.resignFirstResponder()
@@ -1146,6 +1146,9 @@ extension MainView {
                 paneView.prepareForClose()
             }
         }
+        // A second herdr gateway pane stops its controller in cleanup, which
+        // prunes its projected tabs and shifts `index`.
+        guard let index = terminals.firstIndex(where: { $0.id == closingID }) else { return }
 
         let successorID = tabsModel.selectionAfterRemovingTabs([closingID])
 
