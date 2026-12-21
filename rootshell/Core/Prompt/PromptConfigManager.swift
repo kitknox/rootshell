@@ -36,6 +36,23 @@ final class PromptConfigManager {
 
     static let configFileName = ".promptrc.toml"
 
+    /// Real configs are a few KB; the file is read and parsed on the main actor.
+    nonisolated static let maxConfigFileSize = 256 * 1024
+
+    private nonisolated enum LoadError: LocalizedError, Sendable {
+        case fileTooLarge
+        case invalidEncoding
+
+        var errorDescription: String? {
+            switch self {
+            case .fileTooLarge:
+                return "File is larger than \(PromptConfigManager.maxConfigFileSize / 1024) KB"
+            case .invalidEncoding:
+                return "File is not valid UTF-8"
+            }
+        }
+    }
+
     var configFilePath: String {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
         return (docs as NSString).appendingPathComponent(Self.configFileName)
@@ -97,7 +114,7 @@ final class PromptConfigManager {
         }
 
         do {
-            let contents = try String(contentsOfFile: path, encoding: .utf8)
+            let contents = try Self.readBounded(path)
             let tomlDict = try TOMLParser.parse(contents)
             let config = try PromptConfig.parse(from: tomlDict)
 
@@ -137,6 +154,16 @@ final class PromptConfigManager {
             parsedTransientFormatNodes = nil
             return nil
         }
+    }
+
+    /// Reads through a handle so the cap holds for symlinks and files whose size metadata is wrong.
+    private nonisolated static func readBounded(_ path: String) throws -> String {
+        let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: maxConfigFileSize + 1) ?? Data()
+        guard data.count <= maxConfigFileSize else { throw LoadError.fileTooLarge }
+        guard let contents = String(data: data, encoding: .utf8) else { throw LoadError.invalidEncoding }
+        return contents
     }
 
     // MARK: - Prompt Generation

@@ -462,8 +462,9 @@ struct PromptFormatEvaluator {
 
         // Render the appropriate symbol
         let symbolFormat = context.commandSucceeded ? config.character.successSymbol : config.character.errorSymbol
-        if let nodes = try? PromptFormatParser.parse(symbolFormat) {
-            for node in nodes {
+        if let parsed = try? PromptFormatParser.parse(symbolFormat) {
+            // A symbol containing $character would expand itself forever.
+            for node in removingVariable("character", from: parsed) {
                 output += evaluateNode(node, config: config, context: context, currentBg: &currentBg)
             }
         } else {
@@ -477,6 +478,19 @@ struct PromptFormatEvaluator {
         output += " "
 
         return output
+    }
+
+    private static func removingVariable(_ name: String, from nodes: [FormatNode]) -> [FormatNode] {
+        nodes.compactMap { node in
+            switch node {
+            case .variable(let variable) where variable == name:
+                return nil
+            case .styledGroup(let children, let style):
+                return .styledGroup(children: removingVariable(name, from: children), style: style)
+            case .literal, .variable:
+                return node
+            }
+        }
     }
 
     // MARK: - Color Resolution

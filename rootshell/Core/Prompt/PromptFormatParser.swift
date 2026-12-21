@@ -40,6 +40,7 @@ enum FormatParserError: LocalizedError, Sendable {
     case unmatchedBracket(Int)
     case unmatchedParen(Int)
     case emptyVariable(Int)
+    case nestingTooDeep(Int)
 
     var errorDescription: String? {
         switch self {
@@ -49,6 +50,8 @@ enum FormatParserError: LocalizedError, Sendable {
             return "Unmatched '(' at position \(pos)"
         case .emptyVariable(let pos):
             return "Empty variable name at position \(pos)"
+        case .nestingTooDeep(let pos):
+            return "Brackets nested too deeply at position \(pos)"
         }
     }
 }
@@ -57,13 +60,16 @@ enum FormatParserError: LocalizedError, Sendable {
 
 struct PromptFormatParser {
 
+    /// Each `[` recurses, so an unbounded file overflows the main-thread stack.
+    static let maxNestingDepth = 32
+
     /// Parse a format string into a tree of FormatNode
     static func parse(_ format: String) throws -> [FormatNode] {
         var scanner = FormatScanner(format)
-        return try parseNodes(&scanner, until: nil)
+        return try parseNodes(&scanner, until: nil, depth: 0)
     }
 
-    private static func parseNodes(_ scanner: inout FormatScanner, until terminator: Character?) throws -> [FormatNode] {
+    private static func parseNodes(_ scanner: inout FormatScanner, until terminator: Character?, depth: Int) throws -> [FormatNode] {
         var nodes: [FormatNode] = []
         var literalBuffer = ""
 
@@ -97,10 +103,13 @@ struct PromptFormatParser {
                     literalBuffer = ""
                 }
                 let startPos = scanner.position
+                guard depth < maxNestingDepth else {
+                    throw FormatParserError.nestingTooDeep(startPos)
+                }
                 scanner.advance()  // consume [
 
                 // Parse children until ]
-                let children = try parseNodes(&scanner, until: "]")
+                let children = try parseNodes(&scanner, until: "]", depth: depth + 1)
                 guard scanner.peek() == "]" else {
                     throw FormatParserError.unmatchedBracket(startPos)
                 }

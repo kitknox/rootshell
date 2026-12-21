@@ -17,6 +17,7 @@ enum TOMLParserError: LocalizedError, Sendable {
     case invalidValue(String, line: Int)
     case duplicateKey(String, line: Int)
     case invalidTableHeader(line: Int)
+    case tableNestingTooDeep(line: Int)
 
     var errorDescription: String? {
         switch self {
@@ -32,11 +33,16 @@ enum TOMLParserError: LocalizedError, Sendable {
             return "Duplicate key '\(key)' on line \(line)"
         case .invalidTableHeader(let line):
             return "Invalid table header on line \(line)"
+        case .tableNestingTooDeep(let line):
+            return "Table header nested too deeply on line \(line)"
         }
     }
 }
 
 struct TOMLParser {
+
+    /// Table paths are built and released recursively; a long dotted header overflows the stack.
+    static let maxTableDepth = 16
 
     /// Parse a TOML string into a nested dictionary
     static func parse(_ input: String) throws -> [String: Any] {
@@ -118,6 +124,9 @@ struct TOMLParser {
 
         guard parts.allSatisfy({ !$0.isEmpty }) else {
             throw TOMLParserError.invalidTableHeader(line: lineNumber)
+        }
+        guard parts.count <= maxTableDepth else {
+            throw TOMLParserError.tableNestingTooDeep(line: lineNumber)
         }
 
         return parts
