@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import YubiKit
 
 /// View for managing YubiKey PIV hardware security keys
 /// Note: FIDO2 keys are managed via Apple AuthenticationServices (Settings > SSH Keys > FIDO2 Security Key)
