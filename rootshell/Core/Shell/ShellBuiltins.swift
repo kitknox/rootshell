@@ -424,7 +424,7 @@ nonisolated enum ShellBuiltins {
     static func builtinTest(_ args: [String], _ env: ShellEnvironment,
                              _ interp: ShellInterpreter) throws -> Int32 {
         try interp.checkCancelled()
-        return evaluateTestExpression(args, in: env) ? 0 : 1
+        return try evaluateTestExpression(args, in: env) ? 0 : 1
     }
 
     static func builtinBracket(_ args: [String], _ env: ShellEnvironment,
@@ -435,35 +435,49 @@ nonisolated enum ShellBuiltins {
         if testArgs.last == "]" {
             testArgs.removeLast()
         }
-        return evaluateTestExpression(testArgs, in: env) ? 0 : 1
+        return try evaluateTestExpression(testArgs, in: env) ? 0 : 1
     }
 
     /// Evaluate a `test` expression. Also reused by the `[[ ]]` evaluator for
     /// unary and non-pattern binary operators.
-    static func evaluateTestExpression(_ args: [String], in env: ShellEnvironment) -> Bool {
-        if args.isEmpty { return false }
+    static func evaluateTestExpression(_ args: [String], in env: ShellEnvironment) throws -> Bool {
+        try evaluateTest(args[...], in: env)
+    }
 
-        // Unary: ! EXPR
-        if args.first == "!" {
-            return !evaluateTestExpression(Array(args.dropFirst()), in: env)
+    /// Takes slices so the `-o`/`-a` recursion never copies the argument list.
+    private static func evaluateTest(_ expr: ArraySlice<String>, in env: ShellEnvironment) throws -> Bool {
+        try ShellStack.check("test expression")
+
+        // Unary: ! EXPR, where each `!` negates the whole rest. A run of
+        // them is consumed here rather than one recursion per `!`.
+        var expr = expr
+        var negated = false
+        while expr.first == "!" {
+            expr = expr.dropFirst()
+            negated.toggle()
         }
+        if negated { return try !evaluateTest(expr, in: env) }
+        if expr.isEmpty { return false }
 
         // Single arg: true if non-empty
-        if args.count == 1 {
-            return !args[0].isEmpty
+        if expr.count == 1 {
+            return !expr[expr.startIndex].isEmpty
         }
 
         // Binary with logical operators: EXPR -a EXPR, EXPR -o EXPR
-        if let idx = args.firstIndex(of: "-o") {
-            let left = evaluateTestExpression(Array(args[..<idx]), in: env)
-            let right = evaluateTestExpression(Array(args[(idx + 1)...]), in: env)
+        if let idx = expr.firstIndex(of: "-o") {
+            let left = try evaluateTest(expr[..<idx], in: env)
+            let right = try evaluateTest(expr[(idx + 1)...], in: env)
             return left || right
         }
-        if let idx = args.firstIndex(of: "-a") {
-            let left = evaluateTestExpression(Array(args[..<idx]), in: env)
-            let right = evaluateTestExpression(Array(args[(idx + 1)...]), in: env)
+        if let idx = expr.firstIndex(of: "-a") {
+            let left = try evaluateTest(expr[..<idx], in: env)
+            let right = try evaluateTest(expr[(idx + 1)...], in: env)
             return left && right
         }
+
+        // Leaf: at most three operands, so the copy is small.
+        let args = Array(expr)
 
         // Two args: unary operators
         if args.count == 2 {
@@ -862,10 +876,11 @@ nonisolated enum ShellBuiltins {
         let command = args.joined(separator: " ")
         guard !command.isEmpty else { return 0 }
 
-        let tokenizer = ShellTokenizer(source: command)
-        let parser = ShellParser(tokenizer: tokenizer)
-        let ast = try parser.parse()
-        return try interp.execute(ast)
+        // Parse inside the guard: the parser recurses too.
+        return try env.withNesting("eval", kind: "eval") {
+            let ast = try ShellParser(tokenizer: ShellTokenizer(source: command)).parse()
+            return try interp.execute(ast)
+        }
     }
 
     // MARK: - source / .
@@ -885,12 +900,12 @@ nonisolated enum ShellBuiltins {
             return 1
         }
 
-        let tokenizer = ShellTokenizer(source: content)
-        let parser = ShellParser(tokenizer: tokenizer)
-        let ast = try parser.parse()
-
-        // Source runs in the current environment (not a subshell)
-        return try interp.execute(ast)
+        // Source runs in the current environment (not a subshell). Parse
+        // inside the guard: the parser recurses too.
+        return try env.withNesting("source", kind: "source") {
+            let ast = try ShellParser(tokenizer: ShellTokenizer(source: content)).parse()
+            return try interp.execute(ast)
+        }
     }
 
     // MARK: - type

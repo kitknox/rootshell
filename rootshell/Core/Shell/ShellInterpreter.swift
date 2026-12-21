@@ -293,6 +293,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         } catch {
             // A malformed quote must never fall through to a different parser.
             if processHost != nil || tokenizer.syntaxError != nil { throw error }
+            if case ShellError.stackExhausted = error { throw error }
             let exitCode = captureCallback(command, collect)
             lastSubstitutionStatus = exitCode
             environment.setLastExitCode(exitCode)
@@ -369,6 +370,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     /// Execute an AST node and return its exit code.
     func execute(_ command: ShellCommand) throws -> Int32 {
         try checkCancelled()
+        try ShellStack.check("command")
 
         switch command {
         case .simple(let cmd):
@@ -381,8 +383,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             try errexitCheck(code)
             return code
 
-        case .andOr(let left, let op, let right):
-            return try executeAndOr(left, op, right)
+        case .andOr(let first, let links):
+            return try executeAndOr(first, links)
 
         case .sequence(let commands):
             return try executeSequence(commands)
@@ -1070,7 +1072,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return try execute(commands[0])
         }
 
-        guard let stages = buildPipelineStages(commands) else {
+        guard let stages = try buildPipelineStages(commands) else {
             throw ShellError.unsupported("pipeline contains a command that cannot participate in a native shell pipeline")
         }
 
@@ -1084,12 +1086,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             throw ShellError.unsupported("pipelines with external commands")
         }
 
-        let lastExitCode = try executeConcurrentPipeline(stages)
+        let lastExitCode = try PipelineStageBudget.withStages(stages.count) { try executeConcurrentPipeline(stages) }
         environment.setLastExitCode(lastExitCode)
         return lastExitCode
     }
 
-    private func buildPipelineStages(_ commands: [ShellCommand]) -> [PipelineStage]? {
+    private func buildPipelineStages(_ commands: [ShellCommand]) throws -> [PipelineStage]? {
         // Each stage expands exactly once and dispatches through the same
         // argv host. Never flatten native commands into an ios_system pipe.
         if processHost != nil { return commands.map { .shell($0) } }
@@ -1103,13 +1105,13 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         }
 
         for command in commands {
-            if canRunWithoutExternal(command) {
+            if try canRunWithoutExternal(command) {
                 flushPendingExternal()
                 stages.append(.shell(command))
                 continue
             }
 
-            guard canSerializeAsExternalStage(command) else {
+            guard try canSerializeAsExternalStage(command) else {
                 return nil
             }
 
@@ -1167,13 +1169,13 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         // A child shell may use a private cwd when its peers are simple
         // builtins. Treat dynamic names, eval, source and compound stages
         // conservatively. Never expand commands while classifying them.
-        let nativeStages = stages.indices.filter { index in
+        let nativeStages = try stages.indices.filter { index in
             guard processHost != nil else { return false }
             guard case .shell(.simple(let simple)) = stages[index],
                   let first = simple.words.first, let name = staticWordText(first),
                   !["eval", "source", "."].contains(name), environment.getFunction(name) == nil,
                   ShellBuiltins.lookup(name) != nil else { return true }
-            return !canRunWithoutExternal(.simple(simple))
+            return try !canRunWithoutExternal(.simple(simple))
         }
 
         let group = DispatchGroup()
@@ -1298,12 +1300,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         return lastExitCode
     }
 
-    private func canSerializeAsExternalStage(_ command: ShellCommand) -> Bool {
+    private func canSerializeAsExternalStage(_ command: ShellCommand) throws -> Bool {
         guard case .simple(let simple) = command else { return false }
         guard !simple.words.isEmpty else { return false }
         guard simple.heredocContent == nil else { return false }
         guard simple.assignments.allSatisfy({ rawWordCanRunWithoutExternal($0.1) }) else { return false }
-        guard simple.words.allSatisfy(wordCanRunWithoutExternal) else { return false }
+        guard try simple.words.allSatisfy(wordCanRunWithoutExternal) else { return false }
         guard simple.redirections.allSatisfy({ $0.op != .heredocOp && $0.op != .heredocStripOp && rawWordCanRunWithoutExternal($0.target) }) else {
             return false
         }
@@ -1379,14 +1381,20 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     }
 
     // Internal: also used by the background-job gate (ShellJobs.swift).
-    func canRunWithoutExternal(_ command: ShellCommand) -> Bool {
-        canRunWithoutExternal(command, visitingFunctions: Set())
+    func canRunWithoutExternal(_ command: ShellCommand) throws -> Bool {
+        try canRunWithoutExternal(command, visitingFunctions: Set())
     }
 
     private func canRunWithoutExternal(
         _ command: ShellCommand,
         visitingFunctions: Set<String>
-    ) -> Bool {
+    ) throws -> Bool {
+        // Walks into function bodies too, so a chain of distinct functions
+        // recurses here before anything runs.
+        try ShellStack.check("command")
+        func walk(_ command: ShellCommand) throws -> Bool {
+            try canRunWithoutExternal(command, visitingFunctions: visitingFunctions)
+        }
         switch command {
         case .simple(let simple):
             guard simple.assignments.allSatisfy({ rawWordCanRunWithoutExternal($0.1) }) else { return false }
@@ -1396,10 +1404,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             if let heredoc = simple.heredocContent, simple.heredocQuoted != true {
                 guard !rawWordContainsExternalExpansion(heredoc) else { return false }
             }
-            guard let firstWord = simple.words.first, wordCanRunWithoutExternal(firstWord) else {
+            guard let firstWord = simple.words.first, try wordCanRunWithoutExternal(firstWord) else {
                 return simple.words.isEmpty
             }
-            guard simple.words.dropFirst().allSatisfy(wordCanRunWithoutExternal) else { return false }
+            guard try simple.words.dropFirst().allSatisfy(wordCanRunWithoutExternal) else { return false }
             guard let commandName = ((try? resolvedCommandName(for: firstWord)) ?? nil),
                   !commandName.isEmpty else {
                 return false
@@ -1412,39 +1420,32 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             }
             if let functionBody = environment.getFunction(commandName) {
                 guard !visitingFunctions.contains(commandName) else { return false }
-                return canRunWithoutExternal(functionBody, visitingFunctions: visitingFunctions.union([commandName]))
+                return try canRunWithoutExternal(functionBody, visitingFunctions: visitingFunctions.union([commandName]))
             }
             return false
-        case .pipeline(let commands):
-            return commands.allSatisfy { canRunWithoutExternal($0, visitingFunctions: visitingFunctions) }
-        case .andOr(let left, _, let right):
-            return canRunWithoutExternal(left, visitingFunctions: visitingFunctions)
-                && canRunWithoutExternal(right, visitingFunctions: visitingFunctions)
-        case .sequence(let commands):
-            return commands.allSatisfy { canRunWithoutExternal($0, visitingFunctions: visitingFunctions) }
+        case .pipeline(let commands), .sequence(let commands):
+            return try commands.allSatisfy(walk)
+        case .andOr(let first, let links):
+            return try walk(first) && links.allSatisfy { try walk($0.command) }
         case .ifCmd(let clause):
-            return clause.branches.allSatisfy {
-                canRunWithoutExternal($0.condition, visitingFunctions: visitingFunctions)
-                    && canRunWithoutExternal($0.body, visitingFunctions: visitingFunctions)
-            } && (clause.elseBranch.map { canRunWithoutExternal($0, visitingFunctions: visitingFunctions) } ?? true)
+            return try clause.branches.allSatisfy { try walk($0.condition) && walk($0.body) }
+                && (clause.elseBranch.map(walk) ?? true)
         case .forCmd(let clause):
-            let wordsAreInternal = clause.wordList?.allSatisfy(wordCanRunWithoutExternal) ?? true
-            return wordsAreInternal && canRunWithoutExternal(clause.body, visitingFunctions: visitingFunctions)
+            let wordsAreInternal = try clause.wordList?.allSatisfy(wordCanRunWithoutExternal) ?? true
+            return try wordsAreInternal && walk(clause.body)
         case .whileCmd(let clause):
-            return canRunWithoutExternal(clause.condition, visitingFunctions: visitingFunctions)
-                && canRunWithoutExternal(clause.body, visitingFunctions: visitingFunctions)
+            return try walk(clause.condition) && walk(clause.body)
         case .untilCmd(let clause):
-            return canRunWithoutExternal(clause.condition, visitingFunctions: visitingFunctions)
-                && canRunWithoutExternal(clause.body, visitingFunctions: visitingFunctions)
+            return try walk(clause.condition) && walk(clause.body)
         case .caseCmd(let clause):
-            return wordCanRunWithoutExternal(clause.word)
+            return try wordCanRunWithoutExternal(clause.word)
                 && clause.items.allSatisfy { item in
-                    item.patterns.allSatisfy(wordCanRunWithoutExternal)
-                        && (item.body.map { canRunWithoutExternal($0, visitingFunctions: visitingFunctions) } ?? true)
+                    try item.patterns.allSatisfy(wordCanRunWithoutExternal)
+                        && (item.body.map(walk) ?? true)
                 }
         case .functionDef(_, let body), .subshell(let body), .braceGroup(let body), .negation(let body),
              .background(let body):
-            return canRunWithoutExternal(body, visitingFunctions: visitingFunctions)
+            return try walk(body)
         case .doubleBracket:
             return true
         }
@@ -1458,12 +1459,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         text.contains("$(") || text.contains("`")
     }
 
-    private func wordCanRunWithoutExternal(_ word: ShellWord) -> Bool {
+    private func wordCanRunWithoutExternal(_ word: ShellWord) throws -> Bool {
         switch word {
         case .literal, .singleQuoted:
             return true
         case .doubleQuoted(let parts), .concat(let parts):
-            return parts.allSatisfy(wordCanRunWithoutExternal)
+            return try parts.allSatisfy(wordCanRunWithoutExternal)
         case .variable, .arithmetic, .tilde:
             return true
         case .commandSub:
@@ -1476,7 +1477,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             case .defaultValue(_, let parts, _), .assignDefault(_, let parts, _),
                  .alternative(_, let parts, _), .errorIfUnset(_, let parts, _),
                  .replace(_, _, let parts, _):
-                return parts.allSatisfy(wordCanRunWithoutExternal)
+                try ShellStack.check("expansion")
+                return try parts.allSatisfy(wordCanRunWithoutExternal)
             }
         }
     }
@@ -1498,7 +1500,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     }
 
     private func resolvedCommandName(for word: ShellWord) throws -> String? {
-        guard wordCanRunWithoutExternal(word) else { return nil }
+        guard try wordCanRunWithoutExternal(word) else { return nil }
         let expanded = try expandCommandWords([word])
         guard let commandName = expanded.first, !commandName.isEmpty else {
             return nil
@@ -1508,23 +1510,18 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     // MARK: - And/Or
 
-    private func executeAndOr(_ left: ShellCommand, _ op: AndOrOp,
-                               _ right: ShellCommand) throws -> Int32 {
-        // The left arm is errexit-exempt (its failure steers the list);
-        // the right arm is the list's final command and stays eligible.
-        let leftCode = try withErrexitSuppressed { try execute(left) }
-        switch op {
-        case .and:
-            if leftCode == 0 {
-                return try execute(right)
+    private func executeAndOr(_ first: ShellCommand, _ links: [AndOrLink]) throws -> Int32 {
+        // Every command but the list's last is errexit-exempt (its status
+        // steers the list); the last stays eligible.
+        var code = try withErrexitSuppressed { try execute(first) }
+        for (index, link) in links.enumerated() where (link.op == .and) == (code == 0) {
+            if index == links.count - 1 {
+                code = try execute(link.command)
+            } else {
+                code = try withErrexitSuppressed { try execute(link.command) }
             }
-            return leftCode
-        case .or:
-            if leftCode != 0 {
-                return try execute(right)
-            }
-            return leftCode
         }
+        return code
     }
 
     // MARK: - Sequence
@@ -1686,6 +1683,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     // MARK: - Function Execution
 
     func executeFunction(_ name: String, args: [String], body: ShellCommand) throws -> Int32 {
+        try environment.withNesting(name, kind: "function") {
+            try executeFunctionBody(name, args: args, body: body)
+        }
+    }
+
+    private func executeFunctionBody(_ name: String, args: [String], body: ShellCommand) throws -> Int32 {
         // Save and set positional parameters
         let savedParams = environment.getAllPositionalParams()
         let savedName = environment.getScriptName()
@@ -2767,6 +2770,7 @@ nonisolated enum ShellArithmeticEvaluator {
         /// Assignment: `name = expr`, `name += expr`, etc.
         /// Assignment is right-associative.
         mutating func parseAssignment() throws -> Int64 {
+            try ShellStack.check("arithmetic expression")
             skipWS()
             let savedPos = pos
 
@@ -3089,6 +3093,7 @@ nonisolated enum ShellArithmeticEvaluator {
 
         /// Unary prefix: `+expr`, `-expr`, `!expr`, `~expr`
         mutating func parseUnary() throws -> Int64 {
+            try ShellStack.check("arithmetic expression")
             skipWS()
             // Prefix increment/decrement: ++VAR / --VAR
             if peek() == "+", peekAt(1) == "+" {

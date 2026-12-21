@@ -46,6 +46,12 @@ enum ShellError: Error {
 
     /// I/O error (pipe creation failed, file not found, etc.)
     case ioError(String)
+
+    /// Function, eval or source recursion past the depth cap or the stack headroom.
+    case nestingTooDeep(name: String, kind: String, depth: Int)
+
+    /// A parser or the executor ran into `ShellStack.reserve`.
+    case stackExhausted(String)
 }
 
 extension ShellError: LocalizedError {
@@ -77,7 +83,57 @@ extension ShellError: LocalizedError {
             return "not supported: \(feature)"
         case .ioError(let message):
             return message
+        case .nestingTooDeep(let name, let kind, let depth):
+            return "\(name): maximum \(kind) nesting level exceeded (\(depth))"
+        case .stackExhausted(let what):
+            return "\(what) nested too deeply"
         }
+    }
+}
+
+/// The interpreter and its parsers recurse on the caller's stack, which can
+/// be a 512 KiB dispatch worker. Each recursive step checks it keeps a
+/// reserve free instead of overflowing.
+nonisolated enum ShellStack {
+    /// Function, eval and source nesting stops here.
+    static let nestingReserve = 128 * 1024
+    /// Parsers and the executor stop here. Lower, so recursion through
+    /// functions, eval and source reports the nesting limit first.
+    static let reserve = 96 * 1024
+
+    static func hasHeadroom(_ bytes: Int = ShellStack.reserve) -> Bool {
+        let thread = pthread_self()
+        let bottom = Int(bitPattern: pthread_get_stackaddr_np(thread)) - pthread_get_stacksize_np(thread)
+        var marker = 0
+        return withUnsafeMutablePointer(to: &marker) { Int(bitPattern: $0) } - bottom >= bytes
+    }
+
+    static func check(_ what: String) throws {
+        guard hasHeadroom() else { throw ShellError.stackExhausted(what) }
+    }
+}
+
+/// Concurrent pipeline stages running in the whole app. Each one holds a
+/// dispatch worker, and a caller parks another in `group.wait()`, so
+/// nested or fanned-out pipelines (`x='eval "$x" | eval "$x"'`) must not
+/// reach the process's worker-thread limit. Child shells start fresh
+/// environments, so the budget cannot live on one.
+nonisolated enum PipelineStageBudget {
+    static let limit = 128
+    private static let lock = UnfairLock()
+    nonisolated(unsafe) private static var inUse = 0
+
+    static func withStages<T>(_ count: Int, _ body: () throws -> T) throws -> T {
+        let acquired = lock.withLock {
+            guard inUse + count <= limit else { return false }
+            inUse += count
+            return true
+        }
+        guard acquired else {
+            throw ShellError.ioError("pipeline: too many stages running at once (limit \(limit))")
+        }
+        defer { lock.withLock { inUse -= count } }
+        return try body()
     }
 }
 

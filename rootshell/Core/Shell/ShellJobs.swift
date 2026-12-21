@@ -91,7 +91,7 @@ nonisolated extension ShellInterpreter {
     /// Native app commands (ssh, git, ping, ...) and wasm are refused —
     /// they own the prompt lifecycle / session mode and can't run headless.
     func launchBackgroundJob(_ command: ShellCommand) throws -> Int32 {
-        if let refusal = backgroundRefusalReason(command) {
+        if let refusal = try backgroundRefusalReason(command) {
             writeLine("sh: cannot background: \(refusal)")
             environment.setLastExitCode(1)
             return 1
@@ -163,12 +163,13 @@ nonisolated extension ShellInterpreter {
     /// known dynamically is allowed through; it executes via the streaming
     /// path either way. Descends into every compound body so constructs
     /// like `if true; then ssh host; fi &` are gated too.
-    private func backgroundRefusalReason(_ command: ShellCommand) -> String? {
+    private func backgroundRefusalReason(_ command: ShellCommand) throws -> String? {
+        try ShellStack.check("command")
         switch command {
         case .simple(let simple):
             guard let firstWord = simple.words.first else { return nil }
             // Interpreter-native work (builtins, known functions) is safe
-            if canRunWithoutExternal(command) { return nil }
+            if try canRunWithoutExternal(command) { return nil }
             guard backgroundStreamExternal != nil else {
                 return "external commands (no streaming backend)"
             }
@@ -184,30 +185,34 @@ nonisolated extension ShellInterpreter {
             return nil
         case .pipeline(let cmds), .sequence(let cmds):
             for c in cmds {
-                if let reason = backgroundRefusalReason(c) { return reason }
+                if let reason = try backgroundRefusalReason(c) { return reason }
             }
             return nil
-        case .andOr(let l, _, let r):
-            return backgroundRefusalReason(l) ?? backgroundRefusalReason(r)
+        case .andOr(let first, let links):
+            if let reason = try backgroundRefusalReason(first) { return reason }
+            for link in links {
+                if let reason = try backgroundRefusalReason(link.command) { return reason }
+            }
+            return nil
         case .negation(let c), .subshell(let c), .braceGroup(let c), .background(let c),
              .functionDef(_, let c):
-            return backgroundRefusalReason(c)
+            return try backgroundRefusalReason(c)
         case .ifCmd(let clause):
             for branch in clause.branches {
-                if let r = backgroundRefusalReason(branch.condition) ?? backgroundRefusalReason(branch.body) {
+                if let r = try backgroundRefusalReason(branch.condition) ?? backgroundRefusalReason(branch.body) {
                     return r
                 }
             }
-            return clause.elseBranch.flatMap { backgroundRefusalReason($0) }
+            return try clause.elseBranch.flatMap { try backgroundRefusalReason($0) }
         case .forCmd(let clause):
-            return backgroundRefusalReason(clause.body)
+            return try backgroundRefusalReason(clause.body)
         case .whileCmd(let clause):
-            return backgroundRefusalReason(clause.condition) ?? backgroundRefusalReason(clause.body)
+            return try backgroundRefusalReason(clause.condition) ?? backgroundRefusalReason(clause.body)
         case .untilCmd(let clause):
-            return backgroundRefusalReason(clause.condition) ?? backgroundRefusalReason(clause.body)
+            return try backgroundRefusalReason(clause.condition) ?? backgroundRefusalReason(clause.body)
         case .caseCmd(let clause):
             for item in clause.items {
-                if let body = item.body, let r = backgroundRefusalReason(body) { return r }
+                if let body = item.body, let r = try backgroundRefusalReason(body) { return r }
             }
             return nil
         case .doubleBracket:

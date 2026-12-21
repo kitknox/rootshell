@@ -97,26 +97,20 @@ nonisolated final class ShellParser: @unchecked Sendable {
 
     /// and_or : pipeline (('&&' | '||') pipeline)*
     private func parseAndOr() throws -> ShellCommand {
-        var left = try parsePipeline()
+        let first = try parsePipeline()
+        var links: [AndOrLink] = []
 
         while true {
-            let tok = tokenizer.peek()
-            if tok == .andIf {
-                _ = tokenizer.next()
-                skipNewlines()
-                let right = try parsePipeline()
-                left = .andOr(left, .and, right)
-            } else if tok == .orIf {
-                _ = tokenizer.next()
-                skipNewlines()
-                let right = try parsePipeline()
-                left = .andOr(left, .or, right)
-            } else {
-                break
+            let op: AndOrOp
+            switch tokenizer.peek() {
+            case .andIf: op = .and
+            case .orIf: op = .or
+            default: return links.isEmpty ? first : .andOr(first, links)
             }
+            _ = tokenizer.next()
+            skipNewlines()
+            links.append(AndOrLink(op: op, command: try parsePipeline()))
         }
-
-        return left
     }
 
     // MARK: - Pipeline
@@ -153,6 +147,7 @@ nonisolated final class ShellParser: @unchecked Sendable {
 
     /// command : compound_command | function_def | simple_command
     private func parseCommand() throws -> ShellCommand {
+        try ShellStack.check("command")
         let tok = tokenizer.peek()
 
         // Compound commands (while…done < file, if…fi > out, etc.) can carry
@@ -962,6 +957,9 @@ nonisolated final class ShellParser: @unchecked Sendable {
     // MARK: - Parameter Expansion Parsing
 
     private func parseParamExpansion(_ content: String) -> ShellWord {
+        // `${a:-${b:-...}}` recurses through parseShellWord. The expansion
+        // reports a bad substitution instead.
+        guard ShellStack.hasHeadroom() else { return .paramExpansion(.bad(content)) }
         let scalars = Array(content.unicodeScalars)
         guard !scalars.isEmpty else { return .paramExpansion(.simple("")) }
 

@@ -35,11 +35,14 @@ nonisolated extension ShellInterpreter {
 
     private func evaluateDB(_ expr: DBExpr) throws -> Bool {
         try checkCancelled()
+        try ShellStack.check("[[ expression")
         switch expr {
-        case .or(let l, let r):
-            return try evaluateDB(l) || (try evaluateDB(r))
-        case .and(let l, let r):
-            return try evaluateDB(l) && (try evaluateDB(r))
+        case .or(let terms):
+            for term in terms where try evaluateDB(term) { return true }
+            return false
+        case .and(let terms):
+            for term in terms where try !evaluateDB(term) { return false }
+            return true
         case .not(let e):
             return try !evaluateDB(e)
         case .single(let word):
@@ -109,7 +112,7 @@ nonisolated extension ShellInterpreter {
             // Single-user sandbox: everything reachable is ours
             return fm.fileExists(atPath: operand)
         default:
-            return ShellBuiltins.evaluateTestExpression([op, value], in: environment)
+            return try ShellBuiltins.evaluateTestExpression([op, value], in: environment)
         }
     }
 
@@ -142,7 +145,7 @@ nonisolated extension ShellInterpreter {
             return ai == bi
         default:
             // Numeric comparisons, -nt/-ot, and string =/!=: shared with `test`
-            return ShellBuiltins.evaluateTestExpression([try dbString(lhs), op, try dbString(rhs)], in: environment)
+            return try ShellBuiltins.evaluateTestExpression([try dbString(lhs), op, try dbString(rhs)], in: environment)
         }
     }
 
@@ -203,8 +206,10 @@ nonisolated extension ShellInterpreter {
 // MARK: - Expression tree
 
 private nonisolated indirect enum DBExpr {
-    case or(DBExpr, DBExpr)
-    case and(DBExpr, DBExpr)
+    // Flat term lists: a long chain must not build a deep tree, whose
+    // release would recurse once per link.
+    case or([DBExpr])
+    case and([DBExpr])
     case not(DBExpr)
     case unary(String, ShellWord)
     case binary(ShellWord, String, ShellWord)
@@ -245,28 +250,34 @@ private nonisolated struct DoubleBracketParser {
     }
 
     private mutating func parseOr() throws -> DBExpr {
-        var left = try parseAnd()
+        var terms = [try parseAnd()]
         while peekOp() == "||" {
             index += 1
-            left = .or(left, try parseAnd())
+            terms.append(try parseAnd())
         }
-        return left
+        return terms.count == 1 ? terms[0] : .or(terms)
     }
 
     private mutating func parseAnd() throws -> DBExpr {
-        var left = try parseNot()
+        var terms = [try parseNot()]
         while peekOp() == "&&" {
             index += 1
-            left = .and(left, try parseNot())
+            terms.append(try parseNot())
         }
-        return left
+        return terms.count == 1 ? terms[0] : .and(terms)
     }
 
     private mutating func parseNot() throws -> DBExpr {
-        if peekOp() == "!" {
-            index += 1
-            return .not(try parseNot())
+        guard ShellStack.hasHeadroom() else {
+            throw DoubleBracketError.syntax("expression nested too deeply")
         }
+        // A run of `!` folds into one negation (or none) instead of a chain.
+        var negated = false
+        while peekOp() == "!" {
+            index += 1
+            negated.toggle()
+        }
+        if negated { return .not(try parseNot()) }
         if peekOp() == "(" {
             index += 1
             let inner = try parseOr()

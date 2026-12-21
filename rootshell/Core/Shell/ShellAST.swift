@@ -17,8 +17,9 @@ nonisolated indirect enum ShellCommand: Sendable {
     /// The exit code is that of the last command (unless `!` negation is applied).
     case pipeline([ShellCommand])
 
-    /// Logical AND or OR: `cmd1 && cmd2` or `cmd1 || cmd2`.
-    case andOr(ShellCommand, AndOrOp, ShellCommand)
+    /// `cmd1 && cmd2 || cmd3`: left-associative, each link steered by the
+    /// status so far. Flat, so a long chain never recurses.
+    case andOr(ShellCommand, [AndOrLink])
 
     /// A sequence of commands: `cmd1; cmd2; cmd3` or `cmd1\ncmd2`.
     case sequence([ShellCommand])
@@ -200,6 +201,11 @@ nonisolated enum ReplaceMode: Sendable, Equatable {
 nonisolated enum AndOrOp: Sendable {
     case and    // &&
     case or     // ||
+}
+
+nonisolated struct AndOrLink: Sendable {
+    let op: AndOrOp
+    let command: ShellCommand
 }
 
 // MARK: - Compound Command Clauses

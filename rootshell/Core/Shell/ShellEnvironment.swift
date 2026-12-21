@@ -53,6 +53,14 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     /// Exit code of the last executed command.
     private(set) var lastExitCode: Int32 = 0
 
+    /// Function, eval and source frames on the current stack. Isolated copies
+    /// inherit it, so recursion through pipelines and jobs stays bounded too.
+    private var nestingDepth = 0
+
+    /// Hard cap, as in zsh. Pipeline stages start on fresh stacks, so the
+    /// stack check alone cannot bound recursion through them.
+    static let maxNestingDepth = 1000
+
     /// Shell options (`set -e/-u/-x/-o pipefail`).
     private var shellOptions = ShellOptions()
 
@@ -237,6 +245,20 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
         lock.withLock {
             _ = functions.removeValue(forKey: name)
         }
+    }
+
+    // MARK: - Nesting
+
+    /// Runs `body` one nesting level deeper, or throws once the limit is hit
+    /// instead of letting runaway recursion overflow the stack.
+    func withNesting<T>(_ name: String, kind: String, _ body: () throws -> T) throws -> T {
+        let depth = lock.withLock { nestingDepth }
+        guard depth < Self.maxNestingDepth, ShellStack.hasHeadroom(ShellStack.nestingReserve) else {
+            throw ShellError.nestingTooDeep(name: name, kind: kind, depth: depth)
+        }
+        lock.withLock { nestingDepth += 1 }
+        defer { lock.withLock { nestingDepth -= 1 } }
+        return try body()
     }
 
     // MARK: - Positional Parameters
@@ -488,6 +510,9 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
     /// Expand a parameter expansion form.
     private func expandParam(_ expansion: ParamExpansion,
                               interpreter: ShellInterpreter?) throws -> String {
+        // Nested defaults recurse through expandWord, maybe on a smaller
+        // stack than the one that parsed them.
+        try ShellStack.check("expansion")
         switch expansion {
         case .simple(let name):
             if let special = resolveSpecialVariable(name) { return special }
@@ -818,6 +843,7 @@ nonisolated final class ShellEnvironment: @unchecked Sendable {
 
         copy.setPositionalParams(params, scriptName: name)
         copy.setLastExitCode(lastCode)
+        copy.nestingDepth = lock.withLock { nestingDepth }
         copy.trapRegistry.restore(traps)
         let opts = options
         copy.updateOptions { $0 = opts }
