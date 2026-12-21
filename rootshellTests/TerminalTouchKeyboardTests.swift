@@ -1,4 +1,5 @@
 import CoreGraphics
+import Observation
 import XCTest
 #if canImport(UIKit)
 import UIKit
@@ -97,8 +98,9 @@ final class TerminalTouchKeyboardTests: XCTestCase {
 
     /// Production hit geometry, including row touch correction.
     private func geometry(width: Double = 390, page: Model.Page = .letters, typingTop: Double = 0,
-                          overhang: CGFloat = 0, touchCorrection: Bool = true) -> Model.TypingGeometry {
-        let keys = Model.rows(page: page)
+                          overhang: CGFloat = 0, touchCorrection: Bool = true,
+                          layout: Model.Layout = .us) -> Model.TypingGeometry {
+        let keys = Model.rows(page: page, layout: layout)
         let frames = rowFrames(keys, width: width, top: typingTop)
         return Model.typingGeometry(keys: keys, frames: frames, minX: 0, width: width, overhang: overhang,
                                     touchCorrection: touchCorrection)
@@ -315,8 +317,136 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         for text in ["th", "Th", "please explain th"] {
             var context = Model.PredictionContext()
             context.append(text)
-            XCTAssertEqual(context.snapshot?.prefix, "th")
+            XCTAssertEqual(context.snapshot.flatMap { Model.Layout.us.predictionPrefix($0.token) }, "th")
         }
+    }
+
+    func testPredictionPrefixesKeepToTheLayoutsLetters() {
+        func prefix(_ text: String, _ layout: Model.Layout) -> String? {
+            var context = Model.PredictionContext()
+            context.append(text)
+            return context.snapshot.flatMap { layout.predictionPrefix($0.token) }
+        }
+        XCTAssertEqual(prefix("Приві", .ukrainian), "приві")
+        // ї, ґ and the apostrophe are long-press letters, and the apostrophe has no case.
+        XCTAssertEqual(prefix("їжа", .ukrainian), "їжа")
+        XCTAssertEqual(prefix("ґан", .ukrainian), "ґан")
+        XCTAssertEqual(prefix("пʼя", .ukrainian), "пʼя")
+        XCTAssertNil(prefix("ʼя", .ukrainian))
+        // The ASCII quote is the shell's; another alphabet's letter is no Ukrainian word.
+        XCTAssertNil(prefix("п'я", .ukrainian))
+        XCTAssertNil(prefix("сын", .ukrainian))
+        XCTAssertNil(prefix("gitпр", .ukrainian))
+        XCTAssertNil(prefix("git", .ukrainian))
+        XCTAssertEqual(prefix("Über", .german), "über")
+        XCTAssertEqual(prefix("straße", .german), "straße")
+        XCTAssertEqual(prefix("łód", .polish), "łód")
+        XCTAssertNil(prefix("привіт", .german))
+        // Turkish lowercases its own way; elsewhere İ has no single lowercase letter.
+        XCTAssertEqual(prefix("Isı", .turkish), "ısı")
+        XCTAssertEqual(prefix("İs", .turkish), "is")
+        XCTAssertNil(prefix("İs", .german))
+        // English stays ASCII.
+        XCTAssertNil(prefix("café", .us))
+        XCTAssertNil(prefix("über", .englishQWERTZ))
+        for layout in [Model.Layout.ukrainian, .german, .turkish] {
+            for text in ["/usr/bi", "--ver", "$PA", "my_var", "git.st", "camelCase", "PATH", "g2", "приВіт", "ПРИВІТ", "🙂ab"] {
+                XCTAssertNil(prefix(text, layout), "\(layout) \(text)")
+            }
+        }
+    }
+
+    func testPredictionWeighsCompletionsInTheLayoutsLetters() {
+        let prior = Model.LetterPrior(
+            prefix: "приві", completions: ["привід", "Привіт", "привітати", "привіт", "privit", "приві", "привіт!"],
+            layout: .ukrainian)
+        // The first word outweighs the next two; a repeat, another alphabet and a non-word count for nothing.
+        XCTAssertGreaterThan(prior.weight(for: "д"), prior.weight(for: "т"))
+        XCTAssertGreaterThan(prior.weight(for: "т"), prior.weight(for: "я"))
+        XCTAssertEqual(prior.weight(for: "d"), prior.weight(for: "я"))
+        XCTAssertEqual(prior.weight(for: "!"), prior.weight(for: "я"))
+        // The dictionary answers "ї" with "і" words too; those do not extend the prefix.
+        let yi = Model.LetterPrior(prefix: "ї", completions: ["і", "їм", "із", "їх"], layout: .ukrainian)
+        XCTAssertGreaterThan(yi.weight(for: "м"), yi.weight(for: "х"))
+        XCTAssertGreaterThan(yi.weight(for: "х"), yi.weight(for: "з"))
+        XCTAssertEqual(yi.weight(for: "з"), yi.weight(for: "я"))
+        // Turkish capitals lowercase to their own letters.
+        let turkish = Model.LetterPrior(prefix: "ı", completions: ["Isı", "IŞIK"], layout: .turkish)
+        XCTAssertGreaterThan(turkish.weight(for: "s"), turkish.weight(for: "ş"))
+        XCTAssertGreaterThan(turkish.weight(for: "ş"), turkish.weight(for: "z"))
+        // English still drops what is not ASCII.
+        let english = Model.LetterPrior(prefix: "caf", completions: ["café", "cafe"])
+        XCTAssertGreaterThan(english.weight(for: "e"), english.weight(for: "z"))
+        XCTAssertEqual(english.weight(for: "é"), english.weight(for: "z"))
+    }
+
+    func testPredictionCreditsALongPressLetterToTheKeyItIsHeldOn() {
+        let g = geometry(width: 402, layout: .ukrainian)
+        let i = g.targets.firstIndex { $0.key.letter == "і" }!
+        let ve = g.targets.firstIndex { $0.key.letter == "в" }!
+        let frame = g.targets[i].frame
+        let edge = CGPoint(x: frame.maxX - 3, y: frame.midY)
+        XCTAssertEqual(g.hit(at: edge), i)
+        // "ї" is held on "і": a finger reaching for it lands on that key, and stays there.
+        let ukraine = Model.LetterPrior(prefix: "укра", completions: ["україна", "українська", "украсти"], layout: .ukrainian)
+        XCTAssertGreaterThan(ukraine.weight(for: "і"), ukraine.weight(for: "с"))
+        XCTAssertEqual(g.predictedHit(at: edge, prior: ukraine), i)
+        let mine = Model.LetterPrior(prefix: "мо", completions: ["мої", "моїх", "мова"], layout: .ukrainian)
+        XCTAssertEqual(g.predictedHit(at: edge, prior: mine), i)
+        let language = Model.LetterPrior(prefix: "мо", completions: ["мова", "мови", "мої"], layout: .ukrainian)
+        XCTAssertEqual(g.predictedHit(at: edge, prior: language), ve)
+        // The apostrophe on "є", "ґ" on "г"; Polish and German letters on theirs.
+        func weight(_ key: String, after prefix: String, in word: String, _ layout: Model.Layout) -> Double {
+            Model.LetterPrior(prefix: prefix, completions: [word], layout: layout).weight(for: key)
+        }
+        let one = Model.LetterPrior(prefix: "a", completions: ["ab"]).weight(for: "b")
+        XCTAssertEqual(weight("є", after: "п", in: "пʼять", .ukrainian), one)
+        XCTAssertEqual(weight("г", after: "а", in: "аґрус", .ukrainian), one)
+        XCTAssertEqual(weight("e", after: "si", in: "się", .polish), one)
+        XCTAssertEqual(weight("s", after: "wei", in: "weiß", .german), one)
+        // A letter with a key of its own keeps it, though "a" lists it too.
+        XCTAssertEqual(weight("ä", after: "s", in: "sägen", .german), one)
+        XCTAssertLessThan(weight("a", after: "s", in: "sägen", .german), one)
+    }
+
+    func testPredictionReadsEnglishBesideTheLayoutsOwnDictionary() {
+        let g = geometry(width: 402, layout: .german)
+        let i = g.targets.firstIndex { $0.key.letter == "i" }!
+        let u = g.targets.firstIndex { $0.key.letter == "u" }!
+        let frame = g.targets[i].frame
+        let edge = CGPoint(x: frame.minX + 3, y: frame.midY)
+        // German alone knows "th" from Thunfisch and pulls "this" toward "thus".
+        let german = Model.LetterPrior(prefix: "th", completions: ["Thunfisch", "Thurgau", "Theke"], layout: .german)
+        let english = Model.LetterPrior(prefix: "th", completions: ["the", "this", "think", "that"], layout: .german)
+        XCTAssertEqual(g.predictedHit(at: edge, prior: german), u)
+        XCTAssertEqual(g.predictedHit(at: edge, prior: Model.LetterPrior(merging: [german, english])), i)
+        // Where they agree the pull is at least as strong as either's.
+        let both = Model.LetterPrior(merging: [german, english])
+        XCTAssertGreaterThan(both.weight(for: "e"), max(german.weight(for: "e"), english.weight(for: "e")))
+        // A word finished in either is finished, once.
+        let done = Model.LetterPrior(prefix: "so", completions: [], isCompleteWord: true, layout: .german)
+        let open = Model.LetterPrior(prefix: "so", completions: ["sollen"], layout: .german)
+        XCTAssertEqual(Model.LetterPrior(merging: [done, open]).weight(for: " "), done.weight(for: " "))
+        XCTAssertEqual(Model.LetterPrior(merging: [done, done]).weight(for: " "), done.weight(for: " "))
+        XCTAssertEqual(Model.LetterPrior(merging: [open, open]).weight(for: " "), open.weight(for: " "))
+        XCTAssertTrue(Model.LetterPrior(merging: []).isEmpty)
+    }
+
+    func testPredictionPullsAnEdgeTapTowardTheLikelyCyrillicLetter() {
+        let g = geometry(width: 402, layout: .ukrainian)
+        let soft = g.targets.firstIndex { $0.key.letter == "ь" }!
+        let te = g.targets.firstIndex { $0.key.letter == "т" }!
+        let frame = g.targets[soft].frame
+        let edge = CGPoint(x: frame.minX + 3, y: frame.midY)
+        let prior = Model.LetterPrior(prefix: "приві", completions: ["привіт", "привітати", "привітання"],
+                                      layout: .ukrainian)
+        XCTAssertEqual(g.hit(at: edge), soft)
+        XCTAssertEqual(g.predictedHit(at: edge, prior: prior), te)
+        XCTAssertEqual(g.predictedHit(at: edge, prior: nil), soft)
+        // The middle of a key is never overridden, and a prior for other letters changes nothing.
+        XCTAssertEqual(g.predictedHit(at: CGPoint(x: frame.midX, y: frame.midY), prior: prior), soft)
+        let unrelated = Model.LetterPrior(prefix: "ві", completions: ["він", "від"], layout: .ukrainian)
+        XCTAssertEqual(g.predictedHit(at: edge, prior: unrelated), soft)
     }
 
     func testLoggedReleaseDriftKeepsInitialLetterWithoutDictionarySupport() {
@@ -368,7 +498,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
     func testPredictionStartsAfterFirstLetter() {
         var context = Model.PredictionContext()
         context.append("o")
-        XCTAssertEqual(context.snapshot?.prefix, "o")
+        XCTAssertEqual(context.snapshot?.token, "o")
         let g = geometry(width: 402, typingTop: 84)
         let prior = Model.LetterPrior(prefix: "o", completions: ["of", "off", "offer"])
         let point = CGPoint(x: 136.6667, y: 171.3333)
@@ -397,7 +527,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         }
         context.append("this")
         XCTAssertEqual(context.text, "hello this")
-        XCTAssertEqual(context.snapshot?.prefix, "this")
+        XCTAssertEqual(context.snapshot?.token, "this")
     }
 
     func testPredictionSurvivesMovementFromIIntoKEdge() {
@@ -423,7 +553,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         context.append("t")
         // The preceding contact commits during the next touch-down event.
         context.append("h")
-        let prefix = context.snapshot!.prefix
+        let prefix = context.snapshot!.token
         var cache = Model.PredictionCache()
         XCTAssertNil(cache[prefix])
         var loads = 0
@@ -462,7 +592,7 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         context.apply(.text("e", eligible: false), attributed: true)
         XCTAssertNotEqual(old, context.snapshot)
         context.apply(.backspace(eligible: false), attributed: true)
-        XCTAssertEqual(context.snapshot?.prefix, "th")
+        XCTAssertEqual(context.snapshot?.token, "th")
         XCTAssertNotEqual(old, context.snapshot)
         for mutation in [TerminalCorrectionContext.Mutation.invalidate, .reset, .dictationBegan, .legacyDocument("th")] {
             context.append(" th")
@@ -2342,8 +2472,175 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.Layout.allCases.filter { !$0.isLatin }, [.ukrainian])
         XCTAssertNil(Model.Layout.turkish.accessibilityLanguage)
         XCTAssertEqual(Model.Layout.ukrainian.accessibilityLanguage, "uk")
-        // Prediction and suggestions are English models.
+        // Suggestions and writing assistance are English models.
         XCTAssertFalse(Model.Layout.ukrainian.usesEnglishTextModels)
+    }
+
+    func testPredictionReadsTheLayoutsOwnDictionaryAndEnglishOnLatinLayouts() {
+        // UIKit's list from a Mac, shortened; it has no Croatian, Estonian or Latvian.
+        let available = ["en_US", "lt_LT", "nb_NO", "sl_SI", "hu_HU", "da_DK", "en_CA", "es_MX", "fi_FI", "es_ES",
+                         "it_IT", "nl_NL", "nn", "ro_RO", "uk_UA", "ru_RU", "en_GB", "fr_FR", "de_DE", "pt_BR",
+                         "pl_PL", "sv_SE", "tr_TR", "pt_PT"]
+        let own: [Model.Layout: String] = [
+            .danish: "da_DK", .dutch: "nl_NL", .finnish: "fi_FI", .french: "fr_FR", .german: "de_DE",
+            .hungarian: "hu_HU", .italian: "it_IT", .lithuanian: "lt_LT", .norwegian: "nb_NO", .polish: "pl_PL",
+            .brazilianPortuguese: "pt_BR", .portuguese: "pt_PT", .romanian: "ro_RO", .slovenian: "sl_SI",
+            .spanish: "es_MX", .swedish: "sv_SE", .turkish: "tr_TR", .ukrainian: "uk_UA"
+        ]
+        // What the list lacks is asked for by name: UIKit completes Croatian without listing it.
+        let unlisted: [Model.Layout: String] = [.croatian: "hr", .estonian: "et", .latvian: "lv"]
+        for layout in Model.Layout.allCases {
+            // Commands and English words are typed on every Latin layout; Ukrainian has no key for them.
+            let expected = [own[layout] ?? unlisted[layout]].compactMap { $0 } + (layout.isLatin ? ["en_US"] : [])
+            XCTAssertEqual(layout.predictionLanguageCandidates(available: available).compactMap(\.first), expected, "\(layout)")
+        }
+        // Regional preferences determine probe order, including the English supplement.
+        let regions = ["de_DE", "en_GB", "en_US"]
+        XCTAssertEqual(Model.Layout.us.predictionLanguageCandidates(available: regions), [["en_GB", "en_US"]])
+        XCTAssertEqual(Model.Layout.german.predictionLanguageCandidates(available: regions), [["de_DE"], ["en_GB", "en_US"]])
+        XCTAssertEqual(Model.Layout.portuguese.predictionLanguageCandidates(available: ["pt_BR"]), [["pt_BR"]])
+        XCTAssertEqual(Model.Layout.brazilianPortuguese.predictionLanguageCandidates(available: ["pt_PT", "pt-br"]),
+                       [["pt-br", "pt_PT"]])
+        XCTAssertEqual(Model.Layout.ukrainian.predictionLanguageCandidates(available: ["ru_RU", "uk", "en_US"]), [["uk"]])
+        // Bokmål never reads Nynorsk; Norwegian with no written form named is Bokmål.
+        XCTAssertEqual(Model.Layout.norwegian.predictionLanguageCandidates(available: ["nn"]), [["nb"]])
+        XCTAssertEqual(Model.Layout.norwegian.predictionLanguageCandidates(available: ["nn", "no_NO"]), [["no_NO"]])
+        XCTAssertEqual(Model.Layout.norwegian.predictionLanguageCandidates(available: ["no", "nb_NO"]), [["nb_NO", "no"]])
+        XCTAssertEqual(Model.Layout.ukrainian.predictionLanguageCandidates(available: ["en_US", "ru_RU"]), [["uk"]])
+        XCTAssertEqual(Model.Layout.brazilianPortuguese.predictionLanguageCandidates(available: []), [["pt_BR"]])
+    }
+
+    func testPredictionAsksADictionaryWhatItCanDo() {
+        func dictionary(_ layout: Model.Layout, words: [String], spells: Bool) -> Model.PredictionDictionary? {
+            layout.predictionDictionary(language: "xx", completions: { prefix in words.filter { $0.hasPrefix(prefix) } },
+                                        isMisspelled: { spells && !words.contains($0) })
+        }
+        // Listed with nothing in it, as Lithuanian and Slovenian are on a Mac: no dictionary.
+        XCTAssertNil(dictionary(.lithuanian, words: [], spells: false))
+        // Words, but a checker that passes any string, as Polish and Finnish are there: no finished words.
+        XCTAssertEqual(dictionary(.polish, words: ["się", "sam"], spells: false), .init(language: "xx", spells: false))
+        XCTAssertEqual(dictionary(.german, words: ["der", "das"], spells: true), .init(language: "xx", spells: true))
+        XCTAssertEqual(dictionary(.ukrainian, words: ["фото"], spells: true), .init(language: "xx", spells: true))
+        // Words the layout cannot type are none, and neither is a word as long as what was asked.
+        XCTAssertNil(dictionary(.ukrainian, words: ["and", "so"], spells: true))
+        XCTAssertNil(dictionary(.us, words: ["a", "s", "d"], spells: true))
+    }
+
+    @MainActor
+    func testPredictionFallsBackToWorkingRegionsInPreferenceOrder() async {
+        let cache = PredictionDictionaryCache()
+        var probes: [String] = []
+        let found = await cache.load(.portuguese, available: ["pt_BR", "pt_PT", "en_GB", "en_US", "en_CA"]) { language in
+            probes.append(language)
+            guard ["pt_BR", "en_US"].contains(language) else { return nil }
+            return .init(language: language, spells: true)
+        }
+        XCTAssertEqual(probes, ["pt_PT", "pt_BR", "en_GB", "en_US"])
+        XCTAssertEqual(found?.map(\.language), ["pt_BR", "en_US"])
+    }
+
+    @MainActor
+    func testPredictionSharesDiscoveryAndPublishesOnlyFinishedResults() async {
+        let cache = PredictionDictionaryCache()
+        var probes: [String] = []
+        let requests = (0..<2).map { _ in
+            Task { @MainActor in
+                await cache.load(.german, available: ["de_DE", "en_US"]) { language in
+                    XCTAssertNil(cache.cached(.german))
+                    probes.append(language)
+                    return .init(language: language, spells: true)
+                }
+            }
+        }
+        for request in requests {
+            let result = await request.value
+            XCTAssertEqual(result?.map(\.language), ["de_DE", "en_US"])
+            XCTAssertEqual(cache.cached(.german), result)
+        }
+        XCTAssertEqual(probes, ["de_DE", "en_US"])
+    }
+
+    @MainActor
+    func testPredictionRetriesMissingDictionaryWithoutLeavingApp() async {
+        let cache = PredictionDictionaryCache()
+        let available = ["de_DE", "en_US"]
+        XCTAssertNil(cache.cached(.german))
+        let missing = await cache.load(.german, available: available) { language in
+            XCTAssertEqual(language, "de_DE")
+            return nil
+        }
+        XCTAssertEqual(missing, [])
+        XCTAssertEqual(cache.cached(.german), [])
+        _ = await cache.load(.german, available: available) { _ in
+            XCTFail("Typing must respect the retry interval")
+            return nil
+        }
+        XCTAssertNil(cache.cached(.german, now: .now + .seconds(31)))
+        let recovered = expectation(description: "Settings observes dictionary recovery")
+        withObservationTracking {
+            XCTAssertTrue(cache.isMissing(.german))
+        } onChange: {
+            recovered.fulfill()
+        }
+        let found = await cache.load(.german, available: available, retryMissing: true) {
+            .init(language: $0, spells: true)
+        }
+        await fulfillment(of: [recovered], timeout: 1)
+        XCTAssertFalse(cache.isMissing(.german))
+        XCTAssertEqual(found?.map(\.language), available)
+        XCTAssertEqual(cache.cached(.german, now: .now + .seconds(31)), found)
+        cache.reset()
+        XCTAssertNil(cache.cached(.german))
+    }
+
+    @MainActor
+    func testPredictionResetInterruptsDiscoveryWithoutReportingAMiss() async {
+        let cache = PredictionDictionaryCache()
+        let result = await cache.load(.german, available: ["de_DE", "en_US"]) { language in
+            XCTAssertEqual(language, "de_DE")
+            cache.reset()
+            return nil
+        }
+        XCTAssertNil(result)
+        XCTAssertNil(cache.cached(.german))
+        XCTAssertFalse(cache.isMissing(.german))
+
+        let resumed = await cache.load(.german, available: ["de_DE"]) {
+            .init(language: $0, spells: true)
+        }
+        XCTAssertEqual(resumed?.map(\.language), ["de_DE"])
+    }
+
+    /// The dictionaries of this machine: which ones there are differs by device.
+    func testSystemDictionariesSupplyPredictionsForTheirLayouts() async throws {
+        let checker = UITextChecker()
+        func completions(_ prefix: String, _ language: String) -> [String] {
+            checker.completions(forPartialWordRange: NSRange(location: 0, length: prefix.utf16.count),
+                                in: prefix, language: language) ?? []
+        }
+        var found = 0
+        for layout in Model.Layout.allCases {
+            let keys = Model.rows(page: .letters, layout: layout).flatMap { $0 }.compactMap(\.letter)
+            let loaded = await layout.loadPredictionDictionaries()
+            let dictionaries = try XCTUnwrap(loaded)
+            for dictionary in dictionaries {
+                found += 1
+                // Whatever the words are, their next letters land on keys of this layout.
+                XCTAssertTrue(keys.contains { prefix in
+                    let prior = Model.LetterPrior(prefix: prefix, completions: completions(prefix, dictionary.language),
+                                                  layout: layout)
+                    return keys.contains { prior.weight(for: $0) > prior.weight(for: " ") }
+                }, "\(layout) \(dictionary.language)")
+            }
+            // Only a Latin layout reads a second dictionary, and that one is English.
+            XCTAssertLessThanOrEqual(dictionaries.count, layout.isLatin ? 2 : 1, "\(layout)")
+        }
+        if found == 0 { throw XCTSkip("No spelling dictionary is available") }
+        guard let ukrainian = Model.Layout.ukrainian.cachedPredictionDictionaries?.first?.language,
+              case let words = completions("укра", ukrainian), words.first?.lowercased().hasPrefix("украї") == true else { return }
+        // "україна": the next letter is held on "і".
+        let prior = Model.LetterPrior(prefix: "укра", completions: words, layout: .ukrainian)
+        XCTAssertGreaterThan(prior.weight(for: "і"), prior.weight(for: "я"))
     }
 
     func testUkrainianIsApplesCompactKeyboard() {
@@ -2383,8 +2680,8 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         let layout = Model.Layout.ukrainian
         XCTAssertEqual(layout.variants(for: "г", shifted: false), ["ґ", "г"])
         XCTAssertEqual(layout.variants(for: "г", shifted: true), ["Ґ", "Г"])
-        XCTAssertEqual(layout.variants(for: "і", shifted: false), ["ї", "і"])
-        XCTAssertEqual(layout.variants(for: "і", shifted: true), ["Ї", "І"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: false), ["і", "ї"])
+        XCTAssertEqual(layout.variants(for: "і", shifted: true), ["І", "Ї"])
         // The apostrophe is the letter U+02BC beside є, with ASCII after it.
         XCTAssertEqual(layout.variants(for: "є", shifted: false), ["'", "\u{2BC}", "є"])
         XCTAssertEqual(layout.variants(for: "є", shifted: true), ["'", "\u{2BC}", "Є"])
