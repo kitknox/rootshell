@@ -92,7 +92,33 @@ nonisolated enum TmuxReconcileOp: Equatable {
 /// Stateless decoder for the reconcile op batch. `nonisolated` because it runs
 /// synchronously on the core's off-main tick thread. Does not free the payload.
 nonisolated enum TmuxReconcileDecoder {
+    // The C fields are uintptr_t. Ids must fit exactly, since a clamped id would
+    // merge distinct panes or windows. Sizes and offsets must stay within UInt16
+    // cells so layout and refloat arithmetic cannot overflow. Otherwise the batch is dropped.
     static func decode(_ payload: UnsafeMutableRawPointer) -> [TmuxReconcileOp] {
+        (try? decodeOps(payload)) ?? []
+    }
+
+    private struct OutOfRange: Error {}
+
+    private static func id(_ value: UInt) throws -> Int {
+        guard let id = Int(exactly: value) else { throw OutOfRange() }
+        return id
+    }
+
+    private static let maxCells = Int(UInt16.max)
+
+    private static func cells(_ value: UInt) throws -> Int {
+        guard value <= UInt(maxCells) else { throw OutOfRange() }
+        return Int(value)
+    }
+
+    private static func cells(_ value: Int) throws -> Int {
+        guard (-maxCells...maxCells).contains(value) else { throw OutOfRange() }
+        return value
+    }
+
+    private static func decodeOps(_ payload: UnsafeMutableRawPointer) throws -> [TmuxReconcileOp] {
         let count = ghostty_tmux_reconcile_op_count(payload)
         var ops: [TmuxReconcileOp] = []
         ops.reserveCapacity(Int(count))
@@ -109,35 +135,35 @@ nonisolated enum TmuxReconcileDecoder {
             case GHOSTTY_TMUX_OP_SYNC_END:
                 ops.append(.syncEnd)
             case GHOSTTY_TMUX_OP_ENSURE_WINDOW:
-                ops.append(.ensureWindow(
-                    windowId: Int(cop.window_id),
-                    width: Int(cop.width),
-                    height: Int(cop.height),
-                    index: Int(cop.window_index)))
+                try ops.append(.ensureWindow(
+                    windowId: id(cop.window_id),
+                    width: cells(cop.width),
+                    height: cells(cop.height),
+                    index: Int(clamping: cop.window_index)))
             case GHOSTTY_TMUX_OP_ENSURE_PANE:
                 ops.append(.ensurePane(
-                    windowId: Int(cop.window_id),
-                    paneId: Int(cop.pane_id),
+                    windowId: try id(cop.window_id),
+                    paneId: try id(cop.pane_id),
                     viewerTerminal: cop.viewer_terminal,
                     viewerPane: cop.viewer_pane))
             case GHOSTTY_TMUX_OP_SET_LAYOUT:
                 if let layout = cop.layout {
-                    ops.append(.setLayout(
-                        windowId: Int(cop.window_id),
+                    try ops.append(.setLayout(
+                        windowId: id(cop.window_id),
                         layout: decodeWindowLayout(layout),
-                        zoomedPaneId: cop.has_zoomed_pane_id ? Int(cop.zoomed_pane_id) : nil))
+                        zoomedPaneId: cop.has_zoomed_pane_id ? id(cop.zoomed_pane_id) : nil))
                 }
             case GHOSTTY_TMUX_OP_SET_FOCUS:
                 ops.append(.setFocus(
-                    windowId: Int(cop.window_id),
-                    paneId: Int(cop.pane_id)))
+                    windowId: try id(cop.window_id),
+                    paneId: try id(cop.pane_id)))
             case GHOSTTY_TMUX_OP_PRUNE_ABSENT:
                 ops.append(.pruneAbsent(
-                    windowIds: decodeIds(cop.window_ids, cop.window_ids_len),
-                    paneIds: decodeIds(cop.pane_ids, cop.pane_ids_len)))
+                    windowIds: try decodeIds(cop.window_ids, cop.window_ids_len),
+                    paneIds: try decodeIds(cop.pane_ids, cop.pane_ids_len)))
             case GHOSTTY_TMUX_OP_SET_TAB_TITLE:
                 ops.append(.setTabTitle(
-                    windowId: Int(cop.window_id),
+                    windowId: try id(cop.window_id),
                     title: decodeString(cop.title, cop.title_len)))
             case GHOSTTY_TMUX_OP_SET_WINDOW_TITLE:
                 ops.append(.setWindowTitle(
@@ -150,7 +176,7 @@ nonisolated enum TmuxReconcileDecoder {
     }
 
     /// The tiled tree (absent when every pane floats) and the floating panes.
-    private static func decodeWindowLayout(_ layout: UnsafeRawPointer) -> TmuxWindowLayout {
+    private static func decodeWindowLayout(_ layout: UnsafeRawPointer) throws -> TmuxWindowLayout {
         var info = ghostty_tmux_layout_info_s()
         ghostty_tmux_layout_info(layout, &info)
         let count = ghostty_tmux_layout_floating_count(layout)
@@ -160,27 +186,28 @@ nonisolated enum TmuxReconcileDecoder {
         while index < count {
             var pane = ghostty_tmux_floating_pane_s()
             if ghostty_tmux_layout_floating(layout, index, &pane) {
-                floating.append(TmuxFloatingPane(
-                    paneId: Int(pane.pane_id), x: Int(pane.x), y: Int(pane.y),
-                    width: Int(pane.width), height: Int(pane.height), z: Int(pane.z),
+                try floating.append(TmuxFloatingPane(
+                    paneId: id(pane.pane_id), x: cells(pane.x), y: cells(pane.y),
+                    width: cells(pane.width), height: cells(pane.height), z: Int(clamping: pane.z),
                     aboveZoom: pane.above_zoom, minimized: pane.minimized))
             }
             index += 1
         }
-        return TmuxWindowLayout(
+        return try TmuxWindowLayout(
             tiled: info.kind == GHOSTTY_TMUX_LAYOUT_EMPTY ? nil : decodeLayout(layout),
-            floating: floating, width: Int(info.width), height: Int(info.height),
+            floating: floating, width: cells(info.width), height: cells(info.height),
             supportsFloating: ghostty_tmux_layout_format(layout) >= 2)
     }
 
-    private static func decodeLayout(_ layout: UnsafeRawPointer) -> TmuxLayoutNode {
+    private static func decodeLayout(_ layout: UnsafeRawPointer) throws -> TmuxLayoutNode {
         var info = ghostty_tmux_layout_info_s()
         ghostty_tmux_layout_info(layout, &info)
-        let w = Int(info.width), h = Int(info.height), x = Int(info.x), y = Int(info.y)
+        let w = try cells(info.width), h = try cells(info.height)
+        let x = try cells(info.x), y = try cells(info.y)
 
         switch info.kind {
         case GHOSTTY_TMUX_LAYOUT_PANE:
-            return .pane(paneId: Int(info.pane_id), width: w, height: h, x: x, y: y)
+            return .pane(paneId: try id(info.pane_id), width: w, height: h, x: x, y: y)
         case GHOSTTY_TMUX_LAYOUT_HORIZONTAL, GHOSTTY_TMUX_LAYOUT_VERTICAL:
             let direction: TmuxLayoutNode.Direction =
                 info.kind == GHOSTTY_TMUX_LAYOUT_HORIZONTAL ? .horizontal : .vertical
@@ -189,20 +216,20 @@ nonisolated enum TmuxReconcileDecoder {
             var c: UInt = 0
             while c < info.child_count {
                 if let child = ghostty_tmux_layout_child(layout, c) {
-                    children.append(decodeLayout(child))
+                    try children.append(decodeLayout(child))
                 }
                 c += 1
             }
             return .split(direction: direction, children: children, width: w, height: h, x: x, y: y)
         default:
             // Unknown kind: treat as an empty leaf so reconciliation can proceed.
-            return .pane(paneId: Int(info.pane_id), width: w, height: h, x: x, y: y)
+            return .pane(paneId: try id(info.pane_id), width: w, height: h, x: x, y: y)
         }
     }
 
-    private static func decodeIds(_ ptr: UnsafePointer<UInt>?, _ len: UInt) -> [Int] {
+    private static func decodeIds(_ ptr: UnsafePointer<UInt>?, _ len: UInt) throws -> [Int] {
         guard let ptr, len > 0 else { return [] }
-        return (0..<Int(len)).map { Int(ptr[$0]) }
+        return try (0..<Int(len)).map { try id(ptr[$0]) }
     }
 
     private static func decodeString(_ ptr: UnsafePointer<CChar>?, _ len: UInt) -> String {
