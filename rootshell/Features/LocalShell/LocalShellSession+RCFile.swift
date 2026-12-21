@@ -317,7 +317,8 @@ extension LocalShellSession {
 
     private static func stripQuotes(_ s: String) -> String {
         var result = s
-        if (result.hasPrefix("\"") && result.hasSuffix("\"")) ||
+        if result.count >= 2,
+           (result.hasPrefix("\"") && result.hasSuffix("\"")) ||
            (result.hasPrefix("'") && result.hasSuffix("'")) {
             result.removeFirst()
             result.removeLast()
