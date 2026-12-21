@@ -31,7 +31,9 @@ nonisolated enum HerdrEndpointSurface {
         }
         static func read(_ reader: inout Reader) throws -> Self {
             let result = try Self(offset_from_bottom: reader.uint(), max_offset_from_bottom: reader.uint(), viewport_rows: reader.uint())
-            guard result.total != nil, result.offset_from_bottom <= result.max_offset_from_bottom else {
+            // Selection rows clamp at UInt32.max, so `top + row` and `row - top` stay in range.
+            guard let total = result.total, total <= UInt64(UInt32.max),
+                  result.offset_from_bottom <= result.max_offset_from_bottom else {
                 throw Failure.invalid("invalid scroll metrics")
             }
             return result
