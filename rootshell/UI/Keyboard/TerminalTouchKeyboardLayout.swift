@@ -542,6 +542,7 @@ extension TerminalTouchKeyboardModel.Layout {
 
     /// The system dictionaries Letter Prediction reads on this layout on this
     /// device, each asked once what it can do; empty when none has words.
+    /// The first ask loads them, about a tenth of a second each.
     var predictionDictionaries: [TerminalTouchKeyboardModel.PredictionDictionary] {
         _ = Self.forgetsDictionariesWhenAway
         if let found = Self.foundDictionaries[self] { return found }

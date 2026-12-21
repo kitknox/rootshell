@@ -17,6 +17,9 @@ struct TerminalTouchKeyboardSettingsView: View {
     @State private var sample = ""
     @State private var previewHeight: CGFloat = 280
     @State private var previewFloating = false
+    /// Enabled layouts the device has no dictionary for: Letter Prediction does nothing on those.
+    /// Found once the screen is up, since asking loads each dictionary.
+    @State private var layoutsWithoutDictionary: [Model.Layout] = []
     /// Counts returns to the app: a dictionary can arrive while it is away.
     @State private var activations = 0
 
@@ -30,11 +33,6 @@ struct TerminalTouchKeyboardSettingsView: View {
     }
 
     private var enabledLayouts: [Model.Layout] { keyboardLayout.enabledLayouts(keyboardLayouts) }
-    /// Enabled layouts the device has no dictionary for: Letter Prediction is off on those.
-    private var layoutsWithoutDictionary: [Model.Layout] {
-        _ = activations
-        return enabledLayouts.filter(\.predictionDictionaries.isEmpty)
-    }
 
     private var frontHeight: Binding<Model.Height> {
         Binding(
@@ -65,6 +63,12 @@ struct TerminalTouchKeyboardSettingsView: View {
         .themedList()
         .navigationTitle("Terminal Keyboard")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: enabledLayouts.map(\.rawValue) + [String(activations)]) {
+            layoutsWithoutDictionary = enabledLayouts.filter(\.predictionDictionaries.isEmpty)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            activations += 1
+        }
     }
 
     // MARK: - General
@@ -290,7 +294,7 @@ struct TerminalTouchKeyboardSettingsView: View {
                 title: "Letter Prediction",
                 description: "Uses recent typing to choose between nearby keys. Turn it off for literal key targeting."
             )
-            .disabled(layoutsWithoutDictionary.count == enabledLayouts.count)
+            .disabled(enabledLayouts.allSatisfy(layoutsWithoutDictionary.contains))
             .themedRow()
             SettingDescribedToggle(
                 Settings.Keyboard.touchSuggestions,
@@ -331,9 +335,6 @@ struct TerminalTouchKeyboardSettingsView: View {
                     Text("Suggestions need an English layout.")
                 }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            activations += 1
         }
     }
 

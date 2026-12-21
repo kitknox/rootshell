@@ -820,10 +820,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     // Suggestions are an English model and stay off for other layouts.
     private var suggestionsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchSuggestions)
         && SettingsStore.shared.value(Settings.Keyboard.touchLayout).usesEnglishTextModels
+    // Which dictionaries the layout on screen has is asked when a word is typed
+    // or the menu opens: loading one is too slow for building the keyboard.
     private var predictionSetting = SettingsStore.shared.value(Settings.Keyboard.touchLetterPrediction)
-    /// The dictionaries prediction reads for the layout on screen; none where the device has none.
-    private var predictionDictionaries = SettingsStore.shared.value(Settings.Keyboard.touchLayout).predictionDictionaries
-    private var predictionEnabled: Bool { predictionSetting && !predictionDictionaries.isEmpty }
     private var predictionTask: Task<Void, Never>?
     private var pendingPrediction: Model.PredictionSnapshot?
     private var predictionCache = Model.PredictionCache()
@@ -1196,9 +1195,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                         self.updateBackgroundEffect()
                         // A theme change while inactive couldn't reload UIKit's backdrop.
                         self.host?.touchKeyboardAppearanceDidChange()
-                        // A dictionary can arrive or change while the app is away, and the menus say which layouts predict.
+                        // A dictionary can arrive or change while the app is away.
                         self.predictionCache.removeAll()
-                        if self.predictionDictionaries != self.layout.predictionDictionaries { self.refreshSettings() }
                         return
                     }
                     self.refreshSettings()
@@ -1313,18 +1311,15 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     /// Prediction reads the dictionaries of the layout on screen, so it follows
-    /// the layout key too, and is off where the device has none for it.
+    /// the layout key too, and does nothing where the device has none for it.
     private func refreshPrediction(layoutChanged: Bool) {
         let setting = SettingsStore.shared.value(Settings.Keyboard.touchLetterPrediction)
-        let dictionaries = layout.predictionDictionaries
-        let changed = predictionSetting != setting || predictionDictionaries != dictionaries
-        if changed {
+        if predictionSetting != setting {
             cancelInteraction(preservingModifiers: true)
             predictionSetting = setting
-            predictionDictionaries = dictionaries
         }
-        // Another layout or dictionary weighs the same prefix differently.
-        if changed || layoutChanged { predictionCache.removeAll() }
+        // Another layout weighs the same prefix differently.
+        if layoutChanged { predictionCache.removeAll() }
         updatePrediction()
     }
 
@@ -3146,12 +3141,19 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         return button
     }
     private func refreshWritingAssistance() {
-        let enabled = [
-            (predictionEnabled, String(localized: "Letter Prediction")),
-            (suggestionsEnabled, String(localized: "Suggestions")),
-            (SettingsStore.shared.value(Settings.Keyboard.doubleSpaceForPeriod), String(localized: "Double-Space Period Shortcut"))
-        ].filter { $0.0 }.map { $0.1 }
-        writingAssistanceButton.accessibilityValue = enabled.isEmpty ? String(localized: "Off") : enabled.joined(separator: ", ")
+        // Read when VoiceOver asks: whether the layout has a dictionary is not known before.
+        writingAssistanceButton.accessibilityValueBlock = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return nil }
+                let enabled = [
+                    (self.predictionSetting && !self.layout.predictionDictionaries.isEmpty, String(localized: "Letter Prediction")),
+                    (self.suggestionsEnabled, String(localized: "Suggestions")),
+                    (SettingsStore.shared.value(Settings.Keyboard.doubleSpaceForPeriod),
+                     String(localized: "Double-Space Period Shortcut"))
+                ].filter { $0.0 }.map { $0.1 }
+                return enabled.isEmpty ? String(localized: "Off") : enabled.joined(separator: ", ")
+            }
+        }
         writingAssistanceButton.menu = writingAssistanceMenu()
     }
 
@@ -3333,8 +3335,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             }
         }
         return UIMenu(children: [
-            toggle(Settings.Keyboard.touchLetterPrediction, title: String(localized: "Letter Prediction"), icon: "textformat.abc",
-                   available: !predictionDictionaries.isEmpty),
+            // Asked each time the menu opens, where a dictionary that has arrived since is found too.
+            UIDeferredMenuElement.uncached { [weak self] completion in
+                completion([toggle(Settings.Keyboard.touchLetterPrediction, title: String(localized: "Letter Prediction"),
+                                   icon: "textformat.abc", available: self?.layout.predictionDictionaries.isEmpty == false)])
+            },
             toggle(Settings.Keyboard.touchSuggestions, title: String(localized: "Suggestions"), icon: "text.bubble",
                    available: layout.usesEnglishTextModels),
             toggle(Settings.Keyboard.doubleSpaceForPeriod, title: String(localized: "Double-Space Period Shortcut"), icon: "character.cursor.ibeam")
@@ -3814,7 +3819,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     func updatePrediction() {
-        guard !isToolbarOnly, predictionEnabled, canSend,
+        guard !isToolbarOnly, predictionSetting, canSend,
               let snapshot = host?.touchKeyboardPredictionContext,
               let prefix = layout.predictionPrefix(snapshot.token) else {
             predictionTask?.cancel(); predictionTask = nil; pendingPrediction = nil
@@ -3836,8 +3841,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     private func predictionPrior(for prefix: String) -> Model.LetterPrior? {
-        guard predictionEnabled else { return nil }
-        let checker = checker, layout = layout, dictionaries = predictionDictionaries
+        guard predictionSetting, case let dictionaries = layout.predictionDictionaries, !dictionaries.isEmpty else { return nil }
+        let checker = checker, layout = layout
         return predictionCache.prior(for: prefix) {
             let range = NSRange(location: 0, length: prefix.utf16.count)
             return Model.LetterPrior(merging: dictionaries.map { dictionary in
