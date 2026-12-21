@@ -1344,7 +1344,17 @@ extension SequenceStep.KeyCombo {
 
     private func letterData(_ char: Character, ctrl: Bool, alt: Bool, shift: Bool) -> Data {
         let lower = char.lowercased().first ?? char
-        var byte = lower.asciiValue ?? 0
+        // Host-parsed or synced keys can carry non-ASCII letters (C-é): no legacy byte, so
+        // Ctrl goes out as CSI u like characterData, otherwise as UTF-8. NFC so decomposed é
+        // matches precomposed é; a letter with no single code point drops Ctrl.
+        guard var byte = lower.asciiValue, (0x61...0x7A).contains(byte) else {
+            let text = (shift ? char.uppercased() : String(char)).precomposedStringWithCanonicalMapping
+            if ctrl, text.unicodeScalars.count == 1, let scalar = text.unicodeScalars.first {
+                let modParam = 1 + (alt ? 2 : 0) + 4
+                return Data("\u{1B}[\(scalar.value);\(modParam)u".utf8)
+            }
+            return (alt ? Data([0x1B]) : Data()) + Data(text.utf8)
+        }
 
         if ctrl {
             // Ctrl+letter = letter - 0x60 (e.g. Ctrl+A = 0x01)

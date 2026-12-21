@@ -47,7 +47,17 @@ recorder.sendSequenceSteps([.text("\u{1B}"), .text("S")])
 precondition(recorder.events == ["\u{1B}"])
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
 precondition(recorder.events == ["\u{1B}", "S"])
-print("Sequence modifier routing, fallback, ordering, and Escape delay passed")
+func letterBytes(_ letter: Character, _ modifiers: Set<SequenceStep.KeyModifier>) -> [UInt8] {
+    Array(SequenceStep.KeyCombo(modifiers: modifiers, key: .letter(letter)).terminalData())
+}
+precondition(letterBytes("a", [.ctrl]) == Array("\u{01}".utf8))
+precondition(letterBytes("\u{E9}", [.ctrl]) == Array("\u{1B}[233;5u".utf8))
+precondition(letterBytes("e\u{301}", [.ctrl]) == Array("\u{1B}[233;5u".utf8))
+precondition(letterBytes("e\u{301}", [.ctrl, .alt]) == Array("\u{1B}[233;7u".utf8))
+precondition(letterBytes("e\u{301}", []) == Array("\u{E9}".utf8))
+precondition(letterBytes("\u{E9}", [.alt, .shift]) == Array("\u{1B}\u{C9}".utf8))
+precondition(letterBytes("x\u{301}", [.ctrl]) == Array("x\u{301}".utf8))
+print("Sequence modifier routing, fallback, ordering, Escape delay, and non-ASCII letters passed")
 '''
 with tempfile.TemporaryDirectory() as temporary:
     script = Path(temporary) / "main.swift"
