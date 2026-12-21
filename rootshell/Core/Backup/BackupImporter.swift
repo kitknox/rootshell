@@ -157,6 +157,7 @@ enum BackupImporter {
         var errors: [String] = []
 
         var existingItems = Set(passwordManager.savedPasswords.map(\.keychainItem))
+        var restoredConnections: Set<String> = []
 
         for entry in backup.entries {
             if existingItems.contains(entry.metadata.keychainItem) {
@@ -175,10 +176,15 @@ enum BackupImporter {
                     refreshVPNProfiles: false
                 )
                 existingItems.insert(saved.keychainItem)
+                restoredConnections.insert(saved.connectionKey)
                 restored += 1
             } catch {
                 errors.append("Failed to restore password for \(entry.metadata.displayName): \(error.localizedDescription)")
             }
+        }
+
+        if !restoredConnections.isEmpty {
+            ConnectionProfileManager.shared.refreshVPNSharedProfiles(changedPasswords: restoredConnections)
         }
 
         return RestoreSummary.CategoryResult(restored: restored, skipped: skipped, errors: errors)

@@ -137,7 +137,8 @@ class SSHPasswordManager {
         // Add to in-memory list
         savedPasswords.append(savedPassword)
         if refreshVPNProfiles {
-            ConnectionProfileManager.shared.refreshVPNSharedProfiles()
+            // A protected local item can now hide a readable synced one.
+            ConnectionProfileManager.shared.refreshVPNSharedProfiles(changedPasswords: [connectionKey])
         }
 
         Self.logger.info("Saved password for \(connectionKey)")
@@ -282,7 +283,7 @@ class SSHPasswordManager {
 
         // Clear any legacy inline copies as well.
         ConnectionProfileManager.shared.stripInlinePassword(forConnectionKey: connectionKey)
-        ConnectionProfileManager.shared.refreshVPNSharedProfiles()
+        ConnectionProfileManager.shared.refreshVPNSharedProfiles(changedPasswords: [connectionKey])
 
         Self.logger.info("Deleted password for \(connectionKey)")
     }
@@ -352,7 +353,9 @@ class SSHPasswordManager {
         let newKeys = Set(savedPasswords.map { $0.keychainItem })
         if oldKeys != newKeys {
             Self.logger.info("SSH passwords refreshed: \(self.savedPasswords.count) passwords")
-            ConnectionProfileManager.shared.refreshVPNSharedProfiles()
+            ConnectionProfileManager.shared.refreshVPNSharedProfiles(
+                changedPasswords: Set(oldKeys.symmetricDifference(newKeys).map(\.connectionKey))
+            )
         }
     }
 

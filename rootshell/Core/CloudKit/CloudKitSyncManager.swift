@@ -1158,6 +1158,11 @@ final class CloudKitSyncManager {
         // Settings are merged as one batch so managers reload and the terminal
         // config rewrites once, not once per key.
         var settingRecords: [AppSettingRecord] = []
+        // Known hosts, profiles and themes too: each apply rebuilds the profile
+        // list or its VPN mirror.
+        var knownHosts: [KnownHost] = []
+        var profiles: [ConnectionProfile] = []
+        var profileThemes: [ProfileThemeRecord] = []
         for record in records {
             switch record.recordType {
             case AppSettingRecord.recordType:
@@ -1174,20 +1179,27 @@ final class CloudKitSyncManager {
             case KnownHost.recordType:
                 guard isKnownHostsSyncEnabled else { continue }
                 if let host = KnownHost.from(record) {
-                    try applyRemoteRecords([host], type: KnownHost.self)
+                    knownHosts.append(host)
                 }
             case ConnectionProfile.recordType:
                 if TSSHRelayRecord.from(record) != nil { continue }
                 guard isProfilesSyncEnabled else { continue }
                 if let theme = ProfileThemeRecord.from(record) {
-                    try ConnectionProfileManager.shared.applyRemoteTheme(theme)
+                    profileThemes.append(theme)
                 } else if let profile = ConnectionProfile.from(record) {
-                    try applyRemoteRecords([profile], type: ConnectionProfile.self)
+                    profiles.append(profile)
                 }
             default:
                 Self.logger.warning("Unknown record type: \(record.recordType)")
             }
         }
+        if !knownHosts.isEmpty {
+            try applyRemoteRecords(knownHosts, type: KnownHost.self)
+        }
+        if !profiles.isEmpty {
+            try applyRemoteRecords(profiles, type: ConnectionProfile.self)
+        }
+        try ConnectionProfileManager.shared.applyRemoteThemes(profileThemes)
         if !settingRecords.isEmpty {
             try applyRemoteRecords(settingRecords, type: AppSettingRecord.self)
         }
@@ -1268,7 +1280,7 @@ final class CloudKitSyncManager {
                 let result = ConnectionProfileManager.shared.applyRemoteChangesWithFailures(profiles)
                 if let failure = result.failures.first { throw failure.error }
             } else if let themes = records as? [ProfileThemeRecord] {
-                for theme in themes { try ConnectionProfileManager.shared.applyRemoteTheme(theme) }
+                try ConnectionProfileManager.shared.applyRemoteThemes(themes)
             } else if let relays = records as? [TSSHRelayRecord] {
                 for relay in relays { try TSSHRelayStore.shared.applyRemote(relay) }
                 ConnectionProfileManager.shared.refreshRelaySettings()

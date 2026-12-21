@@ -287,5 +287,6 @@ final class KnownHostsManager: ObservableObject {
         objectWillChange.send()
         store.reload()
         rebuildLegacyIdLookup()
+        refreshVPNProfileMirror()
     }
 }

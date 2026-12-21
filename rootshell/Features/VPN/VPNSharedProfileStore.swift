@@ -118,10 +118,11 @@ nonisolated enum VPNSharedProfileStore {
         containerURL?.appendingPathComponent(fileName)
     }
 
-    static func write(_ profiles: [VPNSharedProfileSnapshot]) {
+    /// Returns whether the file was written.
+    static func write(_ profiles: [VPNSharedProfileSnapshot]) -> Bool {
         guard let fileURL else {
             logger.error("App group container unavailable for VPN shared profile write")
-            return
+            return false
         }
 
         let payload = VPNSharedProfileStorePayload(
@@ -137,8 +138,10 @@ nonisolated enum VPNSharedProfileStore {
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(payload)
             try data.write(to: fileURL, options: .atomic)
+            return true
         } catch {
             logger.error("Failed to write VPN shared profiles: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -448,15 +451,23 @@ nonisolated enum VPNTailnetProfile {
             .appendingPathComponent(egressFileName)
     }
 
-    static func storeEgress(_ snapshot: VPNSharedProfileSnapshot?) {
-        guard let egressFileURL else { return }
-        guard let snapshot else {
-            try? FileManager.default.removeItem(at: egressFileURL)
-            return
+    /// Returns whether the file now matches `snapshot`.
+    static func storeEgress(_ snapshot: VPNSharedProfileSnapshot?) -> Bool {
+        guard let egressFileURL else { return false }
+        do {
+            guard let snapshot else {
+                try FileManager.default.removeItem(at: egressFileURL)
+                return true
+            }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(snapshot).write(to: egressFileURL, options: .atomic)
+            return true
+        } catch CocoaError.fileNoSuchFile where snapshot == nil {
+            return true
+        } catch {
+            return false
         }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        try? encoder.encode(snapshot).write(to: egressFileURL, options: .atomic)
     }
 
     static func settings() -> VPNTailnetSettings {
