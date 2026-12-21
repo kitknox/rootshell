@@ -812,9 +812,9 @@ nonisolated enum Errno {
     static let EOVERFLOW: Int32 = 61
     static let ENOSYS: Int32 = 52
     static let EAGAIN: Int32 = 6
-    static let EADDRINUSE: Int32 = 1
+    static let EADDRINUSE: Int32 = 3
     static let ECONNREFUSED: Int32 = 14
-    static let ENETUNREACH: Int32 = 50
+    static let ENETUNREACH: Int32 = 40
     static let ETIMEDOUT: Int32 = 73
     static let EINTR:  Int32 = 27
     static let EFAULT: Int32 = 21
