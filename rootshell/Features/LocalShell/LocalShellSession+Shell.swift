@@ -369,15 +369,8 @@ extension LocalShellSession {
         case "traceroute", "traceroute6":
             return .traceroute
         case "git":
-            if let cached = gitClassificationLock.withLock({ gitClassificationCache[trimmed] }) {
-                return cached ? .git : nil
-            }
-            let intercepted = bridgeToMainActorBool { self.gitCommandNeedsInterception(trimmed) }
-            gitClassificationLock.withLock {
-                if gitClassificationCache.count > 64 { gitClassificationCache.removeAll() }
-                gitClassificationCache[trimmed] = intercepted
-            }
-            return intercepted ? .git : nil
+            // Sourcing an rc file can reach this check synchronously on the main thread.
+            return gitCommandNeedsInterception(trimmed) ? .git : nil
         case "imgcat":
             return .imgcat
         case "bssid":
@@ -560,18 +553,6 @@ extension LocalShellSession {
         }
         statusSemaphore.wait()
         return exitCode
-    }
-
-    /// Bridge a MainActor-isolated bool check synchronously from commandQueue.
-    nonisolated private func bridgeToMainActorBool(_ check: @escaping @MainActor () -> Bool) -> Bool {
-        let semaphore = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var result = false
-        Task { @MainActor in
-            result = check()
-            semaphore.signal()
-        }
-        semaphore.wait()
-        return result
     }
 
     // MARK: - Synchronous External Command Execution

@@ -37,6 +37,19 @@ extension LocalShellSession {
             return
         }
         #endif
+        // RC files classify Git commands synchronously on the main actor.
+        if arguments.contains("git-progress") {
+            guard canStreamExternalPipelineCommand("git status"),
+                  canStreamExternalPipelineCommand("git commit -m 'update files'"),
+                  !canStreamExternalPipelineCommand("git commit"),
+                  !canStreamExternalPipelineCommand("git --profile work fetch") else {
+                onOutput?("git-progress: FAIL — main-thread Git routing\r\n")
+                lastCommandSucceeded = false
+                scriptCommandExitCode = 1
+                recoverFromScriptExecution()
+                return
+            }
+        }
         commandQueue.async { [weak self] in
             self?.runShellConformanceSuite(arguments: arguments)
         }

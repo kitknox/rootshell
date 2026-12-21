@@ -264,12 +264,6 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     // Protected by pidLock
     nonisolated(unsafe) var currentCommand: OpaquePointer? // ios_command_t*
 
-    // Caches gitCommandNeedsInterception per command string — the check needs
-    // a sync MainActor hop and interceptedAppCommand runs 3-4x per script
-    // command. Cleared on each top-level submission. Protected by its lock.
-    nonisolated(unsafe) var gitClassificationCache: [String: Bool] = [:]
-    nonisolated let gitClassificationLock = UnfairLock()
-
     // Track whether a force-kill fallback timer is already pending (prevents double Ctrl-C stacking)
     // Protected by pidLock
     nonisolated(unsafe) var forceKillScheduled: Bool = false

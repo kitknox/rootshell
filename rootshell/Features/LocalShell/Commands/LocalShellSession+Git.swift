@@ -619,7 +619,7 @@ extension LocalShellSession {
 
     /// Check if a git command needs to be intercepted (not routed through ios_system).
     /// Returns true for commands that require interactive UI: auth flags and editor commit.
-    func gitCommandNeedsInterception(_ command: String) -> Bool {
+    nonisolated func gitCommandNeedsInterception(_ command: String) -> Bool {
         let tokens = GitCommandParser.tokenize(command)
         guard tokens.count >= 2 else { return true } // bare "git" → show help via intercept
 

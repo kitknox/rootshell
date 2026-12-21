@@ -179,11 +179,6 @@ extension LocalShellSession {
 
     func handleCommandSubmission(_ command: String, alreadyExpanded: Bool = false, alreadyAliasExpanded: Bool = false) {
         if !alreadyExpanded {
-            // Fresh classification per top-level command (settings can change)
-            if !alreadyAliasExpanded {
-                gitClassificationLock.withLock { gitClassificationCache.removeAll() }
-            }
-
             // Apply transient prompt: replace the full prompt with a simplified version
             if !alreadyAliasExpanded {
                 applyTransientPrompt(command: command)
