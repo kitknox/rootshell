@@ -240,7 +240,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     // MARK: - Output Helpers
 
     func writeString(_ s: String) {
-        emit(s, to: writeOutput)
+        emit(Data(s.utf8), to: writeOutput)
+    }
+
+    /// Raw bytes, for escapes like `\342` that build UTF-8 one byte at a time.
+    func writeData(_ data: Data) {
+        emit(data, to: writeOutput)
     }
 
     func writeLine(_ s: String) {
@@ -251,11 +256,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     /// Builtin diagnostics: honours `2>` / `2>&1` on the builtin.
     func writeErrorLine(_ s: String) {
-        emit(s + "\n", to: writeErrorOutput ?? writeOutput)
+        emit(Data((s + "\n").utf8), to: writeErrorOutput ?? writeOutput)
     }
 
-    private func emit(_ s: String, to sink: @Sendable (Data) -> Void) {
-        let data = Data(s.utf8)
+    private func emit(_ data: Data, to sink: @Sendable (Data) -> Void) {
         sink(data)
         if outputThrottle.recordOutput(bytes: data.count) {
             Thread.sleep(forTimeInterval: 0.005)

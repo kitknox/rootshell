@@ -93,80 +93,59 @@ nonisolated enum ShellBuiltins {
             }
         }
 
-        var output = args[startIdx...].joined(separator: " ")
+        let output = args[startIdx...].joined(separator: " ")
 
-        if interpretEscapes {
-            let (processed, stopped) = processEscapesWithStop(output)
-            output = processed
-            if stopped { newline = false }
+        guard interpretEscapes else {
+            if newline { interp.writeLine(output) } else { interp.writeString(output) }
+            return 0
         }
 
-        if newline {
-            interp.writeLine(output)
-        } else {
-            interp.writeString(output)
-        }
-
+        var (bytes, stopped) = processEscapesWithStop(output)
+        if newline && !stopped { bytes.append(0x0A) }
+        interp.writeData(bytes)
         return 0
     }
 
     /// Process C-style escape sequences in a string (index-based so octal/hex
-    /// sequences can be scanned with lookahead). Returns the processed text
-    /// and whether a `\c` (stop output) was seen.
-    static func processEscapes(_ s: String) -> String {
-        processEscapesWithStop(s).0
-    }
-
-    static func processEscapesWithStop(_ s: String) -> (String, Bool) {
+    /// sequences can be scanned with lookahead). Returns raw bytes, since
+    /// `\NNN` and `\xHH` each name one byte, and whether a `\c` was seen.
+    static func processEscapesWithStop(_ s: String) -> (Data, Bool) {
         let chars = Array(s)
-        var result = ""
+        var result = Data()
         var i = 0
         while i < chars.count {
             guard chars[i] == "\\", i + 1 < chars.count else {
-                result.append(chars[i])
+                result.append(contentsOf: chars[i].utf8)
                 i += 1
                 continue
             }
             let next = chars[i + 1]
             i += 2
             switch next {
-            case "n":  result.append("\n")
-            case "t":  result.append("\t")
-            case "r":  result.append("\r")
-            case "\\": result.append("\\")
-            case "a":  result.append("\u{07}") // bell
-            case "b":  result.append("\u{08}") // backspace
-            case "f":  result.append("\u{0C}") // form feed
-            case "v":  result.append("\u{0B}") // vertical tab
-            case "e":  result.append("\u{1B}") // escape
-            case "c":  return (result, true)   // stop all further output
+            case "n":  result.append(0x0A)
+            case "t":  result.append(0x09)
+            case "r":  result.append(0x0D)
+            case "\\": result.append(0x5C)
+            case "a":  result.append(0x07) // bell
+            case "b":  result.append(0x08) // backspace
+            case "f":  result.append(0x0C) // form feed
+            case "v":  result.append(0x0B) // vertical tab
+            case "e":  result.append(0x1B) // escape
+            case "c":  return (result, true) // stop all further output
             case "0":
                 // Octal: \0NNN (up to 3 digits)
-                var octal = ""
-                while octal.count < 3, i < chars.count, ("0"..."7").contains(chars[i]) {
-                    octal.append(chars[i])
-                    i += 1
-                }
-                if octal.isEmpty {
-                    result.append("\0")
-                } else if let val = UInt32(octal, radix: 8), let scalar = UnicodeScalar(val) {
-                    result.append(Character(scalar))
-                }
+                let value = readEscapeDigits(chars, &i, radix: 8, limit: 3) ?? 0
+                result.append(UInt8(truncatingIfNeeded: value))
             case "x":
                 // Hex: \xHH (up to 2 digits)
-                var hex = ""
-                while hex.count < 2, i < chars.count, chars[i].isHexDigit {
-                    hex.append(chars[i])
-                    i += 1
-                }
-                if hex.isEmpty {
-                    result.append("\\x")
-                } else if let val = UInt32(hex, radix: 16), let scalar = UnicodeScalar(val) {
-                    result.append(Character(scalar))
+                if let value = readEscapeDigits(chars, &i, radix: 16, limit: 2) {
+                    result.append(UInt8(value))
+                } else {
+                    result.append(contentsOf: "\\x".utf8)
                 }
             default:
-                result.append("\\")
-                result.append(next)
+                result.append(0x5C)
+                result.append(contentsOf: next.utf8)
             }
         }
         return (result, false)
@@ -184,7 +163,7 @@ nonisolated enum ShellBuiltins {
         let fmtArgs = Array(args.dropFirst())
         // Stops at a chunk boundary on Ctrl-C, a closed pipe or a full capture.
         try formatPrintf(format, args: fmtArgs) {
-            interp.writeString($0)
+            interp.writeData($0)
             try interp.checkCancelled()
         }
         return 0
@@ -193,10 +172,11 @@ nonisolated enum ShellBuiltins {
     /// printf with `%[flags][width][.precision]conversion` support for
     /// s c b d i u o x X e E f g G %. POSIX format reuse: the format string
     /// repeats until all arguments are consumed. Output streams to `emit` in
-    /// chunks so repeated huge fields never pile up in memory.
+    /// chunks so repeated huge fields never pile up in memory. Output is raw
+    /// bytes: `\342\234\273` must reach the terminal as one UTF-8 character.
     private static func formatPrintf(_ format: String, args: [String],
-                                     emit: (String) throws -> Void) rethrows {
-        var result = ""
+                                     emit: (Data) throws -> Void) rethrows {
+        var result = Data()
         var argIdx = 0
 
         repeat {
@@ -211,8 +191,8 @@ nonisolated enum ShellBuiltins {
     }
 
     private static func formatPrintfOnce(_ format: String, args: [String],
-                                         argIdx: inout Int, into result: inout String,
-                                         emit: (String) throws -> Void) rethrows {
+                                         argIdx: inout Int, into result: inout Data,
+                                         emit: (Data) throws -> Void) rethrows {
         let chars = Array(format)
         var i = 0
 
@@ -222,70 +202,58 @@ nonisolated enum ShellBuiltins {
         }
 
         while i < chars.count {
-            if result.utf8.count >= printfFieldLimit {
+            if result.count >= printfFieldLimit {
                 try emit(result)
-                result = ""
+                result = Data()
             }
             let c = chars[i]
 
             if c == "\\", i + 1 < chars.count {
                 let next = chars[i + 1]
                 switch next {
-                case "n": result.append("\n"); i += 2
-                case "t": result.append("\t"); i += 2
-                case "r": result.append("\r"); i += 2
-                case "\\": result.append("\\"); i += 2
-                case "a": result.append("\u{07}"); i += 2
-                case "b": result.append("\u{08}"); i += 2
-                case "f": result.append("\u{0C}"); i += 2
-                case "v": result.append("\u{0B}"); i += 2
-                case "e": result.append("\u{1B}"); i += 2
-                case "0"..."7":
-                    // printf octal is \NNN (no leading 0 required)
-                    var octal = ""
-                    var j = i + 1
-                    while octal.count < 3, j < chars.count, ("0"..."7").contains(chars[j]) {
-                        octal.append(chars[j])
-                        j += 1
-                    }
-                    if let v = UInt32(octal, radix: 8), let scalar = UnicodeScalar(v) {
-                        result.append(Character(scalar))
-                    }
-                    i = j
+                case "n": result.append(0x0A); i += 2
+                case "t": result.append(0x09); i += 2
+                case "r": result.append(0x0D); i += 2
+                case "\\": result.append(0x5C); i += 2
+                case "a": result.append(0x07); i += 2
+                case "b": result.append(0x08); i += 2
+                case "f": result.append(0x0C); i += 2
+                case "v": result.append(0x0B); i += 2
+                case "e": result.append(0x1B); i += 2
                 case "x":
-                    var hex = ""
-                    var j = i + 2
-                    while hex.count < 2, j < chars.count, chars[j].isHexDigit {
-                        hex.append(chars[j])
-                        j += 1
-                    }
-                    if hex.isEmpty {
-                        result.append("\\x")
-                    } else if let v = UInt32(hex, radix: 16), let scalar = UnicodeScalar(v) {
-                        result.append(Character(scalar))
-                    }
-                    i = j
-                default:
-                    result.append("\\")
-                    result.append(next)
                     i += 2
+                    if let value = readEscapeDigits(chars, &i, radix: 16, limit: 2) {
+                        result.append(UInt8(value))
+                    } else {
+                        result.append(contentsOf: "\\x".utf8)
+                    }
+                default:
+                    i += 1
+                    // printf octal is \NNN (no leading 0 required); one byte.
+                    if let value = readEscapeDigits(chars, &i, radix: 8, limit: 3) {
+                        result.append(UInt8(truncatingIfNeeded: value))
+                    } else {
+                        result.append(0x5C)
+                        result.append(contentsOf: next.utf8)
+                        i += 1
+                    }
                 }
                 continue
             }
 
             guard c == "%" else {
-                result.append(c)
+                result.append(contentsOf: c.utf8)
                 i += 1
                 continue
             }
             i += 1
             guard i < chars.count else {
-                result.append("%")
+                result.append(0x25)
                 break
             }
 
             if chars[i] == "%" {
-                result.append("%")
+                result.append(0x25)
                 i += 1
                 continue
             }
@@ -334,7 +302,7 @@ nonisolated enum ShellBuiltins {
             }
 
             guard i < chars.count else {
-                result.append("%")
+                result.append(0x25)
                 break
             }
             let conv = chars[i]
@@ -352,37 +320,56 @@ nonisolated enum ShellBuiltins {
             if hasWidth { spec += String(width) }
             if let precision { spec += ".\(precision)" }
 
+            let text: String
             switch conv {
             case "s":
                 var s = nextArg()
                 if let precision, precision < s.count { s = String(s.prefix(precision)) }
-                result.append(pad(s, width: hasWidth ? width : 0, leftAlign: flagMinus))
+                text = pad(s, width: hasWidth ? width : 0, leftAlign: flagMinus)
             case "c":
                 let s = nextArg()
-                result.append(pad(s.isEmpty ? "" : String(s.first!),
-                                  width: hasWidth ? width : 0, leftAlign: flagMinus))
+                text = pad(s.isEmpty ? "" : String(s.first!),
+                           width: hasWidth ? width : 0, leftAlign: flagMinus)
             case "b":
-                // %b: process escape sequences in the argument
+                // %b: escapes in the argument; bytes, so pad by byte count.
                 let (processed, _) = processEscapesWithStop(nextArg())
-                result.append(pad(processed, width: hasWidth ? width : 0, leftAlign: flagMinus))
+                let fill = Data(repeating: 0x20, count: max(0, (hasWidth ? width : 0) - processed.count))
+                if !flagMinus { result.append(fill) }
+                result.append(processed)
+                if flagMinus { result.append(fill) }
+                continue
             case "d", "i":
-                result.append(String(format: spec + "ld", parseInt(nextArg())))
+                text = String(format: spec + "ld", parseInt(nextArg()))
             case "u":
-                result.append(String(format: spec + "lu", UInt(bitPattern: Int(parseInt(nextArg())))))
+                text = String(format: spec + "lu", UInt(bitPattern: Int(parseInt(nextArg()))))
             case "o":
-                result.append(String(format: spec + "lo", parseInt(nextArg())))
+                text = String(format: spec + "lo", parseInt(nextArg()))
             case "x":
-                result.append(String(format: spec + "lx", parseInt(nextArg())))
+                text = String(format: spec + "lx", parseInt(nextArg()))
             case "X":
-                result.append(String(format: spec + "lX", parseInt(nextArg())))
+                text = String(format: spec + "lX", parseInt(nextArg()))
             case "e", "E", "f", "F", "g", "G":
-                result.append(String(format: spec + String(conv), Double(nextArg()) ?? 0))
+                text = String(format: spec + String(conv), Double(nextArg()) ?? 0)
             default:
                 // Unknown conversion: emit verbatim
-                result.append(spec)
-                result.append(conv)
+                text = spec + String(conv)
             }
+            result.append(contentsOf: text.utf8)
         }
+    }
+
+    /// Reads up to `limit` ASCII digits in `radix` at `i`; nil when none.
+    /// ASCII only: `Character` ranges admit digits with combining marks.
+    private static func readEscapeDigits(_ chars: [Character], _ i: inout Int,
+                                         radix: Int, limit: Int) -> Int? {
+        var value: Int?
+        for _ in 0..<limit {
+            guard i < chars.count, chars[i].isASCII,
+                  let digit = chars[i].hexDigitValue, digit < radix else { break }
+            value = (value ?? 0) * radix + digit
+            i += 1
+        }
+        return value
     }
 
     /// Caps printf widths and precisions so a huge field can't exhaust memory.

@@ -72,6 +72,10 @@ nonisolated enum LocalShellProcessConformance {
         let literal = "a ' b; echo wrong | $HOME *"
         let raw = try await run("", argv: ["printf", "<%s>", literal, ""])
         check("literal argv", raw.text == "<\(literal)><>")
+        let octal = try await run(#"printf '\342\234\273\n'; echo -e '\0342\0234\0273'; printf '%b\n' '\0342\0234\0273'"#)
+        check("octal escapes build UTF-8", octal.text == "✻\n✻\n✻\n")
+        let rawByte = try await run(#"printf '\377\0' | cat"#)
+        check("raw escape bytes through pipe", rawByte.output == Data([0xFF, 0x00]))
         let params = try await run("", argv: ["/bin/sh", "-c", #"echo "$0:$1""#, "name", "a b"])
         check("shell arguments", params.text == "name:a b\n")
         let data = Data((0..<150_000).map { UInt8(truncatingIfNeeded: $0) })
