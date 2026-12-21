@@ -141,8 +141,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/network_ios-rootshell.git",
       "state" : {
-        "revision" : "2185fc1b4a880d790182602a680da8663bd2ea31",
-        "version" : "0.4.1"
+        "revision" : "f9cc231a1e4a3c1fe47af094d44b17cf5bac3572",
+        "version" : "0.4.2"
       }
     },
     {

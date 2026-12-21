@@ -7521,7 +7521,7 @@
 			repositoryURL = "https://github.com/kitknox/network_ios-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.4.1;
+				version = 0.4.2;
 			};
 		};
 		47RGP0002F680000AABB0000 /* XCRemoteSwiftPackageReference "ripgrep-rootshell" */ = {
