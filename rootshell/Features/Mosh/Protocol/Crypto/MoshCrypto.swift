@@ -169,8 +169,10 @@ enum MoshTimestamp {
     /// - Returns: (current, reply) timestamps
     nonisolated static func decode(_ data: Data) -> (current: UInt16, reply: UInt16)? {
         guard data.count >= 4 else { return nil }
-        return data.withUnsafeBytes { ptr in
-            (UInt16(ptr[0]) << 8 | UInt16(ptr[1]), UInt16(ptr[2]) << 8 | UInt16(ptr[3]))
+        return data.withUnsafeBytes { (ptr: UnsafeRawBufferPointer) in
+            let current = (UInt16(ptr[0]) << 8) | UInt16(ptr[1])
+            let reply = (UInt16(ptr[2]) << 8) | UInt16(ptr[3])
+            return (current, reply)
         }
     }
 
