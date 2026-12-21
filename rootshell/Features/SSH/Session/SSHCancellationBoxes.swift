@@ -37,7 +37,7 @@ final class CancellationSSHClientBox: @unchecked Sendable {
 }
 
 /// Citadel retains its authentication delegate even after the handshake. Tie
-/// pending unlocks to the handshake itself, not to the delegate's deinit.
+/// pending unlocks and prompts to the handshake itself, not to the delegate's deinit.
 nonisolated struct SSHAuthAttempt: @unchecked Sendable {
     let method: SSHAuthenticationMethod
     let lifetime: FallbackAuthLifetime?
@@ -102,14 +102,14 @@ nonisolated final class FallbackAuthLifetime: Sendable {
         cancel?()
     }
 
-    func load(
-        on loop: EventLoop, _ loader: @escaping MultiKeyAuthDelegate.FallbackLoader
-    ) -> EventLoopFuture<SSHAuthKeyCandidate?> {
-        let promise = loop.makePromise(of: SSHAuthKeyCandidate?.self)
+    func load<Value: Sendable>(
+        on loop: EventLoop, _ loader: @escaping @MainActor @Sendable () async throws -> Value
+    ) -> EventLoopFuture<Value> {
+        let promise = loop.makePromise(of: Value.self)
         let started = state.withLock { state in
             guard !state.cancelled, state.cancelPending == nil else { return false }
             let task = Task { @MainActor [self] in
-                let result: Result<SSHAuthKeyCandidate?, Error>
+                let result: Result<Value, Error>
                 do {
                     try Task.checkCancellation()
                     guard isActive else { throw CancellationError() }

@@ -26,7 +26,8 @@ final class MerryCommand {
         provider: Merry.Provider,
         launchMode: TuiSession.LaunchMode,
         cols: UInt16,
-        rows: UInt16
+        rows: UInt16,
+        onKeyboardInteractiveChallenge: @escaping @MainActor @Sendable (KeyboardInteractiveChallenge) async -> [String]?
     ) throws {
         var configuration = TuiSession.Configuration(
             workspaceRoot: workspace,
@@ -52,7 +53,7 @@ final class MerryCommand {
         let session = try TuiSession(
             configuration: configuration,
             terminal: terminal,
-            processRunner: MerryProcessRunner(workspace: workspace),
+            processRunner: MerryProcessRunner(workspace: workspace, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge),
             bearerTokenProvider: bearerTokenProvider,
             onOutput: onOutput
         )
@@ -119,6 +120,7 @@ final class MerryCommand {
 /// capture. Return empty buffers so Rust keeps the bytes already streamed.
 nonisolated struct MerryProcessRunner: ProcessRunner {
     let workspace: String
+    var onKeyboardInteractiveChallenge: (@MainActor @Sendable (KeyboardInteractiveChallenge) async -> [String]?)? = nil
 
     func run(_ request: ProcessRequest, output: ProcessOutputPipe) async throws -> ProcessOutput {
         try await run(request, stdout: { output.stdout($0) }, stderr: { output.stderr($0) })
@@ -127,7 +129,11 @@ nonisolated struct MerryProcessRunner: ProcessRunner {
     func run(_ request: ProcessRequest, stdout: @escaping @Sendable (Data) -> Void,
              stderr: @escaping @Sendable (Data) -> Void) async throws -> ProcessOutput {
         guard let executable = request.argv.first, !executable.isEmpty else { return .failedToStart }
-        let process = LocalShellProcess(workspace: workspace)
+        let process = LocalShellProcess(workspace: workspace) { config, command, io in
+            try await LocalShellProcess.runSSH(
+                config, command: command, io: io, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
+            )
+        }
         let status = try await process.run(
             argv: request.argv, cwd: request.cwd, stdin: request.stdinText.map { Data($0.utf8) },
             stdout: stdout, stderr: stderr

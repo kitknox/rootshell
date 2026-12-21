@@ -12,7 +12,7 @@ nonisolated struct LocalShellProcess: Sendable {
     let workspace: String
     private let ssh: SSH
 
-    init(workspace: String, ssh: @escaping SSH = LocalShellProcess.runSSH) {
+    init(workspace: String, ssh: @escaping SSH = { try await runSSH($0, command: $1, io: $2) }) {
         self.workspace = workspace
         self.ssh = ssh
     }

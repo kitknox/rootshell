@@ -209,19 +209,13 @@ struct KeyboardInteractiveCancelledError: Error, LocalizedError {
 ///  2. Once the inner delegate is exhausted, offer keyboard-interactive once.
 ///     This covers "publickey + 2FA", PAM-password (server only advertises
 ///     keyboard-interactive), and the explicit keyboard-interactive method
-///     (no inner delegate at all). The offer is proactive — it is not gated on
-///     `availableMethods` because the client only learns a server's
-///     keyboard-interactive support from a USERAUTH_FAILURE, and a server that
-///     does not support it simply replies with another failure (harmless).
-///
-/// Marked `nonisolated` + `@unchecked Sendable` because NIO invokes it from the
-/// event loop; all MainActor work is funnelled through `Task { @MainActor in }`,
-/// mirroring ``SSHHostKeyDelegate``. There is no timeout coordinator: the active
-/// Citadel path relies on its 5-minute login timeout, which covers human input.
+///     (no inner delegate at all). Only the explicit method skips the check
+///     for server support after the none probe.
 nonisolated final class KeyboardInteractiveAuthDelegate: NIOSSHClientUserAuthenticationDelegate, @unchecked Sendable {
     private let username: String
     private let sessionName: String
     private let inner: NIOSSHClientUserAuthenticationDelegate?
+    private let lifetime: FallbackAuthLifetime
     private nonisolated(unsafe) let onChallenge: (KeyboardInteractiveChallenge) async -> [String]?
 
     /// One-shot password reused to auto-answer a single hidden prompt (OpenSSH
@@ -237,12 +231,14 @@ nonisolated final class KeyboardInteractiveAuthDelegate: NIOSSHClientUserAuthent
         sessionName: String,
         inner: NIOSSHClientUserAuthenticationDelegate?,
         autoAnswerPassword: String? = nil,
+        lifetime: FallbackAuthLifetime = FallbackAuthLifetime(),
         onChallenge: @escaping (KeyboardInteractiveChallenge) async -> [String]?
     ) {
         self.username = username
         self.sessionName = sessionName
         self.inner = inner
         self.autoAnswerPassword = autoAnswerPassword
+        self.lifetime = lifetime
         self.onChallenge = onChallenge
     }
 
@@ -266,7 +262,9 @@ nonisolated final class KeyboardInteractiveAuthDelegate: NIOSSHClientUserAuthent
             switch result {
             case .success(let offer):
                 if let offer = offer {
-                    // Inner delegate still has a method to try.
+                    // Once offered, never replay the password through PAM, even
+                    // if the server rejects it and still advertises both methods.
+                    if case .password = offer.offer { self.autoAnswerPassword = nil }
                     nextChallengePromise.succeed(offer)
                 } else {
                     // Inner delegate exhausted — fall back to keyboard-interactive.
@@ -355,14 +353,12 @@ nonisolated final class KeyboardInteractiveAuthDelegate: NIOSSHClientUserAuthent
         let promptCount = mappedPrompts.count
         Self.logger.info("Presenting keyboard-interactive challenge with \(promptCount) prompt(s)")
 
-        Task { @MainActor [self] in
-            if let responses = await self.onChallenge(challenge) {
-                responsePromise.succeed(responses)
-            } else {
-                // User cancelled — fail this method; auth then tries the next or fails.
-                responsePromise.fail(KeyboardInteractiveCancelledError())
+        lifetime.load(on: responsePromise.futureResult.eventLoop) { [self] in
+            guard let responses = await onChallenge(challenge) else {
+                throw KeyboardInteractiveCancelledError()
             }
-        }
+            return responses
+        }.cascade(to: responsePromise)
     }
 }
 

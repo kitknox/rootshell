@@ -151,8 +151,13 @@ extension LocalShellProcess {
     }
 
     @MainActor
-    static func runSSH(_ config: SSHConfig, command: String, io: ShellCommandIO) async throws -> Int32 {
-        let connection = try await HeadlessSSHExecutor.open(config: config, logLabel: "Local shell")
+    static func runSSH(
+        _ config: SSHConfig, command: String, io: ShellCommandIO,
+        onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
+    ) async throws -> Int32 {
+        let connection = try await HeadlessSSHExecutor.open(
+            config: config, logLabel: "Local shell", onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
+        )
         do {
             let status = try await connection.stream(command: command, io: io)
             await connection.close()

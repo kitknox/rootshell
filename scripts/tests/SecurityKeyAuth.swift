@@ -102,6 +102,94 @@ import os
         print("Passed cancellation before the first keepalive and final response drain")
     }
 
+    @MainActor static func pamAttempt(
+        on loop: EventLoop, offersPassword: Bool = false,
+        onChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
+    ) async throws -> SSHAuthAttempt {
+        let config = SSHConfig(host: "pam.invalid", username: "test", password: "saved")
+        let auth = try await SSHConnectionHelper.buildAuthMethod(for: config, onKeyboardInteractiveChallenge: onChallenge)
+        func nextOffer() async throws -> NIOSSHUserAuthenticationOffer? {
+            let promise = loop.makePromise(of: NIOSSHUserAuthenticationOffer?.self)
+            loop.execute {
+                auth.method.nextAuthenticationType(
+                    availableMethods: offersPassword ? [.password, .keyboardInteractive] : .keyboardInteractive,
+                    nextChallengePromise: promise
+                )
+            }
+            return try await promise.futureResult.get()
+        }
+        guard case .some(.none) = try await nextOffer()?.offer else { fatalError("Missing none probe") }
+        if offersPassword {
+            guard case .password? = try await nextOffer()?.offer else { fatalError("Expected password first") }
+            // Reject the password and advertise the same methods again.
+        }
+        guard case .keyboardInteractive? = try await nextOffer()?.offer else { fatalError("Expected PAM") }
+        return auth
+    }
+
+    static func answer(_ prompt: String, using auth: SSHAuthAttempt, on loop: EventLoop) async throws -> [String] {
+        let promise = loop.makePromise(of: [String].self)
+        loop.execute {
+            auth.method.respondToKeyboardInteractiveChallenge(
+                name: "", instruction: "", prompts: [.init(prompt: prompt, echo: false)], responsePromise: promise
+            )
+        }
+        return try await promise.futureResult.get()
+    }
+
+    @MainActor static func testPAMPassword(on loop: EventLoop) async throws {
+        let headless = try await pamAttempt(on: loop)
+        let responses = try await answer("Password: ", using: headless, on: loop)
+        precondition(responses == ["saved"])
+        let rejected = try await pamAttempt(on: loop, offersPassword: true)
+        for (auth, prompt) in [(headless, "Verification code: "), (rejected, "Password: ")] {
+            do {
+                _ = try await answer(prompt, using: auth, on: loop)
+                fatalError("Never automatically submit a password twice")
+            } catch is KeyboardInteractiveCancelledError {}
+        }
+
+        let interactive = try await pamAttempt(on: loop) { challenge in
+            precondition(challenge.prompts.count == 1 && challenge.prompts[0].label.contains("Verification"))
+            return ["123456"]
+        }
+        let password = try await answer("Password: ", using: interactive, on: loop)
+        let code = try await answer("Verification code: ", using: interactive, on: loop)
+        precondition(password == ["saved"] && code == ["123456"])
+        print("Passed PAM-only password, rejected password and second-factor checks")
+    }
+
+    @MainActor static func testAbandonedPrompt(on loop: EventLoop, closeChannel: Bool) async throws {
+        let channel = NIOAsyncTestingChannel()
+        try await channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 22)).get()
+        let events = AsyncStream<String>.makeStream()
+        let auth = try await pamAttempt(on: loop) { _ in
+            events.continuation.yield("presented")
+            do { try await Task.sleep(for: .seconds(30)) } catch is CancellationError {
+                events.continuation.yield("withdrawn")
+            } catch { fatalError("Unexpected prompt failure") }
+            return nil
+        }
+        auth.lifetime?.observe(channel)
+        let attempt = Task {
+            try await auth.duringHandshake {
+                try await answer("Verification code: ", using: auth, on: loop)
+            }
+        }
+        var iterator = events.stream.makeAsyncIterator()
+        let presented = await iterator.next()
+        precondition(presented == "presented")
+        if closeChannel { _ = try await channel.finish() } else { attempt.cancel() }
+        do {
+            _ = try await attempt.value
+            fatalError("Abandoned prompt should fail")
+        } catch is CancellationError {}
+        let withdrawn = await iterator.next()
+        precondition(withdrawn == "withdrawn")
+        if !closeChannel { _ = try await channel.finish() }
+        print("Passed prompt withdrawal on " + (closeChannel ? "channel close" : "task cancellation"))
+    }
+
     @MainActor static func testFallbackErrors(on loop: EventLoop) async throws {
         let missing = try await SSHConnectionHelper.loadFallback(keyID: UUID()) {
             throw SSHKeyManager.LoadError.keyNotFound
@@ -245,6 +333,9 @@ import os
         precondition(third && loads == [1, 2, 3])
         let end = try await offer(.publicKey)
         precondition(!end && loads == [1, 2, 3])
+        try await testPAMPassword(on: loop)
+        try await testAbandonedPrompt(on: loop, closeChannel: false)
+        try await testAbandonedPrompt(on: loop, closeChannel: true)
         try await testFallbackErrors(on: loop)
         try await testAbandonedUnlock(on: loop, closeChannel: false)
         try await testAbandonedUnlock(on: loop, closeChannel: true)

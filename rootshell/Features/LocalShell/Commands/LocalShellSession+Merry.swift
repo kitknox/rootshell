@@ -52,7 +52,11 @@ extension LocalShellSession {
                 provider: provider,
                 launchMode: launchMode,
                 cols: pty.windowSize.cols,
-                rows: pty.windowSize.rows
+                rows: pty.windowSize.rows,
+                onKeyboardInteractiveChallenge: { [weak self, weak merry] challenge in
+                    guard let self, let merry, self.activeMerryCommand === merry else { return nil }
+                    return await self.handleKeyboardInteractiveChallenge(challenge)
+                }
             )
         } catch {
             return merryFail(error.localizedDescription)

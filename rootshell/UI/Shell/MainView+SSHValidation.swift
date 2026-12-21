@@ -104,7 +104,7 @@ extension MainView {
 
 /// A queued keyboard-interactive challenge awaiting the user's responses.
 struct PendingKeyboardInteractiveChallenge: Identifiable {
-    let id = UUID()
+    let id: UUID
     let challenge: KeyboardInteractiveChallenge
     let sessionLabel: String
     /// Identity of the originating TerminalView, used to withdraw the prompt if
@@ -128,33 +128,38 @@ extension MainView {
         _ challenge: KeyboardInteractiveChallenge,
         terminalView: Ghostty.TerminalView
     ) async -> [String]? {
-        await withCheckedContinuation { continuation in
-            let label = challenge.sessionName.isEmpty
-                ? terminalView.connectionConfig.displayName
-                : challenge.sessionName
-            let entry = PendingKeyboardInteractiveChallenge(
-                challenge: challenge,
-                sessionLabel: label,
-                terminalID: ObjectIdentifier(terminalView),
-                continuation: continuation,
-                authBannerStates: (terminalView.session as? SSHAuthBannerCardProviding)
-                    .map { provider in { @MainActor in provider.authBannerCardStates() } }
-            )
-            keyboardInteractiveQueue.append(entry)
-            if !showKeyboardInteractivePrompt {
-                showKeyboardInteractivePrompt = true
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            guard !Task.isCancelled else { return nil }
+            return await withCheckedContinuation { continuation in
+                let label = challenge.sessionName.isEmpty
+                    ? terminalView.connectionConfig.displayName
+                    : challenge.sessionName
+                let entry = PendingKeyboardInteractiveChallenge(
+                    id: id, challenge: challenge,
+                    sessionLabel: label,
+                    terminalID: ObjectIdentifier(terminalView),
+                    continuation: continuation,
+                    authBannerStates: (terminalView.session as? SSHAuthBannerCardProviding)
+                        .map { provider in { @MainActor in provider.authBannerCardStates() } }
+                )
+                keyboardInteractiveQueue.append(entry)
+                if !showKeyboardInteractivePrompt {
+                    showKeyboardInteractivePrompt = true
+                }
             }
+        } onCancel: {
+            Task { @MainActor in respondToKeyboardInteractive(id: id, responses: nil) }
         }
     }
 
-    /// Complete the currently-displayed challenge. `nil` responses = cancelled.
+    /// A late submit or cancellation must never answer the next queued prompt.
     @MainActor
-    func respondToKeyboardInteractive(_ responses: [String]?) {
-        if let current = keyboardInteractiveQueue.first {
-            current.continuation.resume(returning: responses)
-            keyboardInteractiveQueue.removeFirst()
-        }
+    func respondToKeyboardInteractive(id: UUID, responses: [String]?) {
+        guard let index = keyboardInteractiveQueue.firstIndex(where: { $0.id == id }) else { return }
+        let entry = keyboardInteractiveQueue.remove(at: index)
         showKeyboardInteractivePrompt = !keyboardInteractiveQueue.isEmpty
+        entry.continuation.resume(returning: responses)
     }
 
     /// Cancel any pending challenge from a session that is tearing down, so the
@@ -162,16 +167,9 @@ extension MainView {
     @MainActor
     func withdrawKeyboardInteractive(for terminalView: Ghostty.TerminalView) {
         let target = ObjectIdentifier(terminalView)
-        var remaining: [PendingKeyboardInteractiveChallenge] = []
-        for entry in keyboardInteractiveQueue {
-            if entry.terminalID == target {
-                entry.continuation.resume(returning: nil)
-            } else {
-                remaining.append(entry)
-            }
+        for entry in keyboardInteractiveQueue where entry.terminalID == target {
+            respondToKeyboardInteractive(id: entry.id, responses: nil)
         }
-        keyboardInteractiveQueue = remaining
-        showKeyboardInteractivePrompt = !keyboardInteractiveQueue.isEmpty
     }
 
     /// Rejects everything a closing pane left waiting in this window: its

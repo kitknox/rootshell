@@ -2,7 +2,7 @@
 //  HeadlessSSHExecutor.swift
 //  rootshell
 //
-//  Runs a single command on a remote SSH host without any UI: connect,
+//  Runs a single command on a remote SSH host without a remote terminal: connect,
 //  execute, return output. Host keys validate strictly against known hosts
 //  and trusted CAs with no prompt — an unknown or changed key rejects.
 //  Shared by the MCP ssh_execute tool and the Run Command Shortcuts intent.
@@ -324,12 +324,20 @@ enum HeadlessSSHExecutor {
 
     /// Opens a connection the caller closes. Same strict host-key policy and
     /// configured auth as `execute`.
-    static func open(config: SSHConfig, logLabel: String) async throws -> LiveConnection {
+    /// An owning terminal may supply a challenge sheet independently of command I/O.
+    static func open(
+        config: SSHConfig, logLabel: String,
+        onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
+    ) async throws -> LiveConnection {
         let connection = try await connect(
             config: config,
             logLabel: logLabel,
-            buildTargetAuth: { try await SSHConnectionHelper.buildAuthMethod(for: $0) },
-            buildJumpAuth: { try await SSHConnectionHelper.buildAuthMethod(for: $0) }
+            buildTargetAuth: {
+                try await SSHConnectionHelper.buildAuthMethod(for: $0, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
+            },
+            buildJumpAuth: {
+                try await SSHConnectionHelper.buildAuthMethod(for: $0, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge)
+            }
         )
         return LiveConnection(connection: connection)
     }

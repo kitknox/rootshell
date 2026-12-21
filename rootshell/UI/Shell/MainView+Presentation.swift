@@ -411,10 +411,10 @@ extension MainView {
                         challenge: entry.challenge,
                         sessionLabel: entry.sessionLabel,
                         onSubmit: { responses in
-                            respondToKeyboardInteractive(responses)
+                            respondToKeyboardInteractive(id: entry.id, responses: responses)
                         },
                         onCancel: {
-                            respondToKeyboardInteractive(nil)
+                            respondToKeyboardInteractive(id: entry.id, responses: nil)
                         },
                         authBannerStates: entry.authBannerStates
                     )
