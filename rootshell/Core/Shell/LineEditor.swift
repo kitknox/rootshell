@@ -8,8 +8,11 @@ class LineEditor {
     /// Current input buffer
     private(set) var buffer: String = ""
 
-    /// Cursor position (0 = before first char, buffer.count = after last char)
-    private(set) var cursorPosition: Int = 0
+    private var cursor = "".startIndex
+
+    /// Character offset for drawing and completion APIs.
+    var cursorPosition: Int { buffer.distance(from: buffer.startIndex, to: cursor) }
+    var isCursorAtEnd: Bool { cursor == buffer.endIndex }
 
     /// Search mode state
     private var searchMode: Bool = false
@@ -19,16 +22,12 @@ class LineEditor {
 
     /// Text before cursor
     var textBeforeCursor: String {
-        guard cursorPosition > 0 else { return "" }
-        let index = index(at: cursorPosition)
-        return String(buffer[..<index])
+        String(buffer[..<cursor])
     }
 
     /// Text after cursor
     var textAfterCursor: String {
-        guard cursorPosition < buffer.count else { return "" }
-        let index = index(at: cursorPosition)
-        return String(buffer[index...])
+        String(buffer[cursor...])
     }
 
     /// Current line with cursor indicator
@@ -106,13 +105,13 @@ class LineEditor {
     /// Set the buffer content (used for history navigation)
     func setBuffer(_ text: String) {
         buffer = text
-        cursorPosition = buffer.count
+        cursor = buffer.endIndex
     }
 
     /// Clear the buffer
     func clear() {
         buffer = ""
-        cursorPosition = 0
+        cursor = buffer.startIndex
     }
 
     /// Get current buffer and clear
@@ -127,52 +126,36 @@ class LineEditor {
     /// Move cursor left by count characters
     @discardableResult
     func moveCursorLeft(count: Int = 1) -> Bool {
-        let newPos = max(0, cursorPosition - count)
-        if newPos != cursorPosition {
-            cursorPosition = newPos
-            return true
-        }
-        return false
+        guard count > 0 else { return false }
+        return moveCursor(to: buffer.index(cursor, offsetBy: -count, limitedBy: buffer.startIndex) ?? buffer.startIndex)
     }
 
     /// Move cursor right by count characters
     @discardableResult
     func moveCursorRight(count: Int = 1) -> Bool {
-        let newPos = min(buffer.count, cursorPosition + count)
-        if newPos != cursorPosition {
-            cursorPosition = newPos
-            return true
-        }
-        return false
+        guard count > 0 else { return false }
+        return moveCursor(to: buffer.index(cursor, offsetBy: count, limitedBy: buffer.endIndex) ?? buffer.endIndex)
     }
 
     /// Move cursor to beginning of line
     @discardableResult
     func moveCursorToStart() -> Bool {
-        if cursorPosition > 0 {
-            cursorPosition = 0
-            return true
-        }
-        return false
+        moveCursor(to: buffer.startIndex)
     }
 
     /// Move cursor to end of line
     @discardableResult
     func moveCursorToEnd() -> Bool {
-        if cursorPosition < buffer.count {
-            cursorPosition = buffer.count
-            return true
-        }
-        return false
+        moveCursor(to: buffer.endIndex)
     }
 
     /// Move cursor to previous word
     @discardableResult
     func moveCursorToPreviousWord() -> Bool {
-        guard cursorPosition > 0 else { return false }
+        guard cursor != buffer.startIndex else { return false }
 
         // Skip whitespace before the cursor, then the word itself
-        var i = index(at: cursorPosition)
+        var i = cursor
         while i > buffer.startIndex, buffer[buffer.index(before: i)].isWhitespace {
             i = buffer.index(before: i)
         }
@@ -185,10 +168,10 @@ class LineEditor {
     /// Move cursor to next word
     @discardableResult
     func moveCursorToNextWord() -> Bool {
-        guard cursorPosition < buffer.count else { return false }
+        guard !isCursorAtEnd else { return false }
 
         // Skip the current word, then the whitespace after it
-        var i = index(at: cursorPosition)
+        var i = cursor
         while i < buffer.endIndex, !buffer[i].isWhitespace {
             i = buffer.index(after: i)
         }
@@ -199,38 +182,48 @@ class LineEditor {
     }
 
     private func moveCursor(to i: String.Index) -> Bool {
-        let pos = buffer.distance(from: buffer.startIndex, to: i)
-        guard pos != cursorPosition else { return false }
-        cursorPosition = pos
+        guard i != cursor else { return false }
+        cursor = i
         return true
     }
 
     // MARK: - Index Helpers
 
-    /// Index for a Character offset, clamped so a stale cursor can never trap. Bounded by the
-    /// offset, not `buffer.count`, so per-keystroke inserts don't scan the whole line.
-    private func index(at offset: Int) -> String.Index {
-        buffer.index(buffer.startIndex, offsetBy: max(0, offset), limitedBy: buffer.endIndex) ?? buffer.endIndex
-    }
-
-    /// Replaces `range` with `text` and returns the Character offset just past it. Inserted scalars
-    /// can join a neighbouring cluster (combining marks, flags, skin tones), so measure after the edit.
-    private func replace(_ range: Range<String.Index>, with text: String) -> Int {
+    /// Mutating a String invalidates its indices. Recover the insertion point by
+    /// byte offset, advancing past a grapheme if the edit joined its two sides.
+    private func replace(_ range: Range<String.Index>, with text: String) {
         let endUTF8 = buffer.utf8.distance(from: buffer.startIndex, to: range.lowerBound) + text.utf8.count
         buffer.replaceSubrange(range, with: text)
-        let end = buffer.utf8.index(buffer.startIndex, offsetBy: endUTF8)
-        return buffer[..<end].count
+        if endUTF8 == buffer.utf8.count {
+            cursor = buffer.endIndex
+        } else {
+            let end = buffer.utf8.index(buffer.startIndex, offsetBy: endUTF8)
+            cursor = String.Index(end, within: buffer)
+                ?? buffer.index(buffer.startIndex, offsetBy: buffer[..<end].count)
+        }
     }
 
     // MARK: - Text Insertion
+
+    /// A typed character can join the grapheme to its right, moving the cursor
+    /// past it before the next character arrives. Preserve that order for Unicode
+    /// edits while batching appends and printable ASCII before ASCII.
+    func insertInputRun(_ run: [Character]) {
+        if isCursorAtEnd || (buffer.utf8[cursor] < 0x80 && run.allSatisfy(\.isASCII)) {
+            insertText(String(run))
+        } else {
+            for character in run {
+                insertText(String(character))
+            }
+        }
+    }
 
     /// Insert text at cursor position
     @discardableResult
     func insertText(_ text: String) -> Bool {
         guard !text.isEmpty else { return false }
 
-        let index = index(at: cursorPosition)
-        cursorPosition = replace(index..<index, with: text)
+        replace(cursor..<cursor, with: text)
         return true
     }
 
@@ -239,46 +232,38 @@ class LineEditor {
     /// Delete character before cursor (backspace)
     @discardableResult
     func deleteBackward(count: Int = 1) -> Bool {
-        guard cursorPosition > 0 else { return false }
+        guard count > 0, cursor != buffer.startIndex else { return false }
 
-        let deleteCount = min(count, cursorPosition)
-        let startIndex = index(at: cursorPosition - deleteCount)
-        let endIndex = index(at: cursorPosition)
-        buffer.removeSubrange(startIndex..<endIndex)
-        cursorPosition -= deleteCount
+        let start = buffer.index(cursor, offsetBy: -count, limitedBy: buffer.startIndex) ?? buffer.startIndex
+        replace(start..<cursor, with: "")
         return true
     }
 
     /// Delete character at cursor (delete key)
     @discardableResult
     func deleteForward(count: Int = 1) -> Bool {
-        guard cursorPosition < buffer.count else { return false }
+        guard count > 0, !isCursorAtEnd else { return false }
 
-        let deleteCount = min(count, buffer.count - cursorPosition)
-        let startIndex = index(at: cursorPosition)
-        let endIndex = buffer.index(startIndex, offsetBy: max(0, deleteCount), limitedBy: buffer.endIndex) ?? buffer.endIndex
-        buffer.removeSubrange(startIndex..<endIndex)
+        let end = buffer.index(cursor, offsetBy: count, limitedBy: buffer.endIndex) ?? buffer.endIndex
+        replace(cursor..<end, with: "")
         return true
     }
 
     /// Delete from cursor to end of line (Ctrl-K)
     @discardableResult
     func deleteToEnd() -> Bool {
-        guard cursorPosition < buffer.count else { return false }
+        guard !isCursorAtEnd else { return false }
 
-        let startIndex = index(at: cursorPosition)
-        buffer.removeSubrange(startIndex...)
+        replace(cursor..<buffer.endIndex, with: "")
         return true
     }
 
     /// Delete from start to cursor (Ctrl-U)
     @discardableResult
     func deleteToStart() -> Bool {
-        guard cursorPosition > 0 else { return false }
+        guard cursor != buffer.startIndex else { return false }
 
-        let endIndex = index(at: cursorPosition)
-        buffer.removeSubrange(..<endIndex)
-        cursorPosition = 0
+        replace(buffer.startIndex..<cursor, with: "")
         return true
     }
 
@@ -287,23 +272,18 @@ class LineEditor {
     func deleteLine() -> Bool {
         guard !buffer.isEmpty else { return false }
 
-        buffer = ""
-        cursorPosition = 0
+        clear()
         return true
     }
 
     /// Delete word before cursor (Ctrl-W)
     @discardableResult
     func deleteWordBackward() -> Bool {
-        guard cursorPosition > 0 else { return false }
+        guard cursor != buffer.startIndex else { return false }
 
-        let originalPos = cursorPosition
+        let end = cursor
         moveCursorToPreviousWord()
-
-        let startIndex = index(at: cursorPosition)
-        let endIndex = index(at: originalPos)
-        buffer.removeSubrange(startIndex..<endIndex)
-
+        replace(cursor..<end, with: "")
         return true
     }
 
@@ -312,13 +292,10 @@ class LineEditor {
     /// Replace text in range (used for completion)
     func replaceText(in range: Range<Int>, with text: String) {
         guard range.lowerBound >= 0,
-              range.upperBound <= buffer.count,
-              range.lowerBound <= range.upperBound else {
+              let start = buffer.index(buffer.startIndex, offsetBy: range.lowerBound, limitedBy: buffer.endIndex),
+              let end = buffer.index(start, offsetBy: range.count, limitedBy: buffer.endIndex) else {
             return
         }
-        let startIndex = index(at: range.lowerBound)
-        let endIndex = index(at: range.upperBound)
-
-        cursorPosition = replace(startIndex..<endIndex, with: text)
+        replace(start..<end, with: text)
     }
 }

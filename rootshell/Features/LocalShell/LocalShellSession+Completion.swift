@@ -131,15 +131,13 @@ extension LocalShellSession {
     /// Update ghost text for SSH, SCP, SFTP, Mosh, Trzsz, or ssh-copy-id commands.
     /// This is the main entry point - routes to appropriate handler.
     func updateGhostText() {
-        let buffer = lineEditor.buffer
-        let lowerBuffer = buffer.lowercased()
-
-        // Don't show ghost text if cursor is not at end
-        guard lineEditor.cursorPosition == buffer.count else {
+        guard lineEditor.isCursorAtEnd else {
             currentGhostText = ""
             return
         }
 
+        let buffer = lineEditor.buffer
+        let lowerBuffer = buffer.prefix("ssh-copy-id ".count).lowercased()
         if lowerBuffer.hasPrefix("ssh ") {
             updateHostGhostText(extraction: CommandArgumentExtractor.extractDestination(
                 buffer: buffer, commandLength: 4, flagSpec: .ssh
@@ -170,11 +168,6 @@ extension LocalShellSession {
             ))
         } else if lowerBuffer.hasPrefix("scp ") {
             updateSCPGhostText()
-        } else if lowerBuffer == "ssh" || lowerBuffer == "mosh" || lowerBuffer == "roam" ||
-                  lowerBuffer == "sftp" || lowerBuffer == "tssh" || lowerBuffer == "trzsz" ||
-                  lowerBuffer == "scp" || lowerBuffer == "ssh-copy-id" {
-            // Just the command name without space - no ghost text
-            currentGhostText = ""
         } else {
             currentGhostText = ""
         }

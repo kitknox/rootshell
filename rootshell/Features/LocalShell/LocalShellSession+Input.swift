@@ -5,9 +5,9 @@ import Foundation
 extension LocalShellSession {
     /// Process input from user
     func processInput(_ text: String) {
-        for key in keyDecoder.keys(in: text) {
+        keyDecoder.keys(in: text).forEachInputRun(insert: insertPrintableText) { key in
             switch key {
-            case .character(let char): handleCharacterInput(char)
+            case .character(let char): handleControlCharacter(char)
             case .up: handleArrowUp()
             case .down: handleArrowDown()
             case .left: handleArrowLeft()
@@ -22,8 +22,8 @@ extension LocalShellSession {
         }
     }
 
-    /// Handle a single character
-    private func handleCharacterInput(_ char: Character) {
+    /// Handle a control character or ignored whitespace
+    private func handleControlCharacter(_ char: Character) {
         let scalar = char.unicodeScalars.first?.value ?? 0
 
         switch scalar {
@@ -67,9 +67,7 @@ extension LocalShellSession {
             handleArrowDown()
 
         default:
-            if !char.isNewline && (char == " " || (!char.isWhitespace && scalar >= 0x20 && scalar != 0x7F)) {
-                insertCharacter(char)
-            }
+            break
         }
     }
 
@@ -918,7 +916,7 @@ extension LocalShellSession {
         }
     }
 
-    private func insertCharacter(_ char: Character) {
+    private func insertPrintableText(_ run: [Character]) {
         // Stop history navigation when user starts typing
         historyManager.stopNavigation()
         generalCompletionState = .idle
@@ -931,7 +929,7 @@ extension LocalShellSession {
         trzszCompletion.reset()
         sshCopyIDCompletion.reset()
 
-        lineEditor.insertText(String(char))
+        lineEditor.insertInputRun(run)
 
         // Update ghost text for SSH command completion
         updateGhostText()

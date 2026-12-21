@@ -118,3 +118,26 @@ nonisolated struct LineEditorKeyDecoder {
         }
     }
 }
+
+extension Array where Element == LineEditorKey {
+    /// Flush printable text before each editing key so it sees all preceding input.
+    func forEachInputRun(insert: ([Character]) -> Void, handleKey: (LineEditorKey) -> Void) {
+        // A discarded escape sequence may have separated characters that
+        // would coalesce if we built a String before the editor sees them.
+        var run: [Character] = []
+        for key in self {
+            if case .character(let char) = key,
+               let scalar = char.unicodeScalars.first?.value,
+               scalar >= 0x20, scalar != 0x7F, char == " " || !char.isWhitespace {
+                run.append(char)
+                continue
+            }
+            if !run.isEmpty {
+                insert(run)
+                run.removeAll(keepingCapacity: true)
+            }
+            handleKey(key)
+        }
+        if !run.isEmpty { insert(run) }
+    }
+}
