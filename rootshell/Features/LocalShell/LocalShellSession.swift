@@ -455,6 +455,15 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         return false
     }
 
+    /// Mosh watches the app's lifecycle itself; tssh relies on its host.
+    func pauseForBackground() {
+        embeddedTrzszSession?.pauseForBackground()
+    }
+
+    func resumeForForeground() {
+        embeddedTrzszSession?.resumeForForeground()
+    }
+
     /// Returns the active embedded session's ConnectionConfig with shell context
     /// Used for session recovery - allows serializing shell-launched SSH/Mosh/Trzsz sessions
     var activeEmbeddedConnectionConfig: ConnectionConfig? {

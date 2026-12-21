@@ -400,6 +400,14 @@ final class TmuxController {
     private var equalizingWindows: Set<Int> = []
     private var paneZoomSelectionWindows: Set<Int> = []
 
+    private(set) lazy var link = MultiplexerLinkMonitor(gatewayUUID: ownerTerminalUUID) { "tmux" }
+    /// The query sent on foreground decides; output buffered while the app was
+    /// away is not proof that tmux is reachable now.
+    private var linkAwaitsResumeReply = false
+    /// Everything received as of the last watchdog tick. Nil re-baselines.
+    private var linkLastEvents: UInt64?
+    private var linkWasUnanswered = false
+
     // MARK: - Recovery watchdog (always-on)
 
     /// Always-on: drives `ghostty_surface_tmux_recover` when the command pipeline
@@ -748,12 +756,16 @@ final class TmuxController {
                 return
             }
             guard let self else { return }
-            defer { self.paneIdentityRefreshTask = nil }
+            defer {
+                self.paneIdentityRefreshTask = nil
+                self.linkAwaitsResumeReply = false
+            }
             guard !Task.isCancelled,
                   !Ghostty.isAppBackgroundedAtomic,
                   !self.didEnd, !self.isDetaching, !self.ownerSurfaceFreed else { return }
 
             guard let identities = try? await self.paneDisplayIdentities() else { return }
+            self.link.confirm()
             for (paneID, identity) in identities {
                 guard let view = self.paneViews[paneID] else { continue }
                 if view.tmuxReportedPaneTitle != identity.title {
@@ -781,11 +793,40 @@ final class TmuxController {
                 controller.paneIdentityRefreshTask = nil
             } else {
                 controller.schedulePaneIdentityRefresh(after: .milliseconds(150))
+                controller.verifyLinkAfterResume()
                 controller.refreshPushRouteServerIdentity()
             }
         }
         for key in staleKeys {
             controllersByOwnerSurface.removeValue(forKey: key)
+        }
+    }
+
+    private func verifyLinkAfterResume() {
+        linkLastEvents = nil
+        linkWasUnanswered = false
+        linkAwaitsResumeReply = paneIdentityRefreshTask != nil
+        if isActive, linkAwaitsResumeReply { link.suspect(.unanswered, resuming: true) }
+    }
+
+    /// Silence alone says nothing: an idle tmux is quiet. A command (every
+    /// keystroke is one) still waiting a whole tick later, with nothing at all
+    /// received meanwhile, does.
+    private func evaluateLink(_ snap: ghostty_tmux_debug_snapshot_s) {
+        guard isActive, !linkAwaitsResumeReply else { return }
+        let events = snap.total_blocks &+ snap.total_notifications &+ snap.total_output_events
+        let unanswered = snap.sent_fifo_depth > 0 || snap.viewer_state == 2
+        defer {
+            linkLastEvents = events
+            linkWasUnanswered = unanswered
+        }
+        guard let last = linkLastEvents else { return }
+        if events != last {
+            link.confirm()
+        } else if unanswered, linkWasUnanswered {
+            link.suspect(.unanswered)
+            // Its answer ends the suspicion before a live link shows a banner.
+            if link.shown == nil { schedulePaneIdentityRefresh(after: .zero) }
         }
     }
 
@@ -1822,6 +1863,7 @@ final class TmuxController {
         TmuxDebugLogger.shared.event("PRUNE", "removedPanes=\(priorPaneCount - paneViews.count) removedWindows=\(priorWindowCount - windowTabs.count) windowsRemaining=\(windowTabs.count)")
         if hadWindows && windowTabs.isEmpty && !didEnd {
             didEnd = true
+            link.confirm()
             releaseContentEventInterest()
             paneIdentityRefreshTask?.cancel()
             paneIdentityRefreshTask = nil
@@ -2803,6 +2845,8 @@ final class TmuxController {
             recoveryLastProtocolEvents = snap.total_blocks &+ snap.total_notifications &+ snap.total_output_events
             return
         }
+        evaluateLink(snap)
+
         // First foreground tick after a background (even one no tick observed):
         // reset budgets and arm the grace. ROOTSHELL-TMUX (id=tmux-bg-escalation-guard)
         let bgEpoch = LifecycleEpoch.shared.background

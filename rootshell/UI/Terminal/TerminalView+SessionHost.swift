@@ -177,6 +177,12 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
 
         self.refreshTypingPrediction()
 
+        // A multiplexer that lost its connection with the old session can use
+        // this one now, rather than when its backoff runs out.
+        herdrController?.gatewayDidReconnect()
+        herdrCoreController?.gatewayDidReconnect()
+        RexController.controller(forGateway: uuid)?.linkDidReturn()
+
         #if targetEnvironment(macCatalyst)
         if let attachment = restoredLocalMultiplexerAttachment, attachment.isHerdrControl {
             startHerdrControlMode(sessionName: attachment.sessionName)

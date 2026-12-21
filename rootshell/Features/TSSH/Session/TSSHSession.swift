@@ -502,8 +502,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     private var healthMonitorTask: Task<Void, Never>?
 
     /// 1 Hz ticker that re-renders the visible roam banner's "seconds since
-    /// contact" counter. Runs ONLY while a banner is showing; health state
-    /// itself arrives via pushed Go transitions, not this ticker.
+    /// contact" counter and re-checks health. Runs ONLY while a banner is showing.
     private var bannerRefreshTask: Task<Void, Never>?
 
     /// Defers tssh UI-affecting state after foreground resume so SwiftUI's
@@ -525,8 +524,9 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     /// 1-second cadence without affecting detection latency.
     private static let healthReconcileInterval: TimeInterval = 10.0
 
-    /// Matches the TerminalScrollView foreground banner grace.
-    private static let foregroundStateHoldDuration: TimeInterval = 3.5
+    /// Outlasts one of Go's 1 s heartbeats, so a live link has been heard from
+    /// again. Ends before the TerminalScrollView foreground banner grace.
+    private static let foregroundStateHoldDuration: TimeInterval = 1.3
 
     /// Time to wait for an async Go heartbeat result before showing stale contact.
     private static let heartbeatResponseTimeout: TimeInterval = 5.0
@@ -1731,8 +1731,9 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
 
     /// Keeps a 1 Hz counter-refresh task alive exactly while a roam banner is
     /// visible. The ticker re-renders "seconds since contact" locally from the
-    /// wall clock — no Go calls, and zero work while the session is healthy.
-    /// Health transitions themselves are pushed from Go.
+    /// wall clock, with zero work while the session is healthy. It also asks
+    /// Go for fresh health: Go pushes a recovery only for a timeout it flagged
+    /// itself, so a banner raised from an old stamp would otherwise linger.
     private func syncBannerRefreshTicker() {
         guard roamBannerState != nil else {
             bannerRefreshTask?.cancel()
@@ -1746,6 +1747,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
                 guard let self, self.isRunning, !Task.isCancelled else { return }
                 guard !Ghostty.isAppBackgroundedAtomic,
                       let banner = self.roamBannerState else { continue }
+                self.requestHealthRefresh()
                 let lastContact = self.lastPositiveHeartbeatAt
                     ?? self.lastConnectedAt
                     ?? self.connectionStartTime
@@ -1764,15 +1766,19 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     private func startForegroundStateHold() {
         foregroundStateHoldTask?.cancel()
         foregroundStateHoldUntil = Date().addingTimeInterval(Self.foregroundStateHoldDuration)
+        goTransport?.holdCallbackEvents()
 
         foregroundStateHoldTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(Self.foregroundStateHoldDuration))
-            guard let self,
-                  !Task.isCancelled,
-                  self.isRunning,
-                  !Ghostty.isAppBackgroundedAtomic else { return }
+            // The gate opens only once every session's backlog has drained.
+            // Giving up here would leave health updates ignored for good.
+            while !Task.isCancelled, Ghostty.isAppBackgroundedAtomic {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self, !Task.isCancelled else { return }
             self.foregroundStateHoldUntil = nil
             self.isResumingFromForeground = false
+            guard self.isRunning else { return }
             if let pending = self.pendingRoamBannerStateDuringHold {
                 self.pendingRoamBannerStateDuringHold = nil
                 if self.roamBannerState != pending {
@@ -1852,9 +1858,8 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
                 guard let self = self, self.isRunning else { return }
                 guard !Ghostty.isAppBackgroundedAtomic, !self.isResumingFromForeground else { return }
                 Self.logger.info("Network connectivity restored for Trzsz session")
-                self.lastNetworkLossAt = nil
-                self.didSignalDisconnect = false
-                self.publishRoamBannerState(nil)
+                // A path is not contact: the banner stays until the server
+                // answers, which this refresh or Go's recovery reports.
                 self.requestHealthRefresh()
                 // Let transport handle reconnection; no forced reconnect on idle.
             }

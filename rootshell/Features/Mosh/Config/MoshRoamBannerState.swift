@@ -13,6 +13,14 @@ import Foundation
 /// The banner appears when the Mosh connection experiences network issues
 /// (timeout or explicit message from the notification engine).
 struct MoshRoamBannerState: Equatable, Sendable {
+    /// What leads the message.
+    enum Indicator: Sendable {
+        case roamBadge
+        case progress
+        case warning
+        case offline
+    }
+
     /// The message to display (e.g., "Last contact 15 seconds ago")
     let message: String
 
@@ -29,4 +37,12 @@ struct MoshRoamBannerState: Equatable, Sendable {
     /// Whether this banner represents a reply timeout vs server contact timeout
     /// Reply timeout means server received our data but we haven't received acknowledgment
     let isReplyTimeout: Bool
+
+    var indicator: Indicator = .roamBadge
+
+    /// The device itself has no network: known at once, whatever the link says.
+    static let offline = MoshRoamBannerState(
+        message: String(localized: "No network connection", comment: "Pane banner: this device is offline"),
+        secondsSinceContact: 0, holePunchInProgress: false,
+        isTimeoutBanner: false, isReplyTimeout: false, indicator: .offline)
 }

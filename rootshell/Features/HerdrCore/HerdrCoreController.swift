@@ -72,7 +72,16 @@ final class HerdrCoreController {
         case needsUpdate(String)
     }
 
-    private(set) var phase: Phase = .connecting
+    private(set) var phase: Phase = .connecting {
+        didSet {
+            switch phase {
+            case .connected: link.confirm()
+            case .connecting, .reconnecting: link.suspect(.reconnecting)
+            case .missing, .needsUpdate: link.fail()
+            }
+        }
+    }
+    @ObservationIgnored private(set) lazy var link = MultiplexerLinkMonitor(gatewayUUID: gatewayUUID) { "herdr-core" }
     private(set) var rows: [HerdrCoreTerminalStore.Row] = []
     private(set) var coreName: String?
     private(set) var coreVersion: String?
@@ -167,6 +176,7 @@ final class HerdrCoreController {
     func stop() {
         guard !didEnd else { return }
         didEnd = true
+        link.confirm()
         tabsModel?.finishProjectionRestore(owner: gatewayUUID)
         releaseKeepPendingInput()
         connectTask?.cancel()
@@ -406,10 +416,39 @@ final class HerdrCoreController {
     }
 
     private func applicationDidBecomeActive() {
-        if channel == nil, !didEnd {
+        guard !didEnd else { return }
+        guard channel != nil else {
+            link.suspect(.reconnecting, resuming: true)
             retryNow()
-        } else {
-            updateFocus(appActive: true)
+            return
+        }
+        updateFocus(appActive: true)
+        verifyConnection()
+    }
+
+    /// The gateway's session was replaced and is ready to carry the channel.
+    func gatewayDidReconnect() {
+        guard case .reconnecting = phase else { return }
+        retryNow()
+    }
+
+    /// Asks the core for anything and waits: the channel shares the gateway's
+    /// connection, so opening another would not get through sooner.
+    private func verifyConnection() {
+        guard isActive, let channel else { return }
+        link.verify(isCurrent: { [weak self] in self?.isActive == true && self?.channel === channel }) {
+            do {
+                _ = try await channel.request(
+                    "templates.list", HerdrCore.EmptyParams(), as: HerdrCore.TemplatesResult.self, timeout: .seconds(5))
+                return .answered
+            } catch HerdrCoreError.timedOut {
+                return .waiting
+            } catch HerdrCoreError.closed {
+                return .lost
+            } catch {
+                // A core without the method still answered.
+                return .answered
+            }
         }
     }
 

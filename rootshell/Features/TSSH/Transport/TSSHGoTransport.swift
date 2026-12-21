@@ -190,7 +190,17 @@ final class TrzszGoTransport: NSObject {
     }
 
     private nonisolated let backgroundedOutputBuffer = BoundedDataBuffer(capacity: 1024 * 1024)
-    private nonisolated let deferredCallbackEvents = OSAllocatedUnfairLock<[DeferredCallbackEvent]>(initialState: [])
+
+    private nonisolated struct DeferredCallbacks: Sendable {
+        var events: [DeferredCallbackEvent] = []
+        /// Set for the session's foreground hold. The session ignores errors
+        /// and exits while it settles, so one delivered then would be lost.
+        var isHeld = false
+    }
+
+    /// One lock for the hold and the queue: an event that saw the hold is in
+    /// the queue before the drain that ends the hold can take it.
+    private nonisolated let deferredCallbacks = OSAllocatedUnfairLock(initialState: DeferredCallbacks())
     private nonisolated static let foregroundReplayChunkBytes = 64 * 1024
 
     /// Lifecycle observability: tracks whether the previous emit was buffered
@@ -480,10 +490,7 @@ final class TrzszGoTransport: NSObject {
     nonisolated func deferGoCallbackEvent(_ event: DeferredCallbackEvent) {
         // Buffer when backgrounded; the foreground hold flushes the queue
         // after the scene-update transaction has committed.
-        if Ghostty.isAppBackgroundedAtomic {
-            bufferDeferredCallbackEvent(event)
-            return
-        }
+        if bufferCallbackEventIfDeferring(event) { return }
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -494,20 +501,25 @@ final class TrzszGoTransport: NSObject {
             // the body invalidations that mutation triggers across many
             // sessions, that contributes to FrontBoard scene-update wedges
             // (0x8BADF00D) on flaky-network tssh resumes.
-            if Ghostty.isAppBackgroundedAtomic {
-                self.bufferDeferredCallbackEvent(event)
-                return
-            }
+            if self.bufferCallbackEventIfDeferring(event) { return }
             self.handleDeferredCallbackEvent(event)
         }
     }
 
-    private nonisolated func bufferDeferredCallbackEvent(_ event: DeferredCallbackEvent) {
-        deferredCallbackEvents.withLock {
-            if $0.count >= 32 {
-                $0.removeFirst()
+    /// Holds errors and exits until `flushBackgroundedCallbacks()`.
+    func holdCallbackEvents() {
+        deferredCallbacks.withLock { $0.isHeld = true }
+    }
+
+    /// Decides and appends in one step; false means deliver it now.
+    private nonisolated func bufferCallbackEventIfDeferring(_ event: DeferredCallbackEvent) -> Bool {
+        deferredCallbacks.withLock {
+            guard $0.isHeld || Ghostty.isAppBackgroundedAtomic else { return false }
+            if $0.events.count >= 32 {
+                $0.events.removeFirst()
             }
-            $0.append(event)
+            $0.events.append(event)
+            return true
         }
     }
 
@@ -554,10 +566,9 @@ final class TrzszGoTransport: NSObject {
         deliverPendingDiscardIfAny()
         flushBackgroundedOutput()
 
-        let events = deferredCallbackEvents.withLock { events -> [DeferredCallbackEvent] in
-            let captured = events
-            events.removeAll()
-            return captured
+        let events = deferredCallbacks.withLock { deferred -> [DeferredCallbackEvent] in
+            defer { deferred = DeferredCallbacks() }
+            return deferred.events
         }
         for event in events {
             handleDeferredCallbackEvent(event)

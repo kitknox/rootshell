@@ -25,14 +25,8 @@ struct MoshRoamBannerView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
-            // "R" badge for roam indicator (stays at top when text wraps)
-            Text("R")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(.secondary.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+            // Stays at top when text wraps
+            indicator
 
             // Message and hole-punch indicator in a flexible layout
             VStack(alignment: .leading, spacing: 4) {
@@ -70,6 +64,29 @@ struct MoshRoamBannerView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: maxWidth)
         .bannerBackground()
+    }
+
+    @ViewBuilder
+    private var indicator: some View {
+        switch state.indicator {
+        case .roamBadge:
+            Text("R")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(.secondary.opacity(0.15))
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+        case .progress:
+            ProgressView()
+                .controlSize(.mini)
+                .accessibilityHidden(true)
+        case .warning, .offline:
+            Image(systemName: state.indicator == .offline ? "wifi.slash" : "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
     }
 }
 

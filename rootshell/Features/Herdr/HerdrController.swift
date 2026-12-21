@@ -252,6 +252,8 @@ final class HerdrController {
     var focusWatchdog: Task<Void, Never>?
     var gatewayTabID: UUID?
 
+    private(set) lazy var link = MultiplexerLinkMonitor(gatewayUUID: gatewayUUID) { "herdr" }
+
     // MARK: - Lifecycle
 
     private init?(gateway: Ghostty.TerminalView, tabsModel: TabsModel, sessionName: String?) {
@@ -589,6 +591,7 @@ final class HerdrController {
             }
             isActive = true
             connectionError = nil
+            link.confirm()
             refreshPushRouteIdentity()
             applySnapshot(snapshot, preservingAgentUpdatesAfter: statusRevision, directoryToken: directoryToken)
             subscribeAgentStatus()
@@ -766,8 +769,9 @@ final class HerdrController {
             stop()
             return
         }
+        link.suspect(.reconnecting)
         reconnectAttempt += 1
-        let delay = min(30.0, pow(2.0, Double(min(reconnectAttempt, 5))))
+        let delay = min(30.0, pow(2.0, Double(min(reconnectAttempt, 6) - 1)))
         Self.logger.info("herdr control reconnect in \(delay)s (attempt \(self.reconnectAttempt))")
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
@@ -780,6 +784,19 @@ final class HerdrController {
             }
             self.connect()
         }
+    }
+
+    /// The gateway's session was replaced and is ready to carry the stream.
+    func gatewayDidReconnect() {
+        guard !didEnd, mode == .raw, channel == nil else { return }
+        reconnectNow()
+    }
+
+    private func reconnectNow() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        connect()
     }
 
     /// The app came back to the foreground: verify the stream is alive.
@@ -797,10 +814,9 @@ final class HerdrController {
             }
             return
         }
-        if channel == nil {
-            reconnectTask?.cancel()
-            reconnectTask = nil
-            connect()
+        guard let channel else {
+            link.suspect(.reconnecting, resuming: true)
+            reconnectNow()
             return
         }
         for terminalId in attachIds.keys {
@@ -811,21 +827,17 @@ final class HerdrController {
         // An idle application's last title may have arrived while Ghostty's
         // background gate discarded callbacks, with no further OSC to replay.
         refreshTopology()
-        Task { [weak self] in
-            guard let self, let channel = self.channel else { return }
-            // Each retry waits out a full timeout. A new background cycle
-            // hands the stream back to the health ping. Not the Ghostty
-            // atomic: it stays set until the foreground drain finishes.
-            while self.channel === channel, UIApplication.shared.applicationState != .background {
-                do {
-                    try await channel.request("ping", HerdrControl.EmptyParams(), timeout: .seconds(5))
-                    return
-                } catch {
-                    guard self.channel === channel else { return }
-                    if self.pingTimedOutDuringTransportOutage(error) { continue }
-                    await self.streamDidFail(channel, error: error)
-                    return
-                }
+        // Each retry waits out a full timeout. A new background cycle hands
+        // the stream back to the health ping.
+        link.verify(isCurrent: { [weak self] in self?.isActive == true && self?.channel === channel }) { [weak self] in
+            do {
+                try await channel.request("ping", HerdrControl.EmptyParams(), timeout: .seconds(5))
+                return .answered
+            } catch {
+                guard let self, self.channel === channel else { return .lost }
+                if self.pingTimedOutDuringTransportOutage(error) { return .waiting }
+                await self.streamDidFail(channel, error: error)
+                return .lost
             }
         }
     }
@@ -919,6 +931,7 @@ final class HerdrController {
         guard !didEnd else { return }
         didEnd = true
         isActive = false
+        link.confirm()
         weakTabsModel?.finishHerdrRestore(owner: gatewayUUID)
         cancelNewTabRequests()
         healthTask?.cancel()

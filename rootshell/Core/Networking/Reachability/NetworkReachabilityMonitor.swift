@@ -29,6 +29,10 @@ final class NetworkReachabilityMonitor: ObservableObject {
     /// Whether the device currently has network connectivity
     @Published private(set) var isConnected: Bool = true
 
+    /// The system has no usable network at all. Narrower than `!isConnected`,
+    /// which also covers a path that a connection attempt could bring up.
+    @Published private(set) var isOffline: Bool = false
+
     /// The type of network connection (wifi, cellular, wired, etc.)
     @Published private(set) var connectionType: ConnectionType = .unknown
 
@@ -539,6 +543,8 @@ final class NetworkReachabilityMonitor: ObservableObject {
         // anything and the cascade dies at the source.
         let nowConnected = path.status == .satisfied
         if isConnected != nowConnected { isConnected = nowConnected }
+        let nowOffline = path.status == .unsatisfied
+        if isOffline != nowOffline { isOffline = nowOffline }
 
         let newType = determineConnectionType(from: path)
         if connectionType != newType { connectionType = newType }

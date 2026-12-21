@@ -10,6 +10,7 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import Combine
 import Foundation
 import GhosttyKit
 import os
@@ -126,7 +127,18 @@ final class RexController {
         case failed(String)
     }
 
-    private(set) var phase: Phase = .connecting
+    private(set) var phase: Phase = .connecting {
+        didSet {
+            switch phase {
+            case .connected: link.confirm()
+            case .connecting, .reconnecting: link.suspect(.reconnecting)
+            case .failed: link.fail()
+            }
+        }
+    }
+    @ObservationIgnored private(set) lazy var link = MultiplexerLinkMonitor(gatewayUUID: gatewayUUID) { [weak self] in
+        self?.serverKind.name ?? RexServerKind.rex.name
+    }
     private(set) var serverName: String
     /// Every session on the server, in its order.
     private(set) var sessionList = RexSessionList() {
@@ -418,6 +430,7 @@ final class RexController {
     func stop() {
         guard !didEnd else { return }
         didEnd = true
+        link.confirm()
         tabsModel?.finishProjectionRestore(owner: gatewayUUID)
         generation = UUID()
         resetSessionRequests()
@@ -437,6 +450,7 @@ final class RexController {
         pruneAll()
         for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
         lifecycleObservers.removeAll()
+        connectivityCancellable = nil
         Self.controllers.removeValue(forKey: gatewayUUID)
         // The carrying shell outlives the connection: it regroups by host,
         // or with another Rex connection a split of it still carries.
@@ -453,9 +467,13 @@ final class RexController {
     }
 
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var connectivityCancellable: AnyCancellable?
 
     private func installLifecycleObservers() {
         let center = NotificationCenter.default
+        connectivityCancellable = NetworkReachabilityMonitor.shared.connectivityRestored
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.linkDidReturn() }
         lifecycleObservers.append(center.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -488,14 +506,48 @@ final class RexController {
         case .reconnecting:
             // Coming back to the app is not the user asking for a server.
             // A second signal for the same resume leaves its attempt alone.
+            if resuming {
+                reconnectAttempt = 0
+                link.suspect(.reconnecting, resuming: true)
+            }
             if resuming || !isConnecting { reconnectNow() }
         case .connecting:
             // The first attempt can stall the same way, and offers no retry.
             if resuming { reconnectNow() }
         case .connected:
             attachPendingPanes()
+            if resuming { verifyConnection() }
         case .failed:
             break
+        }
+    }
+
+    /// The network is back, or the terminal pane's session was replaced: what
+    /// carries this works again, so the backoff has nothing to wait for.
+    func linkDidReturn() {
+        guard !didEnd, case .reconnecting = phase else { return }
+        reconnectAttempt = 0
+        reconnectNow()
+    }
+
+    private func verifyConnection() {
+        guard isActive, let channel else { return }
+        link.verify(isCurrent: { [weak self] in self?.isActive == true && self?.channel === channel }) { [weak self] in
+            do {
+                _ = try await channel.request(
+                    "server.status", RexEmptyPayload(), as: RexServerStatus.self, timeout: .seconds(5))
+                return .answered
+            } catch RexError.timedOut {
+                // Over a pane's own connection a new stream would wait on
+                // the same link; tssh delivers this one once it is back.
+                if self?.gatewayTerminal != nil { return .waiting }
+                channel.abort()
+                return .lost
+            } catch RexError.closed {
+                return .lost
+            } catch {
+                return .answered
+            }
         }
     }
 

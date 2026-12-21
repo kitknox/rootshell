@@ -24,6 +24,7 @@ extension HerdrController {
         guard mode == .raw, !didEnd else { return }
         resetPushRouteIdentity()
         mode = .legacy
+        link.confirm()
         legacyFallbackForced = forced
         isActive = false
         connectionError = nil

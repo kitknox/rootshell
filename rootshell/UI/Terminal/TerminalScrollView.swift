@@ -427,6 +427,16 @@ extension Ghostty {
     /// Last banner state received during grace period (for replay after grace expires)
     private var suppressedBannerState: MoshRoamBannerState?
 
+    /// The transport's own banner. It takes precedence over the multiplexer's:
+    /// a link that is down explains a control connection that is not answering.
+    private var transportBannerState: MoshRoamBannerState?
+
+    /// Offered with the transport's banner only.
+    private var rebuildTransportAction: (() -> Void)?
+
+    private var isNetworkOffline = false
+    private var offlineCancellable: AnyCancellable?
+
     // MARK: - Initialization
 
     init(terminalView: TerminalView) {
@@ -1317,6 +1327,25 @@ extension Ghostty {
         }
         observers.append(sessionObserver)
 
+        offlineCancellable = NetworkReachabilityMonitor.shared.$isOffline
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isOffline in
+                guard let self, self.isNetworkOffline != isOffline else { return }
+                self.isNetworkOffline = isOffline
+                self.presentCurrentBanner()
+            }
+
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .multiplexerLinkDidChange, object: nil, queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated {
+                guard let self, let gateway = notification.object as? UUID,
+                      gateway == self.projectedGatewayUUID else { return }
+                self.presentCurrentBanner()
+            }
+        })
+
         #if !targetEnvironment(macCatalyst)
         // Listen for embedded Mosh/tssh session changes (from local shell)
         for name in [Notification.Name.ghosttyEmbeddedMoshSessionDidChange, .ghosttyEmbeddedTrzszSessionDidChange] {
@@ -1370,15 +1399,17 @@ extension Ghostty {
 
         // Seed buffer with the currently displayed state so it can be replayed
         // if the session doesn't re-emit during grace (e.g. Trzsz .connectionLost).
-        suppressedBannerState = roamBannerHostView?.currentState
+        suppressedBannerState = transportBannerState
 
-        // Hide any currently visible banner directly on the host view.
         // We bypass updateRoamBanner(state: nil) here because its grace-period
         // nil branch would clear the suppressedBannerState we just seeded.
-        roamBannerHostView?.update(state: nil)
+        transportBannerState = nil
+        presentCurrentBanner()
 
         foregroundBannerGraceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(3.5))
+            // Just past TrzszSession's foreground hold, so a stale state is
+            // corrected before it would be replayed.
+            try? await Task.sleep(for: .seconds(1.75))
             guard let self, !Task.isCancelled else { return }
             self.foregroundBannerGraceActive = false
             let stateToReplay = self.suppressedBannerState
@@ -1426,6 +1457,7 @@ extension Ghostty {
         // Cancel existing observer
         roamBannerCancellable?.cancel()
         roamBannerCancellable = nil
+        rebuildTransportAction = nil
 
         // Reset foreground grace state on session change
         foregroundBannerGraceTask?.cancel()
@@ -1516,12 +1548,14 @@ extension Ghostty {
                         isReplyTimeout: false
                     )
                 }
-                self?.updateRoamBanner(state: moshState)
-                if trzszSession?.canRebuildJumpConnection == true {
-                    self?.roamBannerHostView?.rebuildJumpConnection = { [weak trzszSession] in
+                if moshState != nil, trzszSession?.canRebuildJumpConnection == true {
+                    self?.rebuildTransportAction = { [weak trzszSession] in
                         trzszSession?.rebuildJumpConnection()
                     }
+                } else {
+                    self?.rebuildTransportAction = nil
                 }
+                self?.updateRoamBanner(state: moshState)
             }
     }
 
@@ -1545,6 +1579,49 @@ extension Ghostty {
                 suppressedBannerState = nil
             }
         }
+
+        transportBannerState = state
+        presentCurrentBanner()
+    }
+
+    /// The control connection of the multiplexer this pane is projected from.
+    private var multiplexerLink: MultiplexerLinkMonitor? {
+        if let binding = terminalView.tmuxPaneBinding {
+            return TmuxWindowRegistry.gatewayView(ownerTerminalUUID: binding.parentUUID)?.tmuxController?.link
+        }
+        if let binding = terminalView.herdrPaneBinding {
+            return HerdrController.controller(forGateway: binding.gatewayUUID)?.link
+        }
+        if let binding = terminalView.herdrCorePaneBinding {
+            return HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.link
+        }
+        if let binding = terminalView.rexPaneBinding {
+            return RexController.controller(forGateway: binding.gatewayUUID)?.link
+        }
+        return nil
+    }
+
+    /// Whether what this pane shows comes from another machine.
+    private var dependsOnNetwork: Bool {
+        if let binding = terminalView.rexPaneBinding,
+           let controller = RexController.controller(forGateway: binding.gatewayUUID),
+           controller.gatewayTerminal == nil {
+            return !controller.endpoint.isLocal
+        }
+        guard let source = roamBannerSourceView else { return false }
+        // A local shell depends on it only while something remote runs in it.
+        if let shell = source.session as? EmbeddedConnectionConfigProviding {
+            return shell.activeEmbeddedConnectionConfig != nil
+        }
+        // The configuration, not the session: a remote tab keeps needing the
+        // network after its session is cleared.
+        if case .local = source.connectionConfig { return false }
+        return true
+    }
+
+    private func presentCurrentBanner() {
+        let showsOffline = isNetworkOffline && dependsOnNetwork
+        let state = showsOffline ? .offline : transportBannerState ?? multiplexerLink?.banner
 
         if state != nil && roamBannerHostView == nil {
             // Create banner host view
@@ -1571,6 +1648,10 @@ extension Ghostty {
         }
 
         roamBannerHostView?.update(state: state)
+        let rebuild = showsOffline || transportBannerState == nil ? nil : rebuildTransportAction
+        if rebuild != nil || roamBannerHostView?.rebuildJumpConnection != nil {
+            roamBannerHostView?.rebuildJumpConnection = rebuild
+        }
         refreshAuthBannerCardTopConstraint()
 
         // Remove host view when state is nil (after animation completes)

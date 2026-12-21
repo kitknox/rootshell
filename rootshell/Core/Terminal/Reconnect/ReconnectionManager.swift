@@ -362,16 +362,14 @@ public final class ReconnectionManager: ObservableObject {
         Self.logger.info("Resuming reconnection")
         isPaused = false
 
-        // If we were waiting, restart the loop
-        if case .waitingToReconnect = state {
-            startReconnectionLoop()
-        } else if case .disconnected = state {
-            startReconnectionLoop()
-        } else if case .reconnecting = state {
-            // pause() cancelled the loop mid-attempt and the attempt's
-            // outcome was discarded, leaving this state behind. Restart
-            // here or nothing ever will.
-            startReconnectionLoop()
+        switch state {
+        case .waitingToReconnect, .disconnected, .reconnecting:
+            // `.reconnecting` too: pause() cancelled the loop mid-attempt, and
+            // nothing else restarts it. The user is back and waiting, so dial
+            // now with a fresh budget instead of sitting out the old backoff.
+            manualReconnect(immediate: true)
+        case .idle, .connected, .failed, .manualReconnectRequired:
+            break
         }
     }
 
