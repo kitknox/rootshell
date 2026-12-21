@@ -83,7 +83,7 @@ struct HSSMatchResult {
     /// Returns nil only if the index is out of bounds (group doesn't exist in pattern)
     /// Returns empty string if the group exists but didn't participate in the match (optional group)
     func captureGroup(_ index: Int) -> String? {
-        guard index < match.numberOfRanges else { return nil }
+        guard index >= 0, index < match.numberOfRanges else { return nil }
         let range = match.range(at: index)
         // Optional groups that didn't match have NSNotFound - return empty string
         guard range.location != NSNotFound else { return "" }

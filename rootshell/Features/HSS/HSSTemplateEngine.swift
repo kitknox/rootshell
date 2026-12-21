@@ -354,7 +354,7 @@ class HSSTemplateEngine {
         for part in keyParts {
             if let dict = current as? [String: Any], let next = dict[part] {
                 current = next
-            } else if let array = current as? [Any], let index = Int(part), index < array.count {
+            } else if let array = current as? [Any], let index = Int(part), array.indices.contains(index) {
                 current = array[index]
             } else {
                 throw HSSError.externalKeyNotFound(path: path, key: key)
