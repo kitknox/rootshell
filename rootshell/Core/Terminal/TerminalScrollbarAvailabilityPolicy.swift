@@ -48,6 +48,44 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
         distance > liveEdgeTolerance ? distance : 0
     }
 
+    /// A tap can reverse the slide before the swipe animation has finished.
+    /// Keep the expanded grid until the last frame of the return.
+    struct AppKeyboardSlide {
+        let start: TimeInterval
+        let initialFraction: CGFloat
+        let hiding: Bool
+
+        private let duration: TimeInterval
+        private let slope: CGFloat
+
+        // Project the pan with the same deceleration and halfway threshold
+        // as scrollback. Terminal scroll gain never affects keyboard travel.
+        init(start: TimeInterval, initialFraction: CGFloat, releaseVelocity: CGFloat,
+             height: CGFloat, decelerationRate: CGFloat) {
+            self.start = start
+            self.initialFraction = initialFraction
+            let depth = initialFraction * height
+            let projected = depth + releaseVelocity / 1000 * decelerationRate / (1 - decelerationRate)
+            hiding = projected >= height / 2
+            let distance = hiding ? height - depth : depth
+            let speed = max(0, hiding ? releaseVelocity : -releaseVelocity)
+            // Limit the initial tangent to keep the cubic monotone. Shorten
+            // the coast for a fast flick that would otherwise overshoot.
+            let settle = 0.36 + 0.2 * distance / height
+            duration = distance <= liveEdgeTolerance ? 0 : Double(speed > 0 ? min(settle, 3 * distance / speed) : settle)
+            slope = distance > 0 ? min(3, speed * CGFloat(duration) / distance) : 0
+        }
+
+        func sample(at time: TimeInterval, reduceMotion: Bool) -> (fraction: CGFloat, finished: Bool) {
+            let elapsed = max(0, time - start)
+            let target: CGFloat = hiding ? 1 : 0
+            guard !reduceMotion, elapsed < duration else { return (target, true) }
+            let t = CGFloat(elapsed / duration)
+            let progress = t * t * (3 - 2 * t) + slope * t * (1 - t) * (1 - t)
+            return (initialFraction + (target - initialFraction) * progress, false)
+        }
+    }
+
     /// The top of short history can be reached before the keyboard has
     /// travelled its full height. Both pans and bindings settle there.
     static func revealLimit(range: ClosedRange<CGFloat>, underlap: CGFloat) -> CGFloat {

@@ -1103,6 +1103,11 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     private func touchKeyboardSettingsDidChange() {
+        if !SettingsStore.shared.value(Settings.KeyboardToolbar.hideInFullScreenApps),
+           let pane = (host?.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView,
+           pane.fullScreenKeyboardHidden {
+            pane.stopKeyboardParking()
+        }
         let resize = SettingsStore.shared.value(Settings.KeyboardToolbar.resizeGridInScrollback)
         if resizeGridInScrollback != resize {
             resizeGridInScrollback = resize

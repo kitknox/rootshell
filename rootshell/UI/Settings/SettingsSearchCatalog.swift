@@ -866,6 +866,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["toolbar", "hardware keyboard", "docked"], available: isTouch),
             row("keyboard-hide-in-scrollback", String(localized: "Hide Keyboard in Scrollback"), in: .terminal, icon: "keyboard.chevron.compact.down",
                 keywords: ["scrollback", "scroll", "slide", "dismiss", "keyboard", "toolbar"], available: isTouch),
+            row("keyboard-hide-in-full-screen-apps", String(localized: "Hide Keyboard in Full-Screen Apps"), in: .terminal, icon: "rectangle.expand.vertical",
+                keywords: ["swipe", "scroll", "resize", "grid", "keyboard", "vim", "tmux"], available: isTouch),
             row("keyboard-resize-grid-in-scrollback", String(localized: "Resize Grid with Keyboard"), in: .terminal, icon: "arrow.up.and.down.square",
                 keywords: ["scrollback", "rows", "resize", "grid", "keyboard"], available: isTouch),
             row("key-repeat-delay", String(localized: "Delay Until Repeat"), in: .keyRepeat, icon: "timer",

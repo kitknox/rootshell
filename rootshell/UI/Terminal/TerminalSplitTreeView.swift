@@ -822,7 +822,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
         if focusChanged, let previous = self.focusedPane,
            let wrapper = attachedContainers[ObjectIdentifier(previous)] as? Ghostty.TerminalScrollView,
-           wrapper.keyboardParked {
+           wrapper.keyboardParked || wrapper.fullScreenKeyboardHidden {
             wrapper.stopKeyboardParking()
         }
         self.tree = tree

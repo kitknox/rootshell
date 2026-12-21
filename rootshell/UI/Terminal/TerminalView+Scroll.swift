@@ -302,6 +302,9 @@ extension Ghostty.TerminalView {
     /// Handle single-finger scroll in capture mode when scroll mode is enabled
     /// Same momentum physics as handleTwoFingerScroll but triggered by single-finger pan
     @objc func handleCaptureScrollPan(_ gesture: UIPanGestureRecognizer) {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        enclosingTerminalScrollView?.trackAppScroll(gesture)
+        #endif
         switch gesture.state {
         case .began:
             interruptMomentumAnimation()
@@ -1162,6 +1165,9 @@ extension Ghostty.TerminalView {
     /// Uses gesture-based momentum since touch gestures have proper began/ended states
     /// Allows single-finger touches to reach terminal for tmux dividers/selection
     @objc private func handleTwoFingerScroll(_ gesture: UIPanGestureRecognizer) {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        enclosingTerminalScrollView?.trackAppScroll(gesture)
+        #endif
         switch gesture.state {
         case .began:
             // Just interrupt animation, don't reset velocity

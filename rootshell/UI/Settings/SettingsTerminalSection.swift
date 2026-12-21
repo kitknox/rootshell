@@ -156,6 +156,14 @@ struct SettingsTerminalSection: View {
                 icon: "arrow.up.and.down.square"
             )
             .themedRow()
+
+            SettingDescribedToggle(
+                Settings.KeyboardToolbar.hideInFullScreenApps,
+                title: "Hide Keyboard in Full-Screen Apps",
+                description: "Swipe down to hide the keyboard and tap to bring it back. The app receives both gestures and the grid always resizes.",
+                icon: "rectangle.expand.vertical"
+            )
+            .themedRow()
         }
         #endif
 

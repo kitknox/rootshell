@@ -1,6 +1,45 @@
 import XCTest
 
 final class TerminalScrollbarAvailabilityTests: XCTestCase {
+    private func slide(from depth: CGFloat, velocity: CGFloat) -> TerminalScrollbarAvailabilityPolicy.AppKeyboardSlide {
+        .init(start: 0, initialFraction: depth / 300, releaseVelocity: velocity, height: 300, decelerationRate: 0.998)
+    }
+
+    func testAppKeyboardProjectsMomentumAcrossHalfwayPoint() {
+        XCTAssertFalse(slide(from: 60, velocity: 100).hiding)
+        XCTAssertTrue(slide(from: 60, velocity: 250).hiding)
+        XCTAssertTrue(slide(from: 160, velocity: 0).hiding)
+        XCTAssertFalse(slide(from: 200, velocity: -200).hiding)
+    }
+
+    func testAppKeyboardCoastContinuesAtReleaseSpeed() {
+        let slow = slide(from: 90, velocity: 200)
+        let fast = slide(from: 90, velocity: 800)
+        XCTAssertEqual(slow.sample(at: 0, reduceMotion: false).fraction, 0.3)
+        let first = slow.sample(at: 0.001, reduceMotion: false)
+        XCTAssertEqual((first.fraction - 0.3) * 300 / 0.001, 200, accuracy: 3)
+        XCTAssertLessThan(slow.sample(at: 0.12, reduceMotion: false).fraction,
+                          fast.sample(at: 0.12, reduceMotion: false).fraction)
+        XCTAssertFalse(slow.sample(at: 0.24, reduceMotion: false).finished)
+    }
+
+    func testAppKeyboardSettlesWithoutOvershooting() {
+        for velocity: CGFloat in [-4000, -300, 0, 300, 4000] {
+            let slide = slide(from: 180, velocity: velocity)
+            var previous: CGFloat = 0.6
+            for frame in 0...60 {
+                let sample = slide.sample(at: Double(frame) / 60, reduceMotion: false)
+                XCTAssertTrue((0...1).contains(sample.fraction))
+                XCTAssertTrue(slide.hiding ? sample.fraction >= previous : sample.fraction <= previous)
+                previous = sample.fraction
+            }
+            let reduced = slide.sample(at: 0, reduceMotion: true)
+            XCTAssertTrue(reduced.finished)
+            XCTAssertEqual(reduced.fraction, slide.hiding ? 1 : 0)
+            XCTAssertEqual(previous, reduced.fraction)
+        }
+    }
+
     func testIndicatorTracksKeyboardInBothDirections() {
         let depths: [CGFloat] = [0, 75.5, 300, 300, 120, 0]
         XCTAssertEqual(depths.map {

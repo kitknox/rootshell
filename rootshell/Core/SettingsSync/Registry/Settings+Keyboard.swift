@@ -196,6 +196,10 @@ nonisolated extension Settings {
             "keyboardToolbarHideInScrollback", default: true, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "keyboard-toolbar-hide-in-scrollback",
             title: String(localized: "Hide Keyboard in Scrollback", comment: "Setting title"))
+        static let hideInFullScreenApps = SettingKey(
+            "keyboardToolbarHideInFullScreenApps", default: true, group: .keyboardToolbar, policy: .localByDefault,
+            configKey: "keyboard-toolbar-hide-in-full-screen-apps",
+            title: String(localized: "Hide Keyboard in Full-Screen Apps", comment: "Setting title"))
         static let resizeGridInScrollback = SettingKey(
             "keyboardToolbarResizeGridInScrollback", default: false, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "keyboard-toolbar-resize-grid-in-scrollback",
@@ -312,7 +316,7 @@ nonisolated extension Settings {
             minKeyWidthPhone.erased, minKeyWidthPad.erased, minKeyWidthDuoInner.erased, minKeyWidthDuoFront.erased,
             persistent.erased, showWithHardwareKeyboard.erased, arrowJoystickMode.erased,
             remoteScreenStripExpanded.erased, glassBarWithTerminalKeyboard.erased, hideInScrollback.erased,
-            resizeGridInScrollback.erased,
+            resizeGridInScrollback.erased, hideInFullScreenApps.erased,
         ]
 
         /// The key holding a context's layout.

@@ -71,7 +71,7 @@ extension Ghostty.TerminalView {
         // Skip for pencil taps: reloading input views during a pencil
         // interaction summons the system's minimized-keyboard pill, and the
         // pencil never types.
-        if !lastContextMenuTriggerWasPencil {
+        if !lastContextMenuTriggerWasPencil, enclosingTerminalScrollView?.fullScreenKeyboardHidden != true {
             reloadInputViews()
         }
         if let state = herdrEndpointPane, !isMouseCaptured, lastContextMenuTriggerWasFinger {
@@ -2315,15 +2315,19 @@ extension Ghostty.TerminalView {
         }
     }
 
-    @discardableResult
+    private func isCaptureTap(_ touch: UITouch, event: UIEvent?) -> Bool {
+        guard let start = captureTapStartPoint, !captureTapInvalidated,
+              !captureTapSuppressedForMomentum, touch.type == .direct,
+              touch.timestamp - captureTapStartTimestamp <= Self.captureTapMaxDuration,
+              event?.allTouches?.contains(where: { $0.phase != .ended && $0.phase != .cancelled }) != true
+        else { return false }
+        let point = touch.location(in: self)
+        return hypot(point.x - start.x, point.y - start.y) <= Self.captureTapMaxMovement
+    }
+
     private func finishCaptureTapCandidate(_ touch: UITouch, event: UIEvent?) -> Bool {
         defer { cancelCaptureTapCandidate() }
-
-        guard let startPoint = captureTapStartPoint,
-              !captureTapInvalidated,
-              !captureTapSuppressedForMomentum,
-              touch.type == .direct,
-              isTouchScrollMode,
+        guard isCaptureTap(touch, event: event), isTouchScrollMode,
               !mousePressed,
               let surface = surface,
               ghostty_surface_mouse_captured(surface)
@@ -2331,19 +2335,7 @@ extension Ghostty.TerminalView {
             return false
         }
 
-        let allTouches = event?.allTouches ?? Set([touch])
-        let remainingTouches = allTouches.filter { $0.phase != .ended && $0.phase != .cancelled }
-        guard remainingTouches.isEmpty else { return false }
-
         let point = touch.location(in: self)
-        let distance = hypot(point.x - startPoint.x, point.y - startPoint.y)
-        let duration = touch.timestamp - captureTapStartTimestamp
-        guard distance <= Self.captureTapMaxMovement,
-              duration <= Self.captureTapMaxDuration
-        else {
-            return false
-        }
-
         cancelMomentumScrolling()
         handleMouseDown(at: point, isRightClick: false)
         guard mousePressed, Self.pressedMouseButton == GHOSTTY_MOUSE_LEFT else {
@@ -2472,10 +2464,13 @@ extension Ghostty.TerminalView {
                 if isTouchScrollMode {
                     beginCaptureTapCandidate(
                         touch,
-                        suppressForMomentum: cancelledMomentumForTouch
+                        suppressForMomentum: cancelledMomentumForTouch && enclosingTerminalScrollView?.fullScreenKeyboardHidden != true
                     )
                     super.touchesBegan(touches, with: event)
                     return
+                }
+                if enclosingTerminalScrollView?.fullScreenKeyboardHidden == true {
+                    beginCaptureTapCandidate(touch, suppressForMomentum: false)
                 }
                 let point = touch.location(in: self)
                 handleMouseDown(at: point, isRightClick: false)
@@ -2587,7 +2582,13 @@ extension Ghostty.TerminalView {
             // Only send mouse up if we didn't cancel the drag (converted to scroll)
             if !mouseDownCancelled {
                 handleMouseUp(at: point)
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                if isCaptureTap(touch, event: event) {
+                    enclosingTerminalScrollView?.restoreAppKeyboard()
+                }
+                #endif
             }
+            cancelCaptureTapCandidate()
             hideSelectionMagnifier()
             fingerDragActive = false
             mouseDownCancelled = false
@@ -2595,7 +2596,11 @@ extension Ghostty.TerminalView {
         }
 
         if touch.type == .direct {
-            _ = finishCaptureTapCandidate(touch, event: event)
+            if finishCaptureTapCandidate(touch, event: event) {
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                enclosingTerminalScrollView?.restoreAppKeyboard()
+                #endif
+            }
         }
 
         // Clear cancelled state when all fingers lift
