@@ -187,7 +187,9 @@ enum GitBlame: GitSubcommand {
             fileContents = contents
         }
 
-        let lines = fileContents.components(separatedBy: "\n")
+        var lines = fileContents.components(separatedBy: "\n")
+        // A trailing newline ends the last line; it does not start another.
+        if lines.last == "" { lines.removeLast() }
 
         var out = GitOutput(write: output)
 
@@ -198,6 +200,12 @@ enum GitBlame: GitSubcommand {
         // Determine line range to display
         let displayStart = startLine > 0 ? Int(startLine) : 1
         let displayEnd = endLine > 0 ? min(Int(endLine), lines.count) : lines.count
+        // The range comes from committed line numbers; the working file may be shorter.
+        guard startLine == 0 || displayStart <= displayEnd else {
+            let noun = lines.count == 1 ? "line" : "lines"
+            output(GitStyle.fg(GitStyle.errorColor, "fatal: file '\(filePath)' has only \(lines.count) \(noun)\r\n"))
+            return 1
+        }
 
         // Calculate max line number width for alignment
         let lineNumWidth = String(displayEnd).count
