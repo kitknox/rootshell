@@ -77,14 +77,20 @@ final class RFDirectory {
         clampCursor()
     }
 
+    private var hasAppliedGitStatus = false
+
     /// Update git status for entries matching the status dictionary.
     func applyGitStatus(_ statusMap: [String: RFGitFileStatus]) {
-        for i in allEntries.indices {
-            let name = allEntries[i].name
-            allEntries[i].gitStatus = statusMap[name]
+        // A cached directory may still have badges to clear when the repo becomes clean.
+        guard !statusMap.isEmpty || hasAppliedGitStatus else { return }
+
+        // Assign once so allEntries.didSet only refilters once.
+        var updated = allEntries
+        for i in updated.indices {
+            updated[i].gitStatus = statusMap[updated[i].name]
         }
-        // Refilter to propagate to visible entries (re-sorts are already applied)
-        refilter()
+        allEntries = updated
+        hasAppliedGitStatus = !statusMap.isEmpty
     }
 
     // MARK: - Cursor Movement
