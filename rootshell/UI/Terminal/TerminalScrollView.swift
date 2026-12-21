@@ -4417,7 +4417,8 @@ extension Ghostty.TerminalScrollView: UIGestureRecognizerDelegate {
             selection.timer?.invalidate()
             selection.timer = nil
         } else if selection.timer == nil {
-            let timer = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] timer in
+            // Match Ghostty's selection_scroll_ms cadence of one row every 15 ms.
+            let timer = Timer(timeInterval: 0.015, repeats: true) { [weak self] timer in
                 MainActor.assumeIsolated {
                     guard let self, self.window != nil, self.keyboardParked,
                           self.terminalView.isActivelySelecting, let selection = self.refreshParkedSelection() else {

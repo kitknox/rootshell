@@ -4645,6 +4645,11 @@ extension Ghostty.TerminalView {
     }
 
     func updateSelectionHandlePositions() {
+        // The initial drag hides both handles. Refresh its loupe when the
+        // viewport or parked selection advances under a stationary finger.
+        if isSelecting, activeHandleDrag == nil, let point = selectionMagnifierPoint {
+            updateCaptureMagnifier(at: point)
+        }
         guard selectionHandlesVisible else { return }
 
         // While a handle is being dragged, the selection can extend past the
