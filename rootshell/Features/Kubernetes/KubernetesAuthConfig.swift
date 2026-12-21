@@ -364,8 +364,9 @@ nonisolated struct KubernetesAuthConfig: @unchecked Sendable {
         let beginMarker = "-----BEGIN \(type)-----"
         let endMarker = "-----END \(type)-----"
 
+        // Search for END after BEGIN: a bundle with a truncated first block has an END first.
         guard let beginRange = pemString.range(of: beginMarker),
-              let endRange = pemString.range(of: endMarker) else {
+              let endRange = pemString.range(of: endMarker, range: beginRange.upperBound..<pemString.endIndex) else {
             // Not PEM format, might be raw base64
             return Data(base64Encoded: pemString.replacingOccurrences(of: "\n", with: "")
                 .replacingOccurrences(of: "\r", with: "")
