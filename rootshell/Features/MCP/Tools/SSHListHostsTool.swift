@@ -31,7 +31,7 @@ struct SSHListHostsTool: MCPTool {
     @MainActor
     func execute(params: MCPToolCallParams, session: MCPSession) async throws -> MCPToolResult {
         let filter = params.stringArg("filter") ?? ""
-        let limit = params.intArg("limit") ?? 20
+        let limit = max(params.intArg("limit") ?? 20, 0) // prefix(_:) traps on negatives
 
         // Get history entries
         let historyManager = SSHConnectionHistoryManager.shared

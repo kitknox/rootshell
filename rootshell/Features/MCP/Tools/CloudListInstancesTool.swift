@@ -33,7 +33,7 @@ struct CloudListInstancesTool: MCPTool {
     func execute(params: MCPToolCallParams, session: MCPSession) async throws -> MCPToolResult {
         let filter = params.stringArg("filter") ?? ""
         let providerFilter = params.stringArg("provider")?.lowercased()
-        let limit = params.intArg("limit") ?? 20
+        let limit = max(params.intArg("limit") ?? 20, 0) // prefix(_:) traps on negatives
 
         // Get all cached instances
         var instances = CloudCacheManager.shared.allInstances
@@ -90,7 +90,7 @@ struct CloudListInstancesTool: MCPTool {
             return info
         }
 
-        if instanceList.isEmpty {
+        if instances.isEmpty {
             if !filter.isEmpty {
                 return .text("No cloud instances found matching '\(filter)'. Ensure cloud accounts are configured and instance cache is refreshed.")
             } else {
