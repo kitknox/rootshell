@@ -73,7 +73,7 @@ struct FileLanguageControls: View {
                         else { Button("Restart Server", systemImage: "arrow.clockwise", action: session.start) }
                     case .installing: Text("Installing language tools…")
                     case .starting: Text("Starting language server…")
-                    case .stopped: Button("Start Server", systemImage: "play", action: session.start)
+                    case .stopped, .paused: Button("Start Server", systemImage: "play", action: session.start)
                     case .ready:
                         Button("Diagnostics (\(session.issues.count))", systemImage: "stethoscope", action: session.problems)
                         ForEach(FileLanguageSession.Command.allCases, id: \.self) { command in
@@ -104,7 +104,7 @@ struct FileLanguageControls: View {
                     case .starting, .installing: ProgressView().controlSize(.small)
                     case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                     case .missing: Image(systemName: "chevron.left.forwardslash.chevron.right").foregroundStyle(.secondary)
-                    case .stopped: Image(systemName: "pause.circle")
+                    case .stopped, .paused: Image(systemName: "pause.circle")
                     case .ready:
                         if session.diagnosticError != nil {
                             Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)

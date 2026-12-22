@@ -209,7 +209,8 @@ final class WasmFilesystemBroker {
                         try handle?.seekToEnd()
                     }
                 } else {
-                    handle = try FileHandle(forUpdating: url)
+                    // Files without write permission still open for reading.
+                    handle = try (try? FileHandle(forUpdating: url)) ?? FileHandle(forReadingFrom: url)
                 }
             } catch {
                 runtime.replyToJS(callID: callID, payload: ["errno": Errno.EIO])

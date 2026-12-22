@@ -101,11 +101,13 @@ nonisolated struct CompilerPlan {
             var edition = "--edition=2024"
             var files = [String]()
             var check = false
+            var listsInputs = false
             var library = false
             for arg in args {
                 switch arg {
                 case "--edition=2015", "--edition=2018", "--edition=2021", "--edition=2024": edition = arg
                 case "--emit=metadata": check = true
+                case "--emit=metadata,dep-info": check = true; listsInputs = true
                 case "--crate-type=lib", "--crate-type=rlib": options.append("--crate-type=rlib"); library = true
                 case "-O", "-g", "--test": options.append(arg)
                 default:
@@ -115,16 +117,19 @@ nonisolated struct CompilerPlan {
                 }
             }
             guard files.count == 1 else { throw ToolError("Use rustc [--emit=metadata] FILE.rs [-o OUTPUT]") }
+            guard !listsInputs || output == nil else { throw ToolError("--emit=metadata,dep-info does not write an artifact") }
             let stem = (files[0] as NSString).lastPathComponent.dropLast(3)
             var result = output ?? (library ? "lib\(stem).rlib" : "\(stem).wasm")
             if check {
-                options.append("--emit=metadata")
+                if !listsInputs { options.append("--emit=metadata") }
                 if output == nil {
                     result = ".rootshell-\(UUID()).rmeta"
                     scratch.append(root.appending(path: result))
                 }
             }
-            steps = [["rustc"] + options + [edition, files[0], "-o", result]]
+            // The list of files the compiler read goes to stdout.
+            let destination = listsInputs ? ["--emit=metadata=\(result),dep-info=-"] : ["-o", result]
+            steps = [["rustc"] + options + [edition, files[0]] + destination]
         case .swift:
             let runtime = "/usr/swift/lib/swift_static"
             let libc = "/usr/wasi-sysroot/lib/wasm32-wasip1"
@@ -135,6 +140,7 @@ nonisolated struct CompilerPlan {
             var files = [String]()
             var mode = "-c"
             var link = true
+            var primary: String?
             var iterator = args.makeIterator()
             while let arg = iterator.next() {
                 switch arg {
@@ -143,6 +149,17 @@ nonisolated struct CompilerPlan {
                         throw ToolError("Expected -swift-version 4, 4.2, 5 or 6")
                     }
                     options += [arg, version]
+                case "-module-name", "-package-name":
+                    guard let name = iterator.next(), !name.isEmpty, name == SwiftModule.identifier(name) else {
+                        throw ToolError("Expected an identifier after \(arg)")
+                    }
+                    // The last -module-name wins.
+                    options += [arg, name]
+                case "-primary-file":
+                    guard let file = iterator.next(), file.hasSuffix(".swift"), primary == nil else { throw ToolError("Expected one primary file") }
+                    try validate(file)
+                    primary = file
+                    files.append(file)
                 case "-typecheck", "-parse", "-c", "-emit-object":
                     mode = arg == "-emit-object" ? "-c" : arg
                     link = false
@@ -157,8 +174,10 @@ nonisolated struct CompilerPlan {
                   output == nil || link || (mode == "-c" && files.count == 1) else {
                 throw ToolError("Use swiftc [-typecheck | -parse | -c] FILE.swift... [-o OUTPUT]")
             }
+            guard primary == nil || mode == "-typecheck" else { throw ToolError("-primary-file requires -typecheck") }
             if mode != "-c" {
-                steps = [["swift-frontend", "-frontend", mode] + files + options]
+                let inputs = primary.map { file in ["-primary-file", file] + files.filter { $0 != file } } ?? files
+                steps = [["swift-frontend", "-frontend", mode] + inputs + options]
                 return
             }
             var actions = [[String]](), objects = [String]()

@@ -24,7 +24,7 @@ final class FileLanguageSession {
     }
 
     enum State: Equatable {
-        case missing, installing, starting, ready, stopped, failed(String)
+        case missing, installing, starting, ready, stopped, paused, failed(String)
     }
 
     private static let languages: [String: (String, String)] = [
@@ -40,10 +40,16 @@ final class FileLanguageSession {
         "htm": ("html", "html"), "css": ("css", "css"), "yaml": ("yaml", "yaml"), "yml": ("yaml", "yaml")
     ]
 
+    /// Each server holds a web view or a compiler, so background tabs give theirs up.
+    private static let maxRunning = 3
+    private struct Running { weak var session: FileLanguageSession? }
+    /// Least recently used first.
+    private static var running: [Running] = []
+
     private let server: String
     let language: String
     let tool: WasmTool
-    private(set) var state: State = .stopped
+    private(set) var state: State = .paused
     private(set) var issues: [Row] = []
     private(set) var capabilities: Packet = [:]
     var title: String?
@@ -101,6 +107,8 @@ final class FileLanguageSession {
         switch document.entry.name {
         case ".bashrc", ".bash_profile", ".profile", ".zprofile", ".zshrc": ext = "sh"
         case "Gemfile", "Rakefile": ext = "rb"
+        case "devcontainer.json", ".eslintrc.json": ext = "jsonc"
+        case let name where name.hasSuffix(".json") && ["tsconfig", "jsconfig"].contains(where: name.hasPrefix): ext = "jsonc"
         default: ext = document.entry.fileExtension
         }
         guard let (server, language) = Self.languages[ext],
@@ -109,10 +117,27 @@ final class FileLanguageSession {
         self.server = server
         self.language = language
         self.tool = tool
-        start()
+        if !tool.installed { state = .missing }
+    }
+
+    /// The tab is on screen. Start its server if it has none, unless the user stopped it.
+    func activate() {
+        if state == .paused || (state == .missing && tool.installed) { start() }
+        else if transport != nil { markRecent() }
+    }
+
+    private func markRecent() {
+        Self.running.removeAll { $0.session == nil || $0.session === self }
+        Self.running.append(Running(session: self))
+        while Self.running.count > Self.maxRunning, let oldest = Self.running.first?.session {
+            oldest.stop()
+            oldest.state = .paused
+        }
     }
 
     func install() {
+        // Another tab may have installed it since.
+        guard !tool.installed else { start(); return }
         state = .installing
         Task { [weak self, tool] in
             do {
@@ -133,6 +158,7 @@ final class FileLanguageSession {
             let channel = try FileLanguageTransport(server: server, local: local,
                                                     basename: document.entry.name)
             transport = channel
+            markRecent()
             singleFile = channel.file != local
             state = .starting
             channel.listen { [weak self, weak channel] data in
@@ -143,7 +169,7 @@ final class FileLanguageSession {
                 }
                 receive(packet)
             }
-            let root = channel.file.deletingLastPathComponent()
+            let root = channel.root
             let client: Packet = [
                 "general": ["positionEncodings": ["utf-16"]],
                 "textDocument": [
@@ -172,6 +198,7 @@ final class FileLanguageSession {
             channel.close(id: nextID)
         }
         transport = nil
+        Self.running.removeAll { $0.session == nil || $0.session === self }
         capabilities = [:]
         pending.removeAll()
         sentVersion = -1
@@ -223,6 +250,7 @@ final class FileLanguageSession {
     func changed() {
         version += 1
         snapshot = nil
+        if state == .paused { activate() }
         guard state == .ready else { return }
         // Record intent on every edit, before cancelling the previous request.
         // A trigger and several identifier characters can all arrive in one debounce.
@@ -444,7 +472,8 @@ extension FileLanguageSession {
         let full = NSRange(location: 0, length: view.textStorage.length)
         layout.removeAttribute(.underlineStyle, range: full)
         layout.removeAttribute(.underlineColor, range: full)
-        for issue in issues {
+        // The most severe color wins where issues overlap.
+        for issue in issues.sorted(by: { $0.severity > $1.severity }) {
             guard var span = issue.range, NSMaxRange(span) <= full.length else { continue }
             if span.length == 0, full.length > 0 {
                 span = (view.textStorage.string as NSString).rangeOfComposedCharacterSequence(at: min(span.location, full.length - 1))
@@ -565,7 +594,7 @@ extension FileLanguageSession {
                 guard let range = (location["selectionRange"] ?? location["range"] ?? location["targetSelectionRange"]) as? Packet else { continue }
                 if !matchesDocument(target) {
                     guard !singleFile, let url = URL(string: target), url.isFileURL,
-                          let root = transport?.file.deletingLastPathComponent(),
+                          let root = transport?.root,
                           let path = WasmPathSandbox(root: root, cwd: root).virtualPath(for: url),
                           let pos = range["start"] as? [String: Int], let line = pos["line"], (0..<Int.max).contains(line) else { continue }
                     rows.append(Row(title: String(path.dropFirst()), detail: "Ln \(line + 1)", destination: (url, range)))
@@ -592,7 +621,7 @@ extension FileLanguageSession {
     func choose(_ row: Row, manager: FileManagerModel? = nil) {
         if let destination = row.destination {
             let url = destination.url.standardizedFileURL
-            guard let manager, !singleFile, let root = transport?.file.deletingLastPathComponent(),
+            guard let manager, !singleFile, let root = transport?.root,
                   let document, !document.isRemote, WasmToolRunner.allowedWorkspace(url),
                   WasmPathSandbox(root: root, cwd: root).virtualPath(for: url.resolvingSymlinksInPath()) != nil,
                   let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),

@@ -130,6 +130,11 @@ struct RemoteFileEditorView: View {
         .background(editorBackground)
         .environment(\.colorScheme, surfaceScheme)
         .accessibilityHidden(!isActive)
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        .onChange(of: isActive ? document.languageSession.map(ObjectIdentifier.init) : nil, initial: true) { _, id in
+            if id != nil { document.languageSession?.activate() }
+        }
+        #endif
     }
 
     private var chromeBackground: Color {

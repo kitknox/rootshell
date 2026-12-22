@@ -204,11 +204,12 @@ final class WasmToolHost {
             } else { runtime.terminate() }
         }
 
-        var deadline = ContinuousClock.now.advanced(by: .seconds(server ? 900 : 120))
+        // Servers live as long as their connection. Only commands have limits.
+        let deadline = server ? nil : ContinuousClock.now.advanced(by: .seconds(120))
         var timedOut = false
         let monitor = Task {
             while !Task.isCancelled {
-                timedOut = ContinuousClock.now >= deadline
+                timedOut = deadline.map { ContinuousClock.now >= $0 } ?? false
                 if io.isCancelled() || io.stdoutReaderClosed?.isCancelled == true || timedOut {
                     runtime.terminate()
                     return
@@ -220,11 +221,18 @@ final class WasmToolHost {
         // Pipe writes can block. Preserve stream order off the main actor.
         let queue = DispatchQueue(label: "rootshell.tools.output")
         var count = 0
+        var exceeded = false
+        // Output waiting for a slow reader. WebKit cannot be paused, so stop a server that outruns it.
+        let unread = OSAllocatedUnfairLock(initialState: 0)
         func emit(_ bytes: Data, _ sink: @escaping @Sendable (Data) -> Void) {
-            if server { deadline = ContinuousClock.now.advanced(by: .seconds(900)) }
-            count += bytes.count
-            if count > 32 * 1024 * 1024 { runtime.terminate(); return }
-            queue.async { if !io.isCancelled() { sink(bytes) } }
+            let waiting = unread.withLock { $0 += bytes.count; return $0 }
+            count = server ? waiting : count + bytes.count
+            if count > 32 * 1024 * 1024 { exceeded = true }
+            if exceeded { runtime.terminate(); return }
+            queue.async {
+                if !io.isCancelled() { sink(bytes) }
+                unread.withLock { $0 -= bytes.count }
+            }
         }
         if server {
             runtime.onListening = { [weak runtime] pid in
@@ -248,7 +256,7 @@ final class WasmToolHost {
             await io.deliver(Data("Tool timed out\n".utf8), to: io.stderr)
             return 124
         }
-        if count > 32 * 1024 * 1024 {
+        if exceeded {
             await io.deliver(Data("Tool output limit exceeded\n".utf8), to: io.stderr)
             return 1
         }

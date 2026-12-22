@@ -11,12 +11,17 @@ nonisolated final class FileLanguageTransport: Sendable {
     private let shutdownID = OSAllocatedUnfairLock<Int?>(initialState: nil)
     private let scratch: EditorScratchDirectory?
     let file: URL
+    /// What the server can see: the folder holding the file, or its Swift or Rust module.
+    let root: URL
 
     init(server: String, local: URL?, basename: String) throws {
         if let local, WasmToolRunner.allowedWorkspace(local.resolvingSymlinksInPath()),
            WasmToolRunner.allowedWorkspace(local.deletingLastPathComponent()) {
             scratch = nil
             file = local
+            let module = server == "swift" ? SwiftModule.packageTarget(of: local) :
+                server == "rust" ? RustCrate.sources(of: local) : nil
+            root = module ?? local.deletingLastPathComponent()
         } else {
             // A unique empty workspace gives remote buffers an identity without
             // writing their contents or exposing the user's local project.
@@ -25,11 +30,12 @@ nonisolated final class FileLanguageTransport: Sendable {
             let workspace = try EditorScratchDirectory()
             scratch = workspace
             file = workspace.url.appendingPathComponent(basename, isDirectory: false)
+            root = workspace.url
         }
         var pair: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw ToolError("Cannot open editor transport") }
         peer = EditorConnection(pair[0])
-        guard startEditorServer(server, workspace: file.deletingLastPathComponent(), descriptor: pair[1]) else {
+        guard startEditorServer(server, workspace: root, descriptor: pair[1]) else {
             throw ToolError("Couldn’t start the language server.")
         }
     }
