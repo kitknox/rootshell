@@ -542,12 +542,6 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
-    /// List badge text. RSA adds its modulus size; the other names already carry theirs.
-    var badgeLabel: String {
-        guard keyType == .rsa, let bits = keySizeBits else { return keyType.shortName }
-        return "RSA \(bits)"
-    }
-
     /// Bit length of an SSH wire-format public key: the RSA modulus, or the curve size.
     static func keySizeBits(publicKeyBlob: Data) -> Int? {
         var bytes = publicKeyBlob[...]

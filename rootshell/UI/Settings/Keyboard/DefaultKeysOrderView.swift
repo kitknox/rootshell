@@ -143,20 +143,14 @@ private struct DefaultKeyRow: View {
             }
 
             // Key type badge
-            let keyTypeColor = key.keyType.badgeTint
-            let fill = keyTypeColor.opacity(0.18)
-            Text(key.badgeLabel)
-                .font(.caption.bold())
-                .themedForeground(keyTypeColor)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .themedSurface(fill)
-                .background(fill)
-                .cornerRadius(4)
+            KeyTypeBadge(key: key)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(key.name)
-                    .font(.body)
+                HStack(spacing: 6) {
+                    Text(key.badgedName)
+                        .font(.body)
+                    KeyLocationMark(key: key)
+                }
 
                 Text(key.formattedFingerprint)
                     .font(.caption)

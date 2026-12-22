@@ -43,43 +43,13 @@ struct YubiKeyManagementView: View {
 
     var body: some View {
         List {
-            // Connection Status Section
             Section {
-                connectionStatusRow
+                statusCard
                     .themedRow()
-            } header: {
-                Text("YubiKey Status")
-            }
-
-            // Available Transports
-            Section {
-                ForEach(Array(connectionManager.availableTransports), id: \.self) { transport in
-                    let isConnectingThis = connectionManager.connectionState.connectingTransport == transport
-                    Button {
-                        if isConnectingThis {
-                            cancelConnect()
-                        } else {
-                            selectedTransport = transport
-                            connectAndDiscover(preferredMethod: transport)
-                        }
-                    } label: {
-                        HStack {
-                            Label(transport.displayName, systemImage: transport.iconName)
-                            Spacer()
-                            if isConnectingThis {
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .accessibilityHint(isConnectingThis ? Text("Tap to cancel") : Text(""))
-                    .themedRow()
-                }
-            } header: {
-                Text("Connect via")
             } footer: {
                 if let transport = connectionManager.connectionState.connectingTransport {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Waiting for YubiKey... Tap the highlighted transport again to cancel.")
+                        Text("Waiting for YubiKey... Tap Cancel to stop.")
                         if transport == .usbc {
                             Text("Already plugged in? The key's smart card (PIV) interface may be turned off for USB. Turn it on in Yubico Authenticator, or run `ykman config usb --enable PIV`.")
                         }
@@ -93,7 +63,7 @@ struct YubiKeyManagementView: View {
             if !listedKeys.isEmpty {
                 Section {
                     ForEach(listedKeys) { key in
-                        DiscoveredKeyRow(key: key) { name in
+                        DiscoveredKeyRow(key: key, savedKey: savedKey(for: key)) { name in
                             importKey(key, name: name)
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -163,37 +133,35 @@ struct YubiKeyManagementView: View {
                 }
             }
 
-            // Disconnect
-            if case .connected = connectionManager.connectionState {
+            // Saved keys, one section per YubiKey
+            let groups = savedKeyGroups
+            ForEach(groups) { group in
                 Section {
-                    Button(role: .destructive) {
-                        connectionManager.disconnect()
-                        discoveredKeys = []
-                    } label: {
-                        Label("Disconnect", systemImage: "eject")
-                    }
-                    .themedRow()
-                }
-            }
-
-            // Registered YubiKey Keys
-            let yubiKeyKeys = keyManager.savedKeys.filter { $0.yubiKeyInfo != nil }
-            if !yubiKeyKeys.isEmpty {
-                Section {
-                    ForEach(yubiKeyKeys) { key in
-                        YubiKeyKeyRow(key: key)
-                            .themedRow()
+                    ForEach(group.keys) { key in
+                        NavigationLink {
+                            SSHKeyDetailView(key: key)
+                        } label: {
+                            YubiKeyKeyRow(key: key)
+                        }
+                        .themedRow()
                     }
                     .onDelete { indexSet in
-                        deleteKeys(at: indexSet, from: yubiKeyKeys)
+                        deleteKeys(at: indexSet, from: group.keys)
                     }
                 } header: {
-                    Text("Registered YubiKey Keys")
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("YubiKey \(String(group.serial))")
+                        Spacer()
+                        Text("^[\(group.keys.count) saved key](inflect: true)")
+                            .font(.subheadline)
+                    }
                 } footer: {
-                    if yubiKeyKeys.contains(where: { $0.yubiKeyInfo?.algorithm.isHybrid == true }) {
-                        Text("Hybrid keys require both signatures. The hardware private key stays on the YubiKey. rootshell reads the encrypted software seed from the YubiKey and decrypts it in memory to sign.")
-                    } else {
-                        Text("These keys reference your YubiKey hardware. The actual private keys never leave the device.")
+                    if group.id == groups.last?.id {
+                        if groups.contains(where: \.hasHybridKey) {
+                            Text("Hybrid keys require both signatures. The hardware private key stays on the YubiKey. rootshell reads the encrypted software seed from the YubiKey and decrypts it in memory to sign.")
+                        } else {
+                            Text("These keys reference your YubiKey hardware. The actual private keys never leave the device.")
+                        }
                     }
                 }
             }
@@ -340,81 +308,185 @@ struct YubiKeyManagementView: View {
         }
     }
 
-    @ViewBuilder
-    private var connectionStatusRow: some View {
+    /// The saved key holding this slot's public key, if any.
+    private func savedKey(for key: DiscoveredYubiKeyKey) -> SSHKey? {
+        let matches = keyManager.savedKeys.filter { $0.fingerprint == key.fingerprint }
+        return matches.first { $0.yubiKeyInfo?.serialNumber == key.yubiKeySerial } ?? matches.first
+    }
+
+    private struct SavedKeyGroup: Identifiable {
+        let serial: UInt32
+        let keys: [SSHKey]
+        var id: UInt32 { serial }
+        var hasHybridKey: Bool { keys.contains { $0.yubiKeyInfo?.algorithm.isHybrid == true } }
+    }
+
+    /// Saved keys by YubiKey, in slot order. The YubiKey last read comes first.
+    /// Keys already listed as being on it are left out.
+    private var savedKeyGroups: [SavedKeyGroup] {
+        let current = connectionManager.lastReadDevice?.serial
+        let listed = Set(listedKeys.compactMap { savedKey(for: $0)?.id })
+        let bySerial = Dictionary(grouping: keyManager.savedKeys.filter { $0.yubiKeyInfo != nil && !listed.contains($0.id) }) {
+            $0.yubiKeyInfo?.serialNumber ?? 0
+        }
+        return bySerial.map { serial, keys in
+            SavedKeyGroup(serial: serial, keys: keys.sorted {
+                let slots = ($0.yubiKeyInfo?.pivSlot?.rawValue ?? "", $1.yubiKeyInfo?.pivSlot?.rawValue ?? "")
+                return slots.0 == slots.1 ? $0.createdDate < $1.createdDate : slots.0 < slots.1
+            })
+        }
+        .sorted { ($0.serial == current ? 0 : 1, $0.serial) < ($1.serial == current ? 0 : 1, $1.serial) }
+    }
+
+    // MARK: - Status Card
+
+    private struct ShownDevice {
+        let model: String
+        let firmware: String?
+        let serial: UInt32
+        let method: YubiKeyConnectionMethod
+        let isConnected: Bool
+    }
+
+    /// The connected key, or the one last read over NFC, whose sessions end
+    /// after each operation.
+    private var shownDevice: ShownDevice? {
+        if case .connected(let serial, let method) = connectionManager.connectionState {
+            return ShownDevice(
+                model: connectionManager.connectedFormFactor?.displayName ?? "YubiKey",
+                firmware: connectionManager.connectedFirmwareVersion,
+                serial: serial, method: method, isConnected: true
+            )
+        }
         if !connectionManager.connectionState.isBusy,
-           !connectionManager.connectionState.isConnected,
            let device = connectionManager.lastReadDevice, device.method == .nfc {
-            // NFC sessions end after each operation; show what was read.
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Circle()
-                        .themedForeground(Color.blue, minimum: 3)
-                        .frame(width: 12, height: 12)
-                    Text("Read via NFC")
-                        .themedForeground(.secondary)
-                    Spacer()
-                    if isDiscovering {
-                        ProgressView()
+            return ShownDevice(
+                model: device.formFactor.displayName, firmware: device.firmwareVersion,
+                serial: device.serial, method: .nfc, isConnected: false
+            )
+        }
+        return nil
+    }
+
+    private var statusCard: some View {
+        let device = shownDevice
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                SecurityKeyTurntable(
+                    scale: 19,
+                    isActive: connectionManager.connectionState.connectingTransport != nil,
+                    trigger: device != nil
+                )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(device?.model ?? "YubiKey")
+                        .font(.title3.weight(.semibold))
+                    HStack(spacing: 6) {
+                        Circle()
+                            .themedForeground(statusColor(device), minimum: 3)
+                            .frame(width: 8, height: 8)
+                        Text(statusText(device))
+                            .font(.subheadline)
+                            .themedForeground(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .accessibilityElement(children: .combine)
 
-                Divider()
+                Spacer(minLength: 0)
+                if isDiscovering, connectionManager.connectionState.connectingTransport == nil {
+                    ProgressView()
+                }
+            }
 
-                LabeledContent("Model", value: device.formFactor.displayName)
-                LabeledContent("Firmware", value: device.firmwareVersion)
-                LabeledContent("Serial", value: String(device.serial))
+            if let device {
+                FlowLayout(spacing: 6) {
+                    KeyStatusChip(title: String(localized: "Serial \(String(device.serial))", comment: "YubiKey chip: serial number"),
+                                  systemImage: "number")
+                    if let firmware = device.firmware {
+                        KeyStatusChip(title: String(localized: "Firmware \(firmware)", comment: "YubiKey chip: firmware version"),
+                                      systemImage: "cpu")
+                    }
+                    if device.isConnected {
+                        KeyStatusChip(title: device.method.displayName, systemImage: device.method.iconName)
+                    }
+                }
+            }
 
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { transportButtons }
+                VStack(spacing: 8) { transportButtons }
+            }
+            .buttonStyle(KeyActionButtonStyle(tint: sheetThemeColors?.accentColor ?? .accentColor, minHeight: 36))
+
+            if let device, !device.isConnected {
                 Text("Actions below ask you to hold the key to your iPhone again.")
                     .font(.caption)
                     .themedForeground(.secondary)
             }
-        } else if case .connected(let serial, let method) = connectionManager.connectionState {
-            // Expanded status view when connected
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Circle()
-                        .themedForeground(Color.green, minimum: 3)
-                        .frame(width: 12, height: 12)
-                    Text("Connected")
-                        .themedForeground(.secondary)
-                    Spacer()
-                    if isDiscovering {
-                        ProgressView()
-                    }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func statusColor(_ device: ShownDevice?) -> Color {
+        guard let device else { return connectionManager.connectionState.statusColor }
+        return device.isConnected ? .green : .blue
+    }
+
+    private func statusText(_ device: ShownDevice?) -> String {
+        guard let device else { return connectionManager.connectionState.displayString }
+        return device.isConnected
+            ? String(localized: "Connected", comment: "YubiKey connection status")
+            : String(localized: "Read via NFC", comment: "YubiKey connection status")
+    }
+
+    private var transports: [YubiKeyConnectionMethod] {
+        [.nfc, .usbc, .lightning].filter(connectionManager.availableTransports.contains)
+    }
+
+    private var transportButtons: some View {
+        ForEach(transports, id: \.self) { transport in
+            transportButton(transport)
+        }
+    }
+
+    @ViewBuilder
+    private func transportButton(_ transport: YubiKeyConnectionMethod) -> some View {
+        if case .connected(_, transport) = connectionManager.connectionState {
+            Button {
+                connectionManager.disconnect()
+                discoveredKeys = []
+            } label: {
+                transportLabel(String(localized: "Disconnect"), systemImage: "eject")
+            }
+        } else if connectionManager.connectionState.connectingTransport == transport {
+            Button(action: cancelConnect) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Cancel")
                 }
-
-                Divider()
-
-                if let formFactor = connectionManager.connectedFormFactor {
-                    LabeledContent("Model", value: formFactor.displayName)
-                }
-
-                if let firmware = connectionManager.connectedFirmwareVersion {
-                    LabeledContent("Firmware", value: firmware)
-                }
-
-                LabeledContent("Serial", value: String(serial))
-
-                LabeledContent("Connection", value: method.displayName)
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 10)
             }
         } else {
-            // Simple status row when not connected
-            HStack {
-                Circle()
-                    .themedForeground(connectionManager.connectionState.statusColor, minimum: 3)
-                    .frame(width: 12, height: 12)
-
-                Text(connectionManager.connectionState.displayString)
-                    .themedForeground(.secondary)
-
-                Spacer()
-
-                if isDiscovering {
-                    ProgressView()
-                }
+            Button {
+                selectedTransport = transport
+                connectAndDiscover(preferredMethod: transport)
+            } label: {
+                transportLabel(transport.connectTitle, systemImage: transport.iconName)
             }
         }
+    }
+
+    private func transportLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+            Text(title)
+        }
+        .font(.subheadline.weight(.medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .padding(.horizontal, 6)
     }
 
     private func connectAndDiscover(preferredMethod: YubiKeyConnectionMethod? = nil) {
@@ -511,6 +583,13 @@ struct YubiKeyManagementView: View {
         // Discover PIV keys (pass serial so it's captured in discovered keys)
         let pivKeys = try await discovery.discoverPIVKeys(yubiKeySerial: serial)
         discoveredKeys = pivKeys
+        // Saved keys have no Import button, so bring their policies up to date here.
+        for key in pivKeys {
+            guard let slot = key.slot, savedKey(for: key)?.yubiKeyInfo?.pivSlot == slot else { continue }
+            keyManager.updateYubiKeyPolicies(
+                serial: serial, slot: slot, pinPolicy: key.pinPolicy, touchPolicy: key.touchPolicy
+            )
+        }
     }
 
     private func importKey(_ key: DiscoveredYubiKeyKey, name: String) {
@@ -520,10 +599,6 @@ struct YubiKeyManagementView: View {
                 // Use serial from discovered key (captured during discovery)
                 // so import works even after NFC session is closed
                 _ = try discovery.importKey(key, name: name, yubiKeySerial: key.yubiKeySerial)
-
-                // Remove from discovered list
-                discoveredKeys.removeAll { $0.id == key.id }
-
             } catch {
                 errorMessage = error.localizedDescription
                 showingError = true
@@ -614,44 +689,83 @@ struct YubiKeyManagementView: View {
 
 // MARK: - Supporting Views
 
+/// Algorithm badge, name and facts of a key in a PIV slot.
+private struct PIVKeyLabel: View {
+    let name: String
+    let algorithm: YubiKeyAlgorithm
+    let slot: PIVSlot?
+    let requiresPIN: Bool
+    let requiresTouch: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            KeyTypeBadge(parts: algorithm.badgeParts)
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text(name)
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Otherwise the separator follows the centered badge text.
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+
+                FlowLayout(spacing: 6) {
+                    if let slot {
+                        KeyStatusChip(title: String(localized: "Slot \(slot.shortName)"), systemImage: "rectangle.stack")
+                    }
+                    if requiresPIN {
+                        KeyStatusChip(title: String(localized: "PIN"), systemImage: "lock.fill")
+                    }
+                    if requiresTouch {
+                        KeyStatusChip(title: String(localized: "Touch"), systemImage: "hand.tap.fill")
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenDescription)
+    }
+
+    private var spokenDescription: String {
+        var parts = [name, algorithm.displayName]
+        if let roles = algorithm.signingRoles { parts.append(roles.spokenDescription) }
+        if let slot { parts.append(slot.displayName) }
+        if requiresPIN { parts.append(String(localized: "PIN required")) }
+        if requiresTouch { parts.append(String(localized: "Touch required")) }
+        return parts.joined(separator: ", ")
+    }
+}
+
 struct DiscoveredKeyRow: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Environment(\.dynamicTypeSize) private var typeSize
     let key: DiscoveredYubiKeyKey
+    let savedKey: SSHKey?
     let onImport: (String) -> Void
 
     @State private var keyName: String = ""
     @State private var showingImportSheet = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(key.suggestedName)
-                        .font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        if !key.algorithm.isHybrid {
-                            Text(key.algorithm.displayName)
-                        }
-                        if key.requiresPIN {
-                            Image(systemName: "lock.fill").accessibilityLabel("PIN required")
-                        }
-                        if let touch = key.touchPolicy, touch != .never {
-                            Image(systemName: "hand.tap.fill").accessibilityLabel("Touch required")
-                        }
-                        if key.algorithm.isHybrid { Text("Hybrid signing") }
-                    }
-                    .font(.caption)
-                    .themedDetail()
+        Group {
+            if let savedKey {
+                NavigationLink {
+                    SSHKeyDetailView(key: savedKey)
+                } label: {
+                    label(name: savedKey.badgedName, slot: key.slot)
                 }
-                Spacer()
-                Button("Import") { showingImportSheet = true }
-                    .buttonStyle(.bordered)
-                    .fixedSize()
-            }
-            if let roles = key.algorithm.signingRoles {
-                HybridSigningView(roles: roles)
-                    .padding(.bottom, 3)
+            } else {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    // Named after its slot until it is imported.
+                    label(name: key.slot?.displayName ?? key.suggestedName, slot: nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Import") { showingImportSheet = true }
+                        .buttonStyle(.bordered)
+                        .fixedSize()
+                }
             }
         }
         .sheet(isPresented: $showingImportSheet) {
@@ -714,6 +828,16 @@ struct DiscoveredKeyRow: View {
         }
     }
 
+    private func label(name: String, slot: PIVSlot?) -> some View {
+        PIVKeyLabel(
+            name: name,
+            algorithm: key.algorithm,
+            slot: slot,
+            requiresPIN: key.requiresPIN,
+            requiresTouch: key.touchPolicy.map { $0.resolved != .never } ?? false
+        )
+    }
+
     private func formatFingerprint(_ fingerprint: String) -> String {
         // Format as colon-separated pairs
         var result = ""
@@ -731,46 +855,14 @@ struct YubiKeyKeyRow: View {
     let key: SSHKey
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "key.viewfinder")
-                .font(.title2)
-                .themedForeground(.orange)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(key.name)
-                    .font(.body)
-                if let roles = key.yubiKeyInfo?.algorithm.signingRoles {
-                    HybridSigningView(roles: roles)
-                }
-
-                HStack(spacing: 4) {
-                    if let info = key.yubiKeyInfo {
-                        if !info.algorithm.isHybrid {
-                            Text(info.algorithm.displayName)
-                                .font(.caption)
-                                .themedForeground(.secondary)
-                        }
-
-                        if let slot = info.pivSlot {
-                            if !info.algorithm.isHybrid {
-                                Text("•")
-                                    .themedForeground(.secondary)
-                            }
-                            Text(slot.shortName)
-                                .font(.caption)
-                                .themedForeground(.secondary)
-                        }
-
-                        Text("•")
-                            .themedForeground(.secondary)
-                        Text("SN: \(info.serialNumber)")
-                            .font(.caption)
-                            .themedForeground(.secondary)
-                    }
-                }
-            }
-
-            Spacer()
+        if let info = key.yubiKeyInfo {
+            PIVKeyLabel(
+                name: key.badgedName,
+                algorithm: info.algorithm,
+                slot: info.pivSlot,
+                requiresPIN: info.pinPolicy?.requiresPIN ?? false,
+                requiresTouch: info.touchPolicy.map { $0.resolved != .never } ?? false
+            )
         }
     }
 }
@@ -1226,6 +1318,16 @@ struct GeneratedKeyResultView: View {
 }
 
 // MARK: - State Extensions
+
+private extension YubiKeyConnectionMethod {
+    var connectTitle: String {
+        switch self {
+        case .nfc: String(localized: "Scan with NFC", comment: "YubiKey: connect button")
+        case .usbc: String(localized: "Connect USB-C", comment: "YubiKey: connect button")
+        case .lightning: String(localized: "Connect Lightning", comment: "YubiKey: connect button")
+        }
+    }
+}
 
 extension YubiKeyConnectionState {
     var statusColor: Color {

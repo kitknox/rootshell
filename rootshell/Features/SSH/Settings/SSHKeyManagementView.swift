@@ -9,6 +9,7 @@ struct SSHKeyManagementView: View {
     @State private var showingStepCASignIn = false
     @State private var showingDeleteConfirmation = false
     @State private var showingPasskeySheet = false
+    @State private var showingYubiKey = false
     #if !os(visionOS)
     @State private var showingFIDO2KeySheet = false
     @State private var showingNativeSecurityKey = false
@@ -36,6 +37,23 @@ struct SSHKeyManagementView: View {
                 if new > old { headerPuff += 1 }
             }
 
+            // Above the keys, so a long list never buries it.
+            let yubiKeyCount = sshKeyManager.savedKeys.count { $0.yubiKeyInfo != nil }
+            if yubiKeyCount > 0 {
+                Section {
+                    NavigationLink {
+                        YubiKeyManagementView()
+                    } label: {
+                        HStack {
+                            Image(systemName: "key.viewfinder").themedForeground(.orange)
+                            Text("YubiKey")
+                            Spacer()
+                            Text("^[\(yubiKeyCount) key](inflect: true)").themedForeground(.secondary).font(.subheadline)
+                        }
+                    }.themedRow()
+                }
+            }
+
             if !sshKeyManager.savedKeys.isEmpty {
                 Section {
                     ForEach(sshKeyManager.savedKeys) { key in
@@ -50,25 +68,6 @@ struct SSHKeyManagementView: View {
                         }
                     }.onDelete(perform: deleteKeys).themedRow()
                 }
-            }
-
-            // YubiKey Section
-            Section {
-                NavigationLink {
-                    YubiKeyManagementView()
-                } label: {
-                    HStack {
-                        Image(systemName: "key.viewfinder").themedForeground(.orange)
-                        Text("YubiKey")
-                        Spacer()
-                        let yubiKeyCount = sshKeyManager.savedKeys.filter { $0.yubiKeyInfo != nil }.count
-                        if yubiKeyCount > 0 { Text("\(yubiKeyCount) keys").themedForeground(.secondary).font(.subheadline) }
-                    }
-                }.themedRow()
-            } header: {
-                Text("Hardware Keys")
-            } footer: {
-                Text("Manage YubiKey hardware security keys for SSH authentication").font(.caption)
             }
         }.themedList().refreshable {
             await sshKeyManager.refreshKeysAsync()
@@ -93,6 +92,8 @@ struct SSHKeyManagementView: View {
                     Divider()
 
                     Button(action: { showingPasskeySheet = true }) { Label("Passkey", systemImage: "person.badge.key.fill") }
+
+                    Button(action: { showingYubiKey = true }) { Label("YubiKey", systemImage: "key.viewfinder") }
 
                     #if !os(visionOS)
                     Button(action: { showingFIDO2KeySheet = true }) { Label("FIDO2 Security Key", systemImage: "key.viewfinder") }
@@ -134,6 +135,7 @@ struct SSHKeyManagementView: View {
         #if targetEnvironment(macCatalyst) && STANDALONE
         .navigationDestination(isPresented: $showingExternalAgents) { ExternalSSHAgentsView() }
         #endif
+        .navigationDestination(isPresented: $showingYubiKey) { YubiKeyManagementView() }
         .navigationDestination(isPresented: $showingPasskeySheet) {
             GenerateAppleFIDO2KeyView(backing: .platformPasskey)
         }
@@ -201,11 +203,14 @@ struct SSHKeyRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            KeyTypeBadge(label: key.badgeLabel, tint: key.keyType.badgeTint)
+            KeyTypeBadge(key: key)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(key.name).font(.body).lineLimit(1)
+                    Text(key.badgedName).font(.body).lineLimit(1)
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+
+                    KeyLocationMark(key: key)
 
                     if let priority = defaultPriority {
                         // Show priority badge for default keys
@@ -234,11 +239,6 @@ struct SSHKeyRow: View {
                     }
                 }
 
-                if let roles = key.yubiKeyInfo?.algorithm.signingRoles {
-                    HybridSigningView(roles: roles)
-                        .padding(.vertical, 3)
-                }
-
                 // Fingerprint with middle truncation to show both ends
                 Text("SHA256:\(key.fingerprint)").font(.caption.monospaced()).themedDetail().lineLimit(1).truncationMode(.middle)
 
@@ -261,20 +261,6 @@ struct SSHKeyRow: View {
         if remaining <= 0 { return .red }
         if remaining < 3600 { return .orange }
         return .green
-    }
-}
-
-private extension View {
-    func keyStatusBadge(_ tint: Color) -> some View {
-        let fill = tint.opacity(0.2)
-        return self
-            .font(.caption2)
-            .themedForeground(tint)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .themedSurface(fill)
-            .background(fill)
-            .cornerRadius(4)
     }
 }
 

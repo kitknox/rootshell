@@ -145,6 +145,25 @@ struct SSHKeyDetailView: View {
                 }
             }
 
+            if let info = currentKey.yubiKeyInfo {
+                Section("YubiKey") {
+                    LabeledRow(label: String(localized: "Serial"), value: String(info.serialNumber))
+                        .themedRow()
+                    if let slot = info.pivSlot {
+                        LabeledRow(label: String(localized: "PIV Slot"), value: slot.displayName)
+                            .themedRow()
+                    }
+                    if let pinPolicy = info.pinPolicy {
+                        LabeledRow(label: String(localized: "PIN"), value: pinPolicy.displayName)
+                            .themedRow()
+                    }
+                    if let touchPolicy = info.touchPolicy {
+                        LabeledRow(label: String(localized: "Touch"), value: touchPolicy.displayName)
+                            .themedRow()
+                    }
+                }
+            }
+
             // Details section
             Section("Details") {
                 LabeledRow(label: "Type", value: currentKey.keyType.displayName)
@@ -575,7 +594,7 @@ struct SSHKeyDetailView: View {
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
-                KeyTypeBadge(label: currentKey.badgeLabel, tint: currentKey.keyType.badgeTint)
+                KeyTypeBadge(key: currentKey)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Button {
@@ -603,20 +622,7 @@ struct SSHKeyDetailView: View {
 
             FlowLayout(spacing: 6) {
                 ForEach(statusChips) { chip in
-                    let fill = chip.tint.opacity(0.15)
-                    HStack(spacing: 4) {
-                        Image(systemName: chip.systemImage)
-                            .imageScale(.small)
-                        Text(chip.title)
-                    }
-                    .font(.caption.weight(.medium))
-                    .themedForeground(chip.tint)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .themedSurface(fill)
-                    .background(fill, in: Capsule())
+                    KeyStatusChip(title: chip.title, systemImage: chip.systemImage, tint: chip.tint)
                 }
             }
 
@@ -657,6 +663,11 @@ struct SSHKeyDetailView: View {
 
     /// "Ed25519 · 256-bit"
     private var keySummary: String {
+        // The badge already says the algorithm.
+        if let info = currentKey.yubiKeyInfo {
+            let slot = info.pivSlot.map { String(localized: "Slot \($0.shortName)") + " · " } ?? ""
+            return slot + String(localized: "Serial \(String(info.serialNumber))", comment: "YubiKey chip: serial number")
+        }
         guard let bits = currentKey.keySizeBits else { return currentKey.keyType.displayName }
         return "\(currentKey.keyType.displayName) · " + String(localized: "\(bits)-bit", comment: "SSH key header: key length")
     }
@@ -905,24 +916,6 @@ struct SSHKeyDetailView: View {
 
 /// Equal-width tinted tile for the key header's actions. Borderless, so
 /// several can share one list row without the row swallowing taps.
-private struct KeyActionButtonStyle: ButtonStyle {
-    let tint: Color
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        let fill = tint.opacity(configuration.isPressed ? 0.26 : 0.14)
-        return configuration.label
-            .font(.caption.weight(.medium))
-            .themedForeground(tint)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .padding(.vertical, 4)
-            .themedSurface(fill)
-            .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .opacity(isEnabled ? 1 : 0.4)
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
 struct LabeledRow: View {
     let label: String
     let value: String

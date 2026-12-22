@@ -227,8 +227,5 @@ struct SSHKeyPickerView: View {
                 .tag(Optional(key.id))
             }
         }
-        if let selection, let roles = sshKeyManager.findKey(id: selection)?.yubiKeyInfo?.algorithm.signingRoles {
-            HybridSigningView(roles: roles)
-        }
     }
 }

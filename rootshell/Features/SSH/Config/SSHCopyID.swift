@@ -91,7 +91,7 @@ final class SSHCopyID {
         }
 
         for (key, _) in keyLines {
-            log.append("  Key: \(key.name) (\(key.keyType.shortName))")
+            log.append("  Key: \(key.name) (\(key.badgeLabel))")
         }
         onLog?(log.last ?? "")
 

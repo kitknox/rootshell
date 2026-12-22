@@ -317,6 +317,11 @@ struct SettingsConnectionsSection: View {
             }
             .themedRow()
 
+            NavigationLink(value: SettingsSearchDestination.yubiKey) {
+                hubRow("key.viewfinder", Text("YubiKey"), value: count(sshKeyManager.savedKeys.count { $0.yubiKeyInfo != nil }))
+            }
+            .themedRow()
+
             NavigationLink(value: SettingsSearchDestination.gpgKeys) {
                 hubRow("lock.shield", Text("GPG Keys"), value: count(GPGKeyManager.shared.savedKeys.count))
             }

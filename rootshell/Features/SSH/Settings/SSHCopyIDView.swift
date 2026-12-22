@@ -158,21 +158,11 @@ struct SSHCopyIDView: View {
                 // Key to install
                 Section("Key to Install") {
                     HStack {
-                        Label(key.name, systemImage: "key")
+                        Label(key.badgedName, systemImage: key.yubiKeyInfo == nil ? "key" : "key.viewfinder")
                         Spacer()
-                        Text(key.badgeLabel)
-                            .font(.caption)
-                            .themedForeground(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .tertiarySystemGroupedBackground))
-                            .cornerRadius(4)
+                        KeyTypeBadge(key: key)
                     }
                     .themedRow()
-                if let roles = key.yubiKeyInfo?.algorithm.signingRoles {
-                    HybridSigningView(roles: roles)
-                        .themedRow()
-                }
                 }
 
                 // Options

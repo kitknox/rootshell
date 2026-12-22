@@ -1042,16 +1042,10 @@ struct SSHConnectionView: View {
                                 HStack {
                                     Image(systemName: agentSelectedKeyIDs.contains(key.id) ? "checkmark.circle.fill" : "circle")
                                         .foregroundColor(agentSelectedKeyIDs.contains(key.id) ? .accentColor : .secondary)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(key.name)
-                                        if let roles = key.yubiKeyInfo?.algorithm.signingRoles {
-                                            HybridSigningView(roles: roles)
-                                        }
-                                    }
+                                    Text(key.badgedName)
+                                    KeyLocationMark(key: key)
                                     Spacer()
-                                    Text(key.badgeLabel)
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
+                                    KeyTypeBadge(key: key)
                                 }
                                 .contentShape(Rectangle())
                             }
