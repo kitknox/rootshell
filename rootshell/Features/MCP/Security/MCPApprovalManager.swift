@@ -92,9 +92,6 @@ final class MCPApprovalManager {
     /// Timeout for approval requests
     let approvalTimeout: TimeInterval
 
-    /// Current pending approval request (not @Published due to Swift KeyPath issues with closure types)
-    private(set) var pendingApproval: MCPApprovalRequest?
-
     /// Operations approved for this session (for sessionApprove mode)
     private var sessionApproved: Set<String> = []
 
@@ -202,8 +199,6 @@ final class MCPApprovalManager {
                 }
             )
 
-            pendingApproval = request
-
             // Check if app is in background
             let isBackground = UIApplication.shared.applicationState == .background
 
@@ -216,30 +211,13 @@ final class MCPApprovalManager {
             notifyApprovalRequest(request)
 
             // Set timeout
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(self?.approvalTimeout ?? 30))
-
-                await MainActor.run {
-                    if self?.pendingApproval?.id == request.id {
-                        Self.logger.warning("Approval timeout for \(tool): \(action)")
-                        self?.respondToApproval(approved: false, timedOut: true)
-                    }
-                }
+            let requestID = request.id
+            let timeout = approvalTimeout
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(timeout))
+                MCPServer.shared.answerApproval(id: requestID, approved: false)
             }
         }
-    }
-
-    /// Called by UI when user responds to approval request
-    func respondToApproval(approved: Bool, timedOut: Bool = false) {
-        guard let request = pendingApproval else {
-            Self.logger.warning("No pending approval to respond to")
-            return
-        }
-
-        Self.logger.info("Approval response for \(request.tool): \(approved ? "approved" : (timedOut ? "timed out" : "denied"))")
-
-        pendingApproval = nil
-        request.completion(approved)
     }
 
     /// Clear all session approvals

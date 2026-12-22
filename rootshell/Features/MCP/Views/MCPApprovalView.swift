@@ -16,103 +16,50 @@ import os.log
 struct MCPApprovalOverlay: View {
     private static let logger = Logger(subsystem: "com.rootshell", category: "MCPApprovalOverlay")
 
-    @State private var approvalQueue: [MCPApprovalRequest] = []
+    /// The request this window's alert is showing. Buttons answer this one, never
+    /// whatever has since moved to the front of the shared list.
+    @State private var presentedRequest: MCPApprovalRequest?
     @State private var showAlert = false
-    @State private var approvalTask: Task<Void, Never>? = nil
-    @State private var notificationObserver: NSObjectProtocol? = nil
 
     var body: some View {
         Color.clear
-            .alert(alertTitle, isPresented: $showAlert) {
+            .alert(alertTitle, isPresented: $showAlert, presenting: presentedRequest) { request in
                 Button("Deny", role: .cancel) {
-                    respondToApproval(approved: false)
+                    MCPServer.shared.answerApproval(id: request.id, approved: false)
                 }
-                Button(approveButtonTitle) {
-                    respondToApproval(approved: true)
+                Button(request.isConnectionApproval ? "Allow" : "Approve") {
+                    MCPServer.shared.answerApproval(id: request.id, approved: true)
                 }
                 .keyboardShortcut(.defaultAction)
-            } message: {
-                if let request = approvalQueue.first {
-                    Text(approvalMessage(for: request))
-                }
+            } message: { request in
+                Text(approvalMessage(for: request))
             }
-            .onAppear {
-                setupObservers()
-            }
-            .onDisappear {
-                approvalTask?.cancel()
-                approvalTask = nil
-                if let observer = notificationObserver {
-                    NotificationCenter.default.removeObserver(observer)
-                    notificationObserver = nil
+            .onChange(of: MCPServer.shared.pendingApprovals.first?.id, initial: true) { oldID, newID in
+                if oldID == newID || oldID == nil {
+                    presentNextRequest()
+                } else {
+                    showAlert = false
+                    // Delay slightly to allow SwiftUI's dismiss animation to complete
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        presentNextRequest()
+                    }
                 }
             }
     }
 
     private var alertTitle: String {
-        guard let request = approvalQueue.first else { return "MCP Approval" }
+        guard let request = presentedRequest else { return "MCP Approval" }
         if request.isConnectionApproval {
             return "New MCP Connection"
         }
         return "MCP Tool Request"
     }
 
-    private var approveButtonTitle: String {
-        guard let request = approvalQueue.first else { return "Approve" }
-        if request.isConnectionApproval {
-            return "Allow"
-        }
-        return "Approve"
-    }
-
-    private func setupObservers() {
-        // Handle MCP approval responses from background notifications
-        notificationObserver = NotificationCenter.default.addObserver(
-            forName: .mcpApprovalResponse,
-            object: nil,
-            queue: .main
-        ) { notification in
-            guard let userInfo = notification.userInfo,
-                  let sessionId = userInfo["sessionId"] as? UUID,
-                  let approved = userInfo["approved"] as? Bool else { return }
-
-            // Forward the response to the MCP server
-            Task { @MainActor in
-                MCPServer.shared.respondToApproval(sessionID: sessionId, approved: approved)
-            }
-        }
-
-        approvalTask?.cancel()
-        approvalTask = Task { @MainActor in
-            for await request in MCPServer.shared.approvalRequestStream() {
-                handleApprovalRequest(request)
-            }
-        }
-    }
-
-    private func handleApprovalRequest(_ request: MCPApprovalRequest) {
-        Self.logger.info("MCP approval request received for tool: \(request.tool)")
-        approvalQueue.append(request)
-        if !showAlert {
-            showAlert = true
-        }
-    }
-
-    private func respondToApproval(approved: Bool) {
-        // Complete the current request (first in queue)
-        if let currentRequest = approvalQueue.first {
-            currentRequest.completion(approved)
-            approvalQueue.removeFirst()
-        }
-
-        // SwiftUI's alert automatically dismisses when button is pressed.
-        // If there are more requests, we need to re-show the alert on next runloop.
-        if !approvalQueue.isEmpty {
-            // Delay slightly to allow SwiftUI's dismiss animation to complete
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                showAlert = true
-            }
-        }
+    private func presentNextRequest() {
+        guard let request = MCPServer.shared.pendingApprovals.first else { return }
+        Self.logger.info("Showing MCP approval request for tool: \(request.tool)")
+        presentedRequest = request
+        showAlert = true
     }
 
     private func approvalMessage(for request: MCPApprovalRequest) -> String {

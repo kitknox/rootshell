@@ -10,9 +10,6 @@ extension Notification.Name {
     /// Posted when user taps a terminal notification to navigate to that terminal
     static let navigateToTerminal = Notification.Name("com.rootshell.navigateToTerminal")
 
-    /// Posted when user responds to an MCP approval notification
-    static let mcpApprovalResponse = Notification.Name("com.rootshell.mcpApprovalResponse")
-
     /// Posted after a tmux -CC pane is bound to a local surface, so pending push routes can retry.
     static let tmuxPaneBindingsChanged = Notification.Name("com.rootshell.tmuxPaneBindingsChanged")
 
@@ -478,18 +475,10 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
             let actionId = response.actionIdentifier
             let approved = (actionId == "MCP_APPROVE")
 
-            if let sessionIdString = userInfo["sessionId"] as? String,
-               let sessionId = UUID(uuidString: sessionIdString) {
-                // Post notification for MCP approval response
+            if let requestIdString = userInfo["requestId"] as? String,
+               let requestId = UUID(uuidString: requestIdString) {
                 Task { @MainActor in
-                    NotificationCenter.default.post(
-                        name: .mcpApprovalResponse,
-                        object: nil,
-                        userInfo: [
-                            "sessionId": sessionId,
-                            "approved": approved
-                        ]
-                    )
+                    MCPServer.shared.answerApproval(id: requestId, approved: approved)
                 }
             }
         }

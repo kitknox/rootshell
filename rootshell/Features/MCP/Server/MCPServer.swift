@@ -52,27 +52,14 @@ final class MCPServer {
     /// TCP server for accepting connections
     private var tcpServer: MCPTCPServer?
 
-    @MainActor
-    private var approvalRequestContinuations: [UUID: AsyncStream<MCPApprovalRequest>.Continuation] = [:]
+    /// Unanswered approval requests, oldest first. Every window prompts from this
+    /// one list, so an answer in any window clears the prompt in all of them.
+    private(set) var pendingApprovals: [MCPApprovalRequest] = []
 
     @MainActor
     private var sessionEventContinuations: [UUID: AsyncStream<MCPSessionEvent>.Continuation] = [:]
 
     // MARK: - Publishers
-
-    /// Stream factory for approval requests (for UI binding)
-    @MainActor
-    func approvalRequestStream() -> AsyncStream<MCPApprovalRequest> {
-        let id = UUID()
-        return AsyncStream { [weak self] continuation in
-            self?.approvalRequestContinuations[id] = continuation
-            continuation.onTermination = { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.approvalRequestContinuations[id] = nil
-                }
-            }
-        }
-    }
 
     /// Stream factory for session events
     @MainActor
@@ -163,10 +150,7 @@ final class MCPServer {
         Self.logger.info("Stopping MCP server")
 
         // Close all sessions
-        for session in sessions.values {
-            session.close()
-        }
-        sessions.removeAll()
+        disconnectAllSessions()
 
         // Stop TCP server
         await tcpServer?.stop()
@@ -202,17 +186,17 @@ final class MCPServer {
         // Set up request router
         session.requestRouter = requestRouter
 
-        // Forward connection approval requests to our publisher
+        // Queue connection approval requests for the UI
         Task {
             for await request in session.connectionApprovalRequestStream() {
-                notifyApprovalRequest(request)
+                enqueueApproval(request)
             }
         }
 
-        // Forward tool approval requests to our publisher
+        // Queue tool approval requests for the UI
         Task {
             for await request in session.approvalManager.approvalRequestStream() {
-                notifyApprovalRequest(request)
+                enqueueApproval(request)
             }
         }
 
@@ -227,14 +211,8 @@ final class MCPServer {
         Self.logger.info("Client disconnected: \(clientID.uuidString.prefix(8))")
 
         if let session = sessions.removeValue(forKey: clientID) {
+            denyPendingApprovals(for: clientID)
             notifySessionEvent(.disconnected(session))
-        }
-    }
-
-    @MainActor
-    private func notifyApprovalRequest(_ request: MCPApprovalRequest) {
-        for continuation in approvalRequestContinuations.values {
-            continuation.yield(request)
         }
     }
 
@@ -257,16 +235,19 @@ final class MCPServer {
         if let session = sessions[id] {
             session.close()
             sessions.removeValue(forKey: id)
+            denyPendingApprovals(for: id)
             notifySessionEvent(.disconnected(session))
         }
     }
 
     /// Disconnect all sessions
     func disconnectAllSessions() {
-        for session in sessions.values {
-            session.close()
-        }
+        let ended = Array(sessions.values)
         sessions.removeAll()
+        for session in ended {
+            session.close()
+            denyPendingApprovals(for: session.id)
+        }
     }
 
     // MARK: - Tool Registration
@@ -304,10 +285,27 @@ final class MCPServer {
 
     // MARK: - Approval Handling
 
-    /// Respond to an approval request
-    func respondToApproval(sessionID: UUID, approved: Bool) {
-        if let session = sessions[sessionID] {
-            session.approvalManager.respondToApproval(approved: approved)
+    /// Answer a request from a prompt, a notification, or its timeout. Only the
+    /// first answer counts; later ones find the request gone.
+    func answerApproval(id: UUID, approved: Bool) {
+        guard let index = pendingApprovals.firstIndex(where: { $0.id == id }) else { return }
+        pendingApprovals.remove(at: index).completion(approved)
+    }
+
+    /// A request can arrive here after its session ended, so deny it then.
+    private func enqueueApproval(_ request: MCPApprovalRequest) {
+        guard sessions[request.sessionID] != nil else {
+            request.completion(false)
+            return
+        }
+        pendingApprovals.append(request)
+    }
+
+    private func denyPendingApprovals(for sessionID: UUID) {
+        let ended = pendingApprovals.filter { $0.sessionID == sessionID }
+        pendingApprovals.removeAll { $0.sessionID == sessionID }
+        for request in ended {
+            request.completion(false)
         }
     }
 }
