@@ -3,6 +3,59 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.20-200 - December 21, 2026
+
+### Saved Passwords and Face ID
+
+- Fixed **repeated Face ID prompts** at launch and when returning to the app with a saved SSH password that requires Face ID. Finding your saved passwords no longer asks for authentication.
+- The **saved password list** is kept if the Keychain can’t be read.
+
+### YubiKey
+
+Please read this section if you made post-quantum keys in build 199.
+
+- **ML-DSA-87 + P-384 keys** now require YubiKey firmware 5.4.3 or later. On older firmware, including YubiKey 4, changing PIV data stored ahead of a key this large can crash the YubiKey’s PIV app and lose data. **Generate recommended SSH key set** creates only a P-384 key there.
+- If you already made one on **older firmware**, use this build, not 199, to delete or replace it. It now removes the parts in a safe order.
+- Post-quantum keys that other tools stored without a PIN can be deleted or replaced.
+
+### Stalled Connections
+
+- Panes now say when they are **waiting for or reconnecting to** tmux, herdr, herdr-core, Rex, or Rootplex. Remote panes show **No network connection** as soon as the device goes offline. Healthy connections stay quiet.
+- Returning to the app retries right away instead of waiting out an earlier delay. **Rex and Rootplex** also retry when the network comes back.
+- **tssh** no longer misses a disconnect or exit that arrives while the app is resuming, and its banner stays until the server answers. tssh sessions started from the local shell now pause and resume with the app.
+
+### herdr and tmux
+
+- Two gateways attached to the same **herdr** session in one window no longer show every tab twice. One stays attached and the other returns to its shell.
+- Closing the window that started a **tmux control mode** session now closes its tabs in other windows, which could crash if opened. The session keeps running on the server.
+
+### Language Servers on iPhone and iPad
+
+- **Swift and Rust** files are checked with the rest of their module or crate, so names from other files are no longer reported as missing. A note says when a file can only be partly checked.
+- **TypeScript** servers no longer stop after 15 idle minutes or 32 MB of output. In the file manager’s editor, the three most recently used tabs keep a server running and others restart when you return.
+- Fixed Rust error positions, clang notes shown as errors, and warnings on `tsconfig` comments and online JSON schemas. Developer tools can open read-only files.
+
+### iOS Local Shell
+
+- `sort` no longer duplicates data in some files without a final newline. `grep` no longer misses some matches with `-w`, `-o`, or color.
+- Fixed crashes in `awk`, `grep`, `tail -r`, `tr`, `diff`, `xargs`, `gzip`, `uncompress`, and `alias`, and leaks in `awk`, `tail`, `gzip`, and `xargs`.
+- Piping `xz` into another `xz` command no longer crashes or hangs, and `xz` no longer leaves files open.
+- **jq 1.8.2** includes security fixes.
+
+### Performance
+
+- Connecting, editing profiles, and iCloud sync no longer hold up the app while saved credentials are checked for **VPN profiles**.
+
+### Other Fixes
+
+- In the **direct download** version for Mac, an invalid visor hotkey value no longer crashes every launch.
+- An **MCP approval prompt** answered in one window closes in all of them. Answering twice no longer crashes. Prompts also close when they time out or the client disconnects.
+- Cloud, Tailscale, and managed certificate **sign-in pages** open over the window you are using.
+- **croc** limits how far received data can expand, so a malicious relay or peer can’t use up memory.
+- Invalid ports in `ssh`, `sftp`, and `ssh-copy-id` commands show an error. **SSH config import** skips them with a warning.
+- Fixed crashes when switching headsets during dictation or voice chat, during multi-step SSH login in Files, when moving a tab with a banner showing, and when closing a local tab as its command ends.
+- Fixed crashes when copying files with very old dates over SFTP, taking voice agent screenshots while locked, opening the cursor effect gallery with Reduce Motion, rotating with the Steampunk keyboard, and using very large `git grep` and `git blame` values.
+
 ## 1.0.20-199 - December 21, 2026
 
 ### Post-Quantum SSH Keys on YubiKey
