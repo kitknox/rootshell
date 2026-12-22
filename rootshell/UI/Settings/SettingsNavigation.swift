@@ -134,6 +134,9 @@ extension SettingsDestination {
         switch self {
         case .vpn: SettingsRoute(section: .vpn)
         case .touchKeyboard: SettingsRoute(section: .terminal, leaf: .touchKeyboard)
+        #if STANDALONE && targetEnvironment(macCatalyst)
+        case .softwareUpdates: SettingsRoute(section: .general, leaf: .softwareUpdates)
+        #endif
         }
     }
 }

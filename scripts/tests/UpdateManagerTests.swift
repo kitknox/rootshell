@@ -10,6 +10,39 @@ struct UpdateManagerTests {
         let defaults = UserDefaults.standard
         defer { defaults.removePersistentDomain(forName: domain) }
 
+        // Sparkle claims a session synchronously, then probes the installer
+        // on the next run loop turn. Exit before any feed request or UI.
+        if let scenario = CommandLine.arguments.dropFirst().first {
+            defaults.set(Date(), forKey: "SULastCheckTime")
+            defaults.set(scenario == "check", forKey: "SUAutomaticallyUpdate")
+            let manager = UpdateManager()
+            manager.start()
+            precondition(manager.canCheckForUpdates && manager.status == .idle)
+            if scenario == "check" {
+                precondition(manager.shouldPrepareUpdate)
+                manager.checkForUpdates()
+            } else {
+                precondition(!manager.shouldPrepareUpdate)
+                if scenario == "off" { manager.setAutomaticUpdates(.off) }
+                manager.setAutomaticUpdates(.installOnQuit)
+            }
+            precondition(manager.automaticUpdates == .installOnQuit)
+            precondition(manager.status == .checking && !manager.canCheckForUpdates)
+            precondition(!manager.shouldPrepareUpdate)
+            manager.checkForUpdates()
+            precondition(manager.status == .checking)
+            // A late result must respect an intervening change of mode.
+            if scenario == "off" { manager.setAutomaticUpdates(.off) }
+            let updater = SPUStandardUpdaterController(
+                startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil
+            ).updater
+            let noUpdate = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue))
+            manager.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: noUpdate)
+            precondition(manager.status == (scenario == "off" ? .idle : .noAutomaticUpdate))
+            print("Automatic update session started (\(scenario))")
+            return
+        }
+
         let manager = UpdateManager()
         precondition(manager.automaticUpdates == .notify)
         precondition(manager.updateCheckInterval == .daily)
@@ -50,6 +83,19 @@ struct UpdateManagerTests {
         let delegate: SPUUpdaterDelegate = manager
         let finish = delegate.updater(_:didFinishUpdateCycleFor:error:)!
         let check = SPUUpdateCheck.updatesInBackground
+        let scheduled = delegate.updater(_:willScheduleUpdateCheckAfterDelay:)!
+        scheduled(updater, 3600)
+        precondition(abs(manager.nextUpdateCheckDate!.timeIntervalSinceNow - 3600) < 5)
+        manager.setUpdateCheckInterval(.hourly)
+        precondition(manager.nextUpdateCheckDate == nil)
+        scheduled(updater, 60)
+        delegate.updaterWillNotScheduleUpdateCheck!(updater)
+        precondition(manager.nextUpdateCheckDate == nil)
+        scheduled(updater, 60)
+        try! manager.updater(updater, mayPerform: check)
+        precondition(manager.nextUpdateCheckDate == nil)
+        let driver: SPUStandardUserDriverDelegate = manager
+        precondition(driver.standardUserDriverWillHandleShowingUpdate(_:forUpdate:state:) != nil)
 
         // This fixture needs only the release's version and build number.
         let item = SUAppcastItem(dictionary: [
@@ -58,24 +104,36 @@ struct UpdateManagerTests {
         ])!
         delegate.updater!(updater, didFindValidUpdate: item)
         precondition(manager.status == .available("1.2 (42)"))
+        precondition(manager.shouldPrepareUpdate)
+        precondition(manager.actionTitle == String(localized: "Download Update"))
+        manager.setAutomaticUpdates(.notify)
+        precondition(!manager.shouldPrepareUpdate)
+        precondition(manager.actionTitle == String(localized: "Review Update…"))
+        manager.setAutomaticUpdates(.installOnQuit)
         delegate.updater!(updater, willDownloadUpdate: item, with: NSMutableURLRequest(url: item.fileURL!))
         precondition(manager.status == .preparing("1.2 (42)"))
+        precondition(!manager.shouldPrepareUpdate)
         let intercepted = delegate.updater!(updater, willInstallUpdateOnQuit: item) {
             fatalError("A scheduled update must never restart a running terminal")
         }
         precondition(!intercepted)
         finish(updater, check, nil)
+        precondition(!manager.shouldPrepareUpdate)
         manager.setAutomaticUpdates(.off)
+        manager.setAutomaticUpdates(.installOnQuit)
         delegate.updater!(updater, didFindValidUpdate: item)
         precondition(manager.status == .readyOnQuit("1.2 (42)"))
-        precondition(manager.status.actionTitle == String(localized: "Review Update…"))
+        precondition(!manager.shouldPrepareUpdate)
+        precondition(manager.actionTitle == String(localized: "Install and Relaunch…"))
 
         let version = "1.2 (42)"
         typealias Status = UpdateManager.Status
-        precondition(Status.after(.dismiss, stage: .notDownloaded, version: version) == .available(version))
-        precondition(Status.after(.dismiss, stage: .downloaded, version: version) == .available(version))
-        precondition(Status.after(.dismiss, stage: .installing, version: version) == .readyOnQuit(version))
-        precondition(Status.after(.skip, stage: .downloaded, version: version) == .idle)
+        precondition(Status.after(.dismiss, stage: .notDownloaded, item: item) == .available(version))
+        precondition(!Status.available(version, requiresReview: true).canPrepare)
+        precondition(Status.after(.dismiss, stage: .downloaded, item: item) == .needsApproval(version))
+        precondition(!Status.needsApproval(version).canPrepare)
+        precondition(Status.after(.dismiss, stage: .installing, item: item) == .readyOnQuit(version))
+        precondition(Status.after(.skip, stage: .downloaded, item: item) == .idle)
 
         let failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet,
                               userInfo: [NSLocalizedRecoverySuggestionErrorKey: "Connect to a network."])

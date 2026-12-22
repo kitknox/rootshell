@@ -13,6 +13,9 @@ enum SettingsDestination: Hashable {
     case vpn
     /// Opened by the iPhone keyboard chooser; pushes Terminal › Terminal Keyboard.
     case touchKeyboard
+    #if STANDALONE && targetEnvironment(macCatalyst)
+    case softwareUpdates
+    #endif
 }
 
 /// Sidebar sections for the iPad split-view settings layout.
