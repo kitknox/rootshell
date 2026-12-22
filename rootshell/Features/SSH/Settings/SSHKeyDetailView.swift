@@ -593,37 +593,11 @@ struct SSHKeyDetailView: View {
 
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                KeyTypeBadge(key: currentKey)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Button {
-                        newKeyName = currentKey.name
-                        showingRenameAlert = true
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(currentKey.name)
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                            Image(systemName: "pencil")
-                                .font(.subheadline)
-                                .themedForeground(accentColor)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(String(localized: "Renames the key", comment: "SSH key header: rename hint"))
-
-                    Text(keySummary)
-                        .font(.subheadline)
-                        .themedForeground(.secondary)
-                }
-            }
-
-            FlowLayout(spacing: 6) {
-                ForEach(statusChips) { chip in
-                    KeyStatusChip(title: chip.title, systemImage: chip.systemImage, tint: chip.tint)
-                }
+            KeyDetailHeader(
+                badge: currentKey.badgeParts, name: currentKey.name, summary: keySummary, chips: statusChips
+            ) {
+                newKeyName = currentKey.name
+                showingRenameAlert = true
             }
 
             HStack(spacing: 8) {
@@ -672,24 +646,13 @@ struct SSHKeyDetailView: View {
         return "\(currentKey.keyType.displayName) · " + String(localized: "\(bits)-bit", comment: "SSH key header: key length")
     }
 
-    private struct StatusChip: Identifiable {
-        let title: String
-        let systemImage: String
-        let tint: Color
-        var id: String { title }
-
-        static let certificateValid = StatusChip(title: String(localized: "Certificate", comment: "SSH key chip: valid certificate attached"), systemImage: "checkmark.seal.fill", tint: .green)
-        static let certificateExpiring = StatusChip(title: String(localized: "Certificate Expiring", comment: "SSH key chip"), systemImage: "exclamationmark.triangle.fill", tint: .orange)
-        static let certificateExpired = StatusChip(title: String(localized: "Certificate Expired", comment: "SSH key chip"), systemImage: "xmark.seal.fill", tint: .red)
-    }
-
-    private var statusChips: [StatusChip] {
-        var chips: [StatusChip] = [protectionChip]
+    private var statusChips: [KeyStatusChip] {
+        var chips: [KeyStatusChip] = [protectionChip]
         if let priority = sshKeyManager.defaultPriority(for: key.id) {
             let title = sshKeyManager.defaultKeyIDs.count > 1
                 ? String(localized: "Default #\(priority + 1)", comment: "SSH key chip: default key with priority")
                 : String(localized: "Default", comment: "SSH key chip: default key")
-            chips.append(StatusChip(title: title, systemImage: "star.fill", tint: .yellow))
+            chips.append(KeyStatusChip(title: title, systemImage: "star.fill", tint: .yellow))
         }
         if currentKey.hasManagedCertificate {
             chips.append(managedCertificateChip(expiry: currentKey.managedCertificateExpiry))
@@ -697,43 +660,43 @@ struct SSHKeyDetailView: View {
             chips.append(certificateChip(cert))
         }
         if keyNeedsUnlock {
-            chips.append(StatusChip(title: String(localized: "Unlock Required"), systemImage: "exclamationmark.triangle.fill", tint: .orange))
+            chips.append(KeyStatusChip(title: String(localized: "Unlock Required"), systemImage: "exclamationmark.triangle.fill", tint: .orange))
         }
         return chips
     }
 
     /// Where the private key lives.
-    private var protectionChip: StatusChip {
+    private var protectionChip: KeyStatusChip {
         if currentKey.isPasskey {
-            return StatusChip(title: String(localized: "Passkey"), systemImage: "person.badge.key.fill", tint: .blue)
+            return KeyStatusChip(title: String(localized: "Passkey"), systemImage: "person.badge.key.fill", tint: .blue)
         }
         if currentKey.secureEnclaveInfo != nil {
-            return StatusChip(title: String(localized: "Secure Enclave"), systemImage: "lock.shield.fill", tint: .indigo)
+            return KeyStatusChip(title: String(localized: "Secure Enclave"), systemImage: "lock.shield.fill", tint: .indigo)
         }
         if currentKey.yubiKeyInfo != nil {
-            return StatusChip(title: String(localized: "YubiKey"), systemImage: "key.viewfinder", tint: .orange)
+            return KeyStatusChip(title: String(localized: "YubiKey"), systemImage: "key.viewfinder", tint: .orange)
         }
         if currentKey.appleFIDO2Info != nil || currentKey.nativeFIDO2Info != nil {
-            return StatusChip(title: String(localized: "Security Key", comment: "SSH key chip: FIDO2 hardware key"), systemImage: "key.viewfinder", tint: .teal)
+            return KeyStatusChip(title: String(localized: "Security Key", comment: "SSH key chip: FIDO2 hardware key"), systemImage: "key.viewfinder", tint: .teal)
         }
         if currentKey.externalAgentInfo != nil {
-            return StatusChip(title: String(localized: "SSH Agent", comment: "Agent key section header"), systemImage: "key.radiowaves.forward", tint: .mint)
+            return KeyStatusChip(title: String(localized: "SSH Agent", comment: "Agent key section header"), systemImage: "key.radiowaves.forward", tint: .mint)
         }
-        return StatusChip(title: currentKey.storageLevel.displayName, systemImage: currentKey.storageLevel.iconName, tint: .secondary)
+        return KeyStatusChip(title: currentKey.storageLevel.displayName, systemImage: currentKey.storageLevel.iconName, tint: .secondary)
     }
 
     /// Mirrors certificateStatusRow's states.
-    private func certificateChip(_ cert: SSHUserCertificateInfo) -> StatusChip {
+    private func certificateChip(_ cert: SSHUserCertificateInfo) -> KeyStatusChip {
         if cert.isExpired { return .certificateExpired }
         if cert.isNotYetValid {
-            return StatusChip(title: String(localized: "Certificate Not Yet Valid", comment: "SSH key chip"), systemImage: "exclamationmark.triangle.fill", tint: .orange)
+            return KeyStatusChip(title: String(localized: "Certificate Not Yet Valid", comment: "SSH key chip"), systemImage: "exclamationmark.triangle.fill", tint: .orange)
         }
         if cert.isExpiringSoon { return .certificateExpiring }
         return .certificateValid
     }
 
     /// OpenPubkey / Smallstep: colored by when renewal is due, like the key list's badge.
-    private func managedCertificateChip(expiry: Date?) -> StatusChip {
+    private func managedCertificateChip(expiry: Date?) -> KeyStatusChip {
         guard let remaining = expiry?.timeIntervalSinceNow else { return .certificateValid }
         if remaining <= 0 { return .certificateExpired }
         if remaining < 3600 { return .certificateExpiring }
@@ -916,6 +879,12 @@ struct SSHKeyDetailView: View {
 
 /// Equal-width tinted tile for the key header's actions. Borderless, so
 /// several can share one list row without the row swallowing taps.
+private extension KeyStatusChip {
+    static let certificateValid = KeyStatusChip(title: String(localized: "Certificate", comment: "SSH key chip: valid certificate attached"), systemImage: "checkmark.seal.fill", tint: .green)
+    static let certificateExpiring = KeyStatusChip(title: String(localized: "Certificate Expiring", comment: "SSH key chip"), systemImage: "exclamationmark.triangle.fill", tint: .orange)
+    static let certificateExpired = KeyStatusChip(title: String(localized: "Certificate Expired", comment: "SSH key chip"), systemImage: "xmark.seal.fill", tint: .red)
+}
+
 struct LabeledRow: View {
     let label: String
     let value: String

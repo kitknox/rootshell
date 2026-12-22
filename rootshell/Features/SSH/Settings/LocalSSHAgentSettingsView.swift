@@ -142,12 +142,7 @@ struct LocalSSHAgentSettingsView: View {
         if !policyStore.config.exposedKeyIDs.isEmpty {
             ForEach(keyManager.savedKeys) { key in
                 Toggle(isOn: exposedKeyBinding(key.id)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(key.name)
-                        Text(key.formattedFingerprint)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
+                    SSHKeyLabel(key: key)
                 }
                 .themedRow()
             }

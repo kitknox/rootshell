@@ -55,7 +55,7 @@ struct YubiKeyManagementView: View {
                         }
                     }
                 } else if listedKeys.isEmpty {
-                    Text("Already using [yubikey-agent](https://github.com/FiloSottile/yubikey-agent) 0.2? Connect the same YubiKey and choose Import under Keys on YubiKey to reuse your hybrid SSH keys.")
+                    Text("Already use [yubikey-agent](https://github.com/FiloSottile/yubikey-agent)? Connect the same YubiKey and import its keys to use them here.")
                 }
             }
 
@@ -698,32 +698,23 @@ private struct PIVKeyLabel: View {
     let requiresTouch: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            KeyTypeBadge(parts: algorithm.badgeParts)
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text(name)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Otherwise the separator follows the centered badge text.
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-
-                FlowLayout(spacing: 6) {
-                    if let slot {
-                        KeyStatusChip(title: String(localized: "Slot \(slot.shortName)"), systemImage: "rectangle.stack")
-                    }
-                    if requiresPIN {
-                        KeyStatusChip(title: String(localized: "PIN"), systemImage: "lock.fill")
-                    }
-                    if requiresTouch {
-                        KeyStatusChip(title: String(localized: "Touch"), systemImage: "hand.tap.fill")
-                    }
-                }
-            }
+        KeyLabel(badge: algorithm.badgeParts) {
+            Text(name)
+        } detail: {
+            KeyChips(chips: chips)
         }
-        .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenDescription)
+    }
+
+    private var chips: [KeyStatusChip] {
+        var chips: [KeyStatusChip] = []
+        if let slot {
+            chips.append(KeyStatusChip(title: String(localized: "Slot \(slot.shortName)"), systemImage: "rectangle.stack"))
+        }
+        if requiresPIN { chips.append(KeyStatusChip(title: String(localized: "PIN"), systemImage: "lock.fill")) }
+        if requiresTouch { chips.append(KeyStatusChip(title: String(localized: "Touch"), systemImage: "hand.tap.fill")) }
+        return chips
     }
 
     private var spokenDescription: String {

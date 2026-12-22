@@ -547,8 +547,13 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         var bytes = publicKeyBlob[...]
         guard let name = readSSHString(&bytes).flatMap({ String(data: $0, encoding: .utf8) }) else { return nil }
         guard name == "ssh-rsa" else { return keySizeBits(algorithm: name) }
-        guard readSSHString(&bytes) != nil, let modulus = readSSHString(&bytes),
-              let first = modulus.firstIndex(where: { $0 != 0 }) else { return nil }
+        guard readSSHString(&bytes) != nil, let modulus = readSSHString(&bytes) else { return nil }
+        return modulusBits(modulus)
+    }
+
+    /// Bit length of a big-endian RSA modulus.
+    static func modulusBits(_ modulus: Data) -> Int? {
+        guard let first = modulus.firstIndex(where: { $0 != 0 }) else { return nil }
         return (modulus.endIndex - first - 1) * 8 + (8 - modulus[first].leadingZeroBitCount)
     }
 

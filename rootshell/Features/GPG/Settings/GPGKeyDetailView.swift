@@ -26,8 +26,6 @@ struct GPGKeyDetailView: View {
     @State private var newKeyName = ""
     @State private var showingDeleteConfirmation = false
     @State private var showingExportSheet = false
-    @State private var fingerprintCopied = false
-    @State private var keygripCopied: String?
     @State private var errorMessage: String?
     @State private var showingError = false
 
@@ -40,58 +38,53 @@ struct GPGKeyDetailView: View {
                             .font(.subheadline.weight(.semibold))
                         Text("This key was imported before PKDECRYPT support landed. If your original keyring had an encryption subkey, re-import the secret-key block to enable `gpg -d` over the forwarded agent.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                     }
                 }
                 .themedRow()
             }
 
             Section {
-                LabeledRow(label: "Name", value: currentKey.name)
-                    .themedRow()
-                LabeledRow(label: "Imported", value: formattedDate)
-                    .themedRow()
-            } header: {
-                Text("Identity")
+                VStack(alignment: .leading, spacing: 14) {
+                    KeyDetailHeader(
+                        badge: currentKey.badgeParts,
+                        name: currentKey.name,
+                        summary: String(localized: "Key ID \(currentKey.shortPrimaryFingerprint)", comment: "GPG key header: long key ID"),
+                        chips: [KeyStatusChip(title: currentKey.storageLevel.displayName, systemImage: currentKey.storageLevel.iconName)]
+                            + currentKey.roleChips
+                    ) {
+                        newKeyName = currentKey.name
+                        showingRenameAlert = true
+                    }
+                }
+                .padding(.vertical, 6)
+                .themedRow()
             }
 
             Section("Primary Fingerprint") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("SHA1")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Spacer()
-                        Button(action: copyFingerprint) {
-                            HStack(spacing: 4) {
-                                Image(systemName: fingerprintCopied ? "checkmark" : "doc.on.doc")
-                                Text(fingerprintCopied ? String(localized: "Copied", comment: "Copy button state: copied") : String(localized: "Copy", comment: "Copy button"))
-                            }
-                            .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(fingerprintCopied ? .green : .blue)
-                    }
-
-                    Text(currentKey.formattedPrimaryFingerprint)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .lineLimit(nil)
-                }
-                .padding(.vertical, 4)
+                CopyableValueBlock(
+                    title: "SHA1",
+                    value: currentKey.formattedPrimaryFingerprint,
+                    copyText: currentKey.primaryFingerprint.gpgHexUpper
+                )
                 .themedRow()
             }
 
             Section {
-                ForEach(sortedSubkeys, id: \.fingerprint) { sub in
-                    subkeyRow(sub)
+                ForEach(currentKey.orderedSubkeys, id: \.keygrip) { keygrip, sub in
+                    subkeyRow(sub, keygrip: keygrip)
                 }
                 .themedRow()
             } header: {
-                Text(subkeyHeader)
+                Text(currentKey.keygripIndex.count == 1 ? "Primary Key" : "Primary Key and Subkeys")
             } footer: {
-                Text("Keygrips are what the forwarded GPG agent matches on. Tap to copy if you need to reference a specific subkey on the remote.")
+                Text("Keygrips are what the forwarded GPG agent matches on. Copy one if you need to reference a specific key on the remote.")
                     .font(.caption)
+            }
+
+            Section("Details") {
+                LabeledRow(label: "Imported", value: formattedDate)
+                    .themedRow()
             }
 
             Section {
@@ -107,14 +100,6 @@ struct GPGKeyDetailView: View {
             }
 
             Section {
-                Button {
-                    newKeyName = currentKey.name
-                    showingRenameAlert = true
-                } label: {
-                    Label("Rename Key", systemImage: "pencil")
-                }
-                .themedRow()
-
                 Button(role: .destructive) {
                     showingDeleteConfirmation = true
                 } label: {
@@ -124,7 +109,7 @@ struct GPGKeyDetailView: View {
             }
         }
         .themedList()
-        .navigationTitle(currentKey.name)
+        .navigationTitle("GPG Key Details")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingExportSheet) {
             GPGNativeKeyExportSheet(key: currentKey)
@@ -165,21 +150,6 @@ struct GPGKeyDetailView: View {
         keyManager.savedKeys.first(where: { $0.id == key.id }) ?? key
     }
 
-    /// Primary first, then everything else ordered by fingerprint for
-    /// a stable list across renders.
-    private var sortedSubkeys: [GPGSubkeyInfo] {
-        let all = Array(currentKey.keygripIndex.values)
-        return all.sorted { lhs, rhs in
-            if lhs.isPrimary != rhs.isPrimary { return lhs.isPrimary }
-            return lhs.fingerprint.lexicographicallyPrecedes(rhs.fingerprint)
-        }
-    }
-
-    private var subkeyHeader: String {
-        let count = currentKey.keygripIndex.count
-        return count == 1 ? "Subkey" : "Subkeys (\(count))"
-    }
-
     private var formattedDate: String {
         let f = DateFormatter()
         f.dateStyle = .medium
@@ -189,71 +159,26 @@ struct GPGKeyDetailView: View {
 
     // MARK: - Subkey row
 
-    @ViewBuilder
-    private func subkeyRow(_ sub: GPGSubkeyInfo) -> some View {
-        let keygripHex = (try? sub.keygripHex()) ?? "—"
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                AlgorithmBadge(name: sub.algorithm.displayName)
-                if sub.isPrimary {
-                    Text("Primary")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.purple.opacity(0.15))
-                        .foregroundColor(.purple)
-                        .clipShape(Capsule())
-                }
-                Spacer()
-                Text(shortFingerprint(sub))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(.secondary)
+    private func subkeyRow(_ sub: GPGSubkeyInfo, keygrip: String) -> some View {
+        KeyLabel(badge: [sub.badge]) {
+            Text(sub.shortFingerprint).fontDesign(.monospaced)
+        } detail: {
+            KeyChips(chips: (sub.isPrimary
+                ? [KeyStatusChip(title: String(localized: "Primary", comment: "GPG key chip: primary key"), systemImage: "key.fill")]
+                : []) + sub.roleChips)
+            HStack(spacing: 6) {
+                Text("Keygrip \(keygrip)", comment: "GPG key: keygrip value")
+                    .font(.caption2.monospaced())
+                    .themedDetail()
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                CopyButton(text: keygrip)
             }
-
-            Button {
-                UIPasteboard.general.string = keygripHex
-                keygripCopied = keygripHex
-                Task {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    if keygripCopied == keygripHex { keygripCopied = nil }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text("keygrip")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                    Text(keygripHex)
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if keygripCopied == keygripHex {
-                        Image(systemName: "checkmark")
-                            .font(.caption2)
-                            .foregroundColor(.green)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
         }
-        .padding(.vertical, 2)
-    }
-
-    private func shortFingerprint(_ sub: GPGSubkeyInfo) -> String {
-        let hex = sub.fingerprint.gpgHexUpper
-        return String(hex.suffix(16))
     }
 
     // MARK: - Actions
-
-    private func copyFingerprint() {
-        UIPasteboard.general.string = currentKey.primaryFingerprint.gpgHexUpper
-        fingerprintCopied = true
-        Task {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            fingerprintCopied = false
-        }
-    }
 
     private func renameKey() {
         let trimmed = newKeyName.trimmingCharacters(in: .whitespaces)
@@ -279,39 +204,5 @@ struct GPGKeyDetailView: View {
             errorMessage = error.localizedDescription
             showingError = true
         }
-    }
-}
-
-// MARK: - Algorithm badge
-
-/// Small capsule used by both the management list rows and the detail
-/// subkey rows to identify a key's algorithm at a glance.
-struct AlgorithmBadge: View {
-    let name: String
-
-    var body: some View {
-        Text(name)
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.blue.opacity(0.15))
-            .foregroundColor(.blue)
-            .clipShape(Capsule())
-    }
-}
-
-// MARK: - GPGSubkeyInfo keygrip helper
-
-private extension GPGSubkeyInfo {
-    /// Resolves the keygrip hex string for display. Searches the
-    /// parent key's index because keygrip is the index *key*, not a
-    /// stored field on the value.
-    func keygripHex() throws -> String {
-        for key in GPGKeyManager.shared.savedKeys {
-            if let (hex, _) = key.keygripIndex.first(where: { $0.value.fingerprint == self.fingerprint }) {
-                return hex
-            }
-        }
-        throw NSError(domain: "GPGKeyDetail", code: -1)
     }
 }

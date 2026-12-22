@@ -30,7 +30,7 @@ struct GPGKeyManagementView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "lock.shield.fill")
                             .font(.system(size: 48))
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .padding(.top, 20)
 
                         Text("No GPG Keys")
@@ -38,7 +38,7 @@ struct GPGKeyManagementView: View {
 
                         Text("Import an OpenPGP secret key to enable GPG agent forwarding for SSH sessions")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
                             .padding(.bottom, 20)
@@ -70,7 +70,7 @@ struct GPGKeyManagementView: View {
             Section {
                 Text("GPG keys are stored in the system Keychain. Imported keys are exposed to forwarded agents for both signing (PKSIGN) and decryption (PKDECRYPT) based on each subkey's key-flag capabilities. SSH keys configured under Settings → SSH Keys are also bridged to the GPG agent — RSA / ECDSA P-256 keys cover both sign and decrypt with one keygrip; Ed25519 exposes its signing key and a paired cv25519 keygrip for decryption.")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .themedForeground(.secondary)
                     .themedRow()
             }
         }
@@ -127,33 +127,13 @@ private struct GPGKeyRow: View {
     let key: GPGKey
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: "lock.shield.fill")
-                    .foregroundStyle(.purple)
-                Text(key.name)
-                    .font(.headline)
-                Spacer()
-                if key.keygripIndex.count > 1 {
-                    Text("\(key.keygripIndex.count) subkeys")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-            HStack(spacing: 6) {
-                ForEach(algorithms, id: \.self) { algo in
-                    AlgorithmBadge(name: algo)
-                }
-                Text(key.shortPrimaryFingerprint)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(.secondary)
-                Spacer(minLength: 0)
-            }
+        KeyLabel(badge: key.badgeParts) {
+            Text(key.name)
+        } detail: {
+            Text(key.shortPrimaryFingerprint)
+                .font(.caption.monospaced())
+                .themedDetail()
+            KeyChips(chips: key.roleChips)
         }
-        .padding(.vertical, 4)
-    }
-
-    private var algorithms: [String] {
-        Array(Set(key.signingSubkeys.map { $0.algorithm.displayName })).sorted()
     }
 }

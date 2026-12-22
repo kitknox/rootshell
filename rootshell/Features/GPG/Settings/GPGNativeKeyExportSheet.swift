@@ -178,21 +178,16 @@ struct GPGNativeKeyExportSheet: View {
     /// path; the user doesn't need to (and can't) pick the encryption
     /// subkey directly.
     private var subkeyChoices: [(keygripHex: String, label: String)] {
-        key.keygripIndex
-            .filter { $0.value.capability.canSign }
-            .sorted { lhs, rhs in
-                if lhs.value.isPrimary != rhs.value.isPrimary { return lhs.value.isPrimary }
-                return lhs.key < rhs.key
-            }
-            .map { (keygripHex, info) in
-                let short = String(info.fingerprint.gpgHexUpper.suffix(16))
+        key.orderedSubkeys
+            .filter { $0.info.capability.canSign }
+            .map { keygrip, info in
                 let suffix = info.isPrimary ? " (primary)" : ""
-                return (keygripHex, "\(info.algorithm.displayName)\(suffix) · \(short)")
+                return (keygrip, "\(info.badge.label)\(suffix) · \(info.shortFingerprint)")
             }
     }
 
     /// Default selection: first entry in the picker (which already
-    /// puts the primary at the top, then sorts by keygrip). Using the
+    /// puts the primary at the top). Using the
     /// picker's own ordering keeps the default highlight visually
     /// consistent with whatever the picker shows — and avoids
     /// `Dictionary.first` whose iteration order is undefined.

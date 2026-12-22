@@ -1134,24 +1134,7 @@ struct ProfileEditorSheet: View {
 
                     if !agentForwardAllKeys {
                         ForEach(keys) { key in
-                            Button(action: {
-                                if agentSelectedKeyIDs.contains(key.id) {
-                                    agentSelectedKeyIDs.remove(key.id)
-                                } else {
-                                    agentSelectedKeyIDs.insert(key.id)
-                                }
-                            }) {
-                                HStack {
-                                    Image(systemName: agentSelectedKeyIDs.contains(key.id) ? "checkmark.circle.fill" : "circle")
-                                        .foregroundColor(agentSelectedKeyIDs.contains(key.id) ? profileAccent : .secondary)
-                                    Text(key.badgedName)
-                                    KeyLocationMark(key: key)
-                                    Spacer()
-                                    KeyTypeBadge(key: key)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            KeySelectionRow(key: key, selection: $agentSelectedKeyIDs, accent: profileAccent)
                             .themedRow()
                         }
                     }
@@ -1234,23 +1217,11 @@ struct ProfileEditorSheet: View {
 
                     if !gpgForwardAllKeys {
                         ForEach(gpgEligibleSSHKeys) { key in
-                            gpgPickerRow(
-                                id: key.id,
-                                name: key.name,
-                                fingerprint: key.colonFormattedFingerprint,
-                                badge: "SSH",
-                                badgeColor: .blue
-                            )
+                            KeySelectionRow(key: key, selection: $gpgSelectedKeyIDs, accent: profileAccent)
                             .themedRow()
                         }
                         ForEach(gpgKeys) { key in
-                            gpgPickerRow(
-                                id: key.id,
-                                name: key.name,
-                                fingerprint: key.shortPrimaryFingerprint,
-                                badge: "GPG",
-                                badgeColor: .purple
-                            )
+                            KeySelectionRow(gpgKey: key, selection: $gpgSelectedKeyIDs, accent: profileAccent)
                             .themedRow()
                         }
                     }
@@ -1270,46 +1241,6 @@ struct ProfileEditorSheet: View {
         } footer: {
             Text("Programs on the server can ask for a password with `rootshell-askpass`. Each request opens a sheet you can fill from your password manager.")
         }
-    }
-
-    /// Shared row renderer for the GPG forwarding key picker —
-    /// same shape used by SSHConnectionView. Badge differentiates
-    /// SSH keys (promoted via cached keygrip) from imported GPG keys.
-    private func gpgPickerRow(
-        id: UUID,
-        name: String,
-        fingerprint: String,
-        badge: String,
-        badgeColor: Color
-    ) -> some View {
-        Button {
-            if gpgSelectedKeyIDs.contains(id) {
-                gpgSelectedKeyIDs.remove(id)
-            } else {
-                gpgSelectedKeyIDs.insert(id)
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: gpgSelectedKeyIDs.contains(id) ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(gpgSelectedKeyIDs.contains(id) ? profileAccent : .secondary)
-                Text(name)
-                Text(badge)
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(badgeColor.opacity(0.18))
-                    .foregroundColor(badgeColor)
-                    .clipShape(Capsule())
-                Spacer()
-                Text(fingerprint)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Port Forwarding Section

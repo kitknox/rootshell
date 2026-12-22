@@ -142,23 +142,8 @@ private struct DefaultKeyRow: View {
                     .clipShape(Circle())
             }
 
-            // Key type badge
-            KeyTypeBadge(key: key)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(key.badgedName)
-                        .font(.body)
-                    KeyLocationMark(key: key)
-                }
-
-                Text(key.formattedFingerprint)
-                    .font(.caption)
-                    .themedForeground(.secondary)
-                    .lineLimit(1)
-            }
+            SSHKeyLabel(key: key)
         }
-        .padding(.vertical, 2)
     }
 }
 

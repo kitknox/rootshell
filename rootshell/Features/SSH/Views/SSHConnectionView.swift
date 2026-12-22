@@ -1032,24 +1032,7 @@ struct SSHConnectionView: View {
                     
                     if !agentForwardAllKeys {
                         ForEach(sshKeyManager.savedKeys) { key in
-                            Button(action: {
-                                if agentSelectedKeyIDs.contains(key.id) {
-                                    agentSelectedKeyIDs.remove(key.id)
-                                } else {
-                                    agentSelectedKeyIDs.insert(key.id)
-                                }
-                            }) {
-                                HStack {
-                                    Image(systemName: agentSelectedKeyIDs.contains(key.id) ? "checkmark.circle.fill" : "circle")
-                                        .foregroundColor(agentSelectedKeyIDs.contains(key.id) ? .accentColor : .secondary)
-                                    Text(key.badgedName)
-                                    KeyLocationMark(key: key)
-                                    Spacer()
-                                    KeyTypeBadge(key: key)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            KeySelectionRow(key: key, selection: $agentSelectedKeyIDs)
                         }
                     }
                 }
@@ -1064,46 +1047,6 @@ struct SSHConnectionView: View {
     }
 
     @StateObject private var gpgKeyManager = GPGKeyManager.shared
-
-    /// Shared row renderer for the GPG forwarding key picker. Used for
-    /// both SSH-keys-promoted-to-GPG and imported-GPG-keys; the badge
-    /// text + colour tells the user where the key came from.
-    private func gpgKeyPickerRow(
-        id: UUID,
-        name: String,
-        fingerprint: String,
-        badge: String,
-        badgeColor: Color
-    ) -> some View {
-        Button {
-            if gpgSelectedKeyIDs.contains(id) {
-                gpgSelectedKeyIDs.remove(id)
-            } else {
-                gpgSelectedKeyIDs.insert(id)
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: gpgSelectedKeyIDs.contains(id) ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(gpgSelectedKeyIDs.contains(id) ? .accentColor : .secondary)
-                Text(name)
-                Text(badge)
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(badgeColor.opacity(0.18))
-                    .foregroundColor(badgeColor)
-                    .clipShape(Capsule())
-                Spacer()
-                Text(fingerprint)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
 
     private var gpgAgentForwardingDisclosure: some View {
         DisclosureGroup(isExpanded: $isGPGAgentForwardingExpanded) {
@@ -1181,26 +1124,14 @@ struct SSHConnectionView: View {
                         if !gpgEligibleSSHKeys.isEmpty {
                             Section {
                                 ForEach(gpgEligibleSSHKeys) { key in
-                                    gpgKeyPickerRow(
-                                        id: key.id,
-                                        name: key.name,
-                                        fingerprint: key.colonFormattedFingerprint,
-                                        badge: "SSH",
-                                        badgeColor: .blue
-                                    )
+                                    KeySelectionRow(key: key, selection: $gpgSelectedKeyIDs)
                                 }
                             }
                         }
                         if !gpgKeyManager.savedKeys.isEmpty {
                             Section {
                                 ForEach(gpgKeyManager.savedKeys) { key in
-                                    gpgKeyPickerRow(
-                                        id: key.id,
-                                        name: key.name,
-                                        fingerprint: key.shortPrimaryFingerprint,
-                                        badge: "GPG",
-                                        badgeColor: .purple
-                                    )
+                                    KeySelectionRow(gpgKey: key, selection: $gpgSelectedKeyIDs)
                                 }
                             }
                         }

@@ -158,6 +158,14 @@ nonisolated struct GPGKey: Codable, Identifiable, Hashable, Sendable {
         return out
     }
 
+    /// Primary first, then the rest by fingerprint, for a stable order.
+    var orderedSubkeys: [(keygrip: String, info: GPGSubkeyInfo)] {
+        keygripIndex.map { (keygrip: $0.key, info: $0.value) }.sorted { lhs, rhs in
+            if lhs.info.isPrimary != rhs.info.isPrimary { return lhs.info.isPrimary }
+            return lhs.info.fingerprint.lexicographicallyPrecedes(rhs.info.fingerprint)
+        }
+    }
+
     /// Subkeys that can sign — i.e. anything that came in via the
     /// import. (We don't yet decode key-flag subpackets to filter out
     /// encryption-only subkeys, so today every subkey is offered for
@@ -174,6 +182,9 @@ nonisolated struct GPGSubkeyInfo: Codable, Hashable, Sendable {
     /// Subkey fingerprint (v4, 20 bytes). Used for display only; the
     /// keygrip is the wire identifier.
     let fingerprint: Data
+
+    /// Last 16 hex characters, the long key ID.
+    var shortFingerprint: String { String(fingerprint.gpgHexUpper.suffix(16)) }
 
     /// Algorithm — encoded as a small payload so changes to
     /// ``OpenPGPAlgorithm`` (e.g. adding curves) don't break existing
