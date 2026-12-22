@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/Citadel-rootshell.git",
       "state" : {
-        "revision" : "6e9786c1358ecc74eb8c970f4adccd5fc9aef527",
-        "version" : "0.12.17"
+        "revision" : "2a4c947480d0b224069b2ca423e371008234b91b",
+        "version" : "0.12.18"
       }
     },
     {
