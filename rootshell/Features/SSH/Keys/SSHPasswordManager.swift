@@ -330,6 +330,9 @@ class SSHPasswordManager {
             Self.loadPasswordsFromKeychain()
         }.value
 
+        // A failed scan is not evidence that the user deleted their passwords.
+        guard let loaded else { return }
+
         // Stale-result guard: if the user (or another refresh) mutated
         // `savedPasswords` while our Keychain read was in flight, do not
         // overwrite the newer state with our background snapshot.
@@ -368,27 +371,34 @@ class SSHPasswordManager {
     // MARK: - Private Methods
 
     private func loadPasswords() {
-        savedPasswords = Self.loadPasswordsFromKeychain()
+        guard let loaded = Self.loadPasswordsFromKeychain() else { return }
+        savedPasswords = loaded
         lastUsedDates.apply(to: &savedPasswords)
     }
 
     /// Pure Keychain read for password metadata. Safe to invoke from any
     /// thread; caller is responsible for applying results on the main actor.
-    private nonisolated static func loadPasswordsFromKeychain() -> [SSHSavedPassword] {
+    private nonisolated static func loadPasswordsFromKeychain() -> [SSHSavedPassword]? {
         let km = KeychainManager.shared
-        let items = km.listSSHPasswordItems()
         var passwords: [SSHSavedPassword] = []
 
-        for item in items {
-            let connectionKey = item.connectionKey
-            do {
-                let data = try km.loadSSHPasswordMetadata(item)
-                let password = try JSONDecoder().decode(SSHSavedPassword.self, from: data)
-                guard password.keychainItem == item else { continue }
-                passwords.append(password)
-            } catch {
-                logger.warning("Failed to load password metadata \(connectionKey): \(error.localizedDescription)")
+        do {
+            for item in try km.listSSHPasswordItems() {
+                do {
+                    let data = try km.loadSSHPasswordMetadata(item)
+                    let password = try JSONDecoder().decode(SSHSavedPassword.self, from: data)
+                    guard password.keychainItem == item else { continue }
+                    passwords.append(password)
+                } catch KeychainManager.KeychainError.itemNotFound {
+                    // Metadata disappeared between enumeration and the individual read.
+                    continue
+                } catch is DecodingError {
+                    logger.warning("Skipping malformed SSH password metadata")
+                }
             }
+        } catch {
+            logger.warning("Failed to discover SSH passwords: \(error.localizedDescription)")
+            return nil
         }
 
         logger.info("Loaded \(passwords.count) SSH passwords from Keychain")

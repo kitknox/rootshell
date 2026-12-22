@@ -66,14 +66,49 @@ nonisolated enum SSHPasswordKeychain {
         return (status, result as? Data)
     }
 
-    static func listQuery(accessGroup: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
+    static let metadataService = "com.ghostty.ssh.password.metadata"
+
+    /// SecItemCopyMatching prohibits returning password data for all matches.
+    /// List attributes first, then read data for one account and domain at a time.
+    static func metadataQuery(accessGroup: String, item: Item? = nil) -> [String: Any] {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var query: [String: Any]
+        if let item {
+            query = item.query(service: metadataService, accessGroup: accessGroup)
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+        } else {
+            query = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: metadataService,
+                kSecAttrAccessGroup as String: accessGroup,
+                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+                kSecReturnAttributes as String: true,
+                kSecMatchLimit as String: kSecMatchLimitAll
+            ]
+        }
+        query[kSecUseAuthenticationContext as String] = context
+        return query
+    }
+
+    /// Probe one exact domain without reading the password. Face ID can
+    /// reactivate the app and trigger another foreground refresh (#892).
+    static func existsWithoutInteraction(
+        _ item: Item,
+        accessGroup: String,
+        lookup: ([String: Any]) -> OSStatus = { SecItemCopyMatching($0 as CFDictionary, nil) }
+    ) throws -> Bool {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var query = item.query(service: service, accessGroup: accessGroup)
+        query[kSecUseAuthenticationContext as String] = context
+        let status = lookup(query)
+        // A protected local password must still take priority over a synced copy.
+        switch status {
+        case errSecSuccess, errSecInteractionNotAllowed: return true
+        case errSecItemNotFound: return false
+        default: throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
     }
 }

@@ -1719,7 +1719,7 @@ class KeychainManager: SSHPasswordStorage {
     // MARK: - SSH Password Storage
 
     nonisolated private let sshPasswordService = SSHPasswordKeychain.service
-    nonisolated private let sshPasswordMetadataService = "com.ghostty.ssh.password.metadata"
+    nonisolated private let sshPasswordMetadataService = SSHPasswordKeychain.metadataService
 
     /// Saves an SSH password to the Keychain
     /// - Parameters:
@@ -1999,9 +1999,7 @@ class KeychainManager: SSHPasswordStorage {
     /// - Returns: The metadata as JSON Data
     /// - Throws: KeychainError if load fails
     nonisolated func loadSSHPasswordMetadata(_ item: SSHPasswordKeychain.Item) throws -> Data {
-        var query = item.query(service: sshPasswordMetadataService, accessGroup: accessGroup)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let query = SSHPasswordKeychain.metadataQuery(accessGroup: accessGroup, item: item)
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
@@ -2057,51 +2055,24 @@ class KeychainManager: SSHPasswordStorage {
         }
     }
 
-    /// Lists all SSH password connection keys stored in the Keychain
-    /// Enumerate the credentials by attributes only. Metadata syncs separately
-    /// and can outlive its credential, so it cannot establish that one exists.
-    nonisolated func listSSHPasswordItems() -> Set<SSHPasswordKeychain.Item> {
-        let query = SSHPasswordKeychain.listQuery(accessGroup: accessGroup)
+    /// Enumerate unprotected metadata, then check for an exact credential
+    /// match. Metadata can sync separately and outlive a deleted password.
+    nonisolated func listSSHPasswordItems() throws -> Set<SSHPasswordKeychain.Item> {
+        let query = SSHPasswordKeychain.metadataQuery(accessGroup: accessGroup)
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
+        guard let attributes = result as? [[String: Any]] else { throw KeychainError.dataConversionFailed }
 
-        guard status == errSecSuccess,
-              let items = result as? [[String: Any]] else {
-            return []
-        }
-
-        return Set(items.compactMap(SSHPasswordKeychain.Item.init(attributes:)))
-    }
-
-    /// Discovers all SSH password metadata items for sync detection
-    /// - Returns: Array of tuples containing (connectionKey, metadata Data, isSynced flag)
-    func discoverAllSSHPasswordMetadata() -> [(connectionKey: String, data: Data, isSynced: Bool)] {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordMetadataService,
-            kSecReturnAttributes as String: true,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll,
-            kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-        ]
-
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-        guard status == errSecSuccess,
-              let items = result as? [[String: Any]] else {
-            return []
-        }
-
-        return items.compactMap { item in
-            guard let account = item[kSecAttrAccount as String] as? String,
-                  let data = item[kSecValueData as String] as? Data else {
-                return nil
+        var items = Set<SSHPasswordKeychain.Item>()
+        for row in attributes {
+            guard let item = SSHPasswordKeychain.Item(attributes: row) else { continue }
+            if try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: accessGroup) {
+                items.insert(item)
             }
-            let isSynced = (item[kSecAttrSynchronizable as String] as? Bool) ?? false
-            return (account, data, isSynced)
         }
+        return items
     }
 
     // MARK: - Mosh Session Credentials Storage

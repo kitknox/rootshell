@@ -187,13 +187,53 @@ final class SavedPasswordTests: XCTestCase {
         }
     }
 
-    func testListingReadsCredentialAttributesWithoutRequestingSecrets() {
-        let query = SSHPasswordKeychain.listQuery(accessGroup: "test")
-        XCTAssertEqual(query[kSecAttrService as String] as? String, SSHPasswordKeychain.service)
-        XCTAssertEqual(query[kSecAttrAccessGroup as String] as? String, "test")
-        XCTAssertEqual(query[kSecReturnAttributes as String] as? Bool, true)
-        XCTAssertNil(query[kSecReturnData as String])
-        XCTAssertEqual(query[kSecAttrSynchronizable as String] as? String, kSecAttrSynchronizableAny as String)
+    func testDiscoveryReadsMetadataPayloadsOneAtATime() {
+        let list = SSHPasswordKeychain.metadataQuery(accessGroup: "test")
+        XCTAssertEqual(list[kSecAttrService as String] as? String, SSHPasswordKeychain.metadataService)
+        XCTAssertEqual(list[kSecMatchLimit as String] as? String, kSecMatchLimitAll as String)
+        XCTAssertEqual(list[kSecReturnAttributes as String] as? Bool, true)
+        XCTAssertNil(list[kSecReturnData as String])
+        XCTAssertEqual(list[kSecAttrSynchronizable as String] as? String, kSecAttrSynchronizableAny as String)
+        XCTAssertEqual((list[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed, true)
+
+        for item in SSHPasswordKeychain.Item.inPreferenceOrder(for: "target:22:ops") {
+            let read = SSHPasswordKeychain.metadataQuery(accessGroup: "test", item: item)
+            XCTAssertEqual(read[kSecAttrService as String] as? String, SSHPasswordKeychain.metadataService)
+            XCTAssertEqual(read[kSecMatchLimit as String] as? String, kSecMatchLimitOne as String)
+            XCTAssertEqual(read[kSecReturnData as String] as? Bool, true)
+            XCTAssertEqual(read[kSecAttrAccount as String] as? String, item.connectionKey)
+            XCTAssertEqual(read[kSecAttrSynchronizable as String] as? Bool, item.synchronized)
+            XCTAssertEqual((read[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed, true)
+        }
+    }
+
+    func testDiscoveryChecksEachDomainWithoutPromptingOrReadingSecrets() throws {
+        for item in SSHPasswordKeychain.Item.inPreferenceOrder(for: "target:22:ops") {
+            let exists = try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: "test") { query in
+                XCTAssertEqual(query[kSecAttrService as String] as? String, SSHPasswordKeychain.service)
+                XCTAssertEqual(query[kSecAttrAccessGroup as String] as? String, "test")
+                XCTAssertEqual(query[kSecAttrAccount as String] as? String, item.connectionKey)
+                XCTAssertEqual(query[kSecAttrSynchronizable as String] as? Bool, item.synchronized)
+                XCTAssertNil(query[kSecReturnData as String])
+                let context = query[kSecUseAuthenticationContext as String] as? LAContext
+                XCTAssertEqual(context?.interactionNotAllowed, true)
+                return errSecSuccess
+            }
+            XCTAssertTrue(exists)
+        }
+    }
+
+    func testDiscoveryKeepsLockedPasswordsAndRejectsOrphanedMetadata() throws {
+        let item = SSHPasswordKeychain.Item(connectionKey: "target:22:ops", synchronized: false)
+        XCTAssertTrue(try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: "test") { _ in
+            errSecInteractionNotAllowed
+        })
+        XCTAssertFalse(try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: "test") { _ in
+            errSecItemNotFound
+        })
+        XCTAssertThrowsError(try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: "test") { _ in
+            errSecNotAvailable
+        })
     }
 
     func testQueriesTargetOnlyTheSelectedDomain() throws {
