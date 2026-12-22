@@ -30,6 +30,8 @@ final class LocalForegroundPoller<Pane: AnyObject> {
                 self.pollPanes()
             }
         }
+        // Let macOS group this wakeup with others.
+        timer.tolerance = 0.1
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
