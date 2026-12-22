@@ -277,7 +277,7 @@ struct SSHCommandParser {
             } else {
                 // First positional argument - should be [user@]host[:port].
                 // Options override the user and port written here.
-                let parsed = parseDestination(token)
+                let parsed = SSHCommandLine.parseDestination(token)
                 username = username ?? parsed.username
                 host = parsed.host
                 chosenPort = chosenPort ?? parsed.port
@@ -285,8 +285,6 @@ struct SSHCommandParser {
 
             i += 1
         }
-
-        let port = chosenPort ?? 22
 
         // Validate we have a host
         guard let finalHost = host, !finalHost.isEmpty else {
@@ -298,7 +296,7 @@ struct SSHCommandParser {
                 return .error("A remote command is required. Use ssh user@host 'command'.")
             }
         }
-        guard (1...65535).contains(port) else { return .error("Invalid port number") }
+        guard let port = SSHCommandLine.validPort(chosenPort) else { return .error("Invalid port number") }
 
         // Default username to current user if not specified
         let finalUsername = username ?? UserPreferences.effectiveUsername
@@ -468,7 +466,6 @@ struct SSHCommandParser {
 
     // MARK: - Private Helpers
 
-    /// Parse [user@]host[:port] destination string
     /// Builds one jump host per `-J` / `ProxyJump` hop; `none` yields an empty chain.
     /// Each hop gets a matching key (plus default-key fallbacks) or an empty password.
     static func jumpHostChain(_ raw: String, defaultUsername: String) -> [SSHConfig.JumpHostConfig]? {
@@ -486,43 +483,6 @@ struct SSHCommandParser {
                 fallbackKeyIDs: fallbackIDs?.isEmpty == true ? nil : fallbackIDs
             )
         }
-    }
-
-    private static func parseDestination(_ dest: String) -> (username: String?, host: String?, port: Int?) {
-        var remaining = dest
-        var username: String?
-        var port: Int?
-
-        // Extract user@ prefix (split on LAST @ so usernames containing @ — e.g.
-        // Active-Directory-style user@domain — survive host separation)
-        if let atIndex = remaining.lastIndex(of: "@") {
-            username = String(remaining[..<atIndex])
-            remaining = String(remaining[remaining.index(after: atIndex)...])
-        }
-
-        // Extract :port suffix (but be careful with IPv6 [host]:port)
-        if remaining.hasPrefix("[") {
-            // IPv6 format: [host]:port
-            if let closeIndex = remaining.firstIndex(of: "]") {
-                let afterClose = remaining.index(after: closeIndex)
-                if afterClose < remaining.endIndex && remaining[afterClose] == ":" {
-                    let portStr = String(remaining[remaining.index(after: afterClose)...])
-                    port = Int(portStr)
-                    remaining = String(remaining[remaining.index(after: remaining.startIndex)..<closeIndex])
-                } else {
-                    remaining = String(remaining[remaining.index(after: remaining.startIndex)..<closeIndex])
-                }
-            }
-        } else if let colonIndex = remaining.lastIndex(of: ":") {
-            // Regular host:port - but only if what follows looks like a port number
-            let portStr = String(remaining[remaining.index(after: colonIndex)...])
-            if let p = Int(portStr), p > 0, p <= 65535 {
-                port = p
-                remaining = String(remaining[..<colonIndex])
-            }
-        }
-
-        return (username, remaining.isEmpty ? nil : remaining, port)
     }
 
     /// Find an SSH key by identity file path

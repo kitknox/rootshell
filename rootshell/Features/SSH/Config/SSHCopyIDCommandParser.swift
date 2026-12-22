@@ -132,7 +132,7 @@ struct SSHCopyIDCommandParser {
                 }
             } else {
                 // Positional argument: [user@]host[:port]
-                let parsed = parseDestination(token)
+                let parsed = SSHCommandLine.parseDestination(token)
                 if let u = parsed.username {
                     username = u
                 }
@@ -311,42 +311,6 @@ struct SSHCopyIDCommandParser {
         }
 
         return tokens
-    }
-
-    /// Parse [user@]host[:port] destination string
-    private static func parseDestination(_ dest: String) -> (username: String?, host: String?, port: Int?) {
-        var remaining = dest
-        var username: String?
-        var port: Int?
-
-        // Extract user@ prefix (split on LAST @ so usernames containing @ survive)
-        if let atIndex = remaining.lastIndex(of: "@") {
-            username = String(remaining[..<atIndex])
-            remaining = String(remaining[remaining.index(after: atIndex)...])
-        }
-
-        // Extract :port suffix
-        if remaining.hasPrefix("[") {
-            // IPv6: [host]:port
-            if let closeIndex = remaining.firstIndex(of: "]") {
-                let afterClose = remaining.index(after: closeIndex)
-                if afterClose < remaining.endIndex && remaining[afterClose] == ":" {
-                    let portStr = String(remaining[remaining.index(after: afterClose)...])
-                    port = Int(portStr)
-                    remaining = String(remaining[remaining.index(after: remaining.startIndex)..<closeIndex])
-                } else {
-                    remaining = String(remaining[remaining.index(after: remaining.startIndex)..<closeIndex])
-                }
-            }
-        } else if let colonIndex = remaining.lastIndex(of: ":") {
-            let portStr = String(remaining[remaining.index(after: colonIndex)...])
-            if let p = Int(portStr), p > 0, p <= 65535 {
-                port = p
-                remaining = String(remaining[..<colonIndex])
-            }
-        }
-
-        return (username, remaining.isEmpty ? nil : remaining, port)
     }
 }
 

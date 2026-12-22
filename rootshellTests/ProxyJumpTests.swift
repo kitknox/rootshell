@@ -37,11 +37,13 @@ final class ProxyJumpTests: XCTestCase {
     // MARK: - Port range
 
     func testDestinationPortOutOfRangeIsRejected() {
-        for command in ["ssh -J jump 'user@[host]:99999'", "ssh -J jump 'user@[host]:0'"] {
-            guard case .error = SSHCommandParser.parse(command: command) else {
-                XCTFail("Accepted \(command)")
-                continue
-            }
+        let cases: [(target: String, port: Int?)] = [
+            ("user@[host]:99999", nil), ("user@[host]:0", nil), ("user@[host]:2222", 2222), ("user@host", 22),
+        ]
+        for (target, port) in cases {
+            let parsed = SSHCommandLine.parseDestination(target)
+            XCTAssertEqual(parsed.host, "host", target)
+            XCTAssertEqual(SSHCommandLine.validPort(parsed.port), port, target)
         }
     }
 

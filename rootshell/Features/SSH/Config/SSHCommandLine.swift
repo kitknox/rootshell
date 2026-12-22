@@ -62,6 +62,51 @@ nonisolated enum SSHCommandLine {
         return nil
     }
 
+    /// Split [user@]host[:port]. A bracketed host's port is returned as written,
+    /// so check it with `validPort` before connecting.
+    static func parseDestination(_ dest: String) -> (username: String?, host: String?, port: Int?) {
+        var remaining = dest
+        var username: String?
+        var port: Int?
+
+        // Extract user@ prefix (split on LAST @ so usernames containing @ — e.g.
+        // Active-Directory-style user@domain — survive host separation)
+        if let atIndex = remaining.lastIndex(of: "@") {
+            username = String(remaining[..<atIndex])
+            remaining = String(remaining[remaining.index(after: atIndex)...])
+        }
+
+        // Extract :port suffix (but be careful with IPv6 [host]:port)
+        if remaining.hasPrefix("[") {
+            // IPv6 format: [host]:port
+            if let closeIndex = remaining.firstIndex(of: "]") {
+                let afterClose = remaining.index(after: closeIndex)
+                if afterClose < remaining.endIndex && remaining[afterClose] == ":" {
+                    let portStr = String(remaining[remaining.index(after: afterClose)...])
+                    port = Int(portStr)
+                    remaining = String(remaining[remaining.index(after: remaining.startIndex)..<closeIndex])
+                } else {
+                    remaining = String(remaining[remaining.index(after: remaining.startIndex)..<closeIndex])
+                }
+            }
+        } else if let colonIndex = remaining.lastIndex(of: ":") {
+            // Regular host:port - but only if what follows looks like a port number
+            let portStr = String(remaining[remaining.index(after: colonIndex)...])
+            if let p = Int(portStr), p > 0, p <= 65535 {
+                port = p
+                remaining = String(remaining[..<colonIndex])
+            }
+        }
+
+        return (username, remaining.isEmpty ? nil : remaining, port)
+    }
+
+    /// The port to connect to, 22 when none was given, or nil when out of range.
+    static func validPort(_ port: Int?) -> Int? {
+        let port = port ?? 22
+        return (1...65535).contains(port) ? port : nil
+    }
+
     /// OpenSSH's short flags, from its getopt string.
     static let switchFlags: Set<Character> = Set("46AaCfGgKkMNnqsTtVvXxYy")
     static let valueFlags: Set<Character> = Set("BbcDEeFIiJLlmOoPpQRSWw")
