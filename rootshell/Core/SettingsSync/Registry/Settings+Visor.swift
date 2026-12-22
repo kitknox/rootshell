@@ -48,13 +48,14 @@ nonisolated extension Settings {
             "visor.spaceBehavior", default: VisorSpaceBehavior.move, group: .visor, policy: .localByDefault,
             configKey: "visor-space-behavior",
             title: String(localized: "Visor Space Behavior", comment: "Setting title"))
+        // Ranges keep the UInt32 conversions for Carbon from trapping; -1 means unset.
         static let hotkeyKeyCode = SettingKey(
             "visor.hotkeyKeyCode", default: VisorDefaultShortcut.carbonKeyCode, group: .visor, policy: .localByDefault,
-            configKey: "visor-hotkey-key-code",
+            configKey: "visor-hotkey-key-code", range: -1...Double(UInt16.max),
             title: String(localized: "Visor Hotkey", comment: "Setting title"))
         static let hotkeyModifiers = SettingKey(
             "visor.hotkeyModifiers", default: VisorDefaultShortcut.carbonModifiers, group: .visor, policy: .localByDefault,
-            configKey: "visor-hotkey-modifiers",
+            configKey: "visor-hotkey-modifiers", range: 0...Double(UInt32.max),
             title: String(localized: "Visor Hotkey Modifiers", comment: "Setting title"))
         static let useEventTap = SettingKey(
             "visor.useEventTap", default: false, group: .visor, policy: .localByDefault,
