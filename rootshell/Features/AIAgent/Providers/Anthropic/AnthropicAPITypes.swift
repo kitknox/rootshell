@@ -166,6 +166,8 @@ nonisolated enum AnthropicContentBlock: Encodable {
     case redactedThinking(AnthropicRedactedThinkingBlock)
     case toolUse(AnthropicToolUseBlock)
     case toolResult(AnthropicToolResultBlock)
+    /// Replayed exactly as received
+    case fallback([String: AnyCodableValue])
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
@@ -179,6 +181,8 @@ nonisolated enum AnthropicContentBlock: Encodable {
         case .toolUse(let block):
             try container.encode(block)
         case .toolResult(let block):
+            try container.encode(block)
+        case .fallback(let block):
             try container.encode(block)
         }
     }

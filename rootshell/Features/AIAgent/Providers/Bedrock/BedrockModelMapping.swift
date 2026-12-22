@@ -18,7 +18,7 @@ import Foundation
 enum BedrockModelMapping {
     /// Per-model invocation metadata. Anthropic's Claude 4.x models on Bedrock
     /// are not invocable via their bare foundation IDs — each must go through
-    /// a cross-region inference profile (e.g., `us.anthropic.claude-opus-5-5`),
+    /// a cross-region inference profile (e.g., `us.anthropic.claude-opus-5-6`),
     /// and the set of available geographies differs per model. We pick the
     /// closest geographic profile to the user's chosen region; if the model
     /// doesn't have a profile in that geo we fall back to `global`, which is
@@ -35,13 +35,13 @@ enum BedrockModelMapping {
             foundationID: "anthropic.claude-fable-5-2",
             geographies: ["global"]
         ),
-        "bedrock-claude-opus-5-5": ModelDefinition(
-            foundationID: "anthropic.claude-opus-5-5",
-            geographies: ["us", "eu", "au", "jp", "global"]
+        "bedrock-claude-opus-5-6": ModelDefinition(
+            foundationID: "anthropic.claude-opus-5-6",
+            geographies: ["us", "global"]
         ),
-        "bedrock-claude-sonnet-5-5": ModelDefinition(
-            foundationID: "anthropic.claude-sonnet-5-5",
-            geographies: ["us", "eu", "au", "global"]
+        "bedrock-claude-sonnet-5-6": ModelDefinition(
+            foundationID: "anthropic.claude-sonnet-5-6",
+            geographies: ["us", "global"]
         ),
         "bedrock-claude-haiku-5-5": ModelDefinition(
             foundationID: "anthropic.claude-haiku-5-5",
@@ -60,14 +60,14 @@ enum BedrockModelMapping {
 
     /// Map the underlying Anthropic model family for an internal Bedrock model ID,
     /// returning the same ID `AnthropicProvider` knows about — e.g.,
-    /// `bedrock-claude-opus-5-5` → `claude-opus-5-5`. Used to look up the model's
+    /// `bedrock-claude-opus-5-6` → `claude-opus-5-6`. Used to look up the model's
     /// `AIProviderModel` (capabilities, max tokens) since Bedrock and direct
     /// share the same model capabilities.
     static func anthropicFamilyID(internalID: String) -> String? {
         switch internalID {
         case "bedrock-claude-fable-5-2": return "claude-fable-5-2"
-        case "bedrock-claude-opus-5-5":  return "claude-opus-5-5"
-        case "bedrock-claude-sonnet-5-5": return "claude-sonnet-5-5"
+        case "bedrock-claude-opus-5-6":  return "claude-opus-5-6"
+        case "bedrock-claude-sonnet-5-6": return "claude-sonnet-5-6"
         case "bedrock-claude-haiku-5-5": return "claude-haiku-5-5"
         default: return nil
         }

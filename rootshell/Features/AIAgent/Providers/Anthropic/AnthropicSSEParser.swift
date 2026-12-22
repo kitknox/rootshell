@@ -28,12 +28,20 @@ enum AnthropicSSEEvent: Sendable {
         let id: String?      // For tool_use blocks
         let name: String?    // For tool_use blocks
         let data: String?    // For redacted_thinking blocks (encrypted data)
+        let fallback: [String: AnyCodableValue]?  // Whole block, for fallback blocks
 
-        init(type: String, id: String? = nil, name: String? = nil, data: String? = nil) {
+        init(
+            type: String,
+            id: String? = nil,
+            name: String? = nil,
+            data: String? = nil,
+            fallback: [String: AnyCodableValue]? = nil
+        ) {
             self.type = type
             self.id = id
             self.name = name
             self.data = data
+            self.fallback = fallback
         }
     }
 }
@@ -246,7 +254,13 @@ final class AnthropicSSEParser: @unchecked Sendable {
 
         return .contentBlockStart(
             index: index,
-            contentBlock: AnthropicSSEEvent.ContentBlockInfo(type: type, id: id, name: name, data: data)
+            contentBlock: AnthropicSSEEvent.ContentBlockInfo(
+                type: type,
+                id: id,
+                name: name,
+                data: data,
+                fallback: type == "fallback" ? contentBlock.mapValues { AnyCodableValue.from($0) } : nil
+            )
         )
     }
 

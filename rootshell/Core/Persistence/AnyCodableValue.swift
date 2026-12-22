@@ -9,7 +9,7 @@
 import Foundation
 
 /// Type-erased value for encoding/decoding arbitrary JSON
-nonisolated enum AnyCodableValue: Codable, Equatable {
+nonisolated enum AnyCodableValue: Codable, Equatable, Sendable {
     case string(String)
     case int(Int)
     case double(Double)

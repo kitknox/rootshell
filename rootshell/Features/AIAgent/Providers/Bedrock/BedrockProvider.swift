@@ -259,7 +259,7 @@ final class BedrockProvider: AIProvider {
         //    `model` is in the URL (not the body), `anthropic_version` is the
         //    Bedrock-specific constant, and beta features go in an
         //    `anthropic_beta` array (not the `anthropic-beta` header).
-        let anthropicMessages = AnthropicMessageHelpers.buildMessages(messages)
+        let anthropicMessages = AnthropicMessageHelpers.buildMessages(messages, keepsFallbackBlocks: false)
         let anthropicTools = AnthropicMessageHelpers.buildTools(tools)
 
         // Bedrock model IDs map back to the same Anthropic model family for
@@ -283,7 +283,7 @@ final class BedrockProvider: AIProvider {
         // progress notes models that write them leave between tool calls.
         let adaptivePrefixes = ["claude-fable-5", "claude-opus-5", "claude-opus-4-", "claude-sonnet-4-6", "claude-sonnet-5", "claude-haiku-5"]
         let usesAdaptiveThinking = adaptivePrefixes.contains { familyID.hasPrefix($0) }
-        let updatesPrefixes = ["claude-fable-5", "claude-opus-5-5", "claude-sonnet-5-5"]
+        let updatesPrefixes = ["claude-fable-5", "claude-opus-5-6", "claude-sonnet-5-6"]
         let thinkingConfig: AnthropicThinkingConfig?
         let beta: [String]?
         if !supportsThinking {

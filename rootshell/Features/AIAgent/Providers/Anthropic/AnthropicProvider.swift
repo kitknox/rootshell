@@ -49,7 +49,7 @@ final class AnthropicProvider: AIProvider {
     // MARK: - Initialization
 
     /// Initialize for direct Anthropic API
-    init(apiKey: String, selectedModelID: String = "claude-sonnet-5-5") {
+    init(apiKey: String, selectedModelID: String = "claude-sonnet-5-6") {
         self.apiKey = apiKey
         self.baseURL = Self.defaultBaseURL
         self.isCustomEndpoint = false
@@ -263,13 +263,14 @@ final class AnthropicProvider: AIProvider {
         let usesAdaptiveThinking = adaptivePrefixes.contains { selectedModelID.hasPrefix($0) }
         // On a safety-classifier refusal the API retries on a model it picks by refusal category.
         // Haiku 5.x has no server-side fallback.
-        let fallbackPrefixes = ["claude-fable-5", "claude-opus-5", "claude-sonnet-5-5"]
+        let fallbackPrefixes = ["claude-fable-5", "claude-opus-5", "claude-sonnet-5-6"]
         let usesServerFallback = !isCustomEndpoint && fallbackPrefixes.contains { selectedModelID.hasPrefix($0) }
         var betas: [String] = []
         if !usesAdaptiveThinking {
             betas.append("interleaved-thinking-2025-05-14")
         }
-        if usesServerFallback {
+        // Sent for every model: a replayed `fallback` block is rejected without it.
+        if !isCustomEndpoint {
             betas.append("server-side-fallback-2026-07-01")
         }
         if !betas.isEmpty {
@@ -283,7 +284,7 @@ final class AnthropicProvider: AIProvider {
         // Get max tokens for the model tier
         let maxTokens = modelInfo?.effectiveMaxCompletionTokens ?? AIProviderModel.ModelTier.standard.defaultMaxCompletionTokens
 
-        let anthropicMessages = AnthropicMessageHelpers.buildMessages(messages)
+        let anthropicMessages = AnthropicMessageHelpers.buildMessages(messages, keepsFallbackBlocks: !isCustomEndpoint)
         let anthropicTools = AnthropicMessageHelpers.buildTools(tools)
 
         // Get user-configured or default temperature
@@ -316,10 +317,11 @@ final class AnthropicProvider: AIProvider {
         return request
     }
 
-    /// Sonnet 5.5's effort levels were recalibrated; Anthropic suggests `medium` for multistep
-    /// tool use. Other models keep their API default. Shared with Bedrock.
+    /// Anthropic suggests starting Opus 5.6 and Sonnet 5.6 at `medium`. Other models keep their
+    /// API default. Shared with Bedrock.
     nonisolated static func outputConfig(for modelID: String) -> AnthropicOutputConfig? {
-        modelID.hasPrefix("claude-sonnet-5-5") ? AnthropicOutputConfig(effort: "medium") : nil
+        ["claude-opus-5-6", "claude-sonnet-5-6"].contains { modelID.hasPrefix($0) }
+            ? AnthropicOutputConfig(effort: "medium") : nil
     }
 
     /// Fable 5.x, Opus 5.x, Opus 4.8, Sonnet 5.x, and Haiku 5.x omit thinking content by default; opt in to

@@ -18,7 +18,8 @@ enum AnthropicMessageHelpers {
 
     // MARK: - Message Conversion
 
-    nonisolated static func buildMessages(_ messages: [AIAgentMessage]) -> [AnthropicMessage] {
+    /// `keepsFallbackBlocks` is false for endpoints without server-side fallback, which reject the block.
+    nonisolated static func buildMessages(_ messages: [AIAgentMessage], keepsFallbackBlocks: Bool) -> [AnthropicMessage] {
         var result: [AnthropicMessage] = []
 
         for message in messages {
@@ -27,7 +28,7 @@ enum AnthropicMessageHelpers {
                 if case .toolCalls(let turnCalls, _, _) = message.content {
                     calls = turnCalls
                 }
-                let blocks = replayBlocks(replay, calls: calls)
+                let blocks = replayBlocks(replay, calls: calls, keepsFallbackBlocks: keepsFallbackBlocks)
                 if !blocks.isEmpty {
                     result.append(.assistant(blocks))
                 }
@@ -125,7 +126,11 @@ enum AnthropicMessageHelpers {
         return result
     }
 
-    private nonisolated static func replayBlocks(_ replay: [AIAssistantBlock], calls: [AIToolCall]) -> [AnthropicContentBlock] {
+    private nonisolated static func replayBlocks(
+        _ replay: [AIAssistantBlock],
+        calls: [AIToolCall],
+        keepsFallbackBlocks: Bool
+    ) -> [AnthropicContentBlock] {
         replay.compactMap { block -> AnthropicContentBlock? in
             switch block {
             case .text(let text):
@@ -138,16 +143,16 @@ enum AnthropicMessageHelpers {
             case .toolUse(let id):
                 guard let call = calls.first(where: { $0.id == id }) else { return nil }
                 return .toolUse(AnthropicToolUseBlock(id: call.id, name: call.name, input: parseJSONArguments(call.arguments)))
+            case .fallback(let block):
+                return keepsFallbackBlocks ? .fallback(block) : nil
             }
         }
     }
 
+    /// Decoded with JSONDecoder because JSONSerialization turns `true` into 1, and a changed
+    /// tool input invalidates the thinking replayed after it.
     nonisolated static func parseJSONArguments(_ jsonString: String) -> [String: AnyCodableValue] {
-        guard let data = jsonString.data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
-        }
-        return dict.mapValues { AnyCodableValue.from($0) }
+        (try? JSONDecoder().decode([String: AnyCodableValue].self, from: Data(jsonString.utf8))) ?? [:]
     }
 
     // MARK: - Tool Conversion
@@ -309,6 +314,10 @@ enum AnthropicMessageHelpers {
                     if let id = contentBlock.id, let name = contentBlock.name {
                         toolCallBuilders[index] = ToolCallBuilder(id: id, name: name)
                     }
+                case "fallback":
+                    if let fallback = contentBlock.fallback {
+                        turnBlocks[index] = .fallback(fallback)
+                    }
                 default:
                     break
                 }
@@ -383,16 +392,16 @@ enum AnthropicMessageHelpers {
                 // Exact replay only matters when there's bound thinking or a fallback boundary.
                 let needsExactReplay = turnBlocks.values.contains { block in
                     switch block {
-                    case .thinking, .redactedThinking: return true
+                    case .thinking, .redactedThinking, .fallback: return true
                     case .text, .toolUse: return false
                     }
-                } || contentBlockTypes.values.contains("fallback")
+                }
                 if needsExactReplay {
                     // Some compatible servers never close their text blocks.
                     for (index, text) in textBuffers where turnBlocks[index] == nil {
                         turnBlocks[index] = .text(text)
                     }
-                    continuation.yield(.assistantBlocks(orderedTurnBlocks(turnBlocks, blockTypes: contentBlockTypes)))
+                    continuation.yield(.assistantBlocks(orderedTurnBlocks(turnBlocks)))
                 }
                 continuation.yield(.responseComplete(usage: usageStats, finishReason: finishReason))
 
@@ -412,18 +421,17 @@ enum AnthropicMessageHelpers {
         continuation.finish()
     }
 
-    /// After a mid-stream refusal fallback, only text from before the last `fallback` block
-    /// goes back; the declined model's thinking and tool calls are dropped.
-    private nonisolated static func orderedTurnBlocks(
-        _ blocks: [Int: AIAssistantBlock],
-        blockTypes: [Int: String]
-    ) -> [AIAssistantBlock] {
-        let boundary = blockTypes.filter { $0.value == "fallback" }.keys.max() ?? -1
-        return blocks.keys.sorted().compactMap { index -> AIAssistantBlock? in
-            guard let block = blocks[index] else { return nil }
+    /// After a mid-stream refusal fallback, only text and the `fallback` markers from before the
+    /// last marker go back; the declined model's thinking and tool calls are dropped.
+    private nonisolated static func orderedTurnBlocks(_ blocks: [Int: AIAssistantBlock]) -> [AIAssistantBlock] {
+        let ordered = blocks.sorted { $0.key < $1.key }.map(\.value)
+        let boundary = ordered.lastIndex { if case .fallback = $0 { true } else { false } } ?? -1
+        return ordered.enumerated().compactMap { index, block in
             if index > boundary { return block }
-            if case .text = block { return block }
-            return nil
+            switch block {
+            case .text, .fallback: return block
+            case .thinking, .redactedThinking, .toolUse: return nil
+            }
         }
     }
 }

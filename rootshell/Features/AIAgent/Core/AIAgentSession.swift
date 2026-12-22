@@ -145,7 +145,7 @@ final class AIAgentSession {
     let id: UUID
 
     /// Built on the first request and reused until the conversation resets. Fable 5.2 and
-    /// Opus 5.5 reject replayed thinking blocks once the system prompt changes.
+    /// Opus 5.6 reject replayed thinking blocks once the system prompt changes.
     private var conversationSystemPrompt: String?
 
     /// Frozen alongside the system prompt; a changed tool list also invalidates replayed thinking.
@@ -1737,7 +1737,7 @@ final class AIAgentSession {
     /// other models need would suppress them.
     private var modelWritesProgressUpdates: Bool {
         let modelID = currentModelID.hasPrefix("bedrock-") ? String(currentModelID.dropFirst(8)) : currentModelID
-        return ["claude-fable-5", "claude-opus-5-5", "claude-sonnet-5-5"].contains { modelID.hasPrefix($0) }
+        return ["claude-fable-5", "claude-opus-5-6", "claude-sonnet-5-6"].contains { modelID.hasPrefix($0) }
     }
 
     /// Anthropic's suggested wording for keeping the user informed during long tool runs.

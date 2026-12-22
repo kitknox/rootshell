@@ -21,6 +21,8 @@ nonisolated enum AIAssistantBlock: Sendable, Equatable {
     case thinking(String, signature: String)
     case redactedThinking(data: String)
     case toolUse(id: String)
+    /// Marks where a refused request moved to another model
+    case fallback([String: AnyCodableValue])
 }
 
 /// A message in the AI Agent conversation
