@@ -395,6 +395,15 @@ extension MainView {
         // herdr control mode first, while this window's tabs model can still
         // take the projected tabs down with its controller.
         HerdrController.stopAll(inWindow: windowId)
+        // tmux too: its window tabs can live in other windows, and their pane
+        // surfaces must go before the gateway surface they were built from.
+        // Snapshot first; this removes projected tabs from this window as well.
+        // ROOTSHELL-TMUX (id=tmux-gateway-close-cascade)
+        let closingTabs = terminals
+        for controller in closingTabs.flatMap({ $0.splitTree.terminalLeaves.compactMap(\.tmuxController) })
+        where controller.hasProjectedWindows {
+            controller.hostWindowWillClose()
+        }
         WindowStateManager.shared.unregisterWindow(windowId: windowId)
         TerminalWindowRegistry.unregister(windowId: windowId)
         TmuxWindowRegistry.unregister(windowId: windowId)
@@ -402,7 +411,7 @@ extension MainView {
         
         // Clean up all terminals for this window
         let cleanupWindowId = windowId
-        let terminalCount = terminals.count
+        let terminalCount = closingTabs.count
         Ghostty.logger.info("MainView for window \(cleanupWindowId) cleaning up \(terminalCount) terminals, reason: \(reason)")
         
         // Terminal surfaces have a scene-specific synchronous cleanup path.
@@ -421,7 +430,7 @@ extension MainView {
         alerts.closeWindow(windowId: windowId)
 
         // Cleanup all panes in all tabs before removing
-        for tab in terminals {
+        for tab in closingTabs {
             for paneView in tab.splitTree {
                 if let terminalView = paneView.asTerminal {
                     withdrawKeyboardInteractive(for: terminalView)

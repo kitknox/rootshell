@@ -350,6 +350,14 @@ final class TerminalSurfaceController: NSObject {
             return
         }
 
+        // `parentSurface` is a raw pointer that can outlive its gateway, and its
+        // address can be reused. (id=tmux-stale-parent-surface)
+        if let binding = host.surfaceTmuxPaneBinding,
+           host.surfaceGhosttyApp?.surfaceView(for: binding.parentSurface)?.uuid != binding.parentUUID {
+            Ghostty.logger.error("Cannot create tmux pane surface: gateway is gone (window=\(binding.windowId) pane=\(binding.paneId))")
+            return
+        }
+
         var surfaceCfg = ghostty_surface_config_new()
         surfaceCfg.platform_tag = GHOSTTY_PLATFORM_IOS
         surfaceCfg.platform = ghostty_platform_u(ios: ghostty_platform_ios_s(

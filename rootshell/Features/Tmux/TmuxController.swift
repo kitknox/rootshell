@@ -463,6 +463,9 @@ final class TmuxController {
     /// Close the gateway tab instead of reselecting it on `%exit`. (id=tmux-tab-close-action)
     var closeGatewayTabAfterDetach = false
 
+    /// Set while the gateway's app window is torn down.
+    private var closingHostWindowId: String?
+
     init(
         tabsModel: TabsModel,
         app: ghostty_app_t,
@@ -1806,7 +1809,15 @@ final class TmuxController {
                 return (hostId, (model.tabs.map(\.id), selectedID, successorID))
             })
 
-        for tab in windowsToRemove.values {
+        for (windowId, tab) in windowsToRemove {
+            // Closing local panes inside scene teardown can wedge UIKit. The window
+            // cleans up its own tabs; one pending close already left its list.
+            if let closingHostWindowId, hostWindowId(forWindowId: windowId) == closingHostWindowId {
+                if !hostTabsModel(forWindowId: windowId).tabs.contains(where: { $0 === tab }) {
+                    DispatchQueue.main.async { tab.closeMultiplexerLocalPanes() }
+                }
+                continue
+            }
             tab.playCloseEffect()
             tab.closeMultiplexerLocalPanes()
         }
@@ -1895,7 +1906,8 @@ final class TmuxController {
                             NotificationCenter.default.post(name: .closeSplit, object: gatewayView)
                         }
                     }
-                } else if let model = modelContainingTab(id: gatewayTab.id),
+                } else if closingHostWindowId == nil,
+                          let model = modelContainingTab(id: gatewayTab.id),
                           model.selectedTab == nil || model.selectedTabID == gatewayTab.id {
                     selectTab(gatewayTab.id)
                     // The tmux group dissolved; rescope to the gateway's new group.
@@ -1929,7 +1941,7 @@ final class TmuxController {
 
         // Safety net for a selection still pointing at a removed tab.
         let repairHostIds = hostIdsBeforePrune.union(windowHostIds.values)
-        for hostId in repairHostIds {
+        for hostId in repairHostIds where hostId != closingHostWindowId {
             guard let model = TerminalWindowRegistry.tabsModel(for: hostId)
                 ?? TmuxWindowRegistry.tabsModel(for: hostId) else { continue }
             let before = model.selectedTabID
@@ -1996,6 +2008,14 @@ final class TmuxController {
         // write would interleave with queued commands.
         TmuxDebugLogger.shared.event("END", "forceQuit (gateway tab closed)")
         prune(windowIds: [], paneIds: [])
+    }
+
+    /// The app window hosting the gateway is being torn down. Like `forceQuit`,
+    /// but leaves that window's focus and non-terminal panes to its own cleanup.
+    /// ROOTSHELL-TMUX (id=tmux-gateway-close-cascade)
+    func hostWindowWillClose() {
+        closingHostWindowId = baseWindowId
+        forceQuit()
     }
 
     private func ownGatewayView() -> Ghostty.TerminalView? {
