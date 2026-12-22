@@ -1,14 +1,14 @@
 # Neovim on iOS
 
-The local shell exposes `nvim` in Debug iOS builds with `ROOTSHELL_NEOVIM=YES`.
-The first enabled build downloads the pinned [Neovim release](https://github.com/kitknox/neovim-rootshell/releases/tag/v0.1.0).
-The embed phase verifies both archives and checks the host headers before
-signing the selected slice. Ordinary builds do not fetch the editor.
-Release builds omit it.
+The iOS local shell includes `nvim` in both Debug and Release builds.
+Xcode downloads the [pinned Neovim release](https://github.com/kitknox/neovim-rootshell/releases/tag/v0.1.0)
+on the first build, verifies both archives and caches them per target.
+The embed phase checks the host headers and signs the selected slice.
+Mac Catalyst and visionOS builds skip this phase.
 
 ```sh
 xcodebuild -project rootshell.xcodeproj -scheme rootshell-AppStore \
-    -destination "id=$SIMULATOR_UDID" ROOTSHELL_NEOVIM=YES build
+    -destination "id=$SIMULATOR_UDID" build
 ```
 
 Run `nvim --version`, then `nvim --clean` in a local shell. Open a Swift or
@@ -17,9 +17,7 @@ resize the terminal and change the system theme. Exit with `:q`.
 
 For native development, follow the
 [fork build guide](https://github.com/kitknox/neovim-rootshell/tree/v0.1.0/contrib/rootshell).
-Set the Xcode build setting `ROOTSHELL_NEOVIM_DIR` to the absolute path of
-that checkout's `build/rootshell` to test a locally built framework and
-runtime. Keep `NeovimHost.h` and `SharedGrammars.h` in sync with the
+Keep `NeovimHost.h` and `SharedGrammars.h` in sync with the
 released framework headers.
 
 ## Integration

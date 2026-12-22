@@ -48,7 +48,7 @@ class CompletionProvider {
         commands.append("merry")
         #endif
 
-        #if DEBUG && os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         if NeovimCommand.available && !commands.contains("nvim") {
             commands.append("nvim")
         }
@@ -224,10 +224,8 @@ class CompletionProvider {
         }
 
         var choices: [String]?
-        #if (DEBUG || ENABLE_DEVTOOLS) && os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         let words = String(chars.prefix(argStart)).split(whereSeparator: \.isWhitespace).map(String.init)
-        #endif
-        #if DEBUG && os(iOS) && !targetEnvironment(macCatalyst)
         if words.first == "nvim", rawArg.hasPrefix("--"), !words.contains("--"),
            !words.contains("-l"), NeovimCommand.available {
             choices = ["--api-info", "--clean", "--cmd", "--embed", "--headless", "--help",

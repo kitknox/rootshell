@@ -40,7 +40,7 @@ extension LocalShellSession {
         let arrowDesc = String(localized: "Navigate command history", comment: "Help: Up/Down description")
         let footer = String(localized: "For command-specific help, try: <command> --help or <command> -h", comment: "Help: footer tip")
         let vimDesc = String(localized: "Full-featured text editor", comment: "Help: vim description")
-        #if DEBUG && os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         let nvimDesc = String(localized: "Neovim text editor with Lua support", comment: "Help: nvim description")
         let nvimEntry = NeovimCommand.available ? "\n  nvim      - \(nvimDesc)" : ""
         #else

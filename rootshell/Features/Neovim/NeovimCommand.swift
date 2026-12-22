@@ -1,4 +1,4 @@
-#if DEBUG && os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS) && !targetEnvironment(macCatalyst)
 import Foundation
 import os
 

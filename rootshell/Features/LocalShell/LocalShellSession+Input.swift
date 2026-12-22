@@ -205,7 +205,7 @@ extension LocalShellSession {
             // redirections, pre-command assignments) fall through to the full
             // interpreter, which handles them natively.
             let trimmedForExpansion = command.trimmingCharacters(in: .whitespaces)
-            #if DEBUG && os(iOS)
+            #if os(iOS)
             let expandEditor = trimmedForExpansion.split(whereSeparator: \.isWhitespace).first == "nvim" && NeovimCommand.available
             #else
             let expandEditor = false
@@ -1309,7 +1309,7 @@ extension LocalShellSession {
         // expanded command name resolves to one, we MUST NOT route to ios_system
         // via a rebuilt string (it would become "command not found").
         let resolvesToFunction = sharedShellEnvironment.getFunction(commandName) != nil
-        #if DEBUG && os(iOS)
+        #if os(iOS)
         if !resolvesToFunction, commandName == "nvim", NeovimCommand.available {
             Task { @MainActor [weak self] in
                 await publishedThrowaway.value

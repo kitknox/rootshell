@@ -1,4 +1,4 @@
-#if DEBUG && os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
+#if os(iOS) && !targetEnvironment(macCatalyst) && !CHINA_BUILD
 import Foundation
 import os
 

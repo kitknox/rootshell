@@ -504,7 +504,7 @@ extension LocalShellSession {
         nativeCommands.begin()
         defer { nativeCommands.end(session: sessionPtr) }
         let exitCode: Int32
-        #if DEBUG && os(iOS)
+        #if os(iOS)
         if let editorArguments {
             exitCode = NeovimCommand.run(editorArguments, key: sessionPtr, input: stdinFile,
                                          output: stdoutFile, error: stderrFile)

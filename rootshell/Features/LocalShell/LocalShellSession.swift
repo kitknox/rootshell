@@ -1771,7 +1771,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         // Notify ios_system of window size change
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_setWindowSize(Int32(size.cols), Int32(size.rows), sessionPtr)
-        #if DEBUG && os(iOS)
+        #if os(iOS)
         NeovimCommand.resize(sessionPtr, columns: size.cols, rows: size.rows)
         #endif
 

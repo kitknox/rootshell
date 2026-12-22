@@ -1896,7 +1896,7 @@
 				47CD00000700000000000000 /* Resources */,
 				47CD00000800000000000000 /* CopyFiles */,
 				47CD00000900000000000000 /* Embed Frameworks */,
-				AA0130000000000000000000 /* Embed debug Neovim */,
+				AA0130000000000000000000 /* Embed Neovim */,
 				47CD00000A00000000000000 /* Strip Joe (Release) */,
 				47CD00000C00000000000000 /* Embed Foundation Extensions */,
 			);
@@ -1971,7 +1971,7 @@
 				47D8B2402ECAAE7F00CA99EC /* Resources */,
 				4771ED452ECBE5A7009B57F8 /* CopyFiles */,
 				478E977C2ED21DAA00BCDFDB /* Embed Frameworks */,
-				AA0130000000000000000001 /* Embed debug Neovim */,
+				AA0130000000000000000001 /* Embed Neovim */,
 				47JOE0012F500000STRIP0001 /* Strip Joe (Release) */,
 				47LA00082F360000AABB0008 /* Embed Foundation Extensions */,
 			);
@@ -2495,22 +2495,22 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		AA0130000000000000000001 /* Embed debug Neovim */ = {
+		AA0130000000000000000001 /* Embed Neovim */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = ();
-			name = "Embed debug Neovim";
+			name = "Embed Neovim";
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "bash \"$SRCROOT/scripts/neovim/embed.sh\"";
 		};
-		AA0130000000000000000000 /* Embed debug Neovim */ = {
+		AA0130000000000000000000 /* Embed Neovim */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = ();
-			name = "Embed debug Neovim";
+			name = "Embed Neovim";
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "bash \"$SRCROOT/scripts/neovim/embed.sh\"";

@@ -16,7 +16,7 @@
 // directly would ask for submodules the module map doesn't declare.
 #if !TARGET_OS_MACCATALYST
 #import <ios_system/ios_system.h>
-#if DEBUG && TARGET_OS_IOS
+#if TARGET_OS_IOS
 #include "Features/Neovim/NeovimHost.h"
 #include "Features/Neovim/SharedGrammars.h"
 #endif
