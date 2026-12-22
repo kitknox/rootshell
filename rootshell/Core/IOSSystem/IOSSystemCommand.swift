@@ -237,6 +237,19 @@ nonisolated final class IOSSystemCommand: @unchecked Sendable {
             if !filesClosed && ios_command_try_wait(cmdHandle, nil) {
                 closeStreams()
                 filesClosed = true
+                let status = ios_command_get_status(cmdHandle)
+                if status == IOS_CMD_KILLED || status == IOS_CMD_TIMEOUT {
+                    // Deferred cleanup can retain its private writers. Drain a
+                    // bounded final turn and finish without waiting for EOF.
+                    if !stdoutEOF { _ = drain(stdoutReadFd, sink: outputSink, eofFlag: &stdoutEOF) }
+                    if !stderrEOF {
+                        _ = drain(stderrReadFd, sink: { chunk in
+                            errorSink(chunk)
+                            return true
+                        }, eofFlag: &stderrEOF)
+                    }
+                    break
+                }
             }
 
             if filesClosed && stdoutEOF && stderrEOF {

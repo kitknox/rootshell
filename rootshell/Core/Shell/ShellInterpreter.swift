@@ -59,6 +59,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     typealias CaptureExternal = @Sendable (String, @escaping @Sendable (Data) -> Bool) -> Int32
     let captureExternal: CaptureExternal
 
+    /// Foreground capture with the host's normal terminal stdin forwarding.
+    /// Pipeline, substitution and headless interpreters leave this unset.
+    let executeExternalWithOutput: CaptureExternal?
+
     /// Write output to the terminal (→ OutputBatcher.enqueue).
     /// Swapped while a builtin's redirections are in effect.
     private(set) var writeOutput: @Sendable (Data) -> Void
@@ -163,6 +167,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
          cancellationToken: CancellationToken,
          executeExternal: @escaping @Sendable (String) -> Int32,
          executeExternalWithStdin: (@Sendable (String, String) -> Int32)? = nil,
+         executeExternalWithOutput: CaptureExternal? = nil,
          captureExternal: CaptureExternal? = nil,
          streamExternal: StreamExternal? = nil,
          stdoutIsTerminal: Bool = false,
@@ -180,6 +185,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         self.environment = environment
         self.cancellationToken = cancellationToken
         self.executeExternal = executeExternal
+        self.executeExternalWithOutput = executeExternalWithOutput
         // Default: write stdin content to a temp file and use shell redirection
         self.executeExternalWithStdin = executeExternalWithStdin ?? { command, stdinContent in
             // Fallback: write here-doc to temp file, redirect stdin from it
@@ -625,7 +631,6 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                 ? environment.snapshotChildProcessEnvironment()
                 : environment.snapshotCommandAssignments())
         }
-        fullCommand = prefix + fullCommand
 
         // If there's here-doc content, pipe it to stdin.
         // Unquoted here-docs (heredocQuoted == false) undergo variable expansion;
@@ -638,11 +643,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             heredocText = nil
         }
         if activeRedirect.isActive {
-            exitCode = executeExternalUnderBuiltinRedirect(fullCommand, redirections: cmd.redirections, stdinText: heredocText)
+            exitCode = executeExternalUnderBuiltinRedirect(fullCommand, environmentPrefix: prefix,
+                                                           redirections: cmd.redirections, stdinText: heredocText)
         } else if let expandedContent = heredocText {
-            exitCode = executeExternalWithStdin(fullCommand, expandedContent)
+            exitCode = executeExternalWithStdin(prefix + fullCommand, expandedContent)
         } else {
-            exitCode = executeExternal(fullCommand)
+            exitCode = executeExternal(prefix + fullCommand)
         }
 
         environment.setLastExitCode(exitCode)
@@ -994,32 +1000,59 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     /// An external command run inside a builtin with redirections
     /// (`eval 'cat' < in > out 2> err`): it reads the builtin's stdin, writes
-    /// to the redirected stdout sink, and gets the stderr redirect appended
-    /// for ios_system. Streaming stops once a redirect write fails. Redirects
-    /// the command makes itself take precedence.
+    /// to the redirected stdout sink, and inherits stderr before its own
+    /// redirects are applied by ios_system. Streaming stops once a redirect
+    /// write fails. The command's own redirects take precedence.
     private func executeExternalUnderBuiltinRedirect(_ command: String,
+                                                     environmentPrefix: String,
                                                      redirections: [Redirection],
                                                      stdinText: String?) -> Int32 {
         let state = activeRedirect
-        let ownsStdout = redirections.contains { [.outputTo, .appendTo, .duplicateOutput, .outputAndError].contains($0.op) }
-        let ownsStderr = redirections.contains { [.errorTo, .errorAppendTo, .mergeStderrStdout, .outputAndError].contains($0.op) }
         let ownsStdin = stdinText != nil || redirections.contains { $0.op == .inputFrom }
+
+        // Route the original native stdout stream even when the child later
+        // replaces stdout. Earlier copies such as 2>&1 still write to that
+        // inherited stream; explicit native file redirects bypass this sink.
+        let routeStdout = state.stdoutRedirected
+        let inheritedStderr = state.stderr
 
         var command = command
         var stderrCopy: (path: String, sink: @Sendable (Data) -> Void)?
-        if !ownsStderr {
-            switch state.stderr {
-            case .native(let spelling):
-                command += " " + spelling
-            case .sink(let sink):
-                let path = (NSTemporaryDirectory() as NSString)
-                    .appendingPathComponent("rootshell-stderr-\(UUID().uuidString)")
-                command += " 2> " + shellEscape(path)
-                stderrCopy = (path, sink)
-            case nil:
+        // Inheritance precedes every explicit redirect, including descriptor
+        // copies and >& file. Do not re-expand targets to classify ownership.
+        switch inheritedStderr {
+        case .native(let spelling):
+            command = spelling + " " + command
+        case .sink(let sink):
+            // Native checked opens enforce the mini-root. Prefer app temp,
+            // then writable Documents, then cwd for hosts with a custom root.
+            // Reserve the private file before running any child code.
+            ios_switchSession(IOSSystemSessionKey.key(for: environment.sessionID))
+            let directories = [NSTemporaryDirectory(), URL.documentsDirectory.path,
+                               environment.resolveFileOperand(".")]
+            var path: String?
+            var failure = EACCES
+            for directory in directories {
+                let candidate = (directory as NSString)
+                    .appendingPathComponent(".rootshell-stderr-\(UUID().uuidString)")
+                guard ios_command_path_allowed(candidate) else { failure = errno; continue }
+                let fd = open(candidate, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+                guard fd >= 0 else { failure = errno; continue }
+                close(fd)
+                path = candidate
                 break
             }
+            guard let path else {
+                (writeErrorOutput ?? writeOutput)(Data("sh: cannot prepare stderr redirection: \(String(cString: strerror(failure)))\n".utf8))
+                return 1
+            }
+            command = "2> " + shellEscape(path) + " " + command
+            stderrCopy = (path, sink)
+        case nil:
+            break
         }
+        // ios_system recognizes assignment prefixes before parsing redirects.
+        command = environmentPrefix + command
         defer {
             if let stderrCopy {
                 if let data = FileManager.default.contents(atPath: stderrCopy.path), !data.isEmpty {
@@ -1029,7 +1062,6 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             }
         }
 
-        let routeStdout = state.stdoutRedirected && !ownsStdout
         let stdinSource: ShellInput?
         if let stdinText {
             stdinSource = ShellInput(Data(stdinText.utf8))
@@ -1046,6 +1078,9 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         let forward: @Sendable (Data) -> Bool = { data in
             sink(data)
             return !files.contains(where: \.writeFailed)
+        }
+        if stdinSource == nil, let executeExternalWithOutput {
+            return executeExternalWithOutput(command, forward)
         }
         if let streamExternal, canStreamExternalCommand?(command) ?? true {
             return streamExternal(command, stdinSource, state.stdoutRedirected ? nil : stdoutReaderClosed, forward)
@@ -1225,6 +1260,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
                                 outerExecuteExternalWithStdin(cmd, stdinContent)
                             },
                             captureExternal: outerCaptureExternal,
+                            streamExternal: streamExternal,
                             canStreamExternalCommand: canStreamExternalCommand,
                             requiresOwnExternalPipelineStage: requiresOwnExternalPipelineStage,
                             isLocallyCancelled: stageStopped,
@@ -2075,10 +2111,10 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         case .appendTo:        return "\(fdPrefix)>> \(escaped)"
         case .errorTo:         return "2> \(escaped)"
         case .errorAppendTo:   return "2>> \(escaped)"
-        case .duplicateOutput: return "\(fdPrefix)>&\(expandedTarget)"
+        case .duplicateOutput: return "\(fdPrefix)>&\(escaped)"
         case .outputAndError:  return "> \(escaped) 2>&1"
-        case .duplicateInput:  return "\(fdPrefix)<&\(expandedTarget)"
-        case .mergeStderrStdout: return "2>&1"
+        case .duplicateInput:  return "\(fdPrefix)<&\(escaped)"
+        case .mergeStderrStdout: return "2>&\(escaped)"
         case .heredocOp:       return "<<\(redir.target)"
         case .heredocStripOp:  return "<<-\(redir.target)"
         }

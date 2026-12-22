@@ -195,18 +195,31 @@ final class IOSLocalExecutor {
                     var stdoutPipe: [Int32] = [-1, -1]
                     var stderrPipe: [Int32] = [-1, -1]
 
-                    guard pipe(&stdoutPipe) == 0, pipe(&stderrPipe) == 0 else {
+                    guard pipe(&stdoutPipe) == 0 else {
                         continuation.resume(throwing: IOSLocalExecutorError.pipeCreationFailed)
                         return
                     }
+                    guard pipe(&stderrPipe) == 0 else {
+                        close(stdoutPipe[0]); close(stdoutPipe[1])
+                        continuation.resume(throwing: IOSLocalExecutorError.pipeCreationFailed)
+                        return
+                    }
+                    _ = fcntl(stdoutPipe[1], F_SETNOSIGPIPE, 1)
+                    _ = fcntl(stderrPipe[1], F_SETNOSIGPIPE, 1)
 
                     let stdoutReadFd = stdoutPipe[0]
                     let stderrReadFd = stderrPipe[0]
 
                     // Create FILE* for ios_system
-                    guard let stdoutFile = fdopen(stdoutPipe[1], "w"),
-                          let stderrFile = fdopen(stderrPipe[1], "w") else {
+                    guard let stdoutFile = fdopen(stdoutPipe[1], "w") else {
                         close(stdoutPipe[0]); close(stdoutPipe[1])
+                        close(stderrPipe[0]); close(stderrPipe[1])
+                        continuation.resume(throwing: IOSLocalExecutorError.streamCreationFailed)
+                        return
+                    }
+
+                    guard let stderrFile = fdopen(stderrPipe[1], "w") else {
+                        fclose(stdoutFile); close(stdoutReadFd)
                         close(stderrPipe[0]); close(stderrPipe[1])
                         continuation.resume(throwing: IOSLocalExecutorError.streamCreationFailed)
                         return
@@ -223,36 +236,31 @@ final class IOSLocalExecutor {
                     let outputLock = UnfairLock()
                     var streamedOutput = ""
                     let readerDone = DispatchSemaphore(value: 0)
+                    let outputReader = IOSCommandOutputReader()
                     DispatchQueue.global(qos: .userInitiated).async {
-                        let bufferSize = 16384
-                        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
-                        defer { buffer.deallocate() }
                         var lastUIUpdate: CFAbsoluteTime = 0
-                        // Carries multibyte sequences split across read() chunks
-                        let decoder = StreamingUTF8Decoder()
-                        for fd in [stdoutReadFd, stderrReadFd] {
-                            while true {
-                                let bytesRead = read(fd, buffer, bufferSize)
-                                guard bytesRead > 0 else { break }
-                                let str = decoder.decode(Data(bytes: buffer, count: bytesRead))
-                                guard !str.isEmpty else { continue }
-                                let snapshot = outputLock.withLock { () -> String? in
-                                    streamedOutput += str
-                                    let now = CFAbsoluteTimeGetCurrent()
-                                    guard now - lastUIUpdate >= 0.3 else { return nil }
-                                    lastUIUpdate = now
-                                    return streamedOutput
-                                }
-                                if let snapshot {
-                                    let display = Self.truncateForDisplay(Self.stripANSI(snapshot))
-                                    Task { @MainActor in onOutput(display) }
-                                }
+                        // Each byte stream needs its own incomplete UTF-8 tail.
+                        let decoders = [StreamingUTF8Decoder(), StreamingUTF8Decoder()]
+                        outputReader.drain([stdoutReadFd, stderrReadFd]) { index, data in
+                            let str = decoders[index].decode(data)
+                            guard !str.isEmpty else { return }
+                            let snapshot = outputLock.withLock { () -> String? in
+                                streamedOutput += str
+                                let now = CFAbsoluteTimeGetCurrent()
+                                guard now - lastUIUpdate >= 0.3 else { return nil }
+                                lastUIUpdate = now
+                                return streamedOutput
                             }
-                            close(fd)
+                            if let snapshot {
+                                let display = Self.truncateForDisplay(Self.stripANSI(snapshot))
+                                Task { @MainActor in onOutput(display) }
+                            }
                         }
-                        let tail = decoder.flush()
-                        if !tail.isEmpty {
-                            outputLock.withLock { streamedOutput += tail }
+                        for decoder in decoders {
+                            let tail = decoder.flush()
+                            if !tail.isEmpty {
+                                outputLock.withLock { streamedOutput += tail }
+                            }
                         }
                         readerDone.signal()
                     }
@@ -294,7 +302,10 @@ final class IOSLocalExecutor {
                     fclose(stdoutFile)
                     fclose(stderrFile)
 
-                    // Wait for the reader to see EOF and finish draining
+                    // A timeout/cancellation may leave a private writer alive
+                    // during safe native cleanup. Drain the queued bytes, then
+                    // stop without requiring EOF from that deferred worker.
+                    outputReader.finish()
                     readerDone.wait()
                     let output = outputLock.withLock { streamedOutput }
 

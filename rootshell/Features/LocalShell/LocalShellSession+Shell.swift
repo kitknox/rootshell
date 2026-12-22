@@ -149,6 +149,9 @@ extension LocalShellSession {
                 guard let self else { return 127 }
                 return self.runScriptExternalCommand(command)
             },
+            executeExternalWithOutput: { [weak self] command, sink in
+                self?.runScriptExternalCommand(command, stdoutSink: sink) ?? 127
+            },
             captureExternal: { [weak self] command, sink in
                 self?.captureCommandOutput(command, outputSink: sink) ?? 127
             },
@@ -196,6 +199,7 @@ extension LocalShellSession {
                     environment: environment,
                     cancellationToken: trapToken,
                     executeExternal: interpreter.executeExternal,
+                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
                     captureExternal: interpreter.captureExternal,
                     canStreamExternalCommand: { [weak self] command -> Bool in
                         guard let self else { return false }
@@ -223,6 +227,7 @@ extension LocalShellSession {
                     environment: environment,
                     cancellationToken: trapToken,
                     executeExternal: interpreter.executeExternal,
+                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
                     captureExternal: interpreter.captureExternal,
                     canStreamExternalCommand: { [weak self] command -> Bool in
                         guard let self else { return false }
@@ -243,6 +248,7 @@ extension LocalShellSession {
                     environment: environment,
                     cancellationToken: trapToken,
                     executeExternal: interpreter.executeExternal,
+                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
                     captureExternal: interpreter.captureExternal,
                     canStreamExternalCommand: { [weak self] command -> Bool in
                         guard let self else { return false }
@@ -270,6 +276,7 @@ extension LocalShellSession {
                     environment: environment,
                     cancellationToken: trapToken,
                     executeExternal: interpreter.executeExternal,
+                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
                     captureExternal: interpreter.captureExternal,
                     canStreamExternalCommand: { [weak self] command -> Bool in
                         guard let self else { return false }
@@ -626,8 +633,12 @@ extension LocalShellSession {
     }
 
     /// Execute a single command via ios_system synchronously (for use by the interpreter).
-    /// Simpler than `runExternalCommand()`: no async handle, output goes through batcher.
-    nonisolated func runScriptExternalCommand(_ command: String) -> Int32 {
+    /// Uses normal terminal stdin forwarding. An optional stdout sink receives
+    /// raw bytes for nested redirects while stderr continues to the terminal.
+    nonisolated func runScriptExternalCommand(
+        _ command: String,
+        stdoutSink: (@Sendable (Data) -> Bool)? = nil
+    ) -> Int32 {
         // Check cancellation before starting
         guard !scriptCancellationToken.isCancelled else { return 130 }
 
@@ -639,7 +650,7 @@ extension LocalShellSession {
         // `handleCommandSubmission`, where `bssid`, `whatismyip`, `mtr --report`,
         // and the non-intercepted git path are dispatched through ios_system
         // specifically for pipe/redirect support.
-        if !Self.commandContainsUnquotedShellOperator(command),
+        if stdoutSink == nil, !Self.commandContainsUnquotedShellOperator(command),
            let exitCode = routeAppCommand(command) {
             return exitCode
         }
@@ -680,9 +691,16 @@ extension LocalShellSession {
         setvbuf(stdoutFile, nil, _IONBF, 0)
         setvbuf(stderrFile, nil, _IONBF, 0)
 
+        guard let inputWriter = ScriptInputWriter(copying: stdinPipe[1]) else {
+            fclose(stdinFile); fclose(stdoutFile); fclose(stderrFile)
+            close(stdinPipe[1]); close(stdoutPipe[0]); close(stderrPipe[0])
+            return 1
+        }
+
         // Store stdin write FD for forwarding input during command execution
         stdinLock.withLock {
             commandStdinWriteFd = stdinPipe[1]
+            scriptInputWriter = inputWriter
             inputMode = .commandStdin
         }
 
@@ -697,13 +715,32 @@ extension LocalShellSession {
         let monitorGroup = DispatchGroup()
         let batcher = outputBatcher
 
+        let sinkClosed = CancellationToken()
+        let rawOutput: (@Sendable (Data) -> Void)?
+        if let stdoutSink {
+            rawOutput = { [weak self] chunk in
+                guard !sinkClosed.isCancelled else { return }
+                if !stdoutSink(chunk) {
+                    sinkClosed.cancel()
+                    guard let self else { return }
+                    self.pidLock.withLock {
+                        if let handle = self.currentCommand {
+                            rootshell_cancel_command(handle, IOSSystemSessionKey.key(for: self.sessionID))
+                        }
+                    }
+                }
+            }
+        } else {
+            rawOutput = nil
+        }
         let stdoutSource = makePipeReadSource(fd: stdoutReadFd, name: "script-stdout",
-                                               group: monitorGroup, batcher: batcher)
+                                               group: monitorGroup, batcher: batcher, rawOutput: rawOutput)
         let stderrSource = makePipeReadSource(fd: stderrReadFd, name: "script-stderr",
                                                group: monitorGroup, batcher: batcher)
 
         // Set streams for ios_system
-        ios_setStreams(stdinFile, stdoutFile, stderrFile)
+        // A redirected stdout sink is not a terminal, even though stdin is.
+        ios_setStreams(stdinFile, stdoutSink == nil ? stdoutFile : stdout, stderrFile)
 
         // Create TTY for proper shell behavior
         let ttyFd = dup(fileno(stdinFile))
@@ -730,6 +767,10 @@ extension LocalShellSession {
             currentCommand = cmdHandle
             if let handle = cmdHandle {
                 currentPid = ios_command_get_pid(handle)
+                // Input cancellation or sink failure can precede handle registration.
+                if sinkClosed.isCancelled || scriptCancellationToken.isCancelled {
+                    rootshell_cancel_command(handle, sessionPtr)
+                }
             }
         }
 
@@ -751,9 +792,12 @@ extension LocalShellSession {
         let stdinWriteFd = stdinLock.withLock {
             let fd = commandStdinWriteFd
             commandStdinWriteFd = -1
+            scriptInputWriter = nil
             inputMode = .lineEditor
             return fd
         }
+
+        inputWriter.cancel()
 
         // Close stdin write end
         if stdinWriteFd >= 0 {

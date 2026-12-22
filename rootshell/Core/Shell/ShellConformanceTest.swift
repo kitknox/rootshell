@@ -45,6 +45,8 @@ nonisolated enum ShellConformanceTest {
         var tier: Tier = .pure
         /// Echo the rendered pipeline instead of running external commands.
         var pipelineTerminal: Bool? = nil
+        /// Capture the actual command reconstructed for the native dispatcher.
+        var renderExternal = false
     }
 
     /// Real ios_system hooks for the external tier.
@@ -161,10 +163,20 @@ nonisolated enum ShellConformanceTest {
             }
         }
 
+        let executeExternal: @Sendable (String) -> Int32
+        if c.renderExternal {
+            executeExternal = { command in
+                outputLock.withLock { captured.append(Data(command.utf8)) }
+                return 0
+            }
+        } else {
+            executeExternal = hooks?.executeExternal ?? { @Sendable _ in 127 }
+        }
+
         let interpreter = ShellInterpreter(
             environment: environment,
             cancellationToken: token,
-            executeExternal: hooks?.executeExternal ?? { @Sendable _ in 127 },
+            executeExternal: executeExternal,
             captureExternal: hooks?.captureExternal ?? { @Sendable _, _ in 127 },
             streamExternal: renderPipeline,
             stdoutIsTerminal: c.pipelineTerminal == true,
@@ -607,6 +619,85 @@ nonisolated enum ShellConformanceTest {
         Case(id: "tilde.unresolved-stays-pattern",
              script: "[[ '~draft' == ~* ]] && echo yes; [[ '~draft' == ~'d'* ]] && echo yes; [[ '~d*' == ~'d*' ]] && echo yes",
              expect: .exact("yes\nyes\nyes\n"), expectedExit: 0),
+
+        // Native redirection reconstruction must preserve filenames and the
+        // selected descriptor, after tokenization and variable expansion.
+        Case(id: "native-redir.render-quoted-target",
+             script: "curl https://example.com >& 'download log'",
+             expect: .exact("curl https://example.com >&'download log'"),
+             renderExternal: true),
+        Case(id: "native-redir.render-expanded-target",
+             script: "log='download log'; curl https://example.com >& \"$log\"",
+             expect: .exact("curl https://example.com >&'download log'"),
+             renderExternal: true),
+        Case(id: "native-redir.render-metacharacters",
+             script: "curl https://example.com >& 'log; echo extra'",
+             expect: .exact("curl https://example.com >&'log; echo extra'"),
+             renderExternal: true),
+        Case(id: "native-redir.render-close-stderr",
+             script: "curl https://example.com 2>&-",
+             expect: .exact("curl https://example.com 2>&-"),
+             renderExternal: true),
+        Case(id: "native-redir.quoted-target",
+             script: "printf keep > \"$SHELLTEST_TMP/download\"; env echo text >& \"$SHELLTEST_TMP/download log\"; read a < \"$SHELLTEST_TMP/download\"; read b < \"$SHELLTEST_TMP/download log\"; echo \"$a|$b\"",
+             expect: .exact("keep|text\n"),
+             tier: .external),
+        Case(id: "native-redir.close-stderr",
+             script: "n=$(env nosuchshelltestcommand 2>&-); echo \"[$n]\"",
+             expect: .exact("[]\n"),
+             tier: .external),
+
+        Case(id: "native-redir.nested-render-combined",
+             script: #"eval 'curl https://example.com >& "download log"' 2>&-"#,
+             expect: .exact("2>/dev/null curl https://example.com >&'download log'"),
+             renderExternal: true),
+        Case(id: "native-redir.nested-eval-combined",
+             script: #"eval 'env nosuchshelltestcommand >& "$SHELLTEST_TMP/download log"' 2>&-; read line < "$SHELLTEST_TMP/download log"; [[ "$line" == *'command not found'* ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-function-combined",
+             script: #"log="$SHELLTEST_TMP/inner log"; f() { env nosuchshelltestcommand >& "$log"; }; f 2> "$SHELLTEST_TMP/outer"; read line < "$log"; [[ "$line" == *'command not found'* ]] && [[ ! -s "$SHELLTEST_TMP/outer" ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-duplicate-stderr",
+             script: #"n=$(eval 'env echo hidden >&2' 2>&-); echo "[$n]""#,
+             expect: .exact("[]\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-explicit-close",
+             script: #"n=$(eval 'env nosuchshelltestcommand 2>&-' 2>&1); echo "[$n]""#,
+             expect: .exact("[]\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-stderr-before-stdout",
+             script: #"eval 'env nosuchshelltestcommand > "$SHELLTEST_TMP/inner"' > "$SHELLTEST_TMP/outer" 2>&1; read line < "$SHELLTEST_TMP/outer"; [[ "$line" == *'command not found'* ]] && [[ ! -s "$SHELLTEST_TMP/inner" ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-assignment",
+             script: #"eval 'NATIVE_REDIRECT_VALUE=present env printenv NATIVE_REDIRECT_VALUE >& "$SHELLTEST_TMP/log"' 2>&-; read line < "$SHELLTEST_TMP/log"; echo "$line""#,
+             expect: .exact("present\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-expand-once",
+             script: #"target() { echo marker >> "$SHELLTEST_TMP/count"; printf '%s' "$SHELLTEST_TMP/download log"; }; eval 'env nosuchshelltestcommand >& "$(target)"' 2>&-; n=$(cat "$SHELLTEST_TMP/count"); [[ "$n" == marker ]] && echo once"#,
+             expect: .exact("once\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-open-failure",
+             script: #"n=$(eval 'env echo hidden > /definitely/not/here/out' 2>&-); echo "[$n]""#,
+             expect: .exact("[]\n"), expectedExit: 0, tier: .external),
+
+        Case(id: "native-redir.nested-copy-before-stdout",
+             script: #"eval 'cat "$SHELLTEST_TMP/missing-file" 2>&1 > "$SHELLTEST_TMP/inner"' > "$SHELLTEST_TMP/outer"; read line < "$SHELLTEST_TMP/outer"; [[ "$line" == *missing-file* ]] && [[ ! -s "$SHELLTEST_TMP/inner" ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-function-copy-before-stdout",
+             script: #"f() { cat "$SHELLTEST_TMP/missing-file" 2>&1 > "$SHELLTEST_TMP/inner"; }; f > "$SHELLTEST_TMP/outer"; read line < "$SHELLTEST_TMP/outer"; [[ "$line" == *missing-file* ]] && [[ ! -s "$SHELLTEST_TMP/inner" ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-copy-after-stdout",
+             script: #"eval 'cat "$SHELLTEST_TMP/missing-file" > "$SHELLTEST_TMP/inner" 2>&1' > "$SHELLTEST_TMP/outer"; read line < "$SHELLTEST_TMP/inner"; [[ "$line" == *missing-file* ]] && [[ ! -s "$SHELLTEST_TMP/outer" ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-explicit-stdout-file",
+             script: #"eval 'env echo child > "$SHELLTEST_TMP/inner"' > "$SHELLTEST_TMP/outer"; read line < "$SHELLTEST_TMP/inner"; [[ "$line" == child ]] && [[ ! -s "$SHELLTEST_TMP/outer" ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-stdout-self-copy",
+             script: #"eval 'env echo child >&1' > "$SHELLTEST_TMP/outer"; read line < "$SHELLTEST_TMP/outer"; [[ "$line" == child ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+        Case(id: "native-redir.nested-copy-before-stdout-separate-stderr",
+             script: #"eval 'cat "$SHELLTEST_TMP/missing-file" 2>&1 > "$SHELLTEST_TMP/inner"' > "$SHELLTEST_TMP/outer" 2> "$SHELLTEST_TMP/error"; read line < "$SHELLTEST_TMP/outer"; [[ "$line" == *missing-file* ]] && [[ ! -s "$SHELLTEST_TMP/inner" ]] && [[ ! -s "$SHELLTEST_TMP/error" ]] && echo routed"#,
+             expect: .exact("routed\n"), expectedExit: 0, tier: .external),
+
+        Case(id: "native-redir.nested-unmerged-stderr",
+             script: #"eval 'cat "$SHELLTEST_TMP/missing-file" > "$SHELLTEST_TMP/inner"' > "$SHELLTEST_TMP/outer"; [[ ! -s "$SHELLTEST_TMP/outer" ]] && [[ ! -s "$SHELLTEST_TMP/inner" ]] && echo separated"#,
+             expect: .exact("separated\n"), expectedExit: 0, tier: .external),
 
         // --- Builtin redirections ($SHELLTEST_TMP is a per-case scratch dir) ---
         Case(id: "redir.builtin-out",

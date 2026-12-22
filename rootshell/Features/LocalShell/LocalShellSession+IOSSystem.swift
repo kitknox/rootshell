@@ -609,7 +609,8 @@ extension LocalShellSession {
         name: String,
         group: DispatchGroup,
         batcher: OutputBatcher,
-        normalizeScreenLines: Bool = false
+        normalizeScreenLines: Bool = false,
+        rawOutput: (@Sendable (Data) -> Void)? = nil
     ) -> DispatchSourceRead {
         group.enter()
         let readQueue = DispatchQueue(label: "com.rootshell.localshell.read.\(name)", qos: .userInitiated)
@@ -632,8 +633,12 @@ extension LocalShellSession {
                 let bytesRead = read(fd, buffer, bufferSize)
 
                 if bytesRead > 0 {
-                    guard let self else { continue }
                     let chunk = Data(bytes: buffer, count: bytesRead)
+                    if let rawOutput {
+                        rawOutput(chunk)
+                        continue
+                    }
+                    guard let self else { continue }
 
                     var normalizeOutput = self.outputNormalizationLock.withLock { self.shouldNormalizeOutput }
 
@@ -716,8 +721,13 @@ extension LocalShellSession {
             defer { drainBuf.deallocate() }
             while true {
                 let n = read(fd, drainBuf, 4096)
-                if n > 0, let self {
+                if n > 0 {
                     let chunk = Data(bytes: drainBuf, count: n)
+                    if let rawOutput {
+                        rawOutput(chunk)
+                        continue
+                    }
+                    guard let self else { continue }
                     let normalizeOutput = self.outputNormalizationLock.withLock { self.shouldNormalizeOutput }
                     let outputData = normalizeOutput || normalizeScreenLines
                         ? self.normalizePipeOutput(chunk, previousEndedWithCR: &previousEndedWithCR)
