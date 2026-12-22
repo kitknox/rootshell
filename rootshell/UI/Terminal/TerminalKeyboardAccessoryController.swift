@@ -23,6 +23,8 @@ protocol TerminalKeyboardAccessoryHost: AnyObject {
     /// Window whose `SoftwareKeyboardHideIntentStore` entry governs this host.
     /// nil opts out: the chevron falls back to resigning first responder.
     var keyboardHideIntentWindow: UIWindow? { get }
+    /// The tip that a long press on the chevron keeps the keyboard hidden.
+    func keyboardSetPinHint(shown: Bool)
     var keyboardSizes: KeyboardSizes { get }
     /// Whose toolbar layout this host shows.
     var keyboardToolbarContext: ToolbarContext { get }
@@ -76,6 +78,7 @@ extension TerminalKeyboardAccessoryHost {
     var keyboardAccessoryOmitsBottomSafeAreaStrip: Bool { false }
     var keyboardHostBottomUnderlap: CGFloat { 0 }
     var keyboardHideIntentWindow: UIWindow? { nil }
+    func keyboardSetPinHint(shown: Bool) {}
     var keyboardSizes: KeyboardSizes {
         KeyboardSizes.accessory(traitCollection: keyboardHostView.traitCollection, context: keyboardToolbarContext)
     }
@@ -1316,6 +1319,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
     var toolbarOnlyMode = false {
         didSet {
             guard oldValue != toolbarOnlyMode else { return }
+            if !toolbarOnlyMode { host?.keyboardSetPinHint(shown: false) }
             EffectManager.shared.notifyKeyboardToolbarLayoutChanged()
         }
     }
@@ -2080,6 +2084,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
             } else if self.usesHideIntent || SettingsStore.shared.value(Settings.KeyboardToolbar.persistent) {
                 self.setHideIntent(.hidden(pinned: false))
                 self.enterToolbarOnlyMode(pinned: false)
+                self.offerPinHint()
             } else {
                 // Hosts without a hide-intent window (a remote screen on Mac)
                 // keep the legacy resign path.
@@ -2105,6 +2110,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
             } else {
                 self.setHideIntent(.hidden(pinned: true))
                 self.enterToolbarOnlyMode(pinned: true)
+                self.retirePinHint()
             }
         }
 
@@ -2517,6 +2523,21 @@ final class TerminalKeyboardAccessoryController: NSObject {
         applyBottomSafeAreaStrip()
         updateBottomEdgeHomeGestureProtection()
         host?.keyboardReloadInputViews()
+    }
+
+    /// Once per device, and only when there are on-screen keys to keep hidden.
+    private func offerPinHint() {
+        guard usesHideIntent, !KeyboardTracker.shared.isHardwareKeyboard,
+              !SettingsStore.shared.value(Settings.KeyboardToolbar.hasSeenPinHint) else { return }
+        SettingsStore.shared.set(Settings.KeyboardToolbar.hasSeenPinHint, true)
+        host?.keyboardSetPinHint(shown: true)
+    }
+
+    /// Anyone who has used the long press needs no tip.
+    private func retirePinHint() {
+        host?.keyboardSetPinHint(shown: false)
+        guard !SettingsStore.shared.value(Settings.KeyboardToolbar.hasSeenPinHint) else { return }
+        SettingsStore.shared.set(Settings.KeyboardToolbar.hasSeenPinHint, true)
     }
 
     func exitToolbarOnlyMode() {

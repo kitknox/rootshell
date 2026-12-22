@@ -5618,6 +5618,10 @@ extension Ghostty.TerminalView: TerminalKeyboardAccessoryHost {
 
     var keyboardHideIntentWindow: UIWindow? { window }
 
+    func keyboardSetPinHint(shown: Bool) {
+        if state.showsKeyboardPinHint != shown { state.showsKeyboardPinHint = shown }
+    }
+
     func keyboardSetSoftwareKeyboardRequested(_ requested: Bool) {
         // TerminalView switches between the system keyboard and its empty
         // toolbar-only input view through `inputView` + `reloadInputViews()`.

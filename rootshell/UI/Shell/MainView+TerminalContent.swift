@@ -1460,6 +1460,16 @@ extension MainView {
                     .opacity(tabExpose.isActive ? 0 : 1)
                 }
             }
+            #if !targetEnvironment(macCatalyst) && !os(visionOS)
+            .overlay(alignment: .bottom) {
+                KeyboardPinHintHost(tabsModel: tabsModel)
+                    .modifier(trailingPanelBottomClearance(geometry))
+                    .padding(railInsets)
+                    .opacity(tabExpose.isActive ? 0 : 1)
+                    .tint(sheetAccentColor)
+                    .optionalColorSchemeEnvironment(sheetColorSchemeForSheets)
+            }
+            #endif
 
             // The row ignores the keyboard; touch controls at a column's foot must clear it.
             fileManagerSidebarColumn(width: fileManagerWidth, totalWidth: geometry.size.width,
@@ -1752,7 +1762,7 @@ extension MainView {
         return min(clearance, max(0, columnBottom - obstructionTop))
     }
 
-    /// A trailing panel column's clearance, measured against the row it sits in.
+    /// Clearance for a panel column or tip at the row's foot, measured against that row.
     private func trailingPanelBottomClearance(_ row: GeometryProxy) -> DockedClearance {
         let columnBottom = row.frame(in: .global).maxY
         return DockedClearance { dockedSidebarBottomClearance(columnBottom: columnBottom) }
@@ -2214,6 +2224,31 @@ private struct TerminalSearchOverlayHost: View {
         }
     }
 }
+
+#if !targetEnvironment(macCatalyst) && !os(visionOS)
+private struct KeyboardPinHintHost: View {
+    let tabsModel: TabsModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let terminal = overlayFocusedTerminal(in: tabsModel)
+        let shown = terminal?.state.showsKeyboardPinHint == true
+        ZStack {
+            if let terminal, shown {
+                KeyboardPinHint { terminal.state.showsKeyboardPinHint = false }
+                    .padding(12)
+                    // Leaving the pane ends the tip; it does not wait there.
+                    .onDisappear { terminal.state.showsKeyboardPinHint = false }
+                    .id(terminal.uuid)
+                    .transition(reduceMotion ? .opacity
+                        : .scale(scale: 0.9, anchor: .bottom).combined(with: .offset(y: 24)).combined(with: .opacity))
+            }
+        }
+        // Arrives as the keys finish leaving, and goes at once.
+        .animation(shown ? .spring(duration: 0.45, bounce: 0.25).delay(0.3) : .smooth(duration: 0.2), value: shown)
+    }
+}
+#endif
 
 private struct TerminalComposeOverlayHost: View {
     let tabsModel: TabsModel

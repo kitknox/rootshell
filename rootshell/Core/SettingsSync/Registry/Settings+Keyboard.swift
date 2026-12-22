@@ -305,6 +305,9 @@ nonisolated extension Settings {
         static let remoteScreenStripExpanded = SettingKey(
             "remoteScreenToolbarStripExpanded", default: true, group: .keyboardToolbar, policy: .localByDefault,
             title: String(localized: "Show Toolbar Keys in Remote Screen Controls", comment: "Setting title"))
+        static let hasSeenPinHint = SettingKey(
+            "keyboardToolbarHasSeenPinHint", default: false, group: .keyboardToolbar, policy: .deviceOnly,
+            title: String(localized: "Keep Keyboard Hidden Tip Seen", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
             config.erased, screenSharingConfig.erased, kvmConfig.erased, customKeys.erased, savedLayouts.erased,
@@ -316,7 +319,7 @@ nonisolated extension Settings {
             minKeyWidthPhone.erased, minKeyWidthPad.erased, minKeyWidthDuoInner.erased, minKeyWidthDuoFront.erased,
             persistent.erased, showWithHardwareKeyboard.erased, arrowJoystickMode.erased,
             remoteScreenStripExpanded.erased, glassBarWithTerminalKeyboard.erased, hideInScrollback.erased,
-            resizeGridInScrollback.erased, hideInFullScreenApps.erased,
+            resizeGridInScrollback.erased, hideInFullScreenApps.erased, hasSeenPinHint.erased,
         ]
 
         /// The key holding a context's layout.

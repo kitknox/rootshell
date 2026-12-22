@@ -262,6 +262,9 @@ final class TerminalPaneState {
         }
     }
 
+    /// The one-time tip about holding the chevron, on screen now.
+    var showsKeyboardPinHint = false
+
     @ObservationIgnored var composeText: String = ""
     #if canImport(UIKit)
     @ObservationIgnored weak var activeComposeTextView: UITextView?
