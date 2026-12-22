@@ -18,7 +18,7 @@ struct SoftwareUpdatesLink: View {
         case .preparing: String(localized: "Preparing Update…")
         case .readyOnQuit: String(localized: "Ready to Install on Quit")
         case .failed: String(localized: "Update Failed")
-        case .idle, .upToDate, .noAutomaticUpdate: updates.automaticUpdates.displayName
+        case .idle, .upToDate, .noUpdateFound: updates.automaticUpdates.displayName
         }
     }
 
@@ -73,8 +73,8 @@ struct SoftwareUpdatesView: View {
                 if !updates.status.isWorking || updates.canCheckForUpdates {
                     updateAction
                 }
-                if updates.status == .noAutomaticUpdate {
-                    Button("Reset Skipped Updates and Check…") {
+                if case .noUpdateFound = updates.status {
+                    Button("Check Again, Including Skipped Updates…") {
                         updates.checkForUpdates(includingSkipped: true)
                     }
                     .disabled(!updates.canCheckForUpdates)
@@ -152,8 +152,8 @@ struct SoftwareUpdatesView: View {
             EmptyView()
         case .checking:
             progressRow("Checking for Updates…")
-        case .noAutomaticUpdate:
-            Text("No automatic updates available")
+        case .noUpdateFound(let message):
+            Text(message)
                 .themedRow()
         case .upToDate:
             Label("rootshell is up to date", systemImage: "checkmark.circle")

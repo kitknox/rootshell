@@ -34,6 +34,7 @@ final class UpdateManager: NSObject, ObservableObject {
     // Only an explicit change in Settings can request a check after a busy session.
     // Sparkle's own checkbox applies to future checks, even on Remind Me Later.
     private var pendingOptIn = false
+    private var checkingForAutomaticDownload = false
 
     enum AutomaticUpdates: CaseIterable {
         case off
@@ -53,7 +54,7 @@ final class UpdateManager: NSObject, ObservableObject {
     enum Status: Equatable {
         case idle
         case checking
-        case noAutomaticUpdate
+        case noUpdateFound(String)
         case upToDate
         case available(String, requiresReview: Bool = false)
         case needsApproval(String)
@@ -63,7 +64,7 @@ final class UpdateManager: NSObject, ObservableObject {
 
         var canPrepare: Bool {
             switch self {
-            case .idle, .upToDate, .noAutomaticUpdate, .failed: true
+            case .idle, .upToDate, .noUpdateFound, .failed: true
             case .available(_, let requiresReview): !requiresReview
             case .checking, .preparing, .readyOnQuit, .needsApproval: false
             }
@@ -73,6 +74,23 @@ final class UpdateManager: NSObject, ObservableObject {
             switch self {
             case .checking, .preparing: true
             default: false
+            }
+        }
+
+        func afterNoUpdate(_ error: NSError, check: SPUUpdateCheck, mode: AutomaticUpdates) -> Self {
+            let reason = (error.userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber)
+                .flatMap { SPUNoUpdateFoundReason(rawValue: $0.int32Value) }
+            // Background checks can filter out skipped releases, even when
+            // Sparkle reports onLatestVersion.
+            if check == .updates {
+                return reason == .onLatestVersion ? .upToDate : .idle
+            }
+            guard check == .updatesInBackground, self == .checking, mode == .installOnQuit else { return .idle }
+            switch reason {
+            case .systemIsTooOld, .systemIsTooNew, .hardwareDoesNotSupportARM64:
+                return .noUpdateFound(error.localizedRecoverySuggestion ?? error.localizedDescription)
+            default:
+                return .noUpdateFound(String(localized: "No new updates found"))
             }
         }
 
@@ -164,7 +182,7 @@ final class UpdateManager: NSObject, ObservableObject {
             updater.automaticallyDownloadsUpdates = mode == .installOnQuit
         }
         if mode == .off { nextUpdateCheckDate = nil }
-        if mode != .installOnQuit, status == .noAutomaticUpdate { status = .idle }
+        if mode != .installOnQuit, case .noUpdateFound = status { status = .idle }
         pendingOptIn = mode == .installOnQuit && status.canPrepare
         prepareAfterOptInIfIdle()
     }
@@ -211,7 +229,7 @@ final class UpdateManager: NSObject, ObservableObject {
             return
         }
         switch status {
-        case .failed, .upToDate, .noAutomaticUpdate: status = .idle
+        case .failed, .upToDate, .noUpdateFound: status = .idle
         default: break
         }
         // Sparkle brings an existing alert forward or resumes a staged update
@@ -245,6 +263,18 @@ extension UpdateManager: SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         nextUpdateCheckDate = nil
+        // Sparkle has picked its driver by now. A scheduled Notify Me check
+        // also runs in the background. Only an explicit Install on Quit check
+        // sets .checking before Sparkle's asynchronous installer probe.
+        checkingForAutomaticDownload = updateCheck == .updatesInBackground &&
+            (automaticUpdates == .installOnQuit || status == .checking)
+    }
+
+    func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
+                 updateCheck: SPUUpdateCheck) throws {
+        guard checkingForAutomaticDownload, automaticUpdates != .installOnQuit else { return }
+        throw NSError(domain: SUSparkleErrorDomain, code: Int(SUError.installationCanceledError.rawValue),
+                      userInfo: [NSLocalizedDescriptionKey: String(localized: "Automatic downloads were turned off.")])
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
@@ -270,6 +300,7 @@ extension UpdateManager: SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        checkingForAutomaticDownload = false
         // If the earlier check showed an offer while the user opted in, give
         // Sparkle one chance to prepare it after that dialog closes. Never
         // retry a skip, an authorization request, an install or a failure.
@@ -289,15 +320,7 @@ extension UpdateManager: SPUUpdaterDelegate {
         if error.domain == SUSparkleErrorDomain, let code = Int32(exactly: error.code) {
             switch SUError(rawValue: code) {
             case .noUpdateError:
-                // Background checks filter skipped releases before determining
-                // the latest version. Only a manual check can confirm it here.
-                let reason = error.userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber
-                let onLatest = reason?.int32Value == SPUNoUpdateFoundReason.onLatestVersion.rawValue
-                if updateCheck == .updatesInBackground && status == .checking && automaticUpdates == .installOnQuit {
-                    status = .noAutomaticUpdate
-                } else {
-                    status = updateCheck == .updates && onLatest ? .upToDate : .idle
-                }
+                status = status.afterNoUpdate(error, check: updateCheck, mode: automaticUpdates)
                 return
             case .installationCanceledError, .installationAuthorizeLaterError:
                 status = .idle

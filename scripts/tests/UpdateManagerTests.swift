@@ -38,7 +38,8 @@ struct UpdateManagerTests {
             ).updater
             let noUpdate = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue))
             manager.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: noUpdate)
-            precondition(manager.status == (scenario == "off" ? .idle : .noAutomaticUpdate))
+            let noUpdates = UpdateManager.Status.noUpdateFound(String(localized: "No new updates found"))
+            precondition(manager.status == (scenario == "off" ? .idle : noUpdates))
             print("Automatic update session started (\(scenario))")
             return
         }
@@ -91,9 +92,6 @@ struct UpdateManagerTests {
         scheduled(updater, 60)
         delegate.updaterWillNotScheduleUpdateCheck!(updater)
         precondition(manager.nextUpdateCheckDate == nil)
-        scheduled(updater, 60)
-        try! manager.updater(updater, mayPerform: check)
-        precondition(manager.nextUpdateCheckDate == nil)
         let driver: SPUStandardUserDriverDelegate = manager
         precondition(driver.standardUserDriverWillHandleShowingUpdate(_:forUpdate:state:) != nil)
 
@@ -102,6 +100,36 @@ struct UpdateManagerTests {
             "sparkle:version": "42", "sparkle:shortVersionString": "1.2",
             "enclosure": ["url": "https://example.invalid/update.zip", "length": "1000"]
         ])!
+        // The driver is already selected when mayPerform runs. Opting out
+        // while the appcast loads must stop it before didFindValidUpdate.
+        precondition(manager.responds(to: NSSelectorFromString("updater:shouldProceedWithUpdate:updateCheck:error:")))
+        for mode: UpdateManager.AutomaticUpdates in [.off, .notify] {
+            scheduled(updater, 60)
+            try! manager.updater(updater, mayPerform: check)
+            precondition(manager.nextUpdateCheckDate == nil)
+            manager.setAutomaticUpdates(mode)
+            do {
+                try manager.updater(updater, shouldProceedWithUpdate: item, updateCheck: check)
+                fatalError("An automatic download must respect a change of mode")
+            } catch let error as NSError {
+                precondition(error.domain == SUSparkleErrorDomain)
+                precondition(error.code == Int(SUError.installationCanceledError.rawValue))
+                finish(updater, check, error)
+                precondition(manager.status == .idle)
+            }
+            manager.setAutomaticUpdates(.installOnQuit)
+        }
+        // Notify Me also uses background checks. Both it and manual review
+        // must be allowed to present the offer without an automatic download.
+        manager.setAutomaticUpdates(.notify)
+        for kind: SPUUpdateCheck in [check, .updates] {
+            try! manager.updater(updater, mayPerform: kind)
+            try! manager.updater(updater, shouldProceedWithUpdate: item, updateCheck: kind)
+            finish(updater, kind, nil)
+        }
+        manager.setAutomaticUpdates(.installOnQuit)
+        try! manager.updater(updater, mayPerform: check)
+        try! manager.updater(updater, shouldProceedWithUpdate: item, updateCheck: check)
         delegate.updater!(updater, didFindValidUpdate: item)
         precondition(manager.status == .available("1.2 (42)"))
         precondition(manager.shouldPrepareUpdate)
@@ -149,6 +177,16 @@ struct UpdateManagerTests {
         }
         let latest = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue),
             userInfo: [SPUNoUpdateFoundReasonKey: SPUNoUpdateFoundReason.onLatestVersion.rawValue])
+        let neutral = Status.noUpdateFound(String(localized: "No new updates found"))
+        precondition(Status.checking.afterNoUpdate(latest, check: check, mode: .installOnQuit) == neutral)
+        for reason: SPUNoUpdateFoundReason in [.systemIsTooOld, .systemIsTooNew, .hardwareDoesNotSupportARM64] {
+            let error = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue),
+                userInfo: [SPUNoUpdateFoundReasonKey: reason.rawValue,
+                           NSLocalizedRecoverySuggestionErrorKey: "Compatibility details"])
+            let result = Status.checking.afterNoUpdate(error, check: check, mode: .installOnQuit)
+            precondition(result == .noUpdateFound("Compatibility details"))
+            precondition(Status.idle.afterNoUpdate(error, check: check, mode: .installOnQuit) == .idle)
+        }
         // A scheduled check can report onLatestVersion after filtering a skipped release.
         finish(updater, .updates, latest)
         precondition(manager.status == .upToDate)
