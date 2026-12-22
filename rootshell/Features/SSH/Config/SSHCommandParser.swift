@@ -297,8 +297,8 @@ struct SSHCommandParser {
             guard let remoteCommand, !remoteCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return .error("A remote command is required. Use ssh user@host 'command'.")
             }
-            guard (1...65535).contains(port) else { return .error("Invalid port number") }
         }
+        guard (1...65535).contains(port) else { return .error("Invalid port number") }
 
         // Default username to current user if not specified
         let finalUsername = username ?? UserPreferences.effectiveUsername

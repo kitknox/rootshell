@@ -149,9 +149,12 @@ struct SSHCopyIDCommandParser {
         let sshOption: (String) -> String? = { name in
             sshOptions.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
         }
-        if let optPort = sshOption("Port"), let p = Int(optPort) {
+        if let optPort = sshOption("Port") {
+            guard let p = Int(optPort) else { return .error("Invalid port number") }
             port = p
         }
+        // Also covers a [host]:port target.
+        guard (1...65535).contains(port) else { return .error("Invalid port number") }
         if let optUser = sshOption("User") {
             username = optUser
         }

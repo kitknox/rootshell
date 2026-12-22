@@ -217,7 +217,11 @@ nonisolated enum OpenSSHConfigParser {
         case "hostname":
             state.currentBlock?.hostName = unquote(value)
         case "port":
-            if let port = Int(unquote(value)) { state.currentBlock?.port = port }
+            guard let port = Int(unquote(value)), (1...65535).contains(port) else {
+                state.warnings.append("\(sourceFile.lastPathComponent):\(line): invalid port \"\(value)\", ignored")
+                break
+            }
+            state.currentBlock?.port = port
         case "user":
             state.currentBlock?.user = unquote(value)
         case "identityfile":

@@ -34,6 +34,23 @@ final class ProxyJumpTests: XCTestCase {
         XCTAssertNil(ProxyJumpSpec.parseList("[fd00::1"))
     }
 
+    // MARK: - Port range
+
+    func testDestinationPortOutOfRangeIsRejected() {
+        for command in ["ssh -J jump 'user@[host]:99999'", "ssh -J jump 'user@[host]:0'"] {
+            guard case .error = SSHCommandParser.parse(command: command) else {
+                XCTFail("Accepted \(command)")
+                continue
+            }
+        }
+    }
+
+    func testImportIgnoresOutOfRangePortWithWarning() throws {
+        let parsed = OpenSSHConfigParser.parse(text: "Host target\n  Port 99999\n  ProxyJump jump\n", sshDirectory: sshDirectory)
+        XCTAssertNil(try XCTUnwrap(parsed.entries.first).port)
+        XCTAssertEqual(parsed.warnings.count, 1)
+    }
+
     // MARK: - OpenSSH import
 
     private let sshDirectory = URL(fileURLWithPath: "/tmp/proxyjump-tests/.ssh")

@@ -119,7 +119,8 @@ struct SFTPCommandParser {
         }
 
         // Apply -o options that we recognize
-        if let optPort = sshOptions["Port"], let p = Int(optPort) {
+        if let optPort = sshOptions["Port"] {
+            guard let p = Int(optPort), (1...65535).contains(p) else { return .error("Invalid port number") }
             port = p
         }
         if let optJump = sshOptions["ProxyJump"] {
