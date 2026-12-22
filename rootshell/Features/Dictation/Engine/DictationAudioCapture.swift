@@ -39,8 +39,14 @@ final class DictationAudioCapture {
         let level: @Sendable (Float) -> Void = { [weak self] value in
             Task { @MainActor [weak self] in self?.onLevel?(value) }
         }
-        input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat,
-                         block: Self.tap(context: context, sink: sink, level: level))
+        // Raises an NSException if the route changed since inputFormat was read.
+        let exception = AVExceptionCatcher.catchException {
+            input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat,
+                             block: Self.tap(context: context, sink: sink, level: level))
+        }
+        if let exception {
+            throw DictationError.audioUnavailable(exception.reason ?? exception.name.rawValue)
+        }
         engine.prepare()
         do {
             try engine.start()

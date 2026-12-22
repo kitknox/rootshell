@@ -968,6 +968,8 @@ extension VoiceAgentSession: GeminiLiveConnectionDelegate {
     }
 
     func connectionDidReceive(message: GeminiLiveServerMessage) {
+        // One frame can carry several messages; drop the rest once torn down.
+        guard connection != nil else { return }
         switch message {
         case .audioData(let data):
             if state != .speaking {
@@ -1008,8 +1010,15 @@ extension VoiceAgentSession: GeminiLiveConnectionDelegate {
             lastModelSpeakingEnd = Date()
             currentTurnHasOutputTranscription = false
             currentOutputTranscript = ""
-            audioPipeline.interruptPlayback()
-            state = .listening
+            do {
+                try audioPipeline.interruptPlayback()
+                state = .listening
+            } catch {
+                Self.logger.error("Audio restart failed: \(error.localizedDescription)")
+                state = .error(error.localizedDescription)
+                cleanup()
+                appendTranscript(.system, text: "Error: \(error.localizedDescription)")
+            }
 
         case .toolCalls(let calls):
             handleToolCalls(calls)
