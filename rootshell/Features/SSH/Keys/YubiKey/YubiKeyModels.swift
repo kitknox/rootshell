@@ -45,6 +45,13 @@ nonisolated extension FormFactor {
     }
 }
 
+/// The bodies HardwareKeyModel.metal can draw. Raw values match its Shape enum.
+nonisolated enum SecurityKeyShape: Int, CaseIterable {
+    case keychainC, keychainA, nanoC, nanoA
+    /// A rootshell fob, for a key that is unknown or has no model of its own.
+    case generic
+}
+
 /// What a FIDO security key says about itself, before any PIN or touch.
 nonisolated struct SecurityKeyDetails: Equatable, Sendable {
     /// Nil unless it is a YubiKey that answered.

@@ -12,12 +12,7 @@
 
 import SwiftUI
 
-/// The bodies HardwareKeyModel.metal can draw. Raw values match its Shape enum.
-enum SecurityKeyShape: Int, CaseIterable {
-    case keychainC, keychainA, nanoC, nanoA
-    /// A rootshell fob, for a key that is unknown or has no model of its own.
-    case generic
-
+extension SecurityKeyShape {
     /// Lengths along the key in 10 mm units, from the model's origin.
     struct Geometry {
         let middle: CGFloat
