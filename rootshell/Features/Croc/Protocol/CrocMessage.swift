@@ -49,7 +49,9 @@ nonisolated struct CrocMessage: Codable, Sendable {
         if let key {
             payload = try CrocEncryption.decrypt(payload, key: key)
         }
-        let decompressed = CrocCompression.decompress(payload)
+        // Without a key the bytes are unauthenticated; only small PAKE messages are valid.
+        let limit = key == nil ? CrocConstants.tcpBufferSize : CrocConstants.maxReadMessageSize
+        let decompressed = try CrocCompression.decompress(payload, limit: limit)
         return try JSONDecoder().decode(CrocMessage.self, from: decompressed)
     }
 }

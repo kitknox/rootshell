@@ -56,20 +56,22 @@ nonisolated enum CrocCompression {
         return Data(outputBuffer.prefix(compressedSize))
     }
 
-    static func decompress(_ input: Data) -> Data {
+    /// Inflate `input`, throwing if the result would pass `limit` bytes.
+    /// Input that isn't valid DEFLATE is returned unchanged, under the same limit.
+    static func decompress(_ input: Data, limit: Int) throws -> Data {
         guard !input.isEmpty else { return Data() }
 
         var stream = z_stream()
         let initResult = inflateInit2_(&stream, -15, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
-        guard initResult == Z_OK else { return input }
+        guard initResult == Z_OK else { return try passthrough(input, limit: limit) }
         defer { inflateEnd(&stream) }
 
         var output = Data()
-        let chunkSize = max(4096, input.count * 2)
+        let chunkSize = min(max(4096, input.count * 2), CrocConstants.tcpBufferSize)
         var didFinish = false
         var didFail = false
 
-        input.withUnsafeBytes { inputPtr in
+        try input.withUnsafeBytes { inputPtr in
             guard let inputBase = inputPtr.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
                 didFail = true
                 return
@@ -100,6 +102,9 @@ nonisolated enum CrocCompression {
                     return outputPtr.count - Int(stream.avail_out)
                 }
 
+                if produced > limit - output.count {
+                    throw CrocError.messageTooLarge(output.count + produced)
+                }
                 if produced > 0 {
                     output.append(contentsOf: buffer.prefix(produced))
                 }
@@ -113,8 +118,13 @@ nonisolated enum CrocCompression {
             }
         }
 
-        guard didFinish && !didFail else { return input }
+        guard didFinish && !didFail else { return try passthrough(input, limit: limit) }
         return output
+    }
+
+    private static func passthrough(_ input: Data, limit: Int) throws -> Data {
+        guard input.count <= limit else { throw CrocError.messageTooLarge(input.count) }
+        return input
     }
 }
 

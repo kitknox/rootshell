@@ -126,8 +126,9 @@ nonisolated enum CrocDNSResolver {
         offset += 5
 
         for _ in 0..<answerCount {
-            guard offset + 12 <= data.count else { return nil }
             offset = skipName(in: data, from: offset)
+            // Type, class, TTL and rdLength.
+            guard offset + 10 <= data.count else { return nil }
             let type = readUInt16(from: data, at: offset)
             offset += 2
             _ = readUInt16(from: data, at: offset)

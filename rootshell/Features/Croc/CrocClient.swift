@@ -1126,7 +1126,13 @@ nonisolated final class CrocClient: @unchecked Sendable {
                         break
                     }
                     if !self.options.noCompress {
-                        payload = CrocCompression.decompress(payload)
+                        do {
+                            payload = try CrocCompression.decompress(payload, limit: CrocConstants.tcpBufferSize)
+                        } catch {
+                            Self.logger.error("data channel decompress failed: \(error.localizedDescription)")
+                            self.failReceive(error)
+                            break
+                        }
                     }
                     guard payload.count > 8 else { continue }
 
