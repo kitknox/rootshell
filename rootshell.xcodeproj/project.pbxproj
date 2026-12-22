@@ -7525,7 +7525,7 @@
 			repositoryURL = "https://github.com/kitknox/ios_system-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.1.8;
+				version = 0.1.9;
 			};
 		};
 		47JOE0002FA00000AABB0000 /* XCRemoteSwiftPackageReference "joe-rootshell" */ = {
