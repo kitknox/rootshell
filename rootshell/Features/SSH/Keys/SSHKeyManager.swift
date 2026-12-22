@@ -9,6 +9,7 @@ import Crypto      // Must import for Insecure namespace
 import Citadel     // Import AFTER Crypto so extensions take precedence
 import os.log
 import SwiftUI
+import enum YubiKit.FormFactor
 
 /// Union type to hold either a standard NIOSSHPrivateKey, custom RSA key, or hardware key reference.
 ///
@@ -1270,23 +1271,32 @@ class SSHKeyManager: ObservableObject {
         pinPolicy: YubiKeyPINPolicy?,
         touchPolicy: YubiKeyTouchPolicy?
     ) {
+        updateYubiKeyInfo(serial: serial, slot: slot) { info in
+            if let pinPolicy { info.pinPolicy = pinPolicy }
+            if let touchPolicy { info.touchPolicy = touchPolicy }
+        }
+    }
+
+    /// Record what kind of YubiKey this is on every key that lives on it.
+    func updateYubiKeyFormFactor(serial: UInt32, formFactor: FormFactor) {
+        guard formFactor != .unknown else { return }
+        updateYubiKeyInfo(serial: serial) { $0.formFactorCode = formFactor.rawValue }
+    }
+
+    /// Runs while a YubiKey connects, so only the keys that changed are written.
+    private func updateYubiKeyInfo(serial: UInt32, slot: PIVSlot? = nil, change: (inout YubiKeyInfo) -> Void) {
         var changed = false
         for index in savedKeys.indices {
-            guard var info = savedKeys[index].yubiKeyInfo,
-                  info.serialNumber == serial, info.pivSlot == slot else { continue }
-            if let pinPolicy, info.pinPolicy != pinPolicy {
-                info.pinPolicy = pinPolicy
-                changed = true
-            }
-            if let touchPolicy, info.touchPolicy != touchPolicy {
-                info.touchPolicy = touchPolicy
-                changed = true
-            }
+            guard let old = savedKeys[index].yubiKeyInfo, old.serialNumber == serial,
+                  slot == nil || old.pivSlot == slot else { continue }
+            var info = old
+            change(&info)
+            guard info != old else { continue }
             savedKeys[index].yubiKeyInfo = info
+            saveMetadata(of: savedKeys[index])
+            changed = true
         }
-        guard changed else { return }
-        saveKeys()
-        keysDidChange.send()
+        if changed { keysDidChange.send() }
     }
 
     // MARK: - User Certificates
@@ -1410,9 +1420,11 @@ class SSHKeyManager: ObservableObject {
     ///                                (used when importing a software key to YubiKey, keeping both)
     /// - Throws: Error if save fails
     func saveYubiKeyReference(_ sshKey: SSHKey, allowDuplicateFingerprint: Bool = false) throws {
-        guard sshKey.yubiKeyInfo != nil else {
+        guard let serial = sshKey.yubiKeyInfo?.serialNumber else {
             throw ImportError.invalidName
         }
+        var sshKey = sshKey
+        sshKey.yubiKeyInfo?.formFactorCode = YubiKeyConnectionManager.shared.formFactor(ofSerial: serial).rawValue
 
         Self.logger.info("Saving YubiKey reference for '\(sshKey.name)'")
 
@@ -2242,23 +2254,25 @@ class SSHKeyManager: ObservableObject {
     }
 
     private func saveKeys() {
-        // Save each key's metadata to keychain
-        for key in savedKeys {
+        for key in savedKeys { saveMetadata(of: key) }
+    }
+
+    /// Save one key's metadata to the keychain.
+    private func saveMetadata(of key: SSHKey) {
+        do {
+            let data = try JSONEncoder().encode(key)
+            // Try update first, fall back to save if not found
             do {
-                let data = try JSONEncoder().encode(key)
-                // Try update first, fall back to save if not found
-                do {
-                    try keychainManager.updateSSHKeyMetadata(data, identifier: key.id.uuidString)
-                } catch KeychainManager.KeychainError.itemNotFound {
-                    try keychainManager.saveSSHKeyMetadata(
-                        data,
-                        identifier: key.id.uuidString,
-                        storageLevel: key.storageLevel
-                    )
-                }
-            } catch {
-                Self.logger.error("Failed to save key metadata \(key.name): \(error.localizedDescription)")
+                try keychainManager.updateSSHKeyMetadata(data, identifier: key.id.uuidString)
+            } catch KeychainManager.KeychainError.itemNotFound {
+                try keychainManager.saveSSHKeyMetadata(
+                    data,
+                    identifier: key.id.uuidString,
+                    storageLevel: key.storageLevel
+                )
             }
+        } catch {
+            Self.logger.error("Failed to save key metadata \(key.name): \(error.localizedDescription)")
         }
     }
 

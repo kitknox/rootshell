@@ -12,7 +12,7 @@ import YubiKit
 
 // MARK: - FormFactor Display Names
 
-extension FormFactor {
+nonisolated extension FormFactor {
     /// User-friendly display name for the YubiKey form factor
     var displayName: String {
         switch self {
@@ -28,10 +28,31 @@ extension FormFactor {
         }
     }
 
+    /// The body to draw. There is no model of the 5Ci or the Bio keys.
+    var keyShape: SecurityKeyShape {
+        switch self {
+        case .usbAKeychain: .keychainA
+        case .usbCKeychain: .keychainC
+        case .usbANano: .nanoA
+        case .usbCNano: .nanoC
+        default: .generic
+        }
+    }
+
     /// Bio keys alone accept the fingerprint PIN policies.
     var isBio: Bool {
         self == .usbABio || self == .usbCBio
     }
+}
+
+/// What a FIDO security key says about itself, before any PIN or touch.
+nonisolated struct SecurityKeyDetails: Equatable, Sendable {
+    /// Nil unless it is a YubiKey that answered.
+    var name: String?
+    var formFactor = FormFactor.unknown
+    var serial: UInt32?
+    /// Whether it can check a fingerprint now. Assumed until the key says no.
+    var verifiesUser = true
 }
 
 // MARK: - PIV Slot
@@ -467,6 +488,12 @@ nonisolated struct YubiKeyInfo: Codable, Hashable, Sendable {
     var pinPolicy: YubiKeyPINPolicy? = nil
     var touchPolicy: YubiKeyTouchPolicy? = nil
 
+    /// Raw `FormFactor`, so the right key can be shown before it is plugged in.
+    /// Nil until the YubiKey has been read by a version that records it.
+    var formFactorCode: UInt8? = nil
+
+    var formFactor: FormFactor { formFactorCode.flatMap(FormFactor.init(rawValue:)) ?? .unknown }
+
     /// Human-readable description of where the key is stored
     var locationDescription: String {
         if let slot = pivSlot {
@@ -563,8 +590,13 @@ struct YubiKeyPINRequest: Identifiable, Equatable, Sendable {
     let id: UUID
     let sceneSessionID: String
     let subSheetID: UUID?
-    let keyName: String
+    let serial: UInt32
+    let slot: PIVSlot
+    /// The saved SSH key in the slot, if there is one.
+    let keyName: String?
+    let formFactor: FormFactor
     let signingRoles: YubiKeyAlgorithm.SigningRoles?
+    /// Set only when the last PIN entered for this operation was wrong.
     let attemptsRemaining: Int?
     let completion: @Sendable (String?) -> Void  // nil = cancelled
 
@@ -573,15 +605,21 @@ struct YubiKeyPINRequest: Identifiable, Equatable, Sendable {
         id: UUID = UUID(),
         sceneSessionID: String,
         subSheetID: UUID? = nil,
-        keyName: String,
+        serial: UInt32,
+        slot: PIVSlot,
+        keyName: String? = nil,
+        formFactor: FormFactor = .unknown,
         signingRoles: YubiKeyAlgorithm.SigningRoles? = nil,
-        attemptsRemaining: Int?,
+        attemptsRemaining: Int? = nil,
         completion: @escaping @Sendable (String?) -> Void
     ) {
         self.id = id
         self.sceneSessionID = sceneSessionID
         self.subSheetID = subSheetID
+        self.serial = serial
+        self.slot = slot
         self.keyName = keyName
+        self.formFactor = formFactor
         self.signingRoles = signingRoles
         self.attemptsRemaining = attemptsRemaining
         self.completion = completion

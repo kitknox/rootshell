@@ -106,6 +106,16 @@ struct KeyStatusChip: View {
     }
 }
 
+extension KeyStatusChip {
+    static func slot(_ slot: PIVSlot) -> Self {
+        .init(title: String(localized: "Slot \(slot.shortName)"), systemImage: "rectangle.stack")
+    }
+
+    static func serial(_ serial: UInt32) -> Self {
+        .init(title: String(localized: "Serial \(String(serial))", comment: "YubiKey chip: serial number"), systemImage: "number")
+    }
+}
+
 struct KeyActionButtonStyle: ButtonStyle {
     let tint: Color
     var minHeight: CGFloat = 50

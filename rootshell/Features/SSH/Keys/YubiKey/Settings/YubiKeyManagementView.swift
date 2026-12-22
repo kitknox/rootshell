@@ -149,8 +149,8 @@ struct YubiKeyManagementView: View {
                         deleteKeys(at: indexSet, from: group.keys)
                     }
                 } header: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("YubiKey \(String(group.serial))")
+                    HStack {
+                        YubiKeyLabel(formFactor: connectionManager.formFactor(ofSerial: group.serial), serial: group.serial)
                         Spacer()
                         Text("^[\(group.keys.count) saved key](inflect: true)")
                             .font(.subheadline)
@@ -193,7 +193,9 @@ struct YubiKeyManagementView: View {
             }
         }
         .sheet(isPresented: $showingPINChangeSheet) {
-            YubiKeyPINChangeView { oldPIN, newPIN in
+            YubiKeyPINChangeView(
+                formFactor: pinChangeSerial.map(connectionManager.formFactor(ofSerial:)) ?? .unknown
+            ) { oldPIN, newPIN in
                 showingPINChangeSheet = false
                 changePIN(oldPIN: oldPIN, newPIN: newPIN)
             } onCancel: {
@@ -341,7 +343,7 @@ struct YubiKeyManagementView: View {
     // MARK: - Status Card
 
     private struct ShownDevice {
-        let model: String
+        let formFactor: FormFactor
         let firmware: String?
         let serial: UInt32
         let method: YubiKeyConnectionMethod
@@ -353,7 +355,7 @@ struct YubiKeyManagementView: View {
     private var shownDevice: ShownDevice? {
         if case .connected(let serial, let method) = connectionManager.connectionState {
             return ShownDevice(
-                model: connectionManager.connectedFormFactor?.displayName ?? "YubiKey",
+                formFactor: connectionManager.connectedFormFactor ?? .unknown,
                 firmware: connectionManager.connectedFirmwareVersion,
                 serial: serial, method: method, isConnected: true
             )
@@ -361,11 +363,17 @@ struct YubiKeyManagementView: View {
         if !connectionManager.connectionState.isBusy,
            let device = connectionManager.lastReadDevice, device.method == .nfc {
             return ShownDevice(
-                model: device.formFactor.displayName, firmware: device.firmwareVersion,
+                formFactor: device.formFactor, firmware: device.firmwareVersion,
                 serial: device.serial, method: .nfc, isConnected: false
             )
         }
         return nil
+    }
+
+    /// With nothing connected, the kind of YubiKey the saved keys are on, when they agree.
+    private var expectedFormFactor: FormFactor {
+        let known = Set(keyManager.savedKeys.compactMap(\.yubiKeyInfo?.formFactor)).subtracting([.unknown])
+        return known.count == 1 ? known.first ?? .unknown : .unknown
     }
 
     private var statusCard: some View {
@@ -373,13 +381,14 @@ struct YubiKeyManagementView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 SecurityKeyTurntable(
+                    shape: (device?.formFactor ?? expectedFormFactor).keyShape,
                     scale: 19,
                     isActive: connectionManager.connectionState.connectingTransport != nil,
                     trigger: device != nil
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(device?.model ?? "YubiKey")
+                    Text((device?.formFactor ?? .unknown).displayName)
                         .font(.title3.weight(.semibold))
                     HStack(spacing: 6) {
                         Circle()
@@ -401,8 +410,7 @@ struct YubiKeyManagementView: View {
 
             if let device {
                 FlowLayout(spacing: 6) {
-                    KeyStatusChip(title: String(localized: "Serial \(String(device.serial))", comment: "YubiKey chip: serial number"),
-                                  systemImage: "number")
+                    KeyStatusChip.serial(device.serial)
                     if let firmware = device.firmware {
                         KeyStatusChip(title: String(localized: "Firmware \(firmware)", comment: "YubiKey chip: firmware version"),
                                       systemImage: "cpu")
@@ -709,9 +717,7 @@ private struct PIVKeyLabel: View {
 
     private var chips: [KeyStatusChip] {
         var chips: [KeyStatusChip] = []
-        if let slot {
-            chips.append(KeyStatusChip(title: String(localized: "Slot \(slot.shortName)"), systemImage: "rectangle.stack"))
-        }
+        if let slot { chips.append(.slot(slot)) }
         if requiresPIN { chips.append(KeyStatusChip(title: String(localized: "PIN"), systemImage: "lock.fill")) }
         if requiresTouch { chips.append(KeyStatusChip(title: String(localized: "Touch"), systemImage: "hand.tap.fill")) }
         return chips

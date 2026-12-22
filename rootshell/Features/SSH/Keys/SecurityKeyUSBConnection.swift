@@ -36,6 +36,7 @@ nonisolated final class SecurityKeyUSBConnection: FIDOConnection, @unchecked Sen
     struct Device: Identifiable, Sendable, Equatable {
         let id: UInt64
         let label: String
+        var details = SecurityKeyDetails()
 
         func match<S: Sequence>(in devices: S, registryID: (S.Element) -> UInt64?) -> S.Element? {
             devices.first { registryID($0) == id }
@@ -53,15 +54,43 @@ nonisolated final class SecurityKeyUSBConnection: FIDOConnection, @unchecked Sen
         guard let manager = try? openManager() else { throw SecurityKeyFailure.failed }
         defer { IOHIDManagerClose(manager, 0) }
         let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
-        return try devices.map { device in
+        let found = try devices.map { device in
             guard let id = registryID(device) else { throw SecurityKeyFailure.failed }
             let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? ""
             let name = product.components(separatedBy: .controlCharacters).joined().prefix(60)
             let location = IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? UInt32
             let port = location.map { String($0, radix: 16) } ?? String(id, radix: 16)
             let title = name.isEmpty ? String(localized: "Security Key") : String(name)
-            return Device(id: id, label: "\(title) · USB \(port)")
+            let vendor = IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int
+            return (device: Device(id: id, label: "\(title) · USB \(port)"), isYubico: vendor == 0x1050)
+        }
+        return await withTaskGroup(of: Device.self) { group in
+            for (device, isYubico) in found {
+                group.addTask {
+                    var device = device
+                    device.details = await readDetails(of: device, isYubico: isYubico)
+                    return device
+                }
+            }
+            return await group.reduce(into: []) { $0.append($1) }
         }.sorted { $0.label < $1.label }
+    }
+
+    /// Needs no PIN or touch. A key that doesn't answer stays usable, unnamed.
+    private static func readDetails(of device: Device, isYubico: Bool) async -> SecurityKeyDetails {
+        var details = SecurityKeyDetails()
+        guard let connection = try? Self(device: device) else { return details }
+        if let info = try? await CTAP2.Session.makeSession(connection: connection).getInfo() {
+            details.verifiesUser = info.options.userVerification == true
+        }
+        if isYubico, let info = try? await Management.Session.makeSession(connection: connection).getDeviceInfo() {
+            // Yubico's Security Key series shares the YubiKey form factors.
+            details.name = info.isSKY ? String(localized: "Security Key") : info.formFactor.displayName
+            details.formFactor = info.formFactor
+            details.serial = info.serialNumber == 0 ? nil : UInt32(exactly: info.serialNumber)
+        }
+        await connection.close(error: nil)
+        return details
     }
 
     /// Race only PIN-free presence requests. Unsupported or unavailable

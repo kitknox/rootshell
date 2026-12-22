@@ -102,6 +102,13 @@ final class YubiKeyConnectionManager {
     /// still show it and offer actions that reconnect on demand.
     private(set) var lastReadDevice: YubiKeyDeviceSnapshot?
 
+    /// What kind of YubiKey this is. Unknown if it was never read.
+    func formFactor(ofSerial serial: UInt32) -> FormFactor {
+        if let device = lastReadDevice, device.serial == serial { return device.formFactor }
+        return SSHKeyManager.shared.savedKeys.lazy.compactMap(\.yubiKeyInfo)
+            .first { $0.serialNumber == serial && $0.formFactor != .unknown }?.formFactor ?? .unknown
+    }
+
     /// Whether an NFC session is currently active
     @ObservationIgnored private var isNFCSessionActive = false
 
@@ -518,6 +525,7 @@ final class YubiKeyConnectionManager {
             // FIPS 201-3 card activation, enforced from FIPS firmware 5.7.1.
             requiresPIVPIN: deviceInfo.isFIPS && deviceInfo.version >= Version("5.7.1")!
         )
+        SSHKeyManager.shared.updateYubiKeyFormFactor(serial: record.serial, formFactor: deviceInfo.formFactor)
         setState(.connected(serial: record.serial, method: record.method))
     }
 
@@ -1042,7 +1050,7 @@ final class YubiKeyConnectionManager {
     /// Request PIN from user via published pendingPINRequest. If the
     /// requesting task is cancelled, the prompt is taken down and this throws,
     /// so a request that has already failed doesn't keep collecting a PIN.
-    func requestPIN(for keyName: String, attemptsRemaining: Int? = nil) async throws -> String {
+    func requestPIN(serial: UInt32, slot: PIVSlot, attemptsRemaining: Int? = nil) async throws -> String {
         try Task.checkCancellation()
         let scene = try await waitForPINScene()
         let sceneSessionID = scene.session.persistentIdentifier
@@ -1060,7 +1068,10 @@ final class YubiKeyConnectionManager {
                     id: id,
                     sceneSessionID: sceneSessionID,
                     subSheetID: pinSubSheets.last { $0.sceneID == sceneSessionID }?.id,
-                    keyName: keyName,
+                    serial: serial,
+                    slot: slot,
+                    keyName: SSHKeyManager.shared.findKey(byYubiKeySerial: serial, slot: slot.rawValue)?.badgedName,
+                    formFactor: formFactor(ofSerial: serial),
                     signingRoles: HardwareKeyActivityCoordinator.shared.signingRoles,
                     attemptsRemaining: attemptsRemaining
                 ) { pin in

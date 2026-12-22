@@ -168,7 +168,9 @@ final class YubiKeySigner {
         // or touch); a present key signs fast enough to never show it. Settings
         // / management ops don't go through the signer, so they never trigger
         // it.
-        HardwareKeyActivityCoordinator.shared.beginActivity(algorithm: algorithm)
+        HardwareKeyActivityCoordinator.shared.beginActivity(
+            algorithm: algorithm, formFactor: connectionManager.formFactor(ofSerial: serialNumber)
+        )
         defer { HardwareKeyActivityCoordinator.shared.finishActivity() }
 
         // For NFC: collect PIN BEFORE starting NFC session
@@ -182,12 +184,14 @@ final class YubiKeySigner {
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
             Self.logger.info("NFC mode: collecting PIN before starting NFC session")
-            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
+            cachedPINForSession = try await connectionManager.requestPIN(serial: serialNumber, slot: slot)
         }
 
         // Fresh PIV session on the referenced YubiKey; any other key is refused
         // before a PIN is submitted to it.
         let opened = try await openSlot(serial: serialNumber, slot: slot, expected: expectedPINUse)
+        // Connecting may be what told us which kind of YubiKey this is.
+        HardwareKeyActivityCoordinator.shared.update(formFactor: connectionManager.formFactor(ofSerial: serialNumber))
         let session = opened.session
         let connectionID = opened.connectionID
         let connectionMethod: YubiKeyConnectionMethod? = opened.method
@@ -217,7 +221,7 @@ final class YubiKeySigner {
                     if let pin = cachedPINForSession {
                         try await verifyPINWithValue(session: session, pin: pin)
                     } else {
-                        try await verifyPIN(session: session, slot: slot)
+                        try await verifyPIN(session: session, serial: serialNumber, slot: slot)
                     }
                     pinVerifiedForSession = true
                 }
@@ -359,7 +363,7 @@ final class YubiKeySigner {
         let needsPINPrompt = expectedPINUse.requiresPIN && cachedPINForSession == nil && !pinVerifiedForSession
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
-            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
+            cachedPINForSession = try await connectionManager.requestPIN(serial: serialNumber, slot: slot)
         }
 
         let opened = try await openSlot(serial: serialNumber, slot: slot, expected: expectedPINUse)
@@ -384,7 +388,7 @@ final class YubiKeySigner {
                     if let pin = cachedPINForSession {
                         try await verifyPINWithValue(session: session, pin: pin)
                     } else {
-                        try await verifyPIN(session: session, slot: slot)
+                        try await verifyPIN(session: session, serial: serialNumber, slot: slot)
                     }
                     pinVerifiedForSession = true
                 }
@@ -497,7 +501,7 @@ final class YubiKeySigner {
         let needsPINPrompt = expectedPINUse.requiresPIN && cachedPINForSession == nil && !pinVerifiedForSession
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
-            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
+            cachedPINForSession = try await connectionManager.requestPIN(serial: serialNumber, slot: slot)
         }
 
         let opened = try await openSlot(serial: serialNumber, slot: slot, expected: expectedPINUse)
@@ -522,7 +526,7 @@ final class YubiKeySigner {
                     if let pin = cachedPINForSession {
                         try await verifyPINWithValue(session: session, pin: pin)
                     } else {
-                        try await verifyPIN(session: session, slot: slot)
+                        try await verifyPIN(session: session, serial: serialNumber, slot: slot)
                     }
                     pinVerifiedForSession = true
                 }
@@ -629,7 +633,7 @@ final class YubiKeySigner {
         let needsPINPrompt = expectedPINUse.requiresPIN && cachedPINForSession == nil && !pinVerifiedForSession
         if willUseNFC && needsPINPrompt {
             await endInheritedNFCSession()
-            cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
+            cachedPINForSession = try await connectionManager.requestPIN(serial: serialNumber, slot: slot)
         }
 
         let opened = try await openSlot(serial: serialNumber, slot: slot, expected: expectedPINUse)
@@ -654,7 +658,7 @@ final class YubiKeySigner {
                     if let pin = cachedPINForSession {
                         try await verifyPINWithValue(session: session, pin: pin)
                     } else {
-                        try await verifyPIN(session: session, slot: slot)
+                        try await verifyPIN(session: session, serial: serialNumber, slot: slot)
                     }
                     pinVerifiedForSession = true
                 }
@@ -782,7 +786,7 @@ final class YubiKeySigner {
                     if let pin = cachedPINForSession {
                         try await verifyPINWithValue(session: session, pin: pin)
                     } else {
-                        try await verifyPIN(session: session, slot: slot)
+                        try await verifyPIN(session: session, serial: serial, slot: slot)
                     }
                     pinVerifiedForSession = true
                 }
@@ -987,7 +991,7 @@ final class YubiKeySigner {
                     if let pin = cachedPINForSession {
                         try await verifyPINWithValue(session: session, pin: pin)
                     } else {
-                        try await verifyPIN(session: session, slot: slot)
+                        try await verifyPIN(session: session, serial: serial, slot: slot)
                     }
                     pinVerifiedForSession = true
                 }
@@ -1094,7 +1098,7 @@ final class YubiKeySigner {
                 Self.logger.info("NFC: slot \(slot.rawValue) needs a PIN the saved policy didn't; asking before the next tap")
                 await endInheritedNFCSession()
                 connectionManager.updateState(.disconnected)
-                cachedPINForSession = try await connectionManager.requestPIN(for: slot.displayName)
+                cachedPINForSession = try await connectionManager.requestPIN(serial: serial, slot: slot)
                 continue
             }
             return OpenedSlot(
@@ -1148,16 +1152,27 @@ final class YubiKeySigner {
 
     // MARK: - PIN Handling
 
-    private func verifyPIN(session: PIVSession, slot: PIVSlot) async throws {
-        connectionManager.updateState(.authenticating)
+    /// Wired only: ask for the PIN, and again while a wrong one leaves attempts.
+    private func verifyPIN(session: PIVSession, serial: UInt32, slot: PIVSlot) async throws {
+        var attemptsRemaining: Int?
+        while true {
+            connectionManager.updateState(.authenticating)
 
-        let pin = try await connectionManager.requestPIN(for: slot.displayName)
-        try checkStillWanted()
+            let pin = try await connectionManager.requestPIN(
+                serial: serial, slot: slot, attemptsRemaining: attemptsRemaining
+            )
+            try checkStillWanted()
 
-        // Cache PIN for subsequent operations
-        cachedPINForSession = pin
+            // Cache PIN for subsequent operations
+            cachedPINForSession = pin
 
-        try await verifyPINWithValue(session: session, pin: pin)
+            do {
+                return try await verifyPINWithValue(session: session, pin: pin)
+            } catch YubiKeyError.pinIncorrect(let remaining) where remaining > 0 {
+                cachedPINForSession = nil
+                attemptsRemaining = remaining
+            }
+        }
     }
 
     private func verifyPINWithValue(session: PIVSession, pin: String) async throws {

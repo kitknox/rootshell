@@ -117,7 +117,7 @@ struct NativeSecurityKeyView: View {
                     #if targetEnvironment(macCatalyst)
                     Section("USB Security Key") {
                         if let device {
-                            Text(verbatim: device.label).themedRow()
+                            USBKeyLabel(device: device).themedRow()
                         }
                         Button(action: chooseDevice) {
                             if device == nil { Text("Choose Security Key") }
@@ -149,7 +149,7 @@ struct NativeSecurityKeyView: View {
                 if !chooser.choices.isEmpty {
                     USBKeyPicker(chooser: chooser) { operation?.cancel() }
                 } else if operation != nil {
-                    SecurityKeyProgressOverlay(phase: interaction) { operation?.cancel() }
+                    SecurityKeyProgressOverlay(phase: interaction, details: device?.details ?? .init()) { operation?.cancel() }
                 }
             }
             #endif
@@ -191,14 +191,24 @@ struct NativeSecurityKeyView: View {
         .disabled(operation != nil)
     }
 
+    private var offersBiometrics: Bool {
+        #if targetEnvironment(macCatalyst)
+        device?.details.verifiesUser ?? true
+        #else
+        true
+        #endif
+    }
+
     private var verificationFields: some View {
         Section {
+            if offersBiometrics {
             Picker("Verify With", selection: $biometric) {
                 Text("FIDO2 PIN").tag(false)
                 Text("Key Biometrics").tag(true)
             }
             .onChange(of: biometric) { pin = "" }
             .themedRow()
+            }
             if !biometric {
                 SecureField("Security Key PIN", text: $pin)
                     .focused($focused, equals: .pin)
@@ -218,6 +228,9 @@ struct NativeSecurityKeyView: View {
             }
         }
         .disabled(operation != nil)
+        .onChange(of: offersBiometrics) { _, offered in
+            if !offered { biometric = false }
+        }
     }
 
     private var actionSection: some View {

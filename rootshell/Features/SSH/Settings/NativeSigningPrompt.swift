@@ -29,6 +29,19 @@ import UIKit
     }
 }
 
+/// The key by name and serial, or by its port when it gives neither.
+struct USBKeyLabel: View {
+    let device: NativeSecurityKey.Device
+
+    var body: some View {
+        if let serial = device.details.serial {
+            YubiKeyLabel(name: device.details.name, formFactor: device.details.formFactor, serial: serial)
+        } else {
+            Text(verbatim: device.label)
+        }
+    }
+}
+
 struct USBKeyPicker: View {
     let chooser: USBKeyChooser
     let cancel: () -> Void
@@ -41,7 +54,7 @@ struct USBKeyPicker: View {
                 .font(.subheadline).themedForeground(.secondary)
             ForEach(chooser.choices) { device in
                 Button { chooser.select(device) } label: {
-                    Text(verbatim: device.label).frame(maxWidth: .infinity)
+                    USBKeyLabel(device: device).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
             }
@@ -72,7 +85,8 @@ struct USBKeyPicker: View {
         guard !(presenter is UIAlertController), !presenter.isBeingDismissed,
               presenter.viewIfLoaded?.window != nil else { throw SecurityKeyFailure.busy }
 
-        let content = NativeSigningView(prompt: self, fingerprint: key.fingerprint) { [weak self] pin in
+        let name = SSHKeyManager.shared.savedKeys.first { $0.publicKeyBlob == key.publicKey }?.name
+        let content = NativeSigningView(prompt: self, fingerprint: key.fingerprint, keyName: name) { [weak self] pin in
             self?.submit(pin, key: key, data: data)
         }
         let host = UIHostingController(rootView: content.tint(Color(uiColor: presenter.view.tintColor)))
@@ -149,7 +163,16 @@ struct USBKeyPicker: View {
 private struct NativeSigningView: View {
     @ObservedObject var prompt: NativeSigningPrompt
     let fingerprint: String
+    let keyName: String?
     let submit: (String) -> Void
+
+    private var details: SecurityKeyDetails {
+        #if targetEnvironment(macCatalyst)
+        prompt.device?.details ?? .init()
+        #else
+        .init()
+        #endif
+    }
 
     var body: some View {
         ZStack {
@@ -158,18 +181,23 @@ private struct NativeSigningView: View {
                 if !prompt.chooser.choices.isEmpty {
                     USBKeyPicker(chooser: prompt.chooser, cancel: prompt.cancel)
                 } else {
-                    SecurityKeyProgressOverlay(phase: phase, cancel: prompt.cancel)
+                    SecurityKeyProgressOverlay(phase: phase, details: details, cancel: prompt.cancel)
                 }
                 #else
-                SecurityKeyProgressOverlay(phase: phase, cancel: prompt.cancel)
+                SecurityKeyProgressOverlay(phase: phase, details: details, cancel: prompt.cancel)
                 #endif
             } else {
                 SecurityKeyCard {
                     #if targetEnvironment(macCatalyst)
-                    if let device = prompt.device { Text(verbatim: device.label).font(.subheadline) }
+                    if let device = prompt.device, device.details.serial == nil {
+                        Text(verbatim: device.label).font(.subheadline)
+                    }
                     #endif
                     SecurityKeyPINEntry(
-                        purpose: .fido2(fingerprint: fingerprint, useBiometrics: { submit("") }),
+                        purpose: .fido2(
+                            fingerprint: fingerprint, keyName: keyName, details: details,
+                            useBiometrics: { submit("") }
+                        ),
                         onSubmit: submit,
                         onCancel: prompt.cancel
                     )
@@ -183,6 +211,7 @@ private struct NativeSigningView: View {
 /// Shared by signing and Settings, including when the form action is offscreen.
 struct SecurityKeyProgressOverlay: View {
     let phase: NativeSecurityKey.Interaction
+    var details = SecurityKeyDetails()
     let cancel: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -191,7 +220,9 @@ struct SecurityKeyProgressOverlay: View {
         switch phase {
         case .working: return String(localized: "Checking security key…")
         case .biometric: return String(localized: "Use the fingerprint sensor on your key")
-        case .touch: return String(localized: "Touch your security key")
+        case .touch:
+            guard let name = details.name else { return String(localized: "Touch your security key") }
+            return String(localized: "Touch your \(name)", comment: "Hardware key overlay: waiting for physical touch")
         }
         #else
         return String(localized: "Hold your key near the top of your iPhone")
@@ -201,10 +232,13 @@ struct SecurityKeyProgressOverlay: View {
     var body: some View {
         SecurityKeyCard {
             #if targetEnvironment(macCatalyst)
-            if phase == .working {
+            switch phase {
+            case .working:
                 ProgressView().controlSize(.large)
-            } else {
-                Image(systemName: phase == .biometric ? "touchid" : "hand.tap.fill")
+            case .touch:
+                YubiKeyTouchIllustration(shape: details.formFactor.keyShape)
+            case .biometric:
+                Image(systemName: "touchid")
                     .font(.system(size: 48, weight: .medium))
                     .foregroundStyle(.tint)
                     .symbolEffect(.pulse, isActive: !reduceMotion)

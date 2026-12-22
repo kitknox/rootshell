@@ -147,7 +147,7 @@ struct SSHKeyDetailView: View {
 
             if let info = currentKey.yubiKeyInfo {
                 Section("YubiKey") {
-                    LabeledRow(label: String(localized: "Serial"), value: String(info.serialNumber))
+                    YubiKeyLabel(formFactor: info.formFactor, serial: info.serialNumber)
                         .themedRow()
                     if let slot = info.pivSlot {
                         LabeledRow(label: String(localized: "PIV Slot"), value: slot.displayName)
@@ -673,8 +673,8 @@ struct SSHKeyDetailView: View {
         if currentKey.secureEnclaveInfo != nil {
             return KeyStatusChip(title: String(localized: "Secure Enclave"), systemImage: "lock.shield.fill", tint: .indigo)
         }
-        if currentKey.yubiKeyInfo != nil {
-            return KeyStatusChip(title: String(localized: "YubiKey"), systemImage: "key.viewfinder", tint: .orange)
+        if let info = currentKey.yubiKeyInfo {
+            return KeyStatusChip(title: info.formFactor.displayName, systemImage: "key.viewfinder", tint: .orange)
         }
         if currentKey.appleFIDO2Info != nil || currentKey.nativeFIDO2Info != nil {
             return KeyStatusChip(title: String(localized: "Security Key", comment: "SSH key chip: FIDO2 hardware key"), systemImage: "key.viewfinder", tint: .teal)

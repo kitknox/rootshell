@@ -32,6 +32,7 @@
 
 import Foundation
 import os.log
+import enum YubiKit.FormFactor
 
 /// Coordinates the "insert / touch your YubiKey" overlay shown over the
 /// terminal during a PIV signing operation.
@@ -81,6 +82,8 @@ final class HardwareKeyActivityCoordinator {
     struct Activity: Equatable, Sendable {
         var phase: Phase
         var signingRoles: YubiKeyAlgorithm.SigningRoles? = nil
+        /// Which kind of YubiKey is being asked for.
+        var formFactor = FormFactor.unknown
     }
 
     /// The activity currently being presented, if any. Observed by the UI. Only
@@ -104,9 +107,9 @@ final class HardwareKeyActivityCoordinator {
 
     /// Begin tracking an SSH/agent PIV signing op. Nothing is shown yet — the
     /// phase driver decides if/when an overlay appears.
-    func beginActivity(algorithm: YubiKeyAlgorithm) {
+    func beginActivity(algorithm: YubiKeyAlgorithm, formFactor: FormFactor) {
         cancelGrace()
-        intent = Activity(phase: .working, signingRoles: algorithm.signingRoles)
+        intent = Activity(phase: .working, signingRoles: algorithm.signingRoles, formFactor: formFactor)
         activity = nil
     }
 
@@ -121,6 +124,12 @@ final class HardwareKeyActivityCoordinator {
     /// Force a specific phase (used by the signer's touch-escalation timer).
     func update(phase: Phase) {
         applyPhase(phase)
+    }
+
+    /// Correct the YubiKey being drawn, once it has been read.
+    func update(formFactor: FormFactor) {
+        intent?.formFactor = formFactor
+        activity?.formFactor = formFactor
     }
 
     // MARK: - Phase driver (from YubiKeyConnectionManager.connectionState)

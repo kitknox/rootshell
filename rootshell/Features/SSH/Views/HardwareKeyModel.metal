@@ -2,10 +2,11 @@
 //  HardwareKeyModel.metal
 //  rootshell
 //
-//  A raymarched USB-C security key with NFC, to the real 18 x 45 x 3.7 mm
-//  proportions: matte black body, recessed spun-gold touch contact, dished
-//  keyring hole with a gold eyelet, and a hollow steel connector. Lit by fixed
-//  studio lights, so turning the key is what moves the highlights.
+//  Raymarched security keys at their real proportions, USB-C and USB-A: the
+//  18 x 45 mm keychain body with a recessed spun-gold touch contact, and the
+//  12 mm Nanos, which are little more than the plug and are touched on a gold
+//  bar or tab. A rootshell fob stands in for any other key. Lit by fixed studio
+//  lights, so turning the key is what moves the highlights.
 //
 
 #include <metal_stdlib>
@@ -21,7 +22,21 @@ constant float holeX = -1.14;
 constant float holeRadius = 0.235;
 constant float3 gold = float3(1.0, 0.61, 0.15);
 
-enum Material { plastic, contact, eyelet, steel, socket };
+enum Material { plastic, contact, eyelet, steel, socket, pad, casing, panel, hashMark };
+
+/// Raw values of SecurityKeyShape.
+enum Shape { keychainC, keychainA, nanoC, nanoA, generic };
+
+struct Bounds { float3 lo, hi; };
+
+static Bounds boundsOf(int shape) {
+    switch (shape) {
+    case nanoC: return { float3(-0.52, -0.62, -0.36), float3(0.52, 0.62, 0.36) };
+    case nanoA: return { float3(-0.67, -0.61, -0.15), float3(0.66, 0.61, 0.15) };
+    case generic: return { float3(-1.0, -0.92, -0.21), float3(1.62, 0.92, 0.24) };
+    default: return { float3(-1.67, -0.92, -0.2), float3(2.84, 0.92, 0.2) };
+    }
+}
 
 static float roundRect(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + r;
@@ -41,14 +56,82 @@ static float smoothMin(float a, float b, float k) {
 
 static float smoothMax(float a, float b, float k) { return -smoothMin(-a, -b, k); }
 
-static float map(float3 p, thread int &mat) {
+static float box(float3 p, float3 b, float r) {
+    float3 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+
+/// A hollow USB-C plug from x = `from` to x = `tip`, open at the tip.
+static void plugC(float3 p, float from, float tip, thread float &d, thread int &mat) {
+    float middle = (from + tip) * 0.5, reach = (tip - from) * 0.5;
+    float shell2D = roundRect(p.yz, float2(0.417, 0.128), 0.12);
+    float along = abs(p.x - middle) - reach;
+    float shell = max(max(shell2D, along), -max(shell2D + 0.03, tip - 0.52 - p.x));
+    if (shell < d) { d = shell - 0.004; mat = steel; }
+    float tongue = max(roundRect(p.yz, float2(0.33, 0.035), 0.02), abs(p.x - middle + 0.02) - reach + 0.04);
+    if (tongue < d) { d = tongue; mat = socket; }
+}
+
+/// The four contacts of a USB-A tongue whose pads start at x = `from`.
+static bool onPadsA(float2 p, float from, float reach) {
+    float y = abs(p.y), x = p.x - from;
+    bool inner = y > 0.018 && y < 0.205 && x < reach - 0.11;
+    bool outer = y > 0.245 && y < 0.535 && x < reach;
+    return x > 0.0 && (inner || outer);
+}
+
+static float mapNanoC(float3 p, thread int &mat) {
+    // Rounded at the outer end, cut square where it meets the port.
+    float d = smoothMax(box(p - float3(-0.2, 0, 0), float3(0.305, 0.6, 0.325), 0.12), p.x + 0.175, 0.03);
+    mat = plastic;
+    float bar = box(p - float3(-0.335, 0, 0), float3(0.026, 0.14, 0.348), 0.008);
+    if (bar < d) { d = bar; mat = eyelet; }
+    plugC(p, -0.18, 0.505, d, mat);
+    return d;
+}
+
+static float mapNanoA(float3 p, thread int &mat) {
+    float d = extrude(roundRect(p.xy - float2(0.08, 0), float2(0.57, 0.6), 0.07), p.z, 0.105, 0.02);
+    d = min(d, box(p - float3(-0.358, 0, 0), float3(0.133, 0.6, 0.14), 0.025));
+    mat = plastic;
+    // The tab left showing in the port, with its slot.
+    float tab = max(length(p.xy - float2(0.345, 0)) - 1.0, max(abs(p.y) - 0.55, p.x + 0.4));
+    tab = max(tab, -roundRect(p.xy - float2(-0.565, 0), float2(0.045, 0.12), 0.044));
+    tab = extrude(tab, p.z, 0.045, 0.012);
+    if (tab < d) { d = tab; mat = eyelet; }
+    return d;
+}
+
+/// The hash from the app icon, upright and leaning a little.
+static float hash2D(float2 p) {
+    float2 lean = float2(abs(p.x - p.y * 0.13) - 0.18, p.y);
+    float2 across = float2(p.x, abs(p.y) - 0.19);
+    return min(roundRect(lean, float2(0.072, 0.5), 0.05), roundRect(across, float2(0.42, 0.072), 0.05));
+}
+
+static float mapGeneric(float3 p, thread int &mat) {
+    float d = extrude(roundRect(p.xy, float2(0.98, 0.9), 0.36), p.z, 0.19, 0.08);
+    float face = roundRect(p.xy, float2(0.77, 0.69), 0.22);
+    d = smoothMax(d, -max(face, 0.15 - p.z), 0.03);
+    // The floor of the recess is the panel.
+    mat = face < 0.0 && p.z > 0.1 ? panel : casing;
+    float mark = extrude(hash2D(p.xy), p.z - 0.15, 0.055, 0.03);
+    if (mark < d) { d = mark; mat = hashMark; }
+    plugC(p, 0.9, 1.6, d, mat);
+    return d;
+}
+
+static float map(float3 p, int shape, thread int &mat) {
+    if (shape == generic) return mapGeneric(p, mat);
+    if (shape == nanoC) return mapNanoC(p, mat);
+    if (shape == nanoA) return mapNanoA(p, mat);
     float hole = length(p.xy - float2(holeX, 0));
     float disc = length(p.xy - float2(discX, 0));
     float az = abs(p.z);
 
-    // Body and neck share one outline, filleted where they meet.
-    float outline = smoothMin(roundRect(p.xy, bodyHalf.xy, 0.13),
-                              roundRect(p.xy - float2(1.7, 0), float2(0.45, 0.495), 0.06), 0.16);
+    float outline = roundRect(p.xy, bodyHalf.xy, 0.13);
+    // The USB-C neck shares the body's outline, filleted where they meet.
+    if (shape == keychainC) outline = smoothMin(outline, roundRect(p.xy - float2(1.7, 0), float2(0.45, 0.495), 0.06), 0.16);
     float d = extrude(outline, p.z, bodyHalf.z, 0.055);
     // Soft dishes around the hole (both faces) and the contact (front only).
     d = smoothMax(d, -(length(float2(max(hole - 0.2, 0.0), az - 0.27)) - 0.16), 0.05);
@@ -65,29 +148,29 @@ static float map(float3 p, thread int &mat) {
     float rim = length(max(ring, 0.0)) + min(max(ring.x, ring.y), 0.0) - 0.012;
     if (rim < d) { d = rim; mat = eyelet; }
 
-    float shell2D = roundRect(p.yz, float2(0.417, 0.128), 0.12);
-    float along = abs(p.x - 2.42) - 0.4;
-    float shell = max(max(shell2D, along), -max(shell2D + 0.03, 2.3 - p.x));
-    if (shell < d) { d = shell - 0.004; mat = steel; }
-    float tongue = max(roundRect(p.yz, float2(0.33, 0.035), 0.02), abs(p.x - 2.4) - 0.36);
-    if (tongue < d) { d = tongue; mat = socket; }
+    if (shape == keychainC) {
+        plugC(p, 2.02, 2.82, d, mat);
+    } else {
+        float blade = extrude(roundRect(p.xy - float2(2.1, 0), float2(0.72, 0.6), 0.06), p.z, 0.105, 0.02);
+        if (blade < d) { d = blade; mat = plastic; }
+    }
     return d;
 }
 
-static float3 normalAt(float3 p) {
+static float3 normalAt(float3 p, int shape) {
     const float h = 0.0015;
     const float2 k = float2(1, -1);
     int m;
-    return normalize(k.xyy * map(p + k.xyy * h, m) + k.yyx * map(p + k.yyx * h, m) +
-                     k.yxy * map(p + k.yxy * h, m) + k.xxx * map(p + k.xxx * h, m));
+    return normalize(k.xyy * map(p + k.xyy * h, shape, m) + k.yyx * map(p + k.yyx * h, shape, m) +
+                     k.yxy * map(p + k.yxy * h, shape, m) + k.xxx * map(p + k.xxx * h, shape, m));
 }
 
-static float occlusion(float3 p, float3 n) {
+static float occlusion(float3 p, float3 n, int shape) {
     float occ = 0.0, w = 1.0;
     int m;
     for (int i = 1; i <= 4; i++) {
         float h = 0.035 * float(i);
-        occ += (h - map(p + n * h, m)) * w;
+        occ += (h - map(p + n * h, shape, m)) * w;
         w *= 0.65;
     }
     return clamp(1.0 - 3.0 * occ, 0.0, 1.0);
@@ -149,10 +232,10 @@ static float3 encode(float3 c) {
 }
 
 /// Premultiplied color of one ray.
-static float4 trace(float3 ro, float3 rd, float3x3 toWorld, float lightScheme) {
+static float4 trace(float3 ro, float3 rd, float3x3 toWorld, int shape, float lightScheme) {
     // Slab test against the key's box, so empty pixels cost nothing.
-    const float3 lo = float3(-1.67, -0.92, -0.2), hi = float3(2.84, 0.92, 0.2);
-    float3 a = (lo - ro) / rd, b = (hi - ro) / rd;
+    Bounds bounds = boundsOf(shape);
+    float3 a = (bounds.lo - ro) / rd, b = (bounds.hi - ro) / rd;
     float3 near3 = min(a, b), far3 = max(a, b);
     float t = max(near3.x, max(near3.y, near3.z));
     float end = min(far3.x, min(far3.y, far3.z));
@@ -161,20 +244,25 @@ static float4 trace(float3 ro, float3 rd, float3x3 toWorld, float lightScheme) {
     int mat = plastic;
     bool hit = false;
     for (int i = 0; i < 72 && t < end; i++) {
-        float d = map(ro + rd * t, mat);
+        float d = map(ro + rd * t, shape, mat);
         if (d < 0.0012) { hit = true; break; }
         t += d * 0.9;
     }
     if (!hit) return 0.0;
 
     float3 p = ro + rd * t;
-    float3 n = normalAt(p);
-    float ao = occlusion(p, n);
+    float3 n = normalAt(p, shape);
+    float ao = occlusion(p, n, shape);
     // Lights stay put in the room; the key turns under them.
     float3 wn = toWorld * n, wv = -(toWorld * rd);
     float3 r = reflect(-wv, wn);
     float nv = max(dot(wn, wv), 0.0);
     float schlick = pow(1.0 - nv, 5.0);
+
+    if (mat == plastic && n.z > 0.9) {
+        if (shape == keychainA && onPadsA(p.xy, 1.8, 0.95)) mat = pad;
+        if (shape == nanoA && onPadsA(p.xy, -0.215, 0.79)) mat = pad;
+    }
 
     float3 c;
     if (mat == plastic) {
@@ -198,10 +286,25 @@ static float4 trace(float3 ro, float3 rd, float3x3 toWorld, float lightScheme) {
         c = mix(c, c * float3(0.30, 0.26, 0.22), arcs(q) * flat3);
     } else if (mat == eyelet) {
         c = gold * (studio(r, 0.14, lightScheme) * 0.6 + 0.10);
+    } else if (mat == pad) {
+        c = gold * (studio(r, 0.3, lightScheme) * 0.55 + 0.20);
+    } else if (mat == casing) {
+        c = float3(0.075, 0.075, 0.092) * (0.6 + 0.9 * max(dot(wn, keyLight), 0.0));
+        c += studio(r, 0.34, lightScheme) * (0.06 + 0.4 * schlick);
+    } else if (mat == panel) {
+        float3 sky = mix(float3(0.018, 0.062, 0.16), float3(0.045, 0.20, 0.56), smoothstep(-0.65, 0.65, p.y));
+        c = sky * (0.8 + 0.5 * max(dot(wn, keyLight), 0.0)) + studio(r, 0.3, lightScheme) * (0.02 + 0.3 * schlick);
+    } else if (mat == hashMark) {
+        c = float3(0.62, 0.70, 0.78) * (0.55 + 0.45 * max(dot(wn, keyLight), 0.0)) + studio(r, 0.22, lightScheme) * 0.22;
     } else if (mat == steel) {
-        float3 metal = float3(0.80, 0.81, 0.83);
-        c = (metal + (1.0 - metal) * schlick) * (studio(r, 0.2, lightScheme) * 0.62 + 0.10);
-        if (p.x > 2.3 && dot(n.yz, p.yz) < 0.0) c *= 0.12;  // inside the shell
+        // Satin nickel: bright and slightly warm face on, falling off across the
+        // face and dark round the rolled edges, with faint drawn lines.
+        float3 metal = float3(0.92, 0.90, 0.87);
+        float facing = smoothstep(0.35, 1.0, abs(n.z));
+        float lines = 1.0 + 0.05 * (hash(float2(floor(p.y * 150.0), 7.0)) - 0.5);
+        float satin = mix(0.07, 0.30 + 0.16 * p.y, facing) * lines;
+        c = (metal + (1.0 - metal) * schlick) * (studio(r, 0.2, lightScheme) * 0.66 + satin);
+        if (p.x > (shape == nanoC ? -0.01 : shape == generic ? 1.08 : 2.3) && dot(n.yz, p.yz) < 0.0) c *= 0.12;  // inside the shell
     } else {
         c = float3(0.015);
     }
@@ -214,12 +317,14 @@ static float4 trace(float3 ro, float3 rd, float3x3 toWorld, float lightScheme) {
 /// - center: where the key's origin sits, in points. scale: points per 10 mm.
 /// - turn: pitch, yaw and roll in radians; zero is flat to the viewer with the
 ///   connector to the right.
+/// - shape: a SecurityKeyShape raw value.
 [[ stitchable ]] half4 hardwareKeyModel(
     float2 position,
     half4 color,
     float2 center,
     float scale,
     float3 turn,
+    float shape,
     float lightScheme,
     float pixel
 ) {
@@ -240,7 +345,7 @@ static float4 trace(float3 ro, float3 rd, float3x3 toWorld, float lightScheme) {
           : i == 2 ? float2(0.125, 0.375) : float2(-0.375, 0.125);
         float2 uv = (position + o * pixel - center) / scale;
         float3 rd = normalize(toKey * float3(uv.x, -uv.y, -distance));
-        sum += trace(ro, rd, toWorld, lightScheme);
+        sum += trace(ro, rd, toWorld, int(shape), lightScheme);
     }
     return half4(sum * 0.25);
 }

@@ -8,9 +8,11 @@
 //
 
 import SwiftUI
+import enum YubiKit.FormFactor
 
 /// Modal view for changing YubiKey PIV PIN
 struct YubiKeyPINChangeView: View {
+    let formFactor: FormFactor
     let onSubmit: (String, String) -> Void  // (oldPIN, newPIN)
     let onCancel: () -> Void
 
@@ -39,21 +41,10 @@ struct YubiKeyPINChangeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    // Header
-                    VStack(spacing: 12) {
-                        Image(systemName: "lock.rotation")
-                            .font(.system(size: 42, weight: .medium))
-                            .foregroundStyle(.tint)
-                            .accessibilityHidden(true)
-
-                        Text("Change YubiKey PIN")
-                            .font(.headline)
-
+                    SecurityKeyHeader(title: Text("Change PIV PIN"), shape: formFactor.keyShape) {
                         Text("Enter your current PIN and choose a new one")
-                            .font(.subheadline)
-                            .themedForeground(.secondary)
-                            .multilineTextAlignment(.center)
                     }
+                    .multilineTextAlignment(.center)
                     .padding(.top, 20)
 
                     // PIN fields
@@ -247,6 +238,7 @@ struct YubiKeyPINChangeView: View {
 
 #Preview {
     YubiKeyPINChangeView(
+        formFactor: .usbCNano,
         onSubmit: { _, _ in },
         onCancel: {}
     )

@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import enum YubiKit.FormFactor
 
 /// Badge, name and details of a key.
 struct KeyLabel<Name: View, Detail: View>: View {
@@ -47,6 +48,32 @@ struct SSHKeyLabel: View {
                 .themedDetail()
                 .lineLimit(1)
         }
+    }
+}
+
+/// Which YubiKey: its kind, drawn and named, over its serial number.
+struct YubiKeyLabel: View {
+    let name: String
+    let formFactor: FormFactor
+    let serial: UInt32
+
+    init(name: String? = nil, formFactor: FormFactor, serial: UInt32) {
+        self.name = name ?? formFactor.displayName
+        self.formFactor = formFactor
+        self.serial = serial
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SecurityKeyModelView(shape: formFactor.keyShape, scale: 12)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text(verbatim: String(serial))
+                    .font(.subheadline)
+                    .themedDetail()
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
