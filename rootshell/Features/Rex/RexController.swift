@@ -266,6 +266,8 @@ final class RexController {
     @ObservationIgnored var pendingSelection: String?
     /// A pane a local pane request should leave the keyboard in.
     @ObservationIgnored var requestedFocus: RequestedFocus?
+    /// Tells the server's focus from echoes of this client's own moves.
+    @ObservationIgnored var focusGate = RexFocusGate()
     /// Servers an action this client is running may call, by the id the
     /// action was given for each. Each id lives only as long as its action.
     @ObservationIgnored var relayGrants: [String: UUID] = [:]
@@ -601,6 +603,7 @@ final class RexController {
         self.transport = nil
         eventTask?.cancel()
         input.channelClosed()
+        focusGate.connectionClosed()
         keymap.cancel()
         prompts.endAll()
         relayGrants.removeAll()
@@ -756,6 +759,7 @@ final class RexController {
             reconnectAttempt = 0
             phase = .connected
             attachPendingPanes()
+            reportHeldFocus()
             // Input held while disconnected follows the panes' claims.
             input.attach(channel)
             fetchServerVersion()
@@ -842,6 +846,7 @@ final class RexController {
         channel = nil
         resetSessionRequests()
         input.channelClosed()
+        focusGate.connectionClosed()
         keymap.cancel()
         prompts.endAll()
         relayGrants.removeAll()
@@ -863,6 +868,7 @@ final class RexController {
         if Self.isFinal(error) {
             // No retry is coming: held input would land much later.
             input.reset()
+            focusGate.discardHeld()
             phase = .failed(message)
             tabsModel?.finishProjectionRestore(owner: gatewayUUID)
             return

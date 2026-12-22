@@ -131,6 +131,10 @@ extension MainView {
                   !target.isHiddenTmuxWindow, !isAnySheetPresented, isWindowFocused else { return }
             guard pane.containingTabID == target.id, target.splitTree.contains(pane) else { return }
             target.focusedPane = pane
+            // A Rex server keeps its focus where it was unless the pane had it.
+            if let terminal = pane.asTerminal, terminal.isRexPane {
+                RexController.controller(for: terminal)?.requestFocus(of: terminal)
+            }
             tabsModel.pendingScrollToTabID = target.id
             selectTab(id: target.id)
         }

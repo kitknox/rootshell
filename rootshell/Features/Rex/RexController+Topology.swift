@@ -37,7 +37,7 @@ extension RexController {
                 applyAvailability(of: block)
                 if let owner = block.owner { blockOwners[block.blockId] = owner } else { blockOwners[block.blockId] = nil }
             }
-            applyLayout(of: window, to: tab)
+            applyLayout(of: window, to: tab, revision: view.revision)
         }
         prune(sessionID: view.sessionId, windows: liveWindows, blocks: liveBlocks)
         orderTabs(of: view)
@@ -139,7 +139,7 @@ extension RexController {
         paneViews[block.blockId] = view
     }
 
-    private func applyLayout(of window: RexWindow, to tab: TabModel) {
+    private func applyLayout(of window: RexWindow, to tab: TabModel, revision: Int) {
         guard let tabsModel else { return }
         // A window that survived a merge can accept local panes again.
         tab.paneMove.awaitingMergeLayout = false
@@ -165,15 +165,36 @@ extension RexController {
         if tabsModel.selectedTabID == tab.id, !Ghostty.isAppBackgroundedAtomic {
             for view in tab.splitTree.terminalLeaves { view.setOcclusion(true) }
         }
-        // The tab keeps its own focused pane while that pane is still in it;
-        // the server's choice fills in when there is none.
+        applyFocus(of: window, to: tab, revision: revision, structureChanged: structureChanged)
+    }
+
+    /// The last view may have been held back by a move that is now answered.
+    func followServerFocus(in target: RexFocusGate.Window) {
+        guard isActive, let view = views[target.sessionID], let tab = tabs[target.windowID],
+              tab.rexSessionId == target.sessionID,
+              let window = view.windows.first(where: { $0.windowId == target.windowID }) else { return }
+        applyFocus(of: window, to: tab, revision: view.revision, structureChanged: false)
+    }
+
+    /// The server's focused pane is the tab's, whoever moved it, unless the
+    /// user has moved on since. Which tab is selected stays this device's own.
+    private func applyFocus(of window: RexWindow, to tab: TabModel, revision: Int, structureChanged: Bool) {
+        guard let tabsModel else { return }
+        let tree = tab.splitTree
         let requested = takeRequestedFocus(in: window, tree: tree)
-        if requested == nil, tab.hasFocusedLocalPane { return }
-        let surviving = tab.focusedTerminal.flatMap { tree.contains($0) ? $0 : nil }
         let serverFocus = window.focusedBlockId.flatMap { paneViews[$0] }.flatMap { tree.contains($0) ? $0 : nil }
+        let gated = RexFocusGate.Window(sessionID: tab.rexSessionId ?? "", windowID: window.windowId)
+        let follows = focusGate.follows(gated, revision: revision)
+        if requested == nil, tab.hasFocusedLocalPane {
+            // Leaving the local pane must not undo a move made meanwhile.
+            if follows, let serverFocus { tab.localPaneReturnTerminal = serverFocus }
+            return
+        }
+        let surviving = tab.focusedTerminal.flatMap { tree.contains($0) ? $0 : nil }
         // A pane zoomed over the whole window is the only one showing.
         let fullScreen = tree.floating.first(where: \.fillsWindow)?.node.leftmostLeaf().asTerminal
-        guard let view = requested ?? fullScreen ?? surviving ?? serverFocus ?? tree.shownTerminalLeaves.first else {
+        let followed = follows ? serverFocus ?? surviving : surviving ?? serverFocus
+        guard let view = requested ?? fullScreen ?? followed ?? tree.shownTerminalLeaves.first else {
             // Only minimized layers may remain. The destination might have
             // already received focus earlier in this same server view.
             if let stale = tab.focusedPane, !tree.contains(stale) {
@@ -320,7 +341,10 @@ extension RexController {
         let selected = tabsModel.selectedTabID
         let successorID = mergedInto ?? tabsModel.selectionAfterRemovingTabs(removed)
         tabsModel.tabs.removeAll { removed.contains($0.id) }
-        for windowID in staleTabs.keys { tabs.removeValue(forKey: windowID) }
+        for windowID in staleTabs.keys {
+            tabs.removeValue(forKey: windowID)
+            focusGate.remove(.init(sessionID: sessionID, windowID: windowID))
+        }
         if let selected, removed.contains(selected) {
             let visible = tabsModel.tabs.filter { !$0.isHiddenTmuxWindow }
             tabsModel.selectedTabID = visible.first(where: { $0.id == successorID })?.id

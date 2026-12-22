@@ -336,10 +336,51 @@ extension RexController {
     }
 
     func requestFocus(of view: Ghostty.TerminalView) {
-        guard isActive, let channel, let binding = view.rexPaneBinding else { return }
-        _ = channel.send("session.focus_block", RexBlockRef(sessionId: binding.sessionID, blockId: binding.blockID))
+        guard let binding = view.rexPaneBinding else { return }
+        let window = tab(of: view)?.rexWindowId.map {
+            RexFocusGate.Window(sessionID: binding.sessionID, windowID: $0)
+        }
+        guard isActive, let channel else {
+            // With no retry coming it would move everyone's focus much later.
+            if case .failed = phase { return }
+            if let window, !didEnd { focusGate.hold(window, blockID: binding.blockID) }
+            return
+        }
+        let response = channel.send(
+            "session.focus_block", RexBlockRef(sessionId: binding.sessionID, blockId: binding.blockID))
+        if let window {
+            let move = focusGate.noteSent(window, blockID: binding.blockID)
+            Task { [weak self] in
+                var revision: Int?
+                do {
+                    // Longer than a silent link takes to be closed (the limit
+                    // plus a ping interval), which keeps the move for later.
+                    revision = try await channel.reply(
+                        to: response, as: RexRevisionResult.self, timeout: .seconds(180)).value.revision
+                } catch RexError.closed {
+                    // Unanswered: `connectionClosed` keeps it for the next connection.
+                    return
+                } catch {}
+                guard let self, self.channel === channel else { return }
+                self.focusGate.noteAnswered(move, revision: revision)
+                self.followServerFocus(in: window)
+            }
+        }
         if let session = paneSessions[binding.blockID] { takeOwnership(of: session) }
         raiseIfFloating(view)
+    }
+
+    /// Reports the panes chosen while the connection was down.
+    func reportHeldFocus() {
+        for move in focusGate.takeHeld() {
+            // Another client may have moved the pane to a different window.
+            if let view = paneViews[move.blockID], view.rexPaneBinding?.sessionID == move.window.sessionID,
+               tab(of: view)?.rexWindowId == move.window.windowID {
+                requestFocus(of: view)
+            } else {
+                followServerFocus(in: move.window)
+            }
+        }
     }
 
     /// Zooms a block to fill its window (true), restores the layout

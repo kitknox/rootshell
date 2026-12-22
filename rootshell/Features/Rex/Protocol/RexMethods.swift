@@ -177,6 +177,11 @@ nonisolated struct RexBlockRef: Encodable, Sendable {
     let blockId: String
 }
 
+/// The session's revision once a focus or layout change was made.
+nonisolated struct RexRevisionResult: Decodable, Sendable {
+    let revision: Int
+}
+
 nonisolated struct RexWindowRef: Encodable, Sendable {
     let sessionId: String
     let windowId: String
