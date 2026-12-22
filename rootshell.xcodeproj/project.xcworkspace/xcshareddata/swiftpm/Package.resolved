@@ -1,5 +1,5 @@
 {
-  "originHash" : "fefffa4eb2594a757727d3aec29067319c76eae317ecb09081f982692ec2ddc1",
+  "originHash" : "43b58c50a08a1e76a296ccef439d0875470aff489bc66ff88a529a8d876e435e",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -134,6 +134,14 @@
       "state" : {
         "revision" : "ea8eeaccc76c6cf8f2f4d56b495464982fc71837",
         "version" : "0.2.0"
+      }
+    },
+    {
+      "identity" : "neovim-rootshell",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kitknox/neovim-rootshell.git",
+      "state" : {
+        "revision" : "afeaee8cb4fb0056e09884d312147cac65d3765d"
       }
     },
     {

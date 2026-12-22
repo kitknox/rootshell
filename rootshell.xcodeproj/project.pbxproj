@@ -393,6 +393,8 @@
 		A5B221CDCC1085FC7B70D516 /* AppIconRadicalNord.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A100082F9D0BCD009B5D30 /* AppIconRadicalNord.icon */; };
 		A7C40E52334118891C3DBD23 /* AppIconRadicalRosePine.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A100092F9D0BCD009B5D30 /* AppIconRadicalRosePine.icon */; };
 		A9BBF874025632A0FE5F4495 /* SwiftkubeClient in Frameworks */ = {isa = PBXBuildFile; productRef = 477408A42ED5F6B60035CE92 /* SwiftkubeClient */; };
+		AA0130032F8A000000000003 /* nvim in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = AA0130022F8A000000000002 /* nvim */; };
+		AA0130042F8A000000000004 /* nvim in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = AA0130022F8A000000000002 /* nvim */; };
 		ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */; };
 		ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */; };
 		B309C92A24773E9EEAAD44F9 /* Wasm in Resources */ = {isa = PBXBuildFile; fileRef = 47WASM00000000000000001 /* Wasm */; platformFilters = (ios, xros, ); };
@@ -1315,6 +1317,7 @@
 				47CD00001400000000000000 /* ripgrep_ios in Frameworks */,
 				47CD00001500000000000000 /* TrzszSSH in Frameworks */,
 				47CD00001600000000000000 /* libgit2 in Frameworks */,
+				AA0130042F8A000000000004 /* nvim in Frameworks */,
 				47A0B0042F8A000000000004 /* vim in Frameworks */,
 				47CD00001900000000000000 /* Yams in Frameworks */,
 				47S3PKG32FF40000AABB0003 /* SotoS3 in Frameworks */,
@@ -1355,6 +1358,7 @@
 				47FF768D2F33DD6900DFD408 /* TrzszSSH in Frameworks */,
 				47TSKT0012FC00000AABB0001 /* TsshKit in Frameworks */,
 				47LG20012F680000AABB0001 /* libgit2 in Frameworks */,
+				AA0130032F8A000000000003 /* nvim in Frameworks */,
 				47A0B0032F8A000000000003 /* vim in Frameworks */,
 				477408932ED51B9F0035CE92 /* Yams in Frameworks */,
 				47S3PKG42FF40000AABB0004 /* SotoS3 in Frameworks */,
@@ -1896,7 +1900,6 @@
 				47CD00000700000000000000 /* Resources */,
 				47CD00000800000000000000 /* CopyFiles */,
 				47CD00000900000000000000 /* Embed Frameworks */,
-				AA0130000000000000000000 /* Embed Neovim */,
 				47CD00000A00000000000000 /* Strip Joe (Release) */,
 				47CD00000C00000000000000 /* Embed Foundation Extensions */,
 			);
@@ -1923,6 +1926,7 @@
 				47564E4300000000000000B2 /* RFBTransport */,
 				47RGP0012F680000AABB0001 /* ripgrep_ios */,
 				47BTP0012F680000AABB0001 /* bat_ios */,
+				AA0130022F8A000000000002 /* nvim */,
 				47A0B0022F8A000000000002 /* vim */,
 				47IOS0012FA00000AABB0001 /* ios_system */,
 				47JOE0012FA00000AABB0001 /* joe */,
@@ -1971,7 +1975,6 @@
 				47D8B2402ECAAE7F00CA99EC /* Resources */,
 				4771ED452ECBE5A7009B57F8 /* CopyFiles */,
 				478E977C2ED21DAA00BCDFDB /* Embed Frameworks */,
-				AA0130000000000000000001 /* Embed Neovim */,
 				47JOE0012F500000STRIP0001 /* Strip Joe (Release) */,
 				47LA00082F360000AABB0008 /* Embed Foundation Extensions */,
 			);
@@ -2000,6 +2003,7 @@
 				47564E4300000000000000B2 /* RFBTransport */,
 				47RGP0012F680000AABB0001 /* ripgrep_ios */,
 				47BTP0012F680000AABB0001 /* bat_ios */,
+				AA0130022F8A000000000002 /* nvim */,
 				47A0B0022F8A000000000002 /* vim */,
 				47IOS0012FA00000AABB0001 /* ios_system */,
 				47JOE0012FA00000AABB0001 /* joe */,
@@ -2252,6 +2256,7 @@
 				47564E4300000000000000A1 /* XCRemoteSwiftPackageReference "rootshell-vnc" */,
 				47RGP0002F680000AABB0000 /* XCRemoteSwiftPackageReference "ripgrep-rootshell" */,
 				47BTP0002F680000AABB0000 /* XCRemoteSwiftPackageReference "bat-rootshell" */,
+				AA0130012F8A000000000001 /* XCRemoteSwiftPackageReference "neovim-rootshell" */,
 				47A0B0012F8A000000000001 /* XCRemoteSwiftPackageReference "vim-rootshell" */,
 				47IOS0002FA00000AABB0000 /* XCRemoteSwiftPackageReference "ios_system-rootshell" */,
 				47JOE0002FA00000AABB0000 /* XCRemoteSwiftPackageReference "joe-rootshell" */,
@@ -2495,26 +2500,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		AA0130000000000000000001 /* Embed Neovim */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = ();
-			name = "Embed Neovim";
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/bash;
-			shellScript = "bash \"$SRCROOT/scripts/neovim/embed.sh\"";
-		};
-		AA0130000000000000000000 /* Embed Neovim */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = ();
-			name = "Embed Neovim";
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/bash;
-			shellScript = "bash \"$SRCROOT/scripts/neovim/embed.sh\"";
-		};
 		050C034E61E64FE68AE37D50 /* Generate BuildInfo */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -7630,6 +7615,14 @@
 				version = 0.2.41;
 			};
 		};
+		AA0130012F8A000000000001 /* XCRemoteSwiftPackageReference "neovim-rootshell" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kitknox/neovim-rootshell.git";
+			requirement = {
+				kind = revision;
+				revision = afeaee8cb4fb0056e09884d312147cac65d3765d;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -7822,6 +7815,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 47XZPKG02FF00000AABB0000 /* XCRemoteSwiftPackageReference "xz_ios-rootshell" */;
 			productName = xz_ios;
+		};
+		AA0130022F8A000000000002 /* nvim */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0130012F8A000000000001 /* XCRemoteSwiftPackageReference "neovim-rootshell" */;
+			productName = nvim;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

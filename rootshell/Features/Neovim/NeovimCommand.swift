@@ -1,22 +1,11 @@
 #if os(iOS) && !targetEnvironment(macCatalyst)
 import Foundation
+import NeovimRuntime
+import nvim
 import os
 
-/// Load only the embedded, signed framework in builds that include the port.
-/// Keep it mapped for the app lifetime because libuv owns worker threads.
 nonisolated enum NeovimCommand {
-    private typealias Run = @convention(c) (UnsafePointer<RSHost>, Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32
-    private typealias Theme = @convention(c) (UInt64) -> Void
-    private typealias Resize = @convention(c) (UInt64, Int32, Int32) -> Void
-    private static let runtime = Bundle.main.url(forResource: "NvimRuntime", withExtension: nil)
-    private static let api: (run: Run, resize: Resize, theme: Theme)? = {
-        guard runtime != nil, let frameworks = Bundle.main.privateFrameworksURL,
-              let handle = dlopen(frameworks.appendingPathComponent("nvim.framework/nvim").path, RTLD_LOCAL | RTLD_NOW),
-              let run = dlsym(handle, "rs_nvim_run"),
-              let theme = dlsym(handle, "rs_nvim_theme_changed"),
-              let resize = dlsym(handle, "rs_nvim_resize") else { return nil }
-        return (unsafeBitCast(run, to: Run.self), unsafeBitCast(resize, to: Resize.self), unsafeBitCast(theme, to: Theme.self))
-    }()
+    private static let runtime = NeovimRuntime.url
 
     private static let extraRoots = [runtime, FileManager.default.temporaryDirectory]
         .compactMap { $0?.resolvingSymlinksInPath().path }
@@ -26,19 +15,19 @@ nonisolated enum NeovimCommand {
         return extraRoots.contains { resolved == $0 || resolved.hasPrefix($0 + "/") }
     }
 
-    static var available: Bool { api != nil }
+    static var available: Bool { runtime != nil }
 
     static func backgroundChanged(_ key: UnsafeRawPointer) {
-        api?.theme(UInt64(UInt(bitPattern: key)))
+        rs_nvim_theme_changed(UInt64(UInt(bitPattern: key)))
     }
 
     static func resize(_ key: UnsafeRawPointer, columns: UInt16, rows: UInt16) {
-        api?.resize(UInt64(UInt(bitPattern: key)), Int32(columns), Int32(rows))
+        rs_nvim_resize(UInt64(UInt(bitPattern: key)), Int32(columns), Int32(rows))
     }
 
     static func run(_ args: [String], key: UnsafeRawPointer, input: UnsafeMutablePointer<FILE>,
                     output: UnsafeMutablePointer<FILE>, error: UnsafeMutablePointer<FILE>) -> Int32 {
-        guard let api, let runtime, let cwd = ios_getLogicalPWD(key) as String? else { return 1 }
+        guard let runtime, let cwd = ios_getLogicalPWD(key) as String? else { return 1 }
         var values: [String: String] = [:]
         if let entries = environmentVariables(0) {
             var i = 0
@@ -104,7 +93,7 @@ nonisolated enum NeovimCommand {
             host.cwd = path
             return env.map { $0.map { UnsafePointer($0) } }.withUnsafeBufferPointer { entries in
                 host.environment = entries.baseAddress
-                return api.run(&host, Int32(args.count), &argv)
+                return rs_nvim_run(&host, Int32(args.count), &argv)
             }
         }
     }

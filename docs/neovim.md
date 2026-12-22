@@ -1,10 +1,11 @@
 # Neovim on iOS
 
 The iOS local shell includes `nvim` in both Debug and Release builds.
-Xcode downloads the [pinned Neovim release](https://github.com/kitknox/neovim-rootshell/releases/tag/v0.1.0)
-on the first build, verifies both archives and caches them per target.
-The embed phase checks the host headers and signs the selected slice.
-Mac Catalyst and visionOS builds skip this phase.
+In Xcode, open **Package Dependencies → neovim-rootshell**. The App Store
+and China targets link its `nvim` product on iOS only. SwiftPM verifies the
+XCFramework checksum and copies the runtime tree into a resource bundle.
+The shell sets `VIMRUNTIME` from `NeovimRuntime.url`. Mac Catalyst and
+visionOS builds omit the product.
 
 ```sh
 xcodebuild -project rootshell.xcodeproj -scheme rootshell-AppStore \
@@ -16,9 +17,11 @@ Go file and use `:Inspect` to check highlighting. Rotate the device,
 resize the terminal and change the system theme. Exit with `:q`.
 
 For native development, follow the
-[fork build guide](https://github.com/kitknox/neovim-rootshell/tree/v0.1.0/contrib/rootshell).
-Keep `NeovimHost.h` and `SharedGrammars.h` in sync with the
-released framework headers.
+[fork build guide](https://github.com/kitknox/neovim-rootshell/tree/main/contrib/rootshell).
+To upgrade, pin the [fork](https://github.com/kitknox/neovim-rootshell)
+revision containing both the updated binary manifest and its matching
+runtime. Commit the project and `Package.resolved` changes together.
+The app imports the host and shared grammar declarations from the framework.
 
 ## Integration
 
