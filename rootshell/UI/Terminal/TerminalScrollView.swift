@@ -1750,11 +1750,12 @@ extension Ghostty {
 
     // MARK: - SSH Auth Banner Card Handling
 
-    /// Re-homes the auth-banner card's hosting controller under a new parent
-    /// view controller. Called from the pane's `prepareForAttachment` during
-    /// window transfer, before the split tree inserts the pane into the
-    /// destination hierarchy.
-    func refreshAuthBannerParentViewController(_ viewController: UIViewController?) {
+    /// Re-homes every banner's hosting controller under a new parent view
+    /// controller. Must run before the pane is inserted into another window:
+    /// UIKit throws if a child's parent is still in the old one.
+    func refreshBannerParentViewControllers(_ viewController: UIViewController?) {
+        roamBannerHostView?.setParentViewController(viewController)
+        uploadBannerHostView?.setParentViewController(viewController)
         authBannerCardHostView?.setParentViewController(viewController)
     }
 

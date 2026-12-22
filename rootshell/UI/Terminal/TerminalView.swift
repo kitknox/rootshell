@@ -2079,12 +2079,10 @@ extension Ghostty {
             cleanup(reason: .userClose)
         }
 
-        /// Re-home overlay child view controllers (the SSH auth-banner card)
-        /// under the destination window's controller before the split tree
-        /// inserts this pane — a live card mid-auth must not keep a child-VC
-        /// relationship with the old window after a tab transfer.
+        /// Re-home the banners' child view controllers under the destination
+        /// window's controller before the split tree inserts this pane.
         override func prepareForAttachment(to parentViewController: UIViewController?) -> Bool {
-            enclosingTerminalScrollView?.refreshAuthBannerParentViewController(parentViewController)
+            enclosingTerminalScrollView?.refreshBannerParentViewControllers(parentViewController)
             return true
         }
 
