@@ -236,10 +236,8 @@ final class OpenRouterProvider: AIProvider {
         let maxTokens = modelInfo?.effectiveMaxCompletionTokens ?? AIProviderModel.ModelTier.standard.defaultMaxCompletionTokens
 
         // Get user-configured or default temperature
-        let effectiveTemperature = AICredentialsManager.shared.effectiveTemperature(
-            for: OpenRouterProvider.providerID,
-            supportsTemperature: true
-        ) ?? AICredentialsManager.defaultTemperatures[OpenRouterProvider.providerID] ?? 0.4
+        let effectiveTemperature = AICredentialsManager.shared.temperature(for: OpenRouterProvider.providerID)
+            ?? AICredentialsManager.defaultTemperature
 
         // Build messages array
         var openRouterMessages = [OpenRouterMessage]()

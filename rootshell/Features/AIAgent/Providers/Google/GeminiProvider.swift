@@ -233,10 +233,8 @@ final class GeminiProvider: AIProvider {
         let maxTokens = modelInfo?.effectiveMaxCompletionTokens ?? AIProviderModel.ModelTier.standard.defaultMaxCompletionTokens
 
         // Get user-configured or default temperature
-        let effectiveTemperature = AICredentialsManager.shared.effectiveTemperature(
-            for: GeminiProvider.providerID,
-            supportsTemperature: true
-        ) ?? AICredentialsManager.defaultTemperatures[GeminiProvider.providerID] ?? 0.4
+        let effectiveTemperature = AICredentialsManager.shared.temperature(for: GeminiProvider.providerID)
+            ?? AICredentialsManager.defaultTemperature
 
         let geminiContents = convertMessages(messages)
         let geminiTools = convertTools(tools)

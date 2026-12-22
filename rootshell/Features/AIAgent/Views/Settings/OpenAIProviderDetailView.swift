@@ -18,10 +18,6 @@ struct OpenAIProviderDetailView: View {
     @State private var saveError: String?
     @State private var showDeleteConfirmation = false
 
-    // Temperature state
-    @State private var temperature: Double = 0.4
-    @State private var isUsingDefaultTemperature = true
-
     // ChatGPT sign-in state
     @State private var accounts: ChatGPTAccountsSnapshot?
     @State private var isSigningIn = false
@@ -41,12 +37,6 @@ struct OpenAIProviderDetailView: View {
         accounts?.active.flatMap { $0.isSignedIn ? $0 : nil }
     }
 
-    /// Check if the currently selected model supports temperature
-    private var selectedModelSupportsTemperature: Bool {
-        let selectedModelID = credentialsManager.selectedModelID(for: OpenAIProvider.providerID)
-        let model = AIProviderModel.openAIModel(id: selectedModelID)
-        return model?.supportsTemperature ?? true
-    }
 
     private var authModeBinding: Binding<OpenAIAuthMode> {
         Binding(
@@ -65,7 +55,6 @@ struct OpenAIProviderDetailView: View {
 
                 if credentialsManager.hasAPIKey(for: OpenAIProvider.providerID) {
                     modelsSection
-                    temperatureSection
                     deleteSection
                 }
 
@@ -85,9 +74,6 @@ struct OpenAIProviderDetailView: View {
             }
         }
         .themedList()
-        .onAppear {
-            loadTemperature()
-        }
         .task(id: credentialsManager.hasChatGPTSignIn) {
             await loadAccounts()
             guard credentialsManager.hasChatGPTSignIn else { return }
@@ -220,65 +206,6 @@ struct OpenAIProviderDetailView: View {
                 }
             }
             .themedRow()
-        }
-    }
-
-    private var temperatureSection: some View {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[OpenAIProvider.providerID] ?? 0.4
-        let supportsTemp = selectedModelSupportsTemperature
-
-        return Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Temperature")
-                    Spacer()
-                    Text(String(format: "%.2f", temperature))
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                }
-
-                Slider(value: $temperature, in: 0.0...2.0, step: 0.05)
-                    .disabled(!supportsTemp)
-                    .onChange(of: temperature) { _, newValue in
-                        credentialsManager.setTemperature(newValue, for: OpenAIProvider.providerID)
-                        isUsingDefaultTemperature = false
-                    }
-
-                HStack {
-                    Text("Deterministic")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("Creative")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .opacity(supportsTemp ? 1.0 : 0.5)
-            .themedRow()
-
-            if !supportsTemp {
-                HStack {
-                    Image(systemName: "info.circle")
-                        .foregroundColor(.secondary)
-                    Text("The selected OpenAI model doesn't support temperature adjustment")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                .themedRow()
-            } else if !isUsingDefaultTemperature {
-                Button("Reset to Default (\(String(format: "%.1f", defaultTemp)))") {
-                    credentialsManager.setTemperature(nil, for: OpenAIProvider.providerID)
-                    temperature = defaultTemp
-                    isUsingDefaultTemperature = true
-                }
-                .font(.caption)
-                .themedRow()
-            }
-        } header: {
-            Text("Temperature")
-        } footer: {
-            Text("Lower values produce more focused responses. Higher values produce more varied, creative responses.")
         }
     }
 
@@ -542,17 +469,6 @@ struct OpenAIProviderDetailView: View {
     }
 
     // MARK: - Actions
-
-    private func loadTemperature() {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[OpenAIProvider.providerID] ?? 0.4
-        if let savedTemp = credentialsManager.temperature(for: OpenAIProvider.providerID) {
-            temperature = savedTemp
-            isUsingDefaultTemperature = false
-        } else {
-            temperature = defaultTemp
-            isUsingDefaultTemperature = true
-        }
-    }
 
     private func saveAPIKey() {
         saveError = nil

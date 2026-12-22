@@ -71,7 +71,6 @@ nonisolated struct AnthropicRequest: Encodable {
         system: String?,
         maxTokens: Int,
         tools: [AnthropicTool]? = nil,
-        temperature: Double? = nil,
         thinking: AnthropicThinkingConfig? = nil,
         outputConfig: AnthropicOutputConfig? = nil
     ) {
@@ -83,7 +82,7 @@ nonisolated struct AnthropicRequest: Encodable {
         self.max_tokens = maxTokens
         self.tools = tools?.isEmpty == true ? nil : tools
         self.stream = nil
-        self.temperature = temperature
+        self.temperature = nil
         self.thinking = thinking
         self.output_config = outputConfig
         self.fallbacks = nil

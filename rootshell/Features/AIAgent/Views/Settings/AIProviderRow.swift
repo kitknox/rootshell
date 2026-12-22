@@ -76,6 +76,67 @@ struct AIProviderRow: View {
     }
 }
 
+/// Temperature slider for providers whose models accept one
+struct AITemperatureSection: View {
+    let defaultValue: Double
+    let save: (Double?) -> Void
+
+    /// nil means the default
+    @State private var custom: Double?
+
+    init(saved: Double?, defaultValue: Double, save: @escaping (Double?) -> Void) {
+        self.defaultValue = defaultValue
+        self.save = save
+        _custom = State(initialValue: saved)
+    }
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Temperature")
+                    Spacer()
+                    Text(String(format: "%.2f", custom ?? defaultValue))
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                }
+
+                Slider(
+                    value: Binding(get: { custom ?? defaultValue }, set: { update($0) }),
+                    in: 0.0...2.0,
+                    step: 0.05
+                )
+
+                HStack {
+                    Text("Deterministic")
+                    Spacer()
+                    Text("Creative")
+                }
+                .font(.caption2)
+                .foregroundColor(.secondary)
+            }
+            .themedRow()
+
+            if custom != nil {
+                Button("Reset to Default (\(String(format: "%.1f", defaultValue)))") {
+                    update(nil)
+                }
+                .font(.caption)
+                .themedRow()
+            }
+        } header: {
+            Text("Temperature")
+        } footer: {
+            Text("Lower values produce more focused responses. Higher values produce more varied, creative responses.")
+        }
+    }
+
+    private func update(_ value: Double?) {
+        custom = value
+        save(value)
+    }
+}
+
 /// Reusable row component for displaying a model
 struct ModelRow: View {
     let model: AIProviderModel

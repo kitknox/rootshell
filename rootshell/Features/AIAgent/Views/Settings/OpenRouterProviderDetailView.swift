@@ -29,17 +29,17 @@ struct OpenRouterProviderDetailView: View {
     // Pagination
     @State private var displayedModelCount = 50
 
-    // Temperature state
-    @State private var temperature: Double = 0.4
-    @State private var isUsingDefaultTemperature = true
-
     var body: some View {
         List {
             apiKeySection
 
             if credentialsManager.hasOpenRouterAPIKey {
                 favoriteModelsSection
-                temperatureSection
+                AITemperatureSection(
+                    saved: credentialsManager.temperature(for: OpenRouterProvider.providerID),
+                    defaultValue: AICredentialsManager.defaultTemperature,
+                    save: { credentialsManager.setTemperature($0, for: OpenRouterProvider.providerID) }
+                )
 
                 Section("Browse Models") {
                     filterControlsSection
@@ -51,9 +51,6 @@ struct OpenRouterProviderDetailView: View {
             }
         }
         .themedList()
-        .onAppear {
-            loadTemperature()
-        }
         .navigationTitle("OpenRouter")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search models...")
@@ -309,53 +306,6 @@ struct OpenRouterProviderDetailView: View {
         }
     }
 
-    private var temperatureSection: some View {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[OpenRouterProvider.providerID] ?? 0.4
-
-        return Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Temperature")
-                    Spacer()
-                    Text(String(format: "%.2f", temperature))
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                }
-
-                Slider(value: $temperature, in: 0.0...2.0, step: 0.05)
-                    .onChange(of: temperature) { _, newValue in
-                        credentialsManager.setTemperature(newValue, for: OpenRouterProvider.providerID)
-                        isUsingDefaultTemperature = false
-                    }
-
-                HStack {
-                    Text("Deterministic")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("Creative")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .themedRow()
-
-            if !isUsingDefaultTemperature {
-                Button("Reset to Default (\(String(format: "%.1f", defaultTemp)))") {
-                    credentialsManager.setTemperature(nil, for: OpenRouterProvider.providerID)
-                    temperature = defaultTemp
-                    isUsingDefaultTemperature = true
-                }
-                .font(.caption)
-                .themedRow()
-            }
-        } header: {
-            Text("Temperature")
-        } footer: {
-            Text("Lower values produce more focused responses. Higher values produce more varied, creative responses. OpenRouter normalizes this across different models.")
-        }
-    }
-
     // MARK: - Computed Properties
 
     private var filteredModels: [AIProviderModel] {
@@ -394,17 +344,6 @@ struct OpenRouterProviderDetailView: View {
     }
 
     // MARK: - Actions
-
-    private func loadTemperature() {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[OpenRouterProvider.providerID] ?? 0.4
-        if let savedTemp = credentialsManager.temperature(for: OpenRouterProvider.providerID) {
-            temperature = savedTemp
-            isUsingDefaultTemperature = false
-        } else {
-            temperature = defaultTemp
-            isUsingDefaultTemperature = true
-        }
-    }
 
     private func saveAPIKey() {
         saveError = nil

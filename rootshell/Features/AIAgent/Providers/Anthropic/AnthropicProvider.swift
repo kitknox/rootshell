@@ -30,6 +30,13 @@ final class AnthropicProvider: AIProvider {
     private let apiKey: String
     private nonisolated let baseURL: String
     private nonisolated let isCustomEndpoint: Bool
+    private let customProviderID: UUID?
+    /// Custom endpoints only: current Claude models reject a temperature.
+    private var temperature: Double? {
+        customProviderID.map {
+            AICredentialsManager.shared.temperature(for: $0) ?? AICredentialsManager.defaultTemperature
+        }
+    }
     private var currentTask: Task<Void, Never>?
 
     var selectedModelID: String
@@ -53,16 +60,18 @@ final class AnthropicProvider: AIProvider {
         self.apiKey = apiKey
         self.baseURL = Self.defaultBaseURL
         self.isCustomEndpoint = false
+        self.customProviderID = nil
         self.selectedModelID = selectedModelID
     }
 
     /// Initialize for custom Anthropic-compatible endpoint.
     /// `baseURL` is whatever the user typed; it is resolved to an API root here so no call site
     /// can bypass the rule.
-    init(apiKey: String, baseURL: String, selectedModelID: String) {
+    init(apiKey: String, baseURL: String, selectedModelID: String, customProviderID: UUID) {
         self.apiKey = apiKey
         self.baseURL = CustomProviderConfig.resolvedAPIRoot(baseURL, format: .anthropicMessages)
         self.isCustomEndpoint = true
+        self.customProviderID = customProviderID
         self.selectedModelID = selectedModelID
     }
 
@@ -287,13 +296,6 @@ final class AnthropicProvider: AIProvider {
         let anthropicMessages = AnthropicMessageHelpers.buildMessages(messages, keepsFallbackBlocks: !isCustomEndpoint)
         let anthropicTools = AnthropicMessageHelpers.buildTools(tools)
 
-        // Get user-configured or default temperature
-        // Note: When thinking is enabled, temperature must be nil (API requirement)
-        let effectiveTemperature = AICredentialsManager.shared.effectiveTemperature(
-            for: AnthropicProvider.providerID,
-            supportsTemperature: !supportsThinking
-        )
-
         let anthropicRequest = AnthropicRequest(
             model: selectedModelID,
             messages: anthropicMessages,
@@ -301,7 +303,7 @@ final class AnthropicProvider: AIProvider {
             maxTokens: maxTokens,
             tools: anthropicTools.isEmpty ? nil : anthropicTools,
             stream: stream,
-            temperature: effectiveTemperature,
+            temperature: supportsThinking || usesAdaptiveThinking ? nil : temperature,
             thinking: supportsThinking ? thinkingConfig(for: selectedModelID, usesAdaptive: usesAdaptiveThinking, isCustomEndpoint: isCustomEndpoint) : nil,
             outputConfig: isCustomEndpoint ? nil : Self.outputConfig(for: selectedModelID),
             fallbacks: usesServerFallback ? "default" : nil

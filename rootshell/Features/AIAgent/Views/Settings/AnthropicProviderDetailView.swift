@@ -16,24 +16,16 @@ struct AnthropicProviderDetailView: View {
     @State private var saveError: String?
     @State private var showDeleteConfirmation = false
 
-    // Temperature state
-    @State private var temperature: Double = 1.0
-    @State private var isUsingDefaultTemperature = true
-
     var body: some View {
         List {
             apiKeySection
 
             if credentialsManager.hasAnthropicAPIKey {
                 modelsSection
-                temperatureSection
                 deleteSection
             }
         }
         .themedList()
-        .onAppear {
-            loadTemperature()
-        }
         .navigationTitle("Anthropic")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Delete API Key", isPresented: $showDeleteConfirmation) {
@@ -97,7 +89,7 @@ struct AnthropicProviderDetailView: View {
         } header: {
             Text("API Key")
         } footer: {
-            Text("Get your API key from console.anthropic.com. Supports Claude models with extended thinking.")
+            Text("Get your API key from platform.claude.com. Supports Claude models with adaptive thinking.")
         }
     }
 
@@ -125,65 +117,7 @@ struct AnthropicProviderDetailView: View {
         }
     }
 
-    private var temperatureSection: some View {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[AnthropicProvider.providerID] ?? 1.0
-
-        return Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Temperature")
-                    Spacer()
-                    Text(String(format: "%.2f", temperature))
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                }
-
-                Slider(value: $temperature, in: 0.0...2.0, step: 0.05)
-                    .onChange(of: temperature) { _, newValue in
-                        credentialsManager.setTemperature(newValue, for: AnthropicProvider.providerID)
-                        isUsingDefaultTemperature = false
-                    }
-
-                HStack {
-                    Text("Deterministic")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("Creative")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .themedRow()
-
-            if !isUsingDefaultTemperature {
-                Button("Reset to Default (\(String(format: "%.1f", defaultTemp)))") {
-                    credentialsManager.setTemperature(nil, for: AnthropicProvider.providerID)
-                    temperature = defaultTemp
-                    isUsingDefaultTemperature = true
-                }
-                .font(.caption)
-                .themedRow()
-            }
-        } header: {
-            Text("Temperature")
-        } footer: {
-            Text("Lower values produce more focused responses. Higher values produce more varied, creative responses. Note: Temperature is ignored when extended thinking is enabled.")
-        }
-    }
-
     // MARK: - Actions
-
-    private func loadTemperature() {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[AnthropicProvider.providerID] ?? 1.0
-        if let savedTemp = credentialsManager.temperature(for: AnthropicProvider.providerID) {
-            temperature = savedTemp
-            isUsingDefaultTemperature = false
-        } else {
-            temperature = defaultTemp
-            isUsingDefaultTemperature = true
-        }
-    }
 
     private func saveAPIKey() {
         saveError = nil

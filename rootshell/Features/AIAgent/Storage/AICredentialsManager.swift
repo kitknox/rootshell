@@ -665,9 +665,19 @@ final class AICredentialsManager {
         // its own init so every path lands on the same endpoint.
         switch config.apiFormat {
         case .openAIResponses, .openAIChatCompletions:
-            return OpenAIProvider(apiKey: apiKey, baseURL: config.endpointURL, selectedModelID: modelID)
+            return OpenAIProvider(
+                apiKey: apiKey,
+                baseURL: config.endpointURL,
+                selectedModelID: modelID,
+                customProviderID: config.id
+            )
         case .anthropicMessages:
-            return AnthropicProvider(apiKey: apiKey, baseURL: config.endpointURL, selectedModelID: modelID)
+            return AnthropicProvider(
+                apiKey: apiKey,
+                baseURL: config.endpointURL,
+                selectedModelID: modelID,
+                customProviderID: config.id
+            )
         }
     }
 
@@ -1349,17 +1359,8 @@ final class AICredentialsManager {
 
     // MARK: - Temperature Settings
 
-    /// Default temperatures per provider (matches existing hardcoded values)
-    static let defaultTemperatures: [String: Double] = [
-        OpenAIProvider.providerID: 0.4,
-        AnthropicProvider.providerID: 0.4,
-        BedrockProvider.providerID: 0.4,
-        GeminiProvider.providerID: 0.4,
-        OpenRouterProvider.providerID: 0.4
-    ]
-
-    /// Default temperature for custom providers
-    static let defaultCustomProviderTemperature: Double = 0.4
+    /// Sent when the user hasn't set one. Only Gemini, OpenRouter, and custom endpoints take a temperature.
+    static let defaultTemperature: Double = 0.4
 
     /// Get user-configured temperature for a built-in provider
     /// - Parameter providerID: The provider identifier (e.g., "openai", "anthropic")
@@ -1411,32 +1412,6 @@ final class AICredentialsManager {
             UserDefaults.standard.removeObject(forKey: key)
             Self.logger.debug("Reset temperature for custom provider \(customProviderID) to default")
         }
-    }
-
-    /// Get effective temperature for a built-in provider (user setting or default)
-    /// - Parameters:
-    ///   - providerID: The provider identifier
-    ///   - supportsTemperature: Whether the current model supports temperature
-    /// - Returns: The temperature to use, or nil if not supported
-    func effectiveTemperature(for providerID: String, supportsTemperature: Bool) -> Double? {
-        guard supportsTemperature else { return nil }
-        if let userTemp = temperature(for: providerID) {
-            return userTemp
-        }
-        return Self.defaultTemperatures[providerID]
-    }
-
-    /// Get effective temperature for a custom provider (user setting or default)
-    /// - Parameters:
-    ///   - customProviderID: The custom provider UUID
-    ///   - supportsTemperature: Whether the current model supports temperature
-    /// - Returns: The temperature to use, or nil if not supported
-    func effectiveTemperature(for customProviderID: UUID, supportsTemperature: Bool) -> Double? {
-        guard supportsTemperature else { return nil }
-        if let userTemp = temperature(for: customProviderID) {
-            return userTemp
-        }
-        return Self.defaultCustomProviderTemperature
     }
 
     // MARK: - Provider Factory

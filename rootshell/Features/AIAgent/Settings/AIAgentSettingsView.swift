@@ -135,7 +135,7 @@ struct AIAgentSettingsView: View {
         } header: {
             Text("Custom Providers")
         } footer: {
-            Text("Connect to OpenAI-compatible endpoints (Ollama, vLLM, LMStudio, etc.)")
+            Text("Connect to OpenAI- or Anthropic-compatible endpoints (Ollama, vLLM, LM Studio, etc.)")
         }
     }
 
@@ -264,7 +264,7 @@ struct AIAgentSettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Label("Command Approval", systemImage: "checkmark.shield")
-                Text("All commands require your approval before execution")
+                Text("Commands ask for your approval by default. You can change this from the AI Agent panel.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

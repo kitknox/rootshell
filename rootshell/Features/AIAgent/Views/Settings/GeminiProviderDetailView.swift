@@ -17,24 +17,21 @@ struct GeminiProviderDetailView: View {
     @State private var saveWarning: String?
     @State private var showDeleteConfirmation = false
 
-    // Temperature state
-    @State private var temperature: Double = 0.4
-    @State private var isUsingDefaultTemperature = true
-
     var body: some View {
         List {
             apiKeySection
 
             if credentialsManager.hasGoogleAPIKey {
                 modelsSection
-                temperatureSection
+                AITemperatureSection(
+                    saved: credentialsManager.temperature(for: GeminiProvider.providerID),
+                    defaultValue: AICredentialsManager.defaultTemperature,
+                    save: { credentialsManager.setTemperature($0, for: GeminiProvider.providerID) }
+                )
                 deleteSection
             }
         }
         .themedList()
-        .onAppear {
-            loadTemperature()
-        }
         .navigationTitle("Google")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Delete API Key", isPresented: $showDeleteConfirmation) {
@@ -133,65 +130,7 @@ struct GeminiProviderDetailView: View {
         }
     }
 
-    private var temperatureSection: some View {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[GeminiProvider.providerID] ?? 0.4
-
-        return Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Temperature")
-                    Spacer()
-                    Text(String(format: "%.2f", temperature))
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                }
-
-                Slider(value: $temperature, in: 0.0...2.0, step: 0.05)
-                    .onChange(of: temperature) { _, newValue in
-                        credentialsManager.setTemperature(newValue, for: GeminiProvider.providerID)
-                        isUsingDefaultTemperature = false
-                    }
-
-                HStack {
-                    Text("Deterministic")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("Creative")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .themedRow()
-
-            if !isUsingDefaultTemperature {
-                Button("Reset to Default (\(String(format: "%.1f", defaultTemp)))") {
-                    credentialsManager.setTemperature(nil, for: GeminiProvider.providerID)
-                    temperature = defaultTemp
-                    isUsingDefaultTemperature = true
-                }
-                .font(.caption)
-                .themedRow()
-            }
-        } header: {
-            Text("Temperature")
-        } footer: {
-            Text("Lower values produce more focused responses. Higher values produce more varied, creative responses.")
-        }
-    }
-
     // MARK: - Actions
-
-    private func loadTemperature() {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[GeminiProvider.providerID] ?? 0.4
-        if let savedTemp = credentialsManager.temperature(for: GeminiProvider.providerID) {
-            temperature = savedTemp
-            isUsingDefaultTemperature = false
-        } else {
-            temperature = defaultTemp
-            isUsingDefaultTemperature = true
-        }
-    }
 
     private func saveAPIKey() {
         saveError = nil

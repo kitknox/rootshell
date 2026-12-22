@@ -16,9 +16,6 @@ struct BedrockProviderDetailView: View {
 
     @ObservedObject private var cloudManager = CloudAccountManager.shared
 
-    // Temperature state (mirrors AnthropicProviderDetailView's pattern).
-    @State private var temperature: Double = 1.0
-    @State private var isUsingDefaultTemperature = true
     @State private var showUnlinkConfirmation = false
 
     private var awsAccounts: [CloudAccount] {
@@ -40,12 +37,10 @@ struct BedrockProviderDetailView: View {
             if credentialsManager.bedrockCloudAccountID != nil {
                 regionSection
                 modelsSection
-                temperatureSection
                 unlinkSection
             }
         }
         .themedList()
-        .onAppear { loadTemperature() }
         .navigationTitle("AWS Bedrock")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Unlink AWS Account", isPresented: $showUnlinkConfirmation) {
@@ -118,7 +113,7 @@ struct BedrockProviderDetailView: View {
         } header: {
             Text("Region")
         } footer: {
-            Text("Invocations are routed through this region. Some Anthropic models require cross-region inference profiles, which the app handles automatically.")
+            Text("Requests are sent to this region. AWS may process them in another region of the same geography, or in any region when a model has no profile for yours.")
         }
     }
 
@@ -128,53 +123,6 @@ struct BedrockProviderDetailView: View {
                 ModelRow(model: model)
                     .themedRow()
             }
-        }
-    }
-
-    private var temperatureSection: some View {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[BedrockProvider.providerID] ?? 1.0
-
-        return Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Temperature")
-                    Spacer()
-                    Text(String(format: "%.2f", temperature))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-
-                Slider(value: $temperature, in: 0.0...2.0, step: 0.05)
-                    .onChange(of: temperature) { _, newValue in
-                        credentialsManager.setTemperature(newValue, for: BedrockProvider.providerID)
-                        isUsingDefaultTemperature = false
-                    }
-
-                HStack {
-                    Text("Deterministic")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("Creative")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .themedRow()
-
-            if !isUsingDefaultTemperature {
-                Button("Reset to Default (\(String(format: "%.1f", defaultTemp)))") {
-                    credentialsManager.setTemperature(nil, for: BedrockProvider.providerID)
-                    temperature = defaultTemp
-                    isUsingDefaultTemperature = true
-                }
-                .font(.caption)
-                .themedRow()
-            }
-        } header: {
-            Text("Temperature")
-        } footer: {
-            Text("Lower values produce more focused responses. Higher values produce more varied, creative responses. Note: Temperature is ignored when extended thinking is enabled.")
         }
     }
 
@@ -205,16 +153,6 @@ struct BedrockProviderDetailView: View {
         return methodTag.isEmpty ? account.label : "\(account.label) · \(methodTag)"
     }
 
-    private func loadTemperature() {
-        let defaultTemp = AICredentialsManager.defaultTemperatures[BedrockProvider.providerID] ?? 1.0
-        if let savedTemp = credentialsManager.temperature(for: BedrockProvider.providerID) {
-            temperature = savedTemp
-            isUsingDefaultTemperature = false
-        } else {
-            temperature = defaultTemp
-            isUsingDefaultTemperature = true
-        }
-    }
 }
 
 #Preview {

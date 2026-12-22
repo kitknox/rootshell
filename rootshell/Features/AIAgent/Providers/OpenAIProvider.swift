@@ -30,6 +30,13 @@ final class OpenAIProvider: AIProvider {
     }
     private let apiKey: String
     private let baseURL: String?
+    private let customProviderID: UUID?
+    /// Custom endpoints only: GPT-6.x rejects a temperature.
+    private var temperature: Double? {
+        customProviderID.map {
+            AICredentialsManager.shared.temperature(for: $0) ?? AICredentialsManager.defaultTemperature
+        }
+    }
     
     var selectedModelID: String
     
@@ -48,6 +55,7 @@ final class OpenAIProvider: AIProvider {
     init(apiKey: String, selectedModelID: String = AIProviderModel.defaultModelID) {
         self.apiKey = apiKey
         self.baseURL = nil
+        self.customProviderID = nil
         self.selectedModelID = selectedModelID
         
         if !apiKey.isEmpty {
@@ -63,10 +71,11 @@ final class OpenAIProvider: AIProvider {
     /// A keyless provider authenticates as `.none`, so no credential header is sent at all —
     /// some local servers reject a present-but-unknown token instead of ignoring it. Model
     /// discovery omits the header the same way, so listing models and inference never disagree.
-    init(apiKey: String, baseURL: String, selectedModelID: String) {
+    init(apiKey: String, baseURL: String, selectedModelID: String, customProviderID: UUID) {
         let root = CustomProviderConfig.resolvedAPIRoot(baseURL, format: .openAIChatCompletions)
         self.apiKey = apiKey
         self.baseURL = root
+        self.customProviderID = customProviderID
         self.selectedModelID = selectedModelID
 
         // The resolved root already carries its version segment, so the SDK must not inject one —
@@ -150,14 +159,7 @@ final class OpenAIProvider: AIProvider {
             modelInfo = AIProviderModel.openAIModel(id: selectedModelID)
         }
         
-        let modelSupportsTemperature = modelInfo?.supportsTemperature ?? isCustomEndpoint
         let maxTokens = modelInfo?.effectiveMaxCompletionTokens ?? AIProviderModel.ModelTier.standard.defaultMaxCompletionTokens
-
-        // Get user-configured or default temperature
-        let effectiveTemperature = AICredentialsManager.shared.effectiveTemperature(
-            for: OpenAIProvider.providerID,
-            supportsTemperature: modelSupportsTemperature
-        )
 
         Self.logger.debug("Using maxTokens=\(maxTokens) for model \(self.selectedModelID)")
 
@@ -166,7 +168,7 @@ final class OpenAIProvider: AIProvider {
             messages: openAIMessages,
             model: .custom(selectedModelID),
             tools: openAITools.isEmpty ? nil : openAITools,
-            temperature: effectiveTemperature
+            temperature: temperature
         )
         
         // OpenAI's newer models require max_completion_tokens instead of max_tokens
@@ -447,12 +449,7 @@ final class OpenAIProvider: AIProvider {
             modelInfo = AIProviderModel.openAIModel(id: selectedModelID)
         }
 
-        let modelSupportsTemperature = modelInfo?.supportsTemperature ?? isCustomEndpoint
         let maxTokens = modelInfo?.effectiveMaxCompletionTokens ?? AIProviderModel.ModelTier.standard.defaultMaxCompletionTokens
-        let effectiveTemperature = AICredentialsManager.shared.effectiveTemperature(
-            for: OpenAIProvider.providerID,
-            supportsTemperature: modelSupportsTemperature
-        )
 
         Self.logger.debug("responsesParameters: Using maxTokens=\(maxTokens) for model \(self.selectedModelID)")
 
@@ -461,7 +458,7 @@ final class OpenAIProvider: AIProvider {
             model: .custom(selectedModelID),
             instructions: systemPrompt,
             maxOutputTokens: maxTokens,
-            temperature: effectiveTemperature,
+            temperature: temperature,
             tools: responsesTools.isEmpty ? nil : responsesTools
         )
     }
@@ -528,8 +525,9 @@ final class OpenAIProvider: AIProvider {
             let modelID = self.selectedModelID
             let isCustomEndpoint = self.isCustomEndpoint
             let serviceBox = service.map(SendableOpenAIService.init)
+            let temperature = self.temperature
 
-            // Get model info and user-configured temperature on MainActor
+            // Get model info on MainActor
             let modelInfo: AIProviderModel?
             if isCustomEndpoint {
                 modelInfo = AICredentialsManager.shared.findCustomModel(id: modelID)
@@ -537,17 +535,12 @@ final class OpenAIProvider: AIProvider {
                 modelInfo = AIProviderModel.openAIModel(id: modelID)
             }
 
-            let modelSupportsTemperature = modelInfo?.supportsTemperature ?? isCustomEndpoint
             let maxTokens = modelInfo?.effectiveMaxCompletionTokens ?? AIProviderModel.ModelTier.standard.defaultMaxCompletionTokens
-            let effectiveTemperature = AICredentialsManager.shared.effectiveTemperature(
-                for: OpenAIProvider.providerID,
-                supportsTemperature: modelSupportsTemperature
-            )
 
             Self.logger.debug("sendMessageStream: Using maxTokens=\(maxTokens) for model \(modelID)")
 
             // Run stream processing off MainActor to avoid UI stalls
-            let streamTask = Task.detached { [isConfigured, modelID, isCustomEndpoint, maxTokens, effectiveTemperature, serviceBox] in
+            let streamTask = Task.detached { [isConfigured, modelID, isCustomEndpoint, maxTokens, temperature, serviceBox] in
                 guard isConfigured, let service = serviceBox?.service else {
                     continuation.finish(throwing: AIProviderError.notConfigured)
                     return
@@ -579,7 +572,7 @@ final class OpenAIProvider: AIProvider {
                             modelID: modelID,
                             isCustomEndpoint: isCustomEndpoint,
                             maxTokens: maxTokens,
-                            effectiveTemperature: effectiveTemperature,
+                            effectiveTemperature: temperature,
                             continuation: continuation
                         )
                         // Success - exit retry loop

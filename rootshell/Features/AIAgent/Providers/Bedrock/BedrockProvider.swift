@@ -269,11 +269,6 @@ final class BedrockProvider: AIProvider {
         let supportsThinking = modelInfo?.supportsThinking ?? false
         let maxTokens = modelInfo?.effectiveMaxCompletionTokens ?? AIProviderModel.ModelTier.standard.defaultMaxCompletionTokens
 
-        let temperature = AICredentialsManager.shared.effectiveTemperature(
-            for: BedrockProvider.providerID,
-            supportsTemperature: !supportsThinking
-        )
-
         // Pick thinking flavor by family. Fable 5.x, Opus 5.x, Opus 4.x, Sonnet 4.6, Sonnet 5.x,
         // and Haiku 5.x use `thinking.type: "adaptive"` (Fable, Opus 5.x, Opus 4.8, Sonnet 5.x, and
         // Haiku 5.x *require* it; sending `enabled` with `budget_tokens` returns a 400). Older thinking
@@ -307,7 +302,6 @@ final class BedrockProvider: AIProvider {
             system: systemPrompt,
             maxTokens: maxTokens,
             tools: anthropicTools.isEmpty ? nil : anthropicTools,
-            temperature: temperature,
             thinking: thinkingConfig,
             outputConfig: AnthropicProvider.outputConfig(for: familyID)
         )
