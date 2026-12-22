@@ -440,13 +440,14 @@ struct FileManagerPromptSheet: View {
 
     var body: some View {
         switch request {
-        case .keyboardInteractive(let challenge, let label):
+        case .keyboardInteractive(let challenge, let label, let round):
             KeyboardInteractivePromptView(
                 challenge: challenge,
                 sessionLabel: label,
                 onSubmit: { prompts.respond(.responses($0)) },
                 onCancel: { prompts.respond(.cancelled) }
             )
+            .id(round)
         case .keyResolution(let config, let keys, let profileID):
             KeyResolutionSheet(
                 unresolvedKeys: keys,
