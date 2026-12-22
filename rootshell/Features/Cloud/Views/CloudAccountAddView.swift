@@ -1223,7 +1223,15 @@ struct CloudAccountAddView: View {
         session.presentationContextProvider = presenter
         session.prefersEphemeralWebBrowserSession = false
         azureAuthSession = session
-        session.start()
+        guard session.start() else {
+            azureFlowManager.cancel()
+            azureAuthSession = nil
+            azureAuthPresenter = nil
+            clearAzureFlowState()
+            validationError = ASWebAuthSessionProvider.SessionError.failedToStart.localizedDescription
+            showingError = true
+            return
+        }
 
         // Start polling concurrently
         Task {
@@ -1347,11 +1355,7 @@ struct CloudAccountAddView: View {
 /// Required because SwiftUI structs cannot conform to NSObject protocols
 private class AuthSessionPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let window = windowScene.windows.first else {
-            fatalError("No window available for ASWebAuthenticationSession")
-        }
-        return window
+        .webAuthentication
     }
 }
 

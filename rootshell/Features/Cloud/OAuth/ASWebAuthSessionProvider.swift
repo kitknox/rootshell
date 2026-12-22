@@ -134,10 +134,26 @@ final class ASWebAuthSessionProvider: NSObject {
 
 extension ASWebAuthSessionProvider: ASWebAuthenticationPresentationContextProviding {
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let window = windowScene.windows.first else {
-            fatalError("No window available for ASWebAuthenticationSession")
+        .webAuthentication
+    }
+}
+
+extension ASPresentationAnchor {
+    /// The focused window, else a visible one with foreground scenes first.
+    /// External display scenes never host sign-in. With no window at all, a
+    /// detached one makes the session fail with an error.
+    static var webAuthentication: ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.session.role == .windowApplication }
+        let sceneIDs = Set(scenes.map(\.session.persistentIdentifier))
+        if let focused = WindowFocusRegistry.shared.securityKeyPromptWindow(where: sceneIDs.contains) {
+            return focused
         }
-        return window
+
+        let ranked = scenes.filter { $0.activationState == .foregroundActive }
+            + scenes.filter { $0.activationState == .foregroundInactive }
+            + scenes.filter { $0.activationState == .background }
+        return ranked.lazy.flatMap(\.windows).first { !$0.isHidden } ?? ASPresentationAnchor()
     }
 }
