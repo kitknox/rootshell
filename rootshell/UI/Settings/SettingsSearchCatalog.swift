@@ -202,7 +202,7 @@ extension SettingsSearchDestination {
                  systemImage: "sidebar.left", keywords: ["switcher", "sidebar", "translucent", "title lines"])
         case .windowPanes:
             Meta(section: .appearance, title: String(localized: "Panes & Padding"), systemImage: "rectangle.split.2x1",
-                 keywords: ["split", "panes", "padding", "margins", "rounded", "border", "remote ports"])
+                 keywords: ["split", "panes", "padding", "margins", "rounded", "border"])
         case .windowDisplay:
             Meta(section: .appearance, title: String(localized: "Display"), systemImage: "sun.max",
                  keywords: ["full screen", "always on", "brightness", "hdr", "edr", "home indicator"])
@@ -757,6 +757,9 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["split panes", "border", "border color", "focus"]),
             row("window-rounded-panes", String(localized: "Rounded Panes"), in: .windowPanes,
                 keywords: ["rounded", "corners", "cards", "gap", "split panes", "sidebar"]),
+            row("window-remote-ports", String(localized: "Show Remote Ports"), in: .windowPanes, icon: "globe",
+                keywords: ["remote ports", "port forwarding", "port fowarding", "listening ports", "tcp",
+                           "terminal", "globe", "overlay", "button", "icon", "bottom right"]),
             row("window-full-screen", String(localized: "Full Screen"), in: .windowDisplay,
                 keywords: ["status bar", "immersive"], available: isTouch),
             row("window-always-on", String(localized: "Always On Display"), in: .windowDisplay,
