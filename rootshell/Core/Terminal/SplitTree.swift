@@ -339,28 +339,11 @@ extension SplitTree {
             // Directions follow the layout, or the card a floating pane is in;
             // they never cross between the two.
             let containers = (root.map { [$0] } ?? []) + floating.map(\.node)
-            guard let container = containers.first(where: { $0.path(to: currentNode) != nil }) else { return nil }
-            let spatial = container.spatial()
-            let nodes = spatial.slots(in: spatialDirection, from: currentNode)
-
-            if nodes.isEmpty {
-                return nil
+            for container in containers {
+                guard let path = container.path(to: currentNode) else { continue }
+                return container.neighbor(of: path, toward: spatialDirection)
             }
-
-            let bestNode = nodes.first(where: {
-                if case .leaf = $0.node { return true } else { return false }
-            }) ?? nodes[0]
-
-            switch bestNode.node {
-            case .leaf(let view):
-                return view
-
-            case .split:
-                return switch spatialDirection {
-                case .up, .left: bestNode.node.leftmostLeaf()
-                case .down, .right: bestNode.node.rightmostLeaf()
-                }
-            }
+            return nil
         }
     }
 
@@ -828,50 +811,67 @@ extension SplitTree.Node {
     }
 }
 
-// MARK: - Spatial Helpers
+// MARK: - Directional Navigation
 
-extension SplitTree.Spatial {
-    /// Returns all slots in the specified direction relative to the reference node.
-    func slots(in direction: Direction, from referenceNode: SplitTree.Node) -> [Slot] {
-        guard let refSlot = slots.first(where: { $0.node == referenceNode }) else { return [] }
+extension SplitTree.Node {
+    /// An extent across the direction of travel, as fractions of a split's.
+    private struct Span {
+        var start = 0.0
+        var length = 1.0
 
-        func distance(from rect1: CGRect, to rect2: CGRect) -> Double {
-            let dx = rect2.minX - rect1.minX
-            let dy = rect2.minY - rect1.minY
-            return sqrt(dx * dx + dy * dy)
-        }
-
-        let result = switch direction {
-        case .left:
-            slots.filter {
-                $0.node != referenceNode && $0.bounds.maxX <= refSlot.bounds.minX
-            }.sorted {
-                distance(from: refSlot.bounds, to: $0.bounds) < distance(from: refSlot.bounds, to: $1.bounds)
-            }
-
-        case .right:
-            slots.filter {
-                $0.node != referenceNode && $0.bounds.minX >= refSlot.bounds.maxX
-            }.sorted {
-                distance(from: refSlot.bounds, to: $0.bounds) < distance(from: refSlot.bounds, to: $1.bounds)
-            }
-
-        case .up:
-            slots.filter {
-                $0.node != referenceNode && $0.bounds.maxY <= refSlot.bounds.minY
-            }.sorted {
-                distance(from: refSlot.bounds, to: $0.bounds) < distance(from: refSlot.bounds, to: $1.bounds)
-            }
-
-        case .down:
-            slots.filter {
-                $0.node != referenceNode && $0.bounds.minY >= refSlot.bounds.maxY
-            }.sorted {
-                distance(from: refSlot.bounds, to: $0.bounds) < distance(from: refSlot.bounds, to: $1.bounds)
+        func part(_ side: SplitTree.Path.Component, ratio: Double) -> Span {
+            switch side {
+            case .left: Span(start: start, length: length * ratio)
+            case .right: Span(start: start + length * ratio, length: length * (1 - ratio))
             }
         }
 
-        return result
+        func overlap(with other: Span) -> Double {
+            Swift.min(start + length, other.start + other.length) - Swift.max(start, other.start)
+        }
+    }
+
+    /// The pane next to the node at `path`: across the nearest split it can
+    /// leave in `direction`, the one sharing the most of its edge. The tree
+    /// says which panes touch, so no rounded edges are compared for that.
+    func neighbor(of path: SplitTree.Path, toward direction: SplitTree.Spatial.Direction) -> ViewType? {
+        let axis: SplitTree.Direction = direction == .left || direction == .right ? .horizontal : .vertical
+        let near: SplitTree.Path.Component = direction == .right || direction == .down ? .left : .right
+        var node = self
+        var span = Span()
+        var across: SplitTree.Node?
+        for side in path.path {
+            guard case .split(let split) = node else { return nil }
+            if split.direction != axis {
+                span = span.part(side, ratio: split.ratio)
+            } else if side == near {
+                across = near == .left ? split.right : split.left
+                span = Span()
+            }
+            node = side == .left ? split.left : split.right
+        }
+        var best: (view: ViewType, shared: Double)?
+        for (view, extent) in across?.leaves(along: axis, at: near, in: Span()) ?? [] {
+            let shared = extent.overlap(with: span)
+            // Equal shares can differ by rounding; the first of them, the
+            // top or left one, wins.
+            if shared > best.map({ $0.shared + 1e-9 }) ?? 0 { best = (view, shared) }
+        }
+        return best?.view
+    }
+
+    /// The panes along this node's `edge` side on `axis`, first to last.
+    private func leaves(along axis: SplitTree.Direction, at edge: SplitTree.Path.Component,
+                        in span: Span) -> [(ViewType, Span)] {
+        switch self {
+        case .leaf(let view):
+            return [(view, span)]
+        case .split(let split) where split.direction == axis:
+            return (edge == .left ? split.left : split.right).leaves(along: axis, at: edge, in: span)
+        case .split(let split):
+            return split.left.leaves(along: axis, at: edge, in: span.part(.left, ratio: split.ratio))
+                + split.right.leaves(along: axis, at: edge, in: span.part(.right, ratio: split.ratio))
+        }
     }
 }
 
