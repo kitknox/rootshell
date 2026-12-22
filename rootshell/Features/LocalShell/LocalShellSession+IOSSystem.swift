@@ -288,8 +288,37 @@ extension LocalShellSession {
         ios_setenv("PATH", paths.joined(separator: ":"), 1)
     }
 
+    nonisolated private func waitForExternalCommand(_ command: String, options: inout ios_async_options_t) -> Int32 {
+        let cmdHandle = ios_system_async(command, &options)
+
+        // Store command handle and PID for interruption support
+        pidLock.withLock {
+            currentCommand = cmdHandle
+            if let handle = cmdHandle {
+                currentPid = ios_command_get_pid(handle)
+            }
+        }
+
+        // Wait for command to complete (blocks commandQueue but allows stdin forwarding on other threads)
+        var result: Int32 = -1
+        if let handle = cmdHandle {
+            result = ios_command_wait(handle)
+
+            // Clear command handle BEFORE releasing to prevent force-kill timer
+            // from reading a stale (freed) pointer
+            pidLock.withLock {
+                currentCommand = nil
+                currentPid = nil
+                forceKillScheduled = false
+            }
+
+            ios_command_release(handle)
+        }
+        return result
+    }
+
     /// Execute a command using ios_system
-    nonisolated func runExternalCommand(_ command: String) {
+    nonisolated func runExternalCommand(_ command: String, editorArguments: [String]? = nil) {
         // A command queued behind teardown must not launch on the dead session
         guard !hasStopped else { return }
 
@@ -299,19 +328,18 @@ extension LocalShellSession {
             Task { @MainActor [weak self] in self?.onOutput?(report) }
         }
 
-        // Reset interactive state for new command
-        // This will be set to true if the command outputs cursor control sequences
+        // Neovim queries Ghostty before its first frame. Route replies immediately.
         interactiveLock.withLock {
-            isCurrentCommandInteractive = false
+            isCurrentCommandInteractive = editorArguments != nil
         }
 
         // Reset full-screen command state for new command
         let wasFullScreen = fullScreenLock.withLock {
             let old = isFullScreenCommand
-            isFullScreenCommand = false
+            isFullScreenCommand = editorArguments != nil
             return old
         }
-        if wasFullScreen {
+        if wasFullScreen != (editorArguments != nil) {
             Task { @MainActor [weak self] in
                 self?.notifyLocalTaskStateIfNeeded()
             }
@@ -319,7 +347,10 @@ extension LocalShellSession {
 
         // Reset output normalization for new command
         outputNormalizationLock.withLock {
-            shouldNormalizeOutput = true
+            // Normalize CLI output until the TUI emits its first control
+            // sequence. Binary API output must remain byte-for-byte intact.
+            shouldNormalizeOutput = editorArguments?.contains("--api-info") != true
+                && editorArguments?.contains("--embed") != true
         }
 
         // Create pipes for capturing output
@@ -342,6 +373,7 @@ extension LocalShellSession {
         // arm cooked-mode so the terminal echoes typed chars and commits lines.
         let cooked = shouldUseCookedStdin(command)
         stdinLock.withLock {
+            editorOwnsStdin = editorArguments != nil
             commandStdinWriteFd = stdinPipe[1]
             inputMode = .commandStdin
             cookedStdinActive = cooked
@@ -471,32 +503,17 @@ extension LocalShellSession {
         // Execute command asynchronously
         nativeCommands.begin()
         defer { nativeCommands.end(session: sessionPtr) }
-        let cmdHandle = ios_system_async(command, &options)
-
-        // Store command handle and PID for interruption support
-        pidLock.withLock {
-            currentCommand = cmdHandle
-            if let handle = cmdHandle {
-                currentPid = ios_command_get_pid(handle)
-            }
+        let exitCode: Int32
+        #if DEBUG && os(iOS)
+        if let editorArguments {
+            exitCode = NeovimCommand.run(editorArguments, key: sessionPtr, input: stdinFile,
+                                         output: stdoutFile, error: stderrFile)
+        } else {
+            exitCode = waitForExternalCommand(command, options: &options)
         }
-
-        // Wait for command to complete (blocks commandQueue but allows stdin forwarding on other threads)
-        var result: Int32 = -1
-        if let handle = cmdHandle {
-            result = ios_command_wait(handle)
-
-            // Clear command handle BEFORE releasing to prevent force-kill timer
-            // from reading a stale (freed) pointer
-            pidLock.withLock {
-                currentCommand = nil
-                currentPid = nil
-                forceKillScheduled = false
-            }
-
-            ios_command_release(handle)
-        }
-        let exitCode = result
+        #else
+        exitCode = waitForExternalCommand(command, options: &options)
+        #endif
 
         Task { @MainActor in
             Self.logger.debug("Command completed with exit code: \(exitCode)")
@@ -506,6 +523,7 @@ extension LocalShellSession {
         let stdinWriteFd = stdinLock.withLock {
             let fd = commandStdinWriteFd
             commandStdinWriteFd = -1
+            editorOwnsStdin = false
             inputMode = .lineEditor
             cookedStdinActive = false
             cookedLineBuffer.removeAll(keepingCapacity: true)

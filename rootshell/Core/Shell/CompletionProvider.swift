@@ -48,6 +48,11 @@ class CompletionProvider {
         commands.append("merry")
         #endif
 
+        #if DEBUG && os(iOS) && !targetEnvironment(macCatalyst)
+        if NeovimCommand.available && !commands.contains("nvim") {
+            commands.append("nvim")
+        }
+        #endif
         return commands.sorted()
     }()
 
@@ -219,8 +224,17 @@ class CompletionProvider {
         }
 
         var choices: [String]?
-        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
+        #if (DEBUG || ENABLE_DEVTOOLS) && os(iOS) && !targetEnvironment(macCatalyst)
         let words = String(chars.prefix(argStart)).split(whereSeparator: \.isWhitespace).map(String.init)
+        #endif
+        #if DEBUG && os(iOS) && !targetEnvironment(macCatalyst)
+        if words.first == "nvim", rawArg.hasPrefix("--"), !words.contains("--"),
+           !words.contains("-l"), NeovimCommand.available {
+            choices = ["--api-info", "--clean", "--cmd", "--embed", "--headless", "--help",
+                       "--listen", "--noplugin", "--remote", "--server", "--startuptime", "--version"]
+        }
+        #endif
+        #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
         if words == ["toolchain"] {
             choices = ["available", "doctor", "help", "info", "install", "list", "remove", "search", "servers", "update"]
         } else if words.first == "toolchain", words.count > 1 {

@@ -242,6 +242,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     nonisolated(unsafe) var inputMode: InputMode = .lineEditor
     nonisolated(unsafe) var commandStdinWriteFd: Int32 = -1
     nonisolated(unsafe) var scriptInputWriter: ScriptInputWriter? // Protected by stdinLock
+    nonisolated(unsafe) var editorOwnsStdin = false  // guarded by stdinLock
     /// Cooked-stdin mode: echo typed chars locally, send whole lines on Enter, close on Ctrl-D.
     /// Armed only for allow-listed stdin-consuming commands (bat, cat, grep, ...) with no file arg.
     /// Protected by stdinLock.
@@ -828,6 +829,21 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     ///   3. After 300ms, force-kill via ios_command_kill() if still running
     func interrupt() {
         Self.logger.debug("[Ctrl-C] interrupt() called")
+
+        // In-process Neovim has no child pid or ios_command handle. Deliver
+        // ETX to its TUI before the shell's idle-prompt recovery can run.
+        let editorFD: Int32? = stdinLock.withLock {
+            guard editorOwnsStdin, commandStdinWriteFd >= 0 else { return nil }
+            return dup(commandStdinWriteFd)
+        }
+        if let editorFD {
+            if editorFD >= 0 {
+                defer { close(editorFD) }
+                var etx: UInt8 = 3
+                _ = Darwin.write(editorFD, &etx, 1)
+            }
+            return
+        }
 
         // Script interpreter: cancel via token, then fall through to kill current command.
         // Check activeShellInterpreter (not just sessionMode) because during a bridged
@@ -1755,6 +1771,9 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         // Notify ios_system of window size change
         let sessionPtr = IOSSystemSessionKey.key(for: sessionID)
         ios_setWindowSize(Int32(size.cols), Int32(size.rows), sessionPtr)
+        #if DEBUG && os(iOS)
+        NeovimCommand.resize(sessionPtr, columns: size.cols, rows: size.rows)
+        #endif
 
         // Resize callbacks can run on a thread last used by another tab.
         ios_switchSession(sessionPtr)

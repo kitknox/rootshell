@@ -16,6 +16,10 @@
 // directly would ask for submodules the module map doesn't declare.
 #if !TARGET_OS_MACCATALYST
 #import <ios_system/ios_system.h>
+#if DEBUG && TARGET_OS_IOS
+#include "Features/Neovim/NeovimHost.h"
+#include "Features/Neovim/SharedGrammars.h"
+#endif
 // Exported by ios_system. Its ios_error.h declaration also remaps libc
 // calls for ported C commands, so don't import that header into Swift.
 bool ios_command_path_allowed(const char *path);
