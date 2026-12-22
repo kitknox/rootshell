@@ -428,8 +428,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/xz_ios-rootshell.git",
       "state" : {
-        "revision" : "765c0e6c7b6e3d5bdb599ed376e36e8dad963693",
-        "version" : "0.1.2"
+        "revision" : "dd173217100dad9efd547b6035370e97b11257a2",
+        "version" : "0.1.3"
       }
     },
     {
