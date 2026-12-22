@@ -104,7 +104,9 @@ nonisolated enum TerminalTouchSteampunkMechanics {
         var gaps: [Range<CGFloat>] = []
         var x: CGFloat = 0
         for cell in cells.sorted(by: { $0.minX < $1.minX }) where cell.width > 0 {
-            if cell.minX > x { gaps.append(x..<min(width, cell.minX)) }
+            // Mid-rotation, stale key frames can lie wholly past `width`.
+            let end = min(width, cell.minX)
+            if end > x { gaps.append(x..<end) }
             x = max(x, cell.maxX)
         }
         if x < width { gaps.append(x..<width) }
