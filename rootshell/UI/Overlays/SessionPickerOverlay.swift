@@ -182,7 +182,7 @@ struct SessionPickerOverlay: View {
             }
         } message: {
             if let session = pendingSession {
-                Text("You've already started typing. Attach to \"\(session.name)\" anyway? This will send a \(attachDescription(for: session)) command to the terminal.")
+                Text("You've already started typing. Attach to \"\(session.pickerName)\" anyway? This will send a \(attachDescription(for: session)) command to the terminal.")
             }
         }
     }
@@ -418,7 +418,7 @@ struct SessionPickerOverlay: View {
 
     private func selectedSessionLabel(_ session: MultiplexerSession) -> some View {
         Label {
-            Text(session.name)
+            Text(session.pickerName)
                 .font(.system(.caption, design: .monospaced).weight(.semibold))
                 .lineLimit(1)
         } icon: {
@@ -426,7 +426,7 @@ struct SessionPickerOverlay: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
-        .accessibilityLabel("Selected session: \(session.displayType) \(session.name)")
+        .accessibilityLabel("Selected session: \(session.displayType) \(session.pickerName)")
     }
 
     private func controlModeToggle(_ binding: Binding<Bool>, session: MultiplexerSession) -> some View {
@@ -451,7 +451,7 @@ struct SessionPickerOverlay: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .accessibilityLabel("Attach to \(session.name)")
+        .accessibilityLabel("Attach to \(session.pickerName)")
     }
 
     @ViewBuilder
@@ -532,7 +532,7 @@ struct SessionPickerOverlay: View {
                     }
                 }
 
-                if let subtitle = session.subtitle {
+                if let subtitle = session.rexHostLabel ?? session.subtitle {
                     Text(subtitle)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)

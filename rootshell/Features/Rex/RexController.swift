@@ -114,6 +114,10 @@ final class RexController {
     }
     @ObservationIgnored private var queuedOpens: [OpenRequest] = []
     @ObservationIgnored private var discoveryPath: String?
+    @ObservationIgnored private var hostLabel: String?
+    var sessionStoreKey: String {
+        hostLabel == nil ? endpoint.storeKey : (endpoint.joinAllKey ?? endpoint.storeKey)
+    }
 
     // MARK: - Published state
 
@@ -327,6 +331,7 @@ final class RexController {
         )
         controllers[gatewayUUID] = controller
         controller.profileJoinMode = saved?.sessionJoinMode
+        controller.hostLabel = saved?.hostLabel
         controller.restoreSessionIDs = saved?.sessionIDs
         controller.isRestoringSavedState = saved?.sessionIDs != nil
         controller.installLifecycleObservers()
@@ -337,15 +342,15 @@ final class RexController {
     /// Live connections can match across sockets. After a disconnect the
     /// daemon may have restarted, so only the original route is reliable.
     static func reusableController(
-        for target: RexEndpoint, on current: RexController? = nil, instanceID: String? = nil
+        for target: RexEndpoint, on current: RexController? = nil,
+        instanceID: String? = nil, hostLabel: String? = nil
     ) -> RexController? {
         func matches(_ controller: RexController) -> Bool {
-            if controller.isActive, controller.channel != nil,
-               let instanceID, !instanceID.isEmpty,
-               let connectedID = controller.instanceID, !connectedID.isEmpty {
-                return instanceID == connectedID
-            }
-            return controller.endpoint.matches(target)
+            let live = controller.isActive && controller.channel != nil
+            return controller.endpoint.matches(
+                target, savedHost: controller.hostLabel != nil, targetSavedHost: hostLabel != nil,
+                liveInstanceID: live ? controller.instanceID : nil, targetInstanceID: instanceID
+            )
         }
         if let current, matches(current) { return current }
         return all.first { matches($0) }
@@ -365,11 +370,14 @@ final class RexController {
         kind: RexServerKind = .rex,
         socketPath: String? = nil,
         instanceID: String? = nil,
+        hostLabel: String? = nil,
         restoring saved: SerializableRexConnection? = nil
     ) -> RexController? {
         let endpoint = RexEndpoint.target(ssh: gateway.connectionConfig.underlyingSSHConfig, kind: kind, socketPath: socketPath)
         let current = controllers[gateway.uuid]
-        if let open = reusableController(for: endpoint, on: current, instanceID: instanceID) {
+        let savedHost = saved?.hostLabel ?? hostLabel
+        guard savedHost == nil || endpoint.hasFixedSocket else { return nil }
+        if let open = reusableController(for: endpoint, on: current, instanceID: instanceID, hostLabel: savedHost) {
             if let saved {
                 open.adoptRestoreSelection(in: tabsModel, from: gateway.uuid,
                                            window: saved.selectedWindowID, status: false)
@@ -380,7 +388,11 @@ final class RexController {
         // A gateway can carry only one controller. Never give a session ID
         // from one daemon to the other, even when their IDs happen to match.
         if let current {
-            current.lastActionError = String(localized: "Open another terminal connection to use \(kind.name) alongside \(current.serverKind.name).")
+            if kind == current.serverKind {
+                current.lastActionError = String(localized: "Open another terminal connection to use a different \(kind.name) server.")
+            } else {
+                current.lastActionError = String(localized: "Open another terminal connection to use \(kind.name) alongside \(current.serverKind.name).")
+            }
             current.showStatusTab()
             return nil
         }
@@ -395,6 +407,7 @@ final class RexController {
             hostWindowId: gateway.windowId
         )
         controller.profileJoinMode = saved?.sessionJoinMode ?? joinMode
+        controller.hostLabel = savedHost
         controller.gatewayTerminal = gateway
         controller.gatewayTabID = gateway.containingTabID
         if let saved {
@@ -631,18 +644,17 @@ final class RexController {
         let wasConnected = clientID != nil
         do {
             let transport: any RexTransport
-            if case .gateway(let host, let key, let kind, _) = endpoint {
+            if case .gateway(let host, let key, let kind, let socket) = endpoint {
                 // The pane is gone: so is the connection that carried this.
                 guard let gatewayTerminal else {
                     stop()
                     return
                 }
-                // Only the initial picker request pins a socket. Resolve later
-                // connections with the original CLI. Automatic reconnects
-                // never start a server, while Retry Connection may start one.
+                // A saved host must never fall back to the CLI's default
+                // daemon on retry, reconnect or window restoration.
                 let path: String
-                if let discoveryPath {
-                    path = discoveryPath
+                if let pinned = hostLabel == nil ? discoveryPath : socket {
+                    path = pinned
                 } else {
                     path = try await RexGatewayTransport.resolvePath(
                         for: gatewayTerminal, autostart: mayStartServer, kind: kind ?? .rex)
@@ -695,7 +707,7 @@ final class RexController {
                 // Found by its label once the server has listed its sessions.
                 request.attachSessionIds = []
             } else {
-                request.preferredSessionId = RexSessionStore.sessionID(for: endpoint.storeKey)
+                request.preferredSessionId = RexSessionStore.sessionID(for: sessionStoreKey)
             }
             let boot = try await channel.request("session.bootstrap", request, as: RexBootstrapResult.self)
             guard self.generation == generation, !didEnd else { return }
@@ -707,11 +719,20 @@ final class RexController {
             }
             if status.isRootplex { recognizeRootplex() }
             if !status.instanceId.isEmpty,
-               let other = Self.all.first(where: { $0 !== self && $0.instanceID == status.instanceId }) {
-                // A failed connection's last instance ID never wins against
-                // a live connection. Prefer the native socket over its alias.
-                if other.isActive, other.channel != nil,
-                   !other.usingCompatibilitySocket || usingCompatibilitySocket || !endpoint.isSocketRoute {
+               let other = Self.all.first(where: { candidate in
+                   guard candidate !== self, candidate.instanceID == status.instanceId else { return false }
+                   // A disconnected saved route may have queued requests.
+                   // Never transfer them to a default route using a stale ID.
+                   if candidate.hostLabel != nil && !(candidate.isActive && candidate.channel != nil) {
+                       return hostLabel != nil && endpoint == candidate.endpoint
+                   }
+                   return true
+               }) {
+                // One controller per live daemon. Preserve an explicit route
+                // before preferring the native socket over a compatibility alias.
+                let keepOther = other.hostLabel != nil
+                    || (hostLabel == nil && (!other.usingCompatibilitySocket || usingCompatibilitySocket || !endpoint.isSocketRoute))
+                if other.isActive, other.channel != nil, keepOther {
                     other.absorb(self)
                     return
                 }
@@ -1161,7 +1182,7 @@ final class RexController {
         case .session(let id):
             attachSession(id)
         case .preferred:
-            let last = RexSessionStore.sessionID(for: endpoint.storeKey)
+            let last = RexSessionStore.sessionID(for: sessionStoreKey)
             if let session = sessions.first(where: { $0.sessionId == last }) ?? sessions.first {
                 attachSession(session.sessionId)
             } else {
@@ -1494,7 +1515,8 @@ final class RexController {
             selectedWindowID: mine?.rexWindowId ?? pending,
             selectedGateway: selectedGateway ? true : nil,
             gatewayTerminalUUID: gatewayTerminal?.uuid,
-            sessionJoinMode: profileJoinMode
+            sessionJoinMode: profileJoinMode,
+            hostLabel: hostLabel
         )
     }
 }

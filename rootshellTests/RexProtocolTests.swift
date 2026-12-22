@@ -1622,6 +1622,9 @@ final class RexDiscoveryTests: XCTestCase {
         for kind in RexServerKind.allCases {
             let calls = section.components(separatedBy: kind.invocation + " --").dropFirst()
             XCTAssertEqual(calls.count, 5)
+            XCTAssertFalse(section.contains("hosts list"))
+            let directory = RexDiscoveryCommand.directory(kind, nonce: "n1")
+            XCTAssertTrue(directory.contains(kind.invocation + " --autostart=false --timeout 3s hosts list --json"))
             XCTAssertTrue(calls.allSatisfy { $0.hasPrefix("autostart=false ") })
         }
         XCTAssertTrue(section.contains("command -v rootplex"))
@@ -1662,6 +1665,200 @@ final class RexDiscoveryTests: XCTestCase {
             XCTAssertEqual(RexDiscoveryParser.parse(output: output, nonce: "n").map(\.kind), [.rootplex])
         }
         XCTAssertEqual(RexDiscoveryParser.parse(output: rex, nonce: "n").map(\.kind), [.rex])
+    }
+
+    func testSavedHostsOnlyUseLocalSocketPaths() {
+        let output = """
+        ::REX_NODE_n::host.example.org
+        ::REX_HOSTS_rex_n::
+        {"hosts":[null,{"label":"network","endpoints":["https://remote","host:1234"]},
+        {"label":"bridge","endpoints":["unix:///tmp/a%20b%25","ssh://user@host/run/second.sock",
+        "unix://relative","unix:///tmp/%00","unix:///tmp/%0A","ssh://elsewhere/tmp/wrong"]}]}
+        ::REX_HOSTS_END_rex_n::
+        ::REX_HOSTS_rootplex_n::
+        {"hosts":[{"label":"native","endpoints":["/tmp/100%"]}],"hash":"v1"}
+        ::REX_HOSTS_END_rootplex_n::
+        """
+        XCTAssertEqual(RexDiscoveryParser.hosts(output: output, nonce: "n"), [
+            RexDiscoveryHost(kind: .rootplex, label: "native", paths: ["/tmp/100%"]),
+            RexDiscoveryHost(kind: .rex, label: "bridge", paths: ["/tmp/a b%", "/run/second.sock"])
+        ])
+        XCTAssertTrue(RexDiscoveryParser.hosts(output: output, nonce: "other").isEmpty)
+    }
+
+    func testRexHomeWrapperAndForwardedSSHPorts() {
+        let output = """
+        ::REX_HOSTS_rex_n::
+        {"home":{"this_machine":true},"hosts":[
+          {"host":{"label":"bridge","endpoints":["ssh://user@localhost:22/tmp/local"]},"from":"home","held":false},
+          {"host":{"label":"vm","endpoints":["ssh://localhost:2222/tmp/wrong","ssh://127.0.0.1:2200/tmp/wrong"]}}
+        ]}
+        ::REX_HOSTS_END_rex_n::
+        """
+        XCTAssertEqual(RexDiscoveryParser.hosts(output: output, nonce: "n"), [
+            RexDiscoveryHost(kind: .rex, label: "bridge", paths: ["/tmp/local"])
+        ])
+    }
+
+    func testLargeAliasesDoNotCostDistinctServersTheirSessions() {
+        let preview = String(repeating: "x", count: 150 * 1024)
+        for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2]] {
+            var results = RexSavedSessions(defaults: [], limit: 256 * 1024)
+            for i in order {
+                let host = RexDiscoveryHost(kind: .rex, label: "host-\(i)", paths: ["/tmp/\(i)"])
+                let reply = section(.rex, instance: i < 2 ? "alias" : "other")
+                    .replacingOccurrences(of: "/srv/rex/server.sock", with: host.paths[0])
+                    .replacingOccurrences(of: "\nRex\n", with: "\n\(preview)\n")
+                results.insert(host, index: i, reply: reply, nonce: "n")
+            }
+            XCTAssertEqual(results.sessions.map(\.hostLabel), ["host-0", "host-2"])
+            XCTAssertEqual(results.sessions.map { $0.capturedContent?.utf8.count }, [preview.utf8.count, nil])
+        }
+    }
+
+    func testSmallerPreferredAliasReleasesSpaceForOtherServers() {
+        for padding in [600, 850] {
+            for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                var results = RexSavedSessions(defaults: [], limit: 1200)
+                for i in order {
+                    let host = RexDiscoveryHost(kind: .rex, label: "host-\(i)", paths: ["/tmp/\(i)"])
+                    let metadata = String(repeating: " ", count: i == 1 ? padding : 0)
+                    let preview = String(repeating: "x", count: i == 2 ? 300 : 10)
+                    let reply = metadata + section(.rex, instance: i < 2 ? "alias" : "other")
+                        .replacingOccurrences(of: "/srv/rex/server.sock", with: host.paths[0])
+                        .replacingOccurrences(of: "\nRex\n", with: "\n\(preview)\n")
+                    results.insert(host, index: i, reply: reply, nonce: "n")
+                }
+                XCTAssertEqual(results.sessions.map(\.hostLabel), ["host-0", "host-2"], "\(order)")
+                XCTAssertEqual(results.sessions.map { $0.capturedContent?.utf8.count }, [10, 300], "\(order)")
+            }
+        }
+    }
+
+    @MainActor
+    func testCancellationReleasesPickerWaitingForStalledDirectory() async {
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let task = Task {
+            await RexSavedHostDiscovery.discover(
+                output: "::REX_CLI_rex_n::", nonce: "n", defaults: [],
+                skipCaptures: false, limit: 256 * 1024
+            ) { _, _ in
+                signal.yield()
+                await Task.detached { try? await Task.sleep(for: .seconds(2)) }.value
+                return ""
+            }
+        }
+        var iterator = started.makeAsyncIterator()
+        await iterator.next()
+        let start = ContinuousClock.now
+        task.cancel()
+        _ = await task.value
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+    }
+
+    @MainActor
+    func testOverflowRetryUsesRemainingHelperTimeout() async {
+        let fast = section(.rex, instance: "fast")
+        let rows = await RexSavedHostDiscovery.discover(
+            output: "::REX_CLI_rex_n::", nonce: "n", defaults: [],
+            skipCaptures: false, limit: 256 * 1024, timeout: .seconds(1)
+        ) { command, remaining in
+            if command.contains("hosts list") {
+                return """
+                ::REX_HOSTS_rex_n::
+                {"hosts":[{"label":"fast","endpoints":["unix:///srv/rex/server.sock"]}]}
+                ::REX_HOSTS_END_rex_n::
+                """
+            }
+            if command.contains("capture") {
+                try await Task.sleep(for: .milliseconds(50))
+                throw DiscoveryOutputTooLarge()
+            }
+            XCTAssertGreaterThan(remaining, 0)
+            XCTAssertLessThan(remaining, 0.96)
+            return fast
+        }
+        XCTAssertEqual(rows.map(\.hostLabel), ["fast"])
+    }
+
+    @MainActor
+    func testStalledDirectoryAndProbeCannotDelayCompletedHosts() async {
+        let listing = """
+        ::REX_HOSTS_rex_n::
+        {"hosts":[{"label":"default","endpoints":["unix:///tmp/default"]},
+                  {"label":"slow","endpoints":["unix:///tmp/slow"]},
+                  {"label":"fast","endpoints":["unix:///srv/rex/server.sock"]}]}
+        ::REX_HOSTS_END_rex_n::
+        """
+        let fast = section(.rex, instance: "fast")
+        let start = ContinuousClock.now
+        let rows = await RexSavedHostDiscovery.discover(
+            output: "::REX_CLI_rex_n::::REX_CLI_rootplex_n::", nonce: "n",
+            defaults: [RexSessionInfo(id: "one", label: "", isAttached: false, socketPath: "/tmp/default")],
+            skipCaptures: false, limit: 256 * 1024, timeout: .milliseconds(150)
+        ) { command, remaining in
+            XCTAssertGreaterThan(remaining, 0)
+            XCTAssertLessThanOrEqual(remaining, 0.15)
+            if command.contains("hosts list") && !command.contains("-S rootplex") { return listing }
+            XCTAssertFalse(command.contains("/tmp/default"))
+            // Force both saved probes through their minimal retry. The slow
+            // retry must share the original deadline with the stalled list.
+            if command.contains("capture") { throw DiscoveryOutputTooLarge() }
+            if command.contains("/srv/rex/server.sock") { return fast }
+            // Model a channel read that doesn't observe cancellation.
+            await Task.detached { try? await Task.sleep(for: .seconds(2)) }.value
+            return ""
+        }
+        XCTAssertEqual(rows.map(\.hostLabel), ["fast"])
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+    }
+
+    func testBrokenDirectoryDoesNotHideOtherCLIOrDefaultSessions() {
+        let output = section(.rootplex, instance: "native") + """
+        ::REX_HOSTS_rootplex_n::
+        {"hosts":[
+        ::REX_HOSTS_END_rootplex_n::
+        ::REX_HOSTS_rex_n::
+        {"hosts":[{"label":"bridge","endpoints":["unix:///tmp/test","ssh://localhost/tmp/test"]}]}
+        ::REX_HOSTS_END_rex_n::
+        """
+        XCTAssertEqual(RexDiscoveryParser.hosts(output: output, nonce: "n"), [
+            RexDiscoveryHost(kind: .rex, label: "bridge", paths: ["/tmp/test"])
+        ])
+        XCTAssertEqual(RexDiscoveryParser.parse(output: output, nonce: "n").map(\.instanceID), ["native"])
+    }
+
+    func testSavedProbeAddressesOnlyTheSocketAndDoesNotRecurse() {
+        for kind in RexServerKind.allCases {
+            let host = RexDiscoveryHost(kind: kind, label: "untrusted-label", paths: ["/tmp/a b%"])
+            let command = RexDiscoveryCommand.savedHost(host, nonce: "n", skipCaptures: false)
+            XCTAssertTrue(command.contains("[ -S "))
+            XCTAssertTrue(command.contains("unix:///tmp/a%20b%25"))
+            XCTAssertEqual(command.components(separatedBy: #"-S "$2" --autostart=false"#).count, 6)
+            XCTAssertFalse(command.contains("-S rootplex"))
+            XCTAssertFalse(command.contains("untrusted-label"))
+            XCTAssertFalse(command.contains("hosts list"))
+            XCTAssertFalse(RexDiscoveryCommand.savedHost(host, nonce: "n", skipCaptures: true).contains("capture"))
+        }
+    }
+
+    func testHostAliasesAndRepeatedSessionIDs() {
+        let host = RexDiscoveryHost(kind: .rex, label: "bridge", paths: ["/tmp/bridge"])
+        func reply(_ instance: String) -> String {
+            section(.rex, instance: instance).replacingOccurrences(of: "/srv/rex/server.sock", with: "/tmp/bridge")
+        }
+        let primary = section(.rex, instance: "default")
+        let defaults = RexDiscoveryParser.parse(output: primary, nonce: "n")
+        var saved = RexSavedSessions(defaults: defaults, limit: 256 * 1024)
+        saved.insert(host, index: 0, reply: reply("other"), nonce: "n")
+        saved.insert(host, index: 1, reply: reply("other"), nonce: "n")
+        let sessions = defaults + saved.sessions
+        XCTAssertEqual(sessions.map(\.hostLabel), [nil, "bridge"])
+        XCTAssertEqual(sessions.map(\.socketPath), ["/srv/rex/server.sock", "/tmp/bridge"])
+        var aliases = RexSavedSessions(defaults: defaults, limit: 256 * 1024)
+        aliases.insert(host, index: 0, reply: reply("default"), nonce: "n")
+        aliases.insert(host, index: 1, reply: section(.rex, instance: "wrong-path"), nonce: "n")
+        XCTAssertTrue(aliases.sessions.isEmpty)
     }
 
     func testSessionsCarryTheirAttachedStateAndPreview() {

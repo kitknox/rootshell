@@ -50,9 +50,26 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
         return .gateway(host: ssh.host, key: "\(ssh.username)@\(ssh.host):\(ssh.port)", kind: kind, socketPath: socketPath)
     }
 
-    /// A profile may have no resolved path yet. Two known paths must agree
-    /// before a session ID can be handed to an existing connection.
-    func matches(_ target: Self) -> Bool {
+    /// A nil local path is the fixed default socket. A nil gateway path
+    /// requires resolving the CLI default, which may move between retries.
+    var hasFixedSocket: Bool {
+        switch self {
+        case .localSocket: true
+        case .gateway(_, _, _, let path): path != nil
+        default: false
+        }
+    }
+
+    /// A live instance can identify aliases, but only saved routes keep
+    /// their socket through retry and restoration. Check both properties.
+    func matches(_ target: Self, savedHost: Bool, targetSavedHost: Bool,
+                 liveInstanceID: String? = nil, targetInstanceID: String? = nil) -> Bool {
+        if savedHost || targetSavedHost {
+            guard savedHost == targetSavedHost, hasFixedSocket, self == target else { return false }
+        }
+        if let liveInstanceID, !liveInstanceID.isEmpty, let targetInstanceID, !targetInstanceID.isEmpty {
+            return liveInstanceID == targetInstanceID
+        }
         guard serverKind == target.serverKind, storeKey == target.storeKey else { return false }
         if case .gateway(_, _, _, let current?) = self,
            case .gateway(_, _, _, let requested?) = target {

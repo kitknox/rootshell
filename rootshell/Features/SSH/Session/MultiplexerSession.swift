@@ -31,10 +31,17 @@ struct MultiplexerSession: Identifiable, Equatable, Sendable {
     var rexKind: RexServerKind = .rex
     var rexSocketPath: String? = nil
     var rexInstanceID: String? = nil
+    var rexHostLabel: String? = nil
 
     var displayType: String { type == .rex ? rexKind.name : type.rawValue }
 
-    var id: String { rexSessionID.map { "\(rexKind.rawValue):\($0)" } ?? "\(type.rawValue):\(name)" }
+    var pickerName: String { rexHostLabel.map { "\($0) / \(name)" } ?? name }
+
+    var id: String {
+        guard let rexSessionID else { return "\(type.rawValue):\(name)" }
+        let server = rexInstanceID.flatMap { $0.isEmpty ? nil : $0 } ?? rexSocketPath ?? ""
+        return "\(rexKind.rawValue):\(server.utf8.count):\(server):\(rexSessionID)"
+    }
 }
 
 // MARK: - Factory: from TmuxSessionInfo
@@ -133,7 +140,8 @@ extension MultiplexerSession {
             rexSessionID: session.id,
             rexKind: session.kind,
             rexSocketPath: session.socketPath,
-            rexInstanceID: session.instanceID
+            rexInstanceID: session.instanceID,
+            rexHostLabel: session.hostLabel
         )
     }
 }

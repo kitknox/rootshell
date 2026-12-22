@@ -472,7 +472,7 @@ extension RexController {
         guard let tabsModel, let selected = tabsModel.selectedTabID else { return }
         if let tab = tabsModel.selectedTab, tab.rexGatewayUUID == gatewayUUID, let id = tab.rexSessionId {
             refreshGatewayGroup()
-            RexSessionStore.setSessionID(id, for: endpoint.storeKey)
+            RexSessionStore.setSessionID(id, for: sessionStoreKey)
         }
         guard isActive else { return }
         for (blockID, view) in paneViews where view.containingTabID == selected {

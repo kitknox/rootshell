@@ -25,7 +25,7 @@ enum SessionDiscoverySortOrder: String, CaseIterable, Codable, Sendable {
     func compare(_ lhs: MultiplexerSession, _ rhs: MultiplexerSession) -> Bool {
         switch self {
         case .alphabetical:
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            return lhs.pickerName.localizedStandardCompare(rhs.pickerName) == .orderedAscending
         case .attachedFirst, .detachedFirst:
             if lhs.isExited != rhs.isExited {
                 return !lhs.isExited
@@ -33,7 +33,7 @@ enum SessionDiscoverySortOrder: String, CaseIterable, Codable, Sendable {
             if lhs.isAttached != rhs.isAttached {
                 return self == .attachedFirst ? lhs.isAttached : !lhs.isAttached
             }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            return lhs.pickerName.localizedStandardCompare(rhs.pickerName) == .orderedAscending
         }
     }
 }

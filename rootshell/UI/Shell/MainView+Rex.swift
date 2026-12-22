@@ -17,7 +17,7 @@ extension MainView {
         guard let app = ghosttyApp.app else { return }
         // One connection per server: a second one would compete with the
         // first for every block, and a paired device has one identity.
-        if let existing = RexController.reusableController(for: endpoint) {
+        if let existing = RexController.reusableController(for: endpoint, hostLabel: saved?.hostLabel) {
             if let saved {
                 existing.adoptRestoreSelection(in: tabsModel, from: nil, window: saved.selectedWindowID,
                                                status: saved.selectedGateway == true)

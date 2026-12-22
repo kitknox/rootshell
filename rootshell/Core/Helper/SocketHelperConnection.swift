@@ -22,6 +22,11 @@ class SocketHelperConnection {
     }
 
     private static let inspectionQueue = DispatchQueue(label: "com.rootshell.helper.inspection", qos: .utility)
+    // Each command owns a socket and blocks while streaming its output.
+    // Keep the shell-control queue free even when several probes are slow.
+    private static let commandQueue = DispatchQueue(
+        label: "com.rootshell.helper.command", qos: .userInitiated, attributes: .concurrent
+    )
     private static let ioQueue = DispatchQueue(label: "com.rootshell.helper.socket", qos: .userInitiated)
 
     // MARK: - Public Interface
@@ -165,7 +170,7 @@ class SocketHelperConnection {
         )
 
         return try await withCheckedThrowingContinuation { continuation in
-            Self.ioQueue.async {
+            Self.commandQueue.async {
                 do {
                     let result = try Self.executeCommandSync(
                         socketPath: socketPath,

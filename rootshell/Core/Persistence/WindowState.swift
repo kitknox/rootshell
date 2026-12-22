@@ -105,6 +105,8 @@ nonisolated struct SerializableRexConnection: Codable, Equatable, Sendable {
     var gatewayTerminalUUID: UUID?
     /// A reused server connection can have been opened by a second profile.
     var sessionJoinMode: RexSessionJoinMode?
+    /// A saved host uses the specific socket in endpointJSON on every reconnect.
+    var hostLabel: String? = nil
 }
 
 /// Serializable state for a window

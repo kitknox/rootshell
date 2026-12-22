@@ -17,9 +17,15 @@ nonisolated struct RexSessionInfo: Equatable, Sendable {
     let label: String
     let isAttached: Bool
     var capturedContent: String?
+    var hostLabel: String? = nil
     var kind: RexServerKind = .rex
     var socketPath: String? = nil
     var instanceID: String? = nil
+
+    func sameServer(as other: Self) -> Bool {
+        if let instanceID, !instanceID.isEmpty, instanceID == other.instanceID { return true }
+        return socketPath != nil && socketPath == other.socketPath
+    }
 }
 
 nonisolated enum RexDiscoveryCommand {
@@ -47,11 +53,32 @@ nonisolated enum RexDiscoveryCommand {
     private static func section(kind: RexServerKind, nonce: String, skipCaptures: Bool) -> String {
         let nonce = tag(kind, nonce)
         let rex = "\(kind.invocation) --autostart=false --timeout 3s"
-        var script = "echo \"\(startMarker(nonce))\"; "
-            + kind.executable
+        return kind.executable
             + "if [ -x \"$_rex\" ]; then "
+            + "echo \"::REX_CLI_\(nonce)::\"; "
+            + probe(rex: rex, tag: nonce, skipCaptures: skipCaptures)
+            + "; fi; :"
+    }
+
+    /// Listing can involve a separate server request even if whoami failed.
+    /// Keep it out of the combined command's timeout and output budget.
+    static func directory(_ kind: RexServerKind, nonce: String) -> String {
+        let tag = tag(kind, nonce)
+        let script = LoginShellCommand.pathPrefix + kind.executable
+            + "echo \"::REX_NODE_\(nonce)::$(uname -n 2>/dev/null)\"; "
+            + "echo \"::REX_HOSTS_\(tag)::\"; "
+            + "\(kind.invocation) --autostart=false --timeout 3s hosts list --json 2>/dev/null; echo; "
+            + "echo \"::REX_HOSTS_END_\(tag)::\""
+        return LoginShellCommand.runInPOSIXShell(script, login: true)
+    }
+
+    /// Shared by default and explicitly addressed servers. A failed whoami
+    /// must not leave an open section around the next server's output.
+    private static func probe(rex: String, tag nonce: String, skipCaptures: Bool) -> String {
+        var script = "if _who=$(\(rex) whoami --json 2>/dev/null); then "
+            + "echo \"\(startMarker(nonce))\"; "
             + "echo \"::REX_START_\(nonce)::\"; echo \"::REX:INSTALLED::\"; "
-            + "if \(rex) whoami --json 2>/dev/null; then echo; echo \"::REX_END_\(nonce)::\"; "
+            + "printf \"%s\\n\" \"$_who\"; echo \"::REX_END_\(nonce)::\"; "
             + "\(rex) ls --json 2>/dev/null; echo; "
             + "echo \"\(clientsMarker)\"; "
             + "\(rex) client ls --json 2>/dev/null; echo; "
@@ -61,35 +88,107 @@ nonisolated enum RexDiscoveryCommand {
                 + "\(rex) capture -s \"$s\" --format=vt --trim 2>/dev/null | tail -n 200; echo; "
                 + "done; "
         }
-        script += "fi; fi; echo \"\(endMarker(nonce))\""
-        return script
+        return script + "echo \"\(endMarker(nonce))\"; else false; fi"
+    }
+
+    static func savedHost(_ host: RexDiscoveryHost, nonce: String, skipCaptures: Bool) -> String {
+        // Only the path is used, even for an ssh URL. Never ask the CLI
+        // to resolve a label or initiate another SSH connection.
+        let candidates = host.paths.compactMap { path -> String? in
+            guard let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+            return LoginShellCommand.doubleQuoted(path) + " " + LoginShellCommand.doubleQuoted("unix://" + encoded)
+        }.joined(separator: " ")
+        let script = LoginShellCommand.pathPrefix + host.kind.executable
+            + "if [ -x \"$_rex\" ]; then set -- \(candidates); "
+            + "while [ \"$#\" -ge 2 ]; do if [ -S \"$1\" ]; then "
+            + probe(rex: #""$_rex" -S "$2" --autostart=false --timeout 3s"#,
+                    tag: tag(host.kind, nonce), skipCaptures: skipCaptures)
+            + " && break; fi; shift 2; done; fi"
+        return LoginShellCommand.runInPOSIXShell(script, login: true)
     }
 }
 
+nonisolated struct RexDiscoveryHost: Equatable, Sendable {
+    let kind: RexServerKind
+    let label: String
+    let paths: [String]
+}
+
 nonisolated enum RexDiscoveryParser {
-    /// Prefer the native socket when Rootplex also serves the Rex socket.
-    /// Session IDs and labels alone need not be unique across daemons.
-    static func parse(output: String, nonce: String) -> [RexSessionInfo] {
-        var instances = Set<String>()
-        var results: [RexSessionInfo] = []
+    static func hosts(output: String, nonce: String) -> [RexDiscoveryHost] {
+        var result: [RexDiscoveryHost] = []
+        var localNames: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
+        if let marker = output.range(of: "::REX_NODE_\(nonce)::") {
+            let node = output[marker.upperBound...].prefix { !$0.isNewline }.lowercased()
+            localNames.insert(node)
+            if let short = node.split(separator: ".").first { localNames.insert(String(short)) }
+        }
         for kind in [RexServerKind.rootplex, .rex] {
             let tag = RexDiscoveryCommand.tag(kind, nonce)
-            guard let start = output.range(of: RexDiscoveryCommand.startMarker(tag)),
-                  let end = output.range(of: RexDiscoveryCommand.endMarker(tag), range: start.upperBound..<output.endIndex) else { continue }
-            let section = String(output[start.upperBound..<end.lowerBound])
-            guard let locationEnd = section.range(of: "::REX_END_\(tag)::"),
-                  case .server(let location) = RexServerLocation.parse(section, nonce: tag) else { continue }
-            let sessions = parse(output: String(section[locationEnd.upperBound...]))
-            guard !sessions.isEmpty else { continue }
-            if let id = location.instanceID, !id.isEmpty, !instances.insert(id).inserted { continue }
-            for var session in sessions {
-                session.kind = kind
-                session.socketPath = location.socketPath
-                session.instanceID = location.instanceID
-                results.append(session)
+            guard let start = output.range(of: "::REX_HOSTS_\(tag)::"),
+                  let end = output.range(of: "::REX_HOSTS_END_\(tag)::", range: start.upperBound..<output.endIndex),
+                  let json = try? JSONSerialization.jsonObject(with: Data(output[start.upperBound..<end.lowerBound].utf8)),
+                  let entries = (json as? [String: Any])?["hosts"] as? [Any] ?? json as? [Any] else { continue }
+            for case let row as [String: Any] in entries {
+                // Rex adds home and origin metadata around each host.
+                // Rootplex prints the hosts.list API response directly.
+                let entry = row["host"] as? [String: Any] ?? row
+                guard let label = entry["label"] as? String, !label.isEmpty,
+                      let endpoints = entry["endpoints"] as? [Any] else { continue }
+                var seen = Set<String>()
+                var paths: [String] = []
+                for case let endpoint as String in endpoints {
+                    guard let path = localPath(endpoint, localNames: localNames), seen.insert(path).inserted else { continue }
+                    paths.append(path)
+                }
+                if !paths.isEmpty {
+                    result.append(RexDiscoveryHost(kind: kind, label: label, paths: paths))
+                }
             }
         }
-        return results
+        return result
+    }
+
+    private static func localPath(_ endpoint: String, localNames: Set<String>) -> String? {
+        let path: String?
+        if endpoint.hasPrefix("ssh://"), let url = URLComponents(string: endpoint),
+           let name = url.host, !name.isEmpty, localNames.contains(name.lowercased()),
+           url.port == nil || url.port == 22, url.query == nil, url.fragment == nil {
+            path = url.path
+        } else {
+            path = RexServerLocation.socketPath(from: endpoint)
+        }
+        guard let path, path.hasPrefix("/"), path.utf8.count <= 4096,
+              path.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return path
+    }
+
+    /// Prefer the native listener when rootplex also serves the Rex socket.
+    static func parse(output: String, nonce: String) -> [RexSessionInfo] {
+        let native = server(output, nonce: nonce, kind: .rootplex)
+        let rex = server(output, nonce: nonce, kind: .rex)
+        if let first = native.first, let other = rex.first, first.sameServer(as: other) { return native }
+        return native + rex
+    }
+
+    static func server(_ output: String, nonce: String, kind: RexServerKind,
+                       host: RexDiscoveryHost? = nil) -> [RexSessionInfo] {
+        let tag = RexDiscoveryCommand.tag(kind, nonce)
+        guard let start = output.range(of: RexDiscoveryCommand.startMarker(tag)),
+              let end = output.range(of: RexDiscoveryCommand.endMarker(tag),
+                                     range: start.upperBound..<output.endIndex) else { return [] }
+        let section = String(output[start.upperBound..<end.lowerBound])
+        guard let locationEnd = section.range(of: "::REX_END_\(tag)::"),
+              case .server(let location) = RexServerLocation.parse(section, nonce: tag),
+              host?.paths.contains(location.socketPath) != false else { return [] }
+        var sessions = parse(output: String(section[locationEnd.upperBound...]))
+        for i in sessions.indices {
+            sessions[i].kind = kind
+            sessions[i].hostLabel = host?.label
+            sessions[i].socketPath = location.socketPath
+            sessions[i].instanceID = location.instanceID
+        }
+        return sessions
     }
 
     private struct SessionList: Decodable {

@@ -358,6 +358,7 @@
 		5245580000000000000000AC /* rootshell/Features/Rex/Pairing/RexRelayList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BC /* rootshell/Features/Rex/Pairing/RexRelayList.swift */; };
 		5245580000000000000000AD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift */; };
 		5245580000000000000000AE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift */; };
+		5245580000000000000000E1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000F1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift */; };
 		5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */; };
 		5245580000000000000000C1 /* rootshell/Features/Rex/RexGridPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */; };
 		5245580000000000000000C2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */; };
@@ -917,6 +918,7 @@
 		5245580000000000000000BC /* rootshell/Features/Rex/Pairing/RexRelayList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Pairing/RexRelayList.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000BD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexServerLocation.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000BE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift; sourceTree = SOURCE_ROOT; };
+		5245580000000000000000F1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexInputQueue.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexGridPolicy.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexClientActions.swift; sourceTree = SOURCE_ROOT; };
@@ -1586,6 +1588,7 @@
 				5245580000000000000000BC /* rootshell/Features/Rex/Pairing/RexRelayList.swift */,
 				5245580000000000000000BD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift */,
 				5245580000000000000000BE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift */,
+				5245580000000000000000F1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift */,
 				5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */,
 				5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */,
 				5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */,
@@ -2750,6 +2753,7 @@
 				5245580000000000000000AC /* rootshell/Features/Rex/Pairing/RexRelayList.swift in Sources */,
 				5245580000000000000000AD /* rootshell/Features/Rex/Protocol/RexServerLocation.swift in Sources */,
 				5245580000000000000000AE /* rootshell/Features/SSH/Discovery/RexDiscoveryParser.swift in Sources */,
+				5245580000000000000000E1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift in Sources */,
 				5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */,
 				5245580000000000000000C1 /* rootshell/Features/Rex/RexGridPolicy.swift in Sources */,
 				5245580000000000000000C2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift in Sources */,

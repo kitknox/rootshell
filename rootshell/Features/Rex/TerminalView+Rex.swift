@@ -32,13 +32,14 @@ extension Ghostty.TerminalView {
         kind: RexServerKind = .rex,
         socketPath: String? = nil,
         instanceID: String? = nil,
+        hostLabel: String? = nil,
         restoring saved: SerializableRexConnection? = nil
     ) {
         guard allowsHerdrControlDiscoveryAttach,
               let tabsModel = TmuxWindowRegistry.tabsModel(for: windowId) else { return }
         RexController.start(
             on: self, tabsModel: tabsModel, sessionLabel: sessionLabel, sessionID: sessionID,
-            joinMode: joinMode, kind: kind, socketPath: socketPath, instanceID: instanceID, restoring: saved)
+            joinMode: joinMode, kind: kind, socketPath: socketPath, instanceID: instanceID, hostLabel: hostLabel, restoring: saved)
     }
 
     /// Auto-start hook for connections whose profile opens Rex.

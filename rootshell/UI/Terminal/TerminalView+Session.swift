@@ -799,7 +799,8 @@ extension Ghostty.TerminalView {
                         let target = RexEndpoint.target(ssh: self.connectionConfig.underlyingSSHConfig,
                                                         kind: session.rexKind, socketPath: session.rexSocketPath)
                         return RexController.reusableController(
-                            for: target, on: current, instanceID: session.rexInstanceID) != nil
+                            for: target, on: current, instanceID: session.rexInstanceID,
+                            hostLabel: session.rexHostLabel) != nil
                     }
                     result = SessionDiscoveryResult(
                         sessions: sessions,
@@ -1152,7 +1153,8 @@ extension Ghostty.TerminalView {
             // and the chosen session's windows open as tabs.
             if allowsHerdrControlDiscoveryAttach {
                 startRex(sessionLabel: nil, sessionID: session.rexSessionID,
-                         kind: session.rexKind, socketPath: session.rexSocketPath, instanceID: session.rexInstanceID)
+                         kind: session.rexKind, socketPath: session.rexSocketPath, instanceID: session.rexInstanceID,
+                         hostLabel: session.rexHostLabel)
             }
             dismissSessionDiscovery()
             return

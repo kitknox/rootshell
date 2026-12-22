@@ -42,7 +42,7 @@ nonisolated enum RexServerKind: String, Codable, Hashable, Sendable, CaseIterabl
         switch self {
         case .rootplex: return #"_rex=$(command -v rootplex 2>/dev/null) || _rex=""; "#
         case .rex:
-            return #"_rex=$(command -v rex 2>/dev/null) || _rex=""; if [ -z "$_rex" ] && [ "$(uname -s)" = Darwin ]; then _rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"; fi; "#
+            return #"_rex=$(command -v rex 2>/dev/null) || _rex=""; if [ -z "$_rex" ] && [ "$(uname -s)" = Darwin ]; then _rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"; [ -x "$_rex" ] || _rex="/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"; fi; "#
         }
     }
 
