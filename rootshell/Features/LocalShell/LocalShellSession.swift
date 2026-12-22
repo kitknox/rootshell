@@ -724,9 +724,12 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         // Kill any running ios_system command to unblock commandQueue.
         // Without this, commandQueue.sync{} deadlocks when an interactive
         // command (vim, less, joe, etc.) is blocked waiting for user input.
-        let cmdToKill: OpaquePointer? = pidLock.withLock { currentCommand }
-        if let cmd = cmdToKill {
-            ios_command_kill(cmd)
+        // Kill under pidLock: the owner clears currentCommand under it before
+        // releasing the handle.
+        pidLock.withLock {
+            if let cmd = currentCommand {
+                ios_command_kill(cmd)
+            }
         }
 
         // Close stdin write end to ensure the command isn't blocked on stdin read.
