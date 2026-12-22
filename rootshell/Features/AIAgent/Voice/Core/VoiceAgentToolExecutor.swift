@@ -98,6 +98,12 @@ final class VoiceAgentToolExecutor {
             return "Error: No active terminal"
         }
 
+        // Voice keeps running under the lock screen via background audio, where
+        // rendering the hierarchy can get the app killed (0x2BAD45EC).
+        guard !Ghostty.isSecureDrawProhibitedAtomic else {
+            return "Error: Screenshots are unavailable while the app is locked or in the background. Use get_scrollback instead."
+        }
+
         let renderer = UIGraphicsImageRenderer(bounds: terminal.bounds)
         let image = renderer.image { _ in
             terminal.drawHierarchy(in: terminal.bounds, afterScreenUpdates: true)
