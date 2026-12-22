@@ -136,7 +136,7 @@ enum GitGrep: GitWorkingDirectorySubcommand {
             var printed = -1
             for hit in hits {
                 let start = max(hit - before, printed + 1, 0)
-                let end = min(hit + after, lines.count - 1)
+                let end = hit + min(after, lines.count - 1 - hit)
                 if (before > 0 || after > 0), printed >= 0, start > printed + 1 { out.line(GitStyle.fg(GitStyle.cyan, "--")) }
                 guard start <= end else { continue }
                 for number in start...end {

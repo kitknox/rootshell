@@ -197,7 +197,7 @@ enum GitBlame: GitWorkingDirectorySubcommand {
         }
 
         let long = parsed.has("l")
-        let hashLength = long ? 40 : max(Int(parsed.value("abbrev") ?? "") ?? 7, 4) + 1
+        let hashLength = long ? 40 : min(max(Int(parsed.value("abbrev") ?? "") ?? 7, 4), 39) + 1
         let dateStyle = try parsed.value("date").map { try GitDate.Style($0) } ?? GitDate.Style(mode: .iso)
         let showName = parsed.has("show-name") || rows.contains { row in
             row.hunk.orig_path.map { String(cString: $0) != path } ?? false
