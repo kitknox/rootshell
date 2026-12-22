@@ -17,6 +17,8 @@ extension TabModel {
         !isMultiplexerWindow || (focusedTerminal != nil && !isHerdrCoreWindow)
     }
 
+    var holdsLocalPanes: Bool { splitTree.contains { $0 is any ConnectionPane } }
+
     /// Server snapshots and focus echoes must leave a surviving local pane in focus.
     var hasFocusedLocalPane: Bool {
         guard let focusedPane, focusedPane is any ConnectionPane else { return false }

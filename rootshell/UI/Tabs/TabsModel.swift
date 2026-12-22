@@ -432,10 +432,14 @@ final class TabModel: Identifiable {
             return storedTree
         }
         set {
+            let heldLocalPanes = isHerdrWindow && storedTree.contains { $0 is any ConnectionPane }
             withMutation(keyPath: \.splitTree) {
                 storedTree = newValue
                 groupingRevision &+= 1
                 AgentAttentionCenter.shared.topologyDidChange()
+            }
+            if heldLocalPanes, !newValue.contains(where: { $0 is any ConnectionPane }) {
+                HerdrController.controller(forTab: self)?.localPanesDidClose()
             }
         }
     }

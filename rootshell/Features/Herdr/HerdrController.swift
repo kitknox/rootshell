@@ -54,7 +54,7 @@ final class HerdrController {
 
     let gatewayUUID: UUID
     private(set) weak var gateway: Ghostty.TerminalView?
-    private weak var weakTabsModel: TabsModel?
+    private(set) weak var weakTabsModel: TabsModel?
     var tabsModel: TabsModel {
         guard let model = weakTabsModel else {
             preconditionFailure("HerdrController.tabsModel accessed after its TabsModel was released")
@@ -77,6 +77,8 @@ final class HerdrController {
     private(set) var streamGeneration = UUID()
     var topologyRefreshTask: Task<Void, Never>?
     var topologyRefreshWanted = false
+    /// `tab.created` arrived before this stream's snapshot was applied.
+    private var tabCreatedWhileOpening = false
     private(set) var bootId: String?
     private(set) var serverVersion: String?
     private(set) var serverPid: Int?
@@ -479,6 +481,7 @@ final class HerdrController {
             let generation = UUID()
             resetPushRouteIdentity()
             streamGeneration = generation
+            tabCreatedWhileOpening = false
             let router = HerdrOutputRouter()
             self.router = router
             let gatewayUUID = self.gatewayUUID
@@ -589,11 +592,13 @@ final class HerdrController {
                 takeoverRequested.removeAll()
                 Self.logger.info("herdr server restarted (boot \(previousBoot) -> \(opened.boot_id)); rebuilding")
             }
+            if resolveDuplicateGateways() { return }
             isActive = true
             connectionError = nil
             link.confirm()
             refreshPushRouteIdentity()
             applySnapshot(snapshot, preservingAgentUpdatesAfter: statusRevision, directoryToken: directoryToken)
+            if tabCreatedWhileOpening { refreshTopology() }
             subscribeAgentStatus()
             // Optional additions must not make an older control server fail
             // its otherwise compatible topology subscription handshake.
@@ -875,7 +880,7 @@ final class HerdrController {
         gatewayTabID.flatMap { tabsModel.tab(withID: $0) }?.isHiddenTmuxWindow == true
     }
 
-    private var firstVisibleWindowTab: TabModel? {
+    var firstVisibleWindowTab: TabModel? {
         let mine = Set(tabs.values.map(\.id))
         return tabsModel.tabs.first { mine.contains($0.id) && !$0.isHiddenTmuxWindow }
     }
@@ -1148,6 +1153,12 @@ final class HerdrController {
         case .paneMoved(let moved):
             paneDidMove(moved)
         case .tabCreated(let tab):
+            // Until the snapshot settles which gateway keeps the session, a tab
+            // here could double one another gateway already shows.
+            guard isActive else {
+                tabCreatedWhileOpening = true
+                break
+            }
             ensureTab(tab)
             reorderTabs()
             refreshTopology()
