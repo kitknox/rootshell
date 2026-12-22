@@ -11,9 +11,10 @@ enum GitClone: GitProgressSubcommand {
             Clone a repository into a new directory\r
         \r
         Options:\r
-            -b, --branch <name>  Check out <name> instead of the remote's HEAD\r
+            -b, --branch <name>  Check out a branch or tag\r
             -o, --origin <name>  Use <name> instead of 'origin' for the remote\r
             --depth <n>          Shallow clone with <n> commits of history\r
+            --filter=blob:none   Accepted with a full object transfer on iOS\r
             --bare               Create a bare repository\r
             -n, --no-checkout    Don't check out a working tree\r
             --no-tags            Don't fetch tags\r
@@ -41,7 +42,13 @@ enum GitClone: GitProgressSubcommand {
         progressDefault: Bool
     ) throws -> Int32 {
         let parsed = try options.parse(args)
-        for unsupported in ["mirror", "filter", "sparse"] where parsed.has(unsupported) {
+        // libgit2 cannot lazily fetch missing blobs. Preserve the selected
+        // branch and history and fetch its blobs, as a non-filtering remote does.
+        let filters = parsed.values("filter")
+        if !filters.isEmpty && filters != ["blob:none"] {
+            throw GitError.invalidArguments("git clone supports only --filter=blob:none with a full transfer")
+        }
+        for unsupported in ["mirror", "sparse"] where parsed.has(unsupported) {
             throw GitError.invalidArguments("git clone --\(unsupported) is not supported in this build")
         }
         var progress = GitProgressControl()
@@ -62,6 +69,7 @@ enum GitClone: GitProgressSubcommand {
         // Resolve against the shell directory, not the process's.
         let base = GitDiagnostics.workingDirectory ?? FileManager.default.currentDirectoryPath
         let destination = path.hasPrefix("/") ? path : (base as NSString).appendingPathComponent(path)
+        let existed = FileManager.default.fileExists(atPath: destination)
         if let existing = try? FileManager.default.contentsOfDirectory(atPath: destination), !existing.isEmpty {
             throw GitError.invalidArguments("destination path '\(path)' already exists and is not an empty directory.")
         }
@@ -75,6 +83,9 @@ enum GitClone: GitProgressSubcommand {
         }
 
         if !progress.quiet {
+            if !filters.isEmpty {
+                statusOutput("warning: partial clone is unavailable, fetching all blobs\r\n")
+            }
             statusOutput(bare ? "Cloning into bare repository '\(path)'...\r\n" : "Cloning into '\(path)'...\r\n")
         }
 
@@ -106,22 +117,29 @@ enum GitClone: GitProgressSubcommand {
         var newRepo: OpaquePointer?
         let branch = parsed.value("branch")
         let origin = parsed.value("origin")
-        let result: Int32 = (branch ?? "").withCString { branchName in
-            (origin ?? "origin").withCString { originName in
-                if branch != nil { cloneOpts.checkout_branch = branchName }
-                // libgit2 names the remote "origin" unless a callback creates another.
-                _ = originName
-                return git_clone(&newRepo, source, destination, &cloneOpts)
-            }
+        // libgit2's checkout_branch only accepts remote branch names. Fetch
+        // once, then resolve -b against branches first and tags second.
+        var checkout = cloneOpts.checkout_opts
+        if branch != nil {
+            cloneOpts.checkout_opts.checkout_strategy = GIT_CHECKOUT_NONE.rawValue
         }
-        reporter.finish()
+        defer { reporter.finish() }
+        let result = git_clone(&newRepo, source, destination, &cloneOpts)
         defer { git_repository_free(newRepo) }
         guard result == 0 else {
-            // Don't leave a half-made directory behind.
-            if (try? FileManager.default.contentsOfDirectory(atPath: destination)) != nil {
-                try? FileManager.default.removeItem(atPath: destination)
-            }
+            // libgit2 cleans up its own failed clone.
             throw GitRemoteSupport.transportFailure(url)
+        }
+        if let branch, let newRepo {
+            do {
+                try selectReference(branch, repo: newRepo)
+                if !bare && !parsed.has("no-checkout") {
+                    try lg2Check(git_checkout_head(newRepo, &checkout), "failed to check out '\(branch)'")
+                }
+            } catch {
+                if !existed { try? FileManager.default.removeItem(atPath: destination) }
+                throw error
+            }
         }
         if let origin, origin != "origin", let newRepo {
             var problems = git_strarray()
@@ -132,6 +150,35 @@ enum GitClone: GitProgressSubcommand {
             statusOutput("warning: You appear to have cloned an empty repository.\r\n")
         }
         return 0
+    }
+
+    private static func selectReference(_ name: String, repo: OpaquePointer) throws {
+        var ref: OpaquePointer?
+        var commit: OpaquePointer?
+        defer {
+            git_object_free(commit)
+            git_reference_free(ref)
+        }
+        let remote = "origin/\(name)"
+        let lookup = git_reference_lookup(&ref, repo, "refs/remotes/\(remote)")
+        if lookup == GIT_ENOTFOUND.rawValue {
+            try lg2Check(git_reference_lookup(&ref, repo, "refs/tags/\(name)"),
+                         "remote branch or tag '\(name)' not found")
+            try lg2Check(git_reference_peel(&commit, ref, GIT_OBJECT_COMMIT), "tag does not point to a commit")
+            try lg2Check(git_repository_set_head_detached(repo, git_object_id(commit)), "failed to check out tag")
+            return
+        }
+        try lg2Check(lookup, "failed to read remote branch")
+        try lg2Check(git_reference_peel(&commit, ref, GIT_OBJECT_COMMIT), "failed to read branch")
+        var local: OpaquePointer?
+        defer { git_reference_free(local) }
+        // The default branch may already exist after git_clone.
+        if git_reference_lookup(&local, repo, "refs/heads/\(name)") == GIT_ENOTFOUND.rawValue {
+            try lg2Check(git_branch_create(&local, repo, name, commit, 0), "failed to create branch")
+        }
+        guard let local else { throw GitError.invalidArguments("Cannot open branch '\(name)'") }
+        try lg2Check(git_branch_set_upstream(local, remote), "failed to configure tracking branch")
+        try lg2Check(git_repository_set_head(repo, "refs/heads/\(name)"), "failed to select branch")
     }
 
     private static func defaultDirectory(from url: String) -> String? {

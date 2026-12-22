@@ -36,7 +36,7 @@ enum GitLog: GitWorkingDirectorySubcommand {
     private static let options = GitOptions(GitHistoryQuery.optionSpec + GitDiffOptions.optionSpec + [
         "oneline", "pretty=?", "format=", "abbrev-commit", "no-abbrev-commit", "abbrev=?", "no-abbrev",
         "decorate=?", "no-decorate", "date=", "relative-date", "graph", "no-graph", "full-diff", "m", "c",
-        "cc", "source", "show-signature", "no-notes", "notes=?", "g|walk-reflogs", "L=", "no-mailmap",
+        "cc", "source", "show-signature", "no-show-signature", "no-notes", "notes=?", "g|walk-reflogs", "L=", "no-mailmap",
         "use-mailmap", "mailmap", "no-expand-tabs", "expand-tabs=?", "no-color", "color=?", "h",
     ], numeric: "max-count")
 

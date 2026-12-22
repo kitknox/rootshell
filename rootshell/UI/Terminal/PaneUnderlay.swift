@@ -75,6 +75,13 @@ extension Ghostty.TerminalView {
         let override = rgb == configured ? nil : rgb
         guard override != programBackgroundRGB else { return }
         programBackgroundRGB = override
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        // OSC 11 overrides can change the background without a mode 2031
+        // scheme event. Let Neovim query this pane and honor user settings.
+        if let local = session as? LocalShellSession {
+            NeovimCommand.backgroundChanged(IOSSystemSessionKey.key(for: local.sessionID))
+        }
+        #endif
         NotificationCenter.default.post(name: .terminalPaneBackgroundDidChange, object: self)
     }
 

@@ -19,6 +19,7 @@ nonisolated struct LocalShellProcess: Sendable {
 
     func run(
         argv: [String], cwd: String? = nil, stdin: Data? = nil,
+        stream: ShellInput? = nil, exports: [String: String] = [:],
         stdout: @escaping @Sendable (Data) -> Void,
         stderr: @escaping @Sendable (Data) -> Void
     ) async throws -> Int32 {
@@ -38,7 +39,7 @@ nonisolated struct LocalShellProcess: Sendable {
         }
 
         let token = CancellationToken()
-        let io = ShellCommandIO(stdin: stdin.map(ShellInput.init), stdout: stdout, stderr: stderr,
+        let io = ShellCommandIO(stdin: stream ?? stdin.map(ShellInput.init), stdout: stdout, stderr: stderr,
                                 isCancelled: { token.isCancelled })
         let invocation = Invocation(token: token, ssh: ssh)
         let status: Int32 = await withTaskCancellationHandler {
@@ -46,7 +47,7 @@ nonisolated struct LocalShellProcess: Sendable {
                 // ShellInterpreter and the C pipe pump are blocking. Never
                 // run them on the main actor or Swift's cooperative pool.
                 DispatchQueue.global(qos: .userInitiated).async {
-                    let status = invocation.run(argv, sessionID: sessionID, directory: directory, io: io)
+                    let status = invocation.run(argv, sessionID: sessionID, directory: directory, io: io, exports: exports)
                     continuation.resume(returning: status)
                 }
             }
@@ -55,6 +56,12 @@ nonisolated struct LocalShellProcess: Sendable {
         }
         try Task.checkCancellation()
         return status
+    }
+
+    static func canRun(_ name: String) -> Bool {
+        !Invocation.interactive.contains(name) && (ShellBuiltins.lookup(name) != nil
+            || Invocation.shells.contains(name) || Invocation.native.contains(name)
+            || (commandsAsArray() as? [String])?.contains(name) == true)
     }
 
     private struct Invocation: Sendable {
@@ -71,7 +78,7 @@ nonisolated struct LocalShellProcess: Sendable {
         #endif
         static let baseCommands: Set<String> = ["ssh", "scp", "ping", "ping6", "command", "which", "help"]
         static let interactive: Set<String> = [
-            "merry", "vim", "vi", "joe", "less", "hx", "rf", "mosh", "roam", "tssh", "trzsz",
+            "merry", "vim", "nvim", "vi", "joe", "less", "hx", "rf", "mosh", "roam", "tssh", "trzsz",
             "sftp", "ssh-copy-id", "editrc", "editprompt", "reset", "clear", "say"
         ]
 

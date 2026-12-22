@@ -205,7 +205,12 @@ extension LocalShellSession {
             // redirections, pre-command assignments) fall through to the full
             // interpreter, which handles them natively.
             let trimmedForExpansion = command.trimmingCharacters(in: .whitespaces)
-            if Self.commandHasShellExpansion(trimmedForExpansion) {
+            #if os(iOS)
+            let expandEditor = trimmedForExpansion.split(whereSeparator: \.isWhitespace).first == "nvim" && NeovimCommand.available
+            #else
+            let expandEditor = false
+            #endif
+            if expandEditor || Self.commandHasShellExpansion(trimmedForExpansion) {
                 // Block line-editor input while substitutions run — matches
                 // the other interpreter-backed paths (see executeInteractiveScript).
                 sessionMode = .scriptRunning
@@ -1304,6 +1309,22 @@ extension LocalShellSession {
         // expanded command name resolves to one, we MUST NOT route to ios_system
         // via a rebuilt string (it would become "command not found").
         let resolvesToFunction = sharedShellEnvironment.getFunction(commandName) != nil
+        #if os(iOS)
+        if !resolvesToFunction, commandName == "nvim", NeovimCommand.available {
+            Task { @MainActor [weak self] in
+                await publishedThrowaway.value
+                guard let self, self.isRunning else { return }
+                self.activeShellInterpreter = nil
+                self.sessionMode = .localShell
+                self.scriptCancellationToken.reset()
+                self.onTitleChange?(String(command.prefix(30)))
+                self.commandQueue.async { [weak self] in
+                    self?.runExternalCommand(command, editorArguments: argv)
+                }
+            }
+            return
+        }
+        #endif
 
         // Non-native commands (shell functions, ios_system externals, builtins)
         // are safely handled by the full interpreter, which dispatches builtins

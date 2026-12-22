@@ -40,6 +40,12 @@ extension LocalShellSession {
         let arrowDesc = String(localized: "Navigate command history", comment: "Help: Up/Down description")
         let footer = String(localized: "For command-specific help, try: <command> --help or <command> -h", comment: "Help: footer tip")
         let vimDesc = String(localized: "Full-featured text editor", comment: "Help: vim description")
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        let nvimDesc = String(localized: "Neovim text editor with Lua support", comment: "Help: nvim description")
+        let nvimEntry = NeovimCommand.available ? "\n  nvim      - \(nvimDesc)" : ""
+        #else
+        let nvimEntry = ""
+        #endif
         let hxDesc = String(localized: "Helix modal text editor", comment: "Help: hx (Helix) description")
         let rfDesc = String(localized: "TUI file browser (miller columns)", comment: "Help: rf description")
         let devToolsHeader = String(localized: "Developer Tools:", comment: "Help: developer tools section header")
@@ -73,7 +79,7 @@ extension LocalShellSession {
   chmod, chown, chflags, readlink
 
 \(textEditorsHeader)
-  vim, vi   - \(vimDesc)
+  vim, vi   - \(vimDesc)\(nvimEntry)
   hx        - \(hxDesc)
   rf        - \(rfDesc)
 
