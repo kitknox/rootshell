@@ -69,9 +69,11 @@ brew install --cask rootshell
 
 ### Updating the standalone Mac app
 
-Open **Settings → General → Software Updates** to see the installed build and when rootshell last checked. By default, **Notify Me** checks daily while the app is running and asks before downloading. Choose **Install on Quit** to download updates in the background and install them when you next quit rootshell. Some updates require approval. Choose **Off** for manual checks only.
+Open **Settings → General → Software Updates** to see the installed build, the last check and the next scheduled check. By default, **Notify Me** checks daily while rootshell is running and asks before downloading. Choose **Off** for manual checks only.
 
-If you keep terminals open for days, use **Review Update…** in the rootshell menu to see a pending update without quitting. You can finish your work before restarting.
+Choosing **Install on Quit** starts a check right away. With this setting on, **Check for Updates…** also downloads eligible updates in the background. If an update needs your approval, choose **Review Update…** in the rootshell menu.
+
+Once you see **Ready to Install on Quit**, finish your work and quit rootshell with **⌘Q** to install the update. Closing a window can leave rootshell running. To restart right away, choose **Install and Relaunch…** and confirm in the dialog.
 
 ## Key Features
 

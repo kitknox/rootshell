@@ -1298,9 +1298,9 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("updates-automatic", String(localized: "Automatic Updates"), in: .softwareUpdates, icon: "arrow.down.app",
                 keywords: ["automatically check for updates", "download and install", "notify me", "install on quit"]),
             row("updates-interval", String(localized: "Check Interval"), in: .softwareUpdates, icon: "calendar.badge.clock",
-                keywords: ["schedule", "frequency", "hourly", "daily", "weekly"]),
+                keywords: ["schedule", "frequency", "hourly", "daily", "weekly", "next check"]),
             row("updates-check-now", String(localized: "Check for Updates…"), in: .softwareUpdates, icon: "arrow.clockwise.circle",
-                keywords: ["check now", "review update", "try again"]),
+                keywords: ["check now", "review update", "download update", "install and relaunch", "approval", "try again"]),
         ]
     }
 }

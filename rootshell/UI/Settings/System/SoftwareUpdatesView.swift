@@ -12,11 +12,13 @@ struct SoftwareUpdatesLink: View {
 
     private var summary: String {
         switch updates.status {
+        case .checking: String(localized: "Checking for Updates…")
         case .available: String(localized: "Update Available")
+        case .needsApproval: String(localized: "Approval Required")
         case .preparing: String(localized: "Preparing Update…")
-        case .readyOnQuit: String(localized: "Ready to Install")
+        case .readyOnQuit: String(localized: "Ready to Install on Quit")
         case .failed: String(localized: "Update Failed")
-        case .idle, .upToDate: updates.automaticUpdates.displayName
+        case .idle, .upToDate, .noUpdateFound: updates.automaticUpdates.displayName
         }
     }
 
@@ -60,10 +62,29 @@ struct SoftwareUpdatesView: View {
                 }
                 .themedRow()
 
-                updateAction
+                if updates.automaticUpdates != .off, let date = updates.nextUpdateCheckDate,
+                   date > Date.now, updates.status.canPrepare {
+                    LabeledContent("Next Check") {
+                        Text(date, format: .dateTime.month().day().hour().minute())
+                    }
+                    .themedRow()
+                }
+
+                if !updates.status.isWorking || updates.canCheckForUpdates {
+                    updateAction
+                }
+                if case .noUpdateFound = updates.status {
+                    Button("Check Again, Including Skipped Updates…") {
+                        updates.checkForUpdates(includingSkipped: true)
+                    }
+                    .disabled(!updates.canCheckForUpdates)
+                    .themedRow()
+                }
             } footer: {
                 if case .readyOnQuit = updates.status {
-                    Text("This update will install when you quit rootshell. Changing Automatic Updates only affects future updates.")
+                    Text("Quit rootshell (⌘Q) to install. Closing a window can leave the app running. Changing Automatic Updates only affects future updates.")
+                } else if case .needsApproval = updates.status {
+                    Text("The update has downloaded. Review it to approve installation.")
                 }
             }
 
@@ -98,7 +119,7 @@ struct SoftwareUpdatesView: View {
                 case .notify:
                     Text("rootshell checks for updates while it’s open and asks before downloading them.")
                 case .installOnQuit:
-                    Text("Updates download in the background and install when you quit rootshell. Some updates require approval.")
+                    Text("Turn this on to check now and download updates in the background. Some updates need approval.")
                 }
             }
         }
@@ -112,16 +133,11 @@ struct SoftwareUpdatesView: View {
             updates.checkForUpdates()
         } label: {
             HStack(spacing: 12) {
-                if case .preparing = updates.status, !updates.canCheckForUpdates {
-                    ProgressView().controlSize(.small)
-                    Text("Preparing Update…")
+                SettingsIcon(systemName: "arrow.clockwise.circle")
+                if case .failed = updates.status {
+                    Text("Try Again…")
                 } else {
-                    SettingsIcon(systemName: "arrow.clockwise.circle")
-                    if case .failed = updates.status {
-                        Text("Try Again…")
-                    } else {
-                        Text(updates.status.actionTitle)
-                    }
+                    Text(updates.actionTitle)
                 }
             }
         }
@@ -134,13 +150,22 @@ struct SoftwareUpdatesView: View {
         switch updates.status {
         case .idle:
             EmptyView()
+        case .checking:
+            progressRow("Checking for Updates…")
+        case .noUpdateFound(let message):
+            Text(message)
+                .themedRow()
         case .upToDate:
             Label("rootshell is up to date", systemImage: "checkmark.circle")
                 .themedRow()
-        case .available(let version), .preparing(let version):
+        case .available(let version, _):
             versionRow("Update Available", version: version)
+        case .preparing(let version):
+            progressRow("Preparing Update…", version: version)
+        case .needsApproval(let version):
+            versionRow("Approval Required", version: version)
         case .readyOnQuit(let version):
-            versionRow("Ready to Install", version: version)
+            versionRow("Ready to Install on Quit", version: version)
         case .failed(let message):
             VStack(alignment: .leading, spacing: 6) {
                 Label("Update Failed", systemImage: "exclamationmark.triangle")
@@ -151,6 +176,18 @@ struct SoftwareUpdatesView: View {
             }
             .themedRow()
         }
+    }
+
+    private func progressRow(_ title: LocalizedStringKey, version: String? = nil) -> some View {
+        LabeledContent {
+            if let version, !screenshotMode { Text(version) }
+        } label: {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(title)
+            }
+        }
+        .themedRow()
     }
 
     private func versionRow(_ title: LocalizedStringKey, version: String) -> some View {

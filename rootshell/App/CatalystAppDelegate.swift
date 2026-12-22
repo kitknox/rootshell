@@ -543,7 +543,10 @@ extension UIApplication {
     #if STANDALONE
     @objc func ghostty_checkForUpdates(_ sender: Any?) {
         Task { @MainActor in
-            UpdateManager.shared.checkForUpdates()
+            let updates = UpdateManager.shared
+            // A background check has no Sparkle progress window.
+            if updates.shouldPrepareUpdate { SettingsWindowController.shared.show(.softwareUpdates) }
+            updates.checkForUpdates()
         }
     }
     #endif
@@ -581,9 +584,10 @@ class CatalystAppDelegate: AppDelegate {
         updates.start()
         // Coalesce the quick availability changes while Sparkle probes for
         // an existing installation and schedules the next check.
-        updateMenuObserver = updates.$status.map(\.actionTitle)
-            .combineLatest(updates.$canCheckForUpdates)
+        updateMenuObserver = updates.$status
+            .combineLatest(updates.$canCheckForUpdates, updates.$automaticUpdates)
             .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
+            .map { _ in (updates.actionTitle, updates.canCheckForUpdates) }
             .removeDuplicates { $0 == $1 }
             .sink { _ in UIMenuSystem.main.setNeedsRebuild() }
 
@@ -1053,7 +1057,7 @@ class CatalystAppDelegate: AppDelegate {
             options: .displayInline,
             children: [
                 UICommand(
-                    title: updates.status.actionTitle,
+                    title: updates.actionTitle,
                     action: #selector(UIApplication.ghostty_checkForUpdates(_:)),
                     attributes: updates.canCheckForUpdates ? [] : .disabled
                 )
