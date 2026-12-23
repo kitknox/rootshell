@@ -31,7 +31,6 @@ nonisolated extension ThemeRoomPainter {
         wire.addLine(to: CGPoint(x: outer.maxX - 10, y: outer.minY))
         c.stroke(wire, with: solid(p.foreground, 0.3), lineWidth: 0.35)
         c.fill(circle(hook, 0.9), with: solid(brass))
-        wallShadow(&c, outer, radius: 0.6, opacity: night ? 0.5 : 0.3)
 
         // Mitered molding, each side catching its own light.
         let o = (tl: CGPoint(x: outer.minX, y: outer.minY), tr: CGPoint(x: outer.maxX, y: outer.minY),
@@ -336,7 +335,6 @@ nonisolated extension ThemeRoomPainter {
 
     /// Clear acrylic on four standoffs, for a neon sign to sit on.
     private func drawSignPlate(_ c: inout GraphicsContext, _ plate: CGRect, tint: Double) {
-        wallShadow(&c, plate, radius: 3, opacity: night ? 0.3 : 0.14)
         c.fill(rounded(plate, 3), with: solid(night ? .black : .white, tint))
         c.stroke(rounded(plate.insetBy(dx: 0.2, dy: 0.2), 2.8), with: .color(.white.opacity(night ? 0.16 : 0.8)), lineWidth: 0.4)
         for corner in [CGPoint(x: plate.minX + 2.6, y: plate.minY + 2.6), CGPoint(x: plate.maxX - 2.6, y: plate.minY + 2.6),
@@ -365,8 +363,6 @@ nonisolated extension ThemeRoomPainter {
     private func drawNeon(_ c: inout GraphicsContext, _ frame: CGRect) {
         let flicker = reduceMotion ? 1 : (fract(time / 4.7) < 0.03 ? 0.4 : 1)
         drawSignPlate(&c, frame.insetBy(dx: -3, dy: -4), tint: night ? 0.22 : 0.3)
-        spill(&c, CGPoint(x: frame.midX + 6, y: frame.midY), 44, p.magenta, 0.26 * flicker)
-        spill(&c, CGPoint(x: frame.minX + 10, y: frame.midY), 26, p.yellow, 0.2 * flicker)
         // A lightning bolt beside a sine squiggle.
         var bolt = Path()
         bolt.move(to: CGPoint(x: frame.minX + 14, y: frame.minY + 2))
@@ -388,7 +384,6 @@ nonisolated extension ThemeRoomPainter {
         let tube = p.cursor.mix(p.cyan, 0.3)
         let flicker = reduceMotion ? 1 : (fract(time / 6.3) < 0.025 ? 0.35 : 0.92 + 0.08 * sin(time * 9))
         drawSignPlate(&c, CGRect(x: center.x - 22, y: center.y - 20, width: 44, height: 40), tint: night ? 0.3 : 0.1)
-        spill(&c, center, 42, tube, 0.3 * flicker)
         drawTube(&c, hashPath(center: center, size: 30), color: tube, strength: flicker, width: 2)
     }
 
@@ -396,7 +391,6 @@ nonisolated extension ThemeRoomPainter {
     /// of hours, minutes, and seconds, least significant bit at the bottom.
     private func drawBinaryClock(_ c: inout GraphicsContext, frame: CGRect) {
         let panel = frame.insetBy(dx: -2, dy: 0)
-        wallShadow(&c, panel, radius: 3, opacity: night ? 0.5 : 0.32)
         c.fill(rounded(panel, 3), with: vertical([PreviewRGB(0.13, 0.13, 0.16), PreviewRGB(0.07, 0.07, 0.09)], panel.minY, panel.maxY))
         c.stroke(rounded(panel.insetBy(dx: 0.6, dy: 0.6), 2.6), with: solid(p.trim.mix(.white, 0.15), 0.6), lineWidth: 0.8)
         c.fill(rounded(CGRect(x: panel.minX + 3, y: panel.minY + 1.2, width: panel.width - 6, height: 0.5), 0.25), with: .color(.white.opacity(0.18)))

@@ -14,10 +14,22 @@ nonisolated extension ThemeRoomPainter {
         let blink = !reduceMotion && (beat < 0.022 || (beat > 0.54 && beat < 0.565) || (beat > 0.59 && beat < 0.604))
         switch room.companion {
         case .none: return
-        case .cat: drawCat(&c, x: x, ground: ground, blink: blink)
+        case .cat:
+            // Drawn larger than life; this brings the ears to 18 inches beside the sofa.
+            var cat = c
+            cat.translateBy(x: x, y: ground)
+            cat.scaleBy(x: 0.7, y: 0.7)
+            cat.translateBy(x: -x, y: -ground)
+            drawCat(&cat, x: x, ground: ground, blink: blink)
         case .owl: drawOwl(&c, x: x, ground: ground, blink: blink)
         case .fishbowl: drawFishbowl(&c, x: x, ground: ground)
-        case .dog: drawGoldenRetriever(&c, x: x, ground: ground, blink: !reduceMotion && fract(time / 3.7) < 0.04)
+        case .dog:
+            guard let portrait = state.portrait else { return }
+            // The old companion's habits: a steady wag, a slow tilt of the head, panting, and a blink now and then.
+            let pose = reduceMotion ? RetrieverPortrait.Pose() : RetrieverPortrait.Pose(wag: -3 + 9 * sin(time * 5), tilt: 2.4 * sin(time * 0.8), pant: 0.5 + 0.5 * sin(time * 9), blink: fract(time / 3.7) < 0.04)
+            // Sitting, a female golden comes just short of the top of the sofa.
+            let height = 42 * (reduceMotion ? 1 : 1 + 0.006 * sin(time * 1.7)), width = height * RetrieverPortrait.size.width / RetrieverPortrait.size.height
+            portrait.draw(&c, in: CGRect(x: x - width * 0.42, y: ground - height + 0.6, width: width, height: height), pose: pose)
         case .fox: drawFox(&c, x: x, ground: ground, blink: blink)
         }
     }
@@ -27,7 +39,6 @@ nonisolated extension ThemeRoomPainter {
         let fur = p.isLight ? p.foreground.mix(p.background, 0.15) : PreviewRGB(0.95, 0.65, 0.35).mix(p.yellow, 0.3)
         let stripe = fur.mix(.black, 0.3), cream = fur.mix(.white, 0.5)
         let wag = reduceMotion ? 0 : sin(time * 1.6) * 5
-        groundShadow(&c, x: x + 2, y: ground + 0.2, width: 30, height: 5)
 
         // Ringed tail with a dark tip.
         var tail = Path()
@@ -114,7 +125,6 @@ nonisolated extension ThemeRoomPainter {
     private func drawOwl(_ c: inout GraphicsContext, x: Double, ground: Double, blink: Bool) {
         let wood = p.wood
         let turned = [wood.mix(.white, 0.12), wood.mix(.black, 0.42)]
-        groundShadow(&c, x: x, y: ground + 0.2, width: 22, height: 4)
         c.fill(Path(ellipseIn: CGRect(x: x - 7, y: ground - 2.6, width: 14, height: 3.6)), with: horizontal(turned, x - 7, x + 7))
         c.fill(Path(CGRect(x: x - 1, y: ground - 24, width: 2, height: 22.4)), with: horizontal(turned, x - 1, x + 1))
         c.fill(Path(ellipseIn: CGRect(x: x - 2.1, y: ground - 13.4, width: 4.2, height: 3.2)), with: horizontal(turned, x - 2.1, x + 2.1))
@@ -164,7 +174,6 @@ nonisolated extension ThemeRoomPainter {
     /// A goldfish bowl on a plinth.
     private func drawFishbowl(_ c: inout GraphicsContext, x: Double, ground: Double) {
         let wood = p.wood
-        groundShadow(&c, x: x, y: ground + 0.2, width: 26, height: 4.5)
         let plinth = CGRect(x: x - 8, y: ground - 19, width: 16, height: 19)
         c.fill(Path(plinth), with: horizontal([wood.mix(.black, 0.08), wood.mix(.black, 0.2), wood.mix(.black, 0.4)], plinth.minX, plinth.maxX))
         c.stroke(Path(plinth.insetBy(dx: 2.6, dy: 3.4)), with: .color(.black.opacity(0.22)), lineWidth: 0.4)
@@ -242,7 +251,6 @@ nonisolated extension ThemeRoomPainter {
         let coat = PreviewRGB(0.92, 0.48, 0.2).mix(p.red, 0.15)
         let cream = PreviewRGB(0.98, 0.95, 0.9), sock = PreviewRGB(0.24, 0.16, 0.13)
         let wag = reduceMotion ? 0 : sin(time * 1.3) * 3
-        groundShadow(&c, x: x + 4, y: ground + 0.2, width: 34, height: 5)
 
         let tip = pt(x + 16.5 + wag, ground - 14.5)
         var tail = Path()
@@ -292,169 +300,6 @@ nonisolated extension ThemeRoomPainter {
         portrait.fill(circle(pt(head.x - 0.3, head.y + 4.9), 0.3), with: .color(.white.opacity(0.5)))
         for side in [-1.0, 1.0] {
             drawEye(&portrait, at: pt(head.x + side * 3.1, head.y - 1.9), radius: 1.4, iris: PreviewRGB(0.78, 0.5, 0.12), blink: blink)
-        }
-    }
-
-    /// A golden retriever sitting up: broad head with close-hung ears, a long
-    /// muzzle, thick ruff, feathered legs and plumed tail, and a collar tag.
-    private func drawGoldenRetriever(_ c: inout GraphicsContext, x: Double, ground: Double, blink: Bool) {
-        // Drawn around the dog's spot, a size up; retrievers are big dogs.
-        var dog = c
-        dog.translateBy(x: x, y: ground)
-        dog.scaleBy(x: 1.15, y: 1.15)
-        let coat = PreviewRGB(0.88, 0.64, 0.37).mix(p.yellow, 0.06)
-        let cream = PreviewRGB(0.97, 0.89, 0.72)
-        let shade = PreviewRGB(0.7, 0.46, 0.23)
-        let ruff = coat.mix(cream, 0.2)
-        let wag = reduceMotion ? 0 : sin(time * 5)
-
-        // Soft wisps along a to b, pointing to its clockwise side.
-        func fringe(_ a: CGPoint, _ b: CGPoint, count: Int, depth: Double) -> Path {
-            let dx = (b.x - a.x) / Double(count), dy = (b.y - a.y) / Double(count)
-            let length = max(0.001, hypot(dx, dy))
-            let nx = -dy / length * depth, ny = dx / length * depth
-            var path = Path()
-            path.move(to: a)
-            for index in 0..<count {
-                let s = CGPoint(x: a.x + dx * Double(index), y: a.y + dy * Double(index))
-                path.addQuadCurve(to: CGPoint(x: s.x + dx * 0.6 + nx, y: s.y + dy * 0.6 + ny),
-                                  control: CGPoint(x: s.x + nx * 1.1, y: s.y + ny * 1.1))
-                path.addQuadCurve(to: CGPoint(x: s.x + dx, y: s.y + dy),
-                                  control: CGPoint(x: s.x + dx * 1.05 + nx * 0.7, y: s.y + dy * 1.05 + ny * 0.7))
-            }
-            path.closeSubpath()
-            return path
-        }
-
-        dog.fill(Path(ellipseIn: CGRect(x: -11, y: -1.4, width: 30, height: 3.2)), with: .color(.black.opacity(0.18)))
-
-        // Plumed tail sweeping out behind the haunch, feathered underneath.
-        let tip = CGPoint(x: 19 + wag * 1.5, y: -10 - wag * 1.5)
-        var tail = Path()
-        tail.move(to: CGPoint(x: 6, y: -3))
-        tail.addQuadCurve(to: tip, control: CGPoint(x: 16, y: -1))
-        tail.addQuadCurve(to: CGPoint(x: 7, y: -8), control: CGPoint(x: 12 + wag * 0.5, y: -11))
-        tail.closeSubpath()
-        let plume = cream.mix(coat, 0.25)
-        dog.fill(tail, with: .linearGradient(Gradient(colors: [coat.color(), plume.color()]),
-                                             startPoint: CGPoint(x: 6, y: 0), endPoint: tip))
-        dog.fill(fringe(CGPoint(x: 9, y: -1.4), CGPoint(x: tip.x - 1, y: tip.y + 1.6), count: 4, depth: 1.6), with: .color(plume.color()))
-
-        // Haunch and body.
-        dog.fill(Path(ellipseIn: CGRect(x: 1, y: -13, width: 13, height: 13)), with: .color(shade.mix(coat, 0.45).color()))
-        let body = CGRect(x: -9, y: -24, width: 18, height: 24)
-        dog.fill(Path(ellipseIn: body), with: .linearGradient(Gradient(colors: [coat.color(), shade.mix(coat, 0.4).color()]),
-                                                           startPoint: CGPoint(x: body.minX, y: 0), endPoint: CGPoint(x: body.maxX, y: 0)))
-
-        // Thick ruff around the neck, falling in wisps over the chest.
-        dog.fill(Path(ellipseIn: CGRect(x: -9.5, y: -27, width: 19, height: 16)), with: .color(ruff.color()))
-        dog.fill(fringe(CGPoint(x: -7.5, y: -12.8), CGPoint(x: 7.5, y: -12.8), count: 5, depth: 2.4), with: .color(ruff.color()))
-        var waves = Path()
-        for (fx, fy) in [(-6.0, -19.5), (4.0, -20.0), (-5.0, -15.0), (3.5, -15.5), (0.5, -21.0)] {
-            waves.move(to: CGPoint(x: fx, y: fy))
-            waves.addQuadCurve(to: CGPoint(x: fx + 1.2, y: fy + 2.4), control: CGPoint(x: fx + 1.6, y: fy + 0.8))
-        }
-        dog.stroke(waves, with: .color(shade.color(0.3)), style: StrokeStyle(lineWidth: 0.4, lineCap: .round))
-        var streak = Path()
-        streak.move(to: CGPoint(x: 0.4, y: -12))
-        streak.addQuadCurve(to: CGPoint(x: 1, y: -6), control: CGPoint(x: 2, y: -9))
-        streak.addQuadCurve(to: CGPoint(x: 0.4, y: -12), control: CGPoint(x: -0.4, y: -9))
-        dog.fill(streak, with: .color(cream.color(0.6)))
-
-        // Front legs, feathered on the outside, with big cream paws.
-        for (lx, side) in [(-5.5, -1.0), (1.0, 1.0)] {
-            dog.fill(Path(roundedRect: CGRect(x: lx, y: -11.5, width: 4.5, height: 11.5), cornerRadius: 2), with: .color(coat.color()))
-            let edge = side < 0 ? lx + 0.2 : lx + 4.3
-            let wisps = side < 0
-                ? fringe(CGPoint(x: edge, y: -9.5), CGPoint(x: edge, y: -3.5), count: 2, depth: 0.8)
-                : fringe(CGPoint(x: edge, y: -3.5), CGPoint(x: edge, y: -9.5), count: 2, depth: 0.8)
-            dog.fill(wisps, with: .color(coat.mix(cream, 0.35).color()))
-            let paw = CGRect(x: lx - 0.8, y: -3.2, width: 6.1, height: 3.6)
-            dog.fill(Path(ellipseIn: paw), with: .color(cream.color()))
-            var toes = Path()
-            for gap in 1...2 {
-                let gx = paw.minX + Double(gap) * paw.width / 3
-                toes.move(to: CGPoint(x: gx, y: paw.maxY - 1.8))
-                toes.addLine(to: CGPoint(x: gx, y: paw.maxY - 0.4))
-            }
-            dog.stroke(toes, with: .color(shade.mix(cream, 0.5).color(0.6)), style: StrokeStyle(lineWidth: 0.35, lineCap: .round))
-        }
-
-        // Round beach tag on the collar.
-        let tag = CGPoint(x: -2.5, y: -15.5)
-        dog.stroke(Path { $0.move(to: CGPoint(x: tag.x, y: tag.y - 2.6)); $0.addLine(to: CGPoint(x: tag.x, y: tag.y - 1.4)) },
-                   with: .color(PreviewRGB(0.6, 0.6, 0.62).color()), lineWidth: 0.35)
-        var badge = dog
-        badge.clip(to: circle(tag, 1.5))
-        badge.fill(circle(tag, 1.5), with: .color(PreviewRGB(0.55, 0.78, 0.95).color()))
-        badge.fill(Path(CGRect(x: tag.x - 2, y: tag.y + 0.2, width: 4, height: 2)), with: .color(PreviewRGB(0.96, 0.86, 0.6).color()))
-        dog.stroke(circle(tag, 1.5), with: .color(PreviewRGB(0.2, 0.2, 0.25).color(0.7)), lineWidth: 0.3)
-
-        // Head, a touch tilted.
-        var head = dog
-        head.translateBy(x: 0, y: -29)
-        head.rotate(by: .degrees(reduceMotion ? -6 : -6 + sin(time * 0.8) * 3))
-        for side in [-1.0, 1.0] {
-            // Drop ears set at eye level, hanging close beside the cheeks.
-            var ear = Path()
-            ear.move(to: CGPoint(x: side * 5.2, y: -6))
-            ear.addQuadCurve(to: CGPoint(x: side * 8.8, y: -1), control: CGPoint(x: side * 8.9, y: -6.2))
-            ear.addQuadCurve(to: CGPoint(x: side * 7.4, y: 5.4), control: CGPoint(x: side * 9.6, y: 3.6))
-            ear.addQuadCurve(to: CGPoint(x: side * 5.2, y: 3), control: CGPoint(x: side * 5.6, y: 5.6))
-            ear.closeSubpath()
-            head.fill(ear, with: .linearGradient(Gradient(colors: [shade.mix(coat, 0.35).color(), coat.mix(cream, 0.3).color()]),
-                                                 startPoint: CGPoint(x: 0, y: -6), endPoint: CGPoint(x: 0, y: 5)))
-        }
-        // Broad skull, full cheeks, and a pale blaze down to the stop.
-        head.fill(Path(ellipseIn: CGRect(x: -7, y: -8.5, width: 14, height: 12)), with: .color(coat.color()))
-        head.fill(Path(ellipseIn: CGRect(x: -6.4, y: -3.5, width: 12.8, height: 7.5)), with: .color(coat.color()))
-        var blaze = Path()
-        blaze.move(to: CGPoint(x: -1.1, y: -8.4))
-        blaze.addQuadCurve(to: CGPoint(x: 0, y: -3.4), control: CGPoint(x: -0.5, y: -5.5))
-        blaze.addQuadCurve(to: CGPoint(x: 1.1, y: -8.4), control: CGPoint(x: 0.5, y: -5.5))
-        head.fill(blaze, with: .linearGradient(Gradient(colors: [cream.color(0.85), cream.color(0.1)]),
-                                               startPoint: CGPoint(x: 0, y: -8.4), endPoint: CGPoint(x: 0, y: -3.4)))
-        // Long muzzle, paler toward the chin.
-        head.fill(Path(roundedRect: CGRect(x: -3.7, y: -1.6, width: 7.4, height: 8.2), cornerRadius: 3.5),
-                  with: .linearGradient(Gradient(colors: [coat.mix(cream, 0.45).color(), cream.color()]),
-                                        startPoint: CGPoint(x: 0, y: -1.6), endPoint: CGPoint(x: 0, y: 6.6)))
-        // Open, panting smile.
-        let pant = reduceMotion ? 0 : (sin(time * 9) + 1) * 0.4
-        head.fill(Path(ellipseIn: CGRect(x: -2.6, y: 3.6, width: 5.2, height: 2.2)), with: .color(PreviewRGB(0.3, 0.12, 0.1).color()))
-        head.fill(Path(roundedRect: CGRect(x: -1.3, y: 4.3, width: 2.6, height: 2.8 + pant), cornerRadius: 1.3),
-                  with: .color(PreviewRGB(0.93, 0.47, 0.52).color()))
-        var smile = Path()
-        smile.move(to: CGPoint(x: 0, y: 2.8))
-        smile.addLine(to: CGPoint(x: 0, y: 3.7))
-        smile.move(to: CGPoint(x: -2.5, y: 3.5))
-        smile.addQuadCurve(to: CGPoint(x: 2.5, y: 3.5), control: CGPoint(x: 0, y: 4.5))
-        head.stroke(smile, with: .color(PreviewRGB(0.3, 0.18, 0.1).color(0.7)), style: StrokeStyle(lineWidth: 0.4, lineCap: .round))
-        // Big black nose.
-        head.fill(Path(ellipseIn: CGRect(x: -2.1, y: 0.1, width: 4.2, height: 2.9)), with: .color(PreviewRGB(0.1, 0.08, 0.08).color()))
-        head.fill(Path(ellipseIn: CGRect(x: -1.2, y: 0.4, width: 1.5, height: 0.55)), with: .color(.white.opacity(0.3)))
-        // Soft brown eyes under a gentle brow.
-        for side in [-1.0, 1.0] {
-            let eye = CGPoint(x: side * 3, y: -3.2)
-            if blink {
-                var lid = Path()
-                lid.move(to: CGPoint(x: eye.x - 1.2, y: eye.y))
-                lid.addQuadCurve(to: CGPoint(x: eye.x + 1.2, y: eye.y), control: CGPoint(x: eye.x, y: eye.y + 0.7))
-                head.stroke(lid, with: .color(PreviewRGB(0.2, 0.12, 0.08).color()), style: StrokeStyle(lineWidth: 0.45, lineCap: .round))
-                continue
-            }
-            head.fill(Path(ellipseIn: CGRect(x: eye.x - 1.2, y: eye.y - 1, width: 2.4, height: 2)), with: .color(PreviewRGB(0.2, 0.1, 0.05).color()))
-            head.fill(circle(CGPoint(x: eye.x - 0.35, y: eye.y - 0.3), 0.3), with: .color(.white.opacity(0.65)))
-            var lid = Path()
-            lid.move(to: CGPoint(x: eye.x - 1.4, y: eye.y - 0.2))
-            lid.addQuadCurve(to: CGPoint(x: eye.x + 1.4, y: eye.y - 0.2), control: CGPoint(x: eye.x, y: eye.y - 1.7))
-            lid.addLine(to: CGPoint(x: eye.x + 1.4, y: eye.y - 2))
-            lid.addLine(to: CGPoint(x: eye.x - 1.4, y: eye.y - 2))
-            lid.closeSubpath()
-            head.fill(lid, with: .color(coat.color()))
-            var brow = Path()
-            brow.move(to: CGPoint(x: eye.x - side * 0.6, y: eye.y - 1.9))
-            brow.addQuadCurve(to: CGPoint(x: eye.x + side * 1.4, y: eye.y - 1.5), control: CGPoint(x: eye.x + side * 0.5, y: eye.y - 2.5))
-            head.stroke(brow, with: .color(shade.color(0.5)), style: StrokeStyle(lineWidth: 0.4, lineCap: .round))
         }
     }
 

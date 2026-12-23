@@ -57,14 +57,12 @@ nonisolated extension ThemeRoomPainter {
     private func drawSconce(_ c: inout GraphicsContext, x: Double) {
         let light = room.style == .station ? p.cyan : lampLight
         let plate = CGRect(x: x - 11, y: 34, width: 22, height: 28)
-        wallShadow(&c, plate, radius: 4)
         c.fill(rounded(plate, 4), with: solid(p.trim.mix(.black, 0.52)))
         c.fill(rounded(CGRect(x: x - 6, y: 26, width: 12, height: 44), 6),
                with: horizontal([brass, light, brass], x - 6, x + 6))
         for y in [31.0, 62.0] {
             c.fill(rounded(CGRect(x: x - 8, y: y, width: 16, height: 3), 1.5), with: solid(brass))
         }
-        spill(&c, pt(x, 48), 47, light, 0.38)
         softEllipse(&c, CGRect(x: x - 42, y: 100, width: 84, height: 18), light, 0.18)
     }
 
@@ -167,7 +165,7 @@ nonisolated extension ThemeRoomPainter {
         if room.feature == .tokyoStorm {
             skyline.fill(Path(g), with: verticalFade(p.cyan, [0, 0.35, 0.12], g.minY, g.maxY))
         }
-        drawCity(&skyline, g, haze: haze, showLandmark: false)
+        drawCity(&skyline, g, haze: haze)
         if room.feature == .tokyoStorm { drawRainOnGlass(&skyline, g) }
         for x in stride(from: left, to: left + width, by: 48) {
             c.fill(Path(CGRect(x: x, y: frame.minY, width: 3, height: frame.height)), with: solid(steel))

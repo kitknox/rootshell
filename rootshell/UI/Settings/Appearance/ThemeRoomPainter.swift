@@ -17,11 +17,7 @@ nonisolated struct ThemeRoomPainter {
     let span: ClosedRange<Double>
     /// The top of the room in design units; below 0 when the frame is taller than the design.
     let ceiling: Double
-    /// Set while painting a piece's mirror image in the floor, which casts no shadows.
-    var isReflection = false
-    /// A collapsed band often ends above the floor and all of its reflections.
-    var showsFloor = true
-    /// Skip whole pieces on the far side of the roller, including their reflections.
+    /// Skip whole pieces well past the far side of the roller.
     var visible: ClosedRange<Double> = -.infinity ... .infinity
     var progress = 1.0
     var pulse: ThemeRoomPulse?
@@ -31,38 +27,7 @@ nonisolated struct ThemeRoomPainter {
     var floorY: Double { ThemeRoomScene.floorY }
     var night: Bool { !p.isLight }
 
-    func draw(_ c: inout GraphicsContext) {
-        drawShell(&c)
-        drawPieces(&c)
-        drawLight(&c)
-    }
-
-    func drawPieces(_ c: inout GraphicsContext) {
-        drawArchitecture(&c)
-        if room.style == .apartment, visible.overlaps(145...350) { drawWindow(&c) }
-        if let mount = artMount, visible.overlaps((mount.x - 64)...(mount.x + 64)) {
-            var art = c
-            art.translateBy(x: mount.x, y: mount.y)
-            art.scaleBy(x: mount.scale, y: mount.scale)
-            art.translateBy(x: -96, y: -44)
-            pivot(&art, at: pt(96, 9.4), degrees: -5 * impulse(at: mount.x))
-            drawArt(&art)
-        }
-        if let pendantX {
-            var lamp = c
-            lamp.translateBy(x: pendantX - 164, y: 0)
-            pivot(&lamp, at: pt(164, ceiling), degrees: pendantAngle)
-            drawPendant(&lamp)
-        }
-        if visible.overlaps(302...372), [.apartment, .cafe, .adobe].contains(room.style) { drawHangingPlant(&c) }
-        if showsFloor {
-            drawReflections(&c)
-            if visible.overlaps(58...302) { drawCarpet(&c) }
-        }
-        drawFurniture(&c)
-    }
-
-    private func drawFurniture(_ c: inout GraphicsContext) {
+    func drawFurniture(_ c: inout GraphicsContext) {
         // The garden and the lodge have their view on the left, reversing
         // the floor plan without mirroring lettering, clocks or the terminal.
         let cornerX = reversedPlan ? 326.0 : 34.0
@@ -70,7 +35,7 @@ nonisolated struct ThemeRoomPainter {
             if visible.overlaps(4...110) { drawCoffeeBar(&c) }
         } else if visible.overlaps((cornerX - 56)...(cornerX + 56)) {
             var corner = c
-            corner.translateBy(x: cornerX - 34, y: isReflection && room.corner != .lamp ? 3.2 : 0)
+            corner.translateBy(x: cornerX - 34, y: 0)
             drawCorner(&corner)
         }
         if room.style != .cafe, !reversedPlan, visible.overlaps(57...119), room.corner == .lamp || room.corner == .bonsai {
@@ -99,25 +64,9 @@ nonisolated struct ThemeRoomPainter {
         c.translateBy(x: -point.x, y: -point.y)
     }
 
-    private var pendantAngle: Double {
+    var pendantAngle: Double {
         let drift = reduceMotion ? 0 : 0.9 * sin(time * 1.36)
         return (drift - 9 * impulse(at: pendantX ?? 164)) * 32 / (32 - ceiling)
-    }
-
-    /// Whatever stands on the floor, mirrored in its finish and fading with depth.
-    private func drawReflections(_ c: inout GraphicsContext) {
-        var mirror = self
-        mirror.isReflection = true
-        let top = 117.0, reach = 15.0
-        c.drawLayer { layer in
-            layer.clipToLayer { mask in
-                mask.fill(Path(CGRect(x: span.lowerBound, y: top, width: span.upperBound - span.lowerBound, height: reach)),
-                          with: verticalFade(.black, [night ? 0.34 : 0.24, 0], top + 2, top + reach))
-            }
-            layer.translateBy(x: 0, y: 240)
-            layer.scaleBy(x: 1, y: -1)
-            mirror.drawFurniture(&layer)
-        }
     }
 
     // MARK: Light
@@ -151,15 +100,8 @@ nonisolated struct ThemeRoomPainter {
         }
     }
 
-    private var windowLightStrength: Double {
-        (room.view == .rain ? 0.4 : 1) * (darkOutside ? 0.55 : 1)
-    }
-
     /// The floor recedes toward a point above the middle of the room.
     private static let vanishing = CGPoint(x: 180, y: 30)
-    /// How far window light drifts sideways on its way across the floor.
-    private static let lightSkew = 38.0
-
     /// A floor point: `u` along the wall line, `depth` 0 at the wall to 1 at the front edge.
     func floorPoint(_ u: Double, _ depth: Double) -> CGPoint {
         let y = floorY + (ThemeRoomScene.designHeight - floorY) * depth
@@ -167,115 +109,21 @@ nonisolated struct ThemeRoomPainter {
         return CGPoint(x: vp.x + (u - vp.x) * (y - vp.y) / (floorY - vp.y), y: y)
     }
 
-    /// The window's two columns of glass, as spans along the wall.
-    private var glassColumns: [(Double, Double)] {
+    /// The panes light comes in by: columns of glass along the wall, and the top and foot of the opening.
+    var lightwell: (columns: [(Double, Double)], top: Double, foot: Double) {
         let glass = ThemeRoomScene.windowGlass
-        return [(glass.minX, glass.midX - 1.2), (glass.midX + 1.2, glass.maxX)]
-    }
-
-    /// The window's four panes where their light lands on the floor, `grow` wider all round.
-    private func windowLightPanes(grow: Double) -> Path {
-        var path = Path()
-        let deep = grow / 60
-        for (u0, u1) in glassColumns {
-            for (d0, d1) in [(0.07 - deep, 0.5 + deep), (0.54 - deep, 0.97 + deep)] {
-                path.move(to: floorPoint(u0 - grow + Self.lightSkew * d0, d0))
-                path.addLine(to: floorPoint(u1 + grow + Self.lightSkew * d0, d0))
-                path.addLine(to: floorPoint(u1 + grow + Self.lightSkew * d1, d1))
-                path.addLine(to: floorPoint(u0 - grow + Self.lightSkew * d1, d1))
-                path.closeSubpath()
-            }
-        }
-        return path
-    }
-
-    /// Window light lying on the floor, or on whatever the context is clipped to; soft-edged by nesting.
-    func fillWindowLight(_ c: inout GraphicsContext, strength: Double = 1) {
-        let alpha = (darkOutside ? 0.2 : 0.27) * windowLightStrength * strength / 4
-        // Uneven shares, so the layers' 8-bit steps do not line up into bands.
-        for (grow, share) in [(-1.3, 0.82), (-0.45, 1.06), (0.45, 0.94), (1.3, 1.18)] {
-            c.fill(windowLightPanes(grow: grow), with: verticalFade(windowLight, [alpha * share, alpha * share * 0.55], floorY, ThemeRoomScene.designHeight))
-        }
-    }
-
-    /// The light in the air over everything, and the dark gathering at the frame's edges.
-    func drawLight(_ c: inout GraphicsContext) {
-        let left = span.lowerBound, right = span.upperBound, width = right - left
-        var lit = c
-        lit.blendMode = .plusLighter
-        if night, let pendantX {
-            var cone = lit
-            cone.translateBy(x: pendantX - 164, y: 0)
-            pivot(&cone, at: pt(164, ceiling), degrees: pendantAngle)
-            drawPendantLight(&cone)
-        }
-        if room.style == .apartment { drawWindowBeams(&lit) }
-
-        // Vignette.
-        let edge = night ? 0.33 : 0.12
-        let top = ceiling - 2, height = ThemeRoomScene.designHeight + 2 - top
-        let frame = CGRect(x: left, y: top, width: width, height: height)
-        c.fill(Path(frame), with: .linearGradient(
-            Gradient(stops: [.init(color: .black.opacity(edge), location: 0), .init(color: .black.opacity(0), location: 0.2),
-                             .init(color: .black.opacity(0), location: 0.82), .init(color: .black.opacity(edge * 0.8), location: 1)]),
-            startPoint: CGPoint(x: left, y: 0), endPoint: CGPoint(x: right, y: 0)))
-        c.fill(Path(frame), with: .linearGradient(
-            Gradient(stops: [.init(color: .black.opacity(edge * 0.7), location: 0), .init(color: .black.opacity(0), location: 0.22),
-                             .init(color: .black.opacity(0), location: 0.86), .init(color: .black.opacity(edge * 0.7), location: 1)]),
-            startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: top + height)))
-    }
-
-    /// Light fanning out from `apex` across `shape`. `rays` are degrees clockwise from
-    /// east with an opacity each; `fade` masks the fan along its length. One fill, since
-    /// stacking many faint ones bands in 8-bit color.
-    private func fan(_ lit: inout GraphicsContext, apex: CGPoint, color: PreviewRGB, rays: [(Double, Double)], shape: Path,
-                     fade: GraphicsContext.Shading) {
-        var stops = [Gradient.Stop(color: color.color(0), location: 0)]
-        stops += rays.map { Gradient.Stop(color: color.color($0.1), location: $0.0 / 360) }
-        stops.append(Gradient.Stop(color: color.color(0), location: 1))
-        lit.drawLayer { layer in
-            layer.blendMode = .normal
-            layer.clipToLayer { $0.fill(shape, with: fade) }
-            layer.fill(shape, with: .conicGradient(Gradient(stops: stops), center: apex))
-        }
-    }
-
-    /// The pendant's cone and its pool on the floor.
-    private func drawPendantLight(_ lit: inout GraphicsContext) {
-        let x = 164.0
-        fan(&lit, apex: pt(x, 7.3), color: lampLight,
-            rays: [(61, 0), (70, 0.07), (80, 0.2), (90, 0.27), (100, 0.2), (110, 0.07), (119, 0)],
-            shape: Path(CGRect(x: x - 66, y: 31, width: 132, height: 93)), fade: verticalFade(.black, [1, 0.5, 0.04], 31, 124))
-        softEllipse(&lit, CGRect(x: x - 78, y: 111, width: 156, height: 30), lampLight, 0.11)
-        softEllipse(&lit, CGRect(x: x - 38, y: 115, width: 76, height: 15), lampLight, 0.07)
-    }
-
-    /// Sun or moon slanting in through the glass, with dust adrift in the daylight.
-    private func drawWindowBeams(_ lit: inout GraphicsContext) {
-        guard room.view != .rain else { return }
-        let glass = ThemeRoomScene.windowGlass
-        let skew = Self.lightSkew, near = 0.97, far = 0.07
-        // Every ray leaves the point the light's direction vanishes to, up and left of the frame.
-        let source = pt(57, -280)
-        let reach = floorPoint(glass.maxX + skew * near, near)
-        let hull = poly([pt(glass.minX, glass.minY), pt(glass.maxX, glass.minY), reach, floorPoint(glass.minX + skew * near, near),
-                         floorPoint(glass.minX + skew * far, far), pt(glass.minX, glass.maxY)])
-        let peak = darkOutside ? 0.15 : 0.23
-        let streaks = [(52.4, 0), (53.3, 1), (55.2, 0.7), (56, 0.25), (57, 0.9), (59, 0.6), (59.8, 0.2), (60.8, 0.85),
-                       (63, 0.5), (63.8, 0.15), (64.8, 0.6), (66.5, 0.35), (67.4, 0)]
-        // Faint across the glass itself, strongest just inside the room, thinning toward the floor.
-        fan(&lit, apex: source, color: windowLight, rays: streaks.map { ($0.0, $0.1 * peak) }, shape: hull,
-            fade: .linearGradient(Gradient(stops: [.init(color: .black.opacity(0.1), location: 0), .init(color: .black, location: 0.42),
-                                                   .init(color: .black.opacity(0.4), location: 1)]),
-                                  startPoint: pt(glass.midX - 12, glass.minY + 14), endPoint: reach))
-        for index in 0..<18 {
-            let slope = tan((53.4 + 9.2 * hash(index, 71)) * .pi / 180)
-            let fall = fract(hash(index, 73) + (reduceMotion ? 0 : time * (0.004 + 0.006 * hash(index, 72))))
-            let y = glass.minY + 6 + fall * 118
-            let wobble = reduceMotion ? 0 : sin(time * 0.5 + Double(index) * 1.7) * 1.2
-            let twinkle = reduceMotion ? 0.6 : 0.3 + 0.7 * pow(sin(time * (0.5 + hash(index, 75)) + Double(index) * 2.3), 2)
-            lit.fill(circle(pt(source.x + (y - source.y) / slope + wobble, y), 0.25 + 0.3 * hash(index, 76)),
-                     with: solid(windowLight, 0.5 * twinkle * sin(fall * .pi)))
+        switch room.style {
+        case .apartment: return ([(glass.minX, glass.midX - 1.2), (glass.midX + 1.2, glass.maxX)], glass.minY, glass.maxY)
+        case .cafe: return ([(197, 243.5), (247.5, 294)], 6, 92)
+        case .loft: return ([(152, 195.5), (199.5, 243.5), (247.5, 291.5), (295.5, 343)], max(ceiling + 7, 2), 101)
+        case .lodge: return ([(19, 55.5), (60.5, 95.5), (100.5, 135.5), (140.5, 179)], 6, 85)
+        case .garden where room.feature == .conservatory: return ([(4, 48), (53, 97), (102, 146), (151, 189)], max(ceiling, 2), 93)
+        case .garden: return ([(46, 130)], 4, 96)
+        case .seaside: return room.underwater ? ([], 0, 0) : ([(212, 286)], 8, 92)
+        case .station: return ([(142, 321)], 6, 92)
+        case .adobe: return ([(60, 128), (144, 212), (228, 296)], 10, 96)
+        case .castle: return ([(145, 192), (208, 255), (271, 318)], 14, 96)
+        case .arcade, .machineRoom: return ([], 0, 0)
         }
     }
 
@@ -289,7 +137,6 @@ nonisolated struct ThemeRoomPainter {
         } else {
             drawBackdrop(&c)
         }
-        guard showsFloor else { return }
         if [.station, .machineRoom, .arcade, .castle, .adobe, .garden].contains(room.style) {
             drawTileFloor(&c)
         } else {
@@ -452,10 +299,9 @@ nonisolated struct ThemeRoomPainter {
             softEllipse(&f, CGRect(x: 209, y: 103, width: 102, height: 54), PreviewRGB(1, 0.45, 0.15), 0.3 + 0.03 * sin(time * 6))
         }
         let sheen = (darkOutside ? 0.07 : 0.1) * (room.view == .rain ? 0.5 : 1)
-        for (u0, u1) in glassColumns {
-            softEllipse(&f, CGRect(x: u0 - 6 - (reversedPlan ? 150 : 0), y: floorY - 42, width: u1 - u0 + 12, height: 84), windowLight, sheen, core: 0.35)
+        for (u0, u1) in lightwell.columns {
+            softEllipse(&f, CGRect(x: u0 - 6, y: floorY - 42, width: u1 - u0 + 12, height: 84), windowLight, sheen, core: 0.35)
         }
-        if room.style == .apartment { fillWindowLight(&f) }
         f.fill(Path(floor), with: verticalFade(.black, [0.36, 0.1, 0], floorY, floorY + 7))
     }
 
@@ -540,39 +386,11 @@ nonisolated struct ThemeRoomPainter {
 
     /// Light added to whatever is beneath it.
     func glow(_ c: inout GraphicsContext, _ center: CGPoint, _ radius: Double, _ color: PreviewRGB, _ opacity: Double) {
+        // Halos stay with the bulb that makes them; anything wider is the room's light, not paint.
+        guard radius <= 12 else { return }
         var lit = c
         lit.blendMode = .plusLighter
         softEllipse(&lit, CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), color, opacity, core: 0.2)
-    }
-
-    /// Colored light spilling onto the wall: added at night, laid over by day.
-    func spill(_ c: inout GraphicsContext, _ center: CGPoint, _ radius: Double, _ color: PreviewRGB, _ opacity: Double) {
-        if night {
-            glow(&c, center, radius, color, opacity)
-        } else {
-            softEllipse(&c, CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), color, opacity * 0.8, core: 0.2)
-        }
-    }
-
-    /// The shadow something standing on the floor leaves under itself.
-    func groundShadow(_ c: inout GraphicsContext, x: Double, y: Double, width: Double, height: Double = 6, opacity: Double = 0.34) {
-        guard !isReflection else { return }
-        softEllipse(&c, CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height), .black, opacity, core: 0.45)
-    }
-
-    /// The soft shade something standing clear of the wall leaves on it.
-    func wallShade(_ c: inout GraphicsContext, _ rect: CGRect, opacity: Double, core: Double = 0.5) {
-        guard !isReflection else { return }
-        softEllipse(&c, rect, .black, opacity, core: core)
-    }
-
-    /// The shadow something flat on the wall casts down and away from the window.
-    func wallShadow(_ c: inout GraphicsContext, _ rect: CGRect, radius: Double = 1, opacity: Double = 0.2) {
-        guard !isReflection else { return }
-        c.drawLayer { layer in
-            layer.addFilter(.shadow(color: .black.opacity(opacity), radius: 2.4, x: -1.4, y: 2, options: .shadowOnly))
-            layer.fill(rounded(rect, radius), with: .color(.black))
-        }
     }
 
     func label(_ c: inout GraphicsContext, _ text: String, at point: CGPoint, size: Double, weight: Font.Weight,

@@ -122,7 +122,6 @@ nonisolated extension ThemeRoomPainter {
         var basket = c
         let top = ceiling + 2
         let green = p.green.mix(PreviewRGB(0.13, 0.55, 0.32), 0.42)
-        wallShade(&c, CGRect(x: x - 17, y: 25, width: 32, height: 30), opacity: 0.2)
         basket.translateBy(x: x, y: top)
         basket.rotate(by: .degrees(reduceMotion ? 0 : sin(time * 0.86) * 1.2 - impulse(at: x) * 4))
         basket.translateBy(x: 0, y: 33 - top)

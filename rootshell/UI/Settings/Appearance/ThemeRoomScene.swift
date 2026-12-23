@@ -51,6 +51,27 @@ nonisolated struct ThemeRoomPalette: Equatable, Sendable {
 nonisolated struct ThemeRoomState: Equatable, Sendable {
     let palette: ThemeRoomPalette
     let room: ThemeRoom
+    /// The land outside, and the dog's portrait where a dog lives, once they have been painted.
+    private(set) var outlook: ThemeRoomOutlook?
+    private(set) var portrait: RetrieverPortrait.Picture?
+    /// The room as it last looked, while another is painted over it.
+    var still: Image?
+
+    init(palette: ThemeRoomPalette, room: ThemeRoom) {
+        self.palette = palette
+        self.room = room
+    }
+
+    /// Paints what is too costly to draw every frame. Never from inside a view's body.
+    @MainActor
+    func painted() -> ThemeRoomState {
+        var state = self
+        state.outlook = ThemeRoomOutlook(self)
+        state.portrait = room.companion == .dog ? RetrieverPortrait.picture : nil
+        return state
+    }
+
+    static func == (a: Self, b: Self) -> Bool { a.palette == b.palette && a.room == b.room }
 }
 
 // MARK: - Scene
@@ -93,57 +114,6 @@ nonisolated enum ThemeRoomScene {
         let focus = size.height - (designHeight - 62) * k
         return min(max(focus - band / 2, 0), size.height - band)
     }
-
-    /// Keep the expanded layout throughout a collapse, but render only the
-    /// visible band. The roller, both sets of furniture and taps share its origin.
-    static func draw(_ context: inout GraphicsContext, size: CGSize, from: ThemeRoomState?, to: ThemeRoomState,
-                     progress: Double, time: Double, reduceMotion: Bool, pulse: ThemeRoomPulse? = nil,
-                     band: CGFloat? = nil) {
-        guard size.width > 1, size.height > 1 else { return }
-        let k = scale(for: size)
-        let extra = (size.width / k - designWidth) / 2
-        let ceiling = designHeight - size.height / k
-        let height = min(size.height, band ?? size.height)
-        let offset = bandOffset(size: size, band: height)
-        let showsFloor = ceiling + (offset + height) / k >= floorY - 2
-        var c = context
-        c.translateBy(x: extra * k, y: -ceiling * k - offset)
-        c.scaleBy(x: k, y: k)
-        let span = (-extra - 2)...(designWidth + extra + 2)
-        var next = ThemeRoomPainter(state: to, time: reduceMotion ? 3.4 : time, reduceMotion: reduceMotion,
-                                    span: span, ceiling: ceiling, showsFloor: showsFloor)
-        if !reduceMotion, let pulse {
-            next.pulse = ThemeRoomPulse(location: CGPoint(x: pulse.location.x / k - extra, y: (pulse.location.y + offset) / k + ceiling),
-                                        age: pulse.age)
-        }
-        defer { next.drawSparks(&c) }
-        guard !reduceMotion, let from, progress < 1 else {
-            next.draw(&c)
-            return
-        }
-
-        // A short run-up, an even working stroke, then time for the set to settle.
-        // Keep the two halves opaque under the sleeve, even at fractional pixel scales.
-        next.progress = max(0, progress)
-        let x = next.rollerX
-        var old = ThemeRoomPainter(state: from, time: time, reduceMotion: false, span: span, ceiling: ceiling,
-                                   showsFloor: showsFloor, pulse: next.pulse)
-        if x > span.lowerBound {
-            var painted = c
-            painted.clip(to: Path(CGRect(x: span.lowerBound, y: ceiling - 1, width: x - span.lowerBound + 1,
-                                         height: designHeight - ceiling + 2)))
-            next.visible = span.lowerBound...x
-            next.draw(&painted)
-        }
-        if x < span.upperBound {
-            var unpainted = c
-            unpainted.clip(to: Path(CGRect(x: x, y: ceiling - 1, width: span.upperBound - x,
-                                           height: designHeight - ceiling + 2)))
-            old.visible = x...span.upperBound
-            old.draw(&unpainted)
-        }
-        next.drawRoller(&c)
-    }
 }
 
 /// A frame is a function of elapsed time. Interruptions can speed up the current
@@ -180,7 +150,8 @@ nonisolated struct ThemeRoomTransition {
         return Frame(from: from, to: target, progress: min(1, max(0, elapsed / Self.duration)))
     }
 
-    mutating func select(_ next: ThemeRoomState, at date: Date) {
+    /// `leaving` gets the room being painted over, to be held as it stands.
+    mutating func select(_ next: ThemeRoomState, at date: Date, leaving: (ThemeRoomState) -> ThemeRoomState) {
         guard next != target else { return }
         let visible = frame(at: date)
         target = next
@@ -192,7 +163,7 @@ nonisolated struct ThemeRoomTransition {
             if next == from { self = Self(next) }
             return
         }
-        from = visible.to
+        from = leaving(visible.to)
         start = date
         if visible.progress < Self.strokeEnd {
             finishing = visible

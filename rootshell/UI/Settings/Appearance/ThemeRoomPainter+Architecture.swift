@@ -128,6 +128,8 @@ nonisolated extension ThemeRoomPainter {
             c.stroke(joints, with: solid(.black, 0.44), lineWidth: room.style == .garden ? 1.6 : 0.75)
         }
         softEllipse(&c, CGRect(x: 67, y: 111, width: 240, height: 36), windowLight, 0.16)
+        var lit = c
+        lit.clip(to: Path(rect))
     }
 
     func drawCarpet(_ c: inout GraphicsContext) {
@@ -149,6 +151,8 @@ nonisolated extension ThemeRoomPainter {
                 weave.scaleBy(x: 1.3, y: 4)
                 weave.stroke(hashPath(center: .zero, size: 18), with: solid(lampLight), lineWidth: 2.5)
             }
+            var nap = c
+            nap.clip(to: Path(ellipseIn: rect))
         default: break
         }
     }
@@ -194,7 +198,6 @@ nonisolated extension ThemeRoomPainter {
     /// Clip the moving landscape to the aperture, preserving a circular sun
     /// or moon even when the opening is tall or very wide.
     private func vista(_ c: inout GraphicsContext, in rect: CGRect, shape: Path, frame: PreviewRGB) {
-        spill(&c, pt(rect.midX, rect.midY), rect.width * 0.8, windowLight, 0.14)
         c.stroke(shape.offsetBy(dx: 0, dy: 2), with: solid(.black, 0.34), lineWidth: 14)
         c.stroke(shape, with: vertical([frame.mix(.white, 0.2), frame, frame.mix(.black, 0.32)], rect.minY, rect.maxY), lineWidth: 11)
         guard visible.overlaps((rect.minX - 7)...(rect.maxX + 7)) else { return }

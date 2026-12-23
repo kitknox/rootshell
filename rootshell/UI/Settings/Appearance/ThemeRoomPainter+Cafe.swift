@@ -30,7 +30,6 @@ nonisolated extension ThemeRoomPainter {
     func drawCafeFront(_ c: inout GraphicsContext) {
         // A chalk drawing that matches the house special.
         let sign = CGRect(x: 68, y: 14, width: 64, height: 38)
-        wallShadow(&c, sign, radius: 4)
         c.fill(rounded(sign, 3), with: vertical([p.wood.mix(.white, 0.2), p.wood], 14, 52))
         c.fill(rounded(sign.insetBy(dx: 2.4, dy: 2.4), 1), with: solid(PreviewRGB(0.09, 0.17, 0.16)))
         c.stroke(rounded(sign.insetBy(dx: 4.5, dy: 4.5), 1), with: solid(cream, 0.48),
@@ -62,7 +61,6 @@ nonisolated extension ThemeRoomPainter {
 
     func drawCoffeeBar(_ c: inout GraphicsContext) {
         let wood = p.wood.mix(roast, 0.38)
-        groundShadow(&c, x: 56, y: 120, width: 110, height: 9)
         c.fill(rounded(CGRect(x: 11, y: 83, width: 91, height: 37), 2),
                with: vertical([wood.mix(.black, 0.58), wood, wood.mix(.black, 0.44)], 83, 120))
         var grooves = Path()
@@ -72,7 +70,6 @@ nonisolated extension ThemeRoomPainter {
         c.fill(grooves, with: solid(.black, 0.32))
         c.fill(grooves.offsetBy(dx: 1.4, dy: 0), with: solid(cream, 0.12))
         c.fill(Path(CGRect(x: 11, y: 116, width: 91, height: 2)), with: solid(brass))
-        guard !isReflection else { return }
         let counter = CGRect(x: 8, y: 80, width: 97, height: 6)
         c.fill(rounded(counter, 1.8), with: vertical([cream, cream.mix(wood, 0.44), wood], 80, 86))
         c.fill(Path(CGRect(x: 11, y: 86, width: 91, height: 8)), with: verticalFade(lampLight, [0.38, 0], 86, 94))
@@ -127,7 +124,6 @@ nonisolated extension ThemeRoomPainter {
 
     private func drawEspressoMachine(_ c: inout GraphicsContext) {
         let body = CGRect(x: 14, y: 45, width: 44, height: 35)
-        wallShadow(&c, body, radius: 5)
         c.fill(rounded(body, 5), with: horizontal([enamel.mix(.black, 0.34), enamel, enamel.mix(.black, 0.35)], 14, 58))
         volume(&c, rounded(body, 5), in: body)
         let steel = [cream, p.trim, cream.mix(.black, 0.45), cream]

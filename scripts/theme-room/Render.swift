@@ -26,16 +26,14 @@ struct Render {
         }
         guard let bg = values["background"], let fg = values["foreground"] else { throw CocoaError(.fileReadCorruptFile) }
         let p = ThemeRoomPalette(background: bg, foreground: fg, cursor: values["cursor-color"] ?? fg, palette: palette)
-        return ThemeRoomState(palette: p, room: ThemeRoom(name: name, isLight: p.isLight))
+        return ThemeRoomState(palette: p, room: ThemeRoom(name: name, isLight: p.isLight)).painted()
     }
 
     static func render(_ state: ThemeRoomState, size: CGSize = phone, band: CGFloat? = nil,
                        from: ThemeRoomState? = nil, progress: Double = 1, time: Double = 4.1,
                        reduceMotion: Bool = false, pulse: ThemeRoomPulse? = nil) -> CGImage {
-        let view = Canvas { context, _ in
-            ThemeRoomScene.draw(&context, size: size, from: from, to: state, progress: progress,
-                                time: time, reduceMotion: reduceMotion, pulse: pulse, band: band)
-        }.frame(width: size.width, height: band ?? size.height)
+        let view = ThemeRoomPicture(size: size, band: band, from: from, to: state, progress: progress, time: time, reduceMotion: reduceMotion, pulse: pulse)
+            .environment(\.displayScale, 2)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         return renderer.cgImage!
@@ -47,6 +45,7 @@ struct Render {
     }
 
     static func main() throws {
+        ThemeRoomPicture.library = ShaderLibrary(url: output.appendingPathComponent("room.metallib"))
         let args = CommandLine.arguments
         if args.contains("--all") || args.contains("--playback") {
             let files = try FileManager.default.contentsOfDirectory(atPath: "Resources/themes").filter { !$0.hasPrefix(".") }
@@ -103,13 +102,13 @@ struct Render {
 
         let start = Date(timeIntervalSinceReferenceDate: 4.1)
         var transition = ThemeRoomTransition(a)
-        transition.select(b, at: start)
+        transition.select(b, at: start) { $0 }
         let interruption = start.addingTimeInterval(0.41)
         let frame = transition.frame(at: interruption)
-        transition.select(c, at: interruption)
+        transition.select(c, at: interruption) { $0 }
         let resumed = transition.frame(at: interruption)
         precondition(abs(frame.progress - resumed.progress) < 1e-6 && frame.to == resumed.to)
-        transition.select(a, at: interruption.addingTimeInterval(0.05))
+        transition.select(a, at: interruption.addingTimeInterval(0.05)) { $0 }
         precondition(transition.frame(at: start.addingTimeInterval(2)).to == a)
 
         // During Reduce Motion neither the interaction nor the clock may alter the still.
@@ -156,10 +155,11 @@ struct Render {
             try autoreleasepool {
                 let t = Double(i) / 20
                 let date = start.addingTimeInterval(t)
+                let hold = { (room: ThemeRoomState) in room.held(size: phone, scale: 3, time: 4.1 + t) }
                 if tour && i % 60 == 30 {
-                    transition.select(rooms[(i / 60 + 1) % rooms.count], at: date)
+                    transition.select(rooms[(i / 60 + 1) % rooms.count], at: date, leaving: hold)
                 } else if !tour && (i == 6 || i == 60) {
-                    transition.select(rooms[i == 6 ? 1 : 0], at: date)
+                    transition.select(rooms[i == 6 ? 1 : 0], at: date, leaving: hold)
                 }
                 let frame = transition.frame(at: date)
                 let age = tour ? Double(i % 60) / 20 - 0.2 : t - 1.6

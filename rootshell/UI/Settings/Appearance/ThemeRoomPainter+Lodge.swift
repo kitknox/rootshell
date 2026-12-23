@@ -28,7 +28,6 @@ nonisolated extension ThemeRoomPainter {
             blocks.stroke(path, with: solid(.white, 0.09), lineWidth: 0.65)
         }
         let mantel = CGRect(x: 224, y: 58, width: 72, height: 5)
-        wallShadow(&c, mantel, radius: 2)
         c.fill(rounded(mantel, 1), with: vertical([p.wood.mix(.white, 0.32), p.wood, p.wood.mix(.black, 0.4)], 58, 63))
         let opening = rounded(CGRect(x: 237, y: 68, width: 46, height: 45), 8)
         let coal = PreviewRGB(0.1, 0.05, 0.055)
@@ -141,7 +140,6 @@ nonisolated extension ThemeRoomPainter {
         let black = PreviewRGB(0.09, 0.075, 0.085)
         let metal = brass.mix(.white, 0.4)
         let deck = CGRect(x: 226, y: 12, width: 68, height: 52)
-        wallShadow(&c, deck, radius: 5)
         c.fill(rounded(deck, 4), with: horizontal([walnut, walnut.mix(.black, 0.36)], 226, 294))
         c.stroke(rounded(deck.insetBy(dx: 2, dy: 2), 2.5), with: solid(brass), lineWidth: 0.85)
         var vinyl = c

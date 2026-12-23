@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  Settings view for the refresh-rate cap, the power-source-adaptive cap,
-//  and the automatic battery saver, led by the illustrated track preview.
+//  and the automatic battery saver, led by the illustrated drive.
 //
 
 import SwiftUI
@@ -64,11 +64,10 @@ struct BatterySettingsView: View {
 
 // MARK: - Preview card
 
-/// The track scene over the refresh-rate picker, the On Battery cap, and a caption.
+/// The drive over the refresh-rate picker, the On Battery cap, and a caption.
 private struct RefreshRatePreviewCard: View {
     @Bindable var powerManager: PowerManager
     @State private var topRate = 60
-    @State private var odometer = BatteryOdometer()
 
     private typealias Rate = PowerManager.RefreshRateSetting
     private typealias BatteryRate = PowerManager.BatteryRefreshRate
@@ -76,8 +75,10 @@ private struct RefreshRatePreviewCard: View {
     private var isAdaptive: Bool { powerManager.maxRefreshRate == .adaptive }
 
     /// The car shows what is running now, so Adaptive follows the power source.
-    private var car: BatteryPreviewCar {
-        switch powerManager.effectiveRefreshRate {
+    private var car: BatteryDriveCar { Self.car(for: powerManager.effectiveRefreshRate) }
+
+    private static func car(for rate: Rate) -> BatteryDriveCar {
+        switch rate {
         case .sixty: .sedan
         case .thirty: .eco
         case .auto, .adaptive: .sport
@@ -89,14 +90,23 @@ private struct RefreshRatePreviewCard: View {
         powerManager.tier == .saver && powerManager.effectiveRefreshRate != .thirty
     }
 
-    private var sceneValues: BatterySceneValues {
-        BatterySceneValues(car: car, adaptive: isAdaptive, plugged: powerManager.onExternalPower,
-                           limited: limited, topRate: topRate)
+    private var drive: BatteryDriveMotion.Scene {
+        // The car that takes over when the power source changes.
+        let other: Rate = powerManager.onExternalPower ? powerManager.batteryRefreshRate.refreshRate : .auto
+        return .init(car: car, alternate: isAdaptive ? Self.car(for: other) : nil, isPaced: limited, isPlugged: powerManager.onExternalPower)
+    }
+
+    private var rate: Int {
+        switch powerManager.tier {
+        case .full: topRate
+        case .reduced: 60
+        case .saver: 30
+        }
     }
 
     var body: some View {
         VStack(spacing: 12) {
-            PreviewSceneCard(values: sceneValues.vector, animation: .linear(duration: 2.4), draw: BatteryPitScene.drawer(odometer: odometer))
+            BatteryDriveCard(scene: drive, rate: rate)
                 .background { DisplayRateProbe(rate: $topRate) }
 
             // Icons beside titles when all four fit, stacked above them otherwise.

@@ -86,8 +86,7 @@ struct ThemeSettingsView: View {
 
     /// The theme for the slot being chosen, which the room shows.
     private var displayedTheme: ThemeManager.ThemeInfo? {
-        let name = selectedThemeName
-        return themeManager.availableThemes.first { $0.name == name }
+        editingMode.selectedTheme
     }
 
     /// Which theme slot we're editing when day/night mode is enabled
@@ -111,6 +110,18 @@ struct ThemeSettingsView: View {
             case .day: return "sun.max.fill"
             case .night: return "moon.fill"
             }
+        }
+
+        /// The theme chosen for this slot, or the one theme in use when there are no slots.
+        @MainActor var selectedThemeName: String {
+            let dayNight = DayNightThemeManager.shared
+            guard dayNight.enabled else { return ThemeManager.shared.currentTheme }
+            return self == .day ? dayNight.dayTheme : dayNight.nightTheme
+        }
+
+        @MainActor var selectedTheme: ThemeManager.ThemeInfo? {
+            let name = selectedThemeName
+            return ThemeManager.shared.availableThemes.first { $0.name == name }
         }
     }
 
@@ -138,8 +149,8 @@ struct ThemeSettingsView: View {
                         .padding(.top, 8)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { modeHeight = $0 }
 
-                    ThemeRoomHeader(
-                        theme: displayedTheme,
+                    ThemeSettingsRoom(
+                        slot: editingMode,
                         fold: roomFold,
                         expandedHeight: roomMetrics.expanded,
                         collapsedHeight: roomMetrics.collapsed,
@@ -159,7 +170,6 @@ struct ThemeSettingsView: View {
                 }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
-            .onChange(of: displayedTheme?.id) { _, _ in roomFold.themeChanged(reduceMotion: reduceMotion) }
         }
         // Awaits the background parse if the browser is opened before it lands;
         // normally it has already finished and this returns immediately.
@@ -387,32 +397,6 @@ struct ThemeSettingsView: View {
         }
     }
 
-    private func isThemeSelected(_ theme: ThemeManager.ThemeInfo) -> Bool {
-        if dayNightManager.enabled {
-            switch editingMode {
-            case .day:
-                return dayNightManager.dayTheme == theme.name
-            case .night:
-                return dayNightManager.nightTheme == theme.name
-            }
-        } else {
-            return themeManager.currentTheme == theme.name
-        }
-    }
-
-    private var selectedThemeName: String {
-        if dayNightManager.enabled {
-            switch editingMode {
-            case .day:
-                return dayNightManager.dayTheme
-            case .night:
-                return dayNightManager.nightTheme
-            }
-        } else {
-            return themeManager.currentTheme
-        }
-    }
-
     // MARK: - List Layout (iPhone)
 
     private var showFavoritesSection: Bool {
@@ -459,7 +443,7 @@ struct ThemeSettingsView: View {
     }
 
     private func scrollToSelectedTheme(proxy: ScrollViewProxy) {
-        if let selectedTheme = filteredThemes.first(where: { $0.name == selectedThemeName }) {
+        if let selectedTheme = filteredThemes.first(where: { $0.name == editingMode.selectedThemeName }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 withAnimation(reduceMotion ? nil : .default) {
                     proxy.scrollTo(selectedTheme.id, anchor: .center)
@@ -522,7 +506,7 @@ struct ThemeSettingsView: View {
                         ? Text("Remove from Favorites")
                         : Text("Add to Favorites"))
 
-                    if isThemeSelected(theme) {
+                    IfThemeSelected(name: theme.name, slot: editingMode) {
                         Image(systemName: "checkmark")
                             .foregroundColor(rowIcon(.blue))
                     }
@@ -623,7 +607,6 @@ struct ThemeSettingsView: View {
     }
 
     private func themeCard(_ theme: ThemeManager.ThemeInfo) -> some View {
-        let isSelected = isThemeSelected(theme)
         let isFavorite = favoriteManager.isFavorite(theme.id)
         return Button {
             selectTheme(theme)
@@ -670,7 +653,7 @@ struct ThemeSettingsView: View {
                             .background(Capsule().fill(.blue.opacity(0.7)))
                     }
                     Spacer()
-                    if isSelected {
+                    IfThemeSelected(name: theme.name, slot: editingMode) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(rowIcon(.blue))
                             .font(.caption)
@@ -684,10 +667,11 @@ struct ThemeSettingsView: View {
             }
             .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 2)
-            )
+            .overlay {
+                IfThemeSelected(name: theme.name, slot: editingMode) {
+                    RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2)
+                }
+            }
         }
         .buttonStyle(.plain)
         .contextMenuWithIcons { themeContextMenu(theme) }
@@ -848,6 +832,42 @@ struct ThemeSettingsView: View {
         }
 
         return themes
+    }
+}
+
+// MARK: - Selection
+
+/// The room for the slot being edited. It follows the selection itself: were the page to read it,
+/// every change of theme would rebuild the whole list.
+private struct ThemeSettingsRoom: View {
+    let slot: ThemeSettingsView.ThemeEditingMode
+    let fold: ThemeRoomFold
+    let expandedHeight: CGFloat
+    let collapsedHeight: CGFloat
+    let slotSymbol: String?
+    let onLocate: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var dayNightManager = DayNightThemeManager.shared
+
+    var body: some View {
+        let theme = slot.selectedTheme
+        ThemeRoomHeader(theme: theme, fold: fold, expandedHeight: expandedHeight, collapsedHeight: collapsedHeight,
+                        slotSymbol: slotSymbol, onLocate: onLocate)
+            .onChange(of: theme?.id) { _, _ in fold.themeChanged(reduceMotion: reduceMotion) }
+    }
+}
+
+/// Marks the row of the theme in use, following the selection on its own.
+private struct IfThemeSelected<Mark: View>: View {
+    let name: String
+    let slot: ThemeSettingsView.ThemeEditingMode
+    @ViewBuilder let mark: () -> Mark
+
+    @ObservedObject private var dayNightManager = DayNightThemeManager.shared
+
+    var body: some View {
+        if slot.selectedThemeName == name { mark() }
     }
 }
 

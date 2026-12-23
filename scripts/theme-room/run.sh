@@ -8,7 +8,10 @@ cd "$(dirname "$0")/../.."
 scene=rootshell/UI/Settings/Appearance
 out=.build/theme-room
 mkdir -p "$out"
+xcrun -sdk macosx metal -c "$scene"/ThemeRoomLight.metal -o "$out/room.air"
+xcrun -sdk macosx metallib "$out/room.air" -o "$out/room.metallib"
 swiftc -module-cache-path "$out/cache" -parse-as-library \
-    "$scene"/PreviewRGB.swift "$scene"/ThemeRoom{Model,Scene,Painter*}.swift \
+    "$scene"/PreviewRGB.swift "$scene"/ThemeRoom{Model,Scene,Picture,Outlook,Painter*}.swift "$scene"/RetrieverPortrait.swift \
+    "$scene"/../Scenery/Scenic*.swift \
     scripts/theme-room/{Render,Checks,Playback}.swift -o "$out/render"
 "$out/render" "$@"

@@ -6,43 +6,6 @@
 import SwiftUI
 
 nonisolated extension ThemeRoomPainter {
-    func drawObservationTower(_ c: inout GraphicsContext, x: Double, base: Double) {
-        let orange = PreviewRGB(1, 0.34, 0.1).mix(p.red, 0.26)
-        let steel = night ? orange : orange.mix(.black, 0.24)
-        let deck = night ? lampLight : p.trim.mix(.black, 0.5)
-        if night { glow(&c, pt(x, base - 27), 22, orange, 0.37) }
-
-        // Tapering trusses with a narrower waist above the main deck.
-        let truss = [(13.0, 0.0), (8, 10), (5, 18), (3.4, 26), (2.2, 32), (1.2, 39)]
-        var rails = Path(), braces = Path()
-        for (a, b) in zip(truss, truss.dropFirst()) {
-            for side in [-1.0, 1.0] {
-                let foot = pt(x + side * a.0, base - a.1)
-                rails.move(to: foot)
-                rails.addLine(to: pt(x + side * b.0, base - b.1))
-                braces.move(to: foot)
-                braces.addLine(to: pt(x - side * b.0, base - b.1))
-            }
-            braces.move(to: pt(x - b.0, base - b.1))
-            braces.addLine(to: pt(x + b.0, base - b.1))
-        }
-        c.stroke(rails, with: solid(steel), lineWidth: 1.3)
-        c.stroke(braces, with: solid(steel), lineWidth: 0.75)
-        c.fill(Path(CGRect(x: x - 0.72, y: base - 51, width: 1.44, height: 12)), with: solid(steel))
-        for (h, width) in [(25.0, 12.0), (39, 6), (45, 1.6)] {
-            let band = CGRect(x: x - width / 2, y: base - h, width: width, height: 2.5)
-            c.fill(rounded(band, 0.4), with: vertical([deck, .white, steel], band.minY, band.maxY))
-        }
-        if night {
-            let beacon = pt(x, base - 51)
-            let brightness = reduceMotion ? 0.6 : 0.5 + 0.44 * cos(time * 3)
-            glow(&c, beacon, 4, orange, brightness)
-            c.fill(circle(beacon, 0.8), with: solid(lampLight))
-            let lift = reduceMotion ? 0 : cos(time * 0.52)
-            c.fill(circle(pt(x, base - 31 - 5 * lift), 0.85), with: solid(.white))
-        }
-    }
-
     func drawGitPoster(_ art: inout GraphicsContext, _ frame: CGRect) {
         let base = p.background.mix(.black, night ? 0.2 : 0.05)
         art.fill(Path(frame), with: solid(base))

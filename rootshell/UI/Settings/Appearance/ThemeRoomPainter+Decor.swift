@@ -122,7 +122,6 @@ nonisolated extension ThemeRoomPainter {
         nap.clip(to: rug)
         nap.fill(Path(rug.boundingRect), with: verticalFade(.black, [0.38, 0], 123, 133))
         nap.stroke(Path(rug.boundingRect), with: solid(.white, 0.45), style: StrokeStyle(lineWidth: 1, dash: [1, 1.2]))
-        fillWindowLight(&nap, strength: 0.95)
     }
 
     // MARK: Corner
@@ -140,7 +139,6 @@ nonisolated extension ThemeRoomPainter {
 
     private func drawFloorLamp(_ c: inout GraphicsContext) {
         let x = 34.0
-        groundShadow(&c, x: x, y: 118.6, width: 30, height: 6)
         if night {
             // Light thrown up the wall and down toward the floor.
             glow(&c, pt(x, 18), 30, lampLight, 0.16)
@@ -154,7 +152,6 @@ nonisolated extension ThemeRoomPainter {
         for y in [70.0, 96.0] {
             c.fill(rounded(CGRect(x: x - 1.5, y: y, width: 3, height: 1.8), 0.7), with: lit([brass.mix(.white, 0.4), brass.mix(.black, 0.3)], x - 1.5, x + 1.5))
         }
-        if isReflection { return }
         for i in 0..<3 {
             let at = pt(x, 62 + Double(i) * 5.8)
             c.fill(circle(at, 3.2 - Double(i) * 0.5), with: .radialGradient(
@@ -201,9 +198,6 @@ nonisolated extension ThemeRoomPainter {
     private func drawMonstera(_ c: inout GraphicsContext) {
         let base = pt(34, 99), pot = CGRect(x: 22, y: 98, width: 24, height: 20)
         // Only the pot sits low enough to show in the floor.
-        if isReflection { return drawPot(&c, pot) }
-        groundShadow(&c, x: 34, y: 119, width: 36, height: 6)
-        wallShade(&c, CGRect(x: -2, y: 50, width: 64, height: 56), opacity: night ? 0.18 : 0.08)
         let sway = reduceMotion ? 0 : sin(time * 0.8) * 2 + impulse(at: 34) * 5
         // Back to front: where each leaf sits from the pot, and how big it is.
         let leaves: [(angle: Double, reach: Double, size: Double)] = [
@@ -306,8 +300,6 @@ nonisolated extension ThemeRoomPainter {
     }
 
     private func drawBonsai(_ c: inout GraphicsContext) {
-        groundShadow(&c, x: 34, y: 119, width: 48, height: 6)
-        wallShade(&c, CGRect(x: 4, y: 52, width: 54, height: 42), opacity: night ? 0.16 : 0.07)
         // A low stand.
         let wood = p.wood
         for x in [16.5, 48.7] {
@@ -318,7 +310,6 @@ nonisolated extension ThemeRoomPainter {
         c.fill(Path(CGRect(x: 15.5, y: 99, width: 37, height: 2.6)), with: solid(wood.mix(.black, 0.26)))
         c.fill(rounded(CGRect(x: 13, y: 96, width: 42, height: 3.2), 1), with: vertical([wood.mix(.white, 0.2), wood.mix(.black, 0.05)], 96, 99.2))
         c.fill(Path(CGRect(x: 14, y: 96, width: 40, height: 0.5)), with: .color(.white.opacity(night ? 0.12 : 0.35)))
-        guard !isReflection else { return }
         // The glazed tray, moss, and a stone.
         let glaze = p.blue.mix(p.background, 0.2)
         let tray = CGRect(x: 19, y: 88.8, width: 30, height: 6.4)
@@ -374,8 +365,6 @@ nonisolated extension ThemeRoomPainter {
     private func drawBookshelf(_ c: inout GraphicsContext) {
         let shelf = CGRect(x: 8, y: 34, width: 50, height: 84)
         let wood = p.wood
-        groundShadow(&c, x: 33, y: 118.8, width: 60, height: 5)
-        wallShadow(&c, shelf, radius: 1, opacity: night ? 0.5 : 0.3)
         c.fill(Path(shelf), with: lit([wood.mix(.white, 0.08), wood.mix(.black, 0.1), wood.mix(.black, 0.28)], shelf.minX, shelf.maxX))
         let inside = shelf.insetBy(dx: 3, dy: 3)
         c.fill(Path(inside), with: solid(wood.mix(.black, 0.54)))
@@ -387,7 +376,7 @@ nonisolated extension ThemeRoomPainter {
             return Double((seed >> 33) % range)
         }
         var bands = Path()
-        for row in (isReflection ? 2 : 0)..<3 {
+        for row in 0..<3 {
             let top = inside.minY + Double(row) * 26.3, base = top + 24
             var x = inside.minX + 1
             let stop = inside.maxX - [13.0, 6.5, 17.0][row]
@@ -443,7 +432,6 @@ nonisolated extension ThemeRoomPainter {
         c.fill(rounded(CGRect(x: shelf.minX - 1.5, y: shelf.minY - 1.8, width: shelf.width + 3, height: 2.8), 0.8),
                with: vertical([wood.mix(.white, 0.22), wood.mix(.black, 0.05)], shelf.minY - 1.8, shelf.minY + 1))
 
-        guard !isReflection else { return }
         // On top: a globe, and ivy trailing down the side.
         let globe = pt(20, 26.4)
         c.fill(Path(CGRect(x: globe.x - 0.5, y: globe.y + 3.6, width: 1, height: 2.2)), with: solid(brass))
@@ -482,8 +470,6 @@ nonisolated extension ThemeRoomPainter {
     private func drawArcade(_ c: inout GraphicsContext) {
         let body = CGRect(x: 14, y: 34, width: 40, height: 84)
         let dark = PreviewRGB(0.09, 0.09, 0.13)
-        groundShadow(&c, x: 34, y: 118.8, width: 56, height: 6)
-        wallShadow(&c, body, radius: 2, opacity: night ? 0.5 : 0.3)
         let screen = CGRect(x: 18.5, y: 48.6, width: 31, height: 24)
         let phosphor = p.green.mix(p.cyan, 0.4)
         if night {
@@ -572,8 +558,6 @@ nonisolated extension ThemeRoomPainter {
     private func drawServerRack(_ c: inout GraphicsContext) {
         let rack = CGRect(x: 12, y: 38, width: 42, height: 80)
         let steel = PreviewRGB(0.1, 0.1, 0.12)
-        groundShadow(&c, x: 33, y: 118.8, width: 56, height: 6)
-        wallShadow(&c, rack, radius: 2, opacity: night ? 0.5 : 0.3)
         c.fill(rounded(rack, 2), with: horizontal([steel.mix(.white, 0.12), steel, steel.mix(.black, 0.3)], rack.minX, rack.maxX))
         c.fill(Path(CGRect(x: rack.minX + 2, y: rack.minY, width: rack.width - 4, height: 0.5)), with: .color(.white.opacity(0.2)))
         var vents = Path(), screws = Path()
@@ -715,7 +699,6 @@ nonisolated extension ThemeRoomPainter {
 
     /// A portable radio on two art books under the print.
     func drawRadio(_ c: inout GraphicsContext) {
-        groundShadow(&c, x: 86, y: 120, width: 50)
         for (index, tone) in [p.blue, p.red].enumerated() {
             let y = 115.0 - Double(index) * 4.8
             let rect = CGRect(x: 66 + Double(index) * 3, y: y, width: 39 - Double(index) * 3, height: 4.8)
@@ -723,7 +706,6 @@ nonisolated extension ThemeRoomPainter {
             c.fill(Path(CGRect(x: rect.minX + 4, y: y, width: 1, height: 4.8)), with: solid(lampLight))
             c.fill(rounded(CGRect(x: rect.midX - 6, y: y + 1.6, width: 13, height: 1), 0.5), with: solid(lampLight, 0.72))
         }
-        guard !isReflection else { return }
         let body = CGRect(x: 72, y: 91, width: 30, height: 19)
         let enamel = p.cyan.mix(p.background, 0.29)
         c.stroke(rounded(CGRect(x: 79, y: 86, width: 16, height: 9), 2), with: solid(brass), lineWidth: 1.6)

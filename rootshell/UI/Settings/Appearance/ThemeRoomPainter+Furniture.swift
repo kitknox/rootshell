@@ -26,13 +26,11 @@ nonisolated extension ThemeRoomPainter {
     /// A low platform with a futon and loose cushions for the garden room.
     private func drawDaybed(_ c: inout GraphicsContext) {
         let wood = p.wood.mix(.black, 0.24)
-        groundShadow(&c, x: 180, y: 120, width: 155, height: 8)
         for x in [122.0, 230.0] {
             c.fill(Path(CGRect(x: x, y: 112, width: 8, height: 8)), with: vertical([wood.mix(.black, 0.5), wood], 112, 120))
         }
         c.fill(rounded(CGRect(x: 113, y: 106, width: 134, height: 8), 1.4),
                with: vertical([wood.mix(.white, 0.28), wood, wood.mix(.black, 0.35)], 106, 114))
-        guard !isReflection else { return }
         for (y, height, tone) in [(82.0, 21.0, p.blue), (97.0, 11.0, p.cyan)] {
             let r = CGRect(x: 117, y: y, width: 126, height: height)
             c.fill(rounded(r, 5), with: vertical([tone.mix(.white, 0.28), tone, tone.mix(.black, 0.38)], y, r.maxY))
@@ -57,8 +55,6 @@ nonisolated extension ThemeRoomPainter {
         let hi = fabric.mix(.white, 0.28), lo = fabric.mix(.black, 0.42), deep = fabric.mix(.black, 0.68)
         let sheen = Color.white.opacity(night ? 0.08 : 0.24)
         let piping = Color.white.opacity(night ? 0.07 : 0.18)
-        wallShade(&c, CGRect(x: 104, y: 64, width: 148, height: 54), opacity: night ? 0.26 : 0.13, core: 0.6)
-        groundShadow(&c, x: 180, y: 119.8, width: 158, height: 9, opacity: 0.46)
 
         for x in [131.0, 226.8] {
             c.fill(Path(CGRect(x: x, y: 112, width: 2.2, height: 6.4)), with: solid(p.wood.mix(.black, 0.58)))
@@ -73,7 +69,6 @@ nonisolated extension ThemeRoomPainter {
         c.fill(rounded(apron, 2.8), with: vertical([lo, deep], apron.minY, apron.maxY))
         c.fill(Path(CGRect(x: apron.minX + 3, y: apron.maxY - 1.3, width: apron.width - 6, height: 0.4)), with: .color(piping))
         // Nothing higher sits low enough to show in the floor.
-        guard !isReflection else { return }
 
         // The back, then its three tufted cushions.
         let back = CGRect(x: 124, y: 74, width: 112, height: 32)
@@ -245,7 +240,6 @@ nonisolated extension ThemeRoomPainter {
 
     private func drawDesk(_ c: inout GraphicsContext, retro: Bool) {
         let wood = p.wood
-        groundShadow(&c, x: 180, y: 119.6, width: 132, height: 8, opacity: 0.38)
         for x in [130.4, 226.0] {
             c.fill(poly([pt(x, 96), pt(x + 3.6, 96), pt(x + 2.8, 119.6), pt(x + 0.8, 119.6)]),
                    with: lit([wood.mix(.white, 0.04), wood.mix(.black, 0.44)], x, x + 3.6))
@@ -253,7 +247,6 @@ nonisolated extension ThemeRoomPainter {
         }
         c.fill(Path(CGRect(x: 133, y: 96, width: 94, height: 2.6)), with: solid(wood.mix(.black, 0.38)))
         // Of the rest, only the chair sits low enough to show in the floor.
-        if isReflection { return drawTaskChair(&c) }
         let drawer = CGRect(x: 196, y: 96, width: 29, height: 13)
         c.fill(rounded(drawer, 1), with: vertical([wood.mix(.black, 0.08), wood.mix(.black, 0.26)], drawer.minY, drawer.maxY))
         c.stroke(rounded(drawer.insetBy(dx: 1.7, dy: 1.7), 0.6), with: .color(.black.opacity(0.24)), lineWidth: 0.4)
@@ -356,7 +349,6 @@ nonisolated extension ThemeRoomPainter {
         let screen = body.insetBy(dx: 2, dy: 2)
         let aluminum = PreviewRGB(0.66, 0.68, 0.72).mix(.black, night ? 0.25 : 0)
         if night { glow(&c, pt(screen.midX, screen.midY), 50, p.foreground.mix(p.blue, 0.4), 0.1) }
-        wallShade(&c, CGRect(x: body.minX - 6, y: body.minY - 2, width: body.width + 6, height: body.height + 8), opacity: night ? 0.2 : 0.1, core: 0.7)
         c.fill(poly([pt(175.2, 87), pt(180.8, 87), pt(182, 90.6), pt(174, 90.6)]), with: horizontal([aluminum.mix(.white, 0.2), aluminum.mix(.black, 0.25)], 174, 182))
         c.fill(rounded(CGRect(x: 166.5, y: 89.8, width: 23, height: 1.9), 0.9), with: vertical([aluminum.mix(.white, 0.3), aluminum.mix(.black, 0.2)], 89.8, 91.7))
         c.fill(rounded(body, 3), with: vertical([PreviewRGB(0.2, 0.2, 0.23), PreviewRGB(0.1, 0.1, 0.12)], body.minY, body.maxY))
@@ -403,7 +395,6 @@ nonisolated extension ThemeRoomPainter {
         let body = CGRect(x: 151, y: 45.6, width: 54, height: 39)
         let screen = CGRect(x: 156.4, y: 50, width: 43.2, height: 27)
         if night { glow(&c, pt(screen.midX, screen.midY), 46, phosphor, 0.13) }
-        wallShade(&c, CGRect(x: body.minX - 7, y: body.minY - 2, width: body.width + 8, height: body.height + 10), opacity: night ? 0.2 : 0.1, core: 0.7)
 
         // System unit: floppy slot, badge, power light.
         let unit = CGRect(x: 147, y: 84, width: 62, height: 7.2)
@@ -491,7 +482,6 @@ nonisolated extension ThemeRoomPainter {
     func drawSideTable(_ c: inout GraphicsContext) {
         let x = 320.0, top = 94.0
         let wood = p.wood
-        groundShadow(&c, x: x, y: 119.8, width: 36, height: 5)
         for x in [307.0, 330.0] {
             c.fill(poly([pt(x, 100), pt(x + 3.5, 100), pt(x + 2.5, 120), pt(x + 0.6, 120)]),
                    with: horizontal([wood.mix(.white, 0.22), wood.mix(.black, 0.48)], x, x + 3.5))
@@ -512,7 +502,6 @@ nonisolated extension ThemeRoomPainter {
         // A polished top: a ring of grain and the window in the finish.
         c.stroke(Path(ellipseIn: CGRect(x: x - 11, y: top - 1.2, width: 22, height: 3.4)), with: .color(.black.opacity(0.07)), lineWidth: 0.3)
         c.fill(Path(ellipseIn: CGRect(x: x - 12.5, y: top - 1.5, width: 9, height: 1.5)), with: .color(.white.opacity(night ? 0.07 : 0.22)))
-        guard !isReflection else { return }
 
         var item = c
         pivot(&item, at: pt(x, top), degrees: 9 * impulse(at: reversedPlan ? 34 : x))

@@ -19,6 +19,7 @@ struct ThemeRoomHeader: View {
     let onLocate: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var cardWidth: CGFloat = 0
     @State private var transition: ThemeRoomTransition?
     @State private var touch: (location: CGPoint, date: Date)?
@@ -33,7 +34,7 @@ struct ThemeRoomHeader: View {
         // The first layout can precede the initial onChange on Catalyst.
         // Draw the supplied theme even before we have transition history.
         ZStack(alignment: .top) {
-            if let transition = transition ?? theme.map({ ThemeRoomTransition(Self.state($0)) }) {
+            if let transition = transition ?? theme.map({ ThemeRoomTransition(ThemeRoomState($0)) }) {
                 ThemeRoomCanvas(transition: transition, touch: touch, reduceMotion: reduceMotion,
                                 expandedHeight: expandedHeight)
                     .frame(height: height)
@@ -82,8 +83,13 @@ struct ThemeRoomHeader: View {
         }
         .accessibilityElement(children: .contain)
         // Custom theme edits can replace the colors while keeping the same name.
-        .onChange(of: theme.map(ObjectIdentifier.init), initial: true) { _, _ in repaint() }
+        .onChange(of: theme.map(ObjectIdentifier.init), initial: true) { _, _ in
+            guard transition != nil else { return repaint() }
+            // The page retints itself first. Starting after that keeps the roller from skipping its first frames.
+            Task { repaint() }
+        }
         .onChange(of: reduceMotion) { _, _ in repaint() }
+        .task { await RetrieverPortrait.prepare() }
     }
 
     private var roomScheme: ColorScheme {
@@ -129,19 +135,33 @@ struct ThemeRoomHeader: View {
             transition = nil
             return
         }
-        let next = Self.state(theme)
+        let next = ThemeRoomState(theme).painted()
         if reduceMotion || transition == nil {
             transition = ThemeRoomTransition(next)
         } else {
-            transition?.select(next, at: .now)
+            let now = Date.now
+            transition?.select(next, at: now) { room in
+                guard cardWidth > 1 else { return room }
+                return room.held(size: CGSize(width: cardWidth, height: expandedHeight), scale: displayScale, time: ThemeRoomPicture.clock(now))
+            }
         }
     }
+}
 
-    private static func state(_ theme: ThemeManager.ThemeInfo) -> ThemeRoomState {
+extension ThemeRoomState {
+    init(_ theme: ThemeManager.ThemeInfo) {
         let colors = theme.colors
         let palette = ThemeRoomPalette(background: colors.background, foreground: colors.foreground,
                                        cursor: colors.cursor, palette: colors.palette)
-        return ThemeRoomState(palette: palette, room: ThemeRoom(name: theme.name, isLight: palette.isLight))
+        self.init(palette: palette, room: ThemeRoom(name: theme.name, isLight: palette.isLight))
+    }
+
+    /// The room of the theme in use, or a plain one in the palette's own fallback colors.
+    @MainActor
+    static var current: ThemeRoomState {
+        if let theme = ThemeManager.shared.currentThemeInfo { return ThemeRoomState(theme) }
+        let palette = ThemeRoomPalette(background: "", foreground: "", cursor: "", palette: [])
+        return ThemeRoomState(palette: palette, room: ThemeRoom(name: "", isLight: palette.isLight))
     }
 }
 
@@ -154,14 +174,17 @@ private struct ThemeRoomCanvas: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var isRepainting = false
 
     var body: some View {
         ZStack {
             // Keep a real frame on screen while the animation clock is stopped.
             // On macOS 26 a timeline mounted paused can stay blank until a resize.
             if isVisible && scenePhase == .active && !reduceMotion {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                // The roller crosses fast enough to need every frame; the room at rest doesn't.
+                TimelineView(.animation(minimumInterval: isRepainting ? 1.0 / 60.0 : 1.0 / 30.0)) { timeline in
                     canvas(at: timeline.date)
+                        .onChange(of: transition.frame(at: timeline.date).progress < 1) { _, painting in isRepainting = painting }
                 }
             } else {
                 canvas(at: .now)
@@ -177,11 +200,12 @@ private struct ThemeRoomCanvas: View {
             let age = date.timeIntervalSince(touch.date)
             return age < 1.4 ? ThemeRoomPulse(location: touch.location, age: max(0, age)) : nil
         }
-        return Canvas { context, size in
-            let roomSize = CGSize(width: size.width, height: expandedHeight)
-            ThemeRoomScene.draw(&context, size: roomSize, from: frame.from, to: frame.to, progress: frame.progress,
-                                time: date.timeIntervalSinceReferenceDate, reduceMotion: reduceMotion,
-                                pulse: pulse, band: size.height)
+        return GeometryReader { proxy in
+            if proxy.size.width > 1, proxy.size.height > 1 {
+                ThemeRoomPicture(size: CGSize(width: proxy.size.width, height: expandedHeight), band: proxy.size.height, from: frame.from, to: frame.to,
+                                 progress: frame.progress, time: ThemeRoomPicture.clock(date),
+                                 reduceMotion: reduceMotion, pulse: pulse)
+            }
         }
     }
 }

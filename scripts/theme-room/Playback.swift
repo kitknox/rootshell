@@ -36,7 +36,7 @@ extension Render {
             let index = i * frameCount
             let stamp = epoch.addingTimeInterval(Double(index) / fps)
             let interrupted = i % 5 == 0
-            transition.select(interrupted ? try load(names[(i + 1) % names.count]) : target, at: stamp)
+            transition.select(interrupted ? try load(names[(i + 1) % names.count]) : target, at: stamp) { $0.held(size: size, scale: 3, time: stamp.timeIntervalSinceReferenceDate) }
             var times = [Double]()
             for f in 0..<frameCount {
                 let t = Double(f) / fps
@@ -45,7 +45,7 @@ extension Render {
                 if delay > 0 { Thread.sleep(forTimeInterval: delay) }
                 let now = ProcessInfo.processInfo.systemUptime
                 let date = stamp.addingTimeInterval(t)
-                if interrupted && f == 10 { transition.select(target, at: date) }
+                if interrupted && f == 10 { transition.select(target, at: date) { $0.held(size: size, scale: 3, time: date.timeIntervalSinceReferenceDate) } }
                 let frame = transition.frame(at: date)
                 if f >= 51 { precondition(frame.to == target && frame.progress == 1) }
                 let touch = ThemeRoomPulse(location: CGPoint(x: size.width * 0.7, y: size.height * 0.62), age: t - 1.7)

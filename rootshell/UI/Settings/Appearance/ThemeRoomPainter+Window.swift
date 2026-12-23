@@ -23,7 +23,6 @@ nonisolated extension ThemeRoomPainter {
         } else {
             softEllipse(&c, casing.insetBy(dx: -48, dy: -36), windowLight, room.view == .rain ? 0.16 : 0.32)
         }
-        wallShadow(&c, casing, radius: 2, opacity: night ? 0.4 : 0.2)
         c.fill(rounded(casing, 2), with: vertical([frame.mix(.white, 0.12), frame.mix(.black, 0.1)], casing.minY, casing.maxY))
         c.stroke(rounded(casing.insetBy(dx: 0.3, dy: 0.3), 1.8), with: .color(edgeLight), lineWidth: 0.4)
         c.fill(rounded(sash, 1), with: solid(frame))
@@ -206,62 +205,41 @@ nonisolated extension ThemeRoomPainter {
             }
         }
 
+        if room.view == .rain { drawStormClouds(&c, g) }
+        if room.view == .desert { drawDesertSun(&c, g, haze: skyBottom, sky: skyTop) }
+        state.outlook?.draw(&c, in: g)
         switch room.view {
-        case .sky: drawCountryside(&c, g, haze: skyBottom)
+        case .sky: drawCountryside(&c, g)
         case .city:
-            drawCity(&c, g, haze: skyBottom)
+            if dark { drawTrain(&c, g) }
             if room.feature == .tokyoStorm { drawRainOnGlass(&c, g) }
-        case .snow: drawAlps(&c, g, haze: skyBottom)
-        case .forest: drawForest(&c, g, haze: skyBottom)
+        case .snow: drawSnowfall(&c, g)
+        case .forest: drawClearing(&c, g)
         case .ocean:
             drawOcean(&c, g, haze: skyBottom)
             if room.feature == .surf { drawSurf(&c, g) }
-        case .desert: drawDesert(&c, g, haze: skyBottom, sky: skyTop)
+        case .desert: if room.feature == .oasis { drawDunes(&c, g, haze: skyBottom) }
         case .space: drawSpace(&c, g)
-        case .rain: drawRain(&c, g, haze: skyBottom)
+        case .rain: drawRainOnGlass(&c, g)
         }
     }
 
-    private func drawCountryside(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB) {
-        let dark = darkOutside
-        let near = dark ? PreviewRGB(0.07, 0.14, 0.17) : PreviewRGB(0.4, 0.68, 0.38).mix(p.green, 0.3)
-        c.fill(ridge(g, height: 16, roll: 3, wave: 5, phase: 0.6), with: solid(near.mix(haze, 0.66)))
-        c.fill(ridge(g, height: 11, roll: 3.4, wave: 4, phase: 2.4), with: solid(near.mix(haze, 0.36)))
-        if !dark && !reduceMotion {
-            // Birds riding the wind.
-            var birds = Path()
-            for index in 0..<3 {
-                let bx = g.minX + fract(time * 0.012 + Double(index) * 0.09 + 0.3) * (g.width + 20) - 10
-                let by = g.minY + 26 + Double(index) * 3.5 + sin(time * 0.8 + Double(index)) * 1.2
-                let flap = sin(time * 6 + Double(index) * 2) * 0.7
-                birds.move(to: CGPoint(x: bx - 1.8, y: by - 0.6 + flap))
-                birds.addQuadCurve(to: CGPoint(x: bx, y: by), control: CGPoint(x: bx - 0.9, y: by - 1.2))
-                birds.addQuadCurve(to: CGPoint(x: bx + 1.8, y: by - 0.6 + flap), control: CGPoint(x: bx + 0.9, y: by - 1.2))
-            }
-            c.stroke(birds, with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 0.45, lineCap: .round))
+    /// Birds riding the wind over the hills.
+    private func drawCountryside(_ c: inout GraphicsContext, _ g: CGRect) {
+        guard !darkOutside, !reduceMotion else { return }
+        var birds = Path()
+        for index in 0..<3 {
+            let bx = g.minX + fract(time * 0.012 + Double(index) * 0.09 + 0.3) * (g.width + 20) - 10
+            let by = g.minY + 20 + Double(index) * 3.5 + sin(time * 0.8 + Double(index)) * 1.2
+            let flap = sin(time * 6 + Double(index) * 2) * 0.7
+            birds.move(to: CGPoint(x: bx - 1.8, y: by - 0.6 + flap))
+            birds.addQuadCurve(to: CGPoint(x: bx, y: by), control: CGPoint(x: bx - 0.9, y: by - 1.2))
+            birds.addQuadCurve(to: CGPoint(x: bx + 1.8, y: by - 0.6 + flap), control: CGPoint(x: bx + 0.9, y: by - 1.2))
         }
-        let front = ridge(g, height: 5.5, roll: 2.6, wave: 3.2, phase: 4.4)
-        c.fill(front, with: vertical([near.mix(.white, dark ? 0.04 : 0.14), near.mix(.black, 0.18)], g.maxY - 10, g.maxY))
-        // A cottage with the lights on, and a stand of trees.
-        let home = CGPoint(x: g.minX + 21, y: g.maxY - 7.2)
-        let wall = dark ? PreviewRGB(0.16, 0.17, 0.24) : PreviewRGB(0.97, 0.94, 0.88)
-        c.fill(Path(CGRect(x: home.x - 3.6, y: home.y - 4, width: 7.2, height: 4.6)), with: solid(wall))
-        c.fill(poly([CGPoint(x: home.x - 4.6, y: home.y - 3.8), CGPoint(x: home.x, y: home.y - 7.6), CGPoint(x: home.x + 4.6, y: home.y - 3.8)]),
-               with: solid((dark ? PreviewRGB(0.1, 0.1, 0.15) : PreviewRGB(0.72, 0.32, 0.26)).mix(p.red, 0.2)))
-        c.fill(Path(CGRect(x: home.x + 1.6, y: home.y - 7.6, width: 1.2, height: 2.6)), with: solid(wall.mix(.black, 0.25)))
-        let lit = dark ? lampLight : PreviewRGB(0.35, 0.45, 0.6)
-        c.fill(Path(CGRect(x: home.x - 2.4, y: home.y - 2.8, width: 1.7, height: 1.7)), with: solid(lit))
-        c.fill(Path(CGRect(x: home.x + 0.8, y: home.y - 2.8, width: 1.7, height: 1.7)), with: solid(lit))
-        if dark { glow(&c, CGPoint(x: home.x, y: home.y - 2), 7, lampLight, 0.35) }
-        for (tx, size) in [(48.0, 3.2), (54.0, 2.5), (66.0, 3.6), (72.0, 2.6)] {
-            let base = CGPoint(x: g.minX + tx, y: g.maxY - 5.5)
-            c.fill(Path(CGRect(x: base.x - 0.4, y: base.y - size, width: 0.8, height: size + 1)), with: solid(PreviewRGB(0.3, 0.22, 0.16).mix(.black, dark ? 0.5 : 0)))
-            c.fill(circle(CGPoint(x: base.x, y: base.y - size - 1), size), with: vertical(
-                [near.mix(.white, dark ? 0 : 0.12).mix(.black, 0.1), near.mix(.black, 0.36)], base.y - size * 2 - 1, base.y))
-        }
+        c.stroke(birds, with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 0.45, lineCap: .round))
     }
 
-    func drawCity(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB, showLandmark: Bool = true) {
+    func drawCity(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB) {
         let dark = darkOutside
         if dark {
             c.fill(Path(g), with: verticalFade(p.magenta.mix(PreviewRGB(1, 0.55, 0.3), 0.5), [0, 0.34], g.maxY - 30, g.maxY))
@@ -282,19 +260,12 @@ nonisolated extension ThemeRoomPainter {
         }
         c.fill(far, with: solid(tower.mix(haze, dark ? 0.3 : 0.62)))
 
-        // Keep the observation deck between the mullions in the second bay.
-        let tokyo = showLandmark && [.tokyo, .tokyoStorm, .tokyoMoon].contains(room.feature)
-        let landmark = g.minX + g.width * 0.36
-        if tokyo { drawObservationTower(&c, x: landmark, base: g.maxY - 5) }
         var near = Path(), panes = Path(), neon = Path(), masts = Path()
         var beacons: [CGPoint] = []
         x = g.minX - 2
         while x < g.maxX {
             let width = 8 + next(7)
-            var height = 14 + next(26)
-            if tokyo && abs(x + width / 2 - landmark) < 10 + width / 2 {
-                height = 12 + height * 0.16
-            }
+            let height = 14 + next(26)
             let body = CGRect(x: x, y: g.maxY - height, width: width, height: height)
             near.addRect(body)
             if next(3) == 0 {
@@ -323,16 +294,7 @@ nonisolated extension ThemeRoomPainter {
         if dark {
             c.fill(panes, with: solid(lampLight, 0.9))
             c.fill(neon, with: solid(p.cyan.mix(.white, 0.3)))
-            // A train slips across an elevated track in front of the towers.
-            let y = g.maxY - 6
-            c.fill(Path(CGRect(x: g.minX, y: y, width: g.width, height: 1.6)), with: solid(tower))
-            let start = g.minX - 54 + (g.width + 56) * (reduceMotion ? 0.65 : fract(time * 0.09))
-            for i in 0..<3 {
-                let x = start + Double(i) * 18
-                c.fill(rounded(CGRect(x: x, y: y - 4.2, width: 17.7, height: 4.2), 1.4), with: solid(p.blue.mix(.black, 0.44)))
-                c.fill(rounded(CGRect(x: x + 1, y: y - 3.4, width: 15.5, height: 1.8), 0.6), with: solid(lampLight))
-            }
-            glow(&c, pt(start + 54, y - 1), 5, p.cyan, 0.7)
+            drawTrain(&c, g)
             let blink = reduceMotion || fract(time / 1.6) < 0.5
             for beacon in beacons where blink {
                 glow(&c, beacon, 3.5, PreviewRGB(1, 0.25, 0.2), 0.8)
@@ -345,41 +307,20 @@ nonisolated extension ThemeRoomPainter {
         }
     }
 
-    private func drawAlps(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB) {
-        let dark = darkOutside
-        let dusk = PreviewRGB(0.1, 0.13, 0.26)
-        func tone(_ color: PreviewRGB) -> PreviewRGB { dark ? color.mix(dusk, 0.5) : color }
-        // A far range in the haze.
-        var range = Path()
-        range.move(to: CGPoint(x: g.minX, y: g.maxY))
-        for (px, py) in [(0.0, 0.5), (0.12, 0.36), (0.24, 0.5), (0.38, 0.3), (0.52, 0.48), (0.7, 0.34), (0.84, 0.5), (1.0, 0.4)] {
-            range.addLine(to: CGPoint(x: g.minX + px * g.width, y: g.minY + py * g.height))
+    /// A train slips across an elevated track in front of the towers.
+    private func drawTrain(_ c: inout GraphicsContext, _ g: CGRect) {
+        let y = g.maxY - 6
+        c.fill(Path(CGRect(x: g.minX, y: y, width: g.width, height: 1.6)), with: solid(PreviewRGB(0.06, 0.07, 0.13)))
+        let start = g.minX - 54 + (g.width + 56) * (reduceMotion ? 0.65 : fract(time * 0.09))
+        for i in 0..<3 {
+            let x = start + Double(i) * 18
+            c.fill(rounded(CGRect(x: x, y: y - 4.2, width: 17.7, height: 4.2), 1.4), with: solid(p.blue.mix(.black, 0.44)))
+            c.fill(rounded(CGRect(x: x + 1, y: y - 3.4, width: 15.5, height: 1.8), 0.6), with: solid(lampLight))
         }
-        range.addLine(to: CGPoint(x: g.maxX, y: g.maxY))
-        range.closeSubpath()
-        c.fill(range, with: solid(tone(PreviewRGB(0.68, 0.76, 0.9)).mix(haze, 0.45)))
-        // Near peaks: a lit face and a shaded one, split by a broken ridge.
-        for (apexX, apexY, leftX, rightX) in [(0.26, 0.26, -0.1, 0.56), (0.7, 0.16, 0.36, 1.1)] {
-            let apex = CGPoint(x: g.minX + apexX * g.width, y: g.minY + apexY * g.height)
-            let left = CGPoint(x: g.minX + leftX * g.width, y: g.maxY), right = CGPoint(x: g.minX + rightX * g.width, y: g.maxY)
-            let fall = g.maxY - apex.y
-            let spine = [apex, CGPoint(x: apex.x + 2.4, y: apex.y + fall * 0.3), CGPoint(x: apex.x - 0.6, y: apex.y + fall * 0.52),
-                         CGPoint(x: apex.x + 3.4, y: apex.y + fall * 0.76), CGPoint(x: apex.x + 1.4, y: g.maxY)]
-            c.fill(poly(spine + [left]), with: vertical([tone(.white), tone(PreviewRGB(0.8, 0.87, 0.97))], apex.y, g.maxY))
-            c.fill(poly(spine + [right]), with: vertical([tone(PreviewRGB(0.7, 0.79, 0.94)), tone(PreviewRGB(0.52, 0.62, 0.82))], apex.y, g.maxY))
-        }
-        let foothills = ridge(g, height: 16, roll: 3.5, wave: 8, phase: 0.6)
-        c.fill(foothills, with: vertical([tone(.white), tone(PreviewRGB(0.43, 0.59, 0.88))], g.maxY - 20, g.maxY))
-        // Snowed-in pines along a drift.
-        let pine = tone(PreviewRGB(0.16, 0.34, 0.3)).mix(p.green, 0.12)
-        for index in 0..<8 {
-            let tx = g.minX + (Double(index) + 0.3 + hash(index, 31) * 0.5) * g.width / 8
-            let height = 8 + hash(index, 32) * 6
-            fir(&c, x: tx, base: g.maxY - 3, height: height, color: pine)
-            c.fill(poly([CGPoint(x: tx, y: g.maxY - 3 - height), CGPoint(x: tx + height * 0.11, y: g.maxY - 3 - height * 0.72),
-                         CGPoint(x: tx - height * 0.11, y: g.maxY - 3 - height * 0.72)]), with: solid(tone(.white)))
-        }
-        c.fill(ridge(g, height: 3.4, roll: 1.4, wave: 7, phase: 1), with: vertical([tone(.white), tone(PreviewRGB(0.82, 0.88, 0.97))], g.maxY - 6, g.maxY))
+        glow(&c, pt(start + 54, y - 1), 5, p.cyan, 0.7)
+    }
+
+    private func drawSnowfall(_ c: inout GraphicsContext, _ g: CGRect) {
         // Snowfall: fine flakes far off, fat ones near the glass.
         for index in 0..<26 where !reduceMotion || index < 14 {
             let close = index % 3 == 0
@@ -389,40 +330,16 @@ nonisolated extension ThemeRoomPainter {
         }
     }
 
-    private func drawForest(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB) {
-        let dark = darkOutside
-        let near = (dark ? PreviewRGB(0.04, 0.1, 0.08) : PreviewRGB(0.16, 0.4, 0.26)).mix(p.green, 0.2)
-        // Tree lines stepping back into the mist.
-        for (height, tooth, blend, salt) in [(22.0, 5.0, 0.66, 41), (15.0, 6.5, 0.38, 42)] {
-            var line = Path()
-            line.move(to: CGPoint(x: g.minX - 4, y: g.maxY))
-            var x = g.minX - 4, index = 0
-            while x < g.maxX + tooth {
-                line.addLine(to: CGPoint(x: x, y: g.maxY - height + 3))
-                line.addLine(to: CGPoint(x: x + tooth / 2, y: g.maxY - height - 3 - hash(index, salt) * 7))
-                x += tooth
-                index += 1
-            }
-            line.addLine(to: CGPoint(x: x, y: g.maxY))
-            line.closeSubpath()
-            c.fill(line, with: solid(near.mix(haze, blend)))
-            c.fill(Path(g), with: verticalFade(dark ? haze : .white, [0, dark ? 0.2 : 0.3, 0], g.maxY - height - 2, g.maxY - height + 12))
-        }
-        if !dark {
-            // Sun slanting through.
+    /// Sun slanting between the trees by day, fireflies under them by night.
+    private func drawClearing(_ c: inout GraphicsContext, _ g: CGRect) {
+        if !darkOutside {
             for (offset, breadth) in [(10.0, 9.0), (30.0, 5.0), (46.0, 11.0)] {
                 c.fill(poly([CGPoint(x: g.minX + offset, y: g.minY), CGPoint(x: g.minX + offset + breadth, y: g.minY),
                              CGPoint(x: g.minX + offset + breadth + 30, y: g.maxY), CGPoint(x: g.minX + offset + 30, y: g.maxY)]),
                        with: verticalFade(PreviewRGB(1, 0.97, 0.82), [0.2, 0.03], g.minY, g.maxY))
             }
         }
-        c.fill(ridge(g, height: 4, roll: 1.6, wave: 4, phase: 2), with: solid(near.mix(.black, 0.2)))
-        for i in 0...Int(g.width / 16) {
-            let tx = 6 + Double(i) * 16 + hash(i, 3) * 3
-            fir(&c, x: g.minX + tx, base: g.maxY - 2, height: 22 + hash(i, 8) * 13, color: near)
-        }
-        if dark {
-            // Fireflies.
+        if darkOutside {
             for index in 0..<7 {
                 let phase = hash(index, 43) * 20
                 let fx = g.minX + (hash(index, 44) + (reduceMotion ? 0 : sin(time * 0.3 + phase) * 0.05)) * g.width
@@ -506,7 +423,7 @@ nonisolated extension ThemeRoomPainter {
         c.fill(shore, with: solid(sand))
     }
 
-    private func drawDesert(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB, sky: PreviewRGB) {
+    private func drawDesertSun(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB, sky: PreviewRGB) {
         let dark = darkOutside
         if room.feature == .eclipse {
             drawEclipse(&c, g, sky: sky)
@@ -520,6 +437,11 @@ nonisolated extension ThemeRoomPainter {
                 c.fill(rounded(CGRect(x: sun.x - 13 + inset, y: sun.y + dy, width: 26, height: 1.3), 0.65), with: solid(sky.mix(haze, 0.3), alpha))
             }
         }
+    }
+
+    /// The dunes around the oasis.
+    private func drawDunes(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB) {
+        let dark = darkOutside
         let sand = (dark ? PreviewRGB(0.32, 0.2, 0.26) : PreviewRGB(0.9, 0.62, 0.36)).mix(p.yellow, 0.15)
         // Mesas on the horizon.
         var mesas = Path()
@@ -546,19 +468,7 @@ nonisolated extension ThemeRoomPainter {
             c.fill(lee, with: solid(sand.mix(.black, 0.2 + shade)))
             c.fill(lit, with: vertical([sand.mix(.white, dark ? 0.06 : 0.2).mix(.black, shade), sand.mix(.black, shade)], crest.y, g.maxY))
         }
-        if room.feature == .oasis { return drawOasis(&c, g) }
-        // A saguaro.
-        let cactus = (dark ? PreviewRGB(0.08, 0.14, 0.14) : PreviewRGB(0.22, 0.4, 0.3)).mix(p.green, 0.15)
-        let cx = g.maxX - 13, base = g.maxY - 3
-        var arms = Path()
-        arms.move(to: CGPoint(x: cx - 4.2, y: base - 12))
-        arms.addLine(to: CGPoint(x: cx - 4.2, y: base - 8))
-        arms.addLine(to: CGPoint(x: cx, y: base - 8))
-        arms.move(to: CGPoint(x: cx + 4, y: base - 15))
-        arms.addLine(to: CGPoint(x: cx + 4, y: base - 11))
-        arms.addLine(to: CGPoint(x: cx, y: base - 11))
-        c.stroke(arms, with: solid(cactus), style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round))
-        c.fill(rounded(CGRect(x: cx - 1.5, y: base - 19, width: 3, height: 20), 1.5), with: horizontal([cactus.mix(.white, dark ? 0.05 : 0.2), cactus], cx - 1.5, cx + 1.5))
+        drawOasis(&c, g)
     }
 
     private func drawNebula(_ c: inout GraphicsContext, _ g: CGRect) {
@@ -646,32 +556,11 @@ nonisolated extension ThemeRoomPainter {
         c.stroke(surface, with: solid(p.cyan.mix(.white, 0.4), 0.35), lineWidth: 0.5)
     }
 
-    private func drawRain(_ c: inout GraphicsContext, _ g: CGRect, haze: PreviewRGB) {
-        let dark = darkOutside
-        let cloudColor = dark ? PreviewRGB(0.03, 0.04, 0.07) : PreviewRGB(0.36, 0.4, 0.47)
+    private func drawStormClouds(_ c: inout GraphicsContext, _ g: CGRect) {
+        let cloudColor = darkOutside ? PreviewRGB(0.03, 0.04, 0.07) : PreviewRGB(0.36, 0.4, 0.47)
         for (cx, cy, width) in [(0.2, 0.06, 56.0), (0.62, 0.02, 64.0), (0.95, 0.12, 48.0)] {
             softEllipse(&c, CGRect(x: g.minX + cx * g.width - width / 2, y: g.minY + cy * g.height - 10, width: width, height: 24), cloudColor, 0.75, core: 0.5)
         }
-        let hill = dark ? PreviewRGB(0.05, 0.07, 0.09) : PreviewRGB(0.34, 0.42, 0.4)
-        c.fill(ridge(g, height: 15, roll: 3, wave: 5, phase: 1.2), with: solid(hill.mix(haze, 0.6)))
-        c.fill(ridge(g, height: 8, roll: 3, wave: 3.6, phase: 3.6), with: solid(hill.mix(haze, 0.2)))
-        // Somebody is home across the valley.
-        let home = CGPoint(x: g.minX + 56, y: g.maxY - 9)
-        c.fill(Path(CGRect(x: home.x - 4, y: home.y - 4, width: 8, height: 5)), with: solid(hill.mix(.black, 0.35)))
-        c.fill(poly([CGPoint(x: home.x - 5, y: home.y - 3.8), CGPoint(x: home.x, y: home.y - 7.8), CGPoint(x: home.x + 5, y: home.y - 3.8)]), with: solid(hill.mix(.black, 0.5)))
-        c.fill(Path(CGRect(x: home.x - 2.6, y: home.y - 2.6, width: 1.8, height: 1.8)), with: solid(lampLight))
-        c.fill(Path(CGRect(x: home.x + 0.9, y: home.y - 2.6, width: 1.8, height: 1.8)), with: solid(lampLight))
-        glow(&c, CGPoint(x: home.x, y: home.y - 2), 8, lampLight, dark ? 0.4 : 0.2)
-        c.fill(ridge(g, height: 3, roll: 1.5, wave: 4.4, phase: 5), with: solid(hill.mix(.black, 0.25)))
-
-        // A string of amber lights receding down the valley.
-        for i in 0..<11 {
-            let t = hash(i, 82)
-            let point = pt(g.minX + 48 * t, g.maxY - 6 - 6 * sin(t * 4) - 3 * hash(i, 83))
-            c.fill(circle(point, 0.55), with: solid(lampLight))
-            glow(&c, point, 3.2, lampLight, 0.28)
-        }
-        drawRainOnGlass(&c, g)
     }
 
     func drawRainOnGlass(_ c: inout GraphicsContext, _ g: CGRect) {
