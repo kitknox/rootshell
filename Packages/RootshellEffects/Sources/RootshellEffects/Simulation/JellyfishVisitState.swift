@@ -2,12 +2,11 @@
 //  JellyfishVisitState.swift
 //  rootshell
 //
-//  Model and visit lifecycle for the Jellyfish background effect.
-//  Jellyfish occasionally drift across the lower part of the terminal,
-//  pulsing their bells in a contract-and-coast swim rhythm with tentacles
-//  trailing behind. The drift lane is a pure function of frame time (like
-//  Butterfly); the only integrated per-frame state is the tentacle chains.
-//  Between visits the effect is fully idle.
+//  Visit lifecycle for the Jellyfish background effect. Jellyfish occasionally
+//  drift across the lower part of the terminal, pulsing their bells in a
+//  contract-and-coast swim rhythm with tentacles trailing behind. The Original
+//  style is simulated here on the main thread; the Enhanced style is handed to
+//  a renderer that runs on its own. Between visits the effect is fully idle.
 //
 
 import SwiftUI
@@ -28,17 +27,14 @@ public final class JellyfishVisitState: ObservableObject {
 
     // MARK: Published State
 
-    /// The active jellies. Deliberately NOT `@Published`: the Metal display
-    /// loop (or fallback Canvas timeline) already redraws every frame while
-    /// a visit is in progress. Publishing would fire `objectWillChange` on
-    /// every per-frame tentacle write
-    /// in `stepTentacles`, causing redundant SwiftUI body invalidations on
-    /// top of the timeline tick. `isIdle` (below) is the sole reactive
-    /// signal needed. Mutated in place (no per-frame copy/allocation).
-    private(set) var jellies: [Jellyfish] = []
+    /// The Original style's animals. Deliberately NOT `@Published`: the Canvas
+    /// timeline already redraws every frame while a visit is in progress, so
+    /// publishing every tentacle write would only add body invalidations.
+    private var swarm = JellyfishSwarm()
+    var jellies: [Jellyfish] { swarm.jellies }
 
-    /// Bound geometry and simulation work even with repeated Visit Now taps.
-    static let maximumPopulation = 8
+    /// Animals in the water, whoever draws them.
+    private var population = 0
 
     /// True when no jellies are on screen; drives the paused render timeline.
     @Published private(set) var isIdle = true
@@ -84,6 +80,64 @@ public final class JellyfishVisitState: ObservableObject {
         }
     }
 
+    // MARK: Stage
+
+    /// The Enhanced style's renderer. While there is one, it owns the animals
+    /// and reports back when they have left.
+    struct Stage {
+        let owner: ObjectIdentifier
+        let enter: ([Jellyfish]) -> Void
+        let clear: (_ generation: Int) -> Void
+        let avoid: (TextAvoidanceField?) -> Void
+    }
+
+    var stage: Stage? {
+        didSet {
+            guard stage?.owner != oldValue?.owner, population > 0 else { return }
+            // Whoever was swimming went with the old renderer.
+            emptyWater()
+            if hasStarted { scheduleNextVisit(first: true) }
+        }
+    }
+    private var generation = 0
+    private var fieldTask: Task<Void, Never>?
+
+    /// Called by the renderer as animals leave.
+    func departed(_ count: Int, generation: Int) {
+        guard generation == self.generation, population > 0 else { return }
+        population = max(population - count, 0)
+        if population == 0 { finishVisit() }
+    }
+
+    private func finishVisit() {
+        isIdle = true
+        fieldTask?.cancel()
+        fieldTask = nil
+        if hasStarted { scheduleNextVisit() }
+    }
+
+    private func emptyWater() {
+        generation += 1
+        population = 0
+        swarm.jellies = []
+        isIdle = true
+        fieldTask?.cancel()
+        fieldTask = nil
+        stage?.clear(generation)
+    }
+
+    /// The renderer steers slowly, so it needs the text only a few times a second.
+    private func shareField() {
+        guard fieldTask == nil, let stage, let tracker else { return }
+        fieldTask = Task { [weak self] in
+            while !Task.isCancelled, let self, !self.isIdle {
+                if self.lastTextAvoidanceEnabled { tracker.tick(now: self.frameTime(at: .now)) }
+                stage.avoid(self.lastTextAvoidanceEnabled ? tracker.field : nil)
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+        }
+    }
+
     // MARK: Internal State
 
     /// Animation clock epoch; frame times are seconds since this date
@@ -96,6 +150,7 @@ public final class JellyfishVisitState: ObservableObject {
     private var configCancellable: AnyCancellable?
     private var lifecycleObservers: [NSObjectProtocol] = []
     private var lastFrequency: VisitFrequency = .occasional
+    private var lastVisitors = JellyfishEffect.Visitors.mixed
     private var lastTextAvoidanceEnabled = true
 
     /// Terminal-text tracker (nil in previews, which have no terminal behind
@@ -104,9 +159,17 @@ public final class JellyfishVisitState: ObservableObject {
     /// Latched true while visits are paused on a mostly-full screen; the
     /// spawn gate then requires coverage below the resume threshold
     private var coverageWaiting = false
+    private var upcoming: [JellyfishSpecies] = []
+    private var lastSpecies: JellyfishSpecies?
 
     /// Current view size, kept fresh by the view for spawn geometry
     var viewSize: CGSize = .zero
+    /// Covered by the keyboard. The Enhanced style swims above it.
+    var bottomInset: CGFloat = 0
+    private var waterSize: CGSize {
+        guard stage != nil else { return viewSize }
+        return CGSize(width: viewSize.width, height: viewSize.height * EffectSceneFraction.visible(height: viewSize.height, bottomInset: bottomInset))
+    }
 
     /// Effect canvas frame in global coordinates, kept fresh by the view so
     /// the tracker can convert terminal-space rects into canvas space
@@ -128,6 +191,7 @@ public final class JellyfishVisitState: ObservableObject {
         self.effect = effect
         self.previewMode = previewMode
         lastFrequency = effect.visitFrequency
+        lastVisitors = effect.visitors
         lastTextAvoidanceEnabled = effect.textAvoidanceEnabled
 
         // Previews have no terminal behind them, so they never construct a
@@ -147,6 +211,11 @@ public final class JellyfishVisitState: ObservableObject {
                 self.lastFrequency = effect.visitFrequency
                 if self.isIdle { self.scheduleNextVisit() }
             }
+            // A preview shows the new choice at once; a terminal keeps its guests.
+            if effect.visitors != self.lastVisitors {
+                self.lastVisitors = effect.visitors
+                if self.previewMode { self.replaceVisitor() }
+            }
             // Text Avoidance applies to jellies already in the water:
             // forces stop next frame and the home spring eases them back
             self.lastTextAvoidanceEnabled = effect.textAvoidanceEnabled
@@ -164,8 +233,7 @@ public final class JellyfishVisitState: ObservableObject {
                 guard let self, self.hasStarted else { return }
                 self.visitTask?.cancel()
                 self.visitTask = nil
-                self.jellies = []
-                self.isIdle = true
+                self.emptyWater()
             }
         })
         lifecycleObservers.append(NotificationCenter.default.addObserver(
@@ -179,7 +247,7 @@ public final class JellyfishVisitState: ObservableObject {
             }
         })
 
-        if jellies.isEmpty { scheduleNextVisit(first: true) }
+        if population == 0 { scheduleNextVisit(first: true) } else { shareField() }
     }
 
     func stop(preservingVisit: Bool = false) {
@@ -190,10 +258,9 @@ public final class JellyfishVisitState: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         lifecycleObservers = []
-        if !preservingVisit {
-            jellies = []
-            isIdle = true
-        }
+        fieldTask?.cancel()
+        fieldTask = nil
+        if !preservingVisit { emptyWater() }
         hasStarted = false
         tracker = nil
         coverageWaiting = false
@@ -204,28 +271,32 @@ public final class JellyfishVisitState: ObservableObject {
     /// visit is over. Runs only while jellies are present, so it adds zero
     /// cost between visits.
     func update(frameTime: TimeInterval) {
-        guard !jellies.isEmpty else { return }
+        guard !swarm.jellies.isEmpty else { return }
         if lastTextAvoidanceEnabled {
             tracker?.tick(now: frameTime)
         }
         stepTentacles(frameTime: frameTime)
         let size = viewSize
-        jellies.removeAll { $0.isComplete(at: frameTime, in: size) }
-        if jellies.isEmpty {
-            isIdle = true
-            scheduleNextVisit()
-        }
+        swarm.jellies.removeAll { $0.isComplete(at: frameTime, in: size) }
+        population = swarm.jellies.count
+        if population == 0 { finishVisit() }
     }
 
     /// Spawn a visit immediately (settings "Visit Now" and previews). The
     /// user asked, so the coverage gate is bypassed — lanes are still chosen
     /// around the text.
     func forceSpawn() {
+        if previewMode, population > 0 { return replaceVisitor() }
+        spawnVisit(ignoringCoverage: true)
+    }
+
+    private func replaceVisitor() {
+        emptyWater()
         spawnVisit(ignoringCoverage: true)
     }
 
     func setReduceMotion(_ enabled: Bool) {
-        for index in jellies.indices { jellies[index].calmDrift = enabled }
+        for index in swarm.jellies.indices { swarm.jellies[index].calmDrift = enabled }
     }
 
     // MARK: - Tentacle Physics
@@ -233,36 +304,14 @@ public final class JellyfishVisitState: ObservableObject {
     /// Tunable constants for the tentacle-chain simulation. Kept together
     /// for easy on-device tuning.
     private enum ChainConstants {
-        static let segLenFactor: Double = 0.82      // fine marginal tentacles trail furthest
-        static let armSegLenFactor: Double = 0.32   // shorter, folded central oral arms
+        static let segLenFactor: Double = 0.50
+        static let armSegLenFactor: Double = 0.68
         static let stiffness: Double = 12           // exponential follow rate (1/s)
         static let calmStiffness: Double = 30       // Reduce Motion: near-rigid trailing
-        static let swayAmp: Double = 9              // pt/s lateral water-current sway
+        static let swayAmp: Double = 5              // pt/s lateral water-current sway
         static let swayFreq: Double = 0.22          // Hz
         static let sinkBias: Double = 6             // pt/s downward settle, growing toward the tip
         static let dtClamp: Double = 0.10           // max integration step (s)
-    }
-
-    /// Tunable constants for the avoidance spring (text + mutual separation)
-    /// — deliberately languid next to the butterflies' steering: a jelly
-    /// leans clear over seconds, it never darts. Critically damped (ζ≈1) so
-    /// there is no overshoot.
-    private enum AvoidConstants {
-        // The text field is sampled open-loop at the lane position, so a
-        // sustained push settles at strength × weight / kSpring exactly.
-        static let kSpring: Double = 2.5          // lazy return to the scripted lane
-        static let damping: Double = 3.2          // ζ = 3.2/(2·√2.5) ≈ 1.0
-        static let bandRadius: Double = 90        // wide standoff onset — react early
-        static let bandStrength: Double = 150     // ≈90pt settled deep inside a band (1.5×150/2.5)
-        static let cursorStrength: Double = 275   // ≈110pt settled inside the core bubble, no dart
-        static let cursorInfluence: Double = 2.5  // wider shell than butterflies for earlier onset
-        // Mutual separation is closed-loop by nature (it reacts to actual
-        // rendered proximity), so keep its gradient (2·strength·w/radius)
-        // near kSpring — repulsion this gentle can't ring, only relax.
-        static let sepFactor: Double = 2.0        // standoff onset ÷ summed bell radii
-        static let sepStrength: Double = 450      // stacked bells settle ~70–100pt apart
-        static let maxVel: Double = 70            // ~5× cruise speed cap on any transient
-        static let maxOffset: Double = 120        // bells + tentacle mass need more clearance
     }
 
     /// Per-frame chain integration: distance-constrained follow-the-leader
@@ -274,204 +323,79 @@ public final class JellyfishVisitState: ObservableObject {
         typealias K = ChainConstants
         let size = viewSize
         guard size.width > 1, size.height > 1 else { return }
+        let field = lastTextAvoidanceEnabled ? tracker?.field : nil
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
-        for i in jellies.indices {
-            guard frameTime >= jellies[i].spawnFrameTime else { continue }
+        for i in swarm.jellies.indices {
+            guard frameTime >= swarm.jellies[i].spawnFrameTime else { continue }
 
             // Read scalars into locals; never copy the whole struct out —
             // that would retain the node arrays and force a COW copy of
             // them on every write below
-            let bellRadius = Double(jellies[i].bellRadius)
-            let original = jellies[i].usesOriginalRendering
-            let calm = jellies[i].calmDrift
-            let phase0 = jellies[i].pulsePhase0
-            let seeding = jellies[i].lastSimTime == nil
-            let dt = jellies[i].lastSimTime.map { max(0, min(frameTime - $0, K.dtClamp)) } ?? 0
+            let bellRadius = Double(swarm.jellies[i].bellRadius)
+            let calm = swarm.jellies[i].calmDrift
+            let phase0 = swarm.jellies[i].pulsePhase0
+            let seeding = swarm.jellies[i].lastSimTime == nil
+            let dt = swarm.jellies[i].lastSimTime.map { max(0, min(frameTime - $0, K.dtClamp)) } ?? 0
 
             // Integrate the text-avoidance spring before reading the bell
             // transform so the chains anchor to the displaced bell this frame
-            stepAvoidance(index: i, frameTime: frameTime, size: size, calm: calm, dt: dt)
+            swarm.steer(index: i, frameTime: frameTime, size: size, dt: dt, field: field, lowPower: lowPower)
 
-            let transform = jellies[i].bellTransform(at: frameTime, in: size)
+            let transform = swarm.jellies[i].bellTransform(at: frameTime, in: size)
             let stiffness = calm ? K.calmStiffness : K.stiffness
             let swayScale = calm ? 0.25 : 1.0
-            let swayAmp = original ? 5.0 : K.swayAmp
 
             func stepChains(_ kp: WritableKeyPath<Jellyfish, [CGPoint]>,
                             count: Int, oral: Bool,
                             nodesPer: Int, segLen: Double) {
                 for chain in 0..<count {
-                    let anchor = oral ? CGPoint(x: jellies[i].oralArmAnchorX[chain], y: 0.08)
-                        : jellies[i].tentacleAnchor(chain, at: frameTime)
+                    let anchor = oral ? CGPoint(x: swarm.jellies[i].oralArmAnchorX[chain], y: 0.08)
+                        : swarm.jellies[i].tentacleAnchor(chain)
                     var parent = anchor.applying(transform)
                     let chainPhase = phase0 + Double(chain) * 1.7
-                    let segmentLength = original ? segLen : segLen * (0.90 + 0.16 * cos(chainPhase))
                     for k in 0..<nodesPer {
                         let idx = chain * nodesPer + k
                         if seeding {
                             // Born hanging straight below the anchor
-                            let seeded = CGPoint(x: parent.x, y: parent.y + segmentLength)
-                            jellies[i][keyPath: kp][idx] = seeded
+                            let seeded = CGPoint(x: parent.x, y: parent.y + segLen)
+                            swarm.jellies[i][keyPath: kp][idx] = seeded
                             parent = seeded
                             continue
                         }
-                        var p = jellies[i][keyPath: kp][idx]
+                        var p = swarm.jellies[i][keyPath: kp][idx]
                         var dx = p.x - parent.x
                         var dy = p.y - parent.y
-                        // Tissue emerges down from the bell before water
-                        // drag bends it into the wake. Without this root
-                        // tangent, a fast preview cuts strings across the rim.
-                        if k == 0 && !original { dx = transform.c; dy = transform.d }
                         let len = (dx * dx + dy * dy).squareRoot()
                         if len < 0.001 {
-                            dx = 0; dy = segmentLength
+                            dx = 0; dy = segLen
                         } else {
-                            dx *= segmentLength / len; dy *= segmentLength / len
+                            dx *= segLen / len; dy *= segLen / len
                         }
                         // Distance-constrained target, direction preserved
                         let follow = 1 - exp(-dt * stiffness)
                         p.x += (parent.x + dx - p.x) * follow
                         p.y += (parent.y + dy - p.y) * follow
                         // Water current + settle, phase-offset down the chain
-                        p.x += swayAmp * sin(2 * .pi * K.swayFreq * frameTime + chainPhase + Double(k) * 0.8) * dt * swayScale
+                        p.x += K.swayAmp * sin(2 * .pi * K.swayFreq * frameTime + chainPhase + Double(k) * 0.8) * dt * swayScale
                         p.y += K.sinkBias * dt * Double(k) / Double(nodesPer)
-                        jellies[i][keyPath: kp][idx] = p
+                        swarm.jellies[i][keyPath: kp][idx] = p
                         parent = p
                     }
                 }
             }
 
             stepChains(\.tentacleNodes,
-                       count: jellies[i].tentacleCount, oral: false,
-                       nodesPer: jellies[i].tentacleNodesPer,
-                       segLen: bellRadius * (original ? 0.50 : K.segLenFactor))
+                       count: swarm.jellies[i].tentacleCount, oral: false,
+                       nodesPer: swarm.jellies[i].tentacleNodesPer,
+                       segLen: bellRadius * K.segLenFactor)
             stepChains(\.oralArmNodes,
-                       count: jellies[i].oralArmCount, oral: true,
-                       nodesPer: jellies[i].oralArmNodesPer,
-                       segLen: bellRadius * (original ? 0.68 : K.armSegLenFactor))
+                       count: swarm.jellies[i].oralArmCount, oral: true,
+                       nodesPer: swarm.jellies[i].oralArmNodesPer,
+                       segLen: bellRadius * K.armSegLenFactor)
 
-            jellies[i].lastSimTime = frameTime
+            swarm.jellies[i].lastSimTime = frameTime
         }
-    }
-
-    // MARK: - Text Avoidance
-
-    /// Spring-damped drift off the scripted lane: soft push off text bands,
-    /// firmer push out of the cursor bubble, mutual separation so slow bells
-    /// never stack, home spring back to the lane. Same integrator shape as
-    /// the butterflies' social layer, tuned languid. Writes only the
-    /// CGVector scalars in place (COW-safe).
-    private func stepAvoidance(index i: Int, frameTime: TimeInterval, size: CGSize, calm: Bool, dt: Double) {
-        typealias A = AvoidConstants
-        guard dt > 0 else { return }
-
-        // Reduce Motion (calmDrift) keeps the whole layer inert — lane
-        // selection already happened at spawn; bleed any residual offset
-        // home instead of freezing the bell displaced.
-        let motionScale: Double = calm ? 0
-            : (ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.6 : 1.0)
-        guard motionScale > 0 else {
-            let decay = exp(-dt / 0.4)
-            jellies[i].avoidOffset.dx *= decay
-            jellies[i].avoidOffset.dy *= decay
-            jellies[i].avoidVel.dx *= decay
-            jellies[i].avoidVel.dy *= decay
-            return
-        }
-
-        // Fade all forces out near the end of the crossing so avoidance can
-        // never hold a jelly back from exiting. When the text toggle flips
-        // off or the field drops out mid-visit, the home spring below bleeds
-        // any residual displacement back to the lane on its own.
-        let exitTaper = 1 - Jellyfish.smootherstep(0.9, 1.05, jellies[i].progress(at: frameTime))
-
-        var fx = -A.kSpring * jellies[i].avoidOffset.dx - A.damping * jellies[i].avoidVel.dx
-        var fy = -A.kSpring * jellies[i].avoidOffset.dy - A.damping * jellies[i].avoidVel.dy
-
-        // Mutual separation: independent of the text-avoidance toggle, and
-        // measured between the displaced render positions — actual on-screen
-        // proximity is what must never happen. Bells push apart along the
-        // center line; the differing lane speeds that cause an overtake also
-        // guarantee the pair drifts back out of range afterwards.
-        if exitTaper > 0 {
-            let pi = jellies[i].renderPosition(at: frameTime, in: size)
-            for j in jellies.indices where j != i {
-                guard frameTime >= jellies[j].spawnFrameTime else { continue }
-                let pj = jellies[j].renderPosition(at: frameTime, in: size)
-                var dx = pi.x - pj.x
-                var dy = pi.y - pj.y
-                var d = (dx * dx + dy * dy).squareRoot()
-                if d < 0.5 {
-                    // Degenerate overlap: deterministic tie-break direction
-                    let h = Double(jellies[i].id.hashValue & 0xffff) / 65535.0 * 2 * .pi
-                    dx = cos(h); dy = sin(h); d = 1
-                }
-                let sepRadius = A.sepFactor * Double(jellies[i].bellRadius + jellies[j].bellRadius)
-                guard d < sepRadius else { continue }
-                let w = 1 - d / sepRadius
-                let push = A.sepStrength * w * w * motionScale * exitTaper
-                fx += push * dx / d
-                fy += push * dy / d
-            }
-        }
-
-        let field: TextAvoidanceField? = {
-            guard lastTextAvoidanceEnabled, let f = tracker?.field, f.isActive else { return nil }
-            return f
-        }()
-        if let field, exitTaper > 0 {
-            // Sampled at the LANE position: open-loop (never the displaced
-            // renderPosition — the field's gradients would act as extra
-            // stiffness the damping wasn't tuned for and the bell bounces),
-            // and de-noised (the full scripted position carries wander +
-            // pulse surge, which modulate a narrow corridor's opposing
-            // gradients at pulse frequency into a visible wiggle).
-            // Steady-state displacement is strength × weight / kSpring.
-            let p = jellies[i].lanePosition(at: frameTime, in: size)
-            let sample = TextAvoidanceForce.evaluate(
-                at: p, field: field,
-                bandRadius: A.bandRadius,
-                cursorInfluenceScale: A.cursorInfluence,
-                seed: jellies[i].id.hashValue)
-            let fscale = motionScale * exitTaper
-            // On a mostly-full screen the bands would shove from every side
-            // at once; fall back to cursor-bubble-only
-            if field.coverage <= CoverageGate.suppress {
-                fx += A.bandStrength * sample.bandFx * fscale
-                fy += A.bandStrength * sample.bandFy * fscale
-            }
-            fx += A.cursorStrength * sample.cursorFx * fscale
-            fy += A.cursorStrength * sample.cursorFy * fscale
-        }
-
-        // Semi-implicit Euler with velocity/offset caps
-        var vx = jellies[i].avoidVel.dx + fx * dt
-        var vy = jellies[i].avoidVel.dy + fy * dt
-        let speed = (vx * vx + vy * vy).squareRoot()
-        if speed > A.maxVel, speed > 0 {
-            let k = A.maxVel / speed
-            vx *= k
-            vy *= k
-        }
-        var ox = jellies[i].avoidOffset.dx + vx * dt
-        var oy = jellies[i].avoidOffset.dy + vy * dt
-        let off = (ox * ox + oy * oy).squareRoot()
-        if off > A.maxOffset, off > 0 {
-            let k = A.maxOffset / off
-            ox *= k
-            oy *= k
-            // Press against the cap instead of buzzing: drop outward velocity
-            let nx = ox / A.maxOffset, ny = oy / A.maxOffset
-            let vn = vx * nx + vy * ny
-            if vn > 0 {
-                vx -= nx * vn
-                vy -= ny * vn
-            }
-        }
-        jellies[i].avoidVel.dx = vx
-        jellies[i].avoidVel.dy = vy
-        jellies[i].avoidOffset.dx = ox
-        jellies[i].avoidOffset.dy = oy
     }
 
     // MARK: Scheduling
@@ -523,7 +447,7 @@ public final class JellyfishVisitState: ObservableObject {
 
         // Preview shows one jelly at a time: crossings are long, so stacking
         // scheduled spawns would crowd the little preview box
-        if previewMode, !jellies.isEmpty {
+        if previewMode, population > 0 {
             scheduleNextVisit()
             return
         }
@@ -564,193 +488,39 @@ public final class JellyfishVisitState: ObservableObject {
 
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        let speed = min(max(effect.speed, 0.25), 2.0)
 
         // Usually one or two, occasionally a small bloom
         let roll = Double.random(in: 0..<1)
         var count = roll < 0.55 ? 1 : (roll < 0.90 ? 2 : 3)
         if effect.moreJellyfish { count += 1 }
         if lowPower || previewMode { count = 1 }
-        count = min(count, Self.maximumPopulation - jellies.count)
+        count = min(count, JellyfishSwarm.maximumPopulation - population)
         guard count > 0 else { return }
 
-        // The group shares an entry edge; separated lanes plus long staggers
-        // keep the slow drifters from overlapping for a whole crossing. The
-        // shared height is drawn from the candidates that best clear the text.
-        let entryEdge: JellyfishEntryEdge = Bool.random() ? .left : .right
-        let baseEntryY = TextAvoidanceForce.pickEntryY(
-            in: 0.40...0.70,
-            entryFromLeft: entryEdge == .left,
-            field: avoidField,
-            viewSize: viewSize)
-        let laneOffsets: [Double] = [0, -0.10, 0.12, -0.20]
+        let visitors = JellyfishSpawn(
+            viewSize: waterSize, speed: min(max(effect.speed, 0.25), 2.0), original: stage == nil, preview: previewMode,
+            reduceMotion: reduceMotion, lowPower: lowPower, field: avoidField, species: nextSpecies(effect)
+        ).visit(count: count, at: stage == nil ? now : 0)
 
-        var newJellies: [Jellyfish] = []
-        var takenLanes: [Double] = []
-        for index in 0..<count {
-            let stagger = index == 0 ? 0 : Double.random(in: 3.0...10.0)
-            newJellies.append(makeJellyfish(
-                spawnFrameTime: now + stagger,
-                entryEdge: entryEdge,
-                baseEntryY: baseEntryY + laneOffsets[index % laneOffsets.count],
-                takenLanes: takenLanes,
-                speed: speed,
-                reduceMotion: reduceMotion,
-                lowPower: lowPower,
-                avoidField: avoidField
-            ))
-            takenLanes.append(newJellies[index].entryY)
-        }
-
-        jellies.append(contentsOf: newJellies)
+        population += visitors.count
         isIdle = false
-
-        let spawnCount = newJellies.count
-        Self.logger.info("Jellyfish visit: \(spawnCount) drifting in from \(entryEdge == .left ? "left" : "right")")
+        if let stage {
+            stage.enter(visitors)
+            shareField()
+        } else {
+            swarm.jellies.append(contentsOf: visitors)
+        }
+        Self.logger.info("Jellyfish visit: \(visitors.count) drifting in")
     }
 
-    private func makeJellyfish(
-        spawnFrameTime: TimeInterval,
-        entryEdge: JellyfishEntryEdge,
-        baseEntryY: Double,
-        takenLanes: [Double] = [],
-        speed: Double,
-        reduceMotion: Bool,
-        lowPower: Bool,
-        avoidField: TextAvoidanceField? = nil
-    ) -> Jellyfish {
-        let goldenRatio = 1.618033988749895
-        let wanderFreq = Double.random(in: 0.015...0.035) * speed
-
-        // Bias lanes to the lower band — a jelly crossing near the top reads
-        // as a balloon, not something underwater
-        var entryY = min(max(baseEntryY + Double.random(in: -0.06...0.06), 0.30), 0.78)
-
-        // Most jellies drift across; some sink out the bottom mid-crossing
-        let sinksOut = !previewMode && Double.random(in: 0..<1) < 0.25
-        var exitYDrift: Double
-        if sinksOut {
-            exitYDrift = Double.random(in: 0.5...0.8)
-        } else {
-            exitYDrift = min(max(Double.random(in: -0.15...0.15), 0.30 - entryY), 0.80 - entryY)
+    /// Everyone gets a turn before anyone comes back.
+    private func nextSpecies(_ effect: JellyfishEffect) -> JellyfishSpecies {
+        if let chosen = effect.visitors.species { return chosen }
+        if upcoming.isEmpty {
+            upcoming = JellyfishSpecies.allCases.shuffled()
+            if upcoming.last == lastSpecies { upcoming.reverse() }
         }
-
-        // Refine this member's own jitter draw against the text field and
-        // against the lanes earlier members of this visit already claimed —
-        // the fixed lane offsets can collide after the 0.30–0.78 clamp, and
-        // text scoring alone would happily converge every member on the same
-        // clear corridor. A sinker leaves the lane early, so only its first
-        // 60% is text-scored.
-        if avoidField != nil || !takenLanes.isEmpty {
-            let tMax = sinksOut ? 0.6 : 1.0
-            func penalty(entryY y: Double, exitYDrift drift: Double) -> Double {
-                var p = 0.0
-                if let field = avoidField {
-                    p += TextAvoidanceForce.lanePenalty(
-                        entryY: y, exitYDrift: drift,
-                        entryFromLeft: entryEdge == .left,
-                        tMax: tMax, in: viewSize, field: field)
-                }
-                // Comparable weight to a lane brushing text, zero beyond a
-                // bell-diameter-ish gap (0.12 of height)
-                for taken in takenLanes {
-                    let w = max(0, 1 - abs(y - taken) / 0.12)
-                    p += 2.5 * w * w
-                }
-                return p
-            }
-            var bestPenalty = penalty(entryY: entryY, exitYDrift: exitYDrift)
-            for _ in 0..<3 where bestPenalty > 0 {
-                let candY = min(max(baseEntryY + Double.random(in: -0.10...0.10), 0.30), 0.78)
-                let candDrift = sinksOut
-                    ? Double.random(in: 0.5...0.8)
-                    : min(max(Double.random(in: -0.15...0.15), 0.30 - candY), 0.80 - candY)
-                let candPenalty = penalty(entryY: candY, exitYDrift: candDrift)
-                if candPenalty < bestPenalty {
-                    bestPenalty = candPenalty
-                    entryY = candY
-                    exitYDrift = candDrift
-                }
-            }
-        }
-
-        let crossingDuration = (previewMode
-            ? Double.random(in: 18...30)
-            : Double.random(in: 45...120)) / speed
-        let visualDepth = Double.random(in: 0...1)
-        let original = effect?.renderingStyle == .original
-        let previewRadius = min(max(min(viewSize.height * 0.12, viewSize.width * 0.13), 18), 72)
-        let bellRadius = original
-            ? (previewMode ? CGFloat.random(in: 14...20) : CGFloat.random(in: 26...44))
-            : (previewMode ? previewRadius : CGFloat.random(in: 34...58)) * (0.78 + visualDepth * 0.22)
-        // Show the creature immediately in settings, including the full-size
-        // showcase, instead of spending its first ten seconds offscreen.
-        let spawnFrameTime = previewMode ? spawnFrameTime - crossingDuration * 0.42 : spawnFrameTime
-
-        let tentacleCount = original ? Int.random(in: 6...10) : Int.random(in: 10...16)
-        let tentacleNodesPer = 7
-        let oralArmCount = original ? Int.random(in: 2...4) : 4
-        let oralArmNodesPer = 9
-
-        // Original Canvas anatomy spreads fewer filaments along a flat rim.
-        // Enhanced filaments encircle the bell; oral arms cluster centrally.
-        var angles: [Double] = []
-        var originalAnchors: [Double] = []
-        for i in 0..<tentacleCount {
-            if original {
-                let t = Double(i) / Double(tentacleCount - 1)
-                originalAnchors.append(-0.85 + 1.70 * t + Double.random(in: -0.04...0.04))
-            } else {
-                let t = Double(i) / Double(tentacleCount)
-                angles.append(2 * .pi * t + Double.random(in: -0.035...0.035))
-            }
-        }
-        var armAnchors: [Double] = []
-        for i in 0..<oralArmCount {
-            let t = Double(i) / Double(oralArmCount - 1)
-            armAnchors.append((t - 0.5) * 0.35 + Double.random(in: -0.03...0.03))
-        }
-
-        // Pre-scheduled shimmer ripples (dark themes render them)
-        var shimmerTimes: [TimeInterval] = []
-        if !reduceMotion, !lowPower {
-            for _ in 0..<Int.random(in: 0...2) {
-                shimmerTimes.append(spawnFrameTime + crossingDuration * Double.random(in: 0.25...0.75))
-            }
-        }
-
-        return Jellyfish(
-            id: UUID(),
-            spawnFrameTime: spawnFrameTime,
-            entryEdge: entryEdge,
-            entryY: entryY,
-            exitYDrift: exitYDrift,
-            sinksOut: sinksOut,
-            crossingDuration: crossingDuration,
-            wanderFreqX: wanderFreq,
-            wanderFreqY: wanderFreq * goldenRatio * Double.random(in: 0.9...1.1),
-            wanderPhaseX: Double.random(in: 0...(2 * .pi)),
-            wanderPhaseY: Double.random(in: 0...(2 * .pi)),
-            wanderAmpX: Double.random(in: 0.02...0.04) * (reduceMotion ? 0.3 : 1.0),
-            wanderAmpY: Double.random(in: 0.03...0.06) * (reduceMotion ? 0.3 : 1.0),
-            pulsePeriod: Double.random(in: 2.5...4.0) / speed,
-            pulsePhase0: Double.random(in: 0...(2 * .pi)),
-            surgeAmplitude: reduceMotion ? 0 : Double.random(in: 10...18),
-            bellRadius: bellRadius,
-            tentacleCount: tentacleCount,
-            tentacleNodesPer: tentacleNodesPer,
-            oralArmCount: oralArmCount,
-            oralArmNodesPer: oralArmNodesPer,
-            tentacleAngles: angles,
-            originalTentacleAnchorX: originalAnchors,
-            oralArmAnchorX: armAnchors,
-            colorIndex: Int.random(in: 0...7),
-            visualDepth: visualDepth,
-            shimmerTimes: shimmerTimes,
-            shimmerDuration: 1.6,
-            calmDrift: reduceMotion,
-            tentacleNodes: [CGPoint](repeating: .zero, count: tentacleCount * tentacleNodesPer),
-            oralArmNodes: [CGPoint](repeating: .zero, count: oralArmCount * oralArmNodesPer)
-        )
+        lastSpecies = upcoming.popLast()
+        return lastSpecies ?? .seaNettle
     }
 }

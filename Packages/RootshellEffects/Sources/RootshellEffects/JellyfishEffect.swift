@@ -3,9 +3,9 @@
 //  rootshell
 //
 //  Bioluminescent jellyfish that occasionally drift across the terminal
-//  background — slower and calmer than any other effect. A translucent
-//  Metal scene renders their anatomy and bioluminescence, with the original
-//  Canvas renderer available as an option. Rendering pauses between visits. On dark
+//  background, slower and calmer than any other effect. JellyfishScene renders
+//  their anatomy and bioluminescence in Metal, with the original Canvas
+//  renderer available as an option. Rendering pauses between visits. On dark
 //  themes they glow under the additive overlay blend; on light themes they
 //  read as an ink-wash drawing under multiply.
 //
@@ -99,22 +99,44 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
         didSet { objectWillChange.send(); configurationDidChange.send() }
     }
 
-    /// Color mode for theming
-    public enum ColorMode: String, Codable, CaseIterable {
-        case moonJelly       // Pale blue-white
-        case bioluminescent  // Cyan/teal glow
-        case cosmic          // Violet/magenta
-        case themeAdaptive   // Theme-tinted cyan on dark, indigo ink on light
+    /// Who visits in the Enhanced style
+    public enum Visitors: String, Codable, CaseIterable {
+        case mixed
+        case seaNettle
+        case moonJelly
+        case crystalJelly
+        case crownJelly
+        case flowerHat
 
         public var displayName: String {
             switch self {
-            case .moonJelly: return String(localized: "Moon Jelly", bundle: .module, comment: "Jellyfish color mode: pale blue-white")
-            case .bioluminescent: return String(localized: "Bioluminescent", bundle: .module, comment: "Jellyfish color mode: cyan-teal glow")
-            case .cosmic: return String(localized: "Cosmic", bundle: .module, comment: "Jellyfish color mode: violet-magenta")
-            case .themeAdaptive: return String(localized: "Theme Adaptive", bundle: .module, comment: "Jellyfish color mode: adapts to light/dark theme")
+            case .mixed: return String(localized: "Mixed", bundle: .module, comment: "Jellyfish species choice: a different species each visit")
+            case .seaNettle: return String(localized: "Sea Nettle", bundle: .module, comment: "Jellyfish species")
+            case .moonJelly: return String(localized: "Moon Jelly", bundle: .module, comment: "Jellyfish species")
+            case .crystalJelly: return String(localized: "Crystal Jelly", bundle: .module, comment: "Jellyfish species")
+            case .crownJelly: return String(localized: "Crown Jelly", bundle: .module, comment: "Jellyfish species")
+            case .flowerHat: return String(localized: "Flower Hat", bundle: .module, comment: "Jellyfish species: flower hat jelly")
+            }
+        }
+
+        /// Nil lets each visit bring someone else.
+        var species: JellyfishSpecies? {
+            switch self {
+            case .mixed: return nil
+            case .seaNettle: return .seaNettle
+            case .moonJelly: return .moonJelly
+            case .crystalJelly: return .crystalJelly
+            case .crownJelly: return .crownJelly
+            case .flowerHat: return .flowerHat
             }
         }
     }
+
+    public var visitors: Visitors = .mixed {
+        didSet { objectWillChange.send(); configurationDidChange.send() }
+    }
+
+    public typealias ColorMode = JellyfishColorMode
 
     public var colorMode: ColorMode = .themeAdaptive {
         didSet { objectWillChange.send(); configurationDidChange.send() }
@@ -143,6 +165,7 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
         shimmerEnabled = true
         bloom = 0.55
         textAvoidanceEnabled = true
+        visitors = .mixed
         colorMode = .themeAdaptive
     }
 
@@ -156,7 +179,8 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
             "shimmerEnabled": shimmerEnabled,
             "bloom": bloom,
             "textAvoidanceEnabled": textAvoidanceEnabled,
-            "colorMode": colorMode.rawValue
+            "colorMode": colorMode.rawValue,
+            "visitors": visitors.rawValue
         ]
     }
 
@@ -188,18 +212,29 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
            let colorMode = ColorMode(rawValue: colorModeRaw) {
             self.colorMode = colorMode
         }
+        visitors = (data["visitors"] as? String).flatMap(Visitors.init(rawValue:)) ?? .mixed
     }
 
     // MARK: - Color Derivation
 
-    /// The Metal scene is lit in linear light; the final composite encodes
-    /// sRGB once. Share the existing palette so saved color modes still match.
-    func linearTint(colorIndex: Int) -> SIMD3<Float> {
-        let rgb = baseRGB(colorIndex: colorIndex)
-        func linear(_ value: Double) -> Float {
-            Float(value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4))
-        }
-        return SIMD3(linear(rgb.r), linear(rgb.g), linear(rgb.b))
+    /// What the Enhanced renderer needs to know about the settings and theme.
+    func look(showcase: Bool, economical: Bool) -> JellyfishLook {
+        func fraction(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0 }
+        let mixer = JellyfishPaletteMixer(
+            mode: colorMode, isLight: isLightBackground,
+            tints: (0..<3).map { index in
+                let rgb = baseRGB(colorIndex: index)
+                return SIMD3(rgb.r, rgb.g, rgb.b)
+            },
+            theme: themeColors.palette.map { hex in
+                let rgb = RGB.fromHex(hex) ?? .white
+                return SIMD3(rgb.r, rgb.g, rgb.b)
+            })
+        // Ink on paper fades sooner to the eye than light on black.
+        let strength = pow(fraction(intensity / 0.6), isLightBackground ? 0.75 : 1)
+        return JellyfishLook(palettes: mixer.palettes(), ink: isLightBackground,
+                             opacity: showcase ? 1 : Float(strength), bloom: Float(fraction(bloom)),
+                             shimmer: shimmerEnabled, economical: economical)
     }
 
     /// Tiny RGB working space so all color math stays in plain doubles
@@ -252,7 +287,7 @@ public final class JellyfishEffect: TerminalEffect, ObservableObject {
             base = Self.bioBase
         case .cosmic:
             base = Self.cosmicBase
-        case .themeAdaptive:
+        case .natural, .themeAdaptive:
             if isLightBackground {
                 base = Self.inkBase
             } else {
@@ -336,6 +371,7 @@ private struct JellyfishContentView: View {
     let previewMode: Bool
     let showcase: Bool
 
+    @Environment(\.terminalEffectBottomInset) private var bottomInset
     @Environment(\.terminalEffectRetainsState) private var retainsState
     @StateObject private var state = JellyfishVisitState()
     @State private var useCanvasFallback = false
@@ -344,6 +380,15 @@ private struct JellyfishContentView: View {
     /// 30fps baseline, halved in battery saver.
     private var frameInterval: Double {
         (1.0 / 30.0) * EffectEnvironment.intervalScale()
+    }
+
+    private var isEconomical: Bool { EffectEnvironment.intervalScale() > 1 || reduceMotion }
+
+    /// These animals move about a pixel a frame at 30; only a hurried or
+    /// full-screen one gains from more.
+    private var surfaceFrameRate: Double {
+        if EffectEnvironment.intervalScale() > 1 { return 20 }
+        return !reduceMotion && (showcase || effect.speed > 1) ? 60 : 30
     }
 
     var body: some View {
@@ -362,20 +407,23 @@ private struct JellyfishContentView: View {
                         }
                     }
                 } else {
-                    JellyfishMetalView(effect: effect, state: state, showcase: showcase,
-                                       powerScale: EffectEnvironment.intervalScale(),
-                                       reduceMotion: reduceMotion) {
+                    JellyfishSurface(look: effect.look(showcase: showcase, economical: isEconomical), state: state,
+                                     frameRate: surfaceFrameRate, reduceMotion: reduceMotion, bottomInset: bottomInset) {
                         useCanvasFallback = true
                     }
                 }
             }
             .onAppear {
                 state.viewSize = geometry.size
+                state.bottomInset = bottomInset
                 state.canvasFrameInGlobal = geometry.frame(in: .global)
                 state.start(effect: effect, previewMode: previewMode)
             }
             .onChange(of: geometry.size) { _, newSize in
                 state.viewSize = newSize
+            }
+            .onChange(of: bottomInset) { _, newInset in
+                state.bottomInset = newInset
             }
             .onChange(of: geometry.frame(in: .global)) { _, newFrame in
                 state.canvasFrameInGlobal = newFrame
@@ -474,7 +522,7 @@ private struct JellyfishContentView: View {
         let shimmer = (!isLight && effect.shimmerEnabled && !jelly.calmDrift) ? jelly.shimmer(at: time) : nil
 
         for chain in 0..<jelly.tentacleCount {
-            let anchor = jelly.tentacleAnchor(chain, at: time).applying(transform)
+            let anchor = jelly.tentacleAnchor(chain).applying(transform)
             let start = chain * jelly.tentacleNodesPer
             let slice = jelly.tentacleNodes[start..<(start + jelly.tentacleNodesPer)]
             guard let tip = slice.last else { continue }

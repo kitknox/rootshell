@@ -1045,8 +1045,20 @@ private struct JellyfishSettingsSection: View {
                 }
             }
             .themedRow()
+
+            if effect.renderingStyle == .enhanced {
+                Picker("Species", selection: Binding(
+                    get: { effect.visitors },
+                    set: { effect.visitors = $0 }
+                )) {
+                    ForEach(JellyfishEffect.Visitors.allCases, id: \.self) { visitor in
+                        Text(visitor.displayName).tag(visitor)
+                    }
+                }
+                .themedRow()
+            }
         } footer: {
-            Text("Original uses simpler graphics for lower GPU usage. Enhanced adds translucent detail and richer glow.")
+            Text("Enhanced brings five species to life with translucent bells, trailing tentacles, and their own light. Original draws a simpler outline.")
         }
 
         Section("Visits") {
@@ -1147,7 +1159,7 @@ private struct JellyfishSettingsSection: View {
             )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Bioluminescent Shimmer")
-                    Text("Rare brightening ripple down the tentacles, on dark themes")
+                    Text("Now and then light spins around the bell and runs down the tentacles, on dark themes")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -1170,7 +1182,7 @@ private struct JellyfishSettingsSection: View {
                 HStack {
                     Image(systemName: "info.circle")
                         .foregroundColor(.secondary)
-                    Text("Glows cyan on dark themes, reads as ink wash on light themes")
+                    Text("Glows in your theme’s colors on dark themes, prints as ink on light ones")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -1184,7 +1196,7 @@ private struct JellyfishSettingsSection: View {
             }
             .themedRow()
         } footer: {
-            Text("Translucent bells, flowing oral arms, and luminous tentacles. Battery Saver reduces detail automatically. Reduce Motion softens swimming and disables shimmer.")
+            Text("Battery Saver reduces detail automatically. Reduce Motion softens swimming and disables shimmer.")
         }
     }
 }

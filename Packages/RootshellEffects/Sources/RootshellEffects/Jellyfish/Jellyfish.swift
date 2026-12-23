@@ -1,6 +1,6 @@
 // Jellyfish.swift
 // rootshell
-// Pure anatomy and closed-form swimming pose, shared by the simulation and renderers.
+// One visitor's course across the screen, shared by both rendering styles.
 
 import Foundation
 import CoreGraphics
@@ -8,27 +8,28 @@ import CoreGraphics
 // MARK: - Entry Edge
 
 /// Which screen edge a jellyfish enters from
-enum JellyfishEntryEdge: Sendable {
+nonisolated enum JellyfishEntryEdge: Sendable {
     case left
     case right
 }
 
 // MARK: - Jellyfish Model
 
-/// A single jellyfish in the water. Position, bell pose, and pulse are all
-/// closed-form functions of frame time; the tentacle/oral-arm chains are the
-/// one piece of simulated state, integrated by
-/// `JellyfishVisitState.stepTentacles(frameTime:)`.
-struct Jellyfish: Identifiable, Sendable {
+/// A single jellyfish in the water. Its course, bell pose and pulse are
+/// closed-form functions of frame time. The Original style keeps its strand
+/// nodes here; the Enhanced style builds a `JellyfishBody` that follows the course.
+nonisolated struct Jellyfish: Identifiable, Sendable {
     let id: UUID
+    let species: JellyfishSpecies
 
     // Path across the screen
-    let spawnFrameTime: TimeInterval    // Animation-clock time when this jelly starts (includes stagger)
+    private(set) var spawnFrameTime: TimeInterval // Animation-clock time when this jelly starts (includes stagger)
     let entryEdge: JellyfishEntryEdge
     let entryY: Double                  // Entry height (fraction of view height)
     let exitYDrift: Double              // Height change over the crossing (fraction of view height)
     let sinksOut: Bool                  // Exits by sinking out the bottom instead of crossing fully
     let crossingDuration: Double        // Seconds to cross the screen (speed-adjusted at spawn)
+    let leadIn: Double                  // Bell radii hidden past the entry edge at the start
 
     // Wander: incommensurate sines (golden-ratio frequency trick) at much
     // lower frequencies than the butterflies — an oceanic sway, not a flutter
@@ -52,18 +53,17 @@ struct Jellyfish: Identifiable, Sendable {
     let tentacleNodesPer: Int
     let oralArmCount: Int
     let oralArmNodesPer: Int
-    let tentacleAngles: [Double]        // Attachment azimuths around the three-dimensional margin
-    let originalTentacleAnchorX: [Double] // Flat rim anchors; empty for enhanced anatomy
+    let tentacleAnchorX: [Double]       // Rim anchors along the flat underside
     let oralArmAnchorX: [Double]        // Unit-space underside x per oral arm
     let colorIndex: Int                 // Per-jelly hue variation
     let visualDepth: Double             // 0 = distant, 1 = near; stable for a whole visit
 
-    var usesOriginalRendering: Bool { !originalTentacleAnchorX.isEmpty }
-
     // Rare bioluminescent shimmer: pre-scheduled ripple start times so the
     // renderer stays a pure function of frame time
-    let shimmerTimes: [TimeInterval]
+    private(set) var shimmerTimes: [TimeInterval]
     let shimmerDuration: Double
+    /// How long the Enhanced style's light show runs, last sparks included.
+    static let flashDuration = 5.4
 
     // Calm drifting with a barely-perceptible breathe instead of the
     // contraction snap and lunge. Set under Reduce Motion.
@@ -123,24 +123,14 @@ struct Jellyfish: Identifiable, Sendable {
         return (x: 1 - 0.22 * p, y: 1 + 0.15 * p)
     }
 
-    func opticalTilt(at frameTime: TimeInterval) -> Double {
-        0.34 + sin((frameTime - spawnFrameTime) * 0.14 + pulsePhase0) * (calmDrift ? 0.01 : 0.07)
+    func tentacleAnchor(_ chain: Int) -> CGPoint {
+        CGPoint(x: tentacleAnchorX[chain], y: 0.02)
     }
 
-    /// Flat rim for Original, or the projected jfBell surface for Enhanced.
-    /// Sharing attachments with physics keeps the tentacle roots connected.
-    func tentacleAnchor(_ chain: Int, at frameTime: TimeInterval) -> CGPoint {
-        if usesOriginalRendering {
-            return CGPoint(x: originalTentacleAnchorX[chain], y: 0.02)
-        }
-        let phi = tentacleAngles[chain]
-        let pulse = pulseValue(at: frameTime) * (calmDrift ? Self.calmBreathe : 1)
-        let lobes = cos(phi * 16 + pulsePhase0)
-        let radius = 1 + 0.024 * lobes - 0.035 * pulse
-        let tilt = opticalTilt(at: frameTime)
-        let y = (0.035 * lobes + 0.065 * pulse) * cos(tilt)
-            + sin(phi) * radius * 0.72 * sin(tilt)
-        return CGPoint(x: cos(phi) * radius, y: y)
+    /// Moves the whole visit later, onto a clock that is already running.
+    mutating func delay(by offset: TimeInterval) {
+        spawnFrameTime += offset
+        shimmerTimes = shimmerTimes.map { $0 + offset }
     }
 
     // MARK: Progress
@@ -163,16 +153,31 @@ struct Jellyfish: Identifiable, Sendable {
 
     // MARK: Position
 
+    /// Where the bell starts and ends. The far margin covers the whole trailing
+    /// animal, so an exit never pops.
+    private func lane(in size: CGSize) -> (start: Double, end: Double) {
+        let wander = wanderAmpX * size.width, radius = Double(bellRadius)
+        let near = wander + radius * leadIn, far = wander + radius * 8
+        return entryEdge == .left ? (-near, size.width + far) : (size.width + near, -far)
+    }
+
+    /// Progress at which a bell stands this far across the view.
+    static func progress(across share: Double, width: Double, radius: Double, wander: Double, leadIn: Double) -> Double {
+        let near = wander * width + radius * leadIn
+        return (near + share * width) / (near + width * (1 + wander) + radius * 8)
+    }
+
+    /// Mean speed along the lane, points per second.
+    func laneVelocity(in size: CGSize) -> CGVector {
+        let (start, end) = lane(in: size)
+        return CGVector(dx: (end - start) / crossingDuration, dy: exitYDrift * size.height / crossingDuration)
+    }
+
     func position(at frameTime: TimeInterval, in size: CGSize) -> CGPoint {
         let elapsed = frameTime - spawnFrameTime
         let prog = elapsed / crossingDuration
 
-        // Offscreen margin covers the bell plus the full trailing chain
-        // length so neither entry nor exit ever pops
-        let margin = wanderAmpX * size.width + Double(bellRadius) * 8
-        let startX = entryEdge == .left ? -margin : size.width + margin
-        let endX = entryEdge == .left ? size.width + margin : -margin
-
+        let (startX, endX) = lane(in: size)
         let baseX = startX + (endX - startX) * prog
         let baseY = size.height * (entryY + exitYDrift * prog)
 
@@ -197,9 +202,7 @@ struct Jellyfish: Identifiable, Sendable {
     /// offset spring would echo it as a wiggle instead of a lean.
     func lanePosition(at frameTime: TimeInterval, in size: CGSize) -> CGPoint {
         let prog = (frameTime - spawnFrameTime) / crossingDuration
-        let margin = wanderAmpX * size.width + Double(bellRadius) * 8
-        let startX = entryEdge == .left ? -margin : size.width + margin
-        let endX = entryEdge == .left ? size.width + margin : -margin
+        let (startX, endX) = lane(in: size)
         return CGPoint(x: startX + (endX - startX) * prog,
                        y: size.height * (entryY + exitYDrift * prog))
     }
@@ -219,21 +222,10 @@ struct Jellyfish: Identifiable, Sendable {
     func bellTransform(at frameTime: TimeInterval, in size: CGSize) -> CGAffineTransform {
         let p = renderPosition(at: frameTime, in: size)
         let squash = bellSquash(at: frameTime)
-        let margin = wanderAmpX * size.width + Double(bellRadius) * 8
-        let direction: Double = entryEdge == .left ? 1 : -1
-        let v: CGVector
-        if usesOriginalRendering {
-            // Preserve the original bell-first swimming pose.
-            let dt = 0.08
-            let p0 = position(at: frameTime - dt, in: size)
-            let p1 = position(at: frameTime + dt, in: size)
-            v = CGVector(dx: (p1.x - p0.x) / (2 * dt), dy: (p1.y - p0.y) / (2 * dt))
-        } else {
-            // Enhanced bells lean into the steady current, avoiding rapid
-            // turns when the instantaneous pulse/surge velocity reverses.
-            v = CGVector(dx: direction * (size.width + 2 * margin) / crossingDuration,
-                         dy: exitYDrift * size.height / crossingDuration)
-        }
+        let dt = 0.08
+        let p0 = position(at: frameTime - dt, in: size)
+        let p1 = position(at: frameTime + dt, in: size)
+        let v = CGVector(dx: (p1.x - p0.x) / (2 * dt), dy: (p1.y - p0.y) / (2 * dt))
         var ax = avoidVel.dx * 0.5
         var ay = avoidVel.dy * 0.5
         let speed = max((v.dx * v.dx + v.dy * v.dy).squareRoot(), 4)
@@ -243,12 +235,7 @@ struct Jellyfish: Identifiable, Sendable {
             ax *= cap / alen
             ay *= cap / alen
         }
-        let elapsed = frameTime - spawnFrameTime
-        let sway = sin(2 * .pi * wanderFreqX * elapsed + wanderPhaseX) * 0.055
-            + sin(2 * .pi * wanderFreqY * elapsed + wanderPhaseY) * 0.025
-        let lean = atan2(v.dx + ax, speed * 1.8 + abs(v.dy + ay) * 0.35) * 0.75
-            + sway * (calmDrift ? 0.15 : 1)
-        let rotation = usesOriginalRendering ? atan2((v.dy + ay) * 0.35, v.dx + ax) + .pi / 2 : lean
+        let rotation = atan2((v.dy + ay) * 0.35, v.dx + ax) + .pi / 2
         return CGAffineTransform(translationX: p.x, y: p.y)
             .rotated(by: rotation)
             .scaledBy(x: bellRadius * squash.x, y: bellRadius * squash.y)

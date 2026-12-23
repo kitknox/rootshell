@@ -4,7 +4,7 @@ import Foundation
 
 /// What the effects consume each frame. All geometry is in the effect
 /// canvas's coordinate space (points, origin top-left).
-public struct TextAvoidanceField {
+public nonisolated struct TextAvoidanceField: Sendable {
     public init() {}
 
     /// Occupied-text band rects (≤ maxBands, already padded for readability)
@@ -24,7 +24,7 @@ public struct TextAvoidanceField {
     public var isActive: Bool { isValid || hasCursor }
 }
 
-enum CoverageGate {
+nonisolated enum CoverageGate {
     /// Above this occupied-cell fraction, visits pause (nowhere text-free to fly)
     static let suppress = 0.85
     /// Once paused, resume only below this (hysteresis against flapping)
@@ -35,7 +35,7 @@ enum CoverageGate {
 
 /// Pure, unit-strength avoidance forces; each effect multiplies by its own
 /// tuned constants so butterflies can dart while jellyfish lean.
-enum TextAvoidanceForce {
+nonisolated enum TextAvoidanceForce {
     struct Sample {
         var bandFx = 0.0
         var bandFy = 0.0
