@@ -153,7 +153,7 @@ nonisolated struct KeyRepeatCamera: Sendable {
         yaw = 0
         pitch = 55 * .pi / 180
         focal = 350 * k
-        center = CGPoint(x: size.width / 2, y: size.height - 112 * k)
+        center = CGPoint(x: size.width / 2, y: size.height - 120 * k)
         forward = KeyRepeatPoint(sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch))
         right = KeyRepeatPoint(cos(yaw), 0, -sin(yaw))
         up = forward.cross(right)
@@ -168,8 +168,8 @@ nonisolated struct KeyRepeatCamera: Sendable {
         return CGPoint(x: center.x + focal * d.dot(right) / depth, y: center.y - focal * d.dot(up) / depth)
     }
 
-    var shaderArguments: [Shader.Argument] {
-        [.float3(eye.x, eye.y, eye.z), .float4(yaw, pitch, focal, size.width > size.height * 1.8 ? 1 : 0), .float2(center.x, center.y)]
+    func shaderArguments(displayScale: Double) -> [Shader.Argument] {
+        [.float3(eye.x, eye.y, eye.z), .float4(yaw, pitch, focal, displayScale), .float2(center.x, center.y)]
     }
 }
 
@@ -249,7 +249,7 @@ nonisolated enum KeyRepeatScene {
 
     /// The shader for one frame. `art` says where the flat artwork sits in the layer the effect is applied to.
     static func shader(_ function: ShaderFunction, size: CGSize, frame: KeyRepeatFrame, rig: KeyRepeatRig, palette: KeyRepeatPalette,
-                       art: KeyRepeatArtLayout, time: Double, reduceMotion: Bool) -> Shader {
+                       art: KeyRepeatArtLayout, time: Double, reduceMotion: Bool, displayScale: Double) -> Shader {
         let board = KeyRepeatBoard(rig: rig)
         let camera = KeyRepeatCamera(size: size, rig: rig)
         let panel = panel(rig: rig)
@@ -294,7 +294,7 @@ nonisolated enum KeyRepeatScene {
             .float2(size.width, size.height),
             .float4(reduceMotion ? 3.4 : time, Double(rig.rawValue), night ? 1 : 0, rig == .gamer ? 1 : 0),
         ]
-        arguments += camera.shaderArguments
+        arguments += camera.shaderArguments(displayScale: displayScale)
         arguments += board.shaderShape
         arguments += [
             .float4(board.lip, board.dish, backlight, board.front),

@@ -16,6 +16,7 @@ struct KeyRepeatDeskCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.sheetThemeColors) private var sheetThemeColors
     @Environment(\.self) private var environment
     @State private var isVisible = false
@@ -31,6 +32,7 @@ struct KeyRepeatDeskCard: View {
         let palette = palette(theme)
         let rig = rigOverride ?? KeyRepeatRig(themeName: theme?.name ?? "", isLight: palette.isLight)
         let reduceMotion = reduceMotion
+        let displayScale = Double(displayScale)
         let still = reduceMotion && !bench.isLive
         let idle = !bench.isLive && Date() > playUntil
 
@@ -44,7 +46,8 @@ struct KeyRepeatDeskCard: View {
             .visualEffect { content, proxy in
                 content.layerEffect(
                     KeyRepeatScene.shader(ShaderLibrary.keyRepeatDesk, size: proxy.size, frame: frame, rig: rig, palette: palette,
-                                          art: KeyRepeatArtLayout(size: proxy.size), time: time, reduceMotion: reduceMotion),
+                                          art: KeyRepeatArtLayout(size: proxy.size), time: time, reduceMotion: reduceMotion,
+                                          displayScale: displayScale),
                     maxSampleOffset: proxy.size)
             }
         }
