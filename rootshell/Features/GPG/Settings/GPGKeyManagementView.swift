@@ -51,6 +51,7 @@ struct GPGKeyManagementView: View {
                     ForEach(keyManager.savedKeys) { key in
                         NavigationLink {
                             GPGKeyDetailView(key: key)
+                                .settingsCloseItem()
                         } label: {
                             GPGKeyRow(key: key)
                         }

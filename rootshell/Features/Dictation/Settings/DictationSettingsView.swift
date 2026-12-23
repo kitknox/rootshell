@@ -77,6 +77,7 @@ struct DictationSettingsView: View {
         Section {
             NavigationLink {
                 DictationModelsView()
+                    .settingsCloseItem()
             } label: {
                 LabeledContent {
                     Text(modelStatus)
@@ -193,6 +194,7 @@ struct DictationSettingsView: View {
         Section {
             NavigationLink {
                 DictationVocabularyView()
+                    .settingsCloseItem()
             } label: {
                 LabeledContent {
                     Text(vocabularyEnabled ? String(localized: "On") : String(localized: "Off"))

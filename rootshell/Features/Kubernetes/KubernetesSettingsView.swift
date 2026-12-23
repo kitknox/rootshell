@@ -51,6 +51,7 @@ struct KubernetesSettingsView: View {
                     ForEach(clusterManager.clusters) { cluster in
                         NavigationLink {
                             KubernetesClusterDetailView(cluster: cluster)
+                                .settingsCloseItem()
                         } label: {
                             ClusterRowView(
                                 cluster: cluster,

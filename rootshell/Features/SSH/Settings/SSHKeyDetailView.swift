@@ -365,6 +365,7 @@ struct SSHKeyDetailView: View {
 
                     NavigationLink("Manage Default Keys Order") {
                         DefaultKeysOrderView()
+                            .settingsCloseItem()
                     }
                     .themedRow()
                 }

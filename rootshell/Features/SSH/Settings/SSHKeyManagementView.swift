@@ -43,6 +43,7 @@ struct SSHKeyManagementView: View {
                 Section {
                     NavigationLink {
                         YubiKeyManagementView()
+                            .settingsCloseItem()
                     } label: {
                         HStack {
                             Image(systemName: "key.viewfinder").themedForeground(.orange)
@@ -59,6 +60,7 @@ struct SSHKeyManagementView: View {
                     ForEach(sshKeyManager.savedKeys) { key in
                         NavigationLink {
                             SSHKeyDetailView(key: key)
+                                .settingsCloseItem()
                         } label: {
                             SSHKeyRow(
                                 key: key,
@@ -135,7 +137,7 @@ struct SSHKeyManagementView: View {
         #if targetEnvironment(macCatalyst) && STANDALONE
         .navigationDestination(isPresented: $showingExternalAgents) { ExternalSSHAgentsView() }
         #endif
-        .navigationDestination(isPresented: $showingYubiKey) { YubiKeyManagementView() }
+        .navigationDestination(isPresented: $showingYubiKey) { YubiKeyManagementView().settingsCloseItem() }
         .navigationDestination(isPresented: $showingPasskeySheet) {
             GenerateAppleFIDO2KeyView(backing: .platformPasskey)
         }

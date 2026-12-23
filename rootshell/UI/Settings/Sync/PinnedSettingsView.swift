@@ -68,6 +68,7 @@ struct PinnedSettingsView: View {
                     ForEach(file) { def in
                         NavigationLink {
                             ConfigFileSettingsView()
+                                .settingsCloseItem()
                         } label: {
                             HStack(spacing: 12) {
                                 SettingsIcon(systemName: "doc.text")

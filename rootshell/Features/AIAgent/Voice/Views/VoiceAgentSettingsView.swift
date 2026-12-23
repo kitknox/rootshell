@@ -31,6 +31,7 @@ struct VoiceAgentSettingsView: View {
         Section {
             NavigationLink {
                 VoiceSelectionList(selectedVoice: $selectedVoice)
+                    .settingsCloseItem()
             } label: {
                 LabeledContent {
                     Text(selectedVoice.displayName)

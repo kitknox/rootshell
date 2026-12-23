@@ -94,6 +94,7 @@ struct RoamSettingsView: View {
 
                 NavigationLink {
                     MoshHolePunchGuideView()
+                        .settingsCloseItem()
                 } label: {
                     Label("Hole-Punch Setup Guide", systemImage: "questionmark.circle")
                 }
@@ -159,6 +160,7 @@ struct RoamSettingsView: View {
 
                 NavigationLink {
                     TsshdSetupGuideView()
+                        .settingsCloseItem()
                 } label: {
                     Label("tsshd Setup Guide", systemImage: "questionmark.circle")
                 }
@@ -179,6 +181,7 @@ struct RoamSettingsView: View {
 
                 NavigationLink {
                     MPTCPSetupGuideView()
+                        .settingsCloseItem()
                 } label: {
                     Label("Server Setup Guide", systemImage: "questionmark.circle")
                 }

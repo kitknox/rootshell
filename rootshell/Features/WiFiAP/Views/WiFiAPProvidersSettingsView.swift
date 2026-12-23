@@ -91,6 +91,7 @@ struct WiFiAPProvidersSettingsView: View {
             ForEach(accountManager.accounts) { account in
                 NavigationLink {
                     WiFiAPAccountDetailView(account: account)
+                        .settingsCloseItem()
                 } label: {
                     WiFiAPAccountRowView(account: account)
                 }

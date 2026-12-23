@@ -14,6 +14,7 @@ struct WeatherCityRow: View {
     var body: some View {
         NavigationLink {
             WeatherCitySearchView(onSelect: onSelect)
+                .settingsCloseItem()
         } label: {
             HStack {
                 Text("City")

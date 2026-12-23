@@ -140,6 +140,7 @@ struct VPNSettingsView: View {
         Section {
             NavigationLink {
                 TailnetSettingsView()
+                    .settingsCloseItem()
             } label: {
                 HStack {
                     Label {
@@ -207,6 +208,7 @@ struct VPNSettingsView: View {
             }
             NavigationLink {
                 CaptureSettingsView()
+                    .settingsCloseItem()
             } label: {
                 HStack {
                     Text(String(localized: "Capture Settings", comment: "VPN settings row"))
@@ -504,6 +506,7 @@ struct VPNSettingsView: View {
         Section {
             NavigationLink("Debug") {
                 VPNDebugView()
+                    .settingsCloseItem()
             }
             .themedRow()
         }

@@ -88,6 +88,7 @@ struct EffectSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showsVideoLibrary) {
             VideoBackgroundLibraryView(area: area)
+                .settingsCloseItem()
         }
         .onChange(of: effectManager.isTextAboveEffectEnabled) { _, _ in textMoment += 1 }
         .onChange(of: areas, initial: true) { _, available in
@@ -446,6 +447,7 @@ private struct EffectTuningSection: View {
 
             NavigationLink {
                 EffectDetailView(effect: effect)
+                    .settingsCloseItem()
             } label: {
                 if let photo = effect.asEffect(PhotoBackgroundEffect.self), !photo.hasPhoto {
                     Text("Choose a Photo…")

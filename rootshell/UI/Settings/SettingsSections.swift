@@ -899,6 +899,7 @@ struct SettingsNotificationsContent: View {
                 // entry points always show the same policy.
                 NavigationLink {
                     AgentNotificationPolicyPickerView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "bell.and.waves.left.and.right")
@@ -925,6 +926,7 @@ struct SettingsNotificationsContent: View {
                 // both entry points always show the same policy.
                 NavigationLink {
                     TaskNotificationPolicyPickerView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "clock.badge.checkmark")
@@ -1098,6 +1100,7 @@ struct SettingsAboutSection: View {
         // the tap-count gesture above rather than by a visible row.
         .navigationDestination(isPresented: showDebugSettings) {
             DebugSettingsView()
+                .settingsCloseItem()
         }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)

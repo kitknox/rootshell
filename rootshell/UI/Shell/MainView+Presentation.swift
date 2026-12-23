@@ -198,9 +198,7 @@ extension MainView {
                 sidebarContent: { verticalTabSidebarContent(sheetTheme: sheetTheme, isDocked: false).environmentObject(ghosttyApp) }
             ))
             .sheet(isPresented: $showToolbarSettings) {
-                NavigationStack {
-                    KeyboardToolbarSettingsView(context: toolbarSettingsContext, surface: toolbarSettingsSurface, showsClose: true)
-                }
+                ToolbarSettingsSheet(context: toolbarSettingsContext, surface: toolbarSettingsSurface)
                 .presentationDragIndicator(.visible)
                 .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
             }

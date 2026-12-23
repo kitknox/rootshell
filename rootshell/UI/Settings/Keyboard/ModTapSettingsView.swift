@@ -91,6 +91,7 @@ struct ModTapSettingsView: View {
                     ForEach(manager.rules) { rule in
                         NavigationLink {
                             ModTapRuleDetailView(ruleID: rule.id, manager: manager)
+                                .settingsCloseItem()
                         } label: {
                             ModTapRuleRow(rule: rule)
                         }
@@ -199,6 +200,7 @@ struct ModTapRuleDetailView: View {
                         selection: $rule.sourceKey,
                         unavailableKeys: usedByOtherRules
                     )
+                    .settingsCloseItem()
                 } label: {
                     HStack {
                         Text("Key")
@@ -222,6 +224,7 @@ struct ModTapRuleDetailView: View {
             Section {
                 NavigationLink {
                     ModTapActionPickerView(selection: $rule.tapAction)
+                        .settingsCloseItem()
                 } label: {
                     HStack {
                         Text("Action")
@@ -384,6 +387,7 @@ struct ModTapActionPickerView: View {
 
                 NavigationLink {
                     InputSourcePickerView(selection: $selection)
+                        .settingsCloseItem()
                 } label: {
                     HStack {
                         Label("Switch Input Source\u{2026}", systemImage: "globe")

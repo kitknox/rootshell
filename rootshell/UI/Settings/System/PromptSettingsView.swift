@@ -108,6 +108,7 @@ struct PromptSettingsView: View {
                 if useStarshipPrompt {
                     NavigationLink {
                         PromptThemePickerView()
+                            .settingsCloseItem()
                     } label: {
                         HStack {
                             Text("Theme")

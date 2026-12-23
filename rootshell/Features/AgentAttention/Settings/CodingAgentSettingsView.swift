@@ -24,6 +24,7 @@ struct CodingAgentSettingsView: View {
 
                 NavigationLink {
                     AgentDetectionGuideView()
+                        .settingsCloseItem()
                 } label: {
                     Label("How Detection Works", systemImage: "questionmark.circle")
                 }
@@ -38,6 +39,7 @@ struct CodingAgentSettingsView: View {
 
                 NavigationLink {
                     AgentNotificationPolicyPickerView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "bell.and.waves.left.and.right")

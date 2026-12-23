@@ -244,6 +244,7 @@ struct SwipeGesturesSettingsView: View {
                     manager.setBinding(binding, for: direction, area: area)
                 }
             )
+            .settingsCloseItem()
         } label: {
             HStack(spacing: 12) {
                 SettingsIcon(systemName: direction == .left ? "arrow.left" : "arrow.right")

@@ -379,6 +379,7 @@ struct DebugSettingsView: View {
             Section {
                 NavigationLink {
                     SettingsRegistryDebugView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "list.bullet.rectangle")

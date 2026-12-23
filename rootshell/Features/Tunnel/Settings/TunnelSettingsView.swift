@@ -92,6 +92,7 @@ struct TunnelSettingsView: View {
                 ForEach(Array(tunnelManager.activeTunnels.values), id: \.profileID) { tunnel in
                     NavigationLink {
                         TunnelDetailView(profileID: tunnel.profileID)
+                            .settingsCloseItem()
                     } label: {
                         TunnelProfileRow(
                             profileName: tunnel.profileName,

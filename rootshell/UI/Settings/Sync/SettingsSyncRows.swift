@@ -45,6 +45,7 @@ struct SettingsSyncRows: View {
             let pinnable = SyncedGroups.pinnable
             NavigationLink {
                 SyncedGroupsView()
+                    .settingsCloseItem()
             } label: {
                 HStack(spacing: 12) {
                     SettingsIcon(systemName: "square.grid.2x2")
@@ -59,6 +60,7 @@ struct SettingsSyncRows: View {
 
             NavigationLink {
                 PinnedSettingsView()
+                    .settingsCloseItem()
             } label: {
                 HStack(spacing: 12) {
                     SettingsIcon(systemName: "pin")

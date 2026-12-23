@@ -92,6 +92,7 @@ struct AutoRedactSettingsView: View {
             Section {
                 NavigationLink {
                     KeyboardShortcutsSettingsView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "keyboard")

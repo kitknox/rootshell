@@ -39,6 +39,20 @@ private final class ToolbarHistoryScope {
     }
 }
 
+/// Toolbar Keys opened from the toolbar itself, as its own sheet.
+struct ToolbarSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let context: ToolbarContext
+    let surface: ToolbarPreviewSurface?
+
+    var body: some View {
+        NavigationStack {
+            KeyboardToolbarSettingsView(context: context, surface: surface, showsClose: true)
+        }
+        .environment(\.closeSettings, dismiss)
+    }
+}
+
 struct KeyboardToolbarSettingsView: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
     @Environment(\.dismiss) private var dismiss
@@ -491,6 +505,7 @@ struct KeyboardToolbarSettingsView: View {
         Section {
             NavigationLink {
                 ToolbarAppearanceSettingsView(context: context)
+                    .settingsCloseItem()
             } label: {
                 optionRow("Appearance and Size", systemImage: "paintbrush", value: appearanceSummary)
             }
@@ -498,6 +513,7 @@ struct KeyboardToolbarSettingsView: View {
 
             NavigationLink {
                 ToolbarArrangementSettingsView(context: context)
+                    .settingsCloseItem()
             } label: {
                 optionRow("Layout", systemImage: "rectangle.split.3x1", value: arrangementSummary)
             }
@@ -505,6 +521,7 @@ struct KeyboardToolbarSettingsView: View {
 
             NavigationLink {
                 ToolbarSavedLayoutsView(context: context)
+                    .settingsCloseItem()
             } label: {
                 optionRow("Copy and Save", systemImage: "tray.full", value: savedSummary)
             }
@@ -666,6 +683,7 @@ struct KeyboardToolbarSettingsView: View {
         Section {
             NavigationLink {
                 SwipeGesturesSettingsView()
+                    .settingsCloseItem()
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "hand.draw")

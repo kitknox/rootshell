@@ -237,6 +237,7 @@ struct GeoProviderSettingsView: View {
         Section {
             NavigationLink {
                 MMDBDatabaseSettingsView()
+                    .settingsCloseItem()
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "internaldrive")

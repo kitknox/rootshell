@@ -35,6 +35,7 @@ private struct BackgroundEffectSelectionPicker: View {
             if let effect = effectManager.selectedEffect(id: effectID) {
                 NavigationLink {
                     EffectDetailView(effect: effect)
+                        .settingsCloseItem()
                 } label: {
                     Text("Configure Effect")
                 }

@@ -50,6 +50,7 @@ struct TaskDetectionSettingsView: View {
             Section {
                 NavigationLink {
                     TaskNotificationPolicyPickerView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "bell.and.waves.left.and.right")

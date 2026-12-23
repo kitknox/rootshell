@@ -198,7 +198,7 @@ struct KnownHostsView: View {
 
     private func hostRows(_ hosts: [KnownHost]) -> some View {
         ForEach(hosts) { host in
-            NavigationLink(destination: KnownHostDetailView(host: host)) {
+            NavigationLink(destination: KnownHostDetailView(host: host).settingsCloseItem()) {
                 KnownHostRow(host: host)
             }
             .hostAddressCopyMenu(hostname: host.hostname)

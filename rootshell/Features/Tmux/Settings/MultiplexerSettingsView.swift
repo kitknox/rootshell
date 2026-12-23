@@ -162,6 +162,7 @@ struct MultiplexerSettingsView: View {
             Section {
                 NavigationLink {
                     TmuxAutoStartCommandView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "play.rectangle")
@@ -182,6 +183,7 @@ struct MultiplexerSettingsView: View {
             Section {
                 NavigationLink {
                     HerdrAutoStartCommandView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "play.rectangle")
@@ -202,6 +204,7 @@ struct MultiplexerSettingsView: View {
             Section {
                 NavigationLink {
                     ZmxAutoStartCommandView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "play.rectangle")
@@ -222,6 +225,7 @@ struct MultiplexerSettingsView: View {
             Section {
                 NavigationLink {
                     TmuxGuideView()
+                        .settingsCloseItem()
                 } label: {
                     Label("Multiplexer Tips", systemImage: "questionmark.circle")
                 }

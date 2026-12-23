@@ -140,6 +140,7 @@ struct YubiKeyManagementView: View {
                     ForEach(group.keys) { key in
                         NavigationLink {
                             SSHKeyDetailView(key: key)
+                                .settingsCloseItem()
                         } label: {
                             YubiKeyKeyRow(key: key)
                         }
@@ -748,6 +749,7 @@ struct DiscoveredKeyRow: View {
             if let savedKey {
                 NavigationLink {
                     SSHKeyDetailView(key: savedKey)
+                        .settingsCloseItem()
                 } label: {
                     label(name: savedKey.badgedName, slot: key.slot)
                 }

@@ -75,6 +75,7 @@ struct BrowserSettingsView: View {
                     }
                     .themedList()
                     .navigationTitle(String(localized: "Default Route", comment: "Browser setting"))
+                    .settingsCloseItem()
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "point.3.connected.trianglepath.dotted")
@@ -93,14 +94,14 @@ struct BrowserSettingsView: View {
                 Text(String(localized: "Pages opened without a profile use these. A profile can set its own.", comment: "Browser settings footer"))
             }
             Section {
-                NavigationLink { BrowserClientCertificateView() } label: {
+                NavigationLink { BrowserClientCertificateView().settingsCloseItem() } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "lock.shield")
                         Text(String(localized: "Client Certificates", comment: "Browser setting"))
                     }
                 }
                 .themedRow()
-                NavigationLink { BrowserBlockingSettingsView() } label: {
+                NavigationLink { BrowserBlockingSettingsView().settingsCloseItem() } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(systemName: "shield.lefthalf.filled")
                         Text(String(localized: "Content Blocking", comment: "Browser setting"))

@@ -118,6 +118,7 @@ struct PushNotificationSettingsView: View {
 
                     NavigationLink {
                         PushPairingView()
+                            .settingsCloseItem()
                     } label: {
                         HStack(spacing: 12) {
                             SettingsIcon(systemName: "plus.circle")

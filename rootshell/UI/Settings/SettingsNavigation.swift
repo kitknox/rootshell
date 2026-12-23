@@ -108,17 +108,22 @@ extension View {
     func settingsNavigationDestinations(showDebugSettings: Binding<Bool>? = nil) -> some View {
         navigationDestination(for: SettingsSection.self) { section in
             SettingsSectionDetail(section: section, showDebugSettings: showDebugSettings)
+                .settingsCloseItem()
         }
         .navigationDestination(for: SettingsDestination.self) { destination in
             let route = destination.route
-            if let leaf = route.leaf {
-                settingsSearchDestinationView(for: leaf)
-            } else {
-                SettingsSectionDetail(section: route.section)
+            Group {
+                if let leaf = route.leaf {
+                    settingsSearchDestinationView(for: leaf)
+                } else {
+                    SettingsSectionDetail(section: route.section)
+                }
             }
+            .settingsCloseItem()
         }
         .navigationDestination(for: SettingsSearchDestination.self) { destination in
             settingsSearchDestinationView(for: destination)
+                .settingsCloseItem()
         }
     }
 }

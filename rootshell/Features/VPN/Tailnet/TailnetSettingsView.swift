@@ -360,6 +360,7 @@ struct TailnetSettingsView: View {
 
             NavigationLink {
                 VPNRoutingRulesEditor(rules: $settings.rules)
+                    .settingsCloseItem()
             } label: {
                 LabeledContent(String(localized: "Routing Rules", comment: "Tailscale routing rules row")) {
                     Text("\(settings.rules.count)").foregroundStyle(.secondary)
@@ -370,6 +371,7 @@ struct TailnetSettingsView: View {
 
             NavigationLink {
                 VPNDNSSettingsView(dnsServers: $settings.dnsServers)
+                    .settingsCloseItem()
             } label: {
                 LabeledContent(String(localized: "DNS Servers", comment: "Tailscale fallback DNS row")) {
                     Text(settings.dnsServers.isEmpty
@@ -391,6 +393,7 @@ struct TailnetSettingsView: View {
             ForEach(peers) { peer in
                 NavigationLink {
                     TailnetPeerDetailView(peer: peer, selfVersion: status?.version)
+                        .settingsCloseItem()
                 } label: {
                     peerRow(peer)
                 }

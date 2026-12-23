@@ -114,6 +114,7 @@ struct SettingsHomeList: View {
         // the tap-count gesture above rather than by a visible row.
         .navigationDestination(isPresented: $showDebugSettings) {
             DebugSettingsView()
+                .settingsCloseItem()
         }
     }
 }
@@ -587,6 +588,7 @@ struct SettingsView: View {
                         handleInitialDestination()
                     }
             }
+            .environment(\.closeSettings, dismiss)
 
             if showsRootSearch {
                 SettingsFloatingSearchChrome(

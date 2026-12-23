@@ -254,6 +254,7 @@ struct FontSettingsView: View {
 
                 NavigationLink {
                     FontFeatureSettingsView()
+                        .settingsCloseItem()
                 } label: {
                     HStack {
                         Text("Stylistic Sets")

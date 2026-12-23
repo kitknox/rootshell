@@ -91,6 +91,7 @@ struct CloudProvidersSettingsView: View {
             ForEach(accountManager.accounts) { account in
                 NavigationLink {
                     CloudAccountDetailView(account: account)
+                        .settingsCloseItem()
                 } label: {
                     CloudAccountRowView(account: account)
                 }

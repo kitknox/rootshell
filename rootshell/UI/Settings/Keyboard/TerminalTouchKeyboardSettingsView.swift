@@ -216,6 +216,7 @@ struct TerminalTouchKeyboardSettingsView: View {
             // through: the screen behind it picks, adds, orders and removes.
             NavigationLink {
                 TerminalTouchKeyboardLayoutsView()
+                    .settingsCloseItem()
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {

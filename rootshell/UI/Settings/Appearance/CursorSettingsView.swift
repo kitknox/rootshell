@@ -51,6 +51,7 @@ struct CursorSettingsView: View {
             Section {
                 NavigationLink {
                     CursorEffectGalleryView()
+                        .settingsCloseItem()
                 } label: {
                     HStack(spacing: 10) {
                         Text("Cursor Effect")
