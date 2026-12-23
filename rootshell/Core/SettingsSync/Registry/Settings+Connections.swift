@@ -358,7 +358,7 @@ nonisolated extension Settings {
             "trzszDefaultUDPPortMax", default: 61999, group: .roam, configKey: "trzsz-default-udp-port-max", range: 1...65535,
             title: String(localized: "UDP Port Range Max", comment: "Setting title"))
         static let trzszKeepPendingInput = SettingKey(
-            "trzszKeepPendingInput", default: false, group: .roam, configKey: "trzsz-keep-pending-input",
+            "trzszKeepPendingInput", default: true, group: .roam, configKey: "trzsz-keep-pending-input",
             title: String(localized: "Keep Input While Offline", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [

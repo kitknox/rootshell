@@ -1235,7 +1235,7 @@ private struct SingleTabWidthReader<Content: View>: View {
             availableWidth: availableWidth,
             item: sizingItem,
             title: tab.title,
-            showHealthIndicator: sshHealthMonitoringEnabled && tab.connectionHealth?.quality == .poor,
+            showHealthIndicator: sshHealthMonitoringEnabled && tab.connectionHealth?.indicatorQuality == .poor,
             healthRTTMilliseconds: tab.connectionHealth?.rttMilliseconds
         )
         let resolvedWidth = tabWidth > 0 ? tabWidth : fallbackWidth
@@ -1487,7 +1487,7 @@ struct TabBarItem: View, Equatable {
             isWiggling: isWiggling,
             connectionHealth: tab.connectionHealth,
             showHealthIndicator: sshHealthMonitoringEnabled
-                && tab.connectionHealth?.quality == .poor,
+                && tab.connectionHealth?.indicatorQuality == .poor,
             keyboardShortcut: keyboardShortcut,
             onHoverChange: { inside in
                 onHover(inside)

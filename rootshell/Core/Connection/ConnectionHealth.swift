@@ -83,26 +83,16 @@ struct ConnectionHealth: Equatable, Sendable {
         }
     }
 
-    /// Quality for UI indicator display (with debouncing for poor state)
-    /// Requires 2 of last 3 samples to be poor before showing red
+    /// Quality for UI indicator display: red on the first poor sample, and
+    /// until two good ones in a row, so an unsteady link doesn't blink.
     var indicatorQuality: Quality {
-        guard samples.count >= 2 else {
-            return quality
-        }
-
-        let recentSamples = samples.suffix(3)
-        let poorCount = recentSamples.filter { sample in
+        let recentlyPoor = samples.suffix(2).contains { sample in
             guard let rtt = sample.rttMilliseconds else {
                 return true // Packet loss counts as poor
             }
             return rtt >= 300
-        }.count
-
-        if poorCount >= 2 {
-            return .poor
         }
-
-        return quality
+        return recentlyPoor ? .poor : quality
     }
 
     /// Human-readable RTT description

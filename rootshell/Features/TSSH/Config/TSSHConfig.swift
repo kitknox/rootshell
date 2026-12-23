@@ -169,7 +169,7 @@ struct TrzszConfig: Codable, Hashable, Sendable {
         mtu = try container.decodeIfPresent(Int.self, forKey: .mtu) ?? 0
         let timeout = try? container.decodeIfPresent(Int.self, forKey: .connectTimeoutSec)
         connectTimeoutSec = timeout.flatMap { (1...120).contains($0) ? $0 : nil }
-        keepPendingInput = try container.decodeIfPresent(Bool.self, forKey: .keepPendingInput) ?? false
+        keepPendingInput = try container.decodeIfPresent(Bool.self, forKey: .keepPendingInput) ?? Self.keepPendingInput
     }
 
     // MARK: - Display

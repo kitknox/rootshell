@@ -203,9 +203,9 @@ final class MoshStateSync {
         )
     }
 
-    /// Returns true when the roam banner should be visible
-    func isNetworkBannerVisible() -> Bool {
-        overlays.getNotificationEngine().isBannerVisible()
+    /// Whether the server has been silent long enough to act on it.
+    func isContactLost() -> Bool {
+        overlays.getNotificationEngine().isContactLost()
     }
 
     /// Returns the current banner state for SwiftUI overlay, or nil if banner should not be visible
@@ -688,7 +688,7 @@ final class MoshStateSync {
     /// Whether a hole-punch is currently in-flight (delegate approved and awaiting response)
     private var holePunchInFlight = false
 
-    /// Timeout threshold for triggering mid-session hole-punch (faster than serverLate's 6.5s)
+    /// Timeout threshold for triggering mid-session hole-punch (faster than isContactLost's 6.5s)
     private static let midSessionPunchThreshold: UInt64 = 2000  // 2 seconds
 
     /// Last time we attempted a hole-punch request (initial or mid-session)
@@ -717,8 +717,8 @@ final class MoshStateSync {
 
                 if canPunch {
                     lastPunchTime = now
-                    // Only attempt when the banner is visible
-                    if overlays.getNotificationEngine().isBannerVisible(),
+                    // Only attempt once contact counts as lost
+                    if overlays.getNotificationEngine().isContactLost(),
                        delegate?.stateSyncNeedsHolePunch(self) == true {
                         holePunchInFlight = true
                         overlays.getNotificationEngine().setHolePunchInProgress(true)
@@ -733,7 +733,7 @@ final class MoshStateSync {
             let serverUnresponsive = timeSinceLastResponse > Self.midSessionPunchThreshold
             let canPunch = (now - lastPunchTime) > Self.punchInterval
 
-            if serverUnresponsive && canPunch && overlays.getNotificationEngine().isBannerVisible() {
+            if serverUnresponsive && canPunch && overlays.getNotificationEngine().isContactLost() {
                 lastPunchTime = now
 
                 // Ask delegate if hole-punch should be attempted

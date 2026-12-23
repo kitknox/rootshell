@@ -236,6 +236,23 @@ final class MoshNotificationEngine {
     private var messageExpiration: UInt64
     private var holePunchInProgress: Bool
 
+    /// Silence before the banner tells the user. An idle server still speaks
+    /// every 3 seconds, so this is one packet gone missing.
+    private static let bannerContactMs: UInt64 = 4500
+    private static let bannerReplyMs: UInt64 = 6000
+    /// Silence before anything is done about it (`isContactLost`).
+    private static let lostContactMs: UInt64 = 6500
+    private static let lostReplyMs: UInt64 = 10000
+
+    /// A banner that comes back this soon marks an unsteady link. It then
+    /// stays until contact has been steady, rather than blinking.
+    private static let unsteadyWithinMs: UInt64 = 20000
+    /// Longer than `bannerContactMs`, so the next silence finds it still up.
+    private static let steadyAfterMs: UInt64 = 5000
+    private var countingUp = false
+    private var steadySince: UInt64?
+    private var clearedAt: UInt64?
+
     init() {
         let now = ProtocolTiming.monotonicNowMs()
         lastWordFromServer = now
@@ -246,9 +263,34 @@ final class MoshNotificationEngine {
         holePunchInProgress = false
     }
 
-    private func serverLate(_ ts: UInt64) -> Bool { (ts - lastWordFromServer) > 6500 }
-    private func replyLate(_ ts: UInt64) -> Bool { (ts - lastAckedState) > 10000 }
-    private func needCountup(_ ts: UInt64) -> Bool { serverLate(ts) || replyLate(ts) }
+    private func serverLate(_ ts: UInt64) -> Bool { (ts - lastWordFromServer) > Self.bannerContactMs }
+    private func replyLate(_ ts: UInt64) -> Bool { (ts - lastAckedState) > Self.bannerReplyMs }
+
+    private func needCountup(_ ts: UInt64) -> Bool {
+        if serverLate(ts) || replyLate(ts) {
+            countingUp = true
+            steadySince = nil
+            return true
+        }
+        guard countingUp else { return false }
+        if let clearedAt, ts - clearedAt < Self.unsteadyWithinMs {
+            let since = steadySince ?? ts
+            steadySince = since
+            if ts - since < Self.steadyAfterMs { return true }
+        }
+        countingUp = false
+        steadySince = nil
+        clearedAt = ts
+        return false
+    }
+
+    /// Whether to act on the silence (punch a new path). Apart from the
+    /// banner, which speaks up sooner.
+    func isContactLost(now: UInt64 = ProtocolTiming.monotonicNowMs()) -> Bool {
+        let messageActive = !message.isEmpty && messageExpiration > now
+        return messageActive || (now - lastWordFromServer) > Self.lostContactMs
+            || (now - lastAckedState) > Self.lostReplyMs
+    }
 
     func adjustMessage() {
         if ProtocolTiming.monotonicNowMs() >= messageExpiration {
@@ -357,6 +399,12 @@ final class MoshNotificationEngine {
                 countupInterval = ProtocolTiming.heartbeatIntervalMs
             }
             nextExpiry = min(nextExpiry, countupInterval)
+        } else {
+            // Wake when the banner is due.
+            nextExpiry = min(
+                nextExpiry,
+                lastWordFromServer + Self.bannerContactMs + 1 - now,
+                lastAckedState + Self.bannerReplyMs + 1 - now)
         }
 
         return nextExpiry > UInt64(Int.max) ? Int.max : Int(nextExpiry)
@@ -429,7 +477,7 @@ final class MoshNotificationEngine {
             isReplyTimeout = true
         }
 
-        let seconds = Int(timeElapsed)
+        let seconds = max(1, Int(timeElapsed))
         let messageActive = !message.isEmpty && messageExpiration > now
 
         // Build display message (without "roam: " prefix - SwiftUI badge handles that)

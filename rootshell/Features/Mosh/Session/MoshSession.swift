@@ -1483,7 +1483,7 @@ final class MoshSession: TerminalSession {
             // Check if cancelled (sleep swallows CancellationError with try?)
             guard !Task.isCancelled else { return }
             guard self.isRunning else { return }
-            guard self.stateSync?.isNetworkBannerVisible() == true else { return }
+            guard self.stateSync?.isContactLost() == true else { return }
 
             // Force reconnect even if transport thinks it's connected.
             transport.requestImmediateReconnect(reason: "foreground_banner", force: true)
@@ -1527,8 +1527,8 @@ final class MoshSession: TerminalSession {
             return false
         }
 
-        if let stateSync = stateSync, !stateSync.isNetworkBannerVisible() {
-            Self.logger.debug("Roam banner not visible - skipping STUN refresh")
+        if let stateSync = stateSync, !stateSync.isContactLost() {
+            Self.logger.debug("Contact not lost - skipping STUN refresh")
             return false
         }
 
@@ -1609,7 +1609,7 @@ final class MoshSession: TerminalSession {
                 }
 
                 if let stateSync = strongSelf.stateSync {
-                    if !stateSync.isNetworkBannerVisible() {
+                    if !stateSync.isContactLost() {
                         continue
                     }
                 } else {
@@ -1846,8 +1846,8 @@ extension MoshSession: MoshStateSync.Delegate {
         // Defense-in-depth: MoshStateSync already gates this call on banner visibility,
         // but we check again here to guard against future refactoring that might
         // call this method from other code paths.
-        guard sync.isNetworkBannerVisible() else {
-            Self.logger.info("Roam banner not visible - skipping hole-punch")
+        guard sync.isContactLost() else {
+            Self.logger.info("Contact not lost - skipping hole-punch")
             return false
         }
 
@@ -2067,7 +2067,7 @@ extension MoshSession: UDPHolePuncher.Delegate {
 
     func holePuncherShouldRefresh(_ puncher: UDPHolePuncher) -> Bool {
         // Only refresh when the roam banner is visible (connection has issues)
-        guard let stateSync = stateSync, stateSync.isNetworkBannerVisible() else {
+        guard let stateSync = stateSync, stateSync.isContactLost() else {
             return false
         }
         return true

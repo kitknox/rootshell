@@ -38,11 +38,17 @@ final class MultiplexerLinkMonitor {
 
     /// A healthy link answers well inside this, even just after the app wakes.
     private static let grace: Duration = .milliseconds(1500)
+    /// A link that goes quiet again this soon is unsteady: its banner then
+    /// stays until answers have been steady, rather than blinking.
+    private static let unsteadyWithin: Duration = .seconds(20)
+    private static let steadyAfter: Duration = .seconds(4)
 
     private let gatewayUUID: UUID
     private let name: @MainActor () -> String
     private var problem: Problem?
     private var graceTask: Task<Void, Never>?
+    private var steadyTask: Task<Void, Never>?
+    private var clearedAt: ContinuousClock.Instant?
     /// The problem panes should show, once it has outlasted the grace.
     private(set) var shown: Problem?
 
@@ -56,6 +62,8 @@ final class MultiplexerLinkMonitor {
     /// suspended would otherwise run out the moment it wakes.
     func suspect(_ problem: Problem, resuming: Bool = false) {
         self.problem = problem
+        steadyTask?.cancel()
+        steadyTask = nil
         if shown != nil {
             publish(problem)
             return
@@ -101,6 +109,16 @@ final class MultiplexerLinkMonitor {
 
     /// The server answered, or there is no longer a link to watch.
     func confirm() {
+        if shown == .unanswered, let clearedAt, clearedAt.duration(to: .now) < Self.unsteadyWithin {
+            problem = nil
+            guard steadyTask == nil else { return }
+            steadyTask = Task { [weak self] in
+                try? await Task.sleep(for: Self.steadyAfter)
+                guard let self, !Task.isCancelled else { return }
+                self.settle(nil)
+            }
+            return
+        }
         settle(nil)
     }
 
@@ -112,6 +130,9 @@ final class MultiplexerLinkMonitor {
         self.problem = problem
         graceTask?.cancel()
         graceTask = nil
+        steadyTask?.cancel()
+        steadyTask = nil
+        if shown == .unanswered, problem == nil { clearedAt = .now }
         publish(problem)
     }
 
