@@ -75,6 +75,10 @@ public enum EffectEnvironment {
     private(set) static var intervalScale: () -> Double = { 1 }
     private(set) static var makeTextTracker: () -> (any EffectTextTracking)? = { nil }
     private(set) static var isScrolling: () -> Bool = { false }
+    /// Weather in a city, or at the device for nil, when the host has any.
+    private(set) static var solarWeather: (WeatherCity?) -> SolarWeatherSource? = { _ in nil }
+    /// Keeps that weather current until the calling task is cancelled.
+    private(set) static var followSolarWeather: (WeatherCity?) async -> Void = { _ in }
 
     public static func configure(
         intervalScale: @escaping () -> Double,
@@ -84,6 +88,13 @@ public enum EffectEnvironment {
         self.intervalScale = intervalScale
         self.isScrolling = isScrolling
         self.makeTextTracker = makeTextTracker
+    }
+
+    /// Hosts without a weather source leave this out; Solar then makes up its own skies.
+    public static func configureSolarWeather(source: @escaping (WeatherCity?) -> SolarWeatherSource?,
+                                             follow: @escaping (WeatherCity?) async -> Void) {
+        solarWeather = source
+        followSolarWeather = follow
     }
 
     public static let scrollActivityChanged = Notification.Name("TerminalScrollActivityDidChange")

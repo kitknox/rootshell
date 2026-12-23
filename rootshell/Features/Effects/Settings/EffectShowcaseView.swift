@@ -51,6 +51,9 @@ struct EffectShowcaseView: View {
             } else if let jellyfish = effect.asEffect(JellyfishEffect.self) {
                 JellyfishView(effect: jellyfish, previewMode: true, showcase: true)
                     .blendMode(jellyfish.isLightBackground ? .multiply : .plusLighter)
+            } else if let solar = effect.asEffect(SolarGraphEffect.self) {
+                SolarGraphView(effect: solar, showcase: true)
+                    .blendMode(solar.isLightBackground ? .multiply : .plusLighter)
             } else if !isLiveWeather {
                 EffectPreviewSurface(effect: effect)
             }

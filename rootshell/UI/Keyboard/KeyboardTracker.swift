@@ -119,6 +119,13 @@ class KeyboardTracker {
     @MainActor
     private(set) var isPreservingSoftwareKeyboardForOverlay: Bool = false
 
+    /// True while an overlay in `window` has taken the keys off screen and only
+    /// their layout is held, so nothing covers what is drawn beneath them.
+    @MainActor
+    func isKeyboardHiddenByOverlay(in window: UIWindow?) -> Bool {
+        ignoredHiddenKeyboardFrameDuringOverlayPreservation && isPreservingKeyboardForOverlay(in: window)
+    }
+
     /// Consumers that freeze layout on preserved keyboard state check this OR
     /// of both preservation latches (app transition + overlay).
     @MainActor

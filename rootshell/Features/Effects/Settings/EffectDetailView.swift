@@ -21,7 +21,6 @@ struct EffectDetailView: View {
 
     @State private var solarDemoMode = false
     @State private var solarDemoSpeed = 60.0
-    @State private var solarUseLocation = true
     @State private var selectedTimezoneId = TimeZone.current.identifier
 
     @State private var selectedPhotoItem: PhotosPickerItem?
@@ -223,20 +222,19 @@ struct EffectDetailView: View {
         }
 
         Section("Location") {
-            Toggle("Use Device Location", isOn: $solarUseLocation)
-                .onChange(of: solarUseLocation) { _, newValue in
-                    solarEffect.useLocation = newValue
-                    if newValue {
-                        Task {
-                            await solarEffect.refreshLocation()
-                            // Permission may have been denied.
-                            solarUseLocation = solarEffect.useLocation
-                        }
-                    }
-                }
-                .themedRow()
+            Picker("Location", selection: Binding(get: { solarEffect.locationSource }, set: { solarEffect.locationSource = $0 })) {
+                Text("Device Location").tag(SolarGraphEffect.LocationSource.device)
+                Text("City").tag(SolarGraphEffect.LocationSource.city)
+                Text("Timezone").tag(SolarGraphEffect.LocationSource.timeZone)
+            }
+            .onChange(of: solarEffect.locationSource) { _, source in
+                // Falls back to the time zone if permission is denied.
+                if source == .device { Task { await solarEffect.refreshLocation() } }
+            }
+            .themedRow()
 
-            if solarUseLocation {
+            switch solarEffect.locationSource {
+            case .device:
                 if let locality = solarEffect.locationService.locality {
                     Label(locality, systemImage: "mappin.circle.fill")
                         .foregroundStyle(.secondary)
@@ -257,7 +255,10 @@ struct EffectDetailView: View {
                         .foregroundStyle(.secondary)
                         .themedRow()
                 }
-            } else {
+            case .city:
+                WeatherCityRow(city: solarEffect.city) { solarEffect.city = $0 }
+                    .themedRow()
+            case .timeZone:
                 Picker("Timezone", selection: $selectedTimezoneId) {
                     ForEach(Self.commonTimezones, id: \.self) { tz in
                         Text(Self.formatTimezone(tz)).tag(tz)
@@ -275,6 +276,9 @@ struct EffectDetailView: View {
                     .foregroundStyle(.secondary)
                     .themedRow()
             }
+            #if !CHINA_BUILD
+            if solarEffect.locationSource != .timeZone { SolarWeatherRows(effect: solarEffect) }
+            #endif
         }
 
         Section("Display") {
@@ -284,7 +288,7 @@ struct EffectDetailView: View {
             .themedRow()
 
             Toggle(isOn: Binding(get: { solarEffect.showSunHotspot }, set: { solarEffect.showSunHotspot = $0 })) {
-                EffectToggleLabel(title: "Sun Hotspot", detail: "3D depth highlight on sun disc")
+                EffectToggleLabel(title: "Sun Glare", detail: "Bright bloom around the sun")
             }
             .themedRow()
         }
@@ -321,7 +325,6 @@ struct EffectDetailView: View {
         if let solarEffect = effect.asEffect(SolarGraphEffect.self) {
             solarDemoMode = effect.speed > 1.0
             if solarDemoMode { solarDemoSpeed = effect.speed }
-            solarUseLocation = solarEffect.useLocation
             selectedTimezoneId = solarEffect.manualTimezone.identifier
         }
     }
@@ -1256,6 +1259,27 @@ private struct ThemeGradientSettingsSection: View {
     }
 }
 
+#if !CHINA_BUILD
+/// Whether Solar's sky follows the real weather, and where that comes from.
+private struct SolarWeatherRows: View {
+    @ObservedObject var effect: SolarGraphEffect
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { effect.matchWeather }, set: { effect.matchWeather = $0 })) {
+            EffectToggleLabel(title: "Match Local Weather", detail: "Clouds, rain, snow, fog, and storms follow the real weather")
+        }
+        .themedRow()
+        if effect.matchWeather {
+            Toggle("Lightning Flashes", isOn: Binding(get: { effect.lightningFlashes }, set: { effect.lightningFlashes = $0 }))
+                .themedRow()
+        }
+        if effect.matchWeather, let snapshot = WeatherStore.shared.snapshot(for: WeatherLocationSelection(effect.activeCity)) {
+            WeatherSourceLink(snapshot: snapshot).themedRow()
+        }
+    }
+}
+#endif
+
 // MARK: - Ocean Settings View
 
 /// Separate view that properly observes SolarGraphEffect for reactive updates
@@ -1286,6 +1310,10 @@ private struct OceanSettingsView: View {
         }
 
         if showOcean {
+            Toggle(isOn: Binding(get: { effect.reserveOceanSpace }, set: { effect.reserveOceanSpace = $0 })) {
+                EffectToggleLabel(title: "Reserve Space for Ocean", detail: "Ends the terminal above the nearest waves")
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Wave Intensity")
@@ -1337,7 +1365,7 @@ private struct OceanSettingsView: View {
             HStack {
                 Image(systemName: "info.circle")
                     .foregroundColor(.secondary)
-                Text("Realistic Gerstner waves with sun reflection path")
+                Text("Wind-driven waves with sun and moon glitter")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

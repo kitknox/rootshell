@@ -480,5 +480,5 @@ struct EffectPreviewSurface: View {
         .allowsHitTesting(false)
     }
 
-    private static let blendedIDs: Set<String> = ["aurora", "aquarium", "themeGradient", "liveWeather"]
+    private static let blendedIDs: Set<String> = ["aurora", "aquarium", "solarGraph", "themeGradient", "liveWeather"]
 }

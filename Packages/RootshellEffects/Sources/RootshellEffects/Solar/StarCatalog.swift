@@ -2,12 +2,10 @@
 //  StarCatalog.swift
 //  rootshell
 //
-//  Star catalog data models and coordinate transformations for rendering
-//  real astronomical star positions. Uses Yale Bright Star Catalog data.
+//  Star catalog data models for rendering real astronomical star positions. Uses Yale Bright Star Catalog data.
 //
 
 import Foundation
-import CoreLocation
 import SwiftUI
 import os
 
@@ -58,53 +56,11 @@ public struct CatalogStar: Codable, Identifiable {
         SpectralClass.from(spectralString: spectral)
     }
 
-    /// LOD tier based on magnitude
-    var lodTier: StarLODTier {
-        if magnitude < 1.5 {
-            return .primary      // ~20 brightest stars
-        } else if magnitude < 3.5 {
-            return .secondary    // ~150 medium stars
-        } else {
-            return .tertiary     // ~300+ dim stars
-        }
-    }
-}
-
-/// Level of detail tier for performance optimization
-enum StarLODTier {
-    case primary    // Full effects: multi-layer glow, diffraction spikes
-    case secondary  // Simplified: single glow + core
-    case tertiary   // Minimal: simple dot
-}
-
-/// A star ready for rendering with screen coordinates
-struct VisibleStar {
-    let catalogStar: CatalogStar
-    let altitude: Double         // Degrees above horizon
-    let azimuth: Double          // Degrees from north
-    var screenPosition: CGPoint  // Position in view coordinates
-
-    // Animation properties (deterministic from star ID)
-    var twinklePhase: Double {
-        Double(catalogStar.id) * 0.73
-    }
-
-    var twinkleSpeed: Double {
-        1.5 + (Double(catalogStar.id % 100) / 100.0) * 1.0
-    }
-
-    /// Atmospheric extinction factor (stars dimmer near horizon)
-    var atmosphericExtinction: Double {
-        if altitude < 15 {
-            return max(0.1, altitude / 15.0)
-        }
-        return 1.0
-    }
 }
 
 // MARK: - Star Catalog
 
-/// Manages star catalog data and coordinate transformations
+/// Loads the bright-star catalog
 @MainActor
 public final class StarCatalog {
     public static let shared = StarCatalog()
@@ -307,138 +263,7 @@ public final class StarCatalog {
         ]
     }
 
-    // MARK: - Coordinate Transformations
-
-    /// Calculate Local Sidereal Time in degrees
-    func localSiderealTime(date: Date, longitude: Double) -> Double {
-        let jd = julianDay(from: date)
-        let T = (jd - 2451545.0) / 36525.0
-
-        // Greenwich Mean Sidereal Time (degrees)
-        var gmst = 280.46061837 + 360.98564736629 * (jd - 2451545.0) +
-                   0.000387933 * T * T - T * T * T / 38710000.0
-
-        // Normalize to 0-360
-        gmst = gmst.truncatingRemainder(dividingBy: 360.0)
-        if gmst < 0 { gmst += 360.0 }
-
-        // Local Sidereal Time
-        var lst = gmst + longitude
-        lst = lst.truncatingRemainder(dividingBy: 360.0)
-        if lst < 0 { lst += 360.0 }
-
-        return lst
-    }
-
-    /// Convert Julian Day from Date
-    private func julianDay(from date: Date) -> Double {
-        let calendar = Calendar(identifier: .gregorian)
-        let components = calendar.dateComponents(in: TimeZone(identifier: "UTC")!, from: date)
-
-        var year = components.year ?? 2024
-        var month = components.month ?? 1
-        let day = components.day ?? 1
-        let hour = Double(components.hour ?? 0)
-        let minute = Double(components.minute ?? 0)
-        let second = Double(components.second ?? 0)
-
-        if month <= 2 {
-            year -= 1
-            month += 12
-        }
-
-        let a = Int(Double(year) / 100.0)
-        let b = 2 - a + Int(Double(a) / 4.0)
-
-        let jd = Double(Int(365.25 * Double(year + 4716))) +
-                 Double(Int(30.6001 * Double(month + 1))) +
-                 Double(day) + Double(b) - 1524.5 +
-                 (hour + minute / 60.0 + second / 3600.0) / 24.0
-
-        return jd
-    }
-
-    /// Convert equatorial coordinates (RA/Dec) to horizontal (Alt/Az)
-    func equatorialToHorizontal(
-        ra: Double,
-        dec: Double,
-        lst: Double,
-        latitude: Double
-    ) -> (altitude: Double, azimuth: Double) {
-        // Hour Angle
-        var ha = lst - ra
-        if ha < 0 { ha += 360 }
-        if ha > 180 { ha -= 360 }
-
-        let haRad = ha * .pi / 180.0
-        let decRad = dec * .pi / 180.0
-        let latRad = latitude * .pi / 180.0
-
-        // Altitude
-        let sinAlt = sin(decRad) * sin(latRad) + cos(decRad) * cos(latRad) * cos(haRad)
-        let altitude = asin(max(-1, min(1, sinAlt))) * 180.0 / .pi
-
-        // Azimuth
-        let cosAz = (sin(decRad) - sin(altitude * .pi / 180.0) * sin(latRad)) /
-                    (cos(altitude * .pi / 180.0) * cos(latRad))
-        var azimuth = acos(max(-1, min(1, cosAz))) * 180.0 / .pi
-
-        if sin(haRad) > 0 {
-            azimuth = 360.0 - azimuth
-        }
-
-        return (altitude, azimuth)
-    }
-
-    // MARK: - Visible Star Calculation
-
-    /// Calculate visible stars for current time and location
-    func calculateVisibleStars(
-        date: Date,
-        location: CLLocationCoordinate2D,
-        viewSize: CGSize,
-        horizonY: CGFloat
-    ) -> [VisibleStar] {
-        let lst = localSiderealTime(date: date, longitude: location.longitude)
-
-        var visibleStars: [VisibleStar] = []
-
-        for star in stars {
-            let (altitude, azimuth) = equatorialToHorizontal(
-                ra: star.ra,
-                dec: star.dec,
-                lst: lst,
-                latitude: location.latitude
-            )
-
-            // Skip stars below horizon
-            guard altitude > 0 else { continue }
-
-            // Convert to screen position
-            // Azimuth: 0 = North, 90 = East, 180 = South, 270 = West
-            // Map to screen: full 360 degree view mapped to width
-            let normalizedAz = azimuth / 360.0
-            let x = normalizedAz * viewSize.width
-
-            // Altitude: 0 = horizon, 90 = zenith
-            // Map to screen: horizon at horizonY, zenith at top (0)
-            let normalizedAlt = altitude / 90.0
-            let y = horizonY * (1.0 - normalizedAlt)
-
-            let screenPosition = CGPoint(x: x, y: y)
-
-            visibleStars.append(VisibleStar(
-                catalogStar: star,
-                altitude: altitude,
-                azimuth: azimuth,
-                screenPosition: screenPosition
-            ))
-        }
-
-        return visibleStars
-    }
-
-    /// Get all stars in catalog (for static rendering)
+    /// Every star in the catalog
     public var allStars: [CatalogStar] {
         stars
     }

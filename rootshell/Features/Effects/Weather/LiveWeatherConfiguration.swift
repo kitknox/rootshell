@@ -4,6 +4,15 @@
 #if !CHINA_BUILD
 import Foundation
 import CoreFoundation
+import RootshellEffects
+
+nonisolated enum WeatherLocationSelection: Hashable, Sendable {
+    case device
+    case city(WeatherCity)
+
+    /// The device, unless there is a city.
+    init(_ city: WeatherCity?) { self = city.map(Self.city) ?? .device }
+}
 
 nonisolated struct LiveWeatherConfiguration: Equatable, Sendable {
     nonisolated enum Quality: String, CaseIterable, Sendable {
@@ -67,8 +76,7 @@ nonisolated struct LiveWeatherConfiguration: Equatable, Sendable {
     var userAgents: [WeatherProviderID: String] = [:]
 
     var selection: WeatherLocationSelection {
-        if locationSource == .city, let city { return .city(city) }
-        return .device
+        WeatherLocationSelection(locationSource == .city ? city : nil)
     }
 
     var providerChoice: WeatherProviderChoice {
@@ -83,13 +91,7 @@ nonisolated struct LiveWeatherConfiguration: Equatable, Sendable {
         var c = self
         c.intensity = Self.finite(c.intensity, 0...1, fallback: 0.30)
         c.readingProtection = Self.finite(c.readingProtection, 0...1, fallback: 0.40)
-        if let city = c.city {
-            if city.latitude.isFinite, city.longitude.isFinite, abs(city.latitude) <= 90, abs(city.longitude) <= 180 {
-                c.city = WeatherCity(name: String(city.name.prefix(120)), latitude: city.latitude, longitude: city.longitude)
-            } else {
-                c.city = nil
-            }
-        }
+        c.city = c.city?.sanitized
         c.userAgents = c.userAgents
             .filter { $0.key.allowsCustomUserAgent }
             .compactMapValues { WeatherHTTP.sanitizedUserAgent($0) }
@@ -108,11 +110,7 @@ nonisolated struct LiveWeatherConfiguration: Equatable, Sendable {
         if !c.userAgents.isEmpty {
             dictionary["userAgents"] = Dictionary(uniqueKeysWithValues: c.userAgents.map { ($0.key.rawValue, $0.value) })
         }
-        if let city = c.city {
-            dictionary["cityName"] = city.name
-            dictionary["cityLatitude"] = city.latitude
-            dictionary["cityLongitude"] = city.longitude
-        }
+        if let city = c.city { dictionary.merge(city.configuration) { $1 } }
         return dictionary
     }
 
@@ -127,9 +125,7 @@ nonisolated struct LiveWeatherConfiguration: Equatable, Sendable {
         c.readingProtection = number("readingProtection") ?? c.readingProtection
         if let raw = data["quality"] as? String, let quality = Quality(rawValue: raw) { c.quality = quality }
         if let raw = data["locationSource"] as? String, let source = LocationSource(rawValue: raw) { c.locationSource = source }
-        if let name = data["cityName"] as? String, let lat = number("cityLatitude"), let lon = number("cityLongitude") {
-            c.city = WeatherCity(name: name, latitude: lat, longitude: lon)
-        }
+        c.city = WeatherCity(configuration: data) ?? c.city
         c.showStars = data["showStars"] as? Bool ?? c.showStars
         c.showSunAndMoon = data["showSunAndMoon"] as? Bool ?? c.showSunAndMoon
         c.lightningFlashes = data["lightningFlashes"] as? Bool ?? c.lightningFlashes

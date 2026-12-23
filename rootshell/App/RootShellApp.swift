@@ -55,6 +55,9 @@ struct RootShellApp: App {
             isScrolling: { TerminalScrollActivity.isActive },
             makeTextTracker: { TextRegionTracker() }
         )
+        #if !CHINA_BUILD
+        SolarWeatherBridge.install()
+        #endif
 
         let appInit = LaunchSignposts.begin("launch.appInit")
         defer { LaunchSignposts.end("launch.appInit", appInit) }

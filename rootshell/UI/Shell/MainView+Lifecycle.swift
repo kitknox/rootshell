@@ -6,7 +6,6 @@
 //  Extracted for build parallelization.
 //
 
-import RootshellEffects
 import SwiftUI
 import GhosttyKit
 import os
@@ -548,12 +547,6 @@ extension MainView {
             return
         }
 
-        // Pause ocean animation timing to prevent catch-up on return
-        if let effect = EffectManager.shared.activeEffect,
-           let solarEffect = effect.asEffect(SolarGraphEffect.self) {
-            solarEffect.didEnterBackground()
-        }
-
         // Mark ALL surfaces as occluded and pause reconnection UI to prevent cursor corruption
         for tab in terminals {
             for pane in tab.splitTree {
@@ -988,12 +981,6 @@ extension MainView {
         // search for `FG.gate.flipped`). TrzszSession, MoshSession, and
         // others drop network events while that atomic is true; a replay
         // before the gate flip would be drained without effect.
-
-        // Resume ocean animation without catch-up
-        if let effect = EffectManager.shared.activeEffect,
-           let solarEffect = effect.asEffect(SolarGraphEffect.self) {
-            solarEffect.didReturnFromBackground()
-        }
 
         // Cancel any pending SSH reminder notifications
         Ghostty.logger.debug("App foregrounded, cancelling pending notifications")

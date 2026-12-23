@@ -3,58 +3,17 @@
 //  rootshell
 //
 //  Pure Swift implementation of NOAA solar position algorithm
-//  for calculating sunrise, sunset, and sun position.
+//  for calculating the sun's position.
 //
 
 import Foundation
 
 // MARK: - Data Models
 
-/// Solar times for a given day and location
-nonisolated struct SolarTimes {
-    let sunrise: Date
-    let sunset: Date
-    let solarNoon: Date
-    let civilDawn: Date      // Sun 6 degrees below horizon
-    let civilDusk: Date      // Sun 6 degrees below horizon
-
-    /// Day length in hours
-    var dayLength: TimeInterval {
-        sunset.timeIntervalSince(sunrise)
-    }
-}
-
 /// Current sun position in the sky
 public nonisolated struct SolarPosition {
     public let altitude: Double   // Degrees above horizon (-90 to 90)
     public let azimuth: Double    // Degrees from north (0-360)
-}
-
-/// Time phase based on sun altitude
-nonisolated enum SolarPhase: String, CaseIterable {
-    case night              // altitude < -18
-    case astronomicalTwilight  // -18 to -12
-    case nauticalTwilight   // -12 to -6
-    case civilTwilight      // -6 to 0
-    case goldenHour         // 0 to 6
-    case day                // > 6
-
-    init(altitude: Double) {
-        switch altitude {
-        case ..<(-18):
-            self = .night
-        case -18..<(-12):
-            self = .astronomicalTwilight
-        case -12..<(-6):
-            self = .nauticalTwilight
-        case -6..<0:
-            self = .civilTwilight
-        case 0..<6:
-            self = .goldenHour
-        default:
-            self = .day
-        }
-    }
 }
 
 // MARK: - Solar Calculator
@@ -64,52 +23,6 @@ nonisolated enum SolarPhase: String, CaseIterable {
 public nonisolated enum SolarCalculator {
 
     // MARK: - Public API
-
-    /// Calculate solar times for a given date and location
-    static func calculateTimes(
-        date: Date,
-        latitude: Double,
-        longitude: Double,
-        timezone: TimeZone = .current
-    ) -> SolarTimes {
-        let calendar = Calendar.current
-        let components = calendar.dateComponents(in: timezone, from: date)
-
-        // Get Julian Day at noon
-        let jd = julianDay(
-            year: components.year ?? 2024,
-            month: components.month ?? 1,
-            day: components.day ?? 1
-        )
-
-        let tzOffset = Double(timezone.secondsFromGMT(for: date)) / 3600.0
-
-        // Calculate solar noon
-        let solarNoonMinutes = solarNoonTime(jd: jd, longitude: longitude, timezone: tzOffset)
-        let solarNoon = timeFromMinutes(solarNoonMinutes, on: date, timezone: timezone)
-
-        // Calculate sunrise and sunset (altitude = -0.833 for refraction)
-        let sunriseMinutes = sunriseTime(jd: jd, latitude: latitude, longitude: longitude, timezone: tzOffset)
-        let sunsetMinutes = sunsetTime(jd: jd, latitude: latitude, longitude: longitude, timezone: tzOffset)
-
-        let sunrise = timeFromMinutes(sunriseMinutes, on: date, timezone: timezone)
-        let sunset = timeFromMinutes(sunsetMinutes, on: date, timezone: timezone)
-
-        // Calculate civil twilight (altitude = -6 degrees)
-        let civilDawnMinutes = sunriseTime(jd: jd, latitude: latitude, longitude: longitude, timezone: tzOffset, altitude: -6.0)
-        let civilDuskMinutes = sunsetTime(jd: jd, latitude: latitude, longitude: longitude, timezone: tzOffset, altitude: -6.0)
-
-        let civilDawn = timeFromMinutes(civilDawnMinutes, on: date, timezone: timezone)
-        let civilDusk = timeFromMinutes(civilDuskMinutes, on: date, timezone: timezone)
-
-        return SolarTimes(
-            sunrise: sunrise,
-            sunset: sunset,
-            solarNoon: solarNoon,
-            civilDawn: civilDawn,
-            civilDusk: civilDusk
-        )
-    }
 
     /// Calculate current sun position
     public static func calculatePosition(
@@ -147,6 +60,9 @@ public nonisolated enum SolarCalculator {
         var hourAngle = trueSolarTime / 4.0 - 180.0
         if hourAngle < -180 {
             hourAngle += 360
+        } else if hourAngle > 180 {
+            // Locations far east of the clock's time zone run past midnight.
+            hourAngle -= 360
         }
 
         // Solar zenith and altitude
@@ -167,38 +83,6 @@ public nonisolated enum SolarCalculator {
         }
 
         return SolarPosition(altitude: altitude, azimuth: azimuth)
-    }
-
-    /// Calculate day progress (0 = sunrise, 0.5 = solar noon, 1 = sunset)
-    /// Returns value outside 0-1 for times before sunrise or after sunset
-    static func dayProgress(date: Date, times: SolarTimes) -> Double {
-        let now = date.timeIntervalSince1970
-        let sunrise = times.sunrise.timeIntervalSince1970
-        let sunset = times.sunset.timeIntervalSince1970
-
-        if now < sunrise {
-            // Before sunrise: negative progress
-            let beforeDawn = times.civilDawn.timeIntervalSince1970
-            return (now - sunrise) / (sunrise - beforeDawn) * 0.1
-        } else if now > sunset {
-            // After sunset: progress > 1
-            let afterDusk = times.civilDusk.timeIntervalSince1970
-            return 1.0 + (now - sunset) / (afterDusk - sunset) * 0.1
-        } else {
-            // During day: 0 to 1
-            return (now - sunrise) / (sunset - sunrise)
-        }
-    }
-
-    /// Clamp day progress to 0-1 range (for arc position)
-    static func clampedDayProgress(date: Date, times: SolarTimes) -> Double {
-        let progress = dayProgress(date: date, times: times)
-        return min(max(progress, 0.0), 1.0)
-    }
-
-    /// Determine current solar phase
-    static func currentPhase(altitude: Double) -> SolarPhase {
-        SolarPhase(altitude: altitude)
     }
 
     // MARK: - Private Calculations
@@ -308,55 +192,6 @@ public nonisolated enum SolarCalculator {
         let etime = y * sin2l0 - 2.0 * ecc * sinm + 4.0 * ecc * y * sinm * cos2l0 -
                     0.5 * y * y * sin4l0 - 1.25 * ecc * ecc * sin2m
         return etime * 180.0 / .pi * 4.0
-    }
-
-    /// Hour angle for sunrise/sunset at given altitude
-    private static func hourAngleSunrise(lat: Double, decl: Double, altitude: Double = -0.833) -> Double {
-        let latRad = lat * .pi / 180.0
-        let declRad = decl * .pi / 180.0
-
-        let cosHA = (cos((90.0 - altitude) * .pi / 180.0) / (cos(latRad) * cos(declRad))) - tan(latRad) * tan(declRad)
-
-        // Handle polar day/night
-        if cosHA > 1.0 { return 0.0 }   // Sun never rises
-        if cosHA < -1.0 { return 180.0 } // Sun never sets
-
-        return acos(cosHA) * 180.0 / .pi
-    }
-
-    /// Solar noon time in minutes from midnight
-    private static func solarNoonTime(jd: Double, longitude: Double, timezone: Double) -> Double {
-        let t = julianCentury(jd: jd)
-        let eqTime = equationOfTime(t: t)
-        return 720.0 - 4.0 * longitude - eqTime + timezone * 60.0
-    }
-
-    /// Sunrise time in minutes from midnight
-    private static func sunriseTime(jd: Double, latitude: Double, longitude: Double, timezone: Double, altitude: Double = -0.833) -> Double {
-        let t = julianCentury(jd: jd)
-        let eqTime = equationOfTime(t: t)
-        let decl = sunDeclination(t: t)
-        let ha = hourAngleSunrise(lat: latitude, decl: decl, altitude: altitude)
-        return 720.0 - 4.0 * (longitude + ha) - eqTime + timezone * 60.0
-    }
-
-    /// Sunset time in minutes from midnight
-    private static func sunsetTime(jd: Double, latitude: Double, longitude: Double, timezone: Double, altitude: Double = -0.833) -> Double {
-        let t = julianCentury(jd: jd)
-        let eqTime = equationOfTime(t: t)
-        let decl = sunDeclination(t: t)
-        let ha = hourAngleSunrise(lat: latitude, decl: decl, altitude: altitude)
-        return 720.0 - 4.0 * (longitude - ha) - eqTime + timezone * 60.0
-    }
-
-    /// Convert minutes from midnight to Date
-    private static func timeFromMinutes(_ minutes: Double, on date: Date, timezone: TimeZone) -> Date {
-        let calendar = Calendar.current
-        let startOfDay = calendar.startOfDay(for: date)
-
-        // Clamp to valid range (handle edge cases at poles)
-        let clampedMinutes = max(0, min(minutes, 1440))
-        return startOfDay.addingTimeInterval(clampedMinutes * 60.0)
     }
 }
 

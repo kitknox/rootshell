@@ -682,6 +682,8 @@ extension MainView {
         guard terminals.indices.contains(selectedTabIndex),
               let pane = terminals[selectedTabIndex].focusedPane,
               let window = pane.window else { return 0 }
+        // The terminal keeps its layout behind a sheet, but the keys are gone.
+        if KeyboardTracker.shared.isKeyboardHiddenByOverlay(in: window) { return 0 }
         func localFrame(_ frame: CGRect) -> CGRect {
             window.convert(frame, from: window.screen.coordinateSpace)
         }
@@ -701,7 +703,10 @@ extension MainView {
         let toolbarHeight = pane.reservedKeyboardToolbarHeightAtBottom
         let toolbar = CGRect(x: bounds.minX, y: bounds.maxY - toolbarHeight, width: bounds.width, height: toolbarHeight)
         let toolbarCover = TerminalKeyboardGeometry.overlapHeight(keyboard: toolbar, container: frame, requireFullWidth: false)
-        return max(keyboardCover, toolbarCover)
+        let cover = max(keyboardCover, toolbarCover)
+        // Keys sliding away with scrollback keep their frame, so take off what they uncover.
+        guard let slide = pane.asTerminal?.keyboardAccessoryController?.keyboardSlide, slide.reservedHeight > 0 else { return cover }
+        return cover * (1 - min(slide.exposedHeight / slide.reservedHeight, 1))
         #else
         return effectManager.keyboardOverlapHeight(in: frame)
         #endif
@@ -875,10 +880,10 @@ extension MainView {
         #endif
 
         var padding: CGFloat = 0
-        let hasOcean = terminalEffectsEnabled
+        let reservesOcean = terminalEffectsEnabled
             && effectManager.terminalBottomInsetFraction > 0
 
-        if hasOcean {
+        if reservesOcean {
             // The ocean is a fraction of the effect's height, which reaches
             // into the tab row for the Integrated tab.
             let fraction = effectManager.terminalBottomInsetFraction
@@ -913,10 +918,10 @@ extension MainView {
             padding = max(0, padding)
         } else {
             #if os(visionOS)
-            // visionOS needs safe area padding when ocean is off
+            // visionOS needs safe area padding when the ocean reserves nothing
             padding += containerSafeAreaBottom
             #endif
-            // Use reduced keyboard offset when no ocean (tighter spacing)
+            // Use reduced keyboard offset with no ocean space (tighter spacing)
             if keyboardOffset > 0 {
                 padding += keyboardOffset
             }

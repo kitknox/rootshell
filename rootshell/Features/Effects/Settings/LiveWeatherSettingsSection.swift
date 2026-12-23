@@ -2,6 +2,7 @@
 // rootshell
 
 #if !CHINA_BUILD
+import RootshellEffects
 import SwiftUI
 import UIKit
 
@@ -71,20 +72,11 @@ struct LiveWeatherSettingsSection: View {
                     .themedRow()
                 }
             } else {
-                NavigationLink {
-                    WeatherCitySearchView { city in
-                        var configuration = effect.configuration
-                        configuration.city = city
-                        configuration.locationSource = .city
-                        effect.configuration = configuration
-                    }
-                } label: {
-                    HStack {
-                        Text("City")
-                        Spacer()
-                        Text(effect.configuration.city?.name ?? String(localized: "Choose…", comment: "Live Weather city placeholder"))
-                            .foregroundStyle(.secondary)
-                    }
+                WeatherCityRow(city: effect.configuration.city) { city in
+                    var configuration = effect.configuration
+                    configuration.city = city
+                    configuration.locationSource = .city
+                    effect.configuration = configuration
                 }
                 .themedRow()
             }
@@ -202,16 +194,7 @@ struct LiveWeatherSettingsSection: View {
             Text(relative(snapshot.fetchedAt)).foregroundStyle(.secondary)
         }
         .themedRow()
-        // Open-Meteo's licence asks for a link wherever its data is shown.
-        Link(destination: snapshot.link ?? snapshot.source.website) {
-            HStack {
-                Text("Source").foregroundStyle(.primary)
-                Spacer()
-                Text(snapshot.source.displayName).foregroundStyle(.secondary)
-                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .themedRow()
+        WeatherSourceLink(snapshot: snapshot).themedRow()
         if let observation = snapshot.observation, now.timeIntervalSince(observation.date) < WeatherTimeline.observationMaxAge {
             HStack {
                 if let station = snapshot.observationStation {
@@ -335,6 +318,23 @@ struct LiveWeatherSettingsSection: View {
             Text("Weather Data")
         } footer: {
             Text(provider.dataNote)
+        }
+    }
+}
+
+/// Credits the source of the weather on screen. Open-Meteo's licence asks for
+/// a link wherever its data is shown.
+struct WeatherSourceLink: View {
+    let snapshot: WeatherSnapshot
+
+    var body: some View {
+        Link(destination: snapshot.link ?? snapshot.source.website) {
+            HStack {
+                Text("Source").foregroundStyle(.primary)
+                Spacer()
+                Text(snapshot.source.displayName).foregroundStyle(.secondary)
+                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

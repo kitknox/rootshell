@@ -177,15 +177,4 @@ nonisolated struct WeatherSnapshot: Codable, Equatable, Sendable {
     /// The source's page for this place, when it gives one.
     var link: URL? = nil
 }
-
-nonisolated struct WeatherCity: Codable, Hashable, Sendable {
-    var name: String
-    var latitude: Double
-    var longitude: Double
-}
-
-nonisolated enum WeatherLocationSelection: Hashable, Sendable {
-    case device
-    case city(WeatherCity)
-}
 #endif

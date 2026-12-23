@@ -14,7 +14,7 @@ nonisolated struct LightningStrike: Equatable, Sendable {
     let showsBolt: Bool
 }
 
-/// GPU record for one bolt segment, mirrored by WXBoltSegment in Weather.metal.
+/// GPU record for one bolt segment, mirrored by BoltSegment in WeatherShared.h.
 nonisolated struct LightningSegment: Sendable {
     var ends: SIMD4<Float>   // start xy, end xy in uv
     var style: SIMD4<Float>  // width in pixels, brightness, reserved, reserved

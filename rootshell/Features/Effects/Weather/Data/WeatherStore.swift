@@ -4,9 +4,11 @@
 #if !CHINA_BUILD
 import Foundation
 import CoreLocation
+import RootshellEffects
 import os
 
-/// One fetch loop for every Live Weather surface (windows, sidebar, keyboard).
+/// One fetch loop for every Live Weather surface (windows, sidebar, keyboard)
+/// and for the Solar effect, which borrows its sky.
 /// It runs only while a visible, foreground view holds it, so the app never
 /// fetches in the background or while the effect is off.
 @MainActor
@@ -37,6 +39,9 @@ final class WeatherStore {
     @ObservationIgnored private var state: WeatherDiskState
     @ObservationIgnored private let resolver = WeatherLocationResolver()
     @ObservationIgnored private var consumers = 0
+    /// Consumers that use the weather without presenting it.
+    @ObservationIgnored private var quietConsumers = 0
+    @ObservationIgnored private var quietSelection = WeatherLocationSelection.device
     @ObservationIgnored private var selection = WeatherLocationSelection.device
     /// Nil until a view first holds the store.
     @ObservationIgnored private var choice: WeatherProviderChoice?
@@ -76,10 +81,36 @@ final class WeatherStore {
         return activeSnapshot?.placeName ?? locality
     }
 
-    /// Keeps the fetch loop alive until the calling task is cancelled.
-    func hold(_ selection: WeatherLocationSelection, provider choice: WeatherProviderChoice) async {
+    /// Keeps the fetch loop alive until the calling task is cancelled. A `quiet`
+    /// holder borrows the weather without presenting it, and yields to whatever
+    /// place a visible Live Weather view is showing.
+    func hold(_ selection: WeatherLocationSelection, provider choice: WeatherProviderChoice, quiet: Bool = false) async {
         consumers += 1
-        if activeSelection != selection { activeSelection = selection }
+        if quiet {
+            quietConsumers += 1
+            quietSelection = selection
+        } else if activeSelection != selection {
+            activeSelection = selection
+        }
+        if !quiet || activeSelection == nil { follow(selection, provider: choice) }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3600))
+        }
+        consumers -= 1
+        if quiet { quietConsumers -= 1 }
+        if consumers == 0 {
+            activeSelection = nil
+            loop?.cancel()
+            loop = nil
+            if status == .fetching { status = .idle }
+        } else if consumers == quietConsumers, activeSelection != nil {
+            // Only borrowers are left, so follow the place they want.
+            activeSelection = nil
+            follow(quietSelection, provider: choice)
+        }
+    }
+
+    private func follow(_ selection: WeatherLocationSelection, provider choice: WeatherProviderChoice) {
         let changed = choice != self.choice
         // The first hold after launch keeps the saved schedule; run() compares the provider itself.
         if changed, self.choice != nil { invalidateSchedule() }
@@ -87,16 +118,6 @@ final class WeatherStore {
         if changed || selection != self.selection || loop == nil {
             self.selection = selection
             restart()
-        }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(3600))
-        }
-        consumers -= 1
-        if consumers == 0 {
-            activeSelection = nil
-            loop?.cancel()
-            loop = nil
-            if status == .fetching { status = .idle }
         }
     }
 

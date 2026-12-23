@@ -3208,8 +3208,8 @@ extension Ghostty {
         /// pixels. We reserve this as a bottom inset so the grid stays above the
         /// strip while the drawable covers it, letting smooth-scroll overscan
         /// rows fill it on scrollback. Returns 0 when the terminal ends above the
-        /// strip (keyboard/toolbar up pushes it up), when a bottom-rendering
-        /// effect owns the strip (ocean/solar waves), or on platforms without a
+        /// strip (keyboard/toolbar up pushes it up), when Solar's reserved ocean
+        /// space owns the strip, or on platforms without a
         /// strip (macOS, home-button devices). Any band drawn below the pane under a
         /// glass toolbar (`bottomUnderlap`) is reserved the same way.
         func currentBottomInsetPixels() -> Double {

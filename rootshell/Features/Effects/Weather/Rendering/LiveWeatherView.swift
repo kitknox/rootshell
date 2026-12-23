@@ -52,12 +52,7 @@ struct LiveWeatherView: View {
         .onChange(of: configuration.showInSidebar, initial: true) { _, show in
             if store.showsInSidebar != show { store.showsInSidebar = show }
         }
-        .task {
-            let name = Notification.Name(kMADimFlashingLightsChangedNotification as String)
-            for await _ in NotificationCenter.default.notifications(named: name) {
-                dimFlashingLights = MADimFlashingLightsEnabled()
-            }
-        }
+        .followsDimFlashingLights($dimFlashingLights)
     }
 
     private var presentationConfiguration: LiveWeatherConfiguration {

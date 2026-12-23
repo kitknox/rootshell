@@ -7,6 +7,7 @@
 // World space: x east, y up, z south; kilometres.
 
 #include <metal_stdlib>
+#include "WeatherShared.h"
 using namespace metal;
 
 struct WXUniforms {
@@ -38,7 +39,6 @@ struct WXUniforms {
     float4 cloudForm;       // mid cover, low base (km), cumuliform, reserved
 };
 struct WXStar { float4 equatorial; float4 color; };
-struct WXBoltSegment { float4 ends; float4 style; };
 struct WXScreen { float4 position [[position]]; float2 uv; };
 
 constant float wxPi = 3.14159265f;
@@ -55,12 +55,6 @@ constant float3 wxSkyglow = float3(0.0023f, 0.0020f, 0.0017f);
 
 // MARK: - Hashes and tileable noise
 
-static float wxHash11(float p) {
-    p = fract(p * 0.1031f);
-    p *= p + 33.33f;
-    p *= p + p;
-    return fract(p);
-}
 static float wxHash12(float2 p) {
     float3 p3 = fract(float3(p.xyx) * 0.1031f);
     p3 += dot(p3, p3.yzx + 33.33f);
@@ -674,37 +668,25 @@ struct WXBoltOut {
 };
 
 vertex WXBoltOut weatherBoltVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
-                                   constant WXBoltSegment *segments [[buffer(0)]], constant WXUniforms &u [[buffer(2)]]) {
-    WXBoltSegment segment = segments[iid];
+                                   constant weather::BoltSegment *segments [[buffer(0)]], constant WXUniforms &u [[buffer(2)]]) {
     // Segments are in scene uv; the scene is the top of the screen, pixel for pixel.
     float2 size = u.viewport.xy;
     float2 sceneSize = float2(size.x, size.y * u.scene.x);
-    float2 a = segment.ends.xy * sceneSize, b = segment.ends.zw * sceneSize;
-    float width = segment.style.x * max(size.y / 900.0f, 0.8f);
-    float reach = width * 8.0f;
-    float2 axis = b - a;
-    float2 dir = length(axis) > 1e-3f ? normalize(axis) : float2(0.0f, 1.0f);
-    float2 side = float2(-dir.y, dir.x);
-    float2 corner = float2((vid & 1u) ? 1.0f : -1.0f, (vid & 2u) ? 1.0f : -1.0f);
-    float2 p = (corner.y > 0.0f ? b : a) + dir * corner.y * reach + side * corner.x * reach;
+    weather::BoltCorner corner = weather::boltCorner(vid, segments[iid], sceneSize, size.y);
+    float2 p = corner.pixel;
     WXBoltOut out;
     out.position = float4(p.x / size.x * 2.0f - 1.0f, 1.0f - p.y / size.y * 2.0f, 0.0f, 1.0f);
     out.pixel = p;
-    out.a = a;
-    out.b = b;
-    out.width = width;
-    out.brightness = segment.style.y;
+    out.a = corner.a;
+    out.b = corner.b;
+    out.width = corner.width;
+    out.brightness = segments[iid].style.y;
     out.uv = p / sceneSize;
     return out;
 }
 
 fragment half4 weatherBoltFragment(WXBoltOut in [[stage_in]], constant WXUniforms &u [[buffer(2)]]) {
-    float2 pa = in.pixel - in.a, ba = in.b - in.a;
-    float h = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-4f));
-    float gap = length(pa - ba * h);
-    float core = exp(-(gap * gap) / (in.width * in.width));
-    float glow = exp(-gap / (in.width * 3.0f)) * 0.25f;
-    float3 color = float3(0.86f, 0.90f, 1.0f) * (core + glow) * in.brightness * u.atmosphere.z;
+    float3 color = weather::boltLight(in.pixel, in.a, in.b, in.width) * in.brightness * u.atmosphere.z;
     return half4(half3(saturate(color) * wxCoverage(in.uv, u)), 0.0h);
 }
 
@@ -723,77 +705,21 @@ struct WXParticle {
 /// params: kind (0 rain, 1 snow, 2 pellets), instance count, unused, unused.
 vertex WXParticle weatherParticleVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                                         constant WXUniforms &u [[buffer(2)]], constant float4 &params [[buffer(3)]]) {
-    float kind = params.x;
-    float index = float(iid);
-    float h1 = wxHash11(index * 1.37f + kind * 17.1f + 0.5f);
-    float h2 = wxHash11(index * 2.71f + kind * 3.3f + 3.3f);
-    float h3 = wxHash11(index * 0.613f + kind * 5.9f + 7.7f);
-    float h4 = wxHash11(index * 5.17f + kind * 1.3f + 1.9f);
-    uint layer = iid % 3u;
-    float depth = layer == 0u ? 0.55f : (layer == 1u ? 0.8f : 1.15f);
-    float t = u.cameraUp.w;
-    float aspect = u.viewport.x * u.viewport.w;
-    float pixelScale = max(u.viewport.y / 900.0f, 0.6f);
-    float windX = u.wind.z * (1.0f + u.precipitation.w * 0.45f * sin(t * 0.7f + h3 * 6.283f));
-    bool snow = kind > 0.5f && kind < 1.5f;
-    bool pellet = kind > 1.5f;
-
-    float2 center, along;
-    float lengthPx, widthPx, alpha, softness = 0.0f;
-    float3 color;
-    if (snow) {
-        float speed = 0.075f * depth * (0.8f + 0.4f * h2) * (1.0f + u.wind.w * 0.4f);
-        float y = fract(h1 + t * speed / 1.2f) * 1.2f - 0.1f;
-        float sway = sin(t * (0.5f + h4 * 0.7f) + h1 * 31.0f) * 0.012f * depth;
-        center = float2(fract(h3 + windX * 0.3f * y / aspect + sway), y);
-        along = float2(0.0f, 1.0f);
-        float size = (layer == 0u ? 1.6f : (layer == 1u ? 2.6f : 4.6f)) * (0.75f + 0.5f * h4) * pixelScale;
-        lengthPx = size * 2.0f;
-        widthPx = size * 2.0f;
-        softness = layer == 0u ? 0.3f : (layer == 1u ? 0.45f : 0.75f);
-        alpha = (layer == 2u ? 0.75f : 0.6f) * (0.85f + 0.15f * sin(t * 2.3f + h2 * 40.0f));
-        color = u.snowColor.rgb;
-    } else {
-        float speed = (pellet ? 0.9f : 1.25f) * depth * (0.9f + 0.2f * h2);
-        float y = fract(h1 + t * speed / 1.25f) * 1.25f - 0.12f;
-        float slant = windX * 0.42f;
-        center = float2(fract(h3 + slant * y / aspect), y);
-        along = normalize(float2(slant, 1.0f));
-        lengthPx = (pellet ? 10.0f : 34.0f) * depth * pixelScale * (0.8f + 0.4f * h4);
-        widthPx = (pellet ? 2.2f : 1.15f) * (0.7f + 0.5f * depth) * pixelScale;
-        alpha = (pellet ? 0.55f : 0.30f) * (0.45f + 0.55f * depth);
-        color = u.rainColor.rgb;
-    }
-    // Instances fade in as the count rises, so intensity changes never pop.
-    alpha *= saturate(params.y - index);
-
-    float2 corner = float2((vid & 1u) ? 1.0f : -1.0f, (vid & 2u) ? 1.0f : -1.0f);
-    float2 side = float2(-along.y, along.x);
-    float halfLength = lengthPx * 0.5f + 1.0f, halfWidth = widthPx * 0.5f + 1.0f;
-    float2 offset = along * corner.y * halfLength + side * corner.x * halfWidth;
+    weather::Fall fall = { u.viewport.xy, u.cameraUp.w, u.wind.z, u.wind.w, u.precipitation.w };
+    weather::Drop drop = weather::drop(vid, iid, params.x, params.y, fall);
     WXParticle out;
-    out.position = float4(center.x * 2.0f - 1.0f + offset.x * 2.0f * u.viewport.z,
-                          1.0f - center.y * 2.0f - offset.y * 2.0f * u.viewport.w, 0.0f, 1.0f);
-    out.local = float2(corner.x * halfWidth / max(widthPx * 0.5f, 0.5f), corner.y * halfLength / max(lengthPx * 0.5f, 0.5f));
-    out.color = color;
-    out.alpha = alpha;
-    out.softness = softness;
-    out.snow = snow ? 1.0f : 0.0f;
+    out.position = drop.position;
+    out.local = drop.local;
+    out.color = drop.snow ? u.snowColor.rgb : u.rainColor.rgb;
+    out.alpha = drop.alpha;
+    out.softness = drop.softness;
+    out.snow = drop.snow ? 1.0f : 0.0f;
     // Precipitation falls across the whole screen; only its coverage follows the scene.
-    out.uv = wxScene(center, u);
+    out.uv = wxScene(drop.centre, u);
     return out;
 }
 
 fragment half4 weatherParticleFragment(WXParticle in [[stage_in]], constant WXUniforms &u [[buffer(2)]]) {
-    float shape;
-    if (in.snow > 0.5f) {
-        shape = 1.0f - smoothstep(1.0f - in.softness, 1.0f, length(in.local));
-    } else {
-        // A thin motion-blurred streak, brighter at its leading (lower) end.
-        float across = 1.0f - smoothstep(0.35f, 1.0f, abs(in.local.x));
-        float along = 1.0f - smoothstep(0.55f, 1.0f, abs(in.local.y));
-        shape = across * along * mix(0.35f, 1.0f, in.local.y * 0.5f + 0.5f);
-    }
-    float alpha = shape * in.alpha * wxPointCoverage(in.uv, u);
+    float alpha = weather::dropShape(in.local, in.softness, in.snow > 0.5f) * in.alpha * wxPointCoverage(in.uv, u);
     return half4(half3(wxThemeColor(in.color, u) * alpha), half(alpha));
 }

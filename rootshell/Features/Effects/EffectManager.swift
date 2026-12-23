@@ -110,16 +110,15 @@ final class EffectManager {
     /// Version counter that increments on keyboard state changes to force SwiftUI re-render
     private(set) var keyboardStateVersion: Int = 0
 
-    /// Bottom inset fraction for terminal when ocean effect is active (0.0-1.0)
+    /// Share of the effect's height the terminal leaves clear for Solar's ocean (0.0-1.0)
     var terminalBottomInsetFraction: CGFloat {
         guard let effect = activeEffect,
               effect.id == "solarGraph",
               let solarEffect = effect.asEffect(SolarGraphEffect.self),
-              solarEffect.showOcean else {
+              solarEffect.showOcean, solarEffect.reserveOceanSpace else {
             return 0
         }
-        // Ocean sits below horizon at height * 0.92
-        // Move terminal to end exactly at horizon line
+        // Text ends over the far water, clear of the nearest waves.
         return 0.08
     }
 

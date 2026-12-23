@@ -423,14 +423,11 @@ nonisolated final class WeatherRenderer: NSObject, CAMetalDisplayLinkDelegate, @
         }
         if state.hasPrecipitation {
             encoder.setRenderPipelineState(context.particlePipeline)
-            let rain = Float(quality.maxRaindrops) * Float(min(state.rain * 1.15, 1) * (1 - state.sleetMix * 0.5))
-            let pellets = Float(quality.maxRaindrops) * Float(0.4 * max(state.rain, state.snow) * state.sleetMix)
-            let snow = Float(quality.maxSnowflakes) * Float(min(state.snow * 1.1, 1))
-            for (kind, count) in [(Float(0), rain), (Float(2), pellets), (Float(1), snow)] where count >= 0.5 {
-                var parameters = SIMD4<Float>(kind, count, 0, 0)
+            for batch in Precipitation.batches(rain: state.rain, snow: state.snow, sleetMix: state.sleetMix,
+                                               maxDrops: quality.maxRaindrops, maxFlakes: quality.maxSnowflakes) {
+                var parameters = SIMD4<Float>(batch.kind, batch.count, 0, 0)
                 encoder.setVertexBytes(&parameters, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
-                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
-                                       instanceCount: Int(count.rounded(.up)))
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: batch.instances)
             }
         }
         encoder.endEncoding()
@@ -512,12 +509,8 @@ nonisolated final class WeatherRenderer: NSObject, CAMetalDisplayLinkDelegate, @
         let windX = (windWorld * camera.right).sum()
         let dayLight = Float(WeatherSkyGeometry.smoothstep(-8, 6, sunAltitude))
         let flashLevel = Float(flash)
-        let rainColor: SIMD3<Float> = input.isLight
-            ? SIMD3(0.16, 0.20, 0.28)
-            : SIMD3(0.70, 0.76, 0.86) * (0.7 + 0.3 * dayLight + 0.6 * flashLevel)
-        let snowColor: SIMD3<Float> = input.isLight
-            ? SIMD3(0.40, 0.46, 0.56)
-            : SIMD3(0.92, 0.94, 0.98) * (0.75 + 0.25 * dayLight + 0.4 * flashLevel)
+        let rainColor = Precipitation.color(snow: false, isLight: input.isLight, daylight: dayLight, flash: flashLevel)
+        let snowColor = Precipitation.color(snow: true, isLight: input.isLight, daylight: dayLight, flash: flashLevel)
         let strikeUniform = strike.map { SIMD4<Float>($0.position, $0.top + 0.04, 0.16, flashLevel * 0.8 / exposure) } ?? .zero
         let sunRadius: Float = 1.5 * .pi / 180
         let moonRadius: Float = 1.7 * .pi / 180
