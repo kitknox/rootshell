@@ -35,8 +35,8 @@ extension Ghostty.TerminalView {
                 selectionWasTouchInitiated = true
                 if SettingsStore.shared.value(Settings.Selection.copyOnSelect) { state.copy() }
                 presentTransientEditMenu(at: location)
-                syncSelectionHandlesForSurfaceActivity()
             }
+            syncSelectionHandlesForSurfaceActivity()
         default: break
         }
     }
@@ -46,7 +46,7 @@ extension Ghostty.TerminalView {
         let location = gesture.location(in: self)
         switch gesture.state {
         case .began:
-            guard let which = (gesture.view as? Ghostty.SelectionHandleView)?.position ?? hitSelectionHandle(at: location) else { return }
+            guard let which = grabbedSelectionHandle(gesture) else { return }
             activeHandleDrag = which
             state.beginHandle(start: which == .start, at: location)
             showSelectionMagnifier(at: location, for: which)

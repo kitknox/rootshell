@@ -158,11 +158,6 @@ void ghostty_surface_set_bottom_inset(ghostty_surface_t surface, double px);
 /// endpoint of the current selection. Returns false if there is no selection.
 bool ghostty_surface_selection_handle_drag_begin(ghostty_surface_t surface, bool dragging_start);
 
-/// Report whether each endpoint of the current selection is within the viewport.
-/// Lets the touch UI show only the visible endpoint's handle for a selection
-/// that spans more than one screen. Returns false if there is no selection.
-bool ghostty_surface_selection_viewport_visibility(ghostty_surface_t surface, bool* start_visible, bool* end_visible);
-
 static inline uint64_t rootshell_receipt_ring_queued_count(const ghostty_prediction_receipt_ring_s* ring) {
     return __atomic_load_n(&ring->queued_count, __ATOMIC_SEQ_CST);
 }

@@ -98,6 +98,9 @@ protocol GhosttyActionDelegate: AnyObject {
     /// Called after terminal content changes for this exact surface.
     func handleSurfaceContentChanged()
 
+    /// Called after a key, click or drag sets, moves or clears the selection.
+    func handleSelectionChanged()
+
     /// Called when the terminal title changes
     func handleTitleChange(_ title: String)
 
@@ -344,12 +347,12 @@ extension Ghostty {
         /// Registry of active surface pointers
         private var activeSurfaces: Set<UnsafeMutableRawPointer> = []
 
-        /// Surface-content events are shared by agent detection and tmux pane
-        /// identity refresh. Keep the core signal on while either consumer
-        /// needs it; otherwise disabling detection would also freeze inactive
-        /// tmux pane titles.
+        /// Surface-content events are shared by agent detection, tmux pane
+        /// identity refresh and selection handles. Keep the core signal on while
+        /// any consumer needs it; otherwise disabling detection would also freeze
+        /// inactive tmux pane titles.
         private var attentionContentEventsEnabled = false
-        private var tmuxContentEventInterests: Set<UUID> = []
+        private var contentEventInterests: Set<UUID> = []
         private var appliedContentEventsEnabled = false
 
         /// Whether there are any active Ghostty surfaces
@@ -707,28 +710,28 @@ extension Ghostty {
         }
 
         /// Gate the optional per-surface content signal in Ghostty itself.
-        /// This setter owns the agent-detection interest. Tmux controllers
-        /// register their independent interest below.
+        /// This setter owns the agent-detection interest. Tmux controllers and
+        /// selection handles register their independent interests below.
         func setSurfaceContentEventsEnabled(_ enabled: Bool) {
             attentionContentEventsEnabled = enabled
             applySurfaceContentEventInterests()
         }
 
-        /// Register or release a live tmux controller's need for pane-content
-        /// edges. The ID is unique to one controller lifetime, so a delayed
-        /// deinit release can never remove a replacement controller's interest.
-        func setTmuxSurfaceContentEventsEnabled(_ enabled: Bool, interestID: UUID) {
+        /// Register or release one consumer's need for content edges. The ID is
+        /// unique to one consumer lifetime, so a delayed deinit release can never
+        /// remove a replacement's interest.
+        func setSurfaceContentEventsEnabled(_ enabled: Bool, interestID: UUID) {
             if enabled {
-                tmuxContentEventInterests.insert(interestID)
+                contentEventInterests.insert(interestID)
             } else {
-                tmuxContentEventInterests.remove(interestID)
+                contentEventInterests.remove(interestID)
             }
             applySurfaceContentEventInterests()
         }
 
         private func applySurfaceContentEventInterests() {
             let enabled = !isInBackground
-                && (attentionContentEventsEnabled || !tmuxContentEventInterests.isEmpty)
+                && (attentionContentEventsEnabled || !contentEventInterests.isEmpty)
             guard enabled != appliedContentEventsEnabled, let app else { return }
             appliedContentEventsEnabled = enabled
             ghostty_app_set_surface_content_events_enabled(app, enabled)
@@ -2266,6 +2269,7 @@ extension Ghostty {
             Self.pendingScrollbars.withLock { _ = $0.removeValue(forKey: surfaceId) }
             Self.pendingTitles.withLock { _ = $0.removeValue(forKey: surfaceId) }
             Self.pendingContentChanges.withLock { _ = $0.remove(surfaceId) }
+            Self.pendingSelectionChanges.withLock { _ = $0.remove(surfaceId) }
         }
 
         /// The live `TerminalView` registered as `surface`'s action delegate, or
@@ -2318,6 +2322,9 @@ extension Ghostty {
 
         /// Surfaces with a content-changed delivery task already in flight.
         private nonisolated static let pendingContentChanges = OSAllocatedUnfairLock(initialState: Set<Int>())
+
+        /// Surfaces with a selection-changed delivery task already in flight.
+        private nonisolated static let pendingSelectionChanges = OSAllocatedUnfairLock(initialState: Set<Int>())
 
         /// Latest scrollbar per surface reported while backgrounded, applied by
         /// `applyHeldScrollbars`. Written and drained on the main actor only:
@@ -2651,6 +2658,21 @@ extension Ghostty {
                         guard !Ghostty.isAppBackgroundedAtomic else { return }
                         appInstance.surfaceDelegates[surfaceId]?.delegate?
                             .handleSurfaceContentChanged()
+                    }
+                }
+                return true
+
+            case GHOSTTY_ACTION_SELECTION_CHANGED:
+                // Sent with the renderer mutex held, from whichever thread changed
+                // the selection: only note it here. The foreground sync covers one
+                // dropped while backgrounded.
+                if target.tag == GHOSTTY_TARGET_SURFACE, !isBackgrounded {
+                    let surfaceId = Int(bitPattern: target.target.surface)
+                    let needsTask = pendingSelectionChanges.withLock { $0.insert(surfaceId).inserted }
+                    guard needsTask else { return true }
+                    Task { @MainActor in
+                        guard pendingSelectionChanges.withLock({ $0.remove(surfaceId) != nil }) else { return }
+                        appInstance.surfaceDelegates[surfaceId]?.delegate?.handleSelectionChanged()
                     }
                 }
                 return true

@@ -68,7 +68,7 @@ extension Ghostty {
     let terminalView: TerminalView
 
     /// Track whether the user is actively scrolling (prevents fighting user gestures)
-    private var isLiveScrolling: Bool = false {
+    private(set) var isLiveScrolling: Bool = false {
         didSet {
             if !isLiveScrolling {
                 staleLiveScrollResetWorkItem?.cancel()
@@ -77,6 +77,8 @@ extension Ghostty {
             }
             if isLiveScrolling != oldValue {
                 TerminalScrollActivity.setScrolling(isLiveScrolling, ObjectIdentifier(self))
+                // Selection handles stay away until the scroll settles.
+                if !isLiveScrolling { terminalView.scheduleSelectionHandleSync(afterGhosttyAppTick: true) }
                 // A final row can still be partly under the glass during a
                 // drag. Check the actual offset once the gesture settles.
                 if !isLiveScrolling, isAtCurrentScrollRangeBottom() {
@@ -355,6 +357,9 @@ extension Ghostty {
             hadPriorLayout: hadPriorLayout,
             wasAtBottomBeforeLayout: wasAtBottomBeforeLayout
         )
+        // The handles sit in the window. A pane can move there, as a dragged
+        // floating card does, without the terminal itself laying out.
+        if terminalView.selectionHandlesVisible { terminalView.scheduleSelectionHandleSync() }
     }
 
     /// Progress bar view (for OSC 9;4 progress indicators)
@@ -1185,11 +1190,7 @@ extension Ghostty {
             if let interaction = terminalView.contextMenuInteraction {
                 terminalView.removeInteraction(interaction)
             }
-            // Remove any transient edit menu interaction
-            if let editInteraction = terminalView.editMenuInteraction {
-                terminalView.removeInteraction(editInteraction)
-                terminalView.editMenuInteraction = nil
-            }
+            terminalView.removeEditMenu()
         } else {
             // Re-add context menu interaction if not present
             let hasContextMenu = terminalView.interactions.contains(where: { $0 is UIContextMenuInteraction })
@@ -2801,7 +2802,7 @@ extension Ghostty {
         if selection.gesture != nil { finishParkedDrag(selection, menuAt: nil) }
         terminalView.activeHandleDrag = nil
         terminalView.isSelecting = false
-        terminalView.editMenuInteraction?.dismissMenu()
+        terminalView.dismissSelectionMenu()
         terminalView.hideSelectionMagnifier(animated: false)
         terminalView.hideSelectionHandles(animated: false)
     }
@@ -2847,14 +2848,14 @@ extension Ghostty {
     private nonisolated static func matchesNativeSelection(
         _ surface: ghostty_surface_t, offset: UInt64, columns: Int, anchor: Int, head: Int
     ) -> Bool {
-        var first = false, last = false
-        var text = ghostty_text_s()
-        guard ghostty_surface_selection_viewport_visibility(surface, &first, &last), first || last,
-              ghostty_surface_read_selection(surface, &text) else { return false }
-        defer { ghostty_surface_free_text(surface, &text) }
-        let start = Int(offset) * columns + Int(text.offset_start)
-        let end = start + Int(text.offset_len)
-        return (!first || start == min(anchor, head)) && (!last || end == max(anchor, head))
+        var geometry = ghostty_selection_geometry_s()
+        guard ghostty_surface_selection_geometry(surface, &geometry),
+              !geometry.start_above || !geometry.end_above else { return false }
+        let origin = Int(offset) * columns
+        let start = origin + Int(geometry.start_y) * columns + Int(geometry.start_x)
+        let end = origin + Int(geometry.end_y) * columns + Int(geometry.end_x)
+        return (geometry.start_above || start == min(anchor, head))
+            && (geometry.end_above || end == max(anchor, head))
     }
 
     var parkedSelectionCells: (start: Int, end: Int)? {
@@ -3430,7 +3431,6 @@ extension Ghostty {
         if !decelerate {
             settleSmoothScrollAtBounds()
             isLiveScrolling = false
-            terminalView.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
             applyVerticalScrollState(isCaptured: terminalView.isMouseCaptured)
         }
         isTouchScrolling = false
@@ -3482,7 +3482,6 @@ extension Ghostty {
         updateTerminalBottomInsetSuppression(rubberBanding: false)
         isTouchScrollbarDrag = false
         #endif
-        terminalView.scheduleSelectionHandleSync(afterGhosttyAppTick: true)
         applyVerticalScrollState(isCaptured: terminalView.isMouseCaptured)
         settleKeyboardReveal()
         flushDeferredScrollbarUpdateIfNeeded()
@@ -4292,7 +4291,7 @@ extension Ghostty.TerminalScrollView: UIGestureRecognizerDelegate {
             guard let cell = parkedCell(at: location) else { return false }
             if handle {
                 guard let selection = parkedSelection,
-                      let which = (gesture.view as? Ghostty.SelectionHandleView)?.position ?? view.hitSelectionHandle(at: location)
+                      let which = view.grabbedSelectionHandle(gesture)
                 else { return false }
                 view.activeHandleDrag = which
                 let leading = min(selection.anchor, selection.head)

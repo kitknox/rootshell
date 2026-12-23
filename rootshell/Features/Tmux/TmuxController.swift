@@ -482,7 +482,7 @@ final class TmuxController {
         self.ownerTerminalUUID = ownerTerminalUUID
 
         Self.controllersByOwnerSurface[Int(bitPattern: ownerSurface)] = WeakController(self)
-        ghosttyApp.setTmuxSurfaceContentEventsEnabled(
+        ghosttyApp.setSurfaceContentEventsEnabled(
             true,
             interestID: contentEventInterestID)
 
@@ -566,7 +566,7 @@ final class TmuxController {
         // Idempotent safety net for when cleanup() was missed.
         let interestID = contentEventInterestID
         Task { @MainActor in
-            Ghostty.App.shared?.setTmuxSurfaceContentEventsEnabled(
+            Ghostty.App.shared?.setSurfaceContentEventsEnabled(
                 false,
                 interestID: interestID)
         }
@@ -2775,7 +2775,7 @@ final class TmuxController {
     private func releaseContentEventInterest() {
         guard holdsContentEventInterest else { return }
         holdsContentEventInterest = false
-        ghosttyApp?.setTmuxSurfaceContentEventsEnabled(
+        ghosttyApp?.setSurfaceContentEventsEnabled(
             false,
             interestID: contentEventInterestID)
     }

@@ -215,7 +215,7 @@ final class TextRegionTracker: EffectTextTracking {
         }
 
         // Re-anchor band rects from row space every frame so they track
-        // scrolling (including sub-cell smooth scroll via viewportPadY).
+        // scrolling (including sub-cell smooth scroll via gridOrigin).
         rebuildCanvasRects(cellW: cellW, cellH: cellH)
 
         let scanDue = dirty
@@ -378,7 +378,7 @@ final class TextRegionTracker: EffectTextTracking {
             field.bands = []
             return
         }
-        let padY = terminal.viewportPadY(cellHeight: cellH) ?? 0
+        let origin = terminal.gridOrigin() ?? .zero
         let scrollDelta = Int(Int64(lastScrollOffset) - Int64(scanScrollOffset))
 
         var rects: [CGRect] = []
@@ -388,8 +388,8 @@ final class TextRegionTracker: EffectTextTracking {
             let r1 = band.rowEnd - scrollDelta
             guard r1 >= -1, r0 <= lastRows + 1 else { continue }   // scrolled away
             let local = CGRect(
-                x: Double(band.colStart - 1) * cellW - Scan.padPoints,
-                y: padY + Double(r0) * cellH - Scan.padPoints,
+                x: origin.x + Double(band.colStart - 1) * cellW - Scan.padPoints,
+                y: origin.y + Double(r0) * cellH - Scan.padPoints,
                 width: Double(band.colEnd - band.colStart + 3) * cellW + 2 * Scan.padPoints,
                 height: Double(r1 - r0 + 1) * cellH + 2 * Scan.padPoints)
             let windowRect = terminal.convert(local, to: nil)
