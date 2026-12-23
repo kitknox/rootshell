@@ -144,14 +144,15 @@ class TerminalTouchKeycap: UIView {
 class TerminalTouchKeyPreview: UIView {
     let label = UILabel()
     var palette: TerminalTouchKeyboardPalette?
-    /// The lowercase legend; capitals derive from it as keycaps do.
+    /// The lowercase legend at the phone size; capitals derive from it as keycaps do.
     var legend: (size: CGFloat, weight: UIFont.Weight) = (32, .regular)
     func legendFont(size: CGFloat, weight: UIFont.Weight) -> UIFont { .systemFont(ofSize: size, weight: weight) }
     var text: String? {
         get { label.text }
         set {
             label.text = newValue
-            label.font = legendFont(size: legend.size * TerminalTouchLegend.scale(newValue),
+            let grown = bounds.height / TerminalTouchKeyboardModel.phonePreviewSize.height
+            label.font = legendFont(size: legend.size * grown * TerminalTouchLegend.scale(newValue),
                                     weight: TerminalTouchLegend.weight(legend.weight, for: newValue))
         }
     }

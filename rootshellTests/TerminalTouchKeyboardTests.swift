@@ -2298,6 +2298,17 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.dockedMargin(width: 644), 0)
     }
 
+    func testPreviewIsWiderThanItsKeyOnEveryDisplay() {
+        // Portrait phone keys keep the original preview.
+        XCTAssertEqual(Model.previewSize(key: CGSize(width: 39.8, height: 54)), Model.phonePreviewSize)
+        XCTAssertEqual(Model.previewSize(key: CGSize(width: 32, height: 36)), Model.phonePreviewSize)
+        // Duo's inner display, landscape and in the laptop pose.
+        XCTAssertEqual(Model.previewSize(key: CGSize(width: 79, height: 54)), CGSize(width: 91, height: 64))
+        XCTAssertEqual(Model.previewSize(key: CGSize(width: 79, height: 80)), CGSize(width: 91, height: 90))
+        // Landscape phone rows are short, so only the width grows.
+        XCTAssertEqual(Model.previewSize(key: CGSize(width: 87, height: 40)), CGSize(width: 99, height: 55))
+    }
+
     func testQWERTYOrderAndSpaceWidth() {
         let rows = Model.rows(page: .letters)
         XCTAssertEqual(rows[0].map(\.title).joined(), "qwertyuiop")

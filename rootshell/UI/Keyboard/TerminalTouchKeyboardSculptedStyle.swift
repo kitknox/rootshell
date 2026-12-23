@@ -488,8 +488,8 @@ final class TerminalTouchSculptedKeyPreview: TerminalTouchKeyPreview {
     override var palette: TerminalTouchKeyboardPalette? { didSet { updateAppearance() } }
 
     init() {
-        // Match showPreview's existing geometry and warm the texture before the
-        // first key press. Subsequent origin-only moves reuse that same texture.
+        // The keyboard's layout sizes this for its keys, which warms the texture
+        // before the first press. Origin-only moves reuse that same texture.
         super.init(frame: CGRect(x: 0, y: 0, width: 52, height: 55))
         isUserInteractionEnabled = false
         isAccessibilityElement = false

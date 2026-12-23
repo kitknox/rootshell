@@ -2131,6 +2131,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             for (cap, rect) in zip(row, frames) { cap.frame = rect.offsetBy(dx: leading, dy: 0) }
             y += rowHeight
         }
+        if preview.isHidden, let key = rows.first?.first(where: \.key.isText) {
+            // Draws the preview's artwork now instead of on the first press.
+            preview.bounds.size = Model.previewSize(key: key.frame.size)
+        }
         if isFloating {
             // Left of the handle and level with it, where Apple's globe sits.
             // The layout key comes first, as in the docked row, and the two
@@ -2967,8 +2971,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             || traitCollection.userInterfaceIdiom == .pad
         guard !isToolbarOnly, showsPreview, characterPreviewEnabled, case .text(let text) = cap.key.action, text != " ", !UIAccessibility.isVoiceOverRunning else { return }
         let shifted = (modifiers ?? modifierState.rawValue) & Model.Modifier.shift.rawValue != 0
+        let size = Model.previewSize(key: cap.frame.size)
+        preview.frame = CGRect(origin: CGPoint(x: min(max(2, cap.frame.midX - size.width / 2), bounds.width - size.width - 2),
+                                               y: max(0, cap.frame.minY + 6 - size.height)), size: size)
+        // The legend scales with the frame, so it comes second.
         preview.text = shifted ? layout.shifted(text) : text
-        preview.frame = CGRect(x: min(max(2, cap.frame.midX - 26), bounds.width - 54), y: max(0, cap.frame.minY - 49), width: 52, height: 55)
+        // Artwork that could not draw in the background gets another try.
+        preview.setNeedsLayout()
         preview.isHidden = false
         bringSubviewToFront(preview)
     }

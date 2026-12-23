@@ -1084,6 +1084,17 @@ nonisolated enum TerminalTouchKeyboardModel {
         }
     }
 
+    /// The character preview over a phone's portrait keys; its legends are sized for this height.
+    static let phonePreviewSize = CGSize(width: 52, height: 55)
+
+    /// Wider keys (landscape, iPad, Duo's inner display) get a preview that
+    /// overhangs them as far as a phone's does, and a little more height.
+    static func previewSize(key: CGSize) -> CGSize {
+        let width = max(phonePreviewSize.width, (key.width + 12).rounded())
+        let rise = min(10, (width - phonePreviewSize.width) / 4)
+        return CGSize(width: width, height: max(phonePreviewSize.height, (key.height + rise).rounded()))
+    }
+
     /// Space the toolbar leaves between a pinned section and the keys beside it.
     static let toolbarSectionGap: Double = 14
 
