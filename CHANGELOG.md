@@ -3,6 +3,64 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.22-201 - December 23, 2026
+
+### iOS Local Shell
+
+- **Neovim 0.13** is built in on iPhone and iPad. Run `nvim`. It has Lua, highlighting for 30 languages, and the same language servers as Helix and Vim.
+- Neovim config goes in `~/.config/nvim`, and **LazyVim** works. Plugins that need FFI, native modules, or desktop programs don’t. Plugins can read the app’s data, so only install ones you trust. See the [Neovim setup guide](https://github.com/kitknox/rootshell/blob/main/docs/neovim.md).
+- A command **waiting for input** or running `tail -f` no longer holds up other tabs. Ctrl-C stops `awk` and `sed` loops.
+- In **scripts**, Ctrl-D ends input and big pastes no longer freeze the app. Redirects apply in the order written, and `>&` accepts names with spaces.
+- `git clone -b` accepts tags. `--filter=blob:none` is accepted but downloads everything.
+
+### Background Effects
+
+- **Solar** is a realistic sky and sea with seabirds and a humpback whale. It follows the real weather at your location or a chosen city. Text now runs over the water unless you turn on **Reserve Space for Ocean**.
+- **Aquarium** has new fish, corals, and plants, and opens on one of six reefs each launch.
+- **Jellyfish** has five species in 3D, a Species picker, and a Natural color mode.
+- **Butterflies** has seven real species that steer around text and land on a wildflower. **Field Guide** shows their natural colors.
+- The **Key Repeat** hands in Settings are rebuilt in 3D.
+
+### Slow and Unstable Connections
+
+- **Typed text** no longer keeps disappearing on slow, lossy links in SSH, tssh, tmux, herdr, and Rex panes.
+- **tssh** now keeps what you type while the server is out of reach and sends it on reconnect. To go back, turn on **Discard Input While Offline**.
+- **Connection banners** no longer flicker, and Mosh’s shows sooner. Brief gaps no longer make tssh redraw the screen.
+
+### Text Size and Selection
+
+- **Pinch zoom** is smooth instead of jumping whole points. Font size keys step by 5%.
+- **Selection handles** and the Copy menu follow the selection as the screen scrolls or changes, and go away with it. Typing clears the selection.
+
+### Rex, Rootplex, and Splits
+
+- The **session picker** also lists servers saved with `hosts add` whose socket is on the machine you’re connected to. Reconnecting returns to the same server.
+- **Keyboard focus** follows the server’s focused pane within a tab, so Lua key actions can move it.
+- In every kind of tab, **moving between splits** no longer misses or skips a pane in nested layouts.
+
+### YubiKey and Keys
+
+- **YubiKey** has its own row in Settings > Connections, with a new status card and keys grouped by YubiKey.
+- **Prompts** draw and name your key and say whether they want the PIV or FIDO2 PIN. A wrong PIV PIN on a plugged-in YubiKey can be retried.
+- **SSH and GPG keys** share one badge style. Hybrid keys show both algorithms.
+
+### AI Agent
+
+- **Claude Opus 5.6 and Sonnet 5.6** replace 5.5. On Bedrock outside the US and Canada they use AWS’s global profile, so requests that stayed in the EU, Japan, or Australia may now be processed in any region.
+- The **temperature slider** works for custom providers and is gone where models ignore it.
+
+### Settings
+
+- **Screen Sharing** is reorganized into Pointer, Gestures, and Keyboard pages, with a table of what each gesture does. Your settings are unchanged.
+- On **iPhone Duo**, every level of Settings has a Close or Done button, except screens with their own Save or Cancel.
+- A one-time tip shows that holding the **hide keyboard key** keeps the keyboard hidden.
+- **Show Remote Ports** now comes up in Settings search.
+
+### Mac
+
+- In the **direct download** version, **Install on Quit** checks right away and downloads in the background without asking. Settings says if an update needs a newer macOS. Thanks to @jvanderen1.
+- With 10 or more **idle local tabs**, CPU use fell by about half in testing. Thanks to @jvanderen1.
+
 ## 1.0.20-200 - December 21, 2026
 
 ### Saved Passwords and Face ID
