@@ -97,6 +97,7 @@ final class HerdrCorePaneSession: TerminalSession {
     /// count as the user typing (which would take over the terminal's size);
     /// pastes and anything unrecognized go as ordinary input.
     func sendResponse(_ data: Data) {
+        defer { settleForwarding() }
         // A reply split across pipe reads is reassembled before it is
         // classified, as for herdr panes; a tail left alone for 50 ms is
         // input (a bare ESC key), never a reply.
@@ -114,6 +115,7 @@ final class HerdrCorePaneSession: TerminalSession {
                 let held = self.responseCarry
                 self.responseCarry = Data()
                 self.controller?.send(held, from: self, automatic: false)
+                self.settleForwarding()
             }
         }
         guard !pending.isEmpty else { return }
@@ -123,6 +125,23 @@ final class HerdrCorePaneSession: TerminalSession {
     private var responseCarry = Data()
     private var responseCarryFlush: Task<Void, Never>?
     private static let maxResponseCarryBytes = 64 * 1024
+
+    /// Waiting for input held in `responseCarry` to be sent on.
+    private var forwardingWaiters: [@MainActor () -> Void] = []
+
+    /// Calls back once all this session was given so far is with the
+    /// controller, held input included.
+    func whenInputIsForwarded(_ done: @escaping @MainActor () -> Void) {
+        forwardingWaiters.append(done)
+        settleForwarding()
+    }
+
+    private func settleForwarding() {
+        guard responseCarry.isEmpty, !forwardingWaiters.isEmpty else { return }
+        let waiters = forwardingWaiters
+        forwardingWaiters = []
+        for waiter in waiters { waiter() }
+    }
 
     func setSize(_ size: TerminalPTY.TerminalSize) throws {
         controller?.paneGridDidChange(self, cols: Int(size.cols), rows: Int(size.rows))

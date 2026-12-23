@@ -1896,6 +1896,124 @@ final class RexDiscoveryTests: XCTestCase {
 @MainActor
 final class RexInputQueueTests: XCTestCase {
 
+    func testEachAnsweredKeyReportsWhenItWasTyped() async throws {
+        let (pipe, channel, offset) = try await openControlChannel()
+        defer { channel.close() }
+        let queue = RexInputQueue()
+        var received: [(block: String, sentAt: UInt64)] = []
+        queue.onReceived = { block, sentAt, _ in received.append((block, sentAt)) }
+        queue.attach(channel)
+        queue.enqueue([.key(.text("a"))], sessionID: "s", blockID: "b1")
+        let between = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        queue.enqueue([.key(.text("b"))], sessionID: "s", blockID: "b2")
+        try await pipe.waitForWritten(offset + 1)
+        XCTAssertTrue(received.isEmpty)
+
+        // A refusal is an answer too: the server has had the key.
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1","result":{}}"#.utf8)))
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"2","error":{"code":"refused","message":"no","status":400}}"#.utf8)))
+        for _ in 0..<100 where received.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(received.map(\.block), ["b1", "b2"])
+        XCTAssertLessThanOrEqual(try XCTUnwrap(received.first).sentAt, between)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(received.last).sentAt, between)
+    }
+
+    func testTypedBytesReportOnceTheLastOfThemIsAnswered() async throws {
+        // Each request carries about 170 bytes of text at this limit.
+        let (pipe, channel, offset) = try await openControlChannel(maxMessageBytes: 2048)
+        defer { channel.close() }
+        let queue = RexInputQueue()
+        var received = 0
+        queue.onReceived = { _, _, _ in received += 1 }
+        queue.attach(channel)
+        queue.enqueue([.write(Data(repeating: UInt8(ascii: "a"), count: 300))], sessionID: "s", blockID: "b")
+        try await pipe.waitForWritten(offset + 1)
+        let cursor = await pipe.written.count
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1","result":{}}"#.utf8)))
+        try await pipe.waitForWritten(cursor + 1)
+        XCTAssertEqual(received, 0)
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"2","result":{}}"#.utf8)))
+        for _ in 0..<100 where received == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(received, 1)
+    }
+
+    func testInputTypedTogetherReportsOnceAllOfItIsAnswered() async throws {
+        let (pipe, channel, offset) = try await openControlChannel()
+        defer { channel.close() }
+        let queue = RexInputQueue()
+        var received: [UInt64] = []
+        queue.onReceived = { _, sentAt, _ in received.append(sentAt) }
+        queue.attach(channel)
+        // Two keys, then bytes that wait for both to be answered.
+        queue.enqueue(
+            [.key(.text("ls")), .key(.named("enter")), .write(Data("\u{1b}x".utf8))], sessionID: "s", blockID: "b")
+        try await pipe.waitForWritten(offset + 1)
+        for _ in 0..<100 where try await sentRequests(pipe, from: offset).count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let cursor = await pipe.written.count
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1","result":{}}"#.utf8)))
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"2","result":{}}"#.utf8)))
+        try await pipe.waitForWritten(cursor + 1)
+        XCTAssertEqual(received, [])
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"3","result":{}}"#.utf8)))
+        for _ in 0..<100 where received.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(received.count, 1)
+    }
+
+    func testAPongInsideAMessageWaitsForAllOfIt() async throws {
+        let pipe = FakeRexPipe()
+        async let opening = RexWebSocket.connect(
+            pipe: pipe, host: "rex", path: "/api/data", subprotocol: Rex.terminalSubprotocol)
+        let offset = try await acceptUpgrade(on: pipe, subprotocol: Rex.terminalSubprotocol)
+        let socket = try await opening
+        let answered = OSAllocatedUnfairLock(initialState: false)
+        socket.ping { answered.withLock { $0 = true } }
+        try await pipe.waitForWritten(offset + 1)
+        let written = await pipe.written(from: offset)
+        let ping = try XCTUnwrap(clientFrames(written).first)
+
+        await pipe.feed(serverFrame(2, Data("ec".utf8), fin: false))
+        await pipe.feed(serverFrame(10, ping.payload))
+        await pipe.feed(serverFrame(0, Data("ho".utf8)))
+        await pipe.feed(serverFrame(2, Data("more".utf8)))
+        let first = try await socket.receive()
+        XCTAssertEqual(first, .binary(Data("echo".utf8)))
+        XCTAssertFalse(answered.withLock { $0 })
+        _ = try await socket.receive()
+        XCTAssertTrue(answered.withLock { $0 })
+        socket.abort()
+    }
+
+    func testAPingIsAnsweredBehindTheOutputSentBeforeIt() async throws {
+        let pipe = FakeRexPipe()
+        async let opening = RexWebSocket.connect(
+            pipe: pipe, host: "rex", path: "/api/data", subprotocol: Rex.terminalSubprotocol)
+        let offset = try await acceptUpgrade(on: pipe, subprotocol: Rex.terminalSubprotocol)
+        let socket = try await opening
+        let answered = OSAllocatedUnfairLock(initialState: [Int]())
+        socket.ping { answered.withLock { $0.append(1) } }
+        socket.ping { answered.withLock { $0.append(2) } }
+        try await pipe.waitForWritten(offset + 1)
+        for _ in 0..<100 where clientFrames(await pipe.written(from: offset)).count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let pings = clientFrames(await pipe.written(from: offset)).filter { $0.opcode == 9 }
+        XCTAssertEqual(pings.count, 2)
+
+        await pipe.feed(serverFrame(2, Data("echo".utf8)))
+        await pipe.feed(serverFrame(10, try XCTUnwrap(pings.first).payload))
+        await pipe.feed(serverFrame(10, Data()))
+        await pipe.feed(serverFrame(2, Data("more".utf8)))
+        let first = try await socket.receive()
+        XCTAssertEqual(first, .binary(Data("echo".utf8)))
+        XCTAssertEqual(answered.withLock { $0 }, [])
+        let second = try await socket.receive()
+        XCTAssertEqual(second, .binary(Data("more".utf8)))
+        XCTAssertEqual(answered.withLock { $0 }, [1])
+        socket.abort()
+    }
+
     func testFailedAtomicPastePreservesNextWrite() async throws {
         let (pipe, channel, offset) = try await openControlChannel(revision: 57)
         defer { channel.close() }

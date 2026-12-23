@@ -54,6 +54,8 @@ actor HerdrControlChannel {
     private enum Write: Sendable {
         case input(attachId: String, bytes: Data, auto: Bool?)
         case line(Data)
+        /// Not a write: told once all before it are written.
+        case barrier(@Sendable () -> Void)
     }
 
     private let writes: OSAllocatedUnfairLock<AsyncStream<Write>.Continuation?>
@@ -247,6 +249,11 @@ actor HerdrControlChannel {
         writes.withLock { $0 }?.yield(.input(attachId: attachId, bytes: bytes, auto: auto))
     }
 
+    /// Calls back once everything sent so far is written to the transport.
+    nonisolated func whenWritten(_ done: @escaping @Sendable () -> Void) {
+        writes.withLock { $0 }?.yield(.barrier(done))
+    }
+
     /// A single consumer keeps writes FIFO even when a transport suspends.
     /// Encoding a paste and writing input can proceed while the reader
     /// decodes a large snapshot or waits for a layout change.
@@ -272,6 +279,9 @@ actor HerdrControlChannel {
                         line = encoded
                     case .line(let encoded):
                         line = encoded
+                    case .barrier(let reached):
+                        reached()
+                        continue
                     }
                     // Closing may have begun while encoding a large paste.
                     guard writes.withLock({ $0 != nil }) else { return }

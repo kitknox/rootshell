@@ -1915,6 +1915,51 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         directInput.send(data)
     }
 
+    // MARK: - Typing prediction
+
+    /// The link is slow enough that typing prediction should judge typed
+    /// input by the heartbeat (`TSSHPredictionReceipts`) rather than by
+    /// timing. KCP only: over QUIC the heartbeat has a stream of its own.
+    private(set) var predictsByHeartbeat = false
+    private var predictionLinkReadAt: ContinuousClock.Instant?
+    private static let heartbeatAboveMs: Int64 = 400
+    private static let timingBelowMs: Int64 = 250
+
+    /// Typing goes on over this session: keep `predictsByHeartbeat` current.
+    func refreshPredictionLink() {
+        guard let goTransport, goTransport.mode == .kcp, let ref = goTransport.activeTransportRef else {
+            predictsByHeartbeat = false
+            return
+        }
+        guard predictionLinkReadAt.map({ $0.duration(to: .now) >= .seconds(1) }) ?? true else { return }
+        predictionLinkReadAt = .now
+        Task { [weak self] in
+            guard let stats = await TSSHCallGate.shared.transportStats(ref) else { return }
+            guard let self, self.goTransport?.activeTransportRef == ref else { return }
+            if stats.srttMs >= Self.heartbeatAboveMs {
+                self.predictsByHeartbeat = true
+            } else if stats.srttMs <= Self.timingBelowMs {
+                self.predictsByHeartbeat = false
+            }
+        }
+    }
+
+    /// Calls back once all input this session was given so far has been
+    /// written to the transport.
+    func whenInputIsWritten(_ done: @escaping @Sendable () -> Void) {
+        goTransport?.whenSent(done)
+    }
+
+    /// When the newest answered heartbeat was sent (CLOCK_UPTIME_RAW).
+    func lastAnsweredHeartbeat() async -> UInt64? {
+        guard let ref = goTransport?.activeTransportRef else { return nil }
+        let sentMs = await TSSHCallGate.shared.lastActiveTimeMs(ref)
+        guard sentMs > 0 else { return nil }
+        let age = max(0, Int64(Date().timeIntervalSince1970 * 1000) - sentMs)
+        let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        return now - min(UInt64(age) * 1_000_000, now)
+    }
+
     /// Returns a `@Sendable` sink that runs `SSHEscapeFilter` and hands bytes
     /// straight to `TrzszGoTransport`'s FIFO send pipeline without hopping
     /// through `@MainActor`. Used by `TerminalResponsePipeline` for

@@ -7,10 +7,13 @@
 //  the terminal draws typed text before the echo arrives and checks it as
 //  output arrives. Local echoes faster than the cutoff never show, so a local
 //  shell only predicts once something it runs (ssh) adds latency. SSH sessions
-//  report server receipt of typed input (SSHPredictionAckProbe). Everything
-//  else is timed from the echo: tssh runs over UDP with no ordered receipt,
-//  and a pane's keys share its gateway's stream with pastes and other
-//  commands, so no receipt can be tied to one key.
+//  report server receipt of typed input and the arrival of what followed it
+//  (SSHPredictionAckProbe). So do Rex panes, where the server answers each
+//  key and a ping on the block's stream then shows its echo is in. A pane
+//  behind an SSH gateway asks on the gateway's connection just after its key
+//  has left. tssh has its heartbeat, too slow for a fast link: only a slow
+//  one uses it (TSSHPredictionReceipts). Everything else is timed from the
+//  echo.
 //
 
 import Foundation
@@ -29,7 +32,8 @@ extension Ghostty.TerminalView {
     /// enough to call before every input.
     func refreshTypingPrediction() {
         guard let surface else { return }
-        let mode = resolvedTypingPredictionMode
+        let resolved = resolvedTypingPrediction
+        let mode = resolved.mode
         if mode != GHOSTTY_PREDICTION_OFF {
             // The echo round trip above which predictions show. The surface
             // keeps it for a prediction engine it has yet to make.
@@ -44,43 +48,174 @@ extension Ghostty.TerminalView {
                 ghostty_surface_set_prediction_underline(surface, underline)
             }
         }
-        let ackSession = mode == GHOSTTY_PREDICTION_ACKED ? typingPredictionRemoteSession as? CitadelSSHSession : nil
-        guard mode != typingPredictionMode || ackSession !== typingPredictionAckSession
+        let source = mode == GHOSTTY_PREDICTION_ACKED ? resolved.source : .none
+        guard mode != typingPredictionMode || source != typingPredictionSource
             || surface != typingPredictionSurface else { return }
 
-        typingPredictionAckSession?.stopPredictionAck()
-        typingPredictionAckSession = ackSession
-        typingPredictionMode = mode
-        typingPredictionSurface = surface
-        ghostty_surface_set_prediction(surface, mode)
+        stopTypingPredictionReceipts()
+        typingPredictionSource = source
+        if mode != typingPredictionMode || surface != typingPredictionSurface {
+            typingPredictionMode = mode
+            typingPredictionSurface = surface
+            ghostty_surface_set_prediction(surface, mode)
+        }
+        startTypingPredictionReceipts(from: source)
+    }
 
-        typingPredictionAckGeneration &+= 1
-        guard let ackSession else { return }
+    /// Where word of typed input reaching the server comes from. Weak: a
+    /// pane must not keep its gateway's session.
+    struct TypingPredictionSource: Equatable {
+        enum Kind {
+            /// Nowhere, or (Rex) the controller, which reports by itself.
+            case none
+            /// The SSH session's own writes.
+            case typed
+            /// A gateway's SSH connection, asked just after a pane's key left.
+            case gateway
+            /// A tssh transport's heartbeat.
+            case heartbeat
+        }
+        static let none = Self(kind: .none, session: nil)
+        let kind: Kind
+        weak var session: AnyObject?
+
+        static func == (a: Self, b: Self) -> Bool { a.kind == b.kind && a.session === b.session }
+    }
+
+    private func startTypingPredictionReceipts(from source: TypingPredictionSource) {
         let generation = typingPredictionAckGeneration
-        ackSession.startPredictionAck(
-            onAck: { [weak self] sentBefore, rtt in
-                Task { @MainActor [weak self] in
-                    guard let self, self.typingPredictionAckGeneration == generation,
-                          let surface = self.surface else { return }
-                    ghostty_surface_prediction_ack(surface, sentBefore, rtt)
+        let onAck: SSHPredictionAckProbe.AckHandler = { [weak self] receipt in
+            Task { @MainActor [weak self] in
+                guard let self, self.typingPredictionAckGeneration == generation else { return }
+                self.noteTypingPredictionReceived(sentBefore: receipt.receivedBefore, rtt: receipt.rtt)
+                if let echoedBefore = receipt.echoedBefore {
+                    self.noteTypingPredictionEchoed(sentBefore: echoedBefore)
                 }
-            },
-            onFailure: { [weak self, weak ackSession] in
+            }
+        }
+        func onFailure(of ssh: CitadelSSHSession) -> SSHPredictionAckProbe.FailureHandler {
+            { [weak self, weak ssh] in
                 // The server ignores keepalives: time this session instead.
-                Task { @MainActor [weak self, weak ackSession] in
+                Task { @MainActor [weak self, weak ssh] in
                     guard let self, self.typingPredictionAckGeneration == generation else { return }
-                    self.typingPredictionAckFailedSession = ackSession
+                    self.typingPredictionAckFailedSession = ssh
                     self.refreshTypingPrediction()
                 }
             }
-        )
+        }
+        switch source.kind {
+        case .none:
+            break
+        case .typed:
+            guard let ssh = source.session as? CitadelSSHSession else { return }
+            ssh.startPredictionAck(onAck: onAck, onFailure: onFailure(of: ssh))
+        case .gateway:
+            guard let ssh = source.session as? CitadelSSHSession else { return }
+            typingPredictionGatewayProbe = ssh.makePredictionProbe(onAck: onAck, onFailure: onFailure(of: ssh))
+        case .heartbeat:
+            let tssh = source.session as? TrzszSession
+            typingPredictionHeartbeat = TSSHPredictionReceipts(
+                lastAnswered: { [weak tssh] in await tssh?.lastAnsweredHeartbeat() },
+                onReceived: { [weak self] in self?.noteTypingPredictionReceived(sentBefore: $0, rtt: 0) },
+                onEchoed: { [weak self] in self?.noteTypingPredictionEchoed(sentBefore: $0) })
+        }
+    }
+
+    private func stopTypingPredictionReceipts() {
+        if typingPredictionSource.kind == .typed {
+            (typingPredictionSource.session as? CitadelSSHSession)?.stopPredictionAck()
+        }
+        typingPredictionGatewayProbe?.stop()
+        typingPredictionGatewayProbe = nil
+        typingPredictionHeartbeat?.stop()
+        typingPredictionHeartbeat = nil
+        typingPredictionSource = .none
+        typingPredictionReceiptWantedAt = 0
+        typingPredictionEchoedBefore = 0
+        typingPredictionAckGeneration &+= 1
+    }
+
+    /// How long a tmux pane's typed input may take to get through the
+    /// terminal to its gateway's writer. How long it then waits there, behind
+    /// a paste or a stalled link, is that writer's to say.
+    private static let tmuxTypingHandoff: Duration = .milliseconds(50)
+
+    /// Typed input is on its way out on a connection that doesn't report it
+    /// by itself. A key comes out of the response pipe, which knows when
+    /// (`terminalResponseDidSendTypedInput`); what the view sends itself is
+    /// given to the session before this turn is over.
+    private func followTypingPredictionInput(isKey: Bool) {
+        guard typingPredictionGatewayProbe != nil || typingPredictionHeartbeat != nil else { return }
+        // Stamped later than the terminal stamps it for prediction.
+        if tmuxPaneBinding != nil {
+            // Its keys take a way through the terminal that reports nothing.
+            Task { [weak self] in
+                let sentAt = SSHPredictionAckProbe.now()
+                try? await Task.sleep(for: Self.tmuxTypingHandoff)
+                self?.typedInputWasSent(sentBefore: sentAt)
+            }
+        } else if !isKey {
+            let sentAt = SSHPredictionAckProbe.now()
+            guard responseReceiptTracker?.deferIfPipeReceiptsPending(sentBefore: sentAt) != true else { return }
+            Task { [weak self] in self?.typedInputWasSent(sentBefore: sentAt) }
+        }
+    }
+
+    /// The session, or the gateway's, has been given the input typed at or
+    /// before `sentBefore`: find out when it is written, then ask after it.
+    func typedInputWasSent(sentBefore: UInt64) {
+        guard typingPredictionGatewayProbe != nil || typingPredictionHeartbeat != nil else { return }
+        let generation = typingPredictionAckGeneration
+        let probe = typingPredictionGatewayProbe
+        whenTypedInputIsWritten { [weak self] in
+            if let probe {
+                probe.noteSent(sentAt: sentBefore)
+                return
+            }
+            let writtenAt = SSHPredictionAckProbe.now()
+            Task { @MainActor [weak self] in
+                guard let self, self.typingPredictionAckGeneration == generation else { return }
+                self.typingPredictionHeartbeat?.noteInput(sentAt: sentBefore, writtenAt: writtenAt)
+            }
+        }
+    }
+
+    /// Calls back once what this pane has sent so far is written to the
+    /// connection that carries it. Never, if that ends first.
+    private func whenTypedInputIsWritten(_ done: @escaping @Sendable () -> Void) {
+        if isHerdrPane {
+            (session as? HerdrPaneSession)?.whenInputIsForwarded { [weak self] in
+                guard let self else { return }
+                HerdrController.controller(for: self)?.channel?.whenWritten(done)
+            }
+        } else if isHerdrCorePane {
+            (session as? HerdrCorePaneSession)?.whenInputIsForwarded { [weak self] in
+                guard let self else { return }
+                HerdrCoreController.controller(for: self)?.channel?.whenWritten(done)
+            }
+        } else if let ssh = typingPredictionSource.session as? CitadelSSHSession {
+            ssh.whenInputIsWritten(done)
+        } else if let tssh = typingPredictionSource.session as? TrzszSession {
+            tssh.whenInputIsWritten(done)
+        }
+    }
+
+    /// Whether typed input whose judging waits for word from the server has
+    /// not had all of it. Without any, nothing needs to be asked.
+    var awaitsTypingPredictionReceipt: Bool {
+        typingPredictionMode == GHOSTTY_PREDICTION_ACKED
+            && typingPredictionReceiptWantedAt > typingPredictionEchoedBefore
+    }
+
+    private func beginTypingPredictionInput(on surface: ghostty_surface_t) -> Bool {
+        let wantsReceipt = ghostty_surface_prediction_begin_input(surface)
+        if wantsReceipt { typingPredictionReceiptWantedAt = SSHPredictionAckProbe.now() }
+        return wantsReceipt
     }
 
     /// The session is being replaced; drop its predictions.
     func resetTypingPrediction() {
-        typingPredictionAckSession?.stopPredictionAck()
-        typingPredictionAckSession = nil
-        typingPredictionAckGeneration &+= 1
+        stopTypingPredictionReceipts()
         // A surface that never predicted has nothing to drop, and asking
         // would wait on its renderer.
         if let surface, surface == typingPredictionSurface, typingPredictionMode != GHOSTTY_PREDICTION_OFF {
@@ -97,16 +232,20 @@ extension Ghostty.TerminalView {
         refreshTypingPrediction()
         guard typingPredictionMode != GHOSTTY_PREDICTION_OFF, !dictationDelivering,
               !data.isEmpty, let surface else { return }
-        let wantsReceipt = ghostty_surface_prediction_begin_input(surface)
+        let wantsReceipt = beginTypingPredictionInput(on: surface)
         data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             ghostty_surface_prediction_input(surface, base.assumingMemoryBound(to: CChar.self), UInt(data.count))
         }
-        if wantsReceipt, let ackSession = typingPredictionAckSession {
+        guard wantsReceipt else { return }
+        if typingPredictionSource.kind == .typed {
+            guard let ackSession = typingPredictionSource.session as? CitadelSSHSession else { return }
             let sentBefore = SSHPredictionAckProbe.now()
             if responseReceiptTracker?.deferIfPipeReceiptsPending(sentBefore: sentBefore) != true {
                 ackSession.requestPredictionReceipt(sentBefore: sentBefore)
             }
+        } else {
+            followTypingPredictionInput(isKey: false)
         }
     }
 
@@ -116,51 +255,75 @@ extension Ghostty.TerminalView {
     func noteTypingPredictionKey(mayCarryInput: Bool) {
         refreshTypingPrediction()
         guard mayCarryInput, typingPredictionMode != GHOSTTY_PREDICTION_OFF, let surface else { return }
-        _ = ghostty_surface_prediction_begin_input(surface)
+        if beginTypingPredictionInput(on: surface) { followTypingPredictionInput(isKey: true) }
     }
 
-    private var resolvedTypingPredictionMode: ghostty_prediction_mode_e {
+    /// The server has had the input typed at or before `sentBefore`.
+    func noteTypingPredictionReceived(sentBefore: UInt64, rtt: UInt64) {
+        guard typingPredictionMode == GHOSTTY_PREDICTION_ACKED, let surface else { return }
+        ghostty_surface_prediction_ack(surface, sentBefore, rtt)
+    }
+
+    /// The output that followed that input has reached this pane.
+    func noteTypingPredictionEchoed(sentBefore: UInt64) {
+        guard typingPredictionMode == GHOSTTY_PREDICTION_ACKED, let surface else { return }
+        typingPredictionEchoedBefore = max(typingPredictionEchoedBefore, sentBefore)
+        ghostty_surface_prediction_echoed(surface, sentBefore)
+    }
+
+    private var resolvedTypingPrediction: (mode: ghostty_prediction_mode_e, source: TypingPredictionSource) {
         guard SettingsStore.shared.value(Settings.Connections.typingPrediction),
-              !isLiveMultiplexerGateway else { return GHOSTTY_PREDICTION_OFF }
+              !isLiveMultiplexerGateway else { return (GHOSTTY_PREDICTION_OFF, .none) }
         if isRexPane {
-            return typesToLiveRexBlock ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+            return (typesToLiveRexBlock ? GHOSTTY_PREDICTION_ACKED : GHOSTTY_PREDICTION_OFF, .none)
         }
-        if isMultiplexerPane || isHerdrCorePane {
-            return typesThroughLiveGateway ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+        let remote: TerminalSession?
+        let isPane = isMultiplexerPane || isHerdrCorePane
+        if isPane {
+            guard let gateway = liveTypingGateway else { return (GHOSTTY_PREDICTION_OFF, .none) }
+            remote = gateway.typingPredictionRemoteSession
+        } else {
+            remote = typingPredictionRemoteSession
         }
-        guard let remote = typingPredictionRemoteSession else {
-            return typesToLocalShell ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF
+        guard let remote else {
+            // A local shell, or panes a gateway on this device serves.
+            return (isPane || typesToLocalShell ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_OFF, .none)
         }
-        guard remote.isRunning else { return GHOSTTY_PREDICTION_OFF }
+        guard remote.isRunning else { return (GHOSTTY_PREDICTION_OFF, .none) }
         if let ssh = remote as? CitadelSSHSession {
             // Nothing before the connection is up: that's where passwords go.
-            guard ssh.canReportPredictionReceipt else { return GHOSTTY_PREDICTION_OFF }
-            return ssh === typingPredictionAckFailedSession ? GHOSTTY_PREDICTION_DEADLINE : GHOSTTY_PREDICTION_ACKED
+            guard ssh.canReportPredictionReceipt else { return (GHOSTTY_PREDICTION_OFF, .none) }
+            guard ssh !== typingPredictionAckFailedSession else { return (GHOSTTY_PREDICTION_DEADLINE, .none) }
+            return (GHOSTTY_PREDICTION_ACKED, TypingPredictionSource(kind: isPane ? .gateway : .typed, session: ssh))
         }
-        return GHOSTTY_PREDICTION_DEADLINE
+        if let tssh = remote as? TrzszSession {
+            tssh.refreshPredictionLink()
+            if tssh.predictsByHeartbeat { return (GHOSTTY_PREDICTION_ACKED, TypingPredictionSource(kind: .heartbeat, session: tssh)) }
+        }
+        return (GHOSTTY_PREDICTION_DEADLINE, .none)
     }
 
-    /// This pane's keys reach its program through a live gateway. A local
+    /// The live gateway this pane's keys reach their program through. A local
     /// gateway counts: it may be running ssh, and the cutoff hides a fast echo.
-    private var typesThroughLiveGateway: Bool {
+    private var liveTypingGateway: Ghostty.TerminalView? {
         let gateway: Ghostty.TerminalView?
         if let binding = tmuxPaneBinding {
             // The uuid check rejects a reused surface address
             // (id=tmux-stale-parent-surface).
             guard !tmuxPaneRetired, let view = ghosttyApp?.surfaceView(for: binding.parentSurface),
-                  view.uuid == binding.parentUUID, view.tmuxController?.isActive == true else { return false }
+                  view.uuid == binding.parentUUID, view.tmuxController?.isActive == true else { return nil }
             gateway = view
         } else if isHerdrPane {
             // Fallback mode shows the server's own rendering of the pane,
             // which leaves nothing local to predict against.
             guard let pane = session as? HerdrPaneSession, pane.isRunning, pane.attachId != nil,
-                  let controller = HerdrController.controller(for: self), controller.mode == .raw else { return false }
+                  let controller = HerdrController.controller(for: self), controller.mode == .raw else { return nil }
             gateway = controller.gateway
         } else {
-            guard let pane = session as? HerdrCorePaneSession, pane.isRunning, pane.streamChannel != nil else { return false }
+            guard let pane = session as? HerdrCorePaneSession, pane.isRunning, pane.streamChannel != nil else { return nil }
             gateway = HerdrCoreController.controller(for: self)?.gateway
         }
-        return gateway?.session?.isRunning == true
+        return gateway?.session?.isRunning == true ? gateway : nil
     }
 
     /// A shell on this device, with nothing of the app's own in front of it.
@@ -184,9 +347,7 @@ extension Ghostty.TerminalView {
     }
 
     /// This pane shows a Rex block whose stream is live. A server on this Mac
-    /// counts too: its echo still makes several hops. Timed like the other
-    /// panes: a key's answer comes on the control connection and its echo on
-    /// the block's own, so the two are not ordered and no receipt can be used.
+    /// counts too: its echo still makes several hops.
     private var typesToLiveRexBlock: Bool {
         guard let pane = session as? RexPaneSession, pane.isRunning, pane.isStreamLive,
               let controller = RexController.controller(for: self) else { return false }

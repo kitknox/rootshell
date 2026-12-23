@@ -1636,7 +1636,13 @@ extension Ghostty {
         /// Typing prediction state; see TerminalView+TypingPrediction.swift.
         var typingPredictionMode: ghostty_prediction_mode_e = GHOSTTY_PREDICTION_OFF
         var typingPredictionSurface: ghostty_surface_t?
-        weak var typingPredictionAckSession: CitadelSSHSession?
+        var typingPredictionSource: TypingPredictionSource = .none
+        var typingPredictionGatewayProbe: SSHPredictionAckProbe?
+        var typingPredictionHeartbeat: TSSHPredictionReceipts?
+        /// When input last asked for a receipt, and the newest input whose
+        /// echo is known to be in (CLOCK_UPTIME_RAW).
+        var typingPredictionReceiptWantedAt: UInt64 = 0
+        var typingPredictionEchoedBefore: UInt64 = 0
         /// The SSH session whose server ignored keepalives; it uses timing.
         weak var typingPredictionAckFailedSession: CitadelSSHSession?
         /// Bumped per probe so a replaced probe's late callbacks are ignored.

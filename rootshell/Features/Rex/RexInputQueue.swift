@@ -21,12 +21,18 @@ final class RexInputQueue {
         let sessionID: String
         let blockID: String
         var item: RexInputItem
+        /// When it was typed (CLOCK_UPTIME_RAW), on the last item of what was
+        /// typed together: its answer is the answer to all of it.
+        var sentAt: UInt64?
     }
 
     private(set) var channel: RexControlChannel?
     /// Told when bytes could not be delivered, with what was left of them
     /// dropped: a paste's tail is not typed without its head.
     var onWriteFailure: ((Error) -> Void)?
+    /// Told when the server has answered typed input for a block: when that
+    /// was typed, and how long the answer took, in nanoseconds.
+    var onReceived: ((_ blockID: String, _ sentAt: UInt64, _ rtt: UInt64) -> Void)?
     private var queue: [Entry] = []
     private var keysInFlight = 0
     private var writeInFlight = false
@@ -35,15 +41,18 @@ final class RexInputQueue {
     private static let maxQueued = 4096
 
     func enqueue(_ items: [RexInputItem], sessionID: String, blockID: String) {
-        for item in items {
+        let now = Self.now()
+        for (index, item) in items.enumerated() {
+            let sentAt = index == items.count - 1 ? now : nil
             // Bytes waiting behind the same block's bytes travel together.
             if case .write(let data) = item, let last = queue.last, last.blockID == blockID,
                case .write(let waiting) = last.item {
                 queue[queue.count - 1].item = .write(waiting + data)
+                queue[queue.count - 1].sentAt = sentAt
                 continue
             }
             guard queue.count < Self.maxQueued else { break }
-            queue.append(Entry(sessionID: sessionID, blockID: blockID, item: item))
+            queue.append(Entry(sessionID: sessionID, blockID: blockID, item: item, sentAt: sentAt))
         }
         pump()
     }
@@ -108,6 +117,7 @@ final class RexInputQueue {
                 guard let response = channel.sendIfOpen("client.key", request) else { return }
                 queue.removeFirst()
                 keysInFlight += 1
+                let requested = Self.now()
                 Task { [weak self] in
                     do {
                         _ = try await response.value()
@@ -117,11 +127,13 @@ final class RexInputQueue {
                     } catch {}
                     guard let self, self.epoch == epoch else { return }
                     self.keysInFlight -= 1
+                    if let sentAt = next.sentAt { self.onReceived?(next.blockID, sentAt, Self.now() - requested) }
                     self.pump()
                 }
             case .paste, .write:
                 guard keysInFlight == 0 else { return }
                 let response: RexPendingResponse
+                var isWhole = true
                 if case .paste(let text) = next.item {
                     guard let pending = channel.rendererCall("input", RexBlockCall(
                         sessionId: next.sessionID, blockId: next.blockID,
@@ -147,12 +159,16 @@ final class RexInputQueue {
                     response = pending
                     if chunk.count < data.count {
                         queue[0].item = .write(Data(data.dropFirst(chunk.count)))
+                        isWhole = false
                     } else {
                         queue.removeFirst()
                     }
                 } else { return }
                 writeInFlight = true
                 let blockID = next.blockID
+                // Bytes too many for one request are had once the last are.
+                let sentAt = isWhole ? next.sentAt : nil
+                let requested = Self.now()
                 Task { [weak self] in
                     var failure: Error?
                     do {
@@ -163,6 +179,7 @@ final class RexInputQueue {
                     if let failure, case RexError.closed = failure { return }
                     guard let self, self.epoch == epoch else { return }
                     self.writeInFlight = false
+                    if let sentAt { self.onReceived?(blockID, sentAt, Self.now() - requested) }
                     if let failure {
                         // An atomic paste has no unsent tail. Any pending
                         // bytes belong to a separate input operation.
@@ -174,6 +191,8 @@ final class RexInputQueue {
             }
         }
     }
+
+    private static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
 
     /// The leading part of `data` that fits one request. A byte can take six
     /// characters once it is escaped in JSON, and the request carries its

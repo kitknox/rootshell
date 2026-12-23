@@ -123,8 +123,14 @@ actor HerdrCoreChannel {
     private var readerTask: Task<Void, Never>?
     private var writerTask: Task<Void, Never>?
 
-    private let writes: OSAllocatedUnfairLock<AsyncStream<Data>.Continuation?>
-    private var writeStream: AsyncStream<Data>?
+    private enum Write: Sendable {
+        case frame(Data)
+        /// Not a write: told once all before it are written.
+        case barrier(@Sendable () -> Void)
+    }
+
+    private let writes: OSAllocatedUnfairLock<AsyncStream<Write>.Continuation?>
+    private var writeStream: AsyncStream<Write>?
     private var isOpen: Bool { writes.withLock { $0 != nil } }
 
     private(set) var hello: HerdrCore.HelloResult?
@@ -132,7 +138,7 @@ actor HerdrCoreChannel {
     init(pipe: AsyncBytePipe, onClosed: @escaping @Sendable (Error?) -> Void) {
         self.pipe = pipe
         self.onClosed = onClosed
-        let (stream, continuation) = AsyncStream.makeStream(of: Data.self)
+        let (stream, continuation) = AsyncStream.makeStream(of: Write.self)
         writeStream = stream
         writes = OSAllocatedUnfairLock(initialState: continuation)
     }
@@ -340,7 +346,12 @@ actor HerdrCoreChannel {
 
     /// FIFO with every other write; callable from any executor.
     nonisolated func send(_ frame: Data) {
-        writes.withLock { $0 }?.yield(frame)
+        writes.withLock { $0 }?.yield(.frame(frame))
+    }
+
+    /// Calls back once everything sent so far is written to the transport.
+    nonisolated func whenWritten(_ done: @escaping @Sendable () -> Void) {
+        writes.withLock { $0 }?.yield(.barrier(done))
     }
 
     private func startWriter() {
@@ -348,8 +359,11 @@ actor HerdrCoreChannel {
         writeStream = nil
         writerTask = Task.detached(priority: .userInitiated) { [weak self, pipe] in
             do {
-                for await frame in stream {
-                    try await pipe.write(frame)
+                for await write in stream {
+                    switch write {
+                    case .frame(let frame): try await pipe.write(frame)
+                    case .barrier(let reached): reached()
+                    }
                 }
             } catch {
                 await self?.shutdown(error: error, notifyOwner: true)

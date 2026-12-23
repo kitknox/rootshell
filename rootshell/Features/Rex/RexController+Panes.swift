@@ -172,6 +172,8 @@ extension RexController {
             streamGridDidChange(session, cols: cols, rows: rows, ownedHere: owner != nil && owner == clientID, hold: hold)
         case .childExited:
             break
+        case .echoed(let sentBefore):
+            paneViews[blockID]?.noteTypingPredictionEchoed(sentBefore: sentBefore)
         case .ended(let message):
             blockStreams.removeValue(forKey: blockID)
             session.isStreamLive = false

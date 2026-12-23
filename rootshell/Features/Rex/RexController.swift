@@ -304,6 +304,12 @@ final class RexController {
         self.serverName = endpoint.displayName
         self.serverKind = endpoint.serverKind
         prompts.window = { [weak self] in self?.presentationWindow }
+        input.onReceived = { [weak self] blockID, sentAt, rtt in
+            guard let self, let view = self.paneViews[blockID], view.awaitsTypingPredictionReceipt,
+                  let stream = self.blockStreams[blockID] else { return }
+            view.noteTypingPredictionReceived(sentBefore: sentAt, rtt: rtt)
+            stream.inputReceived(sentAt)
+        }
         input.onWriteFailure = { [weak self] error in
             self?.lastActionError = String(
                 localized: "Some input did not reach the server: \(Self.describe(error))",

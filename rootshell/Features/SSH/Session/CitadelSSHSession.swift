@@ -875,6 +875,28 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         directInput.setPredictionProbe(SSHPredictionAckProbe(client: client, onAck: onAck, onFailure: onFailure))
     }
 
+    /// Calls back once all input this session was given so far has been
+    /// written to the connection.
+    func whenInputIsWritten(_ done: @escaping @Sendable () -> Void) {
+        directInput.whenWritten(done)
+    }
+
+    /// A probe for input that reaches this connection some other way than
+    /// this session's own writes. The caller reports it with `noteSent`.
+    func makePredictionProbe(
+        onAck: @escaping SSHPredictionAckProbe.AckHandler,
+        onFailure: @escaping SSHPredictionAckProbe.FailureHandler
+    ) -> SSHPredictionAckProbe? {
+        guard let client else { return nil }
+        // The caller may outlive this connection and must not keep it.
+        let loop = client.eventLoop
+        return SSHPredictionAckProbe(
+            sendKeepalive: { [weak client] in
+                client?.keepaliveReply() ?? loop.makeFailedFuture(ChannelError.ioOnClosedChannel)
+            },
+            onAck: onAck, onFailure: onFailure)
+    }
+
     func stopPredictionAck() {
         directInput.setPredictionProbe(nil)
     }
@@ -1882,6 +1904,8 @@ nonisolated final class CitadelSSHDirectInputState: @unchecked Sendable {
         var sink: StdinSink?
         /// Set while typing prediction wants server receipts for writes.
         var predictionProbe: SSHPredictionAckProbe?
+        /// The newest write; done once it and all before it left the channel.
+        var lastWritten: EventLoopFuture<Void>?
         /// Timestamp of the latest `@MainActor` typed input awaiting a direct write receipt.
         var mainActorReceiptSentBefore: UInt64?
         let escapeFilter = SSHEscapeFilter()
@@ -1942,7 +1966,16 @@ nonisolated final class CitadelSSHDirectInputState: @unchecked Sendable {
     }
 
     func setSink(_ sink: StdinSink?) {
-        state.withLock { $0.sink = sink }
+        state.withLock {
+            $0.sink = sink
+            $0.lastWritten = nil
+        }
+    }
+
+    /// Calls back once all input given to `send` so far has left the channel.
+    func whenWritten(_ done: @escaping @Sendable () -> Void) {
+        guard let written = state.withLock({ $0.lastWritten }) else { return done() }
+        written.whenComplete { _ in done() }
     }
 
     func resetEscapeFilter() {
@@ -1997,12 +2030,9 @@ nonisolated final class CitadelSSHDirectInputState: @unchecked Sendable {
             if !filtered.isEmpty {
                 var buffer = ByteBufferAllocator().buffer(capacity: filtered.count)
                 buffer.writeBytes(filtered)
-                if let sentAt = carrySentBefore, let probe = s.predictionProbe {
-                    if let written = sink.write(buffer, true) {
-                        probeAction = .write(probe: probe, sentAt: sentAt, written: written)
-                    }
-                } else {
-                    _ = sink.write(buffer, false)
+                s.lastWritten = sink.write(buffer, true)
+                if let sentAt = carrySentBefore, let probe = s.predictionProbe, let written = s.lastWritten {
+                    probeAction = .write(probe: probe, sentAt: sentAt, written: written)
                 }
             } else if let sentAt = carrySentBefore, let probe = s.predictionProbe {
                 probeAction = .localConsume(probe: probe, sentAt: sentAt)

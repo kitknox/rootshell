@@ -212,6 +212,7 @@ extension Ghostty.TerminalView {
     var terminalResponseReadQueue: DispatchQueue { readQueue }
     var terminalResponseTmuxGatewayOwnerKey: Int { tmuxGatewayOwnerKey }
     var terminalResponseHasTmuxController: Bool { tmuxController != nil }
+    func terminalResponseDidSendTypedInput(sentBefore: UInt64) { typedInputWasSent(sentBefore: sentBefore) }
 
     /// Only tssh has a surviving remote PTY, so only its terminals save the
     /// full restoration snapshot beside the scrollback.

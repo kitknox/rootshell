@@ -595,6 +595,7 @@ final class HerdrPaneSession: TerminalSession {
     /// so a reply split across two pipe reads is reassembled before it is
     /// classified; the unfinished tail waits for the next read or 50 ms.
     func sendResponse(_ data: Data) {
+        defer { settleForwarding() }
         responseCarryFlush?.cancel()
         responseCarryFlush = nil
         var pending = responseCarry + data
@@ -610,6 +611,7 @@ final class HerdrPaneSession: TerminalSession {
                 let held = self.responseCarry
                 self.responseCarry = Data()
                 self.controller?.sendInput(from: self, held, automaticReply: false)
+                self.settleForwarding()
             }
         }
         guard !pending.isEmpty else { return }
@@ -635,6 +637,23 @@ final class HerdrPaneSession: TerminalSession {
     }
 
     private static let maxResponseCarryBytes = 64 * 1024
+
+    /// Waiting for input held in `responseCarry` to be sent on.
+    private var forwardingWaiters: [@MainActor () -> Void] = []
+
+    /// Calls back once all this session was given so far is with the
+    /// controller, held input included.
+    func whenInputIsForwarded(_ done: @escaping @MainActor () -> Void) {
+        forwardingWaiters.append(done)
+        settleForwarding()
+    }
+
+    private func settleForwarding() {
+        guard responseCarry.isEmpty, !forwardingWaiters.isEmpty else { return }
+        let waiters = forwardingWaiters
+        forwardingWaiters = []
+        for waiter in waiters { waiter() }
+    }
 
     func setSize(_ size: TerminalPTY.TerminalSize) throws {
         controller?.paneGridDidChange(self, rows: Int(size.rows), cols: Int(size.cols))

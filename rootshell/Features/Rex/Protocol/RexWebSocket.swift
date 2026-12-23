@@ -34,6 +34,10 @@ nonisolated protocol RexSocket: AnyObject, Sendable {
     /// Waits until the message is written; false once nothing can be sent.
     func sendWritten(binary: Data) async -> Bool
     func sendPing()
+    /// Sends a ping and calls back once its answer is read, which is after
+    /// `receive` has returned every message the server sent before it.
+    /// Never called if the connection ends first.
+    func ping(answered: @escaping @Sendable () -> Void)
     /// Sends a close frame once; 1000 tells the server the client is done.
     func close(code: UInt16)
     /// Drops the connection without a close frame, as a lost link would.
@@ -54,6 +58,9 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
 
     private let pipe: AsyncBytePipe
     private let maxMessageBytes: Int
+    /// Pongs that came between the parts of a message, called back once that
+    /// message has been taken. Reader only.
+    private var answeredWithin: [@Sendable () -> Void] = []
     /// Bytes read from the pipe and not yet consumed. Reader only.
     private var buffer: Data
     /// A frame, and who waits for it to reach the pipe.
@@ -65,6 +72,8 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
     private let outbound: AsyncStream<Outbound>.Continuation
     private let writer: Task<Void, Never>
     private let closeSent = OSAllocatedUnfairLock(initialState: false)
+    /// Pings waiting for their answer, by the number they carry.
+    private let pings = OSAllocatedUnfairLock<(next: UInt64, waiting: [Data: @Sendable () -> Void])>(initialState: (0, [:]))
     /// Uptime of the last frame of any kind from the peer.
     private let lastInbound = OSAllocatedUnfairLock(initialState: ProcessInfo.processInfo.systemUptime)
 
@@ -174,6 +183,16 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
     func send(binary: Data) { enqueue(.binary, binary) }
     func sendPing() { enqueue(.ping, Data()) }
 
+    func ping(answered: @escaping @Sendable () -> Void) {
+        let payload = pings.withLock { state in
+            state.next += 1
+            let payload = Data(String(state.next).utf8)
+            state.waiting[payload] = answered
+            return payload
+        }
+        enqueue(.ping, payload)
+    }
+
     /// Sends a close frame once and ends the writer after it.
     func close(code: UInt16) {
         let first = closeSent.withLock { sent in
@@ -244,7 +263,7 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
 
     // MARK: - Receiving
 
-    /// Pings are answered and pongs skipped here.
+    /// Pings and pongs are handled here.
     func receive() async throws -> RexWebSocketMessage {
         do {
             return try await receiveMessage()
@@ -264,6 +283,11 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
     }
 
     private func receiveMessage() async throws -> RexWebSocketMessage {
+        // Asking for the next message means the last one is dealt with.
+        let answered = answeredWithin
+        answeredWithin = []
+        for answer in answered { answer() }
+
         var parts = Data()
         var kind: Opcode?
         while true {
@@ -273,7 +297,8 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
             case .ping:
                 enqueue(.pong, payload)
             case .pong:
-                break
+                guard let answer = pings.withLock({ $0.waiting.removeValue(forKey: payload) }) else { break }
+                if kind == nil { answer() } else { answeredWithin.append(answer) }
             case .close:
                 let code = payload.count >= 2 ? UInt16(payload[payload.startIndex]) << 8 | UInt16(payload[payload.startIndex + 1]) : 1005
                 let reason = payload.count > 2 ? String(decoding: payload.dropFirst(2), as: UTF8.self) : ""

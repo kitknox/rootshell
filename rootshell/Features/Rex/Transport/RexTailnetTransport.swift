@@ -5,8 +5,11 @@
 //  Reaching a Rex server at its HTTPS address on a tailnet, which is what
 //  the server's pairing QR code holds. The server knows the device by its
 //  tailnet identity, so there is nothing to exchange: being on the tailnet
-//  is the pairing. The system opens each WebSocket (TLS and all), through
-//  the in-app tailnet engine when that is what carries the host.
+//  is the pairing. The system opens each connection (TLS and all), through
+//  the in-app tailnet engine when that is what carries the host. The
+//  WebSocket on it is the app's own: the system's calls back for a pong
+//  whatever messages are still unread, and typing prediction needs to know
+//  that the output ahead of one has been read.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -22,188 +25,89 @@ nonisolated struct RexTailnetTransport: RexTransport {
     let base: URL
     let isRemote = true
 
+    /// A block's first message is its whole screen and scrollback.
+    private static let maxMessageBytes = 64 << 20
+
+    private static func parameters(proxy: ProxyConfiguration?) -> NWParameters {
+        let tls = NWProtocolTLS.Options()
+        // An HTTP/2 server would otherwise be free to pick that.
+        sec_protocol_options_add_tls_application_protocol(tls.securityProtocolOptions, "http/1.1")
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let parameters = NWParameters(tls: tls, tcp: tcp)
+        if let proxy {
+            let context = NWParameters.PrivacyContext(description: "rex-tailnet")
+            context.proxyConfigurations = [proxy]
+            parameters.setPrivacyContext(context)
+        }
+        return parameters
+    }
+
     func openSocket(path: String, subprotocol: String) async throws -> any RexSocket {
-        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false),
-              let host = components.host, !host.isEmpty else {
+        guard let components = URLComponents(url: base, resolvingAgainstBaseURL: false),
+              let host = components.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), !host.isEmpty else {
             throw RexError.malformed("tailnet address")
         }
-        components.scheme = "wss"
-        components.path = path
-        guard let url = components.url else { throw RexError.malformed("tailnet address") }
-
+        let port = UInt16(clamping: components.port ?? 443)
         // The in-app engine has no network interface: what it carries goes
         // through its local proxy. Anything else is the system's to route.
         var proxy: ProxyConfiguration?
         if await TailnetDialer.route(host) != nil {
             let info = try await TailnetGo.startProxy()
-            guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: info.port)) else {
+            guard let proxyPort = NWEndpoint.Port(rawValue: UInt16(clamping: info.port)) else {
                 throw RexError.malformed("tailnet proxy")
             }
-            let configuration = ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: port))
+            let configuration = ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: proxyPort))
             configuration.applyCredential(username: info.user, password: info.pass)
             proxy = configuration
         }
-        return try await RexURLSessionSocket.connect(url: url, subprotocol: subprotocol, proxy: proxy)
-    }
-}
-
-/// A WebSocket the system carries.
-nonisolated final class RexURLSessionSocket: RexSocket, @unchecked Sendable {
-    private enum Outbound {
-        /// `written` hears whether the message left.
-        case message(URLSessionWebSocketTask.Message, written: CheckedContinuation<Bool, Never>? = nil)
-        case ping
-    }
-
-    private let session: URLSession
-    private let task: URLSessionWebSocketTask
-    private let outbound: AsyncStream<Outbound>.Continuation
-    private let lastInbound = OSAllocatedUnfairLock(initialState: ProcessInfo.processInfo.systemUptime)
-
-    /// A block's first message is its whole screen and scrollback.
-    private static let maxMessageBytes = 64 << 20
-
-    static func connect(url: URL, subprotocol: String, proxy: ProxyConfiguration?) async throws -> RexURLSessionSocket {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 20
-        configuration.waitsForConnectivity = false
-        if let proxy { configuration.proxyConfigurations = [proxy] }
-        let opening = Opening()
-        let session = URLSession(configuration: configuration, delegate: opening, delegateQueue: nil)
-        let task = session.webSocketTask(with: url, protocols: [subprotocol])
-        task.maximumMessageSize = maxMessageBytes
+        let pipe = NWConnectionBytePipe(host: host, port: port, using: Self.parameters(proxy: proxy))
+        let name = host.contains(":") ? "[\(host)]" : host
+        let authority = port == 443 ? name : "\(name):\(port)"
         do {
-            try await withTaskCancellationHandler {
-                try await opening.wait(starting: task)
-            } onCancel: {
-                task.cancel()
-            }
-        } catch {
-            session.invalidateAndCancel()
-            throw error
-        }
-        return RexURLSessionSocket(session: session, task: task)
-    }
-
-    private init(session: URLSession, task: URLSessionWebSocketTask) {
-        self.session = session
-        self.task = task
-        let (stream, continuation) = AsyncStream<Outbound>.makeStream()
-        outbound = continuation
-        let lastInbound = self.lastInbound
-        let socket = task
-        // One writer, so messages leave in the order they were given. After
-        // a failed send the rest are dropped, but their waiters still hear.
-        Task {
-            var failed = false
-            for await item in stream {
-                switch item {
-                case .message(let message, let written):
-                    if !failed {
-                        do { try await socket.send(message) } catch { failed = true }
-                    }
-                    written?.resume(returning: !failed)
-                case .ping:
-                    guard !failed else { continue }
-                    socket.sendPing { error in
-                        if error == nil { lastInbound.withLock { $0 = ProcessInfo.processInfo.systemUptime } }
-                    }
+            return try await withTaskCancellationHandler {
+                try await withTimeout(seconds: 20) {
+                    try await pipe.open()
+                    return try await RexWebSocket.connect(
+                        pipe: pipe, host: authority, path: path, subprotocol: subprotocol,
+                        maxMessageBytes: Self.maxMessageBytes)
                 }
-            }
-        }
-    }
-
-    func send(text: Data) {
-        outbound.yield(.message(.string(String(decoding: text, as: UTF8.self))))
-    }
-
-    func send(binary: Data) {
-        outbound.yield(.message(.data(binary)))
-    }
-
-    func sendWritten(binary: Data) async -> Bool {
-        await withCheckedContinuation { continuation in
-            if case .terminated = outbound.yield(.message(.data(binary), written: continuation)) {
-                continuation.resume(returning: false)
-            }
-        }
-    }
-
-    func sendPing() {
-        outbound.yield(.ping)
-    }
-
-    func close(code: UInt16) {
-        outbound.finish()
-        task.cancel(with: URLSessionWebSocketTask.CloseCode(rawValue: Int(code)) ?? .normalClosure, reason: nil)
-        session.finishTasksAndInvalidate()
-    }
-
-    func abort() {
-        outbound.finish()
-        task.cancel()
-        session.invalidateAndCancel()
-    }
-
-    func receive() async throws -> RexWebSocketMessage {
-        do {
-            let message = try await task.receive()
-            lastInbound.withLock { $0 = ProcessInfo.processInfo.systemUptime }
-            switch message {
-            case .string(let text): return .text(Data(text.utf8))
-            case .data(let data): return .binary(data)
-            @unknown default: return .binary(Data())
+            } onCancel: {
+                Task { await pipe.close() }
             }
         } catch {
-            // The server's reason for closing, when it gave one; otherwise
-            // the connection was lost.
-            let code = task.closeCode.rawValue
-            let reason = task.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? ""
-            throw RexWebSocketError.closed(code: code > 0 ? UInt16(clamping: code) : 1006, reason: reason)
-        }
-    }
-
-    var secondsSinceInbound: TimeInterval {
-        ProcessInfo.processInfo.systemUptime - lastInbound.withLock { $0 }
-    }
-
-    /// Waits for the handshake: the task opening, or failing with what the
-    /// server answered.
-    private final class Opening: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
-        private let continuation = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: nil)
-
-        func wait(starting task: URLSessionWebSocketTask) async throws {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                self.continuation.withLock { $0 = continuation }
-                task.resume()
-            }
-        }
-
-        private func finish(_ result: Result<Void, Error>) {
-            continuation.withLock { continuation in
-                let waiting = continuation
-                continuation = nil
-                return waiting
-            }?.resume(with: result)
-        }
-
-        func urlSession(
-            _ session: URLSession,
-            webSocketTask: URLSessionWebSocketTask,
-            didOpenWithProtocol protocol: String?
-        ) {
-            finish(.success(()))
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            if let status = (task.response as? HTTPURLResponse)?.statusCode, status != 101 {
-                finish(.failure(RexError.refused(status: status, message: String(
+            await pipe.close()
+            if case RexError.refused(let status, _) = error {
+                throw RexError.refused(status: status, message: String(
                     localized: "The server refused this device (\(status)). Its owner decides which tailnet devices may connect.",
-                    comment: "Rex tailnet connection refused"))))
-            } else {
-                finish(.failure(error ?? RexError.closed))
+                    comment: "Rex tailnet connection refused"))
             }
+            throw Self.readable(error)
         }
+    }
+
+    /// The network's own errors are codes; these are shown to the user.
+    private static func readable(_ error: any Error) -> any Error {
+        let message: String
+        switch error {
+        case NWError.dns:
+            message = String(localized: "The server's address could not be found.", comment: "Rex tailnet connection failed")
+        case NWError.tls:
+            message = String(localized: "A secure connection to the server could not be made.", comment: "Rex tailnet connection failed")
+        case NWError.posix(.ECONNREFUSED):
+            message = String(localized: "The server is not accepting connections.", comment: "Rex tailnet connection failed")
+        case is NWError:
+            message = String(localized: "The server could not be reached.", comment: "Rex tailnet connection failed")
+        case is TimeoutError:
+            message = String(localized: "The server did not answer in time.", comment: "Rex tailnet connection failed")
+        default:
+            return error
+        }
+        return Unreachable(errorDescription: message)
+    }
+
+    private struct Unreachable: LocalizedError {
+        let errorDescription: String?
     }
 }
 

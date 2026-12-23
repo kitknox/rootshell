@@ -20,6 +20,9 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
         case live(cols: Int, rows: Int, hold: Int?)
         case resized(cols: Int, rows: Int, owner: String?, hold: Int?)
         case childExited(code: Int)
+        /// The pane has read the output that followed typed input the server
+        /// had by this time.
+        case echoed(sentBefore: UInt64)
         /// The block closed, or its stream cannot be had.
         case ended(String?)
     }
@@ -49,6 +52,10 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
     private struct State {
         var stopped = false
         var stream: RexDataStream?
+        /// The newest typed input the server has had, and what the ping now
+        /// out will prove the echo of. See `inputReceived`.
+        var received: UInt64 = 0
+        var proving: UInt64?
     }
 
     /// The surface a snapshot's screen went into. Its scrollback goes only
@@ -111,6 +118,41 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
 
     private var isStopped: Bool { state.withLock { $0.stopped } }
 
+    // MARK: - Typed input
+
+    /// The server has had the typed input sent at or before `sentAt`. Its
+    /// answer came on another connection, so it says nothing of the echo; a
+    /// ping sent on this one now is answered behind it. One is out at a time.
+    func inputReceived(_ sentAt: UInt64) {
+        let stream = state.withLock { state -> RexDataStream? in
+            guard sentAt > state.received else { return nil }
+            state.received = sentAt
+            guard state.proving == nil, let stream = state.stream else { return nil }
+            state.proving = sentAt
+            return stream
+        }
+        if let stream { prove(sentAt, on: stream) }
+    }
+
+    private func prove(_ sentAt: UInt64, on stream: RexDataStream) {
+        stream.ping { [weak self, weak stream] in
+            guard let self, let stream else { return }
+            let (current, next) = self.state.withLock { state -> (Bool, UInt64?) in
+                guard state.stream === stream, state.proving == sentAt else { return (false, nil) }
+                state.proving = state.received > sentAt ? state.received : nil
+                return (true, state.proving)
+            }
+            guard current else { return }
+            if let next { self.prove(next, on: stream) }
+            Task {
+                // Output written for a new size waits for the pane to get there.
+                await self.output.waitUntilReleased()
+                await self.settled()
+                self.emit(.echoed(sentBefore: sentAt))
+            }
+        }
+    }
+
     private func run(first: String?) async {
         var nextTicket = first
         // `received` counts every byte the socket delivered, including what
@@ -164,16 +206,19 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
                 }
                 // Checked and cleared together: a stream that was stopped
                 // while it connected must not clear what its successor holds.
-                let accepted = state.withLock { state -> Bool in
-                    guard !state.stopped else { return false }
+                let (accepted, unproven) = state.withLock { state -> (Bool, UInt64?) in
+                    guard !state.stopped else { return (false, nil) }
                     state.stream = stream
                     if startsOver { output.reset() }
-                    return true
+                    // A ping out on the connection this replaces is lost.
+                    if state.proving != nil { state.proving = state.received }
+                    return (true, state.proving)
                 }
                 guard accepted else {
                     stream.drop()
                     return
                 }
+                if let unproven { prove(unproven, on: stream) }
                 // A stream has proved itself once its snapshot is in: one the
                 // socket cannot carry fails the same way every time, resumed
                 // or not.

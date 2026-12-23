@@ -1138,6 +1138,11 @@ final class TrzszGoTransport: NSObject {
         }
     }
 
+    /// Calls back once all input given to `send` so far has been written.
+    nonisolated func whenSent(_ done: @escaping @Sendable () -> Void) {
+        sendQueue.async(execute: done)
+    }
+
     private func reportWriteError(_ error: Error, for session: TSSHSessionRef) {
         guard sessionRef == session else { return }
         delegate?.transport(self, didEncounterError: error)

@@ -106,6 +106,12 @@ nonisolated final class RexDataStream: @unchecked Sendable {
         }
     }
 
+    /// Calls back once everything the server had sent when it got this has
+    /// been returned by `next`.
+    func ping(answered: @escaping @Sendable () -> Void) {
+        socket.ping(answered: answered)
+    }
+
     // MARK: - Bytes streams
 
     /// The next piece of a `rex.data.bytes.v1` stream: empty when the server
