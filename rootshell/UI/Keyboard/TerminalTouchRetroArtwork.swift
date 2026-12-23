@@ -70,18 +70,14 @@ enum TerminalTouchRetroArtwork {
                 face = selected ? accent : (pressed ? glass.mix(accent, 0.16) : glass)
                 preferred = selected ? glass : accent
             case .beigeBox:
+                // Pearl keys, pebble gray around them; a dark theme turns the room lights down.
                 accent = RGB(0.36, 0.34, 0.31)
-                let beige = RGB(0.87, 0.84, 0.76)
-                if dark {
-                    // Dimmed so the alphas don't glare against a dark terminal.
-                    let plastic = utility ? RGB(0.34, 0.33, 0.31) : beige.mix(.black, 0.28)
-                    face = selected ? RGB(0.93, 0.91, 0.85) : plastic.mix(theme.base, 0.15)
-                } else {
-                    let plastic = utility ? RGB(0.50, 0.49, 0.46) : beige
-                    face = selected ? RGB(0.24, 0.23, 0.22) : plastic.mix(theme.base, 0.1)
-                }
-                if pressed { face = face.mix(.black, 0.06) }
-                preferred = face.luminance < 0.3 ? RGB(0.93, 0.91, 0.85) : RGB(0.15, 0.14, 0.13)
+                detail = TerminalTouchRetroArtwork.beigeGlow(theme)
+                let plastic = dark ? (utility ? RGB(0.33, 0.312, 0.28) : RGB(0.735, 0.69, 0.605))
+                    : (utility ? RGB(0.655, 0.64, 0.60) : RGB(0.905, 0.88, 0.805))
+                // A held modifier is a lamp key, lit from inside.
+                face = selected ? RGB(1.0, 0.74, 0.30) : plastic.mix(theme.base, 0.06)
+                preferred = face.luminance < 0.2 ? RGB(0.90, 0.88, 0.82) : RGB(0.13, 0.12, 0.11)
             case .neonGrid:
                 let tone: Neon.Tone = primary ? .primary : (utility ? .utility : .letter)
                 let tube = Neon.tube(tone, dark: dark)
@@ -187,15 +183,11 @@ enum TerminalTouchRetroArtwork {
         }
     }
 
-    /// The Beige Box cap face sits above its skirt; legends follow the face.
-    static func legendOffset(role: Role, design: Design, pressed: Bool) -> CGFloat {
-        design == .beigeBox && role != .preview ? -(skirtDepth(role: role, pressed: pressed) / 2) : 0
+    /// The Beige Box cap's face sits above the middle of its skirt; legends follow the face.
+    static func legendOffset(size: CGSize, role: Role, design: Design) -> CGFloat {
+        design == .beigeBox ? -BeigeShape(size: size, role: role).lift : 0
     }
-    private static func skirtDepth(role: Role, pressed: Bool) -> CGFloat {
-        pressed ? 1.2 : (role == .toolbar ? 2 : 3.5)
-    }
-
-    private static let cache: NSCache<NSString, UIImage> = {
+    static let cache: NSCache<NSString, UIImage> = {
         let value = NSCache<NSString, UIImage>()
         value.countLimit = 200
         value.totalCostLimit = 16 * 1024 * 1024
@@ -219,10 +211,14 @@ enum TerminalTouchRetroArtwork {
 
     // MARK: - Keycaps
 
-    static func cap(size: CGSize, scale: CGFloat, material: Material, role: Role, pressed: Bool) -> UIImage? {
+    static func cap(size: CGSize, scale: CGFloat, material: Material, role: Role, pressed: Bool,
+                    pose: BeigePose = BeigePose()) -> UIImage? {
         guard size.width.isFinite, size.height.isFinite, size.width > 6, size.height > 6,
               scale.isFinite, scale > 0 else { return nil }
         let size = CGSize(width: ceil(size.width * scale) / scale, height: ceil(size.height * scale) / scale)
+        if material.design == .beigeBox, !material.highContrast {
+            return beigeImage(beigeCapJob(size: size, scale: scale, material: material, role: role, pose: pose))
+        }
         let imageSize = CGSize(width: size.width + padding * 2, height: size.height + padding * 2)
         return image("retro-cap/\(material.key)/\(role.rawValue)/\(pressed)", size: imageSize, scale: scale) { c in
             let rect = CGRect(origin: CGPoint(x: padding, y: padding), size: size)
@@ -257,32 +253,16 @@ enum TerminalTouchRetroArtwork {
                      width: material.highContrast ? 1.5 : 1)
     }
 
+    /// High Contrast's flat, outlined cap; the lit one is `beigeCapJob`.
     private static func beigeCap(_ c: CGContext, rect: CGRect, radius: CGFloat, material: Material, role: Role, pressed: Bool) {
-        let depth = role == .preview ? 0 : skirtDepth(role: role, pressed: pressed)
+        let shape = BeigeShape(size: rect.size, role: role)
         let skirt = UIBezierPath(roundedRect: rect, cornerRadius: radius)
-        c.saveGState()
-        c.setShadow(offset: CGSize(width: 0, height: 1), blur: pressed ? 0.8 : 1.6,
-                    color: UIColor.black.withAlphaComponent(0.35).cgColor)
-        material.face.mix(.black, 0.26).ui.setFill(); skirt.fill()
-        c.restoreGState()
-        c.saveGState(); skirt.addClip()
-        vertical(c, colors: [material.face.mix(.black, 0.12).ui, material.face.mix(.black, 0.32).ui], rect: rect)
-        c.restoreGState()
-        // A narrower top face over a flared skirt reads as a tall cylindrical cap.
-        let side: CGFloat = role == .toolbar ? 1.5 : 2.5
-        let top = CGRect(x: rect.minX + side, y: rect.minY + 1, width: rect.width - side * 2,
-                         height: max(1, rect.height - 1 - depth - side))
-        let face = UIBezierPath(roundedRect: top, cornerRadius: max(1, radius - 1))
-        c.saveGState(); face.addClip()
-        let minimum = material.highContrast ? 7.0 : 4.5
-        vertical(c, colors: [material.face.lit(toward: .white, amount: 0.05, ink: material.ink, minimum: minimum).ui,
-                             material.face.ui,
-                             material.face.lit(toward: .black, amount: 0.05, ink: material.ink, minimum: minimum).ui], rect: top)
-        c.restoreGState()
-        Brass.line(c, from: CGPoint(x: top.minX + radius, y: top.minY + 0.5), to: CGPoint(x: top.maxX - radius, y: top.minY + 0.5),
-                   color: UIColor.white.withAlphaComponent(0.45), width: 0.6)
-        Brass.stroke(c, path: skirt, color: material.highContrast ? material.ink.ui : UIColor.black.withAlphaComponent(0.4),
-                     width: material.highContrast ? 1 : 0.5)
+        material.face.mix(.black, 0.3).ui.setFill(); skirt.fill()
+        let depth = pressed ? shape.front - shape.travel : shape.front
+        let top = CGRect(x: rect.minX + shape.side, y: rect.minY + shape.back, width: rect.width - shape.side * 2,
+                         height: max(1, rect.height - shape.back - depth))
+        material.face.ui.setFill(); UIBezierPath(roundedRect: top, cornerRadius: radius).fill()
+        Brass.stroke(c, path: UIBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: radius), color: material.ink.ui, width: 1)
     }
 
     private static func circuitCap(_ c: CGContext, rect: CGRect, radius: CGFloat, material: Material, role: Role, pressed: Bool) {
@@ -344,8 +324,11 @@ enum TerminalTouchRetroArtwork {
 
     // MARK: - Beds
 
-    static func bed(size: CGSize, scale: CGFloat, design: Design, accent: RGB, rows: [CGRect], theme: Theme,
+    static func bed(size: CGSize, scale: CGFloat, design: Design, accent: RGB, rows: [CGRect], wells: [CGRect] = [], theme: Theme,
                     solid: Bool, highContrast: Bool) -> UIImage? {
+        if design == .beigeBox, !highContrast {
+            return beigeImage(beigeCaseJob(size: size, scale: scale, top: rows.first?.minY ?? 0, wells: wells, theme: theme))
+        }
         let geometry = rows.map { "\($0.minX),\($0.minY),\($0.width),\($0.height)" }.joined(separator: ";")
         let key = "retro-bed/\(design.rawValue)/\(accent.cacheKey)/\(geometry)/\(theme.cacheKey)/\(solid)/\(highContrast)"
         let dark = theme.dark
@@ -368,24 +351,7 @@ enum TerminalTouchRetroArtwork {
                 radial(c, center: CGPoint(x: bounds.midX, y: bounds.midY), radius: max(size.width, size.height) * 0.75,
                        colors: [UIColor.clear, UIColor.black.withAlphaComponent(0.45)])
             case .beigeBox:
-                let shell = dark ? theme.base.mix(RGB(0.30, 0.29, 0.27), 0.6) : theme.base.mix(RGB(0.80, 0.78, 0.71), 0.7)
-                Brass.fill(c, rect: bounds, radius: 0, color: shell.ui.withAlphaComponent(alpha))
-                guard !highContrast else { return }
-                // Deterministic speckle for textured plastic, identical on every render.
-                var seed: UInt32 = 0x9E37_79B9
-                for _ in 0..<Int(min(2400, size.width * size.height / 60)) {
-                    seed = seed &* 1_664_525 &+ 1_013_904_223
-                    let x = CGFloat(seed >> 16 & 0xFFFF) / 65535 * size.width
-                    seed = seed &* 1_664_525 &+ 1_013_904_223
-                    let y = CGFloat(seed >> 16 & 0xFFFF) / 65535 * size.height
-                    let light = seed & 1 == 0
-                    Brass.fill(c, rect: CGRect(x: x, y: y, width: 0.8, height: 0.8), radius: 0,
-                               color: (light ? UIColor.white : UIColor.black).withAlphaComponent(0.05))
-                }
-                for band in rows.dropFirst() {
-                    Brass.line(c, from: CGPoint(x: band.minX, y: band.minY + 0.5), to: CGPoint(x: band.maxX, y: band.minY + 0.5),
-                               color: UIColor.black.withAlphaComponent(0.08), width: 1)
-                }
+                Brass.fill(c, rect: bounds, radius: 0, color: beigeShell(theme).ui)
             case .neonGrid:
                 neonBed(c, size: size, scale: scale, rows: rows, theme: theme, alpha: alpha, highContrast: highContrast)
             case .circuitBoard:

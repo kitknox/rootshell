@@ -1450,8 +1450,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         for cap in controls + toolbarMiddleButtons.map(\.keycap) {
             configureToolbarSurface(for: cap)
         }
-        (controls + rows.flatMap { $0 }).forEach { $0.palette = keycapPalette }
-        (drawerButtons + allToolbarRowButtons).forEach { $0.updatePalette(keycapPalette) }
+        renderBeigeCaps {
+            (controls + rows.flatMap { $0 }).forEach { $0.palette = keycapPalette }
+            (drawerButtons + allToolbarRowButtons).forEach { $0.updatePalette(keycapPalette) }
+        }
         refreshWritingAssistance()
         rebuildToolbarDrawers()
         updateModifierAppearance()
@@ -1589,10 +1591,57 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let lights = design == .neonGrid
             ? rows.flatMap { $0 }.filter { !$0.isHidden }.compactMap { ($0 as? TerminalTouchRetroKeycap)?.floorLight } : []
         backdrop.configure(design: design, palette: palette, rows: styleBackdropBands, keys: lights,
+                           wells: design == .beigeBox ? beigeWells : [],
                            active: window != nil && !isHidden && !effectsSuspended)
         for case let cap as TerminalTouchRetroKeycap in allKeycaps {
             cap.backdrop = backdrop
         }
+        if design == .beigeBox { lightBeigeCaps(over: backdrop) }
+    }
+
+    /// Where Beige Box's case opens around the keys. Keys that scroll share one
+    /// opening the size of what they scroll in.
+    private var beigeWells: [CGRect] {
+        func footprints(_ caps: [TerminalTouchKeycap]) -> [CGRect] {
+            caps.filter { !$0.isHidden }.compactMap { ($0 as? TerminalTouchRetroKeycap)?.footprint }
+        }
+        func strip(_ row: UIScrollView) -> CGRect {
+            var frame = row.frame
+            frame.size.width = min(frame.width, row.contentSize.width)
+            return frame.insetBy(dx: 1.25, dy: 4)
+        }
+        var openings: [[CGRect]] = []
+        if !clearsToolbarBand {
+            openings += toolbarDrawerRows.map { [strip($0)] }
+            openings.append(footprints(controls) + (toolbarMiddleRow.map { [strip($0)] } ?? []))
+        }
+        if drawerOpen, !isToolbarOnly {
+            openings += drawer.contentSize.height > drawer.bounds.height + 1 ? [[drawer.frame]]
+                : [drawerButtons.map { $0.frame.offsetBy(dx: drawer.frame.minX, dy: drawer.frame.minY) }]
+        }
+        return TerminalTouchRetroArtwork.beigeWells(openings + rows.map(footprints))
+    }
+
+    /// Sets each cap for its place under the lamp, then renders all of them at once.
+    private func lightBeigeCaps(over backdrop: UIView) {
+        let scale = traitCollection.displayScale, dark = palette.map { !$0.isLight } ?? (traitCollection.userInterfaceStyle == .dark)
+        for case let cap as TerminalTouchRetroKeycap in controls + rows.flatMap({ $0 }) {
+            let center = CGPoint(x: cap.frame.midX, y: cap.frame.midY)
+            cap.lean = TerminalTouchRetroArtwork.beigeLean(x: center.x, width: bounds.width, scale: scale)
+            cap.dim = TerminalTouchRetroArtwork.beigeDim(at: center, in: bounds.size, dark: dark)
+        }
+        renderBeigeCaps {
+            backdrop.layoutIfNeeded()
+            (controls + rows.flatMap { $0 }).forEach { $0.layoutIfNeeded() }
+            (drawerButtons + allToolbarRowButtons).forEach { $0.layoutIfNeeded() }
+        }
+    }
+
+    /// Beige Box surfaces that `update` leaves without an image share one trip to the GPU.
+    private func renderBeigeCaps(_ update: () -> Void) {
+        guard TerminalTouchRetroArtwork.beigeBatch(update) else { return }
+        allKeycaps.forEach { $0.updateColor() }
+        retroBackdrop?.setNeedsLayout()
     }
 
     /// Glass, ours or UIKit's, is behind the keys: an effect keeps it visible.

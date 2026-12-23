@@ -109,6 +109,8 @@ class TerminalTouchKeycap: UIView {
     }
 
     private var badge: UILabel?
+    /// The badge's distance from the plate's right and bottom edges.
+    var badgeInset: CGSize { CGSize(width: 8, height: 3) }
 
     /// A small muted tag pinned to the plate's bottom-right corner, like the
     /// language code on Space. Callers refresh it after `updateColor()`.
@@ -131,8 +133,8 @@ class TerminalTouchKeycap: UIView {
         badge.textColor = label.textColor.withAlphaComponent(0.45)
         badge.sizeToFit()
         // Flexible left/top margins keep it in the corner as the plate resizes.
-        badge.frame.origin = CGPoint(x: plate.bounds.width - badge.frame.width - 8,
-                                     y: plate.bounds.height - badge.frame.height - 3)
+        badge.frame.origin = CGPoint(x: plate.bounds.width - badge.frame.width - badgeInset.width,
+                                     y: plate.bounds.height - badge.frame.height - badgeInset.height)
     }
     func updateColor() {}
     func finishVisualTransition() {}

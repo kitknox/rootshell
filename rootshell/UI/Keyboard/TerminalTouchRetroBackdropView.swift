@@ -3,8 +3,8 @@ import UIKit
 import QuartzCore
 
 /// One noninteractive bed per keyboard for the retro styles. Neon Grid's floor
-/// scrolls and its horizon flares only while typing coasts down; Circuit Board
-/// pulses are Core Animation.
+/// scrolls and its horizon flares only while typing coasts down; Circuit Board's
+/// pulses and Beige Box's activity light are Core Animation.
 @MainActor
 final class TerminalTouchRetroBackdropView: UIView {
     private typealias Art = TerminalTouchRetroArtwork
@@ -22,6 +22,7 @@ final class TerminalTouchRetroBackdropView: UIView {
         let scale: CGFloat
         let rows: [CGRect]
         let keys: [Art.KeyLight]
+        let wells: [CGRect]
         let design: Art.Design
         let accent: Art.RGB
         let theme: Art.Theme
@@ -40,12 +41,15 @@ final class TerminalTouchRetroBackdropView: UIView {
     private let horizonLine = CAGradientLayer()
     private let flare = CALayer()
     private var pulses: [CALayer] = []
+    /// Beige Box's activity light, which flickers with the keys like a disk at work.
+    private let activity = CALayer()
     private var nextPulse = 0
     private var prepared: Prepared?
     private var design = Art.Design.phosphor
     private var palette: TerminalTouchKeyboardPalette?
     private var rowBands: [CGRect] = []
     private var keyLights: [Art.KeyLight] = []
+    private var wells: [CGRect] = []
     private var active = false
     private var link: CADisplayLink?
     private let clockTarget = ClockTarget()
@@ -80,6 +84,8 @@ final class TerminalTouchRetroBackdropView: UIView {
         horizonLine.locations = [0, 0.3, 0.5, 0.7, 1]
         layer.addSublayer(horizonLine)
         layer.addSublayer(flare)
+        activity.opacity = 0
+        layer.addSublayer(activity)
         clockTarget.owner = self
         registerForTraitChanges([UITraitDisplayScale.self, UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) {
             (self: TerminalTouchRetroBackdropView, _: UITraitCollection) in self.setNeedsLayout()
@@ -87,13 +93,15 @@ final class TerminalTouchRetroBackdropView: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// `keys` are the typing keys that light the floor under Neon Grid.
+    /// `keys` are the typing keys that light the floor under Neon Grid; `wells`
+    /// are the openings the keys stand in on Beige Box.
     func configure(design: TerminalTouchRetroArtwork.Design, palette: TerminalTouchKeyboardPalette?, rows: [CGRect],
-                   keys: [TerminalTouchRetroArtwork.KeyLight] = [], active: Bool) {
+                   keys: [TerminalTouchRetroArtwork.KeyLight] = [], wells: [CGRect] = [], active: Bool) {
         self.design = design
         self.palette = palette
         rowBands = rows.filter { !$0.isEmpty && !$0.isNull && !$0.isInfinite }
         keyLights = design == .neonGrid ? keys.filter { !$0.rect.isEmpty && !$0.rect.isNull && !$0.rect.isInfinite } : []
+        self.wells = wells
         self.active = active
         if !active || !motionAllowed { stopClock() }
         setNeedsLayout()
@@ -126,7 +134,7 @@ final class TerminalTouchRetroBackdropView: UIView {
         case .neonGrid: Art.Neon.pink(dark: theme.dark)
         case .beigeBox: Art.RGB(0.36, 0.34, 0.31)
         }
-        let next = Prepared(size: bounds.size, scale: scale, rows: rowBands, keys: keyLights, design: design, accent: accent, theme: theme,
+        let next = Prepared(size: bounds.size, scale: scale, rows: rowBands, keys: keyLights, wells: wells, design: design, accent: accent, theme: theme,
                             solid: UIAccessibility.isReduceTransparencyEnabled, highContrast: highContrast)
         guard prepared != next, bounds.width > 1, bounds.height > 1 else { return }
         prepared = next
@@ -141,7 +149,17 @@ final class TerminalTouchRetroBackdropView: UIView {
         visibleBandMask.path = visible.cgPath
         bed.frame = bounds
         bed.image = Art.bed(size: bounds.size, scale: scale, design: design, accent: accent, rows: rowBands,
-                            theme: theme, solid: next.solid, highContrast: next.highContrast)
+                            wells: wells, theme: theme, solid: next.solid, highContrast: next.highContrast)
+        // Still without its image, the next layout asks again.
+        if design == .beigeBox, bed.image == nil { prepared = nil }
+        activity.isHidden = true
+        if design == .beigeBox, !next.highContrast, let lights = Art.BeigeTrim(size: bounds.size, wells: wells).lights {
+            activity.isHidden = false
+            activity.contents = Art.beigeActivityLight(scale: scale)?.cgImage
+            activity.contentsScale = scale
+            activity.bounds = CGRect(x: 0, y: 0, width: 28, height: 24)
+            activity.position = CGPoint(x: lights.x, y: lights.y + 4)
+        }
         let neon = design == .neonGrid && !next.highContrast
         for layer in [sun, gridSpokes, gridRungs, haze.layer, horizonLine, flare] { layer.isHidden = !neon }
         if neon {
@@ -198,7 +216,9 @@ final class TerminalTouchRetroBackdropView: UIView {
             startClock()
         case .circuitBoard:
             firePulse(from: rect)
-        case .phosphor, .beigeBox:
+        case .beigeBox:
+            flickerActivity()
+        case .phosphor:
             break
         }
     }
@@ -206,6 +226,18 @@ final class TerminalTouchRetroBackdropView: UIView {
     func resetContactFeedback() {
         stopClock()
         pulses.forEach { $0.removeAllAnimations(); $0.opacity = 0 }
+        activity.removeAllAnimations()
+    }
+
+    // MARK: Beige Box
+
+    private func flickerActivity() {
+        guard !activity.isHidden else { return }
+        let flicker = CAKeyframeAnimation(keyPath: "opacity")
+        flicker.values = [1, 0.25, 0.9, 0.9, 0]
+        flicker.keyTimes = [0, 0.25, 0.4, 0.6, 1]
+        flicker.duration = 0.22
+        activity.add(flicker, forKey: "retro.activity")
     }
 
     // MARK: Circuit Board
