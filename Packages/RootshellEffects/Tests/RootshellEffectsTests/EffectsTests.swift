@@ -116,6 +116,75 @@ struct EffectsTests {
         #expect(force.bandFx == 0 && force.bandFy == 0)
     }
 
+    @Test func butterflySettingsRoundTrip() {
+        let effect = ButterfliesEffect()
+        effect.decodeConfiguration(["colorMode": "fieldGuide", "visitFrequency": "rare", "perchingEnabled": false, "speed": 1.2])
+        let restored = ButterfliesEffect()
+        restored.decodeConfiguration(effect.encodeConfiguration())
+        #expect(restored.colorMode == .fieldGuide)
+        #expect(restored.visitFrequency == .rare)
+        #expect(restored.perchingEnabled == false)
+        #expect(restored.speed == 1.2)
+        // A mode from a newer version leaves the current one alone.
+        restored.decodeConfiguration(["colorMode": "unheard-of"])
+        #expect(restored.colorMode == .fieldGuide)
+    }
+
+    /// The shaders read these structs by offset.
+    @Test func butterflyUniformsMatchTheShaders() {
+        #expect(MemoryLayout<ButterflyPlanUniforms>.stride == 80)
+        #expect(MemoryLayout<ButterflyPigmentUniforms>.stride == 112)
+        #expect(MemoryLayout<ButterflyTileUniforms>.stride == 144)
+        #expect(MemoryLayout<ButterflyUniforms>.stride == 256)
+        #expect(MemoryLayout<ButterflyFlowerUniforms>.stride == 240)
+        #expect(MemoryLayout<ButterflyStrand>.stride == 64)
+        #expect(MemoryLayout<ButterflyMote>.stride == 32)
+        #expect(MemoryLayout<ButterflyHair>.stride == 32)
+    }
+
+    @Test(arguments: [CGSize(width: 393, height: 740), CGSize(width: 340, height: 180), CGSize(width: 1400, height: 900)], [true, false])
+    func butterflyVisitsStaySmoothAndEnd(view: CGSize, calm: Bool) {
+        for seed in UInt64(0)..<8 {
+            let flock = ButterflyFlock(seed: seed)
+            let conditions = ButterflyFlock.Conditions(size: view, floor: view.height, calm: calm)
+            let guests = [ButterflySpecies.monarch, .blue].map { ButterflyFlock.Guest(species: $0, pigments: .natural($0)) }
+            flock.invite(.init(guests: guests, flower: (.cosmos, .one, .one)), conditions)
+            var time = 0.0, landed = false, farthest = 0.0, widest: Float = 0
+            var last: [Int: (place: SIMD2<Double>, turn: simd_quatf)] = [:]
+            while !flock.isEmpty, time < 300 {
+                flock.advance(1 / 60, conditions)
+                time += 1 / 60
+                for visitor in flock.visitors where visitor.isAbroad {
+                    landed = landed || visitor.touchdown
+                    if let before = last[visitor.id] {
+                        farthest = max(farthest, simd_distance(before.place, visitor.position))
+                        let angle = (visitor.pose.turn * before.turn.inverse).angle
+                        widest = max(widest, min(angle, 2 * .pi - angle))
+                    }
+                    last[visitor.id] = (visitor.position, visitor.pose.turn)
+                }
+            }
+            // Points and radians in one frame: no jumps, no snapping round.
+            #expect(farthest < 9)
+            #expect(widest < 0.15)
+            #expect(flock.isEmpty)
+            #expect(landed)
+        }
+    }
+
+    @Test func butterfliesKeepTheirFlowerClearOfText() {
+        for seed in UInt64(0)..<40 {
+            let flock = ButterflyFlock(seed: seed)
+            var field = TextAvoidanceField()
+            field.isValid = true
+            // Text fills the left two thirds, all the way down.
+            field.bands = [CGRect(x: 0, y: 0, width: 660, height: 700)]
+            let conditions = ButterflyFlock.Conditions(size: CGSize(width: 1000, height: 700), floor: 700, field: field)
+            flock.invite(.init(guests: [.init(species: .monarch, pigments: .natural(.monarch))], flower: (.aster, .one, .one)), conditions)
+            if let flower = flock.flower { #expect(flower.stem(width: 1000, floor: 700).foot.x > 660) }
+        }
+    }
+
     @Test func persistedCloseEffectNames() {
         #expect(TabCloseEffect(rawValue: "shattered-glass") == .glass)
         #expect(TabCloseEffect(rawValue: "crt-power-off") == .crt)

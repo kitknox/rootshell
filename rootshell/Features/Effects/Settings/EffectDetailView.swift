@@ -954,7 +954,7 @@ private struct ButterfliesSettingsSection: View {
             )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Wing Flutter")
-                    Text("Rapid wing beats in flight. Turn off for calm, less distracting gliding")
+                    Text("Rapid wing beats in flight. Turn off for slow strokes and long, calm glides")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -967,7 +967,7 @@ private struct ButterfliesSettingsSection: View {
             )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Perching")
-                    Text("Butterflies sometimes pause to rest")
+                    Text("A wildflower sometimes blooms for a butterfly to rest on")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -999,7 +999,16 @@ private struct ButterfliesSettingsSection: View {
             }
             .themedRow()
 
-            if effect.colorMode == .themeAdaptive {
+            if effect.colorMode == .fieldGuide {
+                HStack {
+                    Image(systemName: "info.circle")
+                        .foregroundColor(.secondary)
+                    Text("Seven real species in their natural colors")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .themedRow()
+            } else if effect.colorMode == .themeAdaptive {
                 HStack {
                     Image(systemName: "info.circle")
                         .foregroundColor(.secondary)

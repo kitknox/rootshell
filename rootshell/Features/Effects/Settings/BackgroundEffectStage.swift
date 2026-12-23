@@ -466,6 +466,7 @@ struct EffectPreviewSurface: View {
         Group {
             if let butterflies = effect.asEffect(ButterfliesEffect.self) {
                 ButterfliesView(effect: butterflies, previewMode: true)
+                    .blendMode(butterflies.isLightBackground ? .multiply : .plusLighter)
             } else if let jellyfish = effect.asEffect(JellyfishEffect.self) {
                 JellyfishView(effect: jellyfish, previewMode: true)
                     .blendMode(jellyfish.isLightBackground ? .multiply : .plusLighter)

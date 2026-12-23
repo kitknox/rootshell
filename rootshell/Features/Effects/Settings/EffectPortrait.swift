@@ -186,22 +186,31 @@ nonisolated enum EffectPortrait {
         g.fill(Path(r), with: .color(p.background.color()))
         g.fill(Path(r), with: .radialGradient(Gradient(colors: [p.magenta.color(0.14), .clear]),
                                               center: point(r, 0.7, 0.3), startRadius: 0, endRadius: r.width * 0.7))
-        let colors = [p.blue, PreviewRGB(1, 0.7, 0.43), p.magenta]
-        for b in 0..<3 {
+        let kinds: [(wings: ButterflySilhouette, color: PreviewRGB)] = [
+            (.morpho, p.blue), (.monarch, PreviewRGB(0.98, 0.55, 0.18)), (.swallowtail, p.magenta),
+        ]
+        let edge = p.isLight ? PreviewRGB(0.12, 0.10, 0.10) : p.background.mix(PreviewRGB(0.05, 0.04, 0.06), 0.7)
+        for (b, kind) in kinds.enumerated() {
             let fb = Double(b)
-            let progress = (t * 0.05 + fb * 0.33).truncatingRemainder(dividingBy: 1)
-            let center = CGPoint(x: r.minX + (progress * 1.2 - 0.1) * r.width,
-                                 y: r.minY + r.height * (0.3 + fb * 0.2) + sin(progress * 9 + fb) * r.height * 0.07)
-            let flap = abs(sin(t * 7 + fb)) * 0.75 + 0.25
-            let s = 6 * k
+            let progress = (t * 0.03 + fb * 0.33 + 0.18).truncatingRemainder(dividingBy: 1)
+            let bearing = 0.45 + 0.35 * cos(progress * 9 + fb)
+            // Slow strokes, foreshortened as the wings rise.
+            let flap = 0.62 + 0.38 * cos(t * 2.2 + fb * 2)
             var wings = g
-            wings.translateBy(x: center.x, y: center.y)
-            wings.scaleBy(x: flap, y: 1)
-            let color = colors[b].color(0.9)
-            wings.fill(Path(ellipseIn: CGRect(x: -s * 1.2, y: -s * 0.75, width: s * 1.2, height: s * 0.9)), with: .color(color))
-            wings.fill(Path(ellipseIn: CGRect(x: 0, y: -s * 0.75, width: s * 1.2, height: s * 0.9)), with: .color(color))
-            wings.fill(Path(ellipseIn: CGRect(x: -s * 0.75, y: s * 0.05, width: s * 0.7, height: s * 0.6)), with: .color(color))
-            wings.fill(Path(ellipseIn: CGRect(x: s * 0.05, y: s * 0.05, width: s * 0.7, height: s * 0.6)), with: .color(color))
+            wings.translateBy(x: r.minX + (progress * 1.3 - 0.15) * r.width,
+                              y: r.minY + r.height * (0.28 + fb * 0.23) + sin(progress * 9 + fb) * r.height * 0.07)
+            wings.rotate(by: .radians(bearing))
+            wings.scaleBy(x: 21 * k, y: 21 * k)
+            for side in [-1.0, 1.0] {
+                var wing = wings
+                wing.scaleBy(x: side * flap, y: 1)
+                for path in [kind.wings.hindwing, kind.wings.forewing] {
+                    wing.fill(path, with: .radialGradient(Gradient(colors: [kind.color.color(0.75), kind.color.color()]),
+                                                          center: .zero, startRadius: 0, endRadius: 0.8))
+                    wing.stroke(path, with: .color(edge.color()), lineWidth: 0.07)
+                }
+            }
+            wings.fill(Path(ellipseIn: CGRect(x: -0.055, y: -0.2, width: 0.11, height: 0.62)), with: .color(edge.color()))
         }
     }
 
