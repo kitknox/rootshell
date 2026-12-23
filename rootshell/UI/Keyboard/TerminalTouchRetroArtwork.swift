@@ -194,17 +194,30 @@ enum TerminalTouchRetroArtwork {
         return value
     }()
 
-    static func image(_ key: String, size: CGSize, scale: CGFloat, draw: (CGContext) -> Void) -> UIImage? {
+    /// Drawn in sRGB, or in `space` when a style wants more color than that.
+    static func image(_ key: String, size: CGSize, scale: CGFloat, space: CGColorSpace? = nil, draw: (CGContext) -> Void) -> UIImage? {
         guard size.width.isFinite, size.height.isFinite, scale.isFinite, scale > 0,
               size.width > 1, size.height > 1, size.width * scale <= 8192, size.height * scale <= 8192,
               size.width * size.height * scale * scale <= 4_194_304 else { return nil }
         let cacheKey = "\(key)/\(size.width)/\(size.height)/\(scale)" as NSString
         if let existing = cache.object(forKey: cacheKey) { return existing }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = false
-        format.preferredRange = .standard
-        let result = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }
+        let result: UIImage
+        if let space {
+            let width = Int((size.width * scale).rounded()), height = Int((size.height * scale).rounded())
+            guard let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            else { return nil }
+            c.translateBy(x: 0, y: CGFloat(height)); c.scaleBy(x: scale, y: -scale)
+            draw(c)
+            guard let image = c.makeImage() else { return nil }
+            result = UIImage(cgImage: image, scale: scale, orientation: .up)
+        } else {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            format.opaque = false
+            format.preferredRange = .standard
+            result = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }
+        }
         cache.setObject(result, forKey: cacheKey, cost: result.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
         return result
     }
@@ -220,7 +233,8 @@ enum TerminalTouchRetroArtwork {
             return beigeImage(beigeCapJob(size: size, scale: scale, material: material, role: role, pose: pose))
         }
         let imageSize = CGSize(width: size.width + padding * 2, height: size.height + padding * 2)
-        return image("retro-cap/\(material.key)/\(role.rawValue)/\(pressed)", size: imageSize, scale: scale) { c in
+        return image("retro-cap/\(material.key)/\(role.rawValue)/\(pressed)", size: imageSize, scale: scale,
+                     space: material.design == .neonGrid ? neonSpace : nil) { c in
             let rect = CGRect(origin: CGPoint(x: padding, y: padding), size: size)
             let r = radius(size: size, role: role, design: material.design)
             switch material.design {
@@ -353,7 +367,9 @@ enum TerminalTouchRetroArtwork {
             case .beigeBox:
                 Brass.fill(c, rect: bounds, radius: 0, color: beigeShell(theme).ui)
             case .neonGrid:
-                neonBed(c, size: size, scale: scale, rows: rows, theme: theme, alpha: alpha, highContrast: highContrast)
+                // The world itself is a NeonGridScene; this is the bare floor for when it can't be shown.
+                Brass.fill(c, rect: bounds, radius: 0, color: theme.base.mix(dark ? RGB(0.03, 0.014, 0.075) : RGB(0.965, 0.94, 1.0),
+                                                                             dark ? 0.8 : 0.72).ui.withAlphaComponent(alpha))
             case .circuitBoard:
                 let board = Board(theme)
                 Brass.fill(c, rect: bounds, radius: 0, color: board.mask.ui.withAlphaComponent(alpha))
@@ -361,11 +377,6 @@ enum TerminalTouchRetroArtwork {
                 circuitTraces(c, size: size, rows: rows, board: board)
             }
         }
-    }
-
-    static func neonHorizon(rows: [CGRect], height: CGFloat) -> CGFloat {
-        guard let toolbar = rows.first else { return height * 0.3 }
-        return rows.count > 1 ? toolbar.maxY : max(1, toolbar.maxY * 0.8)
     }
 
     /// Copper under the mask: differential-pair buses along each row gap, with

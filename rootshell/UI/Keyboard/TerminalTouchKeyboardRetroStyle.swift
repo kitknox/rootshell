@@ -92,7 +92,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
             guard pressed != oldValue else { return }
             applyState()
             animateContact()
-            if pressed { backdrop?.strike(from: self) }
+            if pressed { backdrop?.strike(from: self) } else { backdrop?.lift(self) }
         }
     }
 
