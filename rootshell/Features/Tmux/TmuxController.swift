@@ -2063,35 +2063,34 @@ final class TmuxController {
     /// across config reloads, so a delta would drift when the base changes.
     private var windowFontSize: [Int: Double] = [:]
 
-    func changeFontSize(windowId: Int, delta: Int) {
-        guard delta != 0, let ghosttyApp else { return }
-        let base = windowFontSize[windowId] ?? FontManager.shared.currentFontSize
-        let next = min(max(base + Double(delta), 1), 255)
-        let effectiveDelta = Int((next - base).rounded())
-        guard effectiveDelta != 0 else { return }
-        windowFontSize[windowId] = next
-        windowTabs[windowId]?.tmuxFontSizeOverride = next
-        for view in paneViews.values
-        where view.tmuxPaneBinding?.windowId == windowId {
-            if let surface = view.surface {
-                ghosttyApp.changeFontSize(surface: surface, delta: effectiveDelta)
-            }
-        }
+    /// `completion` runs once every pane has the size.
+    func setFontSize(windowId: Int, points: Double, completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+        windowFontSize[windowId] = points
+        windowTabs[windowId]?.tmuxFontSizeOverride = points
+        applyFontSize(points, toWindow: windowId, completion: completion)
     }
 
     /// Not `reset_font_size`: that restores each pane's own creation size.
     func resetFontSize(windowId: Int) {
-        guard let ghosttyApp, let current = windowFontSize[windowId] else { return }
+        guard windowFontSize[windowId] != nil else { return }
         windowFontSize[windowId] = nil
         windowTabs[windowId]?.tmuxFontSizeOverride = nil
-        let delta = Int((FontManager.shared.currentFontSize - current).rounded())
-        guard delta != 0 else { return }
-        for view in paneViews.values
-        where view.tmuxPaneBinding?.windowId == windowId {
-            if let surface = view.surface {
-                ghosttyApp.changeFontSize(surface: surface, delta: delta)
-            }
+        applyFontSize(FontManager.shared.currentFontSize, toWindow: windowId)
+    }
+
+    private func applyFontSize(
+        _ points: Double, toWindow windowId: Int, completion: (@MainActor @Sendable (Bool) -> Void)? = nil
+    ) {
+        let surfaces = paneViews.values
+            .filter { $0.tmuxPaneBinding?.windowId == windowId }
+            .compactMap(\.surface)
+        guard let ghosttyApp, let last = surfaces.last else {
+            completion?(false)
+            return
         }
+        // Applied in order, so the last pane's completion covers them all.
+        for surface in surfaces.dropLast() { ghosttyApp.setFontSize(surface: surface, points: points) }
+        ghosttyApp.setFontSize(surface: last, points: points, completion: completion)
     }
 
     func overrideFontSize(forWindowId windowId: Int) -> Double? {
@@ -3872,53 +3871,87 @@ extension Ghostty.TerminalView {
         sendTmuxCommand("clear-history -t %\(binding.paneId)\n", to: binding.parentSurface)
     }
 
-    /// Non-tmux surfaces only; records the absolute size for restoration.
+    /// The size this pane's text is drawn at.
     @MainActor
-    func changeLocalFontSize(delta: Int) {
-        guard delta != 0, let surface, let ghosttyApp else { return }
-        let base = fontSizeOverride ?? FontManager.shared.currentFontSize
-        let next = min(max(base + Double(delta), 1), 255)
-        let effectiveDelta = Int((next - base).rounded())
-        guard effectiveDelta != 0 else { return }
-        fontSizeOverride = next
-        ghosttyApp.changeFontSize(surface: surface, delta: effectiveDelta)
+    var displayedFontSize: Double {
+        if let (controller, windowId) = tmuxFontTarget {
+            return controller.overrideFontSize(forWindowId: windowId) ?? FontManager.shared.currentFontSize
+        }
+        return rexTargetFitFontSize ?? fontSizeOverride ?? FontManager.shared.currentFontSize
+    }
+
+    /// One key press: 5%, or `points` when the binding names an amount.
+    @MainActor
+    func stepFontSize(larger: Bool, points: Double? = nil) {
+        guard surface != nil, ghosttyApp != nil else { return }
+        setPaneFontSize(TerminalFontZoom.stepped(displayedFontSize, larger: larger, points: points))
+        updatePTYSizeAfterFontChange()
+    }
+
+    /// Sizes this pane, or its whole tmux window together, and records the
+    /// size for restoration. `completion` runs once the change is applied.
+    @MainActor
+    func setPaneFontSize(_ points: Double, completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+        guard points != displayedFontSize, let surface, let ghosttyApp else {
+            completion?(false)
+            return
+        }
+        if let (controller, windowId) = tmuxFontTarget {
+            controller.setFontSize(windowId: windowId, points: points, completion: completion)
+            return
+        }
+        if let fit = rexTargetFitFontSize {
+            // Another client's grid caps the text here: it can only shrink.
+            guard points < fit else {
+                completion?(false)
+                return
+            }
+            fontSizeOverride = points
+            endRexFontFit()
+        } else {
+            fontSizeOverride = points
+        }
+        ghosttyApp.setFontSize(surface: surface, points: points, completion: completion)
     }
 
     @MainActor
-    func resetLocalFontSize() {
+    func resetPaneFontSize() {
         guard let surface, let ghosttyApp else { return }
-        fontSizeOverride = nil
-        ghosttyApp.resetFontSize(surface: surface)
+        if let (controller, windowId) = tmuxFontTarget {
+            controller.resetFontSize(windowId: windowId)
+        } else {
+            fontSizeOverride = nil
+            endRexFontFit()
+            ghosttyApp.resetFontSize(surface: surface)
+        }
+        updatePTYSizeAfterFontChange()
     }
 
-    /// New surfaces start at the global size, so step by `override - currentGlobal`.
+    /// Ghostty recalculates the grid off the main thread.
+    @MainActor
+    private func updatePTYSizeAfterFontChange() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            self?.updatePTYSize()
+        }
+    }
+
+    /// New surfaces start at the global size.
     @MainActor
     func applyRestoredFontSizeOverrideIfNeeded() {
-        guard let target = fontSizeOverride else { return }
-        let delta = Int((target - FontManager.shared.currentFontSize).rounded())
-        guard delta != 0, let surface, let ghosttyApp else { return }
-        ghosttyApp.changeFontSize(surface: surface, delta: delta)
+        guard let target = fontSizeOverride, target != FontManager.shared.currentFontSize,
+              let surface, let ghosttyApp else { return }
+        ghosttyApp.setFontSize(surface: surface, points: target)
     }
 
-    /// Changes every pane of this tmux window together. False for non-tmux views.
+    /// The tmux window whose panes share one size. Nil for non-tmux views.
     @MainActor
-    func applyTmuxWindowFontSize(delta: Int) -> Bool {
+    private var tmuxFontTarget: (controller: TmuxController, windowId: Int)? {
         guard isTmuxPane, let binding = tmuxPaneBinding,
               let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
               controller.isActive
-        else { return false }
-        controller.changeFontSize(windowId: binding.windowId, delta: delta)
-        return true
-    }
-
-    @MainActor
-    func resetTmuxWindowFontSize() -> Bool {
-        guard isTmuxPane, let binding = tmuxPaneBinding,
-              let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
-              controller.isActive
-        else { return false }
-        controller.resetFontSize(windowId: binding.windowId)
-        return true
+        else { return nil }
+        return (controller, binding.windowId)
     }
 
     /// Queues a newline-terminated command on the gateway's FIFO; the core copies it.

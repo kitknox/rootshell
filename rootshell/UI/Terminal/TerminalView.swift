@@ -1422,8 +1422,7 @@ extension Ghostty {
         lazy var selectionFeedbackGenerator = UISelectionFeedbackGenerator()
         #endif
 
-        /// Tracks accumulated scale for discrete font size stepping
-        var pinchScaleAnchor: CGFloat = 1.0
+        var fontPinch = TerminalFontPinch()
         /// Hosting controller for the dimension overlay SwiftUI view
         var dimensionOverlayHost: UIHostingController<DimensionOverlayView>?
         var dimensionOverlayCenterY: NSLayoutConstraint?
@@ -5935,7 +5934,8 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         // Clear the framebuffer cache to force a full resize, which will:
         // 1. Call ghostty_surface_set_size() to recalculate the grid
         // 2. Call updatePTYSize() to notify the PTY/shell of new dimensions
-        surfaceController.invalidateCachedSize()
+        // A font change too small to alter the cells has nothing to report.
+        surfaceController.invalidateCachedSize(keepingSentGrid: !metricsChanged)
         sizeDidChange(bounds.size)
 
         // A tmux pane has no PTY, so updatePTYSize is a no-op; instead the

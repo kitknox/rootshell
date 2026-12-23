@@ -945,19 +945,6 @@ extension Ghostty {
             ghostty_surface_request_close(surface)
         }
 
-        func changeFontSize(surface: ghostty_surface_t, delta: Int) {
-            let action = delta > 0 ? "increase_font_size:\(delta)" : "decrease_font_size:\(-delta)"
-            let actionLen = UInt(action.utf8.count)
-            nonisolated(unsafe) let surface = surface
-            Ghostty.TerminalView.ghosttyAPIQueue.async {
-                action.withCString { cAction in
-                    if !ghostty_surface_binding_action(surface, cAction, actionLen) {
-                        Ghostty.logger.warning("font size action failed")
-                    }
-                }
-            }
-        }
-
         /// An absolute size, in points, for this surface alone.
         /// `completion` runs on main, in order, once the change is applied
         /// (true) or refused (false).

@@ -706,7 +706,8 @@ extension Ghostty.TerminalView {
 
     /// Handle two-finger long press to open new connection sheet
     @objc func handleTwoFingerLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began else { return }
+        // A slow pinch moves little enough to pass for a hold.
+        guard gesture.state == .began, !isPinchingFont else { return }
         triggerHapticFeedback()
         NotificationCenter.default.post(name: .newTab, object: self)
     }
@@ -717,59 +718,42 @@ extension Ghostty.TerminalView {
 
         switch gesture.state {
         case .began:
-            pinchScaleAnchor = 1.0
+            fontPinch.startSize = displayedFontSize
+            fontPinch.anchorScale = gesture.scale
+            fontPinch.pendingSize = nil
             isPinchingFont = true
+            dimensionOverlayHideTask?.cancel()
             hideSelectionHandles(animated: false)
             showDimensionOverlay()
             updateDimensionOverlay()
 
         case .changed:
-            let relativeScale = gesture.scale / pinchScaleAnchor
-            let threshold: CGFloat = 0.15
-
-            var delta: Int?
-            if relativeScale > 1.0 + threshold {
-                delta = 1   // Pinch out (fingers apart) — increase font size
-            } else if relativeScale < 1.0 - threshold {
-                delta = -1  // Pinch in (fingers together) — decrease font size
-            }
-
-            if let delta {
-                // tmux control mode: font is per-window, so change the whole
-                // window uniformly (and only this window). Non-tmux keeps the
-                // per-surface path.
-                if !applyTmuxWindowFontSize(delta: delta) {
-                    changeLocalFontSize(delta: delta)
-                }
-                pinchScaleAnchor = gesture.scale
-                triggerHapticFeedback()
-                // Debounce PTY resize — cancel any pending resize before scheduling a new one
-                dimensionOverlayHideTask?.cancel()
-                dimensionOverlayHideTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: 100_000_000) // 100ms debounce
-                    guard !Task.isCancelled, let self else { return }
-                    self.updatePTYSize()
-                    self.updateDimensionOverlay()
-                }
-            }
+            guard gesture.scale > 0 else { return }
+            fontPinch.pendingSize = fontPinch.size(atScale: gesture.scale)
+            applyPendingPinchFontSize()
 
         case .ended, .cancelled, .failed:
             isPinchingFont = false
             scheduleSelectionHandleSync(afterGhosttyAppTick: true)
-            // Ensure final resize fires, then schedule hide
-            dimensionOverlayHideTask?.cancel()
-            dimensionOverlayHideTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 100_000_000) // 100ms for final resize
-                guard !Task.isCancelled, let self else { return }
-                self.updatePTYSize()
-                self.updateDimensionOverlay()
-                try? await Task.sleep(nanoseconds: 1_500_000_000) // then 1.5s to hide
-                guard !Task.isCancelled else { return }
-                self.hideDimensionOverlay()
-            }
+            settleDimensionOverlay()
 
         default:
             break
+        }
+    }
+
+    /// One change at a time, always the latest: each size builds a new glyph
+    /// atlas, and gesture events must not queue up behind that.
+    private func applyPendingPinchFontSize() {
+        guard !fontPinch.isApplying, let size = fontPinch.pendingSize else { return }
+        fontPinch.pendingSize = nil
+        guard size != displayedFontSize else { return }
+        fontPinch.isApplying = true
+        setPaneFontSize(size) { [weak self] _ in
+            guard let self else { return }
+            self.fontPinch.isApplying = false
+            self.updateDimensionOverlay()
+            self.applyPendingPinchFontSize()
         }
     }
 
@@ -784,25 +768,8 @@ extension Ghostty.TerminalView {
             return
         }
 
-        let resetAction: () -> Void = { [weak self] in
-            guard let self else { return }
-            // tmux: reset the whole window uniformly; non-tmux resets this surface.
-            if !self.resetTmuxWindowFontSize() {
-                self.resetLocalFontSize()
-            }
-            // Debounce PTY resize after reset
-            self.dimensionOverlayHideTask?.cancel()
-            self.dimensionOverlayHideTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard !Task.isCancelled, let self else { return }
-                self.updatePTYSize()
-                self.updateDimensionOverlay()
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard !Task.isCancelled else { return }
-                self.hideDimensionOverlay()
-            }
-        }
-        let host = UIHostingController(rootView: DimensionOverlayView(text: "", onReset: resetAction))
+        let host = UIHostingController(rootView: DimensionOverlayView(
+            text: "", onReset: { [weak self] in self?.resetFontSizeFromOverlay() }))
         host.sizingOptions = [.intrinsicContentSize]
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -829,25 +796,29 @@ extension Ghostty.TerminalView {
         guard let size = surfaceSize else { return }
         let cols = size.columns
         let rows = size.rows
-        let resetAction: () -> Void = { [weak self] in
-            guard let self else { return }
-            // tmux: reset the whole window uniformly; non-tmux resets this surface.
-            if !self.resetTmuxWindowFontSize() {
-                self.resetLocalFontSize()
-            }
-            self.dimensionOverlayHideTask?.cancel()
-            self.dimensionOverlayHideTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard !Task.isCancelled, let self else { return }
-                self.updatePTYSize()
-                self.updateDimensionOverlay()
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard !Task.isCancelled else { return }
-                self.hideDimensionOverlay()
-            }
-        }
-        dimensionOverlayHost?.rootView = DimensionOverlayView(text: "\(cols) \u{00D7} \(rows)", onReset: resetAction)
+        dimensionOverlayHost?.rootView = DimensionOverlayView(
+            text: "\(cols) \u{00D7} \(rows)", onReset: { [weak self] in self?.resetFontSizeFromOverlay() })
         dimensionOverlayHost?.view.invalidateIntrinsicContentSize()
+    }
+
+    private func resetFontSizeFromOverlay() {
+        fontPinch.pendingSize = nil
+        resetPaneFontSize()
+        settleDimensionOverlay()
+    }
+
+    /// Reports the final grid once the last change lands, then hides the overlay.
+    private func settleDimensionOverlay() {
+        dimensionOverlayHideTask?.cancel()
+        dimensionOverlayHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.updatePTYSize()
+            self.updateDimensionOverlay()
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            self.hideDimensionOverlay()
+        }
     }
 
     /// Animate the overlay out and remove it

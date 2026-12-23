@@ -386,10 +386,20 @@ extension Ghostty.TerminalView {
         setRexFitFontSize(next >= own ? nil : next)
     }
 
+    /// The fit size on its way to the surface, or else the one it has.
+    var rexTargetFitFontSize: Double? {
+        rexFitInFlight.map { $0.size } ?? rexFitFontSize
+    }
+
+    /// Back to the pane's own size, which the user just changed.
+    func endRexFontFit() {
+        rexFitCeiling = nil
+        setRexFitFontSize(nil)
+    }
+
     private func setRexFitFontSize(_ size: Double?) {
         // Against the size on its way, so repeated layouts don't queue it again.
-        let pending = rexFitInFlight.map { $0.size } ?? rexFitFontSize
-        guard size != pending, let surface, let ghosttyApp else { return }
+        guard size != rexTargetFitFontSize, let surface, let ghosttyApp else { return }
         rexFitChangeCount &+= 1
         let change = rexFitChangeCount
         rexFitInFlight = (change, size, false)

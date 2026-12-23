@@ -2227,45 +2227,17 @@ extension Ghostty.TerminalView {
 
     @objc func increaseFontSize(_ command: UIKeyCommand) {
         noteModTapCommand(command)
-        guard surface != nil, ghosttyApp != nil else { return }
-        Ghostty.logger.info("Increasing font size for this tab")
-        // tmux: change the whole window uniformly; re-sync via handleCellSizeChange.
-        if applyTmuxWindowFontSize(delta: 1) { return }
-        changeLocalFontSize(delta: 1)
-
-        // Update PTY size after Ghostty recalculates grid
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 50_000_000) // 50ms delay
-            self.updatePTYSize()
-        }
+        stepFontSize(larger: true)
     }
 
     @objc func decreaseFontSize(_ command: UIKeyCommand) {
         noteModTapCommand(command)
-        guard surface != nil, ghosttyApp != nil else { return }
-        Ghostty.logger.info("Decreasing font size for this tab")
-        if applyTmuxWindowFontSize(delta: -1) { return }
-        changeLocalFontSize(delta: -1)
-
-        // Update PTY size after Ghostty recalculates grid
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 50_000_000) // 50ms delay
-            self.updatePTYSize()
-        }
+        stepFontSize(larger: false)
     }
 
     @objc func resetFontSizeToDefault(_ command: UIKeyCommand) {
         noteModTapCommand(command)
-        guard surface != nil, ghosttyApp != nil else { return }
-        Ghostty.logger.info("Resetting font size to default for this tab")
-        if resetTmuxWindowFontSize() { return }
-        resetLocalFontSize()
-
-        // Update PTY size after Ghostty recalculates grid
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 50_000_000) // 50ms delay
-            self.updatePTYSize()
-        }
+        resetPaneFontSize()
     }
 }
 
@@ -3281,38 +3253,14 @@ extension Ghostty.TerminalView {
 
         // Font size actions need special handling
         switch action {
-        case .increase_font_size:
-            guard surface != nil, ghosttyApp != nil else { return }
-            // Use parameter if provided (e.g., "increase_font_size:2"), default to 1
-            let delta = Int(parameter ?? "") ?? 1
-            if applyTmuxWindowFontSize(delta: delta) { return }
-            changeLocalFontSize(delta: delta)
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                self.updatePTYSize()
-            }
-            return
-
-        case .decrease_font_size:
-            guard surface != nil, ghosttyApp != nil else { return }
-            // Use parameter if provided (e.g., "decrease_font_size:2"), default to 1
-            let delta = Int(parameter ?? "") ?? 1
-            if applyTmuxWindowFontSize(delta: -delta) { return }
-            changeLocalFontSize(delta: -delta)
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                self.updatePTYSize()
-            }
+        case .increase_font_size, .decrease_font_size:
+            // An explicit amount is in points (e.g., "increase_font_size:2").
+            let points = parameter.flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil }
+            stepFontSize(larger: action == .increase_font_size, points: points)
             return
 
         case .reset_font_size:
-            guard surface != nil, ghosttyApp != nil else { return }
-            if resetTmuxWindowFontSize() { return }
-            resetLocalFontSize()
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                self.updatePTYSize()
-            }
+            resetPaneFontSize()
             return
 
         case .start_search:
