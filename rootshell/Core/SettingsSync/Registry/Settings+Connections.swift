@@ -438,7 +438,7 @@ nonisolated extension Settings {
             title: String(localized: "Floating Keyboard Toolbar", comment: "Setting title"))
         static let automaticPictureInPicture = SettingKey(
             "screenSharingAutomaticPictureInPicture", default: false, group: .screenSharing, policy: .deviceOnly,
-            title: String(localized: "Automatically Enter Picture in Picture", comment: "Setting title"))
+            title: String(localized: "Automatic Picture in Picture", comment: "Setting title"))
         static let rememberLastScreen = SettingKey(
             "screenSharingRememberLastScreen", default: true, group: .screenSharing,
             configKey: "screen-sharing-remember-last-screen",

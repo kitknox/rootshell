@@ -69,6 +69,9 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case backgroundTunnels
     case roam
     case screenSharing
+    case screenSharingPointer
+    case screenSharingGestures
+    case screenSharingKeyboard
     case screenSharingDownloads
     case browser
     case uploads
@@ -345,6 +348,15 @@ extension SettingsSearchDestination {
         case .screenSharing:
             Meta(section: .connections, title: String(localized: "Screen Sharing"), systemImage: "display.2",
                  keywords: ["vnc", "remote desktop", "clipboard", "panning", "pointer", "encryption", "tunnel"])
+        case .screenSharingPointer:
+            Meta(section: .connections, title: String(localized: "Screen Sharing Pointer"), systemImage: "cursorarrow.rays",
+                 keywords: ["pointer", "cursor", "mouse", "trackpad", "touch", "panning", "vnc", "kvm"])
+        case .screenSharingGestures:
+            Meta(section: .connections, title: String(localized: "Screen Sharing Gestures"), systemImage: "hand.draw",
+                 keywords: ["swipe", "hold", "mouse button", "right click", "middle click", "vnc", "kvm"])
+        case .screenSharingKeyboard:
+            Meta(section: .connections, title: String(localized: "Screen Sharing Keyboard"), systemImage: "keyboard",
+                 keywords: ["hardware keyboard", "shortcuts", "toolbar", "vnc", "kvm"])
         case .screenSharingDownloads:
             Meta(section: .connections, title: String(localized: "Screen Sharing Downloads"), systemImage: "arrow.down.circle",
                  keywords: ["downloads", "drag to download", "temporary files", "file transfer", "storage", "disk space",
@@ -1119,41 +1131,45 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["guide", "tsshd", "mptcp", "hole punch", "server setup"]),
 
             // MARK: Screen Sharing
-            row("screen-sharing-pip", String(localized: "Automatically Enter Picture in Picture"), in: .screenSharing, icon: "pip.enter",
+            row("screen-sharing-pip", String(localized: "Automatic Picture in Picture"), in: .screenSharing, icon: "pip.enter",
                 keywords: ["pip", "vnc", "floating window", "background", "remote screen"],
                 available: VNCPictureInPicture.isSupported),
-            row("screen-sharing-ctrl-opt", String(localized: "Control+Option as Command"), in: .screenSharing, icon: "keyboard",
+            row("screen-sharing-ctrl-opt", String(localized: "Control+Option as Command"), in: .screenSharingKeyboard, icon: "keyboard",
                 keywords: ["hardware keyboard", "command key", "vnc", "mac"]),
-            row("screen-sharing-reserved", String(localized: "Route Reserved Shortcuts to Remote Computer"), in: .screenSharing, icon: "keyboard.badge.ellipsis",
+            row("screen-sharing-reserved", String(localized: "Route Reserved Shortcuts to Remote Computer"), in: .screenSharingKeyboard, icon: "keyboard.badge.ellipsis",
                 keywords: ["reserved shortcuts", "keyboard", "vnc"]),
-            row("screen-sharing-floating-toolbar", String(localized: "Floating Keyboard Toolbar"), in: .screenSharing, icon: "rectangle.bottomthird.inset.filled",
+            row("screen-sharing-floating-toolbar", String(localized: "Floating Keyboard Toolbar"), in: .screenSharingKeyboard, icon: "rectangle.bottomthird.inset.filled",
                 keywords: ["toolbar", "floating", "docked", "glass", "keys", "drag", "keyboard", "remote screen"],
                 available: !isCatalyst && !isVisionOS),
-            row("screen-sharing-clipboard", String(localized: "Default Clipboard Sync"), in: .screenSharing, icon: "arrow.triangle.2.circlepath",
-                keywords: ["shared clipboard", "copy", "paste", "auto", "secure", "always on", "off"]),
-            row("screen-sharing-panning", String(localized: "Screen Panning"), in: .screenSharing, icon: "cursorarrow.motionlines",
+            row("screen-sharing-clipboard", String(localized: "Shared Clipboard"), in: .screenSharing, icon: "doc.on.clipboard",
+                keywords: ["default clipboard sync", "copy", "paste", "auto", "secure", "always on", "off"]),
+            row("screen-sharing-panning", String(localized: "Screen Panning"), in: .screenSharingPointer, icon: "cursorarrow.motionlines",
                 keywords: ["pointer", "edge", "continuous", "pan", "viewport",
                            "default mode", "when pointer reaches edge", "continuously with pointer"]),
-            row("screen-sharing-pointer-mode", String(localized: "Default Pointer Mode"), in: .screenSharing, icon: "cursorarrow.rays",
+            row("screen-sharing-pointer-mode", String(localized: "Default Pointer Mode"), in: .screenSharingPointer, icon: "cursorarrow.rays",
                 keywords: ["pointer", "trackpad", "touch", "cursor", "relative", "absolute",
                            "default mode", "mouse"]),
-            row("screen-sharing-pointer-speed", String(localized: "Pointer Speed"), in: .screenSharing, icon: "speedometer",
+            row("screen-sharing-pointer-speed", String(localized: "Pointer Speed"), in: .screenSharingPointer, icon: "speedometer",
                 keywords: ["pointer", "trackpad", "speed", "sensitivity", "acceleration", "cursor"]),
-            row("screen-sharing-hold-delay", String(localized: "Hold Delay"), in: .screenSharing, icon: "hand.tap",
+            row("screen-sharing-hold-delay", String(localized: "Hold Delay"), in: .screenSharingGestures, icon: "hand.tap",
                 keywords: ["touch", "hold", "drag", "delay", "long press", "mouse button", "timing"]),
-            row("screen-sharing-held-button", String(localized: "Show Held Button"), in: .screenSharing, icon: "computermouse",
+            row("screen-sharing-held-button", String(localized: "Show Held Button"), in: .screenSharingGestures, icon: "computermouse",
                 keywords: ["right drag", "middle drag", "middle click", "mouse button", "indicator", "two-finger", "three-finger"]),
-            row("screen-sharing-swipes", String(localized: "Three-Finger Swipes"), in: .screenSharing, icon: "hand.draw",
+            row("screen-sharing-swipes", String(localized: "Three-Finger Swipes"), in: .screenSharingGestures, icon: "hand.draw",
                 keywords: ["swipe", "mission control", "application windows", "spaces", "gesture", "three-finger"]),
-            row("screen-sharing-four-finger-navigation", String(localized: "Four-Finger Tab and Pane Swipes"), in: .screenSharing, icon: "hand.raised.fingers.spread",
+            row("screen-sharing-four-finger-navigation", String(localized: "Four-Finger Tab and Pane Swipes"), in: .screenSharingGestures, icon: "hand.raised.fingers.spread",
                 keywords: ["swipe", "tab", "pane", "next pane", "previous pane", "gesture", "four-finger", "three-finger"],
                 available: !isCatalyst && !isVisionOS),
-            row("screen-sharing-cursor-rendering", String(localized: "Cursor Rendering"), in: .screenSharing, icon: "cursorarrow",
+            row("screen-sharing-cursor-rendering", String(localized: "Cursor Rendering"), in: .screenSharingPointer, icon: "cursorarrow",
                 keywords: ["cursor", "pointer", "remote", "local",
                            "server rendered", "draw", "mouse"]),
-            row("screen-sharing-cursor-size", String(localized: "Cursor Size"), in: .screenSharing, icon: "arrow.up.left.and.arrow.down.right",
+            row("screen-sharing-cursor-size", String(localized: "Cursor Size"), in: .screenSharingPointer, icon: "arrow.up.left.and.arrow.down.right",
                 keywords: ["cursor", "pointer", "size", "small", "medium", "large",
                            "bigger", "trackpad"]),
+            row("screen-sharing-kvm-cursor", String(localized: "KVM Local Cursor"), in: .screenSharingPointer, icon: "smallcircle.filled.circle",
+                keywords: ["kvm", "cursor", "pointer", "dot"]),
+            row("screen-sharing-last-screen", String(localized: "Remember Last Screen"), in: .screenSharing, icon: "photo.on.rectangle",
+                keywords: ["snapshot", "thumbnail", "picture", "reconnect", "privacy", "vnc", "kvm"]),
 
             // MARK: Uploads
             row("uploads-confirm", String(localized: "Ask Before Uploading"), in: .uploads, icon: "questionmark.bubble",
@@ -1466,6 +1482,12 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         RoamSettingsView()
     case .screenSharing:
         ScreenSharingSettingsView()
+    case .screenSharingPointer:
+        ScreenSharingPointerSettingsView()
+    case .screenSharingGestures:
+        ScreenSharingGestureSettingsView()
+    case .screenSharingKeyboard:
+        ScreenSharingKeyboardSettingsView()
     case .screenSharingDownloads:
         ScreenSharingDownloadsView()
     case .browser:
