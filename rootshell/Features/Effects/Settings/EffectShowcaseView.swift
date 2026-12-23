@@ -20,30 +20,17 @@ struct EffectShowcaseView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                (Color(hex: effect.themeColors.background) ?? .black)
-                if let aquarium = effect.asEffect(AquariumEffect.self) {
-                    AquariumView(effect: aquarium, showcase: true)
-                        .blendMode(aquarium.isLightBackground ? .multiply : .plusLighter)
+            ZStack(alignment: .top) {
+                scene.ignoresSafeArea()
+                if effect.asEffect(AquariumEffect.self) != nil {
+                    // Up top, clear of the mark drawn in the sand.
                     Text("Showcase preview · terminal intensity is unchanged")
                         .font(.caption)
                         .padding(10)
                         .background(.ultraThinMaterial, in: Capsule())
                         .padding()
-                } else if let jellyfish = effect.asEffect(JellyfishEffect.self) {
-                    JellyfishView(effect: jellyfish, previewMode: true, showcase: true)
-                        .blendMode(jellyfish.isLightBackground ? .multiply : .plusLighter)
-                } else if !isLiveWeather {
-                    EffectPreviewSurface(effect: effect)
                 }
-                #if !CHINA_BUILD
-                if let weather = effect.asEffect(LiveWeatherEffect.self) {
-                    LiveWeatherView(effect: weather, showcase: true)
-                        .blendMode(weather.isLightBackground ? .multiply : .plusLighter)
-                }
-                #endif
             }
-            .ignoresSafeArea(edges: .bottom)
             .navigationTitle(effect.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -51,6 +38,28 @@ struct EffectShowcaseView: View {
                     PanelBarButton.confirm("Done") { dismiss() }
                 }
             }
+        }
+    }
+
+    /// Fills the sheet, bar included.
+    private var scene: some View {
+        ZStack {
+            (Color(hex: effect.themeColors.background) ?? .black)
+            if let aquarium = effect.asEffect(AquariumEffect.self) {
+                AquariumView(effect: aquarium, showcase: true)
+                    .blendMode(aquarium.isLightBackground ? .multiply : .plusLighter)
+            } else if let jellyfish = effect.asEffect(JellyfishEffect.self) {
+                JellyfishView(effect: jellyfish, previewMode: true, showcase: true)
+                    .blendMode(jellyfish.isLightBackground ? .multiply : .plusLighter)
+            } else if !isLiveWeather {
+                EffectPreviewSurface(effect: effect)
+            }
+            #if !CHINA_BUILD
+            if let weather = effect.asEffect(LiveWeatherEffect.self) {
+                LiveWeatherView(effect: weather, showcase: true)
+                    .blendMode(weather.isLightBackground ? .multiply : .plusLighter)
+            }
+            #endif
         }
     }
 }

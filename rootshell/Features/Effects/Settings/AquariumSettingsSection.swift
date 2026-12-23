@@ -36,7 +36,7 @@ struct AquariumSettingsSection: View {
     }
 
     var body: some View {
-        Section("Aquarium Life") {
+        Section {
             Stepper(value: binding(\.fishCount), in: 0...64, step: 1) {
                 HStack {
                     Text("Fish Population")
@@ -45,7 +45,7 @@ struct AquariumSettingsSection: View {
                 }
             }
             .themedRow()
-            Text("Clownfish, blue tangs, butterflyfish, angelfish, and neon tetras swim in a decorative mixed-species scene.")
+            Text("Clownfish, blue tangs, butterflyfish, emperor angelfish, and blue-green chromis share a coral reef.")
                 .font(.caption).foregroundStyle(.secondary).themedRow()
             AquariumSettingSlider(title: "Kelp Density", value: binding(\.kelpDensity), range: 0...1)
                 .themedRow()
@@ -54,6 +54,10 @@ struct AquariumSettingsSection: View {
             Toggle("Bubbles", isOn: binding(\.bubbles)).themedRow()
             Toggle("Suspended Particles", isOn: binding(\.particles)).themedRow()
             Toggle("Pause Aquarium", isOn: binding(\.paused)).themedRow()
+        } header: {
+            Text("Aquarium Life")
+        } footer: {
+            Text("The aquarium opens on a different reef each time rootshell starts.")
         }
         Section("Aquarium Lighting") {
             Picker("Lighting", selection: binding(\.lighting)) {

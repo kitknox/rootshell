@@ -1,11 +1,11 @@
 // AquariumConfiguration.swift
 // rootshell
-// Pure value types: also compiled by scripts/test-aquarium-core.sh without an Apple SDK.
 
-import Foundation
 import CoreFoundation
+import Foundation
+import simd
 
-public struct AquariumConfiguration: Equatable, Sendable {
+public nonisolated struct AquariumConfiguration: Equatable, Sendable {
     public init(fishCount: Int = 8) { self.fishCount = fishCount }
 
     public enum Lighting: String, CaseIterable, Sendable {
@@ -29,6 +29,15 @@ public struct AquariumConfiguration: Equatable, Sendable {
             }
         }
         var framesPerSecond: Int { self == .cinematic ? 60 : 30 }
+        /// Passes averaged into the still reef, and how many join each frame.
+        var reefSamples: Int {
+            switch self {
+            case .economical: return 48
+            case .balanced: return 64
+            case .cinematic: return 96
+            }
+        }
+        var reefSamplesPerFrame: Int { 1 }
     }
 
     public var intensity: Double = 0.30
@@ -126,7 +135,7 @@ public struct AquariumConfiguration: Equatable, Sendable {
     }
 }
 
-public struct AquariumRGB: Equatable, Sendable {
+public nonisolated struct AquariumRGB: Equatable, Sendable {
     public var r: Float
     public var g: Float
     public var b: Float
@@ -143,18 +152,14 @@ public struct AquariumRGB: Equatable, Sendable {
         func byte(_ f: Float) -> Int { Int((min(max(f.isFinite ? f : 0, 0), 1) * 255).rounded()) }
         return String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
     }
-    var vector: SIMD3<Float> { SIMD3(r, g, b) }
     var luminance: Float { 0.2126 * r + 0.7152 * g + 0.0722 * b }
-    func mixed(with other: Self, amount: Float) -> Self {
-        Self(r + (other.r - r) * amount, g + (other.g - g) * amount, b + (other.b - b) * amount)
-    }
     var linear: SIMD3<Float> {
         func channel(_ c: Float) -> Float { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
         return SIMD3(channel(r), channel(g), channel(b))
     }
 }
 
-struct AquariumPalette: Equatable, Sendable {
+nonisolated struct AquariumPalette: Equatable, Sendable {
     var water: SIMD3<Float>
     var light: SIMD3<Float>
     var fill: SIMD3<Float>
@@ -163,28 +168,48 @@ struct AquariumPalette: Equatable, Sendable {
     static func make(configuration: AquariumConfiguration, background: String, palette: [String]) -> Self {
         let c = configuration.sanitized()
         let bg = AquariumRGB(hex: background) ?? AquariumRGB(0.07, 0.09, 0.14)
-        let cyan = palette.count > 6 ? AquariumRGB(hex: palette[6]) : nil
-        let blue = palette.count > 4 ? AquariumRGB(hex: palette[4]) : nil
-        let water: AquariumRGB
-        let key: AquariumRGB
+        // Linear light throughout. Reef water scatters blue-green and sunlight
+        // through it stays close to white, which is what keeps the corals' color.
+        let reef = SIMD3<Float>(0.010, 0.100, 0.190), sun = SIMD3<Float>(1.0, 0.95, 0.84)
+        /// `color`'s hue at the brightness of `other`.
+        func matched(_ color: SIMD3<Float>, to other: SIMD3<Float>) -> SIMD3<Float> {
+            color * (simd_dot(other, Self.luma) / max(simd_dot(color, Self.luma), 0.001))
+        }
+        var water = reef, key = sun
         switch c.lighting {
         case .theme:
-            water = bg.mixed(with: blue ?? AquariumRGB(0.12, 0.30, 0.44), amount: 0.30)
-            key = (cyan ?? AquariumRGB(0.45, 0.88, 0.93)).mixed(with: AquariumRGB(0.72, 0.91, 0.90), amount: 0.4)
+            let blue = palette.count > 4 ? AquariumRGB(hex: palette[4])?.linear : nil
+            let cyan = palette.count > 6 ? AquariumRGB(hex: palette[6])?.linear : nil
+            // A pale theme blue would turn the water to milk; deepen it first.
+            let deep = blue.map { simd_max($0 - simd_reduce_min($0) * 0.8, SIMD3(repeating: 0.004)) } ?? reef
+            water = simd_mix(reef, simd_min(matched(deep, to: reef), SIMD3(repeating: 0.34)), SIMD3(repeating: 0.55))
+            water = simd_mix(water, matched(bg.linear + 0.002, to: reef), SIMD3(repeating: 0.10))
+            key = simd_mix(sun, matched(cyan ?? sun, to: sun), SIMD3(repeating: 0.22))
         case .tropical:
-            water = AquariumRGB(0.03, 0.23, 0.29); key = AquariumRGB(0.73, 0.96, 0.88)
+            water = SIMD3(0.006, 0.135, 0.205); key = SIMD3(1.0, 0.97, 0.86)
         case .moonlight:
-            water = AquariumRGB(0.035, 0.075, 0.19); key = AquariumRGB(0.43, 0.63, 1)
+            water = SIMD3(0.008, 0.026, 0.105); key = SIMD3(0.34, 0.50, 0.86)
         case .amber:
-            water = AquariumRGB(0.11, 0.15, 0.15); key = AquariumRGB(1, 0.76, 0.42)
+            water = SIMD3(0.040, 0.080, 0.072); key = SIMD3(1.0, 0.70, 0.36)
         case .custom:
-            key = AquariumRGB(hex: c.lightColor) ?? AquariumRGB(0.57, 0.91, 0.93)
-            water = bg.mixed(with: key, amount: 0.22)
+            let light = (AquariumRGB(hex: c.lightColor) ?? AquariumRGB(0.57, 0.91, 0.93)).linear
+            key = matched(light + 0.02, to: sun)
+            water = simd_mix(reef, matched(light + 0.02, to: reef), SIMD3(repeating: 0.45))
         }
-        let temperature = c.warmth < 0 ? AquariumRGB(0.39, 0.66, 1) : AquariumRGB(1, 0.65, 0.30)
-        let warmed = key.mixed(with: temperature, amount: Float(abs(c.warmth)) * 0.65)
-        return Self(water: water.linear, light: warmed.linear,
-                    fill: AquariumRGB(0.22, 0.42, 0.49).mixed(with: water, amount: 0.4).linear,
-                    isLight: bg.luminance > 0.5)
+        let temperature = c.warmth < 0 ? SIMD3<Float>(0.42, 0.68, 1.15) : SIMD3<Float>(1.12, 0.70, 0.36)
+        key = simd_mix(key, key * temperature, SIMD3(repeating: Float(abs(c.warmth)) * 0.8))
+        return Self(water: water, light: key, fill: water * 0.85 + key * 0.035, isLight: bg.luminance > 0.5)
+    }
+    private static let luma = SIMD3<Float>(0.2126, 0.7152, 0.0722)
+
+    /// The same palette in a place's own water and light.
+    func adapted(to mood: AquariumDestination.Mood) -> Self {
+        var palette = self
+        // Water that is not blue to begin with keeps its own hue.
+        let blue = aqSmooth(0.95, 1.4, water.z / max(water.y, 0.001))
+        palette.water *= simd_mix(.one, mood.water, SIMD3(repeating: blue))
+        palette.light *= mood.tint
+        palette.fill = palette.water * 0.85 + palette.light * 0.035
+        return palette
     }
 }

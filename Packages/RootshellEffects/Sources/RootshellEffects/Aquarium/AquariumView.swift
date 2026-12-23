@@ -5,7 +5,6 @@ import SwiftUI
 import MetalKit
 import QuartzCore
 import UIKit
-import os
 
 public struct AquariumView: View {
     public init(effect: AquariumEffect, showcase: Bool = false) {
@@ -17,18 +16,21 @@ public struct AquariumView: View {
     var showcase = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.terminalEffectBottomInset) private var bottomInset
+    @State private var isUnavailable = false
 
     public var body: some View {
         let palette = effect.aquariumPalette
         let powerScale = EffectEnvironment.intervalScale()
         let configuration = presentationConfiguration
         ZStack {
-            // A low-cost, noninteractive fallback remains if Metal initialization fails.
-            LinearGradient(colors: [Color(red: 0.025, green: 0.09, blue: 0.12), .black],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .opacity(configuration.intensity * 0.12)
+            // Plain water stands in if Metal cannot run the scene.
+            if isUnavailable {
+                LinearGradient(colors: [Color(red: 0.025, green: 0.09, blue: 0.12), .black],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .opacity(configuration.intensity * 0.12)
+            }
             AquariumMetalView(configuration: configuration, palette: palette, powerScale: powerScale,
-                              reduceMotion: reduceMotion, bottomInset: bottomInset)
+                              reduceMotion: reduceMotion, bottomInset: bottomInset) { isUnavailable = true }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -49,6 +51,7 @@ private struct AquariumMetalView: UIViewRepresentable {
     let powerScale: Double
     let reduceMotion: Bool
     let bottomInset: CGFloat
+    let onFailure: @MainActor () -> Void
 
     final class Coordinator {
         var renderer: AquariumRenderer?
@@ -70,17 +73,13 @@ private struct AquariumMetalView: UIViewRepresentable {
         view.isUserInteractionEnabled = false
         if let layer = view.layer as? CAMetalLayer { layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB) }
         if let device {
-            do {
-                let renderer = try AquariumRenderer(device: device)
-                context.coordinator.renderer = renderer
-                view.aquariumRenderer = renderer
-                view.delegate = renderer
-                renderer.update(configuration: configuration, palette: palette, powerScale: powerScale,
-                                reduceMotion: reduceMotion, bottomInset: bottomInset, view: view)
-            } catch {
-                Logger(subsystem: "com.rootshell.aquarium", category: "Renderer")
-                    .error("Aquarium unavailable; using static water: \(String(describing: error), privacy: .public)")
-            }
+            let renderer = AquariumRenderer(device: device)
+            context.coordinator.renderer = renderer
+            view.aquariumRenderer = renderer
+            view.delegate = renderer
+            renderer.update(configuration: configuration, palette: palette, powerScale: powerScale,
+                            reduceMotion: reduceMotion, bottomInset: bottomInset, view: view)
+            renderer.start(view, failure: onFailure)
         }
         return view
     }
@@ -139,10 +138,12 @@ final class AquariumMTKView: MTKView {
         if isPaused { refreshActivity(redraw: true) }
     }
     func refreshActivity(redraw: Bool) {
-        let nextPaused = !canRender || freezeAnimation || aquariumRenderer == nil
+        let ready = aquariumRenderer?.isReady == true
+        // Held still, the view runs only until the reef has finished rendering.
+        let nextPaused = !canRender || !ready || (freezeAnimation && aquariumRenderer?.isSettled != false)
         if nextPaused != isPaused { aquariumRenderer?.suspendClock() }
         isPaused = nextPaused
-        if redraw && canRender && aquariumRenderer != nil { draw() }
+        if redraw && canRender && ready { draw() }
     }
     @objc private func sceneWillDeactivate(_ note: Notification) {
         guard let scene = note.object as? UIScene, scene === window?.windowScene else { return }

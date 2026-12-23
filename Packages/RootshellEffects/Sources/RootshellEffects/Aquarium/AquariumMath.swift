@@ -2,103 +2,129 @@
 // rootshell
 
 import Foundation
+import simd
 
-// SIMD4-only GPU records keep Metal/Swift alignment explicit, including on simulator.
-// The matching records live at the top of Aquarium.metal.
-struct AquariumVertex: Sendable {
-    var position: SIMD4<Float>  // xyz position; w material part (body, fin, eye, iris)
-    var normal: SIMD4<Float>
-    var uv: SIMD4<Float>        // xy surface coordinates; z fin anatomy; w fin side
+// GPU records. The matching structs live at the top of AquariumShaderCommon.h.
+
+/// One vertex of a fish. Reef, kelp and anemone vertices are generated on the GPU.
+nonisolated struct AquariumVertex: Sendable {
+    var position: SIMD4<Float>  // xyz position; w part (skin, fin, eye)
+    var normal: SIMD4<Float>    // xyz normal; w gill-cover flare
+    var uv: SIMD4<Float>        // xy texture coordinates; z fin anatomy; w side
+    var pivot: SIMD4<Float>     // xyz root of a fin ray or center of an eye; w its length or radius
 }
 
-struct AquariumInstance: Sendable {
-    var model: AquariumMatrix4
-    var parameters: SIMD4<Float> // kind, seed, swim phase, speed/cruise ratio (plants: current)
-    var tint: SIMD4<Float>       // rgb tint, opacity
+nonisolated struct AquariumInstance: Sendable {
+    var model: simd_float4x4
+    var parameters: SIMD4<Float> // kind, seed, swim phase, effort
+    var detail: SIMD4<Float>     // fish: turn, paired-fin phase, breath, brake; particles: w opacity
 }
 
-struct AquariumUniforms: Sendable {
-    var viewProjection: AquariumMatrix4
-    var lightProjection: AquariumMatrix4
-    var cameraTime: SIMD4<Float>
-    var lightDirection: SIMD4<Float> // xyz direction toward light; w intensity
-    var lightColor: SIMD4<Float>
-    var waterColor: SIMD4<Float>
-    var fillColor: SIMD4<Float>
-    var viewport: SIMD4<Float>       // width, height, inverse width, inverse height
-    var optics: SIMD4<Float>         // caustics, haze, exposure stops, saturation
-    var composition: SIMD4<Float>    // intensity, reading protection, light theme, bloom
-    var environment: SIMD4<Float>    // half width, shadow texel size, current, visible height fraction
+/// One rock, sponge, plate or coral colony in the still part of the scene.
+nonisolated struct AquariumReefItem: Sendable {
+    var model: simd_float4x4
+    var shape: SIMD4<Float>      // kind, seed, two shape parameters
+    var base: SIMD4<Float>       // linear rgb; w roughness
+    var accent: SIMD4<Float>     // linear rgb; w accent coverage
 }
 
-struct AquariumMatrix4: Sendable {
-    var c0: SIMD4<Float>
-    var c1: SIMD4<Float>
-    var c2: SIMD4<Float>
-    var c3: SIMD4<Float>
-    static let identity = Self(c0: SIMD4(1, 0, 0, 0), c1: SIMD4(0, 1, 0, 0),
-                               c2: SIMD4(0, 0, 1, 0), c3: SIMD4(0, 0, 0, 1))
-    func applied(to v: SIMD4<Float>) -> SIMD4<Float> { c0 * v.x + c1 * v.y + c2 * v.z + c3 * v.w }
-    static func * (a: Self, b: Self) -> Self {
-        Self(c0: a.applied(to: b.c0), c1: a.applied(to: b.c1),
-             c2: a.applied(to: b.c2), c3: a.applied(to: b.c3))
-    }
-    static func transform(position: SIMD3<Float>, forward: SIMD3<Float> = SIMD3(1, 0, 0),
-                          scale: SIMD3<Float> = SIMD3(repeating: 1)) -> Self {
+/// One tapered piece of a branching coral.
+nonisolated struct AquariumBranch: Sendable {
+    var start: SIMD4<Float>      // xyz; w radius
+    var end: SIMD4<Float>        // xyz; w radius
+    var growth: SIMD4<Float>     // tip fraction at start and end, seed, rounded end
+}
+
+/// A kelp frond on its stipe, or an anemone tentacle on its disc.
+nonisolated struct AquariumFrond: Sendable {
+    var root: SIMD4<Float>       // xyz; w length
+    var direction: SIMD4<Float>  // xyz; w width
+    var style: SIMD4<Float>      // seed, twist, stipe wander, curl
+}
+
+nonisolated struct AquariumUniforms: Sendable {
+    var viewProjection = matrix_identity_float4x4
+    var keyProjection = matrix_identity_float4x4
+    var skyProjection = matrix_identity_float4x4
+    var camera = SIMD4<Float>.zero       // eye; w time
+    var light = SIMD4<Float>.zero        // direction toward the light; w strength
+    var sky = SIMD4<Float>.zero          // reef sample: sky direction; w weight
+    var lightColor = SIMD4<Float>.zero   // rgb; w caustics
+    var water = SIMD4<Float>.zero        // rgb scatter; w haze density
+    var fill = SIMD4<Float>.zero         // rgb ambient; w shafts
+    var grade = SIMD4<Float>.zero        // exposure, saturation, bloom, warm-up fade
+    var composition = SIMD4<Float>.zero  // intensity, reading protection, light theme, current
+    var frame = SIMD4<Float>.zero        // half width, half height, upward shift, shadow texel
+    var plate = SIMD4<Float>.zero        // shown plate scale xy; next plate scale xy
+    var blend = SIMD4<Float>.zero        // next plate share, visible height fraction
+}
+
+nonisolated extension SIMD4 where Scalar == Float {
+    init(_ v: SIMD3<Float>, _ w: Float) { self.init(v.x, v.y, v.z, w) }
+    var xyz: SIMD3<Float> { SIMD3(x, y, z) }
+}
+
+nonisolated enum AquariumMatrix {
+    static func transform(position: SIMD3<Float>, forward: SIMD3<Float> = SIMD3(1, 0, 0), roll: Float = 0,
+                          scale: SIMD3<Float> = SIMD3(repeating: 1)) -> simd_float4x4 {
         let x = aqNormalize(forward)
-        let z = aqNormalize(aqCross(x, SIMD3(0, 1, 0)), fallback: SIMD3(0, 0, 1))
-        let y = aqCross(z, x)
-        return Self(c0: aqV4(x * scale.x, 0), c1: aqV4(y * scale.y, 0),
-                    c2: aqV4(z * scale.z, 0), c3: aqV4(position, 1))
+        var z = aqNormalize(simd_cross(x, SIMD3(0, 1, 0)), fallback: SIMD3(0, 0, 1))
+        var y = simd_cross(z, x)
+        if roll != 0 {
+            let turn = simd_quatf(angle: roll, axis: x)
+            y = turn.act(y); z = turn.act(z)
+        }
+        return simd_float4x4(SIMD4(x * scale.x, 0), SIMD4(y * scale.y, 0), SIMD4(z * scale.z, 0), SIMD4(position, 1))
     }
-    static func lookAt(eye: SIMD3<Float>, target: SIMD3<Float>) -> Self {
+
+    /// Reef pieces: turn about the vertical, then lean toward `lean`.
+    static func placed(at position: SIMD3<Float>, turn: Float = 0, lean: SIMD2<Float> = .zero,
+                       scale: SIMD3<Float>) -> simd_float4x4 {
+        let up = simd_normalize(SIMD3(lean.x, 1, lean.y))
+        let rotation = simd_float3x3(simd_quatf(from: SIMD3(0, 1, 0), to: up) * simd_quatf(angle: turn, axis: SIMD3(0, 1, 0)))
+        return simd_float4x4(SIMD4(rotation.columns.0 * scale.x, 0), SIMD4(rotation.columns.1 * scale.y, 0),
+                             SIMD4(rotation.columns.2 * scale.z, 0), SIMD4(position, 1))
+    }
+
+    static func lookAt(eye: SIMD3<Float>, target: SIMD3<Float>) -> simd_float4x4 {
         let z = aqNormalize(eye - target)
-        let x = aqNormalize(aqCross(SIMD3(0, 1, 0), z))
-        let y = aqCross(z, x)
-        return Self(c0: SIMD4(x.x, y.x, z.x, 0), c1: SIMD4(x.y, y.y, z.y, 0),
-                    c2: SIMD4(x.z, y.z, z.z, 0),
-                    c3: SIMD4(-aqDot(x, eye), -aqDot(y, eye), -aqDot(z, eye), 1))
+        let x = aqNormalize(simd_cross(abs(z.y) > 0.99 ? SIMD3(0, 0, -1) : SIMD3(0, 1, 0), z))
+        let y = simd_cross(z, x)
+        return simd_float4x4(SIMD4(x.x, y.x, z.x, 0), SIMD4(x.y, y.y, z.y, 0), SIMD4(x.z, y.z, z.z, 0),
+                             SIMD4(-simd_dot(x, eye), -simd_dot(y, eye), -simd_dot(z, eye), 1))
     }
-    /// Moves clip space into the top `fraction` of the viewport (w must be 1).
-    static func topFraction(_ fraction: Float) -> Self {
-        Self(c0: SIMD4(1, 0, 0, 0), c1: SIMD4(0, fraction, 0, 0),
-             c2: SIMD4(0, 0, 1, 0), c3: SIMD4(0, 1 - fraction, 0, 1))
+
+    /// Right-handed view space, Metal depth 0...1. `tangent` is the half extent at unit distance.
+    static func perspective(tangent: SIMD2<Float>, near: Float, far: Float) -> simd_float4x4 {
+        simd_float4x4(SIMD4(1 / tangent.x, 0, 0, 0), SIMD4(0, 1 / tangent.y, 0, 0),
+                      SIMD4(0, 0, far / (near - far), -1), SIMD4(0, 0, near * far / (near - far), 0))
     }
-    /// Right-handed view space, Metal depth 0...1.
-    static func orthographic(halfWidth: Float, halfHeight: Float, near: Float, far: Float) -> Self {
-        Self(c0: SIMD4(1 / halfWidth, 0, 0, 0), c1: SIMD4(0, 1 / halfHeight, 0, 0),
-             c2: SIMD4(0, 0, 1 / (near - far), 0), c3: SIMD4(0, 0, near / (near - far), 1))
+
+    static func orthographic(halfWidth: Float, halfHeight: Float, near: Float, far: Float) -> simd_float4x4 {
+        simd_float4x4(SIMD4(1 / halfWidth, 0, 0, 0), SIMD4(0, 1 / halfHeight, 0, 0),
+                      SIMD4(0, 0, 1 / (near - far), 0), SIMD4(0, 0, near / (near - far), 1))
+    }
+
+    /// Slides clip space by a fraction of the viewport, for any w.
+    static func slide(_ offset: SIMD2<Float>) -> simd_float4x4 {
+        simd_float4x4(SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(offset.x, offset.y, 0, 1))
     }
 }
 
-func aqV3(_ v: SIMD4<Float>) -> SIMD3<Float> { SIMD3(v.x, v.y, v.z) }
-func aqV4(_ v: SIMD3<Float>, _ w: Float) -> SIMD4<Float> { SIMD4(v.x, v.y, v.z, w) }
-func aqDot(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { a.x * b.x + a.y * b.y + a.z * b.z }
-func aqCross(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
-    SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
-}
-func aqLength(_ v: SIMD3<Float>) -> Float { sqrt(aqDot(v, v)) }
-func aqNormalize(_ v: SIMD3<Float>, fallback: SIMD3<Float> = SIMD3(1, 0, 0)) -> SIMD3<Float> {
-    let length = aqLength(v)
+nonisolated func aqNormalize(_ v: SIMD3<Float>, fallback: SIMD3<Float> = SIMD3(1, 0, 0)) -> SIMD3<Float> {
+    let length = simd_length(v)
     return length > 0.00001 && length.isFinite ? v / length : fallback
 }
-func aqLimit(_ v: SIMD3<Float>, _ maximum: Float) -> SIMD3<Float> {
-    let length = aqLength(v)
+nonisolated func aqLimit(_ v: SIMD3<Float>, _ maximum: Float) -> SIMD3<Float> {
+    let length = simd_length(v)
     return length > maximum ? v * (maximum / max(length, 0.00001)) : v
 }
-
-/// Rotate along a bounded arc, including a deterministic turn for opposing
-/// headings. Linear interpolation would collapse to zero halfway through a U-turn.
-func aqTurn(_ heading: SIMD3<Float>, toward target: SIMD3<Float>, maximumAngle: Float) -> SIMD3<Float> {
-    let cosine = min(max(aqDot(heading, target), -1), 1)
-    let angle = acos(cosine)
-    guard angle > maximumAngle else { return target }
-    let tangent = aqNormalize(target - heading * cosine,
-                              fallback: aqNormalize(aqCross(SIMD3(0, 1, 0), heading)))
-    return aqNormalize(heading * cos(maximumAngle) + tangent * sin(maximumAngle))
+nonisolated func aqSmooth(_ low: Float, _ high: Float, _ x: Float) -> Float {
+    let t = min(max((x - low) / (high - low), 0), 1)
+    return t * t * (3 - 2 * t)
 }
 
-struct AquariumRandom: Sendable {
+nonisolated struct AquariumRandom: Sendable {
     private var state: UInt64
     init(seed: UInt64) { state = seed }
     mutating func next() -> UInt64 {
@@ -112,9 +138,56 @@ struct AquariumRandom: Sendable {
     mutating func range(_ a: Float, _ b: Float) -> Float { a + (b - a) * unit() }
 }
 
+/// The height of the open sand, matching `aqDune` in AquariumShaderCommon.h.
+nonisolated enum AquariumSeabed {
+    static func height(_ x: Float, _ z: Float) -> Float {
+        AquariumTank.floor + 0.17 * noise(SIMD3(x * 0.23, z * 0.30, 3.1)) + 0.07 * noise(SIMD3(x * 0.55, z * 0.7, 9.4))
+    }
+
+    private static func hash(_ p: SIMD3<Int32>) -> SIMD3<Float> {
+        var v = SIMD3<UInt32>(truncatingIfNeeded: p) &* 1_664_525 &+ 1_013_904_223
+        func mix() { v.x &+= v.y &* v.z; v.y &+= v.z &* v.x; v.z &+= v.x &* v.y }
+        mix()
+        v ^= v &>> 16
+        mix()
+        return SIMD3<Float>(v) / 4_294_967_296
+    }
+    static func noise(_ p: SIMD3<Float>) -> Float {
+        let low = p.rounded(.down), f = p - low, cell = SIMD3<Int32>(low)
+        let u = f * f * f * (f * (f * 6 - 15) + 10)
+        func corner(_ x: Int32, _ y: Int32, _ z: Int32) -> Float {
+            let o = SIMD3(x, y, z)
+            return simd_dot(hash(cell &+ o) * 2 - 1, f - SIMD3<Float>(o))
+        }
+        func along(_ y: Int32, _ z: Int32) -> Float { simd_mix(corner(0, y, z), corner(1, y, z), u.x) }
+        return simd_mix(simd_mix(along(0, 0), along(1, 0), u.y), simd_mix(along(0, 1), along(1, 1), u.y), u.z) * 1.15
+    }
+}
+
+/// One piece of live rock, for finding its surface without the GPU.
+nonisolated struct AquariumRock: Sendable {
+    let model: simd_float4x4, inverse: simd_float4x4, seed: Float
+    init(model: simd_float4x4, seed: Float) { self.model = model; inverse = model.inverse; self.seed = seed }
+
+    /// The surface along `n`, matching the broad shape of `aqRockPoint` in
+    /// AquariumReef.metal. Its pits and knobs are left out.
+    private func surface(_ n: SIMD3<Float>) -> SIMD3<Float> {
+        let q = n * 1.15 + SIMD3(7.13, 3.71, 5.29) * seed
+        let warp = SIMD3(AquariumSeabed.noise(q * 1.25), AquariumSeabed.noise(q * 1.25 + 31.7), AquariumSeabed.noise(q * 1.25 + 67.1))
+        let w = q + warp * 0.35, crease = max(1 - abs(AquariumSeabed.noise(w * 1.7)) * 1.9, 0)
+        let radius = 0.92 + 0.20 * AquariumSeabed.noise(q * 0.9 + 5) + 0.11 * AquariumSeabed.noise(w * 2.2) - 0.17 * crease * crease * crease
+        return n * radius + warp * 0.15
+    }
+    /// How far out `p` is, where 1 is the surface, and the surface point beneath it.
+    func probe(_ p: SIMD3<Float>) -> (depth: Float, surface: SIMD3<Float>) {
+        let q = (inverse * SIMD4(p, 1)).xyz, on = surface(aqNormalize(q, fallback: SIMD3(0, 1, 0)))
+        return (simd_length(q) / max(simd_length(on), 0.1), (model * SIMD4(on, 1)).xyz)
+    }
+}
+
 /// Accumulates a continuous phase; never derives position from time * current speed.
 /// Long gaps are discarded, not replayed, so resume never teleports the animals.
-struct AquariumClock {
+nonisolated struct AquariumClock {
     private(set) var time: Double = 0
     private var last: Double?
     mutating func suspend() { last = nil }
