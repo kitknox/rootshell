@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/ghosttykit-rootshell.git",
       "state" : {
-        "revision" : "32a63de09198b074f5e8947bf99b213992f9b9d5",
-        "version" : "0.2.41"
+        "revision" : "4e2c4d79311b944a70ca31c3f9e89f561da588eb",
+        "version" : "0.2.42"
       }
     },
     {
