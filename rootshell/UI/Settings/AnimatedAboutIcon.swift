@@ -50,7 +50,7 @@ struct AnimatedAboutIcon: View {
                 // Keep the strand registered to the bezel while the bulbs animate.
                 .overlay {
                     if showsLights {
-                        HolidayLightsView()
+                        HolidayLightsView(logo: iconManager.selectedVariant.previewAssetName)
                     } else if showsFireworks {
                         NewYearFireworksView()
                     } else if let lanterns {
