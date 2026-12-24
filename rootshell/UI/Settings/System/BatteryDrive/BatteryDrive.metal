@@ -99,7 +99,7 @@ static float toLamp(float x, float distance, float shift) {
 }
 
 /// What a surface at `p` mirrors in direction `r`. `rough` widens the lights.
-static float3 surroundings(float3 p, float3 r, float rough, thread const Scene &s) {
+SHARED static float3 surroundings(float3 p, float3 r, float rough, thread const Scene &s) {
     float up = r.y;
     float3 night = mix(s.skyLow, s.skyTop, smoothstep(0.0, 0.55, up));
     float3 sky = mix(s.skyLow, s.skyTop, smoothstep(0.02, 0.75, up)) * mix(1.0, 1.25, s.light);
@@ -401,7 +401,7 @@ static float2 bounds(float3 ro, float3 rd, float3 low, float3 high) {
 }
 
 /// Marches one car standing at the origin. A ray that just misses reports how close it came, for soft edges.
-static Hit march(int kind, float3 ro, float3 rd, float pace, float pixel, int steps) {
+SHARED static Hit march(int kind, float3 ro, float3 rd, float pace, float pixel, int steps) {
     constant Frame &f = frames[kind];
     Hit hit = { 1e5, 0.0, float3(0), partShell };
     float2 span = bounds(ro, rd, float3(f.tail - 0.12, 0.0, -f.track - 0.16), float3(f.nose + 0.06, pace > 0.0 ? 1.74 : f.top + (kind == eco ? 0.05 : 0.06), f.track + 0.16));
@@ -492,7 +492,7 @@ static float4 headOut(texture2d<half> art, float3 ro, float3 rd, thread const Sc
 }
 
 /// Lights the point `q` of a car whose place on the road is `origin`.
-static float3 shade(texture2d<half> art, int kind, Hit hit, float3 origin, float3 rd, float roll, float pace, float3 paint, float pixel, bool leads, bool brief, thread const Scene &s) {
+SHARED static float3 shade(texture2d<half> art, int kind, Hit hit, float3 origin, float3 rd, float roll, float pace, float3 paint, float pixel, bool leads, bool brief, thread const Scene &s) {
     float3 q = hit.q;
     float3 n = normalOf(hit.part, kind, q, pace, max(0.002, 1.1 * pixel));
     float facing = dot(n, rd);

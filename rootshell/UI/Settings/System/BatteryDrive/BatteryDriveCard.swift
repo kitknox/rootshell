@@ -58,6 +58,9 @@ struct BatteryDriveCard: View {
             // Lets the push start before the one frame this takes.
             if scenery == nil { try? await Task.sleep(for: .milliseconds(30)) }
             guard !Task.isCancelled, let art = BatteryDriveScenery.atlas(for: look) else { return }
+            // The first visit after an install has to build the shader, so the road fades in once it can draw.
+            try? await Self.shader(scale: displayScale, values: [], art: art).compile(as: .colorEffect)
+            guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.3)) { scenery = (look, art) }
         }
         .onAppear {
@@ -94,11 +97,15 @@ struct BatteryDriveCard: View {
         let values = frame.uniforms(size: size, look: look)
         return Rectangle()
             .fill(.black)
-            .colorEffect(ShaderLibrary.batteryDrive(.float(displayScale), .floatArray(values), .image(art)))
+            .colorEffect(Self.shader(scale: displayScale, values: values, art: art))
             .frame(width: size.width, height: size.height)
             .drawingGroup(opaque: true)
             .scaleEffect(1 / shrink)
             .frame(width: width, height: height)
+    }
+
+    private static func shader(scale: CGFloat, values: [Float], art: Image) -> Shader {
+        ShaderLibrary.batteryDrive(.float(scale), .floatArray(values), .image(art))
     }
 
     // MARK: Readout

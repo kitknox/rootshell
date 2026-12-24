@@ -13,6 +13,9 @@
 #include <metal_stdlib>
 using namespace metal;
 
+/// Kept as one copy. Inlined at every call, these took the card's first compile from under a second to many.
+#define SHARED __attribute__((noinline))
+
 namespace drive {
 
 constant int sport = 0;
@@ -266,7 +269,7 @@ static float fittingsBound(int kind, float3 q, float pace) {
     return pace > 0.0 ? min(mirrors, box(q - float3(-0.10, 1.63, 0.0), float3(0.19, 0.11, 0.48), 0.0)) : mirrors;
 }
 
-static float part(int which, int kind, float3 q, float pace) {
+SHARED static float part(int which, int kind, float3 q, float pace) {
     return which == partShell ? shell(kind, q) : which == partWheels ? wheels(kind, q) : fittings(kind, q, pace);
 }
 
