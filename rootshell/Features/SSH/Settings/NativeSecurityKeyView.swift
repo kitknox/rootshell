@@ -211,6 +211,7 @@ struct NativeSecurityKeyView: View {
             }
             if !biometric {
                 SecureField("Security Key PIN", text: $pin)
+                    .securityKeyPINContent()
                     .focused($focused, equals: .pin)
                     .submitLabel(.go)
                     .onSubmit { startOperation() }

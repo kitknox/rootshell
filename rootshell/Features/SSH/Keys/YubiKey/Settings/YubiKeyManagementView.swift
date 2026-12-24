@@ -994,6 +994,7 @@ struct GenerateYubiKeyKeyView: View {
                     }
                     if needsPIN {
                         SecureField("Current PIV PIN", text: $pin)
+                            .securityKeyPINContent()
                             .themedRow()
                         if !pin.isEmpty && !PIVPIN.isValid(pin) {
                             Text("Use 6–8 characters, up to 8 UTF-8 bytes.")

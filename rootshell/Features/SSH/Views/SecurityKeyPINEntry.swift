@@ -153,7 +153,6 @@ struct SecurityKeyPINEntry: View {
     private var pinField: some View {
         if pivRequest != nil {
             SecureField("PIV PIN", text: $pin)
-                .textContentType(.password)
                 .keyboardType(.asciiCapable)
         } else {
             SecureField("FIDO2 PIN", text: $pin)
@@ -199,8 +198,15 @@ struct SecurityKeyPINEntry: View {
 }
 
 extension View {
+    /// Keeps saved passwords off a PIN. UIKit takes any other secure field for a
+    /// password, untagged or not.
+    func securityKeyPINContent() -> some View {
+        textContentType(.oneTimeCode)
+    }
+
     func securityKeyPINStyle(focused: Bool, isInvalid: Bool = false) -> some View {
         textFieldStyle(.plain)
+            .securityKeyPINContent()
             .focusEffectDisabled()
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)

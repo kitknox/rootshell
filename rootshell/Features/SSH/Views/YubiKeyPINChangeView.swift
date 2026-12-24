@@ -56,7 +56,6 @@ struct YubiKeyPINChangeView: View {
                                 .themedForeground(.secondary)
 
                             SecureField("Enter current PIN", text: $oldPIN)
-                                .textContentType(.password)
                                 .keyboardType(.asciiCapable)
                                 .focused($focusedField, equals: .oldPIN)
                                 .securityKeyPINStyle(focused: focusedField == .oldPIN)
@@ -73,7 +72,6 @@ struct YubiKeyPINChangeView: View {
                                 .themedForeground(.secondary)
 
                             SecureField("Enter new PIN", text: $newPIN)
-                                .textContentType(.newPassword)
                                 .keyboardType(.asciiCapable)
                                 .focused($focusedField, equals: .newPIN)
                                 .securityKeyPINStyle(focused: focusedField == .newPIN)
@@ -94,7 +92,6 @@ struct YubiKeyPINChangeView: View {
                                 .themedForeground(.secondary)
 
                             SecureField("Re-enter new PIN", text: $confirmPIN)
-                                .textContentType(.newPassword)
                                 .keyboardType(.asciiCapable)
                                 .focused($focusedField, equals: .confirmPIN)
                                 .securityKeyPINStyle(focused: focusedField == .confirmPIN)
