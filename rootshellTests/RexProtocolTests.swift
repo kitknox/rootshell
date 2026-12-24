@@ -950,6 +950,51 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertNil(RexKeyStroke("ctrl+b>c"))
     }
 
+    func testWheelStepsAreBoundOnlyUnderTheirModifiers() {
+        XCTAssertEqual(RexKeyStroke("ctrl+wheelup")?.key, .physical("wheel_up"))
+        XCTAssertEqual(RexKeyStroke("ctrl+[WheelUp]")?.key, .physical("wheel_up"))
+        func binding(_ keys: [String], _ action: String) -> RexBinding {
+            RexBinding(keys: keys, action: action, args: nil, mode: nil)
+        }
+        let grow = binding(["ctrl+wheelup"], "grow")
+        var keymap = RexKeymap(bindings: [grow, binding(["wheeldown"], "bare"), binding(["alt+k", "alt+wheelup"], "sequence")])
+        XCTAssertTrue(keymap.bindsWheel(mods: .ctrl))
+        XCTAssertTrue(keymap.bindsWheel("wheel_up", mods: .ctrl))
+        XCTAssertFalse(keymap.bindsWheel("wheel_down", mods: .ctrl))
+        XCTAssertFalse(keymap.bindsWheel(mods: [.ctrl, .shift]))
+        XCTAssertFalse(keymap.bindsWheel(mods: .ctrl) { $0 != "grow" })
+        // A plain scroll always scrolls, and a sequence never claims one.
+        XCTAssertFalse(keymap.bindsWheel(mods: []))
+        XCTAssertFalse(keymap.bindsWheel(mods: .alt))
+        let press = RexKeyPress(.named("wheel_up", mods: "ctrl"))
+        XCTAssertEqual(press.map { keymap.press($0) }, .run(grow, prefix: []))
+    }
+
+    func testScrollingBecomesWheelSteps() {
+        let all: (String) -> Bool = { _ in true }
+        let step = RexWheelSteps.stepLength
+        var steps = RexWheelSteps()
+        XCTAssertEqual(steps.keys(for: .zero, isBound: all), [])
+        // The first movement is a step however short; then distance counts.
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: 2), isBound: all), ["wheel_up"])
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: step / 2), isBound: all), [])
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: step / 2), isBound: all), ["wheel_up"])
+        // The axis holds for the whole scroll, and it can turn back.
+        XCTAssertEqual(steps.keys(for: CGPoint(x: step * 5, y: 0), isBound: all), [])
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: -step * 2), isBound: all), ["wheel_down", "wheel_down"])
+        // A flick is capped, and what it scrolled past the cap is dropped.
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: step * 40), isBound: all).count, RexWheelSteps.maximumPerEvent)
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: 1), isBound: all), [])
+
+        var sideways = RexWheelSteps()
+        XCTAssertEqual(sideways.keys(for: CGPoint(x: -2, y: 0), isBound: all), ["wheel_right"])
+        // shift+wheel on a Mac: sideways, bound only as vertical.
+        var turned = RexWheelSteps()
+        XCTAssertEqual(turned.keys(for: CGPoint(x: -2, y: 0)) { $0 == "wheel_down" }, ["wheel_down"])
+        var unbound = RexWheelSteps()
+        XCTAssertEqual(unbound.keys(for: CGPoint(x: 0, y: 2)) { $0 == "wheel_down" }, [])
+    }
+
     func testKeyPressesAreNamedForBindings() {
         var typed = RexKey.named("key_h", mods: "shift+ctrl+super+caps_lock+ctrl_side")
         typed.unshiftedCodepoint = 72

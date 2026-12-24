@@ -91,6 +91,11 @@ extension RexController {
         }
     }
 
+    /// Whether a scroll with these modifiers belongs to a binding.
+    func bindsWheel(_ key: String?, mods: RexKeyStroke.Mods) -> Bool {
+        isActive && !keymap.isWaiting && keymap.bindsWheel(key, mods: mods, isAvailable: bindingMayRun)
+    }
+
     /// Whether a binding's action can run now. One that cannot leaves its
     /// key to the next binding, or to the terminal.
     private func bindingMayRun(_ action: String) -> Bool {

@@ -10,6 +10,7 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import CoreGraphics
 import Foundation
 
 /// One resolved binding from `client.keymap`.
@@ -102,6 +103,7 @@ nonisolated struct RexKeyStroke: Hashable, Sendable {
         "esc": "escape", "enter": "enter", "space": "space", "tab": "tab", "backspace": "backspace",
         "delete": "delete", "insert": "insert", "home": "home", "end": "end",
         "pageup": "page_up", "pagedown": "page_down",
+        "wheelup": "wheel_up", "wheeldown": "wheel_down", "wheelleft": "wheel_left", "wheelright": "wheel_right",
         "left": "arrow_left", "right": "arrow_right", "up": "arrow_up", "down": "arrow_down",
     ]
 
@@ -279,6 +281,60 @@ nonisolated struct RexKeymap: Sendable {
 
     mutating func cancel() {
         pending = []
+    }
+
+    static let wheelKeys: Set<String> = ["wheel_up", "wheel_down", "wheel_left", "wheel_right"]
+
+    /// Whether a wheel step, or this one of them, is bound on its own under
+    /// these modifiers. A scroll without any always scrolls.
+    func bindsWheel(_ key: String? = nil, mods: RexKeyStroke.Mods, isAvailable: (String) -> Bool = { _ in true }) -> Bool {
+        guard !mods.isEmpty else { return false }
+        return entries.contains { entry in
+            guard entry.strokes.count == 1, entry.strokes[0].mods == mods,
+                  case .physical(let name) = entry.strokes[0].key,
+                  key.map({ $0 == name }) ?? Self.wheelKeys.contains(name) else { return false }
+            return isAvailable(entry.action)
+        }
+    }
+}
+
+/// Turns scroll distance into wheel steps along the axis the scroll started on.
+nonisolated struct RexWheelSteps: Sendable {
+    /// Points of scrolling per step.
+    static let stepLength: CGFloat = 24
+    /// Each step is a request to the server: a hard flick must not queue
+    /// dozens of them.
+    static let maximumPerEvent = 3
+
+    private enum Axis: Sendable { case horizontal, vertical }
+    private var axis: Axis?
+    private var remainder: CGFloat = 0
+
+    /// The keys to press for one scroll event, named as `client.key` names
+    /// keys. `isBound` says which have a binding under the modifiers held.
+    mutating func keys(for translation: CGPoint, isBound: (String) -> Bool) -> [String] {
+        if axis == nil, translation != .zero {
+            axis = abs(translation.x) > abs(translation.y) ? .horizontal : .vertical
+            // One notch of a wheel is a step, however short its scroll.
+            let first = axis == .horizontal ? translation.x : translation.y
+            remainder = first < 0 ? -Self.stepLength : Self.stepLength
+        } else if let axis {
+            remainder += axis == .horizontal ? translation.x : translation.y
+        }
+        guard let axis else { return [] }
+        let steps = Int(remainder / Self.stepLength)
+        guard steps != 0 else { return [] }
+        remainder = abs(steps) > Self.maximumPerEvent ? 0 : remainder - CGFloat(steps) * Self.stepLength
+        let vertical = steps > 0 ? "wheel_up" : "wheel_down"
+        var key = vertical
+        if axis == .horizontal {
+            // macOS turns shift+wheel sideways, so a sideways scroll with no
+            // binding of its own runs the vertical one.
+            let horizontal = steps > 0 ? "wheel_left" : "wheel_right"
+            key = isBound(horizontal) ? horizontal : vertical
+        }
+        guard isBound(key) else { return [] }
+        return Array(repeating: key, count: min(abs(steps), Self.maximumPerEvent))
     }
 }
 

@@ -234,6 +234,28 @@ extension Ghostty.TerminalView {
         return controller.takeBoundKey(key, from: pane)
     }
 
+    /// Whether the server's configuration binds the wheel, or this one of its
+    /// steps, under these modifiers.
+    func hasRexWheelBinding(_ key: String? = nil, modifiers: UIKeyModifierFlags) -> Bool {
+        guard session is RexPaneSession, let controller = RexController.controller(for: self) else { return false }
+        return controller.bindsWheel(key, mods: RexKeyStroke.Mods(modifiers))
+    }
+
+    /// Whether a pan is a wheel or trackpad scroll that belongs to a binding.
+    /// Fingers on the screen never do, whatever a keyboard holds down.
+    func isRexBoundScroll(_ pan: UIPanGestureRecognizer) -> Bool {
+        pan.numberOfTouches == 0 && hasRexWheelBinding(modifiers: pan.modifierFlags)
+    }
+
+    /// One wheel step over this pane, as a key pressed and let go.
+    func takeRexWheelStep(_ name: String, modifiers: UIKeyModifierFlags) {
+        guard let pane = session as? RexPaneSession, let controller = RexController.controller(for: self) else { return }
+        var key = RexKey.named(name, mods: Self.rexMods(ghosttyInputMods(from: modifiers)).wire)
+        _ = controller.takeBoundKey(key, from: pane, beforeShortcuts: true)
+        key.action = "release"
+        _ = controller.takeBoundKey(key, from: pane)
+    }
+
     /// A key going up ends its hold, however its press was taken.
     func releaseRexBoundKey(_ keyCode: UIKeyboardHIDUsage) {
         RexController.controller(for: self)?.boundKeysDown.remove(RexKeyNames.name(hidUsage: keyCode.rawValue))
