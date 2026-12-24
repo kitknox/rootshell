@@ -25,7 +25,7 @@ nonisolated struct NeonFrame {
     var energy: Float = 0
     var flare: Float = 0
     var opacity: Float = 1
-    var pad0: Float = 0
+    var gain: Float = 1
     var base: SIMD4<Float> = .zero
     var floorTint: SIMD4<Float> = .zero
     var bands: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
@@ -82,6 +82,7 @@ struct NeonGridPlan: Equatable {
     let keys: [Art.KeyLight]
     let theme: Art.Theme
     let solid: Bool
+    var brightness: Double
 
     /// The horizon rides a gap between rows, about two fifths of the way down, so its light is never behind a key.
     var horizon: CGFloat {
@@ -124,6 +125,7 @@ struct NeonGridPlan: Equatable {
         f.cell = Float(cell)
         f.near = Float(Self.near)
         f.opacity = solid ? 1 : 0.94
+        f.gain = Art.Neon.gain(brightness, dark: theme.dark)
         f.base = SIMD4(NeonGridLight.wide(theme.base), 1)
         let floor = theme.dark ? NeonGridLight.wide(theme.base) * 0.10 + SIMD3(0.0020, 0.0008, 0.0065)
             : simd_mix(NeonGridLight.wide(theme.base), SIMD3(0.90, 0.86, 0.98), SIMD3(repeating: 0.72))
@@ -238,6 +240,11 @@ final class NeonGridScene {
 
     func prepare(_ plan: NeonGridPlan, in command: MTLCommandBuffer) throws {
         guard plan != self.plan else { return }
+        // Brightness is applied per frame, so the bake still holds.
+        if var baked = self.plan {
+            baked.brightness = plan.brightness
+            if baked == plan { self.plan = plan; return }
+        }
         let look = try gpu.look(dark: plan.theme.dark)
         var frame = plan.frame
         let lit = plan.keys.filter { $0.rect.width > 6 && $0.rect.height > 6 }.map { key in

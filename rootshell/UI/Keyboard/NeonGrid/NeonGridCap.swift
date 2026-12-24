@@ -129,6 +129,8 @@ extension TerminalTouchRetroArtwork {
         let accent = material.accent, detail = material.detail
         let smoke = material.face.mix(.black, 0.25)
         let opaque = material.solid || role == .preview
+        // Fills dim less than the tube, so a struck key still shows at the lowest setting.
+        let fills = CGFloat(0.35 + 0.65 * material.brightness)
         c.saveGState()
         c.addPath(outline); c.clip()
         // Thick through the middle, where the legend is, and clearer at the bevel.
@@ -142,20 +144,20 @@ extension TerminalTouchRetroArtwork {
         }
         if pressed {
             // The struck tube floods its glass, brightest at the rim so the legend keeps its contrast.
-            pool(c, [color(accent.mix(detail, 0.35), 0.44), color(accent, 0.50), color(accent.mix(.white, 0.25), 0.66)],
+            pool(c, [color(accent.mix(detail, 0.35), 0.44 * fills), color(accent, 0.50 * fills), color(accent.mix(.white, 0.25), 0.66 * fills)],
                  center: CGPoint(x: rim.midX, y: rim.midY), radius: CGSize(width: rim.width * 0.8, height: rim.height * 0.8))
         }
         // Light collects along the foot of the slab.
-        pool(c, [color(detail.mix(accent, 0.3), pressed ? 0.75 : 0.36), color(detail, pressed ? 0.3 : 0.11), color(detail, 0)],
+        pool(c, [color(detail.mix(accent, 0.3), (pressed ? 0.75 : 0.36) * fills), color(detail, (pressed ? 0.3 : 0.11) * fills), color(detail, 0)],
              center: CGPoint(x: rim.midX, y: rim.maxY), radius: CGSize(width: rim.width * 0.62, height: min(16, rim.height * 0.42)))
         c.restoreGState()
 
         let heavy = role == .preview
         Tube(top: NeonGridLight.linear(accent), bottom: NeonGridLight.linear(detail),
-             width: (role == .toolbar ? 0.78 : (heavy ? 1.05 : 0.9)) * (pressed ? 1.25 : 1), power: pressed ? 2.6 : 1,
+             width: (role == .toolbar ? 0.78 : (heavy ? 1.05 : 0.9)) * (pressed ? 1.25 : 1), power: (pressed ? 2.6 : 1) * Neon.gain(material.brightness, dark: true),
              halo: pressed ? 1.5 : 1, reach: Float(padding + inset(role)))
             .draw(c, path: outline, rect: rim)
-        neonGloss(c, rim: rim, strength: pressed ? 0.5 : (role == .toolbar ? 0.26 : 0.32))
+        neonGloss(c, rim: rim, strength: (pressed ? 0.5 : (role == .toolbar ? 0.26 : 0.32)) * fills)
     }
 
     private static func inset(_ role: Role) -> CGFloat { role == .toolbar ? 1.0 : 1.2 }
@@ -223,9 +225,9 @@ extension TerminalTouchRetroArtwork {
 
     /// A held modifier is the whole panel alight, brightest in the middle like a lit sign.
     private static func neonLitPanel(_ c: CGContext, outline: CGPath, rim: CGRect, material: Material) {
-        let face = material.face, detail = material.detail
+        let face = material.face, detail = material.detail, glow = CGFloat(material.brightness)
         c.saveGState()
-        neonShadow(c, down: 0, blur: 6, color: color(face, material.dark ? 0.95 : 0.7))
+        neonShadow(c, down: 0, blur: 6, color: color(face, (material.dark ? 0.95 : 0.7) * glow))
         c.addPath(outline); c.setFillColor(color(face, 1)); c.fillPath()
         c.restoreGState()
         c.saveGState()
@@ -233,7 +235,7 @@ extension TerminalTouchRetroArtwork {
         fill(c, [color(face.mix(.white, 0.22), 1), color(face, 1), color(face.mix(detail, 0.72), 1)], [0, 0.45, 1],
              from: CGPoint(x: 0, y: rim.minY), to: CGPoint(x: 0, y: rim.maxY))
         // The legend is dark, so more light behind it only helps.
-        pool(c, [color(face.mix(.white, 0.78), 0.95), color(face.mix(.white, 0.5), 0.55), color(face, 0)],
+        pool(c, [color(face.mix(.white, 0.78), 0.95 * glow), color(face.mix(.white, 0.5), 0.55 * glow), color(face, 0)],
              center: CGPoint(x: rim.midX, y: rim.midY), radius: CGSize(width: max(rim.width * 0.5, 14), height: rim.height * 0.62))
         c.restoreGState()
         c.saveGState()

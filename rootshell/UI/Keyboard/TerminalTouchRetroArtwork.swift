@@ -49,8 +49,10 @@ enum TerminalTouchRetroArtwork {
         /// Reduce Transparency: Neon Grid's glass turns opaque.
         let solid: Bool
         let selected: Bool
+        /// Neon Grid's brightness setting; 1 for every other style.
+        let brightness: Double
         var key: String {
-            "\(design.rawValue)/\(face.cacheKey)/\(ink.cacheKey)/\(accent.cacheKey)/\(detail.cacheKey)/\(dark)/\(highContrast)/\(solid)/\(selected)"
+            "\(design.rawValue)/\(face.cacheKey)/\(ink.cacheKey)/\(accent.cacheKey)/\(detail.cacheKey)/\(dark)/\(highContrast)/\(solid)/\(selected)/\(brightness)"
         }
 
         init(design: Design, palette: TerminalTouchKeyboardPalette?, traits: UITraitCollection,
@@ -62,6 +64,7 @@ enum TerminalTouchRetroArtwork {
             var face: RGB, preferred: RGB
             let accent: RGB
             var detail: RGB?
+            let brightness = design == .neonGrid ? Neon.brightness : 1
             switch design {
             case .phosphor:
                 // CRT glass stays dark in every theme; only its tint follows the theme.
@@ -85,11 +88,11 @@ enum TerminalTouchRetroArtwork {
                 detail = tube.bottom
                 let glass = Neon.glass(theme)
                 // A held modifier lights up whole, in the bright tube color on either theme.
-                let lit = Neon.tube(tone, dark: true).top
+                let lit = Neon.tube(tone, dark: true).top.mix(.black, 0.4 * (1 - brightness))
                 face = selected ? lit : (pressed ? glass.mix(accent, dark ? 0.24 : 0.16) : glass)
                 // Legends lean toward their tube's color: warm on pink keys, cool on cyan ones.
                 preferred = selected ? (dark ? RGB(0.07, 0.02, 0.14) : .white)
-                    : (dark ? RGB(1, 1, 1).mix(accent, 0.07) : glass.mix(.black, 0.9).mix(tube.bottom, 0.35))
+                    : (dark ? RGB(1, 1, 1).mix(accent, 0.07).mix(.black, 0.25 * (1 - brightness)) : glass.mix(.black, 0.9).mix(tube.bottom, 0.35))
             case .circuitBoard:
                 let board = Board(theme)
                 accent = board.silk
@@ -107,6 +110,7 @@ enum TerminalTouchRetroArtwork {
             self.highContrast = highContrast
             solid = UIAccessibility.isReduceTransparencyEnabled
             self.selected = selected
+            self.brightness = brightness
         }
     }
 
@@ -125,6 +129,14 @@ enum TerminalTouchRetroArtwork {
             case .utility: (cyan(dark: dark), dark ? RGB(0.26, 0.50, 1.0) : RGB(0.16, 0.34, 0.90))
             case .primary: dark ? (RGB(1.0, 0.76, 0.30), RGB(1.0, 0.26, 0.58)) : (RGB(0.94, 0.48, 0.08), RGB(0.88, 0.12, 0.50))
             }
+        }
+
+        static var brightness: Double {
+            TerminalTouchKeyboardModel.neonBrightness(SettingsStore.shared.value(Settings.Keyboard.touchNeonBrightness))
+        }
+        /// Linear light at a brightness setting. A pale sky only dims a little, or it turns to mud.
+        static func gain(_ brightness: Double, dark: Bool) -> Float {
+            Float(dark ? pow(brightness, 1.6) : 0.5 + 0.5 * brightness)
         }
 
         /// Smoked glass on dark themes, frosted on light ones.

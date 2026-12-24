@@ -156,7 +156,7 @@ final class TerminalTouchRetroBackdropView: UIView {
         }
         neon.frame = bounds
         neon.show(NeonGridPlan(size: bounds.size, scale: scale, bands: rowBands, keys: keyLights, theme: theme,
-                               solid: UIAccessibility.isReduceTransparencyEnabled))
+                               solid: UIAccessibility.isReduceTransparencyEnabled, brightness: Art.Neon.brightness))
         return true
     }
 

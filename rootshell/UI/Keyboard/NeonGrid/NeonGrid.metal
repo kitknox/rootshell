@@ -29,7 +29,8 @@ struct NeonFrame {
     float energy;
     float flare;
     float opacity;
-    float pad0;
+    /// The brightness setting: linear gain on everything the scene emits.
+    float gain;
     float4 base;
     float4 floorTint;
     float4 bands[8];
@@ -323,6 +324,7 @@ static float4 neonFinish(float3 c, float2 p, float2 pixel, constant NeonFrame& f
     if (neonDark) {
         // Film falls off at the edges and burns to white where it's hottest.
         float2 v = (p / f.size - 0.5) * float2(1.15, 0.9);
+        c *= f.gain;
         c *= 1 - smoothstep(0.32, 0.85, length(v)) * 0.45;
         float peak = max(c.r, max(c.g, c.b));
         c += max(0.0, peak - 1.1) * float3(0.14, 0.12, 0.13);
@@ -330,7 +332,7 @@ static float4 neonFinish(float3 c, float2 p, float2 pixel, constant NeonFrame& f
         // The sky rises out of the terminal's own color.
         c = mix(f.base.rgb, c, smoothstep(f.top, f.top + 16, p.y));
     } else {
-        c = mix(f.base.rgb, min(c, 1.0), smoothstep(f.top, f.top + 14, p.y));
+        c = mix(f.base.rgb, min(c, 1.0) * f.gain, smoothstep(f.top, f.top + 14, p.y));
     }
     float3 encoded = neonEncode(c) + (neonHash(pixel) + neonHash(pixel + 71.7) - 1) * (neonDark ? 1.6 : 1.0) / 255;
     float alpha = f.opacity * covered;

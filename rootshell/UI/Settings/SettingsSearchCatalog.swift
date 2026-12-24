@@ -226,7 +226,7 @@ extension SettingsSearchDestination {
                             "letter prediction", "typing accuracy", "touch accuracy", "detached", "floating",
                             "glass", "tint", "transparency", "system detached keyboard", "app window",
                             "keyboard style", "flat", "sculpted", "3d", "skeuomorphic", "steampunk",
-                            "phosphor", "crt", "retro", "beige box", "neon grid", "synthwave", "circuit board",
+                            "phosphor", "crt", "retro", "beige box", "neon grid", "neon brightness", "synthwave", "circuit board",
                             "key click", "click sound", "typing sound",
                             "separate state per tab", "shared keyboard", "sticky modifiers",
                             "layout", "keyboard layout", "language", "ukrainian", "cyrillic", "globe"])

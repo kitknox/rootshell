@@ -8,6 +8,7 @@ struct TerminalTouchKeyboardSettingsView: View {
     @Setting(Settings.Keyboard.touchLayouts) private var keyboardLayouts
     @Setting(Settings.Keyboard.touchThemeAware) private var themeAware
     @Setting(Settings.Keyboard.touchPhosphorColor) private var phosphorColor
+    @Setting(Settings.Keyboard.touchNeonBrightness) private var neonBrightness
     @Setting(Settings.Keyboard.touchHeight) private var keyboardHeight
     @Setting(Settings.Keyboard.touchHeightDuoFront) private var frontKeyboardHeight
     @Environment(\.duoLayout) private var duoLayout
@@ -29,6 +30,13 @@ struct TerminalTouchKeyboardSettingsView: View {
         Binding(
             get: { Model.floatingGlassTintOpacity(floatingGlassTintOpacity) },
             set: { floatingGlassTintOpacity = $0 }
+        )
+    }
+
+    private var neonLevel: Binding<Double> {
+        Binding(
+            get: { Model.neonBrightness(neonBrightness) },
+            set: { neonBrightness = $0 }
         )
     }
 
@@ -169,6 +177,23 @@ struct TerminalTouchKeyboardSettingsView: View {
                 }
                 .pickerStyle(.menu)
                 .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchPhosphorColor.name))
+                .themedRow()
+            }
+            if keyboardStyle == .neonGrid {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Neon Brightness")
+                            .settingRow(Settings.Keyboard.touchNeonBrightness)
+                        Spacer()
+                        Text(neonLevel.wrappedValue, format: .wholePercent)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: neonLevel, in: Model.neonBrightnessRange, step: 0.05) {
+                        Text("Neon Brightness")
+                    }
+                }
+                .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchNeonBrightness.name))
                 .themedRow()
             }
             SettingDescribedToggle(

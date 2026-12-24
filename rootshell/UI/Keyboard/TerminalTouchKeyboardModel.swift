@@ -281,6 +281,11 @@ nonisolated enum TerminalTouchKeyboardModel {
         value.isFinite ? min(1, max(0, value)) : 0.25
     }
 
+    static let neonBrightnessRange = 0.2...1.0
+    static func neonBrightness(_ value: Double) -> Double {
+        value.isFinite ? min(neonBrightnessRange.upperBound, max(neonBrightnessRange.lowerBound, value)) : 1
+    }
+
     enum Modifier: Int, CaseIterable, Sendable {
         // Matches KeyModifiers without importing UIKit into the model.
         case control = 1, alt = 2, command = 4, shift = 8

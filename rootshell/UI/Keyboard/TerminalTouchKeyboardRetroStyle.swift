@@ -38,7 +38,7 @@ private func applyRetroGlow(_ views: [UIView], material: TerminalTouchRetroArtwo
         view.layer.shadowOffset = .zero
         // Neon legends keep a crisp edge inside a wider, fainter halo.
         view.layer.shadowRadius = material.design == .phosphor ? 3 : 4.5
-        view.layer.shadowOpacity = glows ? (material.design == .phosphor ? 0.9 : 0.85) : 0
+        view.layer.shadowOpacity = glows ? (material.design == .phosphor ? 0.9 : 0.85 * Float(material.brightness)) : 0
         view.layer.shouldRasterize = glows
         view.layer.rasterizationScale = scale
     }
@@ -62,6 +62,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         let contrast: Bool
         let solid: Bool
         let phosphor: TerminalTouchKeyboardModel.PhosphorColor
+        let brightness: Double
         let lean: CGFloat
     }
     private var prepared: Prepared?
@@ -220,7 +221,8 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         let next = Prepared(size: plate.bounds.size, scale: max(1, traitCollection.displayScale), palette: palette,
                             style: traitCollection.userInterfaceStyle,
                             contrast: UIAccessibility.isDarkerSystemColorsEnabled || traitCollection.accessibilityContrast == .high,
-                            solid: UIAccessibility.isReduceTransparencyEnabled, phosphor: phosphor, lean: lean)
+                            solid: UIAccessibility.isReduceTransparencyEnabled, phosphor: phosphor,
+                            brightness: design == .neonGrid ? Art.Neon.brightness : 1, lean: lean)
         // A Beige Box cap still without its image asks for it again.
         let waiting = design == .beigeBox && next.size.width > 6 && images.contains { $0 == nil }
         guard next != prepared || waiting else { applyState(); return }
@@ -274,7 +276,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         homeMark.shadowColor = material.accent.ui.cgColor
         homeMark.shadowOffset = .zero
         homeMark.shadowRadius = 2
-        homeMark.shadowOpacity = tubeMark && material.dark ? 0.9 : 0
+        homeMark.shadowOpacity = tubeMark && material.dark ? 0.9 * Float(material.brightness) : 0
         applyRetroGlow([label, icon], material: material, scale: max(1, traitCollection.displayScale))
         CATransaction.commit()
         accessibilityTraits = selected ? [.keyboardKey, .selected] : [.keyboardKey]

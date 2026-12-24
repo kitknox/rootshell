@@ -86,6 +86,11 @@ nonisolated extension Settings {
             "terminalTouchKeyboardPhosphorColor", default: TerminalTouchKeyboardModel.PhosphorColor.green,
             group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-phosphor-color", title: String(localized: "Phosphor Color"))
+        /// Scales Neon Grid's light: the scene, the tubes and what typing sets off.
+        static let touchNeonBrightness = SettingKey(
+            "terminalTouchKeyboardNeonBrightness", default: 1.0, group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-neon-brightness", range: TerminalTouchKeyboardModel.neonBrightnessRange,
+            title: String(localized: "Neon Brightness"))
         static let touchClickSound = SettingKey(
             "terminalTouchKeyboardClickSound", default: false, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-click-sound", title: String(localized: "Key Click Sounds"))
@@ -161,7 +166,7 @@ nonisolated extension Settings {
             swapCommandOption.erased, optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
             writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchLayouts.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
             touchHeight.erased, touchHeightDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
-            touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchClickSound.erased,
+            touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchNeonBrightness.erased, touchClickSound.erased,
             spaceCursorSpeed.erased, touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,
             touchChooserPresented.erased,
             useSystemKeyRepeat.erased, keyRepeat.erased, keyRepeatDelay.erased, keyRepeatInterval.erased,

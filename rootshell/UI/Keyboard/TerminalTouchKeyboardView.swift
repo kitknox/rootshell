@@ -1171,9 +1171,14 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                      UIAccessibility.darkerSystemColorsStatusDidChangeNotification, Notification.Name.settingsDidChange,
                      Notification.Name.duoDisplayDidChange,
                      KeyboardToolbarManager.layoutDidChangeNotification] {
-            let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let changed = note.userInfo?[SettingsChange.userInfoKeys] as? [String]
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    if changed == [Settings.Keyboard.touchNeonBrightness.name] {
+                        self.refreshNeonBrightness()
+                        return
+                    }
                     if name == UIAccessibility.reduceMotionStatusDidChangeNotification
                         || name == Notification.Name.NSProcessInfoPowerStateDidChange {
                         // Changing visual policy must not cancel a held key,
@@ -1323,6 +1328,15 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if layoutChanged { predictionCache.removeAll() }
         warmPredictionDictionaries()
         updatePrediction()
+    }
+
+    /// Relights the keys in place: rebuilding them for every step of the slider makes the keyboard flash.
+    private func refreshNeonBrightness() {
+        guard keyboardStyle == .neonGrid else { return }
+        allKeycaps.forEach { $0.updateColor() }
+        preview.palette = keycapPalette
+        updateModifierAppearance()
+        retroBackdrop?.setNeedsLayout()
     }
 
     private func refreshSettings() {
