@@ -228,11 +228,12 @@ struct YubiKeyInsertIllustration: View {
                     key(pose)
                 } keyframes: { _ in
                     // Every track totals 3.8s so the loop stays in sync.
+                    // Stops dead at the edge: a cubic hold would carry the body on into the port.
                     KeyframeTrack(\.x) {
                         CubicKeyframe(out * 0.47, duration: 0.9)
-                        CubicKeyframe(0, duration: 0.45)
-                        CubicKeyframe(0, duration: 0.9)
-                        CubicKeyframe(out, duration: 0.8)
+                        CubicKeyframe(0, duration: 0.45, endVelocity: 0)
+                        LinearKeyframe(0, duration: 0.9)
+                        CubicKeyframe(out, duration: 0.8, startVelocity: 0, endVelocity: 0)
                         LinearKeyframe(out, duration: 0.75)
                     }
                     // Flat to the port before the connector reaches it.
