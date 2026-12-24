@@ -385,7 +385,7 @@ struct VPNStatusRow: View {
     private var showsInAppTailnet: Bool {
         guard !vpnManager.status.isActive && vpnManager.status != .disconnecting else { return false }
         let mode = TailnetModeSettings.load()
-        return mode.effectiveMode == .rootshellOnly && (mode.inAppEnabled || engine.isStarted)
+        return mode.effectiveMode == .rootshellOnly && (engine.routingEnabled || engine.isStarted)
     }
 
     private var inAppTitle: String {

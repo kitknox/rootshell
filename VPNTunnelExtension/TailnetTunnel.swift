@@ -560,10 +560,13 @@ extension SSHVPNTunnelProvider {
                 profileName: config.profileName,
                 host: config.sshHost,
                 connectedSince: Date(),
-                lastUpdated: Date()
+                lastUpdated: Date(),
+                sessionID: recorder.sessionID,
+                route: egress.map { [$0.profileName] } ?? []
             )
         )
         #if !os(macOS)
+        VPNWidgetFailure.clear(config.profileID)
         VPNLastConnected.record(config.profileID)
         VPNAutoRecovery.markRunning(config.profileID)
         #endif

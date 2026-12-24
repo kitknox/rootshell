@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import WidgetKit
 #if os(macOS)
 @preconcurrency import VPNTunnel
 #else
@@ -27,6 +28,10 @@ nonisolated final class VPNTrafficRecorder: @unchecked Sendable {
 
     private static let sampleInterval: TimeInterval = 2
     private static let maxAge: TimeInterval = 300  // 5 minutes
+    private static let heartbeatInterval: TimeInterval = 120
+    private var lastHeartbeat = Date()
+    /// Marks this run in the widget state and its heartbeats.
+    let sessionID = UUID()
 
     func start() {
         lock.lock()
@@ -69,7 +74,28 @@ nonisolated final class VPNTrafficRecorder: @unchecked Sendable {
     private func recordSample() {
         lock.lock()
         recordSampleLocked()
+        let latest = snapshots.last
+        // Wall clock: the timer pauses while the device sleeps, so the first
+        // sample after a wake refreshes the state.
+        let gap = Date().timeIntervalSince(lastHeartbeat)
+        let due = timer != nil && gap >= Self.heartbeatInterval
+        if due { lastHeartbeat = Date() }
         lock.unlock()
+        if due, let latest { publishHeartbeat(latest, after: gap) }
+    }
+
+    private func publishHeartbeat(_ latest: Snapshot, after gap: TimeInterval) {
+        #if !os(macOS)
+        VPNWidgetHeartbeat.write(VPNWidgetHeartbeat(
+            sessionID: sessionID, date: Date(), bytesIn: latest.bytesIn, bytesOut: latest.bytesOut
+        ))
+        guard gap >= VPNWidgetState.staleAfter else { return }
+        // Widgets may have given up on this connection while the device slept.
+        WidgetCenter.shared.reloadTimelines(ofKind: SSHVPNTunnelProvider.widgetKind)
+        #if !os(visionOS)
+        ControlCenter.shared.reloadControls(ofKind: "VPNControlCenterToggle")
+        #endif
+        #endif
     }
 
     /// Must be called with `lock` held.

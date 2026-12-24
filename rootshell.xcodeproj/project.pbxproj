@@ -1001,8 +1001,11 @@
 				Features/LiveActivity/SessionActivityAttributes.swift,
 				Features/TSSH/Config/TSSHRelaySettings.swift,
 				Features/VPN/VPNConnectionPoller.swift,
+				Features/VPN/VPNLiveActivityUpdater.swift,
 				Features/VPN/VPNSharedProfileStore.swift,
 				Features/VPN/VPNStartController.swift,
+				Features/VPN/VPNToggleIntent.swift,
+				Features/VPN/VPNWidgetActions.swift,
 				Features/VPN/VPNWidgetState.swift,
 			);
 			target = 47LA00012F360000AABB0001 /* SessionActivityWidgetExtension */;

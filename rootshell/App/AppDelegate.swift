@@ -93,6 +93,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             ("backgroundLaunch", UIApplication.shared.applicationState == .background),
         ])
         SystemKeyboardCrashGuard.install()
+        #if !CHINA_BUILD && os(iOS) && !targetEnvironment(macCatalyst)
+        // Here, not in a scene: a widget toggle can launch the app without one.
+        VPNWidgetActions.setInAppTailscale = { on in
+            if on {
+                try await TailnetInAppEngine.shared.turnOn(showsLogin: false)
+            } else {
+                await TailnetInAppEngine.shared.turnOff()
+            }
+        }
+        #endif
         ForegroundWedgeWatchdog.shared.noteMainActorServiced("AppDelegate.launch")
         LifecycleDebugLogger.shared.logMarker("APP LAUNCH")
         TmuxDebugLogger.shared.marker("APP LAUNCH")

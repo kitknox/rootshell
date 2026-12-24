@@ -161,6 +161,29 @@ class SSHVPNTunnelProvider: NEPacketTunnelProvider {
         try? msg.data(using: .utf8)?.write(to: fileURL, options: .atomic)
     }
 
+    /// Tells widgets the tunnel is down and why. Nothing else does: `stopTunnel`
+    /// isn't called for a failed start or a canceled tunnel.
+    nonisolated private static func publishFailure(_ message: String, dropped: Bool) {
+        #if !os(macOS)
+        guard let state = VPNWidgetState.read(), let profileID = state.profileID else { return }
+        VPNWidgetFailure.record(VPNWidgetFailure(profileID: profileID, message: message, dropped: dropped))
+        VPNWidgetState.write(
+            VPNWidgetState(
+                status: "disconnected",
+                profileID: profileID,
+                profileName: state.profileName,
+                host: state.host,
+                connectedSince: nil,
+                lastUpdated: Date()
+            )
+        )
+        WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+        #if !os(visionOS)
+        ControlCenter.shared.reloadControls(ofKind: "VPNControlCenterToggle")
+        #endif
+        #endif
+    }
+
     /// Read the last error written by the extension.
     static func readErrorFromAppGroup() -> String? {
         guard let containerURL = FileManager.default.containerURL(
@@ -194,6 +217,7 @@ class SSHVPNTunnelProvider: NEPacketTunnelProvider {
             Self.logger.error("startTunnel failed: \(errorMsg)")
             VPNConnectionDebugLogger.shared.logMarker("VPN CONNECT FAILED: \(errorMsg)")
             Self.writeErrorToAppGroup(error)
+            Self.publishFailure(errorMsg, dropped: false)
             throw error
         }
     }
@@ -420,10 +444,13 @@ class SSHVPNTunnelProvider: NEPacketTunnelProvider {
                 profileName: config.profileName,
                 host: config.sshHost,
                 connectedSince: Date(),
-                lastUpdated: Date()
+                lastUpdated: Date(),
+                sessionID: recorder.sessionID,
+                route: config.transportType == .direct ? [] : config.jumpChain.map(\.host) + [config.sshHost]
             )
         )
         #if !os(macOS)
+        VPNWidgetFailure.clear(config.profileID)
         VPNLastConnected.record(config.profileID)
         VPNAutoRecovery.markRunning(config.profileID)
         #endif
@@ -849,6 +876,7 @@ class SSHVPNTunnelProvider: NEPacketTunnelProvider {
         Self.logger.error("Go tunnel failure: \(msg)")
         VPNSOCKS5DebugMetrics.shared.tsLog("GO-FAILURE reason=\(msg)")
         isRunning = false
+        Self.publishFailure(msg, dropped: true)
 
         let error = NSError(
             domain: "com.rootshell.vpntunnel",

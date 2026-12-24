@@ -906,9 +906,14 @@ final class VPNManager {
         do {
             #if !CHINA_BUILD && os(iOS) && !targetEnvironment(macCatalyst)
             if profileID == VPNTailnetProfile.id {
-                // The widget sends Tailscale here when it needs a login.
-                try await startTailnetVPN()
-                TailnetLoginCoordinator.shared.watch()
+                // Widgets send Tailscale here when only the app can connect it.
+                switch TailnetModeSettings.load().effectiveMode {
+                case .wholeDevice:
+                    try await startTailnetVPN()
+                    TailnetLoginCoordinator.shared.watch()
+                case .rootshellOnly:
+                    try await TailnetInAppEngine.shared.turnOn()
+                }
                 return true
             }
             #endif

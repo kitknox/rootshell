@@ -433,6 +433,8 @@ nonisolated enum VPNTailnetProfile {
         storeLoginState(login)
         return (login.state == "Running") != (previous.state == "Running")
             || login.needsLogin != previous.needsLogin
+            // Signing in and waiting for approval read differently.
+            || (login.needsLogin && login.state != previous.state)
             || login.signedIn != previous.signedIn
     }
     /// The egress profile's snapshot, kept apart from vpn_profiles.json so a

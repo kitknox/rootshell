@@ -191,11 +191,13 @@ final class TailnetInAppEngine {
     }
 
     /// Turns rootshell Only on and starts the engine, showing the login page
-    /// if it needs one.
-    func turnOn() async throws {
+    /// if it needs one. Widgets turn it on from the background, where a login
+    /// page would land on the Home Screen, and ask for sign-in themselves.
+    func turnOn(showsLogin: Bool = true) async throws {
         var mode = TailnetModeSettings.load()
         mode.inAppEnabled = true
         TailnetModeSettings.store(mode)
+        VPNStartController.reloadWidgetTimelines()
         syncRouting()
         do {
             try await start()
@@ -206,13 +208,15 @@ final class TailnetInAppEngine {
         VPNLastConnected.record(VPNTailnetProfile.id)
         VPNManager.shared.reloadLastVPN()
         await updateShellProxy()
-        TailnetLoginCoordinator.shared.watch()
+        if showsLogin { TailnetLoginCoordinator.shared.watch() }
     }
 
     func turnOff() async {
         var mode = TailnetModeSettings.load()
         mode.inAppEnabled = false
         TailnetModeSettings.store(mode)
+        setWidgetFailure(nil)
+        VPNStartController.reloadWidgetTimelines()
         syncRouting()
         await stop()
         await updateShellProxy()
@@ -226,7 +230,27 @@ final class TailnetInAppEngine {
         let task = Task { try await performStart(since: stops) }
         startTask = task
         defer { startTask = nil }
-        try await task.value
+        do {
+            try await task.value
+            setWidgetFailure(nil)
+        } catch let error where !(error is CancellationError) {
+            setWidgetFailure(error.localizedDescription)
+            throw error
+        }
+    }
+
+    /// Tailscale stays turned on after a failed start, so widgets need telling
+    /// that it isn't working.
+    private func setWidgetFailure(_ message: String?) {
+        let id = VPNTailnetProfile.id
+        if let message {
+            VPNWidgetFailure.record(VPNWidgetFailure(profileID: id, message: message))
+        } else if VPNWidgetFailure.read(id) != nil {
+            VPNWidgetFailure.clear(id)
+        } else {
+            return
+        }
+        VPNStartController.reloadWidgetTimelines()
     }
 
     /// stop() returns early while this is still starting; it bumps stopCount
@@ -460,7 +484,9 @@ final class TailnetInAppEngine {
         guard let newStatus else { return }
         // Registered: the auth key is spent or unneeded.
         if newStatus.registered == true, !wasRegistered { TailnetAuthKey.clear() }
-        VPNTailnetProfile.recordBackendState(newStatus.state)
+        if VPNTailnetProfile.recordBackendState(newStatus.state) {
+            VPNStartController.reloadWidgetTimelines()
+        }
         if newStatus.isRunning {
             cachePeers(newStatus)
             resolveReadyWaiters(running: true)

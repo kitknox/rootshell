@@ -16,26 +16,54 @@ struct VPNControlCenterToggle: ControlWidget {
         AppIntentControlConfiguration(
             kind: Self.kind,
             provider: VPNControlCenterValueProvider()
-        ) { value in
+        ) { status in
             ControlWidgetToggle(
-                value.profileName ?? "VPN",
-                isOn: value.isOn,
-                action: ToggleVPNIntent(profileID: value.profileID ?? "")
-            ) { toggledOn in
-                if value.needsSignIn && toggledOn == value.isOn {
-                    Label("Sign in from rootshell", systemImage: "person.crop.circle.badge.exclamationmark")
-                        .controlWidgetActionHint(toggledOn ? "Disconnect VPN" : "Open rootshell to sign in to Tailscale")
-                } else {
-                    Label(
-                        toggledOn ? "Connected" : "Disconnected",
-                        systemImage: toggledOn ? "shield.lefthalf.filled" : "shield.slash"
-                    )
-                    .controlWidgetActionHint(toggledOn ? "Disconnect VPN" : "Connect VPN")
-                }
+                status.name,
+                isOn: status.controlIsOn,
+                action: ToggleVPNIntent(profileID: status.profileID?.uuidString ?? "")
+            ) { isOn in
+                VPNControlCenterLabel(status: status, isOn: isOn)
             }
+            // A toggle can't open the app, which these states need.
+            .disabled(status.control == .openApp)
+            .tint(.green)
         }
         .displayName("VPN Toggle")
         .description("Connect or disconnect your VPN or Tailscale.")
         .promptsForUserConfiguration()
+    }
+}
+
+private struct VPNControlCenterLabel: View {
+    let status: VPNWidgetStatus
+    /// Ahead of `status` between a tap and the outcome.
+    let isOn: Bool
+
+    var body: some View {
+        if isOn == status.controlIsOn {
+            Label { Text(status.title) } icon: { Image(systemName: status.symbol) }
+                .controlWidgetActionHint(hint)
+        } else {
+            Label(
+                isOn ? "Connecting…" : "Disconnecting…",
+                systemImage: isOn ? "lock.shield.fill" : "shield.slash"
+            )
+            .controlWidgetActionHint(hint)
+        }
+    }
+
+    private var hint: LocalizedStringKey { isOn ? "Disconnect VPN" : "Connect VPN" }
+}
+
+extension VPNWidgetStatus {
+    var controlIsOn: Bool { control == .toggle(isOn: true) }
+
+    var symbol: String {
+        switch phase {
+        case .connected, .connecting, .reconnecting, .inAppOn: "lock.shield.fill"
+        case .signIn, .approval: "person.crop.circle.badge.exclamationmark"
+        case .failed, .needsApp: "exclamationmark.shield.fill"
+        case .off, .disconnecting, .notSetUp, .unavailable, .inAppOff: "shield.slash"
+        }
     }
 }

@@ -133,6 +133,7 @@ enum TailnetKeychain {
     static func deleteAll() {
         TailnetKeychainState.deleteAll()
         VPNTailnetProfile.storeLoginState(VPNTailnetLoginState())
+        VPNStartController.reloadWidgetTimelines()
     }
 }
 

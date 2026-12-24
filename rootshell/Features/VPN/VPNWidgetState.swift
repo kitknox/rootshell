@@ -20,8 +20,15 @@ nonisolated struct VPNWidgetState: Codable, Sendable {
     var host: String?
     var connectedSince: Date?
     var lastUpdated: Date
+    /// The tunnel run this describes; its heartbeats carry the same id.
+    var sessionID: UUID? = nil
+    /// What the tunnel started with, which later edits don't change: SSH hosts
+    /// in connection order, or the name of Tailscale's SSH egress profile.
+    var route: [String]? = nil
 
     static let fileName = "vpn_widget_state.json"
+    /// "Connected" with no write or heartbeat for this long is over.
+    static let staleAfter: TimeInterval = 600
 
     private static let appGroupID = AppIdentifiers.defaultAppGroupID
 
@@ -83,6 +90,11 @@ nonisolated struct VPNWidgetState: Codable, Sendable {
         guard mergedState.profileID == existingState.profileID else {
             return mergedState
         }
+        // The app and the intents don't know these; the tunnel's copy stands.
+        if activeStatuses.contains(mergedState.status), activeStatuses.contains(existingState.status) {
+            mergedState.sessionID = mergedState.sessionID ?? existingState.sessionID
+            mergedState.route = mergedState.route ?? existingState.route
+        }
 
         let writeAge = incomingState.lastUpdated.timeIntervalSince(existingState.lastUpdated)
         let recentlyUpdated = writeAge >= 0 && writeAge <= downgradeProtectionWindow
@@ -108,5 +120,62 @@ nonisolated struct VPNWidgetState: Codable, Sendable {
         }
 
         return mergedState
+    }
+}
+
+/// The running tunnel's sign of life and session totals. Its own file, tied to
+/// one session, so a late beat can't bring back a VPN that has disconnected.
+nonisolated struct VPNWidgetHeartbeat: Codable, Sendable, Equatable {
+    var sessionID: UUID
+    var date: Date
+    var bytesIn: Int64
+    var bytesOut: Int64
+
+    static let fileName = "vpn_widget_heartbeat.json"
+
+    private static var fileURL: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppIdentifiers.defaultAppGroupID)?
+            .appendingPathComponent(fileName)
+    }
+
+    static func read() -> VPNWidgetHeartbeat? {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return nil }
+        return try? JSONDecoder().decode(VPNWidgetHeartbeat.self, from: data)
+    }
+
+    static func write(_ heartbeat: VPNWidgetHeartbeat) {
+        guard let fileURL else { return }
+        try? JSONEncoder().encode(heartbeat).write(to: fileURL, options: .atomic)
+    }
+}
+
+/// Why a VPN last failed to start or dropped, for surfaces that can't show an
+/// alert. One file per profile, apart from the state: in-app Tailscale can be
+/// down while another VPN starts, and neither may hide the other's news.
+nonisolated struct VPNWidgetFailure: Codable, Sendable, Equatable {
+    var profileID: UUID
+    var message: String
+    /// The VPN was up and went down, rather than never connecting.
+    var dropped = false
+    var date = Date()
+
+    private static func fileURL(_ profileID: UUID) -> URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppIdentifiers.defaultAppGroupID)?
+            .appendingPathComponent("vpn_widget_failure_\(profileID.uuidString).json")
+    }
+
+    static func read(_ profileID: UUID) -> VPNWidgetFailure? {
+        guard let fileURL = fileURL(profileID), let data = try? Data(contentsOf: fileURL) else { return nil }
+        return try? JSONDecoder().decode(VPNWidgetFailure.self, from: data)
+    }
+
+    static func record(_ failure: VPNWidgetFailure) {
+        guard let fileURL = fileURL(failure.profileID) else { return }
+        try? JSONEncoder().encode(failure).write(to: fileURL, options: .atomic)
+    }
+
+    static func clear(_ profileID: UUID) {
+        guard let fileURL = fileURL(profileID) else { return }
+        try? FileManager.default.removeItem(at: fileURL)
     }
 }

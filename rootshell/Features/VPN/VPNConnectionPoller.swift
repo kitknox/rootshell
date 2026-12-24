@@ -19,6 +19,8 @@ nonisolated enum VPNConnectionPoller {
         case connected, failed, timeout
         /// Tailscale came up but wants a login only the app can show.
         case needsSignIn
+        /// Another profile took the VPN over; its state isn't ours to write.
+        case superseded
     }
 
     enum DisconnectOutcome {
@@ -51,7 +53,9 @@ nonisolated enum VPNConnectionPoller {
                 return outcome
             }
 
-            let status = await systemVPNStatus()
+            let manager = await systemManager()
+            guard isCurrent(snapshot.id, manager) else { return .superseded }
+            let status = manager?.connection.status
             if status == .connected, let outcome = readiness(of: snapshot) {
                 if writeConnectedState, outcome == .connected {
                     self.writeConnectedState(snapshot: snapshot)
@@ -74,7 +78,9 @@ nonisolated enum VPNConnectionPoller {
             if let outcome = readiness(of: snapshot) { return outcome }
             tunnelUp = true
         }
-        let finalStatus = await systemVPNStatus()
+        let manager = await systemManager()
+        guard isCurrent(snapshot.id, manager) else { return .superseded }
+        let finalStatus = manager?.connection.status
         if finalStatus == .connected {
             // Up, but Tailscale may still be starting: report it as connecting.
             guard let outcome = readiness(of: snapshot) else { return .timeout }
@@ -101,8 +107,12 @@ nonisolated enum VPNConnectionPoller {
     /// Writes the disconnected state when the manager reports a terminal
     /// status. `checkSharedState` also accepts the extension's own
     /// "disconnected" write as the completion signal (widget surfaces).
+    /// `profileID` is the VPN being stopped, read before the stop: once another
+    /// has started, the shared state is no longer this caller's to write. With
+    /// nil, this only watches the system and leaves the state to the tunnel.
     static func pollForDisconnection(
         manager: NETunnelProviderManager,
+        profileID: UUID?,
         checkSharedState: Bool,
         seconds: Int64 = 5
     ) async -> DisconnectOutcome {
@@ -110,6 +120,9 @@ nonisolated enum VPNConnectionPoller {
         let deadline = clock.now + .seconds(seconds)
 
         while clock.now < deadline, !Task.isCancelled {
+            // Another profile has started since, so this one is down.
+            if isSuperseded(profileID) { return .disconnected }
+
             if checkSharedState,
                let state = VPNWidgetState.read(),
                state.status == "disconnected" {
@@ -118,7 +131,7 @@ nonisolated enum VPNConnectionPoller {
 
             let status = manager.connection.status
             if status == .disconnected || status == .invalid {
-                writeDisconnectedState()
+                if profileID != nil { writeDisconnectedState() }
                 return .disconnected
             }
 
@@ -126,9 +139,10 @@ nonisolated enum VPNConnectionPoller {
         }
 
         // Timeout: settle on the final status as best guess
+        if isSuperseded(profileID) { return .disconnected }
         let finalStatus = manager.connection.status
         if finalStatus == .disconnected || finalStatus == .invalid {
-            writeDisconnectedState()
+            if profileID != nil { writeDisconnectedState() }
             return .disconnected
         }
         // Still disconnecting; the timeline provider times the state out.
@@ -146,13 +160,23 @@ nonisolated enum VPNConnectionPoller {
         return login.needsLogin ? .needsSignIn : nil
     }
 
-    static func systemVPNStatus() async -> NEVPNStatus? {
-        do {
-            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            return managers.first?.connection.status
-        } catch {
-            return nil
+    private static func systemManager() async -> NETunnelProviderManager? {
+        try? await NETunnelProviderManager.loadAllFromPreferences().first
+    }
+
+    /// Whether the VPN slot and the shared state are still `profileID`'s. A
+    /// newer start writes its state before the system shows its tunnel.
+    private static func isCurrent(_ profileID: UUID, _ manager: NETunnelProviderManager?) -> Bool {
+        if let manager, let configured = VPNStartController.configuredProfileID(of: manager), configured != profileID {
+            return false
         }
+        return !isSuperseded(profileID)
+    }
+
+    /// The shared state now describes a different VPN than `profileID`.
+    private static func isSuperseded(_ profileID: UUID?) -> Bool {
+        guard let profileID, let stateID = VPNWidgetState.read()?.profileID else { return false }
+        return stateID != profileID
     }
 
     static func writeConnectedState(snapshot: VPNSharedProfileSnapshot) {

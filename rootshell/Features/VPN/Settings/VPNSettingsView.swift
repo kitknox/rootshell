@@ -123,7 +123,7 @@ struct VPNSettingsView: View {
     @ViewBuilder
     private var quickConnectSection: some View {
         if !vpnManager.status.isActive && vpnManager.status != .disconnecting,
-           !tailnetEngine.isStarted, !TailnetModeSettings.load().inAppEnabled,
+           !tailnetEngine.isStarted, !tailnetEngine.routingEnabled,
            let target = VPNQuickConnectCard.lastTarget() {
             Section {
                 VPNQuickConnectCard(target: target)
@@ -176,7 +176,7 @@ struct VPNSettingsView: View {
             guard vpnManager.isVPNActive(for: VPNTailnetProfile.id) else { return nil }
             return String(localized: "On · Whole Device", comment: "Tailscale row: VPN mode is on")
         case .rootshellOnly:
-            guard mode.inAppEnabled || TailnetInAppEngine.shared.isStarted else { return nil }
+            guard tailnetEngine.routingEnabled || tailnetEngine.isStarted else { return nil }
             return TailnetPlatform.supportsWholeDevice
                 ? String(localized: "On · rootshell Only", comment: "Tailscale row: in-app mode is on")
                 : String(localized: "On", comment: "Tailscale VPN is active")

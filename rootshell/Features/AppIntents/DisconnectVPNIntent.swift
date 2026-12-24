@@ -33,6 +33,7 @@ struct DisconnectVPNIntent: AppIntent {
         }
 
         let profileName = VPNWidgetState.read()?.profileName ?? "VPN"
+        let profileID = VPNStartController.configuredProfileID(of: manager)
 
         manager.connection.stopVPNTunnel()
 
@@ -43,6 +44,7 @@ struct DisconnectVPNIntent: AppIntent {
         // Poll until disconnected (writes the disconnected state on success)
         let outcome = await VPNConnectionPoller.pollForDisconnection(
             manager: manager,
+            profileID: profileID,
             checkSharedState: false
         )
         let didDisconnect = outcome == .disconnected

@@ -16,6 +16,7 @@ enum VPNStartController {
         case hostKeyNotTrusted(host: String)
         case disconnectTimeout
         case tailnetSignInRequired
+        case tailnetRunsInApp
 
         var errorDescription: String? {
             switch self {
@@ -29,6 +30,8 @@ enum VPNStartController {
                 return String(localized: "Timed out waiting for the current VPN tunnel to disconnect.", comment: "VPN start error: previous tunnel did not stop in time")
             case .tailnetSignInRequired:
                 return String(localized: "Tailscale needs you to sign in. Open rootshell and connect Tailscale from VPN settings.", comment: "VPN start error: Tailscale was started from a widget or Shortcut while signed out")
+            case .tailnetRunsInApp:
+                return String(localized: "Tailscale is set to rootshell Only. Open rootshell to connect it.", comment: "VPN start error: a widget or Shortcut tried to start the Tailscale VPN while Tailscale runs inside the app")
             }
         }
     }
@@ -65,8 +68,14 @@ enum VPNStartController {
         guard snapshot.isBackgroundStartable else {
             throw StartError.profileNotStartable
         }
-        if background, snapshot.transportType == .tailscale, !VPNTailnetProfile.isSignedIn {
-            throw StartError.tailnetSignInRequired
+        if background, snapshot.transportType == .tailscale {
+            // The in-app engine may be running with the same node key.
+            guard TailnetModeSettings.load().effectiveMode == .wholeDevice else {
+                throw StartError.tailnetRunsInApp
+            }
+            guard VPNTailnetProfile.isSignedIn else {
+                throw StartError.tailnetSignInRequired
+            }
         }
         // Tailscale itself needs no host key; its SSH egress host does.
         if snapshot.transportType == .tailscale {
@@ -108,6 +117,7 @@ enum VPNStartController {
             try await manager.loadFromPreferences()
         }
 
+        VPNWidgetFailure.clear(snapshot.id)
         writeWidgetState(for: snapshot, statusOverride: "connecting")
         reloadWidgetTimelines()
 
@@ -127,9 +137,25 @@ enum VPNStartController {
 
     /// Stops a background Tailscale start that turned out to need a login.
     static func stopForSignIn() async {
-        guard let manager = try? await NETunnelProviderManager.loadAllFromPreferences().first else { return }
+        guard let manager = try? await NETunnelProviderManager.loadAllFromPreferences().first,
+              configuredProfileID(of: manager) == VPNTailnetProfile.id else { return }
         manager.connection.stopVPNTunnel()
-        _ = await VPNConnectionPoller.pollForDisconnection(manager: manager, checkSharedState: false)
+        _ = await VPNConnectionPoller.pollForDisconnection(manager: manager, profileID: VPNTailnetProfile.id, checkSharedState: false)
+    }
+
+    /// Whether a widget can start this profile, or it needs the app first.
+    static func canStartInBackground(_ snapshot: VPNSharedProfileSnapshot) -> Bool {
+        guard snapshot.isBackgroundStartable else { return false }
+        switch snapshot.transportType {
+        case .direct:
+            return true
+        case .tailscale:
+            guard VPNTailnetProfile.settings().sshEgressProfileID != nil else { return true }
+            guard let egress = VPNTailnetProfile.egressSnapshot() else { return false }
+            return (try? requireTrustedHostKeys(egress)) != nil
+        case .ssh, .tssh:
+            return (try? requireTrustedHostKeys(snapshot)) != nil
+        }
     }
 
     /// The VPN never prompts for host keys: require either a key accepted
@@ -161,6 +187,11 @@ enum VPNStartController {
             return widgetProfileID
         }
 
+        return configuredProfileID(of: manager)
+    }
+
+    /// The profile the system's VPN configuration is set to run.
+    nonisolated static func configuredProfileID(of manager: NETunnelProviderManager) -> UUID? {
         guard let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
               let providerConfiguration = proto.providerConfiguration,
               let rawProfileID = providerConfiguration["profileID"] as? String else {
@@ -276,9 +307,19 @@ enum VPNStartController {
                 profileName: snapshot.name,
                 host: snapshot.host,
                 connectedSince: nil,
-                lastUpdated: Date()
+                lastUpdated: Date(),
+                // Already running: the tunnel recorded what it started with.
+                route: statusOverride == nil ? nil : route(of: snapshot)
             )
         )
+    }
+
+    private static func route(of snapshot: VPNSharedProfileSnapshot) -> [String] {
+        switch snapshot.transportType {
+        case .ssh, .tssh: snapshot.jumpChain.map(\.host) + [snapshot.host]
+        case .tailscale: VPNTailnetProfile.egressSnapshot().map { [$0.name] } ?? []
+        case .direct: []
+        }
     }
 
     private static func writeDisconnectedWidgetState() {
@@ -294,7 +335,7 @@ enum VPNStartController {
         )
     }
 
-    private static func reloadWidgetTimelines() {
+    static func reloadWidgetTimelines() {
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
         #if !os(visionOS)
         ControlCenter.shared.reloadControls(ofKind: "VPNControlCenterToggle")

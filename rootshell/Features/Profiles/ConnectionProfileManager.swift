@@ -1133,6 +1133,15 @@ private nonisolated struct VPNMirrorContents: Sendable, Equatable {
     var egress: VPNSharedProfileSnapshot?
     var revision: UInt64 = 0
 
+    /// For telling whether anything a widget shows or needs has changed.
+    var withoutDates: VPNMirrorContents {
+        var copy = self
+        copy.revision = 0
+        for index in copy.profiles.indices { copy.profiles[index].modifiedAt = .distantPast }
+        copy.egress?.modifiedAt = .distantPast
+        return copy
+    }
+
     func mappingAuth(
         _ transform: (VPNSharedProfileAuth, String, Int, String) -> VPNSharedProfileAuth
     ) -> VPNMirrorContents {
@@ -1197,10 +1206,15 @@ private nonisolated struct VPNMirror: Sendable {
 
     private mutating func publish(_ contents: VPNMirrorContents) {
         guard needsWrite || contents.profiles != published.profiles || contents.egress != published.egress else { return }
+        let changed = contents.withoutDates != published.withoutDates
         published = contents
         let wroteProfiles = VPNSharedProfileStore.write(contents.profiles)
         let wroteEgress = VPNTailnetProfile.storeEgress(contents.egress)
         needsWrite = !(wroteProfiles && wroteEgress)
+        // A password or host key saved in the app can make a widget usable.
+        if changed {
+            Task { @MainActor in VPNStartController.reloadWidgetTimelines() }
+        }
     }
 }
 

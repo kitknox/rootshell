@@ -1,12 +1,12 @@
 //
 //  VPNLiveActivityUpdater.swift
-//  SessionActivityWidget
+//  rootshell
 //
-//  Keeps the Live Activity's VPN fields in sync when VPN AppIntents run from
-//  the widget/control extension instead of the main app process.
+//  Keeps the Live Activity's VPN fields in sync while a widget or Control
+//  Center intent runs, when the app isn't on screen to do it.
 //
 
-#if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
+#if !CHINA_BUILD && canImport(ActivityKit) && !targetEnvironment(macCatalyst)
 import ActivityKit
 import Foundation
 

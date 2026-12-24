@@ -37,8 +37,9 @@ struct TailnetSettingsView: View {
     private var isWholeDevice: Bool { mode == .wholeDevice }
 
     private var isVPNActive: Bool { vpnManager.isVPNActive(for: VPNTailnetProfile.id) }
-    /// Turned on. In-app with Connect Automatically, that may be before the engine starts.
-    private var isActive: Bool { isWholeDevice ? isVPNActive : modeSettings.inAppEnabled || engine.isStarted }
+    /// Turned on. In-app with Connect Automatically, that may be before the engine
+    /// starts. Observed on the engine, since widgets turn it on and off too.
+    private var isActive: Bool { isWholeDevice ? isVPNActive : engine.routingEnabled || engine.isStarted }
     private var isConnected: Bool { isWholeDevice ? isVPNActive && vpnManager.isTunnelUp : engine.isStarted }
     private var needsRestart: Bool {
         guard isWholeDevice, isConnected, let appliedSettings else { return false }
@@ -77,6 +78,7 @@ struct TailnetSettingsView: View {
             if old.sshEgressProfileID != new.sshEgressProfileID {
                 profileManager.refreshVPNSharedProfiles()
             }
+            if old.sendAllViaSSH != new.sendAllViaSSH { VPNStartController.reloadWidgetTimelines() }
             if !isWholeDevice, old.acceptRoutes != new.acceptRoutes {
                 Task { await engine.applyPrefs() }
             }
@@ -96,6 +98,7 @@ struct TailnetSettingsView: View {
             }
             if old.exitNodeID != new.exitNodeID || old.exitNodeAllowLAN != new.exitNodeAllowLAN {
                 Task { await engine.applyPrefs() }
+                VPNStartController.reloadWidgetTimelines()
             }
         }
         .onChange(of: authKey) { _, new in TailnetAuthKey.store(new) }
@@ -589,6 +592,8 @@ struct TailnetSettingsView: View {
         var stored = TailnetModeSettings.load()
         stored.mode = newMode
         TailnetModeSettings.store(stored)
+        VPNWidgetFailure.clear(VPNTailnetProfile.id) // about the other mode
+        VPNStartController.reloadWidgetTimelines()
         engine.syncRouting()
     }
 

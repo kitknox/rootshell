@@ -264,6 +264,9 @@ extension LocalShellSession {
         case .timeout:
             vpnFailure("Still connecting to \(profile.name). Check 'vpn status'.")
             return false
+        case .superseded:
+            vpnFailure("Another VPN was started instead of \(profile.name).")
+            return false
         case .needsSignIn:
             vpnFailure(VPNStartController.StartError.tailnetSignInRequired.localizedDescription)
             return false
@@ -279,6 +282,12 @@ extension LocalShellSession {
 
         let name = vpn.activeProfileName ?? "VPN"
         startInlineSpinner(message: "Disconnecting VPN from \(name)...")
+        // The app may not know the profile yet while it is still connecting.
+        var profileID = vpn.activeProfileID
+        if profileID == nil {
+            profileID = (try? await NETunnelProviderManager.loadAllFromPreferences().first)
+                .flatMap(VPNStartController.configuredProfileID(of:))
+        }
         let outcome: VPNConnectionPoller.DisconnectOutcome
         do {
             try await vpn.stopVPN()
@@ -287,7 +296,7 @@ extension LocalShellSession {
                 vpnSuccess("Disconnected from \(name).")
                 return true
             }
-            outcome = await VPNConnectionPoller.pollForDisconnection(manager: manager, checkSharedState: false, seconds: 10)
+            outcome = await VPNConnectionPoller.pollForDisconnection(manager: manager, profileID: profileID, checkSharedState: false, seconds: 10)
         } catch {
             cleanupVPNSpinner()
             vpnFailure(error.localizedDescription)

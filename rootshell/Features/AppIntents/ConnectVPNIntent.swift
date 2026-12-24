@@ -59,6 +59,8 @@ struct ConnectVPNIntent: AppIntent {
                     await VPNStartController.stopForSignIn()
                     reloadWidgets()
                     throw IntentError.connectionFailed(VPNStartController.StartError.tailnetSignInRequired.localizedDescription)
+                case .superseded:
+                    throw IntentError.connectionFailed(String(localized: "Another VPN was started instead.", comment: "Connect VPN shortcut error: a different profile took over while connecting"))
                 case .timeout:
                     return .result(
                         value: "Connecting",

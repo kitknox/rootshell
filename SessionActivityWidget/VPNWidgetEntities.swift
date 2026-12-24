@@ -36,36 +36,50 @@ struct VPNWidgetProfileEntity: AppEntity {
     }
 }
 
-/// Reads startable profiles, including Tailscale, from the shared app group.
+/// Reads VPN profiles, including Tailscale, from the shared app group.
 struct VPNWidgetProfileEntityQuery: EntityQuery, EntityStringQuery {
+    /// Resolves whatever a placed widget was set to, startable right now or
+    /// not: a Tailscale mode change or a removed password must not unset it.
+    /// Nor may a missing profile: without an entity the widget would look
+    /// unconfigured and follow some other VPN.
     func entities(for identifiers: [UUID]) async -> [VPNWidgetProfileEntity] {
-        let profiles = loadProfiles(includingSignedOutTailnet: true)
-        let idSet = Set(identifiers)
-        return profiles.filter { idSet.contains($0.id) }
+        identifiers.map { id in
+            VPNSharedProfileStore.profile(id: id).map(VPNWidgetProfileEntity.init) ?? VPNWidgetProfileEntity(
+                id: id,
+                name: String(localized: "Unavailable", comment: "VPN widget picker: the chosen profile no longer exists"),
+                host: "",
+                username: "",
+                subtitle: ""
+            )
+        }
     }
 
     func entities(matching string: String) async -> [VPNWidgetProfileEntity] {
-        let lower = string.lowercased()
-        return loadProfiles().filter {
-            $0.name.lowercased().contains(lower) ||
-            $0.host.lowercased().contains(lower) ||
-            $0.username.lowercased().contains(lower)
+        VPNSharedProfileStore.widgetProfiles().filter {
+            $0.name.localizedCaseInsensitiveContains(string) ||
+            $0.host.localizedCaseInsensitiveContains(string) ||
+            $0.username.localizedCaseInsensitiveContains(string)
         }
+        .map(VPNWidgetProfileEntity.init)
     }
 
     func suggestedEntities() async -> [VPNWidgetProfileEntity] {
-        loadProfiles()
+        VPNSharedProfileStore.widgetProfiles().map(VPNWidgetProfileEntity.init)
     }
+}
 
-    private func loadProfiles(includingSignedOutTailnet: Bool = false) -> [VPNWidgetProfileEntity] {
-        VPNSharedProfileStore.startableProfiles(includingSignedOutTailnet: includingSignedOutTailnet).map { profile in
-            VPNWidgetProfileEntity(
-                id: profile.id,
-                name: profile.name,
-                host: profile.host,
-                username: profile.username,
-                subtitle: profile.pickerSubtitle
-            )
-        }
+extension VPNWidgetProfileEntity {
+    init(_ profile: VPNSharedProfileSnapshot) {
+        let runsInApp = profile.transportType == .tailscale
+            && TailnetModeSettings.load().effectiveMode == .rootshellOnly
+        self.init(
+            id: profile.id,
+            name: profile.name,
+            host: profile.host,
+            username: profile.username,
+            subtitle: runsInApp
+                ? String(localized: "rootshell Only", comment: "Tailscale mode in the VPN widget picker: runs inside the app")
+                : profile.pickerSubtitle
+        )
     }
 }
