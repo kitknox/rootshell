@@ -98,7 +98,17 @@ struct TransferQueueView: View {
             .frame(maxHeight: 220)
             // Same floating-keyboard safe area as the file list: stay above the hint bar.
             .clipped()
-            .onChange(of: manager.queueCursor) { _, id in if let id { proxy.scrollTo(id) } }
+            .onScrollGeometryChange(for: Int.self) { geometry in
+                let rowHeight = geometry.contentSize.height / CGFloat(max(1, center.jobs.count))
+                guard rowHeight > 0 else { return 1 }
+                return max(1, Int(geometry.containerSize.height / rowHeight) - 1)
+            } action: { _, rows in
+                manager.queuePageRows = rows
+            }
+            // Also on taking focus: Return acts on this row, so it must be in view.
+            .onChange(of: manager.queueFocused ? manager.queueCursor : nil, initial: true) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
         }
     }
 

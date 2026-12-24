@@ -51,7 +51,7 @@ struct FileManagerView: View {
             let editor = manager.focusedEditor
             VStack(spacing: 0) {
                 if chrome == .pointer {
-                    header
+                    header(dual: dual || editor != nil)
                     Divider()
                 } else if editor != nil ? chrome == .touch : !(dual && chrome == .rail) {
                     // The rail holds every header action; one pane still needs its switcher.
@@ -81,10 +81,6 @@ struct FileManagerView: View {
                                     paneView(.right, width: paneWidth, chrome: chrome, dual: true)
                                 }
                             } else {
-                                if chrome == .pointer {
-                                    paneSwitcher
-                                    Divider()
-                                }
                                 paneView(manager.activeSide, width: paneWidth, chrome: chrome, dual: false)
                             }
                             ActiveEditsBarView(manager: manager)
@@ -105,8 +101,7 @@ struct FileManagerView: View {
         .sheet(item: sheetBinding) { sheet in sheetContent(sheet).themedSubSheet(sheetThemeColors) }
         .confirmationDialog(deleteTitle, isPresented: deleteBinding, titleVisibility: .visible) {
             Button(String(localized: "Delete", comment: "File manager: confirm delete"), role: .destructive) {
-                if case .confirmDelete(let entries) = manager.sheet { manager.delete(entries) }
-                manager.sheet = nil
+                manager.confirmDelete()
             }
             .keyboardShortcut(.defaultAction)
             Button(String(localized: "Cancel", comment: "Cancel button"), role: .cancel) { manager.sheet = nil }
@@ -169,6 +164,10 @@ struct FileManagerView: View {
             manager.left.isSelecting = false
             manager.right.isSelecting = false
         }
+        .onChange(of: FileTransferCenter.shared.jobs.isEmpty) { _, isEmpty in
+            // The queue is gone from view; the arrows go back to the files.
+            if isEmpty { manager.queueFocused = false }
+        }
         .onChange(of: manager.sheet == nil) { _, dismissed in
             // Hand the keyboard back to the list after any sheet closes.
             if dismissed { manager.requestFocus() }
@@ -184,6 +183,13 @@ struct FileManagerView: View {
             || manager.activityShareRequest != nil
     }
 
+    /// Not the delete confirmation: a popover, answered through the filter field.
+    private var isCoveredBySheet: Bool {
+        (hasPresentedSheet && !manager.isConfirmingDelete)
+            || manager.prompts.current != nil
+            || FileTransferCenter.shared.pendingConflict != nil
+    }
+
     private var chrome: FileManagerChrome {
         if actionsInRail { return .rail }
         return FileManagerInput.usesPointerSemantics ? .pointer : .touch
@@ -195,18 +201,22 @@ struct FileManagerView: View {
             manager: manager,
             isActive: manager.activeSide == side,
             canFocus: canFocus && !hasPresentedSheet,
+            isCovered: isCoveredBySheet,
             columns: width >= Self.detailedColumnsMinPaneWidth ? .detailed : .compact,
             otherPaneName: manager.pane(side.other).endpoint.displayName,
             chrome: chrome,
-            // One touch pane names its location in the switcher above it.
-            showsEndpoint: dual || chrome == .pointer,
+            // A single pane names its location in the switcher above it.
+            showsEndpoint: dual,
             // Side by side, each pane carries its own bar so it is clear which one it moves.
             showsTouchBar: dual && chrome == .touch,
             onClose: onClose
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .simultaneousGesture(TapGesture().onEnded { manager.activeSide = side })
+        .simultaneousGesture(TapGesture().onEnded {
+            manager.activeSide = side
+            manager.queueFocused = false
+        })
     }
 
     // MARK: - Editor
@@ -235,11 +245,16 @@ struct FileManagerView: View {
 
     // MARK: - Header
 
-    private var header: some View {
+    /// One pane's switcher doubles as the title row, as on touch.
+    private func header(dual: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "folder.badge.gearshape").themedForeground(Color.accentColor)
-            Text("Files").font(.headline)
-            Spacer()
+            if dual {
+                Image(systemName: "folder.badge.gearshape").themedForeground(Color.accentColor)
+                Text("Files").font(.headline)
+                Spacer()
+            } else {
+                paneSwitcher(height: 28)
+            }
             if let onSwitchPresentation, let current = style.presentation {
                 PanelPresentationMenu(current: current, onSwitch: onSwitchPresentation)
                     .equatable()
@@ -266,7 +281,8 @@ struct FileManagerView: View {
                 Text("Files").font(.headline)
                 Spacer(minLength: 4)
             } else {
-                touchPaneSwitcher
+                paneSwitcher(height: 34)
+                    .padding(.vertical, 5)
             }
             if chrome == .touch {
                 if let onSwitchPresentation, let current = style.presentation {
@@ -289,7 +305,7 @@ struct FileManagerView: View {
     }
 
     /// Tapping the other pane switches to it; tapping the current one picks its location.
-    private var touchPaneSwitcher: some View {
+    private func paneSwitcher(height: CGFloat) -> some View {
         HStack(spacing: 6) {
             ForEach(FilePaneModel.Side.allCases, id: \.self) { side in
                 let pane = manager.pane(side)
@@ -303,8 +319,14 @@ struct FileManagerView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Text(verbatim: side == .left ? "A" : "B").font(.caption2.weight(.bold)).themedDetail()
-                        Text(pane.endpoint.displayName).lineLimit(1)
+                        if let domain = pane.endpoint.faviconDomain {
+                            FaviconIcon(domain: domain, fallbackSymbol: pane.endpoint.symbol, size: 14, tint: nil)
+                        } else {
+                            Image(systemName: pane.endpoint.symbol)
+                                .font(.footnote)
+                                .themedForeground(isActive ? Color.accentColor : .secondary)
+                        }
+                        Text(pane.endpoint.displayName).lineLimit(1).truncationMode(.middle)
                         if pane.isBusy { ProgressView().controlSize(.mini) }
                         if isActive {
                             Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).themedDetail()
@@ -312,14 +334,14 @@ struct FileManagerView: View {
                     }
                     .font(.callout.weight(isActive ? .semibold : .regular))
                     .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .frame(maxWidth: .infinity, minHeight: height)
                     .themedSurface(isActive ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
                     .background(isActive ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05),
                                 in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .padding(.vertical, 5)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(isActive ? FileManagerShortcut.shortcut(for: .connect).helpText : FileManagerShortcut.shortcut(for: .switchPane).helpText)
                 .accessibilityLabel(pane.endpoint.displayName)
                 .accessibilityHint(isActive
                     ? String(localized: "Chooses this pane's location", comment: "File manager pane switcher hint")
@@ -327,38 +349,6 @@ struct FileManagerView: View {
                 .accessibilityAddTraits(isActive ? .isSelected : [])
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "Panes", comment: "File manager pane switcher"))
-    }
-
-    // MARK: - Single-pane switcher
-
-    private var paneSwitcher: some View {
-        HStack(spacing: 6) {
-            ForEach(FilePaneModel.Side.allCases, id: \.self) { side in
-                let pane = manager.pane(side)
-                Button {
-                    manager.activeSide = side
-                    manager.requestFocus()
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(side == .left ? "A" : "B").font(.caption2.weight(.bold)).themedDetail()
-                        Text(pane.endpoint.displayName).lineLimit(1)
-                        if pane.isBusy { ProgressView().controlSize(.mini) }
-                    }
-                    .font(.callout)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity)
-                    .themedSurface(manager.activeSide == side ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
-                    .background(manager.activeSide == side ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05),
-                                in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Panes", comment: "File manager pane switcher"))
     }
@@ -375,6 +365,7 @@ struct FileManagerView: View {
             let all = FileManagerShortcut.shortcut(for: .showShortcuts)
             ViewThatFits(in: .horizontal) {
                 hintRow(hints, all: all, count: hints.count)
+                hintRow(hints, all: all, count: 5)
                 hintRow(hints, all: all, count: 3)
                 hintRow(hints, all: all, count: 1)
                 hintRow(hints, all: all, count: 0)
@@ -395,11 +386,11 @@ struct FileManagerView: View {
     private func hintRow(_ hints: [FileManagerShortcut], all: FileManagerShortcut, count: Int) -> some View {
         HStack(spacing: 14) {
             ForEach(Array(hints.prefix(count).enumerated()), id: \.offset) { _, hint in
-                KeyHintBadge(key: hint.glyph, label: hint.title, compact: true)
+                KeyHintBadge(key: hint.hintGlyph, label: hint.title, compact: true, labelStyle: .secondary)
             }
             Spacer(minLength: 0)
             Button { manager.sheet = .shortcuts } label: {
-                KeyHintBadge(key: all.glyph, label: all.title, compact: true)
+                KeyHintBadge(key: all.glyph, label: all.title, compact: true, labelStyle: .secondary)
                     .padding(.horizontal, 4)
                     .background(highlightsShortcutsTip ? Color.accentColor.opacity(0.25) : .clear, in: Capsule())
             }

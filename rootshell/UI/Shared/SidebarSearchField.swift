@@ -55,6 +55,12 @@ struct SidebarSearchField: UIViewRepresentable {
     var onMoveUpEnded: () -> Void
     var onMoveDownBegan: () -> Void
     var onMoveDownEnded: () -> Void
+    /// ← with no text, and → with the caret at the end: where neither has a caret to move.
+    /// Nil keeps both as plain caret keys.
+    var onMoveLeft: (() -> Void)? = nil
+    var onMoveRight: (() -> Void)? = nil
+    /// Page, Home and End, and the Terminal menu's scroll commands.
+    var onScroll: ((SidebarSearchTextField.Scroll, _ extendsSelection: Bool) -> Void)? = nil
     var onEscape: () -> Void
     var onSubmit: () -> Void
 
@@ -87,6 +93,9 @@ struct SidebarSearchField: UIViewRepresentable {
     var onCopy: (() -> Bool)? = nil
     /// While focused, terminal focus recovery yields to this field as it does to a HUD's.
     var claimsKeyboard = false
+    /// A sheet covers the field. One with no field of its own leaves first responder
+    /// here, so its Return and Esc would act on the list behind it.
+    var isCovered = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -152,6 +161,7 @@ struct SidebarSearchField: UIViewRepresentable {
             }
         }
         context.coordinator.applyFocusIfNeeded(field)
+        context.coordinator.applyCovered(field)
     }
 
     private func applyHandlers(to field: SidebarSearchTextField) {
@@ -162,6 +172,9 @@ struct SidebarSearchField: UIViewRepresentable {
             onMoveUpEnded: onMoveUpEnded,
             onMoveDownBegan: onMoveDownBegan,
             onMoveDownEnded: onMoveDownEnded,
+            onMoveLeft: onMoveLeft,
+            onMoveRight: onMoveRight,
+            onScroll: onScroll,
             onEscape: onEscape,
             onModifiedSubmit: onModifiedSubmit,
             onQuickSelect: onQuickSelect,
@@ -184,6 +197,7 @@ struct SidebarSearchField: UIViewRepresentable {
         var lastLabels: ThemeContrast.Labels?
         private var lastAppliedFocusRequestID = 0
         private var focusHopPending = false
+        private var gaveUpFocusToCover = false
 
         init(_ parent: SidebarSearchField) {
             self.parent = parent
@@ -202,6 +216,24 @@ struct SidebarSearchField: UIViewRepresentable {
                 self.focusHopPending = false
                 guard let field else { return }
                 self.claimFocus(field)
+            }
+        }
+
+        /// Gives up the keyboard under a sheet and takes it back after, a hop later
+        /// for the same reason as above.
+        func applyCovered(_ field: SidebarSearchTextField) {
+            guard parent.isCovered ? field.isFirstResponder : gaveUpFocusToCover else { return }
+            Task { [weak self, weak field] in
+                guard let self, let field else { return }
+                if self.parent.isCovered {
+                    guard field.isFirstResponder else { return }
+                    self.gaveUpFocusToCover = field.resignFirstResponder()
+                } else if self.gaveUpFocusToCover {
+                    self.gaveUpFocusToCover = false
+                    guard self.parent.canFocus, field.window != nil,
+                          !Ghostty.isSecureDrawProhibitedAtomic else { return }
+                    field.becomeFirstResponder()
+                }
             }
         }
 
@@ -275,11 +307,18 @@ struct SidebarSearchExtraCommand {
 /// UITextField that routes list-navigation keys (Up/Down/Escape) to closures
 /// while letting everything else — typing, Return — behave normally.
 final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
+    enum Scroll {
+        case pageUp, pageDown, top, bottom
+    }
+
     struct Handlers {
         var onMoveUpBegan: () -> Void
         var onMoveUpEnded: () -> Void
         var onMoveDownBegan: () -> Void
         var onMoveDownEnded: () -> Void
+        var onMoveLeft: (() -> Void)?
+        var onMoveRight: (() -> Void)?
+        var onScroll: ((Scroll, Bool) -> Void)?
         var onEscape: () -> Void
         var onModifiedSubmit: (() -> Void)?
         var onQuickSelect: ((Int) -> Void)?
@@ -401,7 +440,31 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
         selectedTextRange.map { !$0.isEmpty } ?? false
     }
 
+    /// Whether → has nothing left to do in the text.
+    private var isCaretAtEnd: Bool {
+        guard let selection = selectedTextRange else { return true }
+        return selection.isEmpty && compare(selection.end, to: endOfDocument) == .orderedSame
+    }
+
+    // Menu key equivalents (⌘↑, ⌘↓ by default) run before any responder's key
+    // commands, but send to the first responder, so a scrolling list takes them here.
+    @objc func menuScrollPageUp(_ sender: Any?) { menuScroll(.pageUp) }
+    @objc func menuScrollPageDown(_ sender: Any?) { menuScroll(.pageDown) }
+    @objc func menuScrollToTop(_ sender: Any?) { menuScroll(.top) }
+    @objc func menuScrollToBottom(_ sender: Any?) { menuScroll(.bottom) }
+
+    private func menuScroll(_ scroll: Scroll) {
+        // The macOS 15 menu owns ⇧Page and ⇧Home/End, so an extending chord can arrive here.
+        handlers?.onScroll?(scroll, KeyboardTracker.shared.hardwareModifierFlags.contains(.shift))
+    }
+
+    private static let scrollActions: Set<Selector> = [
+        #selector(menuScrollPageUp(_:)), #selector(menuScrollPageDown(_:)),
+        #selector(menuScrollToTop(_:)), #selector(menuScrollToBottom(_:)),
+    ]
+
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if Self.scrollActions.contains(action) { return handlers?.onScroll != nil }
         if action == #selector(selectAll(_:)), handlers?.onSelectAll != nil, text?.isEmpty ?? true {
             return true
         }
@@ -485,6 +548,21 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
         key.modifierFlags.intersection([.command, .control, .alternate, .shift]).isEmpty
     }
 
+    private func scroll(for key: UIKey) -> Scroll? {
+        let modifiers = key.modifierFlags.intersection([.command, .control, .alternate, .shift])
+        switch key.keyCode {
+        // The app's scroll chords, where no menu has claimed them first.
+        case .keyboardUpArrow where modifiers == .command: return .pageUp
+        case .keyboardDownArrow where modifiers == .command: return .pageDown
+        case _ where !modifiers.subtracting(.shift).isEmpty: return nil
+        case .keyboardPageUp: return .pageUp
+        case .keyboardPageDown: return .pageDown
+        case .keyboardHome: return .top
+        case .keyboardEnd: return .bottom
+        default: return nil
+        }
+    }
+
     private func handleKeyDown(_ press: UIPress) -> Bool {
         guard capturesNavigationKeys else { return false }
         // While composing (IME marked text), arrows navigate the candidate UI.
@@ -501,6 +579,11 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
             }
             return true
         }
+        // A text field gets these as presses; its key commands for them never fire on iPad.
+        if let onScroll = handlers.onScroll, let scroll = scroll(for: key) {
+            onScroll(scroll, key.modifierFlags.contains(.shift))
+            return true
+        }
         guard isPlain(key) else { return false }
         switch key.keyCode {
         case .keyboardUpArrow:
@@ -508,6 +591,14 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
             return true
         case .keyboardDownArrow:
             handlers.onMoveDownBegan()
+            return true
+        case .keyboardLeftArrow:
+            guard let onMoveLeft = handlers.onMoveLeft, text?.isEmpty ?? true else { return false }
+            onMoveLeft()
+            return true
+        case .keyboardRightArrow:
+            guard let onMoveRight = handlers.onMoveRight, isCaretAtEnd else { return false }
+            onMoveRight()
             return true
         default:
             return false

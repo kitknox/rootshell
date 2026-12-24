@@ -310,6 +310,42 @@ final class FileManagerLogicTests: XCTestCase {
         XCTAssertEqual(selection.effectivePaths(in: paths), ["/a", "/d"])
     }
 
+    func testMovingOffAClickedRowDropsItButKeepsPickedRows() {
+        var selection = FileListSelection()
+        selection.click("/a", in: paths, modifier: .none)
+        selection.moveCursor(by: 1, in: paths, extending: false)
+        XCTAssertEqual(selection.effectivePaths(in: paths), ["/b"])
+
+        selection.toggleCursor()
+        selection.moveCursor(by: 1, in: paths, extending: false)
+        XCTAssertEqual(selection.selected, ["/b"])
+
+        selection.click("/a", in: paths, modifier: .none)
+        selection.moveCursor(by: 1, in: paths, extending: true)
+        selection.moveCursor(by: 1, in: paths, extending: false)
+        XCTAssertEqual(selection.selected, ["/a", "/b"])
+    }
+
+    func testReconcileKeepsTheCursorsPlace() {
+        var selection = FileListSelection()
+        selection.setCursor("/b")
+        selection.reconcile(with: ["/a", "/d"], previous: paths)
+        XCTAssertEqual(selection.cursor, "/d")
+        selection.reconcile(with: ["/a"], previous: ["/a", "/d"])
+        XCTAssertEqual(selection.cursor, "/a")
+        selection.reconcile(with: ["/x", "/y"], previous: ["/a"])
+        XCTAssertEqual(selection.cursor, "/x")
+    }
+
+    func testLargeMovesClampToTheEnds() {
+        var selection = FileListSelection()
+        selection.setCursor("/b")
+        selection.moveCursor(by: Int.max / 2, in: paths, extending: false)
+        XCTAssertEqual(selection.cursor, "/d")
+        selection.moveCursor(by: -Int.max / 2, in: paths, extending: true)
+        XCTAssertEqual(selection.selected, Set(paths))
+    }
+
     func testReconcileDropsVanishedPaths() {
         var selection = FileListSelection()
         selection.selectAll(paths)

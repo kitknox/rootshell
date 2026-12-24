@@ -37,6 +37,9 @@ nonisolated struct FileRowSelection<ID: Hashable & Sendable>: Equatable, Sendabl
     private(set) var selected: Set<ID> = []
     private(set) var cursor: ID?
     private var anchor: ID?
+    /// The selection is just the row a plain click landed on, so moving the cursor drops it.
+    /// Rows picked with Space, ⌘-click or ⇧ stay picked.
+    private var isClickedRow = false
 
     var isEmpty: Bool { selected.isEmpty }
     var count: Int { selected.count }
@@ -64,6 +67,10 @@ nonisolated struct FileRowSelection<ID: Hashable & Sendable>: Equatable, Sendabl
             cursor = ids[next]
             selectRange(in: ids)
         } else {
+            if isClickedRow, ids[next] != cursor {
+                selected = []
+                isClickedRow = false
+            }
             cursor = ids[next]
             anchor = cursor
         }
@@ -81,6 +88,7 @@ nonisolated struct FileRowSelection<ID: Hashable & Sendable>: Equatable, Sendabl
     }
 
     mutating func toggle(_ id: ID) {
+        isClickedRow = false
         if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
         cursor = id
         anchor = id
@@ -92,6 +100,7 @@ nonisolated struct FileRowSelection<ID: Hashable & Sendable>: Equatable, Sendabl
             selected = [id]
             cursor = id
             anchor = id
+            isClickedRow = true
         case .toggle:
             toggle(id)
         case .range:
@@ -103,18 +112,27 @@ nonisolated struct FileRowSelection<ID: Hashable & Sendable>: Equatable, Sendabl
 
     mutating func selectAll(_ ids: [ID]) {
         selected = Set(ids)
+        isClickedRow = false
     }
 
     mutating func clear() {
         selected = []
+        isClickedRow = false
         anchor = cursor
     }
 
-    /// Drops rows that no longer exist and keeps the cursor on a visible row.
-    mutating func reconcile(with ids: [ID]) {
+    /// Drops rows that no longer exist and keeps the cursor on a visible row. Given
+    /// the `previous` rows, a cursor whose row vanished (a delete, say) moves to the
+    /// next surviving row, else the one before; otherwise it goes to the top.
+    mutating func reconcile(with ids: [ID], previous: [ID] = []) {
         let visible = Set(ids)
         selected.formIntersection(visible)
-        if let current = cursor, !visible.contains(current) { cursor = ids.first }
+        if let current = cursor, !visible.contains(current) {
+            let index = previous.firstIndex(of: current) ?? previous.endIndex
+            cursor = previous[index...].first(where: visible.contains)
+                ?? previous[..<index].last(where: visible.contains)
+                ?? ids.first
+        }
         if let current = anchor, !visible.contains(current) { anchor = cursor }
     }
 
@@ -123,6 +141,7 @@ nonisolated struct FileRowSelection<ID: Hashable & Sendable>: Equatable, Sendabl
               let start = ids.firstIndex(of: anchor),
               let end = ids.firstIndex(of: cursor) else { return }
         selected = Set(ids[min(start, end)...max(start, end)])
+        isClickedRow = false
     }
 }
 

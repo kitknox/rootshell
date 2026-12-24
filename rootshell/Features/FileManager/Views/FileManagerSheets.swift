@@ -378,37 +378,42 @@ struct TransferConflictSheet: View {
 
 // MARK: - Shortcuts
 
+/// Every shortcut at a glance: two columns where they fit, one on a phone.
 struct FileManagerShortcutsSheet: View {
     let onDismiss: () -> Void
 
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
+
+    private static let twoColumnMinWidth: CGFloat = 600
+
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(FileManagerShortcut.Group.allCases, id: \.self) { group in
-                    Section(group.title) {
-                        ForEach(FileManagerShortcut.all.filter { $0.group == group }, id: \.command) { shortcut in
-                            HStack {
-                                Text(shortcut.title)
-                                Spacer()
-                                Text(shortcut.glyph)
-                                    .font(.callout.monospaced())
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 4))
+            GeometryReader { geometry in
+                ScrollView {
+                    Group {
+                        if geometry.size.width >= Self.twoColumnMinWidth {
+                            HStack(alignment: .top, spacing: 36) {
+                                column([.navigate, .view])
+                                column([.select, .transfer, .manage, .queue])
                             }
-                            .themedRow()
+                        } else {
+                            column([.navigate, .select, .transfer, .manage, .view, .queue])
                         }
                     }
-                }
-                Section {
-                    shortcutRow(
-                        String(localized: "Open or close the file manager", comment: "File manager shortcut list"),
-                        glyph: KeybindManager.shared.sequence(for: .toggle_file_manager)?.symbolDescription ?? "—"
-                    )
-                    .themedRow()
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
                 }
             }
-            .themedList()
+            .background(sheetThemeColors?.background.ignoresSafeArea())
+            .background {
+                // Esc and ⌘/ close what ⌘/ opened; Return is on Done.
+                Group {
+                    Button("", action: onDismiss).keyboardShortcut(.cancelAction)
+                    Button("", action: onDismiss).keyboardShortcut("/", modifiers: .command)
+                }
+                .opacity(0)
+                .accessibilityHidden(true)
+            }
             .navigationTitle(String(localized: "Keyboard Shortcuts", comment: "File manager shortcuts sheet title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -418,14 +423,72 @@ struct FileManagerShortcutsSheet: View {
                 }
             }
         }
+        .presentationSizing(.page)
     }
 
-    private func shortcutRow(_ title: String, glyph: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(glyph).font(.callout.monospaced()).themedDetail()
+    private func column(_ groups: [FileManagerShortcut.Group]) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ForEach(groups, id: \.self) { group in
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(group.title)
+                        .font(.subheadline.weight(.semibold))
+                        .themedForeground(Color.accentColor)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(FileManagerShortcut.all.filter { $0.group == group }, id: \.command) { shortcut in
+                        row(shortcut.title, keycaps: shortcut.keycaps, spoken: shortcut.glyph)
+                    }
+                    if group == .view, let sequence = KeybindManager.shared.sequence(for: .toggle_file_manager) {
+                        row(String(localized: "Open or close the file manager", comment: "File manager shortcut list"),
+                            keycaps: [Self.keycaps(sequence.symbolDescription)], spoken: sequence.symbolDescription)
+                    }
+                }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "⇧⌘U" as a cap per modifier, then the rest.
+    private static func keycaps(_ symbols: String) -> [String] {
+        let modifiers = symbols.prefix { "⌃⌥⇧⌘".contains($0) }
+        let key = String(symbols.dropFirst(modifiers.count))
+        return modifiers.map { String($0) } + (key.isEmpty ? [] : [key])
+    }
+
+    private func row(_ title: String, keycaps: [[String]], spoken: String) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 12)
+            ForEach(Array(keycaps.enumerated()), id: \.offset) { index, caps in
+                if index > 0 {
+                    Text("or", comment: "File manager shortcut list: between two ways to press a shortcut")
+                        .font(.caption)
+                        .themedDetail()
+                }
+                HStack(spacing: 3) {
+                    ForEach(Array(caps.enumerated()), id: \.offset) { _, cap in keycap(cap) }
+                }
+            }
+            .fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(spoken)
+    }
+
+    private func keycap(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: text.count > 1 ? 12 : 14, weight: .medium))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 25, minHeight: 24)
+            .themedSurface(Color.primary.opacity(0.10))
+            .background(Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+            }
     }
 }
 

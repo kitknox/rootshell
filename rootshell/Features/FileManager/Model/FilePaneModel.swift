@@ -73,7 +73,7 @@ final class FilePaneModel: Identifiable {
     }
 
     var showHidden: Bool {
-        didSet { if showHidden != oldValue { applyFilter() } }
+        didSet { if showHidden != oldValue { applyFilter(keepingPosition: true) } }
     }
 
     // Observed: a failed navigation still grows history, and Back must enable.
@@ -82,6 +82,15 @@ final class FilePaneModel: Identifiable {
     /// The folder a load in flight is opening; `path` only changes once it lists.
     /// Observed, since a failed load clearing it can re-enable Back.
     private var requestedPath: String?
+    /// What the error on show is about, for Retry. Set with every `.failed` status.
+    private enum FailedAction {
+        case load(String?, focus: FileEntryID?)
+        case goTo(String)
+        case reveal(String, baseDirectories: @MainActor () async -> [String])
+    }
+    @ObservationIgnored private var failedAction: FailedAction?
+    /// Where the cursor was in each folder left behind, so coming back lands there.
+    @ObservationIgnored private var lastCursors: [FileEntryID: FileEntryID] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var loadMoreTask: Task<Void, Never>?
     @ObservationIgnored private var loadingMoreTarget: LoadMoreTarget?
@@ -141,12 +150,17 @@ final class FilePaneModel: Identifiable {
         )
     }
 
+    /// An error message covers the listing, so its rows can't be acted on.
+    var hasFailed: Bool { if case .failed = status { true } else { false } }
+
     var cursorEntry: RFEntry? {
-        selection.cursor.flatMap { cursor in visibleEntries.first { $0.rowID == cursor } }
+        guard !hasFailed else { return nil }
+        return selection.cursor.flatMap { cursor in visibleEntries.first { $0.rowID == cursor } }
     }
 
     /// Selected entries, or the cursor row when nothing is selected.
     var actionEntries: [RFEntry] {
+        guard !hasFailed else { return [] }
         let ids = Set(selection.effectiveIDs(in: visibleRowIDs))
         return visibleEntries.filter { ids.contains($0.rowID) }
     }
@@ -173,6 +187,7 @@ final class FilePaneModel: Identifiable {
         self.endpoint = endpoint
         backStack = []
         forwardStack = []
+        lastCursors = [:]
         entries = []
         visibleEntries = []
         resetPaginationState()
@@ -184,6 +199,17 @@ final class FilePaneModel: Identifiable {
     }
 
     func navigate(to newPath: String, focus: FileEntryID? = nil) {
+        if let requestedPath {
+            // Pressed again before the folder listed: keep that load and its history.
+            if newPath.utf8.elementsEqual(requestedPath.utf8), !newPath.utf8.elementsEqual(path.utf8) {
+                if let focus { pendingCursor = focus }
+                return
+            }
+            // Back to the folder on show: drop the load instead of adding history.
+            if newPath.utf8.elementsEqual(path.utf8), !requestedPath.utf8.elementsEqual(path.utf8) {
+                return returnToShownFolder(focus: focus)
+            }
+        }
         if newPath.utf8.elementsEqual(path.utf8) {
             if let focus {
                 if visibleEntries.contains(where: { $0.rowID == focus }) {
@@ -204,21 +230,67 @@ final class FilePaneModel: Identifiable {
             }
             return refresh()
         }
-        if !path.isEmpty { backStack.append(path) }
+        if !path.isEmpty { backStack.append(requestedPath ?? path) }
         forwardStack = []
+        rememberCursor()
         filterText = ""
         load(newPath, focus: focus)
     }
 
+    /// Climbs from the folder being opened, so quick presses on a slow link count.
     func goUp() {
-        guard !path.isEmpty, path != "/" else { return }
-        let child = FileEntryID(path: path, isDirectory: true)
-        navigate(to: FileTransferLogic.parent(of: path), focus: child)
+        // A folder that wouldn't open: up is the listing it was opened from.
+        if hasFailed, !path.isEmpty, !failedToListShownFolder {
+            return returnToShownFolder(focus: nil)
+        }
+        let location = requestedPath ?? path
+        guard !location.isEmpty, location != "/" else { return }
+        let child = FileEntryID(path: location, isDirectory: true)
+        navigate(to: FileTransferLogic.parent(of: location), focus: child)
+    }
+
+    private var failedToListShownFolder: Bool {
+        guard case .load(let target, _) = failedAction else { return false }
+        return target?.utf8.elementsEqual(path.utf8) ?? true
+    }
+
+    /// Abandons a folder that is still loading or failed, and lists `path` again.
+    private func returnToShownFolder(focus: FileEntryID?) {
+        if let previous = backStack.last, previous.utf8.elementsEqual(path.utf8) { backStack.removeLast() }
+        refresh(focus: focus)
+    }
+
+    /// Tries what failed again, reconnecting if the first connection never worked.
+    func retry() {
+        switch failedAction {
+        case .load(let target, let focus):
+            if path.isEmpty { connect(to: endpoint, path: target) } else { load(target ?? path, focus: focus) }
+        case .goTo(let typed):
+            Task { await goTo(typed) }
+        case .reveal(let terminalPath, let baseDirectories):
+            reveal(terminalPath: terminalPath, baseDirectories: baseDirectories)
+        case nil:
+            path.isEmpty ? connect(to: endpoint) : refresh()
+        }
+    }
+
+    private func fail(_ message: String, _ action: FailedAction) {
+        failedAction = action
+        status = .failed(message)
+    }
+
+    /// Call before leaving a folder, and before clearing its filter: that drops
+    /// server search results, and the cursor with them.
+    private func rememberCursor() {
+        guard !path.isEmpty, requestedPath.map({ $0.utf8.elementsEqual(path.utf8) }) ?? true,
+              let cursor = selection.cursor else { return }
+        lastCursors[FileEntryID(path: path, isDirectory: true)] = cursor
     }
 
     func goBack() {
         guard let previous = backStack.popLast() else { return }
         forwardStack.append(requestedPath ?? path)
+        rememberCursor()
         load(previous, focus: nil)
     }
 
@@ -237,6 +309,7 @@ final class FilePaneModel: Identifiable {
         guard let parent = touchBackTarget else { return }
         let child = requestedPath ?? path
         forwardStack = []
+        rememberCursor()
         filterText = ""
         load(parent, focus: FileEntryID(path: child, isDirectory: true))
     }
@@ -244,11 +317,12 @@ final class FilePaneModel: Identifiable {
     func goForward() {
         guard let next = forwardStack.popLast() else { return }
         backStack.append(requestedPath ?? path)
+        rememberCursor()
         load(next, focus: nil)
     }
 
     func refresh(focus: FileEntryID? = nil) {
-        load(path.isEmpty ? nil : path, focus: focus ?? selection.cursor, resolvingHome: path.isEmpty)
+        load(path.isEmpty ? nil : path, focus: focus, resolvingHome: path.isEmpty)
     }
 
     /// Enters a directory; returns false for files so the caller can preview them.
@@ -269,7 +343,7 @@ final class FilePaneModel: Identifiable {
             let info = try await fs.info(resolved)
             show(resolved, isDirectory: info.isDirectory)
         } catch {
-            status = .failed(error.localizedDescription)
+            fail(error.localizedDescription, .goTo(typed))
         }
     }
 
@@ -286,7 +360,12 @@ final class FilePaneModel: Identifiable {
         let endpoint = endpoint
         revealTask = Task { [weak self] in
             let directories = await baseDirectories()
-            await self?.performReveal(terminalPath, relativeTo: directories, generation: generation, endpoint: endpoint)
+            do {
+                try await self?.performReveal(terminalPath, relativeTo: directories, generation: generation, endpoint: endpoint)
+            } catch {
+                guard let self, !Task.isCancelled, self.loadGeneration == generation, self.endpoint == endpoint else { return }
+                self.fail(error.localizedDescription, .reveal(terminalPath, baseDirectories: baseDirectories))
+            }
         }
     }
 
@@ -295,51 +374,46 @@ final class FilePaneModel: Identifiable {
         relativeTo directories: [String],
         generation: UInt64,
         endpoint: FileEndpoint
-    ) async {
+    ) async throws {
         let isCurrent = { !Task.isCancelled && self.loadGeneration == generation && self.endpoint == endpoint }
         let target = Self.terminalLinkTarget(terminalPath)
         guard !target.isEmpty, isCurrent() else { return }
-        do {
-            let fs = try await fileSystem()
-            let home = try await fs.homeDirectory()
-            let isRelative = !target.hasPrefix("/") && target != "~" && !target.hasPrefix("~/")
-            var bases: [String] = []
-            for base in (isRelative ? directories : []) + [home] where !bases.contains(base) {
-                bases.append(base)
-            }
-            // Only a confirmed missing path moves on; anything else is shown, not
-            // papered over with a same-named file somewhere else.
-            for base in bases {
-                guard isCurrent() else { return }
-                do {
-                    let resolved = try await fs.canonicalPath(target, relativeTo: base)
-                    let info = try await fs.info(resolved)
-                    guard isCurrent() else { return }
-                    show(resolved, isDirectory: info.isDirectory)
-                    return
-                } catch where Self.isMissingPath(error) {
-                    continue
-                }
-            }
-            var folder = FileTransferLogic.normalize(
-                Self.lexicalTarget(target, base: bases.first ?? home, home: home))
-            while folder != "/" {
-                guard isCurrent() else { return }
-                do {
-                    if try await fs.info(folder).isDirectory { break }
-                } catch where Self.isMissingPath(error) {
-                } catch {
-                    // Exists but unreadable: open it so the listing says why.
-                    break
-                }
-                folder = FileTransferLogic.parent(of: folder)
-            }
-            guard isCurrent() else { return }
-            navigate(to: folder)
-        } catch {
-            guard isCurrent() else { return }
-            status = .failed(error.localizedDescription)
+        let fs = try await fileSystem()
+        let home = try await fs.homeDirectory()
+        let isRelative = !target.hasPrefix("/") && target != "~" && !target.hasPrefix("~/")
+        var bases: [String] = []
+        for base in (isRelative ? directories : []) + [home] where !bases.contains(base) {
+            bases.append(base)
         }
+        // Only a confirmed missing path moves on; anything else is shown, not
+        // papered over with a same-named file somewhere else.
+        for base in bases {
+            guard isCurrent() else { return }
+            do {
+                let resolved = try await fs.canonicalPath(target, relativeTo: base)
+                let info = try await fs.info(resolved)
+                guard isCurrent() else { return }
+                show(resolved, isDirectory: info.isDirectory)
+                return
+            } catch where Self.isMissingPath(error) {
+                continue
+            }
+        }
+        var folder = FileTransferLogic.normalize(
+            Self.lexicalTarget(target, base: bases.first ?? home, home: home))
+        while folder != "/" {
+            guard isCurrent() else { return }
+            do {
+                if try await fs.info(folder).isDirectory { break }
+            } catch where Self.isMissingPath(error) {
+            } catch {
+                // Exists but unreadable: open it so the listing says why.
+                break
+            }
+            folder = FileTransferLogic.parent(of: folder)
+        }
+        guard isCurrent() else { return }
+        navigate(to: folder)
     }
 
     /// Ghostty's match with a compiler-style `:line[:column]` dropped and a
@@ -399,11 +473,17 @@ final class FilePaneModel: Identifiable {
     private func load(_ requested: String?, focus: FileEntryID? = nil, resolvingHome: Bool = false) {
         loadTask?.cancel()
         revealedHiddenID = nil
+        failedAction = nil
         requestedPath = requested.flatMap { $0.isEmpty ? nil : $0 }
         resetPaginationState()
         loadGeneration &+= 1
         let generation = loadGeneration
-        pendingCursor = focus
+        // A plain refresh keeps the cursor, wherever it has moved by the time it lists.
+        let isRefresh = requested.map { !path.isEmpty && $0.utf8.elementsEqual(path.utf8) } ?? false
+        let keepsCursor = isRefresh && focus == nil
+        pendingCursor = focus ?? (isRefresh
+            ? nil
+            : requested.flatMap { lastCursors[FileEntryID(path: $0, isDirectory: true)] })
         let endpoint = endpoint
         status = FileConnectionPool.shared.isConnected(endpoint) ? .loading : .connecting
         loadTask = Task { [weak self] in
@@ -420,6 +500,7 @@ final class FilePaneModel: Identifiable {
                 let page = try await fs.listPage(target)
                 try Task.checkCancellation()
                 guard self.endpoint == endpoint, self.loadGeneration == generation else { return }
+                if keepsCursor { self.pendingCursor = self.selection.cursor }
                 var loadedEntries = page.entries
                 let supportsPrefix = fs.supportsServerPrefixSearch(at: target)
                 if page.hasMore,
@@ -449,7 +530,8 @@ final class FilePaneModel: Identifiable {
                 self.supportsServerPrefixSearch = supportsPrefix
                 self.loadMoreError = nil
                 self.status = .idle
-                self.applyFilter()
+                if keepsCursor { self.pendingCursor = self.selection.cursor }
+                self.applyFilter(keepingPosition: true)
                 self.pendingCursor = nil
                 if self.isTruncatedServerListing && self.isPrefixQueryValid {
                     self.schedulePrefixSearch(for: self.trimmedFilterQuery, immediate: true)
@@ -460,9 +542,7 @@ final class FilePaneModel: Identifiable {
                 // The load already dropped pagination, so the old rows can't pass
                 // as complete: show the retryable error, with Back still working.
                 guard self.endpoint == endpoint, self.loadGeneration == generation else { return }
-                self.requestedPath = nil
-                self.pendingCursor = nil
-                self.status = .failed(String(localized: "The connection was closed.", comment: "File manager: a listing stopped because its connection closed"))
+                self.failLoad(String(localized: "The connection was closed.", comment: "File manager: a listing stopped because its connection closed"))
             } catch {
                 guard self.endpoint == endpoint, self.loadGeneration == generation, !Task.isCancelled else { return }
                 Self.logger.error("Listing failed: \(error.localizedDescription, privacy: .public)")
@@ -472,10 +552,15 @@ final class FilePaneModel: Identifiable {
                     self.load(nil, resolvingHome: true)
                     return
                 }
-                self.requestedPath = nil
-                self.status = .failed(error.localizedDescription)
+                self.failLoad(error.localizedDescription)
             }
         }
+    }
+
+    private func failLoad(_ message: String) {
+        fail(message, .load(requestedPath, focus: pendingCursor))
+        requestedPath = nil
+        pendingCursor = nil
     }
 
     /// Fetches a known target item that fell past page one of a truncated S3 folder
@@ -747,7 +832,10 @@ final class FilePaneModel: Identifiable {
         supportsServerPrefixSearch = false
     }
 
-    private func applyFilter() {
+    /// `keepingPosition` holds the cursor's place when its row is gone. Typing in the
+    /// filter leaves it off: the first match is the one Return should open.
+    private func applyFilter(keepingPosition: Bool = false) {
+        let previousRowIDs = keepingPosition ? visibleRowIDs : []
         let query = trimmedFilterQuery
         let matchesEntry: (RFEntry) -> Bool = { entry in
             (self.showHidden || !entry.isHidden || (!query.isEmpty && query.hasPrefix("."))
@@ -764,10 +852,11 @@ final class FilePaneModel: Identifiable {
         visibleEntries = RFEntry.sorted(shown, by: sortOrder)
         let rowIDs = visibleRowIDs
         if let pendingCursor, rowIDs.contains(pendingCursor) {
-            selection.setCursor(pendingCursor)
+            // Setting the same row again would drop the anchor of a ⇧ selection.
+            if selection.cursor != pendingCursor { selection.setCursor(pendingCursor) }
             self.pendingCursor = nil
         }
-        selection.reconcile(with: rowIDs)
+        selection.reconcile(with: rowIDs, previous: previousRowIDs)
         if selection.cursor == nil { selection.setCursor(rowIDs.first) }
     }
 

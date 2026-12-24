@@ -16,6 +16,8 @@ struct FilePaneView: View {
     let isActive: Bool
     /// False while the file manager is hidden, so the field never steals the keyboard back.
     let canFocus: Bool
+    /// A sheet is over the panes and owns the keyboard.
+    let isCovered: Bool
     let columns: FileRowView.Columns
     let otherPaneName: String
     let chrome: FileManagerChrome
@@ -29,6 +31,8 @@ struct FilePaneView: View {
     @State private var lastClick: (rowID: FileEntryID, time: Date)?
     @State private var fieldFocused = false
     @State private var isDropTargeted = false
+    /// Rows a Page Up or Page Down moves: a screenful, less one row for context.
+    @State private var pageRows = 10
 
     private var hasHardwareKeyboard: Bool { KeyboardTracker.shared.isHardwareKeyboard }
 
@@ -38,7 +42,6 @@ struct FilePaneView: View {
         VStack(spacing: 0) {
             if chrome == .pointer {
                 header
-                filterRow
             } else {
                 touchLocation
             }
@@ -68,28 +71,50 @@ struct FilePaneView: View {
         .onDrop(of: FileManagerDragDrop.acceptedTypes, isTargeted: $isDropTargeted) { providers in
             manager.handleDrop(providers, onto: pane.id, directory: nil)
         }
+        .onChange(of: pane.filterText) {
+            // Typing is about the files: Return must not still act on a transfer.
+            if isActive { manager.queueFocused = false }
+        }
         .onDisappear { arrowRepeat.stop() }
     }
 
     // MARK: - Header
 
+    /// Where the pane is and what it shows: location (when nothing above names it), then
+    /// Back, the path, the filter and Refresh. Forward and Parent stay on their shortcuts.
     private var header: some View {
-        HStack(spacing: 6) {
-            endpointButton
-
-            Spacer(minLength: 4)
-
-            // One Back, as on touch; Forward and Parent stay on their shortcuts.
-            navButton("chevron.left", command: .back, enabled: pane.touchBackTarget != nil,
-                      help: FileManagerTouchAction.backDestinationName(pane).map {
-                          String(localized: "Back to \($0)", comment: "File manager touch back button; argument is a folder name")
-                      }) { pane.goBackOrUp() }
-            navButton("arrow.clockwise", command: .refresh, enabled: !pane.isBusy) { pane.refresh() }
+        VStack(alignment: .leading, spacing: 4) {
+            if showsEndpoint { endpointButton }
+            HStack(spacing: 6) {
+                navButton("chevron.left", command: .back, enabled: pane.touchBackTarget != nil,
+                          help: FileManagerTouchAction.backDestinationName(pane).map {
+                              String(localized: "Back to \($0)", comment: "File manager touch back button; argument is a folder name")
+                          }) { pane.goBackOrUp() }
+                FilePaneBreadcrumbMenu(pane: pane, manager: manager, path: pane.path, minHeight: 28)
+                    .equatable()
+                filterBox(fontSize: 13, height: 26)
+                    .frame(minWidth: 90, maxWidth: 150)
+                navButton("arrow.clockwise", command: .refresh, enabled: !pane.isBusy) { pane.refresh() }
+            }
         }
         .buttonStyle(.borderless)
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    private func filterBox(fontSize: CGFloat, height: CGFloat) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "line.3.horizontal.decrease").themedDetail().font(.caption)
+            filterField(fontSize: fontSize)
+                .frame(height: height)
+                .accessibilityLabel(String(localized: "Filter files", comment: "File manager filter accessibility"))
+            if pane.status == .loading || pane.isSearchingPrefix {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .padding(.horizontal, 9)
+        .themedSurface(Color.primary.opacity(0.06))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var endpointButton: some View {
@@ -127,19 +152,8 @@ struct FilePaneView: View {
             HStack(spacing: 8) {
                 FilePaneBreadcrumbMenu(pane: pane, manager: manager, path: pane.path, minHeight: 40)
                     .equatable()
-                HStack(spacing: 5) {
-                    Image(systemName: "line.3.horizontal.decrease").themedDetail().font(.caption)
-                    filterField(fontSize: 15)
-                        .frame(height: 34)
-                        .accessibilityLabel(String(localized: "Filter files", comment: "File manager filter accessibility"))
-                    if pane.status == .loading || pane.isSearchingPrefix {
-                        ProgressView().controlSize(.mini)
-                    }
-                }
-                .padding(.horizontal, 9)
-                .frame(minWidth: 110, maxWidth: 170)
-                .themedSurface(Color.primary.opacity(0.06))
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                filterBox(fontSize: 15, height: 34)
+                    .frame(minWidth: 110, maxWidth: 170)
             }
         }
         .padding(.horizontal, 10)
@@ -162,22 +176,6 @@ struct FilePaneView: View {
 
     // MARK: - Filter field
 
-    private var filterRow: some View {
-        HStack(spacing: 6) {
-            breadcrumb
-            Image(systemName: "line.3.horizontal.decrease").themedDetail().font(.caption)
-            filterField(fontSize: 14)
-                .frame(height: 22)
-                .frame(minWidth: 60, maxWidth: 180)
-                .accessibilityLabel(String(localized: "Filter files", comment: "File manager filter accessibility"))
-            if pane.status == .loading || pane.isSearchingPrefix {
-                ProgressView().controlSize(.mini)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 6)
-    }
-
     /// The pane's keyboard anchor: filter text, arrow keys and every pane shortcut.
     private func filterField(fontSize: CGFloat) -> some View {
         SidebarSearchField(
@@ -194,20 +192,35 @@ struct FilePaneView: View {
             onMoveUpEnded: { arrowRepeat.stop(direction: .up) },
             onMoveDownBegan: { beginMove(1, .down) },
             onMoveDownEnded: { arrowRepeat.stop(direction: .down) },
+            onMoveLeft: { performUnlessInQueue(.parent) },
+            onMoveRight: { performUnlessInQueue(.enterFolder) },
+            onScroll: { scroll, extending in
+                arrowRepeat.stop()
+                let delta = switch scroll {
+                case .pageUp: -pageStep
+                case .pageDown: pageStep
+                case .top: -FileManagerShortcut.Chord.toEdge
+                case .bottom: FileManagerShortcut.Chord.toEdge
+                }
+                moveCursor(by: delta, extending: extending)
+            },
             onEscape: handleEscape,
             onSubmit: {
                 arrowRepeat.stop()
+                if manager.isConfirmingDelete { return manager.confirmDelete() }
                 // On touch, Return closes the keyboard and kicks off any pending S3 prefix search immediately.
                 guard hasHardwareKeyboard else {
                     pane.searchPrefixNow()
                     return dismissSoftwareKeyboard()
                 }
-                if !manager.queueFocused {
-                    if pane.cursorEntry != nil {
-                        manager.openCursor()
-                    } else {
-                        pane.searchPrefixNow()
-                    }
+                if manager.queueFocused {
+                    manager.perform(.retryJob)
+                } else if pane.hasFailed {
+                    pane.retry()
+                } else if pane.cursorEntry != nil {
+                    manager.openCursor()
+                } else {
+                    pane.searchPrefixNow()
                 }
             },
             onFocusChange: { focused in
@@ -218,31 +231,27 @@ struct FilePaneView: View {
             },
             onModifiedSubmit: { manager.perform(.openInTerminal) },
             onTab: { arrowRepeat.stop(); manager.perform(.switchPane) },
-            onBackTab: { arrowRepeat.stop(); pane.goUp() },
+            onBackTab: { arrowRepeat.stop(); manager.perform(.switchPane) },
             extraCommands: keyCommands,
             onSelectAll: { manager.perform(.selectAll) },
-            onPaste: { manager.paste($0, into: pane.id, directory: nil) },
+            onPaste: { manager.isConfirmingDelete || manager.paste($0, into: pane.id, directory: nil) },
             onCopy: {
                 let entries = pane.actionEntries
                 guard !entries.isEmpty else { return false }
                 manager.copyToClipboard(entries, from: pane.id)
                 return true
             },
-            claimsKeyboard: true
+            claimsKeyboard: true,
+            isCovered: isCovered
         )
-    }
-
-    private var breadcrumb: some View {
-        FilePaneBreadcrumbMenu(pane: pane, manager: manager, path: pane.path)
-            .equatable()
     }
 
     private var keyCommands: [SidebarSearchExtraCommand] {
         var commands = FileManagerShortcut.paneCommands { command, chord in
             arrowRepeat.stop()
             switch command {
-            case .extendSelection:
-                pane.selection.moveCursor(by: chord.input == UIKeyCommand.inputUpArrow ? -1 : 1, in: pane.visibleRowIDs, extending: true)
+            case .movePage, .moveToEdge, .extendSelection:
+                moveCursor(by: chord.cursorDelta(pageRows: pageStep), extending: command == .extendSelection)
             default:
                 manager.perform(command)
             }
@@ -261,21 +270,36 @@ struct FilePaneView: View {
     }
 
     private func beginMove(_ delta: Int, _ direction: ArrowKeyRepeatManager.Direction) {
-        let step = {
-            if manager.queueFocused {
-                manager.moveQueueCursor(by: delta)
-            } else {
-                pane.selection.moveCursor(by: delta, in: pane.visibleRowIDs, extending: false)
-            }
-        }
+        let step = { moveCursor(by: delta) }
         step()
         arrowRepeat.start(direction: direction, action: step)
+    }
+
+    private var pageStep: Int { manager.queueFocused ? manager.queuePageRows : pageRows }
+
+    private func moveCursor(by delta: Int, extending: Bool = false) {
+        guard !manager.isConfirmingDelete else { return }
+        if manager.queueFocused { return manager.moveQueueCursor(by: delta) }
+        guard !pane.hasFailed else { return }
+        let rows = pane.visibleRowIDs
+        // Moving past the last row of a partial listing fetches the next page.
+        if delta > 0, pane.showsListFooter, pane.loadMoreError == nil, pane.selection.cursor == rows.last {
+            pane.loadMore()
+        }
+        pane.selection.moveCursor(by: delta, in: rows, extending: extending)
+    }
+
+    private func performUnlessInQueue(_ command: FileManagerCommand) {
+        arrowRepeat.stop()
+        if !manager.queueFocused { manager.perform(command) }
     }
 
     /// Esc unwinds one layer at a time: filter, queue focus, selection, then the panel.
     private func handleEscape() {
         arrowRepeat.stop()
-        if !pane.filterText.isEmpty {
+        if manager.isConfirmingDelete {
+            manager.sheet = nil
+        } else if !pane.filterText.isEmpty {
             pane.filterText = ""
         } else if manager.queueFocused {
             manager.queueFocused = false
@@ -303,7 +327,7 @@ struct FilePaneView: View {
                 Text(message).multilineTextAlignment(.center).themedDetail().textSelection(.enabled)
                 HStack {
                     Button(String(localized: "Retry", comment: "File manager: retry listing")) {
-                        pane.path.isEmpty ? pane.connect(to: pane.endpoint) : pane.refresh()
+                        pane.retry()
                     }
                     Button(String(localized: "Choose Location", comment: "File manager: pick another endpoint")) {
                         manager.sheet = .connect(pane.id)
@@ -402,7 +426,14 @@ struct FilePaneView: View {
             // With a hardware keyboard the field must keep focus while the list scrolls.
             .scrollDismissesKeyboard(hasHardwareKeyboard ? .never : .immediately)
             #endif
-            .onChange(of: pane.selection.cursor) { _, cursor in
+            .onScrollGeometryChange(for: Int.self) { geometry in
+                let rowHeight = geometry.contentSize.height / CGFloat(max(1, pane.visibleEntries.count))
+                guard rowHeight > 0 else { return 1 }
+                return max(1, Int(geometry.containerSize.height / rowHeight) - 1)
+            } action: { _, rows in
+                pageRows = rows
+            }
+            .onChange(of: pane.selection.cursor, initial: true) { _, cursor in
                 guard let cursor else { return }
                 proxy.scrollTo(cursor)
             }
@@ -594,6 +625,7 @@ struct FilePaneView: View {
     private func tap(_ entry: RFEntry) {
         let rowID = entry.rowID
         manager.activeSide = pane.id
+        manager.queueFocused = false
         manager.requestFocus()
         dismissSoftwareKeyboard()
         if pane.isSelecting && chrome != .pointer {
@@ -755,17 +787,42 @@ private struct FilePaneBreadcrumbMenu: View, Equatable {
             Divider()
             Button(FileManagerShortcut.shortcut(for: .goToPath).title) { manager.sheet = .goToPath }
         } label: {
-            Text(path.isEmpty ? "…" : path)
-                .font(.caption.monospaced())
-                .themedDetail()
+            label
+                .font(.callout)
                 .lineLimit(1)
-                .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: minHeight)
                 .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
+        .help(path)
+        .accessibilityLabel(path)
+    }
+
+    /// The whole path when it fits, else the end of it; the folder itself stands out.
+    @ViewBuilder
+    private var label: some View {
+        let name = FileTransferLogic.lastComponent(of: path)
+        let parent = FileTransferLogic.parent(of: path)
+        if path.isEmpty || path == "/" || name.isEmpty {
+            Text(verbatim: path.isEmpty ? "…" : path).themedForeground(.primary)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                pathLabel(parent == "/" ? "/" : parent + "/", name)
+                pathLabel("…/" + FileTransferLogic.lastComponent(of: parent) + "/", name)
+                pathLabel("", name)
+                Text(verbatim: name).fontWeight(.medium).truncationMode(.middle).themedForeground(.primary)
+            }
+        }
+    }
+
+    private func pathLabel(_ prefix: String, _ name: String) -> some View {
+        HStack(spacing: 0) {
+            Text(verbatim: prefix).themedDetail()
+            Text(verbatim: name).fontWeight(.medium).themedForeground(.primary)
+        }
+        .fixedSize()
     }
 
     private var ancestors: [String] {

@@ -48,7 +48,11 @@ final class FileManagerModel {
     }
     var queueFocused = false
     var queueCursor: UUID?
-    var isQueueExpanded = false
+    /// Rows a Page Up or Page Down moves in the queue, measured by its view.
+    @ObservationIgnored var queuePageRows = 1
+    var isQueueExpanded = false {
+        didSet { if !isQueueExpanded { queueFocused = false } }
+    }
     var sheet: Sheet?
     /// Bumped to move keyboard focus into the active pane's field.
     var focusRequestID = 0
@@ -230,13 +234,28 @@ final class FileManagerModel {
 
     // MARK: - Commands
 
+    /// The confirmation is a popover, so the filter field keeps the keyboard behind it:
+    /// Return and Esc answer it from there, and other keys must not reach the list.
+    var isConfirmingDelete: Bool {
+        if case .confirmDelete = sheet { true } else { false }
+    }
+
+    func confirmDelete() {
+        guard case .confirmDelete(let entries) = sheet else { return }
+        sheet = nil
+        delete(entries)
+    }
+
     func perform(_ command: FileManagerCommand) {
+        guard !isConfirmingDelete else { return }
         let pane = activePane
         switch command {
-        case .moveCursor, .extendSelection, .open, .close:
+        case .moveCursor, .movePage, .moveToEdge, .extendSelection, .open, .close:
             break
+        case .enterFolder:
+            if let entry = pane.cursorEntry { pane.open(entry) }
         case .toggleSelection:
-            pane.selection.toggleCursor()
+            if !queueFocused, pane.cursorEntry != nil { pane.selection.toggleCursor() }
         case .selectAll:
             pane.selection.selectAll(pane.visibleRowIDs)
         case .openInTerminal:
@@ -289,16 +308,24 @@ final class FileManagerModel {
         case .info:
             if let entry = pane.cursorEntry { sheet = .info(entry) }
         case .focusQueue:
-            queueFocused.toggle()
+            let ids = queueRowIDs
+            queueFocused = !queueFocused && !ids.isEmpty
             if queueFocused {
                 isQueueExpanded = true
-                queueCursor = queueCursor ?? FileTransferCenter.shared.jobs.last?.id
+                if queueCursor.map(ids.contains) != true { queueCursor = ids.first }
             }
         case .cancelJob:
-            let center = FileTransferCenter.shared
-            if let id = queueCursor, let job = center.jobs.first(where: { $0.id == id }) {
-                job.state.isFinished ? center.remove(job) : center.cancel(job)
+            guard let job = queueCursorJob else { break }
+            if job.state.isFinished {
+                moveQueueCursorOff(job)
+                FileTransferCenter.shared.remove(job)
+            } else {
+                FileTransferCenter.shared.cancel(job)
             }
+        case .retryJob:
+            guard let job = queueCursorJob, job.state.isFinished, job.state != .completed else { break }
+            FileTransferCenter.shared.retry(job)
+            queueCursor = queueRowIDs.first
         case .cancelAllJobs:
             FileTransferCenter.shared.cancelAll()
         case .showShortcuts:
@@ -314,8 +341,22 @@ final class FileManagerModel {
         if !pane.open(entry) { open(entry, in: pane) }
     }
 
+    /// Jobs as the queue lists them, newest first.
+    private var queueRowIDs: [UUID] { FileTransferCenter.shared.jobs.reversed().map(\.id) }
+
+    private var queueCursorJob: TransferJob? {
+        queueCursor.flatMap { id in FileTransferCenter.shared.jobs.first { $0.id == id } }
+    }
+
+    /// Keeps a place in the queue when the row under the cursor is about to go.
+    private func moveQueueCursorOff(_ job: TransferJob) {
+        let ids = queueRowIDs
+        guard let index = ids.firstIndex(of: job.id) else { return }
+        queueCursor = ids.indices.contains(index + 1) ? ids[index + 1] : ids[..<index].last
+    }
+
     func moveQueueCursor(by delta: Int) {
-        let ids = FileTransferCenter.shared.jobs.map(\.id)
+        let ids = queueRowIDs
         guard !ids.isEmpty else { return }
         let current = queueCursor.flatMap(ids.firstIndex(of:)) ?? (delta > 0 ? -1 : ids.count)
         queueCursor = ids[min(max(current + delta, 0), ids.count - 1)]
