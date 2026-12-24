@@ -317,6 +317,10 @@ final class RexSessionManagementTests: XCTestCase {
         }
         XCTAssertTrue(names.contains("client.tab.move_to_previous_session"))
         XCTAssertTrue(names.contains("client.tab.move_to_next_session"))
+        for action in ["increase", "decrease", "reset"] {
+            XCTAssertTrue(names.contains("client.font." + action), action)
+            XCTAssertFalse(RexBoundAction.needsRemoteControl("client.font." + action))
+        }
         XCTAssertEqual(RexClientAction.selectSession.info.args?.required, ["session_id"])
         XCTAssertNotNil(RexClientAction.selectSession.info.args?.properties["window_id"])
         XCTAssertEqual(RexClientAction.collapseOthers.info.args?.required, [])

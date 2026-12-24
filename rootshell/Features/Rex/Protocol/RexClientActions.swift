@@ -91,6 +91,9 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     case newFloatingPane = "pane.new_floating"
     case minimizeFloating = "pane.minimize_floating"
     case minimizeAllFloating = "pane.minimize_all_floating"
+    case increaseFontSize = "client.font.increase"
+    case decreaseFontSize = "client.font.decrease"
+    case resetFontSize = "client.font.reset"
 
     var info: RexClientActionInfo {
         var info = RexClientActionInfo(name: rawValue, title: title, description: summary, category: category)
@@ -138,6 +141,9 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
         case .newFloatingPane: return "New Floating Pane"
         case .minimizeFloating: return "Minimize or Show Floating Pane"
         case .minimizeAllFloating: return "Minimize or Show All Floating Panes"
+        case .increaseFontSize: return "Increase Font Size"
+        case .decreaseFontSize: return "Decrease Font Size"
+        case .resetFontSize: return "Reset Font Size"
         }
     }
 
@@ -159,6 +165,7 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
              .collapseOthers: return "Session"
         case .newTab, .closeTab, .nextTab, .previousTab, .gotoTab,
              .moveTabToPreviousSession, .moveTabToNextSession: return "Tabs"
+        case .increaseFontSize, .decreaseFontSize, .resetFontSize: return "View"
         default: return "Pane"
         }
     }
