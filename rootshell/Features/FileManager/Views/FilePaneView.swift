@@ -32,7 +32,8 @@ struct FilePaneView: View {
     @State private var fieldFocused = false
     @State private var isDropTargeted = false
     /// Rows a Page Up or Page Down moves: a screenful, less one row for context.
-    @State private var pageRows = 10
+    /// Nil until the list has been laid out.
+    @State private var pageRows: Int?
 
     private var hasHardwareKeyboard: Bool { KeyboardTracker.shared.isHardwareKeyboard }
 
@@ -275,7 +276,7 @@ struct FilePaneView: View {
         arrowRepeat.start(direction: direction, action: step)
     }
 
-    private var pageStep: Int { manager.queueFocused ? manager.queuePageRows : pageRows }
+    private var pageStep: Int { manager.queueFocused ? manager.queuePageRows : pageRows ?? 1 }
 
     private func moveCursor(by delta: Int, extending: Bool = false) {
         guard !manager.isConfirmingDelete else { return }
@@ -434,7 +435,8 @@ struct FilePaneView: View {
                 pageRows = rows
             }
             .onChange(of: pane.selection.cursor, initial: true) { _, cursor in
-                guard let cursor else { return }
+                // An opening panel has no width yet, and scrolling then shifts the rows sideways.
+                guard let cursor, pageRows != nil else { return }
                 proxy.scrollTo(cursor)
             }
         }
