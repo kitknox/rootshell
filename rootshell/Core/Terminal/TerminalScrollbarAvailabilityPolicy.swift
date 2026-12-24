@@ -125,7 +125,8 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
         private var towardTop: Bool?
         private var deadline: TimeInterval?
 
-        mutating func begin(binding: String, offset: UInt64, now: TimeInterval) {
+        @discardableResult
+        mutating func begin(binding: String, offset: UInt64, now: TimeInterval) -> Bool {
             switch binding {
             case "scroll_page_up", "scroll_to_top": towardTop = true
             case "scroll_page_down", "scroll_to_bottom": towardTop = false
@@ -136,23 +137,64 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
                     towardTop = nil
                 } else if binding.hasPrefix("scroll_page_lines:") || binding.hasPrefix("scroll_page_fractional:") {
                     guard let delta = Double(binding.drop(while: { $0 != ":" }).dropFirst()),
-                          delta.isFinite, delta != 0 else { return }
+                          delta.isFinite, delta != 0 else { return false }
                     towardTop = delta < 0
                 } else {
                     guard binding.hasPrefix("scroll_to_row:"),
-                          let row = UInt64(binding.dropFirst("scroll_to_row:".count)) else { return }
+                          let row = UInt64(binding.dropFirst("scroll_to_row:".count)) else { return false }
                     towardTop = row < offset
                 }
             }
             origin = offset
             // A no-op at the boundary may never generate a callback.
             deadline = now + 1
+            return true
         }
 
         mutating func observe(offset: UInt64, now: TimeInterval) -> Bool {
             guard let deadline, now <= deadline else { return false }
             if offset != origin, towardTop == nil || towardTop == (offset < origin) { self.deadline = nil }
             return true
+        }
+    }
+
+    /// Capture the visible edge before reflow changes the document height.
+    /// With the keyboard parked, the prompt is above Ghostty's live row.
+    enum PinchAnchor {
+        case live, parked, reading
+
+        init(keyboardParked: Bool, atScrollEdge: Bool, atLiveRow: Bool) {
+            if keyboardParked {
+                self = atScrollEdge ? .parked : .reading
+            } else {
+                self = atLiveRow ? .live : .reading
+            }
+        }
+    }
+
+    struct PinchReconciliation {
+        enum Step { case retry, synchronize, abandon }
+        private var gridMisses = 0
+        private(set) var delay: Duration = .milliseconds(16)
+
+        mutating func next(
+            requested: (cols: Int, rows: Int), applied: (cols: Int, rows: Int)?, interacting: Bool
+        ) -> Step {
+            // A width-only change can rewrap all of history. Bound retries
+            // for a busy terminal or a grid that never arrives.
+            guard let applied, requested == applied else {
+                gridMisses += 1
+                delay = .milliseconds(gridMisses < 8 ? 16 : 80)
+                return gridMisses < 32 ? .retry : .abandon
+            }
+            // A stationary finger can outlast any reflow. Once the grid
+            // matches, waiting for release costs no grid retries.
+            if interacting {
+                gridMisses = 0
+                delay = .milliseconds(80)
+                return .retry
+            }
+            return .synchronize
         }
     }
 
@@ -187,9 +229,13 @@ nonisolated enum TerminalScrollbarAvailabilityPolicy {
         viewportChanged: Bool,
         resizingAtEdge: Bool,
         wasAtEdge: Bool,
-        explicitNavigation: Bool = false
+        explicitNavigation: Bool = false,
+        pinchAnchor: PinchAnchor? = nil
     ) -> Bool {
         guard !explicitNavigation else { return false }
+        // A smaller document can clamp the old pixel offset to the bottom.
+        // Only the edge captured before the pinch expresses user intent.
+        if let pinchAnchor { return pinchAnchor == .parked }
         if viewportChanged { return resizingAtEdge }
         guard let previousTotal else { return false }
         // Once history fills, output evicts rows without growing the total.

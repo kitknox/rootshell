@@ -722,6 +722,7 @@ extension Ghostty.TerminalView {
             fontPinch.anchorScale = gesture.scale
             fontPinch.pendingSize = nil
             isPinchingFont = true
+            enclosingTerminalScrollView?.beginFontPinch()
             dimensionOverlayHideTask?.cancel()
             hideSelectionHandles(animated: false)
             showDimensionOverlay()
@@ -735,6 +736,7 @@ extension Ghostty.TerminalView {
         case .ended, .cancelled, .failed:
             isPinchingFont = false
             scheduleSelectionHandleSync(afterGhosttyAppTick: true)
+            enclosingTerminalScrollView?.finishFontPinchIfNeeded()
             settleDimensionOverlay()
 
         default:
@@ -754,6 +756,7 @@ extension Ghostty.TerminalView {
             self.fontPinch.isApplying = false
             self.updateDimensionOverlay()
             self.applyPendingPinchFontSize()
+            self.enclosingTerminalScrollView?.finishFontPinchIfNeeded()
         }
     }
 
@@ -3511,13 +3514,14 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             return false
         }
 
-        // Trackpad cursor: whichever of two-finger scroll and pinch starts first
-        // fails the other, so fingers drifting apart mid-scroll leave the font alone.
+        // The native scroll view, keyboard proxies and mouse-capture pans
+        // can all move the keyboard. Only one gesture may own these touches.
         #if !targetEnvironment(macCatalyst)
-        if trackpadCursor?.isShowing == true,
-           (gestureRecognizer === navigationGestures.pinch && isTwoFingerScrollGesture(otherGestureRecognizer))
-            || (otherGestureRecognizer === navigationGestures.pinch && isTwoFingerScrollGesture(gestureRecognizer)) {
-            return false
+        if gestureRecognizer === navigationSet(for: gestureRecognizer).pinch
+            || otherGestureRecognizer === navigationSet(for: otherGestureRecognizer).pinch {
+            let pan = gestureRecognizer is UIPinchGestureRecognizer ? otherGestureRecognizer : gestureRecognizer
+            if pan is UIPanGestureRecognizer, pan.view === self || pan.view is KeyboardScrollProxy
+                || enclosingTerminalScrollView?.isNativeScrollPan(pan) == true { return false }
         }
         #endif
 

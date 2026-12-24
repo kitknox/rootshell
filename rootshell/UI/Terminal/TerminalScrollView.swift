@@ -169,9 +169,11 @@ extension Ghostty {
     private var scrollNavigation = TerminalScrollbarAvailabilityPolicy.Navigation()
 
     func beginScrollNavigation(_ binding: String) {
-        guard !isLiveScrolling, ownsKeyboardScroll, bottomUnderlap > 0 else { return }
-        scrollNavigation.begin(binding: binding, offset: UInt64(max(0, lastSentRow)),
-                               now: ProcessInfo.processInfo.systemUptime)
+        guard !isLiveScrolling, pinchAnchor != nil || (ownsKeyboardScroll && bottomUnderlap > 0) else { return }
+        if scrollNavigation.begin(binding: binding, offset: UInt64(max(0, lastSentRow)),
+                                  now: ProcessInfo.processInfo.systemUptime) {
+            cancelFontPinchAnchor()
+        }
     }
 
     #if !targetEnvironment(macCatalyst)
@@ -833,7 +835,11 @@ extension Ghostty {
     /// Update scroll view pan gesture touch requirements based on touch mode
     private func updateScrollViewTouchRequirements() {
         let scrollMode = SettingsStore.shared.value(Settings.Gestures.scrollMode)
-        scrollView.panGestureRecognizer.minimumNumberOfTouches = scrollMode ? 1 : 2
+        // A drifting pinch can also start a pan. During reflow that would
+        // reinterpret the old pixel offset using the new row height.
+        let pan = scrollView.panGestureRecognizer
+        pan.maximumNumberOfTouches = scrollMode ? 1 : 2
+        pan.minimumNumberOfTouches = scrollMode ? 1 : 2
     }
     #endif
 
@@ -1199,9 +1205,7 @@ extension Ghostty {
                 terminalView.addInteraction(newInteraction)
                 terminalView.contextMenuInteraction = newInteraction
             }
-            // Respect touch mode for scroll view settings
-            let scrollMode = SettingsStore.shared.value(Settings.Gestures.scrollMode)
-            scrollView.panGestureRecognizer.minimumNumberOfTouches = scrollMode ? 1 : 2
+            updateScrollViewTouchRequirements()
         }
         #endif
         applyVerticalScrollState(isCaptured: isCaptured)
@@ -2031,6 +2035,7 @@ extension Ghostty {
 
         if parkedSelection != nil { _ = refreshParkedSelection() }
         let explicitNavigation = scrollNavigation.observe(offset: scrollbar.offset, now: ProcessInfo.processInfo.systemUptime)
+        if explicitNavigation { cancelFontPinchAnchor() }
         let wasAtEdge = isAtCurrentScrollRangeBottom()
         let resizingAtEdge = parkedResize.consume(length: scrollbar.len, explicitNavigation: explicitNavigation)
         let gridResized = resizingAtEdge || lastObservedScrollbar?.len != scrollbar.len
@@ -2038,7 +2043,7 @@ extension Ghostty {
             previousTotal: lastObservedScrollbar?.total, total: scrollbar.total,
             viewportChanged: gridResized, resizingAtEdge: resizingAtEdge,
             wasAtEdge: wasAtEdge,
-            explicitNavigation: explicitNavigation
+            explicitNavigation: explicitNavigation, pinchAnchor: pinchAnchor
         )
         let wasAtLiveBottom = lastObservedScrollbar.map(isVisuallyAtLiveBottom) ?? isAtCurrentScrollRangeBottom()
 
@@ -2877,6 +2882,71 @@ extension Ghostty {
         parkedResize.readingUnderlap ?? bottomUnderlap
     }
 
+    private typealias PinchAnchor = TerminalScrollbarAvailabilityPolicy.PinchAnchor
+    private var pinchAnchor: PinchAnchor?
+    private var pinchReconciliation: Task<Void, Never>?
+
+    private func cancelFontPinchAnchor() {
+        pinchReconciliation?.cancel()
+        pinchReconciliation = nil
+        pinchAnchor = nil
+    }
+
+    func beginFontPinch() {
+        // A second pinch may start while the first is still reflowing.
+        let previous = pinchAnchor
+        cancelFontPinchAnchor()
+        guard !returningFromScrollback, !isLiveScrolling, !terminalView.isActivelySelecting,
+              !terminalView.multiplexerScrollActive, terminalView.herdrEndpointPane == nil,
+              !terminalView.isTmuxPane, !fullScreenApp else { return }
+        // A no-op Page Down can still be awaiting its first movement.
+        // Only navigation initiated after this pinch can supersede it.
+        scrollNavigation = .init()
+        let atLiveRow = terminalView.scrollbar.map { $0.offset + $0.len >= $0.total } ?? true
+        pinchAnchor = previous ?? PinchAnchor(keyboardParked: keyboardParked,
+                                              atScrollEdge: isAtCurrentScrollRangeBottom(), atLiveRow: atLiveRow)
+    }
+
+    func finishFontPinchIfNeeded() {
+        guard pinchAnchor != nil, pinchReconciliation == nil,
+              !terminalView.isPinchingFont, !terminalView.fontPinch.isApplying else { return }
+        // The font action updates the requested grid before the IO thread
+        // reflows it. UIKit can also keep tracking a stationary finger after
+        // pinch-ended without ever sending a drag-end callback.
+        pinchReconciliation = Task { @MainActor [weak self] in
+            // A cancelled task may already have a successor for a new pinch.
+            defer {
+                if !Task.isCancelled { self?.cancelFontPinchAnchor() }
+            }
+            var reconciliation = TerminalScrollbarAvailabilityPolicy.PinchReconciliation()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: reconciliation.delay)
+                guard !Task.isCancelled, let self else { return }
+                let view = self.terminalView
+                guard self.window != nil, let size = view.surfaceSize, !view.isActivelySelecting,
+                      !view.multiplexerScrollActive, !self.returningFromScrollback else { return }
+                switch reconciliation.next(
+                    requested: (Int(size.columns), Int(size.rows)), applied: view.appliedTerminalGrid,
+                    interacting: self.isScrollViewUserInteracting || self.isLiveScrolling
+                ) {
+                case .retry: continue
+                case .abandon: return
+                case .synchronize: break
+                }
+                view.synchronizeScrollbarFromSurfaceIfNeeded(notify: false)
+                self.synchronizeToTerminalScrollbar()
+                if self.isScrollViewUserInteracting { continue }
+                if self.pinchAnchor == .live, !self.keyboardParked,
+                   let bar = view.scrollbar, bar.offset + bar.len < bar.total {
+                    // Zero underlap pins the actual live row, including when
+                    // the hardware keyboard leaves no parked keyboard band.
+                    self.followParkedBottom(bar, distance: 0)
+                }
+                return
+            }
+        }
+    }
+
     func setKeyboardGridExpanded(_ expanded: Bool) {
         let expand = expanded && bottomUnderlap > 0 && (keyboardParked || fullScreenKeyboardHidden || siblingReveal > 0)
         guard expand != keyboardGridExpanded else { return }
@@ -2953,6 +3023,7 @@ extension Ghostty {
     }
 
     func trackAppScroll(_ pan: UIPanGestureRecognizer) {
+        guard !terminalView.isPinchingFont else { return }
         guard let controller = terminalView.keyboardAccessoryController, bottomUnderlap > 0 else { return }
         switch pan.state {
         case .began:
@@ -3331,12 +3402,14 @@ extension Ghostty {
     }
 
     private func takeDirectScrollControl() {
+        cancelFontPinchAnchor()
         scrollNavigation = .init()
         siblingReveal = 0
         parkedResize = .init()
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard !terminalView.isPinchingFont else { return }
         takeDirectScrollControl()
         cancelKeyboardReturn()
         nonDragKeyboardReveal = false
@@ -3523,6 +3596,9 @@ extension Ghostty {
     #endif
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // Resizing the document under two fingers can produce offset changes
+        // while UIKit is tracking. They aren't a drag or a keyboard slide.
+        if terminalView.isPinchingFont { return }
         #if os(iOS) && !targetEnvironment(macCatalyst)
         if returningAppKeyboard, scrollView === scrollbackGestures {
             let depth = scrollView.contentSize.height - scrollView.bounds.maxY
@@ -3925,7 +4001,7 @@ extension Ghostty {
             directScroll: isLiveScrolling, explicitNavigation: explicitNavigation,
             selecting: terminalView.isActivelySelecting
         )
-        let slideDepth = tracksSlide && siblingReveal == 0 && ownsKeyboardScroll ? depth : 0
+        let slideDepth = tracksSlide && pinchAnchor != .live && siblingReveal == 0 && ownsKeyboardScroll ? depth : 0
         if !fullScreenKeyboardHidden { terminalView.keyboardAccessoryController?.setScrollbackDepth(slideDepth) }
         if depth > 0, !fullScreenKeyboardHidden, keyboardSlideMounted, !isProxyScrolling {
             syncScrollbackGestures(scrollbackGestures)

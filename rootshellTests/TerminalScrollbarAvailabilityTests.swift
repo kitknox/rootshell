@@ -274,6 +274,69 @@ final class TerminalScrollbarAvailabilityTests: XCTestCase {
         }
     }
 
+    private typealias PinchAnchor = TerminalScrollbarAvailabilityPolicy.PinchAnchor
+    private typealias PinchReconciliation = TerminalScrollbarAvailabilityPolicy.PinchReconciliation
+
+    func testPinchUsesLiveRowWithHardwareKeyboardAndVisibleEdgeWithParkedKeyboard() {
+        // The native scroll offset can still refer to the previous font size.
+        XCTAssertEqual(PinchAnchor(keyboardParked: false, atScrollEdge: false, atLiveRow: true), .live)
+        XCTAssertEqual(PinchAnchor(keyboardParked: false, atScrollEdge: true, atLiveRow: false), .reading)
+        XCTAssertEqual(PinchAnchor(keyboardParked: true, atScrollEdge: true, atLiveRow: false), .parked)
+        XCTAssertEqual(PinchAnchor(keyboardParked: true, atScrollEdge: false, atLiveRow: false), .reading)
+    }
+
+    func testPinchWaitsForFinalReflowIncludingWidthOnlyChange() {
+        var check = PinchReconciliation()
+        let requested = (cols: 49, rows: 21)
+        for grid: (Int, Int)? in [nil, (99, 42), (49, 22), (50, 21)] {
+            XCTAssertEqual(check.next(requested: requested, applied: grid, interacting: false), .retry)
+        }
+        XCTAssertEqual(check.next(requested: requested, applied: requested, interacting: false), .synchronize)
+    }
+
+    func testParkedReaderDoesNotFollowWhenZoomOutClampsOffsetToBottom() {
+        for changed in [true, false] {
+            // First the smaller document clamps the old offset. Finger-up
+            // then delivers the same scrollbar sample at the physical edge.
+            XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+                previousTotal: changed ? 9000 : 8000, total: 8000, viewportChanged: changed,
+                resizingAtEdge: changed, wasAtEdge: true, pinchAnchor: .reading))
+            XCTAssertTrue(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+                previousTotal: 8000, total: 8000, viewportChanged: changed,
+                resizingAtEdge: false, wasAtEdge: false, pinchAnchor: .parked))
+        }
+        XCTAssertFalse(TerminalScrollbarAvailabilityPolicy.followsParkedOutput(
+            previousTotal: 8000, total: 8000, viewportChanged: false,
+            resizingAtEdge: false, wasAtEdge: true, explicitNavigation: true, pinchAnchor: .parked))
+    }
+
+    func testPinchWaitsForStationaryFingerEvenAfterGridIsApplied() {
+        var check = PinchReconciliation()
+        let requested = (cols: 49, rows: 21)
+        for _ in 0..<100 {
+            XCTAssertEqual(check.next(requested: requested, applied: requested, interacting: true), .retry)
+        }
+        XCTAssertEqual(check.next(requested: requested, applied: requested, interacting: false), .synchronize)
+    }
+
+    func testPinchAbandonsPermanentlyUnavailableGrid() {
+        for grid: (Int, Int)? in [nil, (99, 42)] {
+            var check = PinchReconciliation()
+            let requested = (cols: 49, rows: 21)
+            for _ in 1..<32 {
+                XCTAssertEqual(check.next(requested: requested, applied: grid, interacting: false), .retry)
+            }
+            XCTAssertEqual(check.next(requested: requested, applied: grid, interacting: false), .abandon)
+        }
+    }
+
+    func testOnlyNavigationBindingsCancelPendingPinch() {
+        var navigation = TerminalScrollbarAvailabilityPolicy.Navigation()
+        XCTAssertFalse(navigation.begin(binding: "copy_to_clipboard", offset: 30, now: 1))
+        XCTAssertTrue(navigation.begin(binding: "scroll_page_up", offset: 30, now: 1))
+        XCTAssertTrue(navigation.begin(binding: "jump_to_prompt:-1", offset: 30, now: 1))
+    }
+
     func testKeyboardGrowthKeepsReaderOneRowAboveParkedEdge() {
         var resize = TerminalScrollbarAvailabilityPolicy.ParkedResize()
         let reader: CGFloat = 3360

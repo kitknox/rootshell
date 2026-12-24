@@ -503,6 +503,16 @@ extension Ghostty {
             return ghostty_surface_size(surface)
         }
         
+        /// The grid the surface's terminal is at, or nil when it is busy or has
+        /// none yet. Read without waiting, so it is safe on the main actor.
+        var appliedTerminalGrid: (cols: Int, rows: Int)? {
+            guard let surface else { return nil }
+            var cols: UInt16 = 0
+            var rows: UInt16 = 0
+            guard ghostty_surface_terminal_grid(surface, &cols, &rows) else { return nil }
+            return (Int(cols), Int(rows))
+        }
+
         // MARK: Session State
 
         var surface: ghostty_surface_t? {

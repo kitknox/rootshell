@@ -311,21 +311,11 @@ extension Ghostty.TerminalView {
         }
     }
 
-    /// The grid the surface's terminal is at, or nil when it is busy or has
-    /// none yet. Read without waiting, so it is safe on the main actor.
-    var rexTerminalGrid: (cols: Int, rows: Int)? {
-        guard let surface else { return nil }
-        var cols: UInt16 = 0
-        var rows: UInt16 = 0
-        guard ghostty_surface_terminal_grid(surface, &cols, &rows) else { return nil }
-        return (Int(cols), Int(rows))
-    }
-
     /// Lets a Rex pane's held output go if the terminal is at the grid it
     /// waits for. A terminal busy just now is asked a few more times; the
     /// controller's own limit on the wait covers one that stays busy.
     func confirmRexTerminalGrid(for session: RexPaneSession) {
-        if let grid = rexTerminalGrid {
+        if let grid = appliedTerminalGrid {
             session.output.confirmGrid(cols: grid.cols, rows: grid.rows)
             return
         }
@@ -334,7 +324,7 @@ extension Ghostty.TerminalView {
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(5))
                 guard let self, let session, session.output.isHolding else { return }
-                if let grid = self.rexTerminalGrid {
+                if let grid = self.appliedTerminalGrid {
                     session.output.confirmGrid(cols: grid.cols, rows: grid.rows)
                     return
                 }

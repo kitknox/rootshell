@@ -198,7 +198,7 @@ extension RexController {
         // The grid the surface's terminal is at now. A terminal too busy to
         // say counts as not there yet: the size last asked of it may still
         // be on its way.
-        let terminal = view.rexTerminalGrid
+        let terminal = view.appliedTerminalGrid
         if session.ownSize == nil, view.herdrTargetGrid == nil, let size = view.surfaceSize {
             reportOwnGrid(for: session, cols: Int(size.columns), rows: Int(size.rows),
                           cellWidthPx: Int(size.cell_width_px), cellHeightPx: Int(size.cell_height_px))

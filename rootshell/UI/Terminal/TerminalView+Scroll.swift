@@ -985,10 +985,6 @@ extension Ghostty.TerminalView {
         set { objc_setAssociatedObject(self, &Self.iosScrollEndTimerKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 
-    func isTwoFingerScrollGesture(_ recognizer: UIGestureRecognizer) -> Bool {
-        recognizer === twoFingerScrollGesture
-    }
-
     // scrollPanGesture is no longer used - UIScrollView handles finger scrolling
     // Keep property for compatibility with gesture delegate checks
     var scrollPanGesture: UIPanGestureRecognizer? { nil }
