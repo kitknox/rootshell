@@ -242,6 +242,16 @@ extension Ghostty.TerminalView {
         #endif
     }
     var terminalHasTmuxController: Bool { tmuxController != nil }
+    var terminalTmuxGatewayWasWorking: Bool { tmuxController?.answeredSinceReconnect == true }
+    func terminalGatewayReconnectionChanged(_ state: ReconnectionManager.State) {
+        let clientSurvives = switch connectionConfig {
+        case .ssh, .kubernetes: false
+        default: true
+        }
+        tmuxController?.gatewayReconnectionChanged(
+            state, clientSurvives: clientSurvives,
+            mayStartTmux: connectionConfig.sshConfig?.runsCommandOnConnect == true)
+    }
     func terminalMakeHerdrPaneSession() -> TerminalSession? {
         if let binding = rexPaneBinding {
             return RexController.controller(forGateway: binding.gatewayUUID)?.makePaneSession(for: binding)
@@ -368,6 +378,8 @@ extension Ghostty.TerminalView {
     }
 
     func terminalWriteToGhostty(_ string: String) {
+        // Status text; in control mode it would corrupt the protocol stream.
+        guard tmuxController == nil, !isTmuxGatewaySurfaceActive else { return }
         writeToGhostty(string: string)
     }
 

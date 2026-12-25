@@ -71,7 +71,12 @@ final class TerminalReconnectionController {
             }
             Ghostty.logger.info("Session disconnected: \(reason.description)")
             self.host?.terminalSessionWillChange()
-            self.manager?.handleDisconnect(reason: reason)
+            let isTmuxGateway = self.host?.terminalHasTmuxController == true
+            let reachedTmux = self.host?.terminalTmuxGatewayWasWorking == true
+            self.manager?.handleDisconnect(reason: reason, resumingAttempts: isTmuxGateway && !reachedTmux)
+            // tmux kept everything, so there is no reason to wait before dialing,
+            // unless the last connection already failed to reach it.
+            if reachedTmux, reason.shouldAutoReconnect { self.manager?.triggerImmediateRetry() }
         }
 
         Ghostty.logger.info("Reconnection manager configured for session")
@@ -110,7 +115,12 @@ final class TerminalReconnectionController {
     }
 
     func resumeUI() {
-        manager?.resume()
+        // tmux panes have no overlay asking to reconnect, so ask for them.
+        if host?.terminalHasTmuxController == true, case .manualReconnectRequired = manager?.state {
+            manager?.manualReconnect(immediate: true)
+        } else {
+            manager?.resume()
+        }
     }
 
     func resetUI() {
@@ -127,6 +137,16 @@ final class TerminalReconnectionController {
             case .manualReconnectRequired, .failed:
                 break
             }
+        }
+
+        // The gateway tab is usually hidden, so its panes show a pill instead.
+        if host.terminalHasTmuxController {
+            host.terminalGatewayReconnectionChanged(state)
+            if case .failed(let reason) = state {
+                host.terminalIsLiveDisconnectionOverlay = true
+                host.terminalRestorationState = .failed(reason)
+            }
+            return
         }
 
         switch state {

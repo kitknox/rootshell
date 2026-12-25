@@ -496,6 +496,8 @@ extension Ghostty.TerminalView {
             return (true, true)
         }
 
+        if key.keyCode == .keyboardReturnOrEnter, retryIfReconnectGaveUp() { return (true, true) }
+
         // Intercept keys when session discovery overlay is visible. A searching or
         // empty card has nothing to select, so it must not eat Return/arrows.
         if hasDiscoveredSessionRows {
@@ -1964,9 +1966,8 @@ extension Ghostty.TerminalView {
             return
         }
         // Check if we need to trigger manual reconnection
-        if case .manualReconnectRequired = reconnectionManager?.state {
+        if retryIfReconnectGaveUp() {
             keysConsumedByOverlayAction.insert(.keyboardReturnOrEnter)
-            manualReconnect()
             return
         }
 
@@ -2008,9 +2009,8 @@ extension Ghostty.TerminalView {
             selectHighlightedSession()
             return
         }
-        if case .manualReconnectRequired = reconnectionManager?.state {
+        if retryIfReconnectGaveUp() {
             keysConsumedByOverlayAction.insert(.keyboardReturnOrEnter)
-            manualReconnect()
             return
         }
 

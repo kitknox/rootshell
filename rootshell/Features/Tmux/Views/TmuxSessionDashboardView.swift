@@ -171,6 +171,23 @@ struct TmuxSessionDashboardView: View {
             guard isOurGateway(note) else { return }
             Task { await refresh() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .tmuxClientDidChange)) { note in
+            guard isOurGateway(note) else { return }
+            // What these ask about may now be something else with the same id.
+            renameTarget = nil
+            killTarget = nil
+            switchTarget = nil
+            switchTargetWindow = nil
+            renameWindowTarget = nil
+            killWindowTarget = nil
+            pendingLastWindowMove = nil
+            cancelAllPreviewLoaders()
+            sessions = []
+            windowsBySession = [:]
+            windowPreviewStates = [:]
+            hiddenBySession = [:]
+            Task { await refresh() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .tmuxControlModeDidEnd)) { note in
             guard isOurGateway(note) else { return }
             dismiss()

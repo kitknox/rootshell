@@ -977,6 +977,19 @@ extension MainView {
         }
     }
 
+    /// Another tmux client took over: on a restarted server the tab or pane
+    /// asked about may now be a different one with the same id.
+    func dismissCloseConfirmations(forTmuxGateway gateway: UUID) {
+        guard pendingMuxCloseTabID != nil || pendingClosePaneID != nil else { return }
+        for tab in terminals where tab.isTmuxWindow && tab.owningGatewayTerminalUUID == gateway {
+            if tab.id == pendingMuxCloseTabID { pendingMuxCloseTabID = nil }
+            if tab.splitTree.contains(where: { $0.uuid == pendingClosePaneID }) {
+                pendingClosePaneID = nil
+                pendingClosePaneCompanionIDs = []
+            }
+        }
+    }
+
     /// Tabs whose close goes to a multiplexer server and follows the
     /// multiplexer close action instead of the tab confirmation.
     func closesViaMultiplexer(_ tab: TerminalTab) -> Bool {

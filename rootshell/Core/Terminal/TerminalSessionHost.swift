@@ -58,6 +58,10 @@ protocol TerminalSessionControllerHost: TerminalSessionHost, TerminalResponsePip
     var terminalLocalMultiplexerRecovery: LocalMultiplexerAttachment? { get }
     func terminalLocalMultiplexerSessionCreated(supported: Bool, accepted: Bool)
     var terminalHasTmuxController: Bool { get }
+    /// Whether tmux answered since the last reconnect, or there was none yet.
+    var terminalTmuxGatewayWasWorking: Bool { get }
+    /// The connection under this tmux -CC gateway changed state.
+    func terminalGatewayReconnectionChanged(_ state: ReconnectionManager.State)
     /// A herdr control-mode pane's session shim, or nil for every other
     /// surface. Checked before any transport-specific start path.
     func terminalMakeHerdrPaneSession() -> TerminalSession?

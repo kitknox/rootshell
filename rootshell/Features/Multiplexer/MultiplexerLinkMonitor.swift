@@ -126,6 +126,11 @@ final class MultiplexerLinkMonitor {
         settle(.failed)
     }
 
+    /// The link is being discarded, so nothing could take a banner down later.
+    func end() {
+        settle(nil)
+    }
+
     private func settle(_ problem: Problem?) {
         self.problem = problem
         graceTask?.cancel()

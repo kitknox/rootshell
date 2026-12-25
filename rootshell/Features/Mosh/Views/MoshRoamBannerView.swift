@@ -17,8 +17,21 @@ import SwiftUI
 /// - Hole-punch activity indicator
 /// - Graceful text wrapping for long messages
 struct MoshRoamBannerView: View {
+    struct Action {
+        let title: LocalizedStringKey
+        let perform: () -> Void
+
+        static func rebuildJumpConnection(_ perform: @escaping () -> Void) -> Action {
+            Action(title: "Rebuild Jump Connection", perform: perform)
+        }
+
+        static func reconnect(_ perform: @escaping () -> Void) -> Action {
+            Action(title: "Reconnect", perform: perform)
+        }
+    }
+
     let state: MoshRoamBannerState
-    var rebuildJumpConnection: (() -> Void)? = nil
+    var action: Action? = nil
 
     /// Maximum width for the banner (leaves margin on sides)
     private let maxWidth: CGFloat = 400
@@ -36,8 +49,8 @@ struct MoshRoamBannerView: View {
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let rebuildJumpConnection {
-                    Button("Rebuild Jump Connection", action: rebuildJumpConnection)
+                if let action {
+                    Button(action.title, action: action.perform)
                         .font(.system(size: 12))
                 }
 

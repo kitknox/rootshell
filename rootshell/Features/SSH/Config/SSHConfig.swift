@@ -854,6 +854,30 @@ struct SSHConfig: Codable, Hashable {
         return InitialDirectoryCommand.moshSessionCommand(directory: initialDirectory, wrapping: baseMoshSessionCommand)
     }
 
+    /// Whether connecting runs something that may be `tmux -CC`, rather than
+    /// leaving the user at a shell.
+    var runsCommandOnConnect: Bool {
+        tmuxAutoEnable || muxResumeTarget != nil
+            || remoteCommand?.isEmpty == false || launchCommand?.isEmpty == false
+    }
+
+    /// Whether connecting is known to start `tmux -CC`. A script that does it
+    /// for the user cannot be recognized.
+    var startsTmuxControlMode: Bool {
+        if let muxResumeTarget { return muxResumeTarget.type == .tmux && muxResumeTarget.controlMode }
+        // A remote command leaves no shell to type a launch command into.
+        if let remoteCommand, !remoteCommand.isEmpty { return Self.startsTmuxControlMode(remoteCommand) }
+        if Self.startsTmuxControlMode(launchCommand) { return true }
+        guard tmuxAutoEnable, muxAutoStart(isMosh: false) != nil else { return false }
+        if let custom = Self.tmuxGlobalCustomCommand { return Self.startsTmuxControlMode(custom) }
+        return tmuxAutoMode == .control
+    }
+
+    private static func startsTmuxControlMode(_ command: String?) -> Bool {
+        let words = (command ?? "").split { !$0.isLetter && !$0.isNumber && !"-_./".contains($0) }
+        return words.contains("-CC") && words.contains { $0 == "tmux" || $0.hasSuffix("/tmux") }
+    }
+
     /// Resolve the command and its fallback together. An explicit attachment,
     /// remote command or initial PTY command replaces auto-start altogether.
     func muxAutoStart(isMosh: Bool) -> MuxAutoStart? {

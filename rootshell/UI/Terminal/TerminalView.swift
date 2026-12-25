@@ -4862,6 +4862,7 @@ extension Ghostty {
             if text == TerminalSequence.escape, dismissSessionDiscoveryIfPresented() {
                 return
             }
+            if text == "\n" || text == "\r", retryIfReconnectGaveUp() { return }
 
             // Skip if we already handled this key in pressesBegan (OPTION+key on Catalyst)
             // The text input system sends composed characters (e.g., 'å' for Option+a) separately

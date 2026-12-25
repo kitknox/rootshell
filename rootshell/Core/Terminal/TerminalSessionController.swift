@@ -879,6 +879,10 @@ final class TerminalSessionController {
         // reconnect attempt, and the old subscription points at the replaced
         // session.
         host.terminalNotifySessionDidChange()
+        // A new tmux client is answered the moment its first output arrives,
+        // which is before start() returns.
+        let isTmuxGateway = host.terminalHasTmuxController
+        if isTmuxGateway { responsePipeline.start(for: newSession) }
         try await newSession.start()
 
         // Cancellation is cooperative: "Cancel Recovery" (or pause on
@@ -890,7 +894,7 @@ final class TerminalSessionController {
             throw CancellationError()
         }
 
-        responsePipeline.start(for: newSession)
+        if !isTmuxGateway { responsePipeline.start(for: newSession) }
         historyRecorder.start(connectionConfig: host.terminalConnectionConfig) { [weak self] in
             self?.session
         }

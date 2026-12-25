@@ -569,7 +569,7 @@ extension Ghostty {
                 return hitView
             }
 
-            if let hitView = authBannerCardHitTest(point, with: event) {
+            if let hitView = authBannerCardHitTest(point, with: event) ?? roamBannerHitTest(point, with: event) {
                 return hitView
             }
 
@@ -627,7 +627,7 @@ extension Ghostty {
         // Same carve-out for the auth-banner card: it must stay tappable on
         // Catalyst where the in-bounds check below would otherwise return
         // terminalView for every click.
-        if let hitView = authBannerCardHitTest(point, with: event) {
+        if let hitView = authBannerCardHitTest(point, with: event) ?? roamBannerHitTest(point, with: event) {
             return hitView
         }
 
@@ -695,6 +695,12 @@ extension Ghostty {
         }
         let cardPoint = convert(point, to: cardView)
         return cardView.hitTest(cardPoint, with: event)
+    }
+
+    /// Same for the banner, which takes touches only while it has a button.
+    private func roamBannerHitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let banner = roamBannerHostView else { return nil }
+        return banner.hitTest(convert(point, to: banner), with: event)
     }
 
     #if !targetEnvironment(macCatalyst)
@@ -1346,7 +1352,7 @@ extension Ghostty {
         ) { [weak self] notification in
             MainActor.assumeIsolated {
                 guard let self, let gateway = notification.object as? UUID,
-                      gateway == self.projectedGatewayUUID else { return }
+                      gateway == self.projectedGatewayUUID || gateway == self.terminalView.uuid else { return }
                 self.presentCurrentBanner()
             }
         })
@@ -1603,7 +1609,19 @@ extension Ghostty {
         if let binding = terminalView.rexPaneBinding {
             return RexController.controller(forGateway: binding.gatewayUUID)?.link
         }
+        // Once it gives up, the gateway tab has its own reconnect overlay.
+        if let link = terminalView.tmuxController?.link, link.shown != .failed { return link }
         return nil
+    }
+
+    private var bannerAction: MoshRoamBannerView.Action? {
+        if transportBannerState != nil {
+            return rebuildTransportAction.map { .rebuildJumpConnection($0) }
+        }
+        guard let binding = terminalView.tmuxPaneBinding, multiplexerLink?.shown == .failed else { return nil }
+        return .reconnect {
+            TmuxWindowRegistry.gatewayView(ownerTerminalUUID: binding.parentUUID)?.manualReconnect()
+        }
     }
 
     /// Whether what this pane shows comes from another machine.
@@ -1653,9 +1671,9 @@ extension Ghostty {
         }
 
         roamBannerHostView?.update(state: state)
-        let rebuild = showsOffline || transportBannerState == nil ? nil : rebuildTransportAction
-        if rebuild != nil || roamBannerHostView?.rebuildJumpConnection != nil {
-            roamBannerHostView?.rebuildJumpConnection = rebuild
+        let action = showsOffline ? nil : bannerAction
+        if action != nil || roamBannerHostView?.action != nil {
+            roamBannerHostView?.action = action
         }
         refreshAuthBannerCardTopConstraint()
 

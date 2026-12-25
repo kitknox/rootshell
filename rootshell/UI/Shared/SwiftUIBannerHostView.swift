@@ -54,6 +54,11 @@ class SwiftUIBannerHostView<Content: View>: UIView {
         }
     }
 
+    /// `topCentered` leaves the host without a width, so the content decides.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        hostingController?.view.frame.contains(point) ?? false
+    }
+
     // MARK: - Show / hide
 
     /// Shows `content`, or animates out and tears down when nil.

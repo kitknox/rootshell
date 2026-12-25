@@ -23,6 +23,9 @@ extension Notification.Name {
     /// Posted (object: the gateway's owner terminal UUID) when this gateway's
     /// attached session identity changed (attach / switch / rename).
     static let tmuxAttachedSessionDidChange = Notification.Name("tmuxAttachedSessionDidChange")
+    /// Posted (object: the gateway's owner terminal UUID) when another tmux
+    /// client took over the gateway. Its server may have reused every id.
+    static let tmuxClientDidChange = Notification.Name("tmuxClientDidChange")
     /// Posted (object: the gateway's owner terminal UUID) when this gateway's
     /// control-mode client has ended and the gateway is back at its shell.
     static let tmuxControlModeDidEnd = Notification.Name("tmuxControlModeDidEnd")
@@ -41,16 +44,12 @@ extension TmuxController {
               !didEnd, !isDetaching, !ownerSurfaceFreed else { return }
         pushRouteServerIdentityTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.pushRouteServerIdentityTask = nil }
+            defer { if !Task.isCancelled { self.pushRouteServerIdentityTask = nil } }
             guard self.pushRouteServerIdentity == nil else { return }
             for attempt in 1...3 {
                 guard !Task.isCancelled,
                       !self.didEnd, !self.isDetaching, !self.ownerSurfaceFreed else { return }
-                if let body = try? await self.sendCommandWithReply(
-                    "display-message -p \"#{host}:#{socket_path},#{pid},#{start_time}\"",
-                    timeout: .seconds(4)
-                ) {
-                    let identity = body.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let identity = try? await self.queryServerIdentity(), !Task.isCancelled {
                     if !identity.isEmpty {
                         self.pushRouteServerIdentity = identity
                         NotificationCenter.default.post(name: .tmuxPaneBindingsChanged, object: nil)
@@ -63,6 +62,22 @@ extension TmuxController {
             }
             TmuxDebugLogger.shared.event("SESSION", "push server identity query failed")
         }
+    }
+
+    /// Host, socket and lifetime of the tmux server.
+    func queryServerIdentity() async throws -> String {
+        try await sendCommandWithReply(
+            "display-message -p \"#{host}:#{socket_path},#{pid},#{start_time}\"",
+            timeout: .seconds(4)
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func invalidatePushRouteServerIdentity() {
+        // Until the next answer, detaching still needs to know the socket.
+        startupResumeSocket = resumeSocket
+        pushRouteServerIdentityTask?.cancel()
+        pushRouteServerIdentityTask = nil
+        pushRouteServerIdentity = nil
     }
 
     /// Send a tmux command through the gateway's FIFO command channel and

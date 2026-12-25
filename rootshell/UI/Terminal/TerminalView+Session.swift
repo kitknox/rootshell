@@ -1200,6 +1200,16 @@ extension Ghostty.TerminalView {
         sessionController.manualReconnect()
     }
 
+    /// Tries again if auto-reconnect gave up. A tmux pane retries its gateway.
+    func retryIfReconnectGaveUp() -> Bool {
+        let owner = tmuxPaneBinding.flatMap {
+            TmuxWindowRegistry.gatewayView(ownerTerminalUUID: $0.parentUUID)
+        } ?? self
+        guard case .manualReconnectRequired = owner.reconnectionManager?.state else { return false }
+        owner.manualReconnect()
+        return true
+    }
+
     func cancelReconnection() {
         sessionController.cancelReconnection()
     }

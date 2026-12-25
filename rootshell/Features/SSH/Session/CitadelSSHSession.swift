@@ -35,6 +35,11 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     private(set) var client: SSHClient?
     private var jumpClient: SSHClient? // Keep reference to jump client for cleanup
     private var sessionTask: Task<Void, Never>?
+    private var silenceCheckTask: Task<Void, Never>?
+    /// When the connection last delivered anything, on any channel.
+    private let receiveClock = ReceiveClock()
+    /// Last measured round trip in seconds, if health monitoring is on.
+    private var roundTrip: TimeInterval?
     private var stdinWriter: TTYStdinWriter? {
         didSet { directInput.setWriter(stdinWriter) }
     }
@@ -601,6 +606,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 try? await jumpChannel.close()
                 throw CancellationError()
             }
+            try? await jumpChannel.pipeline.addHandler(receiveClock.makeHandler(), position: .first)
             var jumpSettings = SSHClientSettings(
                 host: jumpConnectHost,
                 port: jumpConfig.port,
@@ -774,6 +780,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 try? await directChannel.close()
                 throw CancellationError()
             }
+            try? await directChannel.pipeline.addHandler(receiveClock.makeHandler(), position: .first)
             var settings = SSHClientSettings(
                 host: connectHost,
                 port: config.port,
@@ -966,6 +973,66 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         healthMonitor = nil
         cleanupTask?.cancel()
         cleanupTask = nil
+        // Its deadline would pass while suspended.
+        silenceCheckTask?.cancel()
+        silenceCheckTask = nil
+    }
+
+    var hasReceivedOutput: Bool { activeOutputState?.didReceiveAnyByte == true }
+
+    /// Asks the server for a sign of life and treats silence as a lost
+    /// connection. After a suspension the server may be backing off its
+    /// retransmits, so even a live connection can stay silent for a minute; a
+    /// dead one looks open for longer. Reconnecting ends whatever the channel
+    /// runs, so this is only for a channel that loses nothing by it, such as a
+    /// tmux client; `isStillSafe` says whether it still is one afterwards.
+    ///
+    /// The answer queues behind data already on its way, so the silence starts
+    /// over with the last of it. Data alone is no answer: it may have been
+    /// waiting in the socket since before the suspension.
+    func reconnectIfSilent(isStillSafe: @escaping @MainActor () -> Bool) {
+        guard isRunning, silenceCheckTask == nil, onDisconnect != nil, let client else { return }
+        // A slow link needs time to repeat what it lost, and pays the most for
+        // connecting again.
+        let seconds = min(max(3, 10 * (roundTrip ?? 0)), 15)
+        let generation = mainChannelGeneration
+        silenceCheckTask = Task { [weak self, receiveClock] in
+            // A refusal is an answer too, and a closed channel reports itself.
+            let answer = Task { _ = try? await client.sendKeepalive() }
+            var isSilent = false
+            var lastSign = ContinuousClock.now
+            while !isSilent, !Task.isCancelled {
+                let remaining = ContinuousClock.now.duration(to: lastSign.advanced(by: .seconds(seconds)))
+                do {
+                    try await withTimeout(seconds: max(0, remaining / .seconds(1))) { await answer.value }
+                    break
+                } catch {
+                    if let received = receiveClock.last, received > lastSign {
+                        lastSign = received
+                    } else {
+                        isSilent = true
+                    }
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.silenceCheckTask = nil
+            guard isSilent, self.client === client, self.mainChannelGeneration == generation,
+                  isStillSafe() else { return }
+            Self.logger.warning("No answer for \(seconds)s after returning")
+            self.reconnect()
+        }
+    }
+
+    /// Gives up on a connection that looks open but delivers nothing. False if
+    /// nothing would dial again (auto-reconnect off).
+    @discardableResult
+    func reconnect() -> Bool {
+        guard isRunning, !userInitiatedStop, let onDisconnect else { return false }
+        Self.logger.warning("Treating the silent connection as lost")
+        isRunning = false
+        stdinWriter = nil
+        onDisconnect(.networkLost)
+        return true
     }
 
     /// Re-arm health monitoring if the session is still running.
@@ -1570,6 +1637,8 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         // Stop health monitoring
         healthMonitor?.stop()
         healthMonitor = nil
+        silenceCheckTask?.cancel()
+        silenceCheckTask = nil
 
         // Capture references before nil'ing so the Task can use them
         let managerToStop = portForwardManager
@@ -1638,6 +1707,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
 
         let monitor = ConnectionHealthMonitor(client: client, pingInterval: probeInterval)
         monitor.onHealthUpdate = { [weak self] health in
+            if let milliseconds = health.rttMilliseconds { self?.roundTrip = milliseconds / 1000 }
             self?.onHealthUpdate?(health)
         }
         monitor.start()
@@ -2066,6 +2136,27 @@ nonisolated final class CitadelSSHDirectInputState: @unchecked Sendable {
             case .listForwards:
                 currentHandlers.onListForwards?()
             }
+        }
+    }
+}
+
+/// Notes when a connection last delivered data.
+private nonisolated final class ReceiveClock: Sendable {
+    private let instant = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+
+    var last: ContinuousClock.Instant? { instant.withLock { $0 } }
+
+    func makeHandler() -> some ChannelInboundHandler & Sendable { Handler(clock: self) }
+
+    private final class Handler: ChannelInboundHandler, Sendable {
+        typealias InboundIn = ByteBuffer
+        private let clock: ReceiveClock
+
+        init(clock: ReceiveClock) { self.clock = clock }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            clock.instant.withLock { $0 = .now }
+            context.fireChannelRead(data)
         }
     }
 }

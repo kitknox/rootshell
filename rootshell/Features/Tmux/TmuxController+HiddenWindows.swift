@@ -49,8 +49,7 @@ extension TmuxController {
         // one (its selectGatewayTab fallback auto-unhides); enforce the
         // invariant for the unselected case. (id=tmux-hidden-gateway)
         enforceGatewayVisibleWhenGroupHidden()
-        persistHiddenWindowsToServer()
-        saveHiddenMirror()
+        saveHiddenChange(windowId: windowId, isHidden: true)
         postHiddenWindowsDidChange()
         return true
     }
@@ -67,9 +66,40 @@ extension TmuxController {
         if andSelect {
             selectWindowTab(windowId: windowId)
         }
-        persistHiddenWindowsToServer()
-        saveHiddenMirror()
+        saveHiddenChange(windowId: windowId, isHidden: false)
         postHiddenWindowsDidChange()
+    }
+
+    /// The whole set goes to the server, so wait until it is known to be this
+    /// server's.
+    private func saveHiddenChange(windowId: Int, isHidden: Bool) {
+        guard hiddenWindowsUnconfirmed else {
+            persistHiddenWindowsToServer()
+            saveHiddenMirror()
+            return
+        }
+        if showsLastClient {
+            // Unknown server: the edit can't be matched, so it won't last.
+            unconfirmedHiddenEdits[windowId] = (isHidden, pushRouteServerIdentity ?? "")
+            return
+        }
+        unconfirmedHiddenEdits[windowId] = (isHidden, nil)
+        // The last query may have failed.
+        if hiddenWindowsQuery == nil, let currentSessionId {
+            confirmHiddenWindows(forSessionId: currentSessionId)
+        }
+    }
+
+    /// Another client takes over, maybe of another server. The set on the server
+    /// has to be asked for again, and edits not applied yet are tied to the
+    /// server they were made on.
+    func holdHiddenEdits() {
+        hiddenWindowsUnconfirmed = true
+        hiddenWindowsQuery?.cancel()
+        hiddenWindowsQuery = nil
+        for (windowId, edit) in unconfirmedHiddenEdits where edit.server == nil {
+            unconfirmedHiddenEdits[windowId] = (edit.isHidden, pushRouteServerIdentity ?? "")
+        }
     }
 
     /// Load the attached session's hidden set: the local mirror applies
@@ -86,8 +116,17 @@ extension TmuxController {
             // session's set until the server answers.
             applyHiddenSet([])
         }
-        Task { @MainActor [weak self] in
+        unconfirmedHiddenEdits = [:]
+        confirmHiddenWindows(forSessionId: sessionId)
+    }
+
+    /// Ask the server for its hidden set, which replaces ours.
+    func confirmHiddenWindows(forSessionId sessionId: Int) {
+        hiddenWindowsUnconfirmed = true
+        hiddenWindowsQuery?.cancel()
+        hiddenWindowsQuery = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { if !Task.isCancelled { self.hiddenWindowsQuery = nil } }
             let body: String
             do {
                 body = try await self.sendCommandWithReply(
@@ -98,10 +137,26 @@ extension TmuxController {
                 TmuxDebugLogger.shared.event("HIDDEN", "reload failed: \(message)")
                 return
             }
+            var server: String?
+            if self.unconfirmedHiddenEdits.values.contains(where: { $0.server != nil }) {
+                server = try? await self.queryServerIdentity()
+                // "" marks an edit whose server is unknown.
+                if server?.isEmpty == true { server = nil }
+            }
             // The session may have switched again while the query was in
             // flight; a stale reply must not clobber the new session's set.
-            guard self.currentSessionId == sessionId else { return }
-            self.applyHiddenSet(TmuxHiddenWindowsCodec.decode(body))
+            guard !Task.isCancelled, self.currentSessionId == sessionId else { return }
+            self.hiddenWindowsUnconfirmed = false
+            let onServer = TmuxHiddenWindowsCodec.decode(body)
+            var hidden = onServer
+            let edits = self.unconfirmedHiddenEdits
+            self.unconfirmedHiddenEdits = [:]
+            for (windowId, edit) in edits
+            where self.windowTab(forWindowId: windowId) != nil && (edit.server == nil || edit.server == server) {
+                if edit.isHidden { hidden.insert(windowId) } else { hidden.remove(windowId) }
+            }
+            self.applyHiddenSet(hidden)
+            if hidden != onServer { self.persistHiddenWindowsToServer() }
             self.saveHiddenMirror()
         }
     }

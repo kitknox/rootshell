@@ -241,6 +241,7 @@ extension MainView {
     // Stored once so body evaluations don't tear down and resubscribe (see NotificationHandlersModifier).
     private static let herdrUpgradePromptPublisher = NotificationCenter.default.publisher(for: .herdrUpgradePromptRequested)
     private static let herdrTakeControlPublisher = NotificationCenter.default.publisher(for: .herdrTakeControlRequested)
+    private static let tmuxClientDidChangePublisher = NotificationCenter.default.publisher(for: .tmuxClientDidChange)
     private static let sceneDidActivatePublisher = NotificationCenter.default.publisher(for: UIScene.didActivateNotification)
     #if !targetEnvironment(macCatalyst)
     private static let willResignActivePublisher = NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
@@ -262,6 +263,10 @@ extension MainView {
                 guard note.userInfo?["windowId"] as? String == windowId,
                       let request = note.userInfo?["request"] as? MainAlertController.HerdrTakeControlRequest else { return }
                 alerts.presentHerdrTakeControl(request)
+            }
+            .onReceive(Self.tmuxClientDidChangePublisher) { note in
+                guard let gateway = note.object as? UUID else { return }
+                dismissCloseConfirmations(forTmuxGateway: gateway)
             }
             .onChange(of: alerts.showHerdrUpgradeAlert) { oldValue, newValue in
                 if newValue {

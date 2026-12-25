@@ -14,9 +14,9 @@ final class MoshRoamBannerHostView: SwiftUIBannerHostView<MoshRoamBannerView> {
     /// Current banner state (readable for cleanup checks)
     private(set) var currentState: MoshRoamBannerState?
 
-    var rebuildJumpConnection: (() -> Void)? {
+    var action: MoshRoamBannerView.Action? {
         didSet {
-            isUserInteractionEnabled = rebuildJumpConnection != nil
+            isUserInteractionEnabled = action != nil
             if let currentState { show(rootView(for: currentState)) }
         }
     }
@@ -38,6 +38,6 @@ final class MoshRoamBannerHostView: SwiftUIBannerHostView<MoshRoamBannerView> {
     }
 
     private func rootView(for state: MoshRoamBannerState) -> MoshRoamBannerView {
-        MoshRoamBannerView(state: state, rebuildJumpConnection: rebuildJumpConnection)
+        MoshRoamBannerView(state: state, action: action)
     }
 }

@@ -225,6 +225,8 @@ public final class ReconnectionManager: ObservableObject {
     private var networkPathCancellable: AnyCancellable?
     private var isPaused: Bool = false
     private var didReuseAttemptSlot: Bool = false
+    /// Attempts the last successful reconnect took.
+    private var attemptsBeforeConnecting = 0
 
     // MARK: - Initialization
 
@@ -250,8 +252,9 @@ public final class ReconnectionManager: ObservableObject {
         isPaused = false
     }
 
-    /// Called when a session disconnects unexpectedly
-    func handleDisconnect(reason: DisconnectReason) {
+    /// Called when a session disconnects unexpectedly. `resumingAttempts`: the
+    /// last connection was of no use, so it does not earn fresh attempts.
+    func handleDisconnect(reason: DisconnectReason, resumingAttempts: Bool = false) {
         Self.logger.info("Session disconnected: \(reason.description)")
 
         // Cancel any existing reconnection
@@ -267,6 +270,7 @@ public final class ReconnectionManager: ObservableObject {
         }
 
         // Start reconnection loop
+        if resumingAttempts { currentAttempt = attemptsBeforeConnecting }
         startReconnectionLoop()
     }
 
@@ -444,6 +448,8 @@ public final class ReconnectionManager: ObservableObject {
                     // Success!
                     Self.logger.info("Reconnection successful on attempt \(attempt)")
                     self.transition(to: .connected)
+                    // Not currentAttempt, which handleConnected() may have reset.
+                    self.attemptsBeforeConnecting = attempt
                     self.currentAttempt = 0
                     self.onReconnected?()
                     return
