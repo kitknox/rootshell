@@ -96,6 +96,11 @@ nonisolated struct RexSessionList {
         return sessions[min(index, sessions.count - 1)].sessionId
     }
 
+    /// Whether window tabs stand in for the gateway's own tab.
+    static func hidesGatewayTab(enabled: Bool, isLive: Bool, hasWindowTabs: Bool, isSelected: Bool, isOnlyPane: Bool) -> Bool {
+        enabled && isLive && hasWindowTabs && !isSelected && isOnlyPane
+    }
+
     /// Only sessions with projected windows can share a tab group with the
     /// gateway. Preserve the last group when focus leaves the server.
     static func gatewayGroupSession(

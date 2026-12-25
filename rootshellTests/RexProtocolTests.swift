@@ -275,6 +275,20 @@ final class RexSessionManagementTests: XCTestCase {
         XCTAssertNil(group(nil, "a", ["a": 0]))
     }
 
+    func testGatewayTabHidesOnlyWhileWindowTabsStandInForIt() {
+        func hides(enabled: Bool = true, isLive: Bool = true, hasWindowTabs: Bool = true,
+                   isSelected: Bool = false, isOnlyPane: Bool = true) -> Bool {
+            RexSessionList.hidesGatewayTab(enabled: enabled, isLive: isLive, hasWindowTabs: hasWindowTabs,
+                                           isSelected: isSelected, isOnlyPane: isOnlyPane)
+        }
+        XCTAssertTrue(hides())
+        XCTAssertFalse(hides(enabled: false))
+        XCTAssertFalse(hides(isLive: false))
+        XCTAssertFalse(hides(hasWindowTabs: false))
+        XCTAssertFalse(hides(isSelected: true))
+        XCTAssertFalse(hides(isOnlyPane: false))
+    }
+
     func testSessionDragUsesServerOrder() throws {
         var list = RexSessionList(sessions: summaries(["a", "b", "c", "hidden", "d"]))
         XCTAssertNil(list.move("a", to: "a"))

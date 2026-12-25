@@ -138,6 +138,7 @@ final class RexController {
             case .connecting, .reconnecting: link.suspect(.reconnecting)
             case .failed: link.fail()
             }
+            updateGatewayTabVisibility()
         }
     }
     @ObservationIgnored private(set) lazy var link = MultiplexerLinkMonitor(gatewayUUID: gatewayUUID) { [weak self] in
@@ -451,6 +452,7 @@ final class RexController {
     func stop() {
         guard !didEnd else { return }
         didEnd = true
+        updateGatewayTabVisibility()
         link.confirm()
         tabsModel?.finishProjectionRestore(owner: gatewayUUID)
         generation = UUID()
@@ -504,6 +506,11 @@ final class RexController {
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.awaitsResume = true }
+        })
+        lifecycleObservers.append(center.addObserver(
+            forName: .settingsDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateGatewayTabVisibility() }
         })
     }
 
@@ -1145,6 +1152,7 @@ final class RexController {
             return
         }
         if let window { model.pendingProjection = .rex(gatewayUUID, windowID: window) }
+        revealGatewayTab()
         model.selectedTabID = gatewayTabID
     }
 
@@ -1174,6 +1182,7 @@ final class RexController {
                 adoptRestoreSelection(in: model, from: duplicate.gatewayUUID, window: window, status: false)
             } else if closeStatusPane != nil, model.selectedTabID == duplicate.gatewayTabID,
                       let gatewayTabID {
+                revealGatewayTab()
                 model.selectedTabID = gatewayTabID
             }
         }

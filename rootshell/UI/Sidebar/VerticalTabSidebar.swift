@@ -514,7 +514,8 @@ struct VerticalTabSidebar: View {
             case .groupHeader:
                 return .none
             case .flat:
-                return .local
+                // A hidden Rex server has no place among the visible tabs.
+                return tab.isHiddenTmuxWindow && tab.rexGatewayUUID != nil ? .none : .local
             case .gatewayHeader, .pane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
                     .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return .none
@@ -1777,8 +1778,10 @@ struct VerticalTabSidebar: View {
         // Sorted rows are out of model order, so only section headers drag.
         if projectGroupingActive {
             switch row.kind {
-            case .projectHeader, .flat, .windowRow:
+            case .projectHeader, .windowRow:
                 return true
+            case .flat:
+                return row.isDraggable
             case .groupHeader, .gatewayHeader, .pane, .hiddenHeader,
                     .hiddenWindowRow, .herdrWorkspaceHeader, .herdrCoreTerminal:
                 return false
@@ -2914,6 +2917,14 @@ struct VerticalTabSidebar: View {
         guard searchText.isEmpty else { return rows }
         let sections = tabsModel.projectSections
         guard sections.contains(where: { !$0.id.isOther }) else { return rows }
+        // Sections hold visible tabs only, and a hidden Rex server has no
+        // other row in this mode.
+        func serverRow(_ tab: TabModel, indent: Int) -> SidebarRow {
+            SidebarRow(tab: tab, kind: .flat, flatIndex: tabsModel.index(of: tab.id) ?? 0, indentLevel: indent)
+        }
+        var hiddenServers = tabsModel.tabs.filter {
+            $0.isHiddenTmuxWindow && !$0.isRexWindow && RexController.controller(forTab: $0) != nil
+        }
         var result: [SidebarRow] = []
         for project in sections {
             var sectionRows: [SidebarRow] = []
@@ -2948,6 +2959,10 @@ struct VerticalTabSidebar: View {
                 }
             }
 
+            let servers = hiddenServers.filter { tabsModel.primaryProjectGroupID(for: $0) == project.id }
+            hiddenServers.removeAll { server in servers.contains { $0 === server } }
+            sectionRows += servers.map { serverRow($0, indent: 1) }
+
             guard let carrier = sectionRows.first else { continue }
             let key = project.id.rawValue
             let collapsed = collapsedProjects.contains(key)
@@ -2964,7 +2979,7 @@ struct VerticalTabSidebar: View {
                     flatIndex: carrier.flatIndex))
             if !collapsed { result.append(contentsOf: sectionRows) }
         }
-        return result
+        return result + hiddenServers.map { serverRow($0, indent: 0) }
     }
 
     private static func sectionRollup(_ rows: [SidebarRow]) -> AgentAttentionStatus? {

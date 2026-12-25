@@ -1016,6 +1016,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["detach", "banner", "reconnect", "notification"]),
             row("mux-auto-hide-gateway", String(localized: "Auto-hide Gateway on Attach"), in: .multiplexers, icon: "eye.slash",
                 keywords: ["control mode", "gateway", "attach"]),
+            row("mux-auto-hide-rex-server", String(localized: "Auto-hide Server Tab"), in: .multiplexers, icon: "eye.slash",
+                keywords: ["rex", "rootplex", "server", "status", "gateway"]),
             row("mux-auto-start", String(localized: "Auto-Start Command"), in: .multiplexers, icon: "play.rectangle",
                 keywords: ["tmux", "herdr", "zmx", "auto start", "attach"]),
             row("mux-tips", String(localized: "Multiplexer Tips"), in: .multiplexers, icon: "questionmark.circle",

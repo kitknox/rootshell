@@ -67,6 +67,7 @@ extension RexController {
     /// Brings the status tab forward: the server's sessions, and Disconnect.
     func showStatusTab() {
         guard !didEnd, let tabsModel, let gatewayTabID else { return }
+        revealGatewayTab()
         tabsModel.selectedTabID = gatewayTabID
         tabsModel.pendingScrollToTabID = gatewayTabID
     }

@@ -130,6 +130,8 @@ struct MultiplexerSettingsView: View {
             }
 
             Section {
+                SettingToggle(Settings.Multiplexer.rexAutoHideServerTab, title: "Auto-hide Server Tab", icon: "eye.slash")
+                    .themedRow()
                 SettingToggle(Settings.Multiplexer.rexRemoteControl, title: "Remote Control", icon: "dot.radiowaves.left.and.right")
                     .themedRow()
                 Picker(selection: $rexMinimizedCorner) {
@@ -147,7 +149,7 @@ struct MultiplexerSettingsView: View {
             } header: {
                 SettingGroupHeader("rootplex & Rex", group: .multiplexer)
             } footer: {
-                Text("Programs on a rootplex or Rex server can open links and files, manage tabs and splits, control browser panes and their routes, and open saved Screen Sharing profiles. Only enable this for servers you trust. Minimized floating panes wait in the corner you pick. Tap one to bring it back, or drag them to another corner.")
+                Text("Auto-hide Server Tab keeps the server's own tab out of the tab bar while its sessions have tabs open. Select the server in the sidebar to show it. With Remote Control, programs on a rootplex or Rex server can open links and files, manage tabs and splits, control browser panes and their routes, and open saved Screen Sharing profiles. Only enable this for servers you trust. Minimized floating panes wait in the corner you pick. Tap one to bring it back, or drag them to another corner.")
             }
 
             Section {

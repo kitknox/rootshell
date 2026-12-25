@@ -338,6 +338,8 @@ extension RexController {
 
         guard !staleTabs.isEmpty else { return }
         let removed = Set(staleTabs.values.map(\.id))
+        // Before the successor is picked, so the gateway can be it.
+        if !hasOpenWindowTab(excluding: removed) { revealGatewayTab() }
         let selected = tabsModel.selectedTabID
         let successorID = mergedInto ?? tabsModel.selectionAfterRemovingTabs(removed)
         tabsModel.tabs.removeAll { removed.contains($0.id) }
@@ -422,6 +424,56 @@ extension RexController {
         let session = RexSessionList.gatewayGroupSession(
             selected: current, previous: previous, attached: attachedSessionIDs, windowCounts: windowCounts)
         if previous != session { gateway.rexGatewayGroupSessionID = session }
+    }
+
+    /// This connection's gateway tab, unless the tab is also another
+    /// multiplexer's, which hides it by its own rules.
+    private var hideableGatewayTab: TabModel? {
+        guard let gatewayTabID, let tab = tabsModel?.tab(withID: gatewayTabID),
+              tab.rexGatewayUUID == gatewayUUID, !tab.isMultiplexerWindow,
+              !tab.isTmuxGateway, !tab.isHerdrGateway, !tab.isHerdrCoreGateway else { return nil }
+        return tab
+    }
+
+    /// Not `tabs`: a window closed here while disconnected stays in that
+    /// until the server's next view.
+    private func hasOpenWindowTab(excluding removed: Set<UUID> = []) -> Bool {
+        tabsModel?.tabs.contains {
+            $0.isRexWindow && $0.rexGatewayUUID == gatewayUUID && !removed.contains($0.id)
+        } ?? false
+    }
+
+    /// Keeps the gateway tab out of the tab bar while the setting asks for
+    /// it. `TabsModel` calls this when its tabs or their panes change.
+    func updateGatewayTabVisibility() {
+        let enabled = SettingsStore.shared.value(Settings.Multiplexer.rexAutoHideServerTab)
+        guard let gateway = hideableGatewayTab, enabled || gateway.isHiddenTmuxWindow else { return }
+        let tree = gateway.splitTree
+        // A shell's other splits have no other way back into view.
+        let isOnlyPane = tree.paneCount == 1 && (gatewayTerminal.map { tree.contains($0) } ?? true)
+        // A reconnect keeps it hidden; a failure that waits for the user
+        // brings it back.
+        let isLive = switch phase {
+        case .connected, .reconnecting: !didEnd
+        case .connecting, .failed: false
+        }
+        let hides = RexSessionList.hidesGatewayTab(
+            enabled: enabled, isLive: isLive,
+            hasWindowTabs: enabled && hasOpenWindowTab(), isSelected: tabsModel?.selectedTabID == gateway.id, isOnlyPane: isOnlyPane)
+        if gateway.isHiddenTmuxWindow != hides { gateway.isHiddenTmuxWindow = hides }
+    }
+
+    static func updateGatewayTabVisibility(in model: TabsModel) {
+        for controller in all where controller.tabsModel === model {
+            controller.updateGatewayTabVisibility()
+        }
+    }
+
+    /// Before selecting the gateway: a hidden tab has no group or place in
+    /// the tab bar for the selection to land on.
+    func revealGatewayTab() {
+        guard let gateway = hideableGatewayTab, gateway.isHiddenTmuxWindow else { return }
+        gateway.isHiddenTmuxWindow = false
     }
 
     func selectFirstTab(of sessionID: String) {

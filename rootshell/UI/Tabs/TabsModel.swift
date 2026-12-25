@@ -1323,6 +1323,7 @@ final class TabsModel {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.selectedGroupRefreshScheduled = false
+            RexController.updateGatewayTabVisibility(in: self)
             let resolved = self.refreshSelectedGroupID()
             if let tab = self.selectedTab {
                 self.rememberSelectionScope(of: tab)
