@@ -65,6 +65,8 @@ final class RexController {
     @ObservationIgnored var closeGatewayTab: (() -> Void)?
     /// The sessions a relaunch should show again, for the first connect.
     @ObservationIgnored private var restoreSessionIDs: [String]?
+    /// Saved font sizes, by block, until each block's pane is made.
+    @ObservationIgnored var restoredFontSizes: [String: Double] = [:]
     /// The window tab a relaunch found selected. It takes the selection
     /// back only from this connection's own gateway tab, so a tab the user
     /// has since moved to is left alone.
@@ -342,6 +344,7 @@ final class RexController {
         controller.profileJoinMode = saved?.sessionJoinMode
         controller.hostLabel = saved?.hostLabel
         controller.restoreSessionIDs = saved?.sessionIDs
+        controller.restoredFontSizes = saved?.fontSizes ?? [:]
         controller.isRestoringSavedState = saved?.sessionIDs != nil
         controller.installLifecycleObservers()
         controller.connect()
@@ -422,6 +425,7 @@ final class RexController {
         if let saved {
             // What a relaunch found showing comes back as it was.
             controller.restoreSessionIDs = saved.sessionIDs
+            controller.restoredFontSizes = saved.fontSizes ?? [:]
             controller.isRestoringSavedState = saved.sessionIDs != nil
             if saved.sessionIDs == nil { controller.wantedSessionLabel = sessionLabel }
         } else if let sessionID {
@@ -1119,6 +1123,7 @@ final class RexController {
         // already opened, and apply the new choice to subsequent joins.
         if let joinMode { profileJoinMode = joinMode }
         else if profileJoinMode == nil { profileJoinMode = saved?.sessionJoinMode }
+        adoptFontSizes(saved?.fontSizes ?? [:])
         let request: OpenRequest?
         if let ids = saved?.sessionIDs {
             request = .restore(ids, selectedWindow: saved?.selectedWindowID)
@@ -1156,8 +1161,26 @@ final class RexController {
         model.selectedTabID = gatewayTabID
     }
 
+    /// Sizes from another route to this server. A pane already here keeps its own.
+    private func adoptFontSizes(_ sizes: [String: Double]) {
+        restoredFontSizes.merge(sizes.filter { paneViews[$0.key] == nil }) { own, _ in own }
+    }
+
+    /// The sizes a relaunch should bring back: the panes' own, and those
+    /// still waiting for a pane whose block may yet appear.
+    private var fontSizesForPersistence: [String: Double]? {
+        var sizes = restoredFontSizes
+        if clientID != nil, !sizes.isEmpty {
+            let listed = Set(views.values.flatMap(\.windows).flatMap(\.blocks).map(\.blockId))
+            sizes = sizes.filter { listed.contains($0.key) }
+        }
+        for (blockID, view) in paneViews { sizes[blockID] = view.fontSizeOverride }
+        return sizes.isEmpty ? nil : sizes
+    }
+
     /// Called only after both routes have reported the same instance.
     private func absorb(_ duplicate: RexController) {
+        adoptFontSizes(duplicate.fontSizesForPersistence ?? [:])
         var requests: [OpenRequest] = []
         let incomingProfile = duplicate.profileJoinMode != nil && !duplicate.isRestoringSavedState && duplicate.clientID == nil
         if incomingProfile || profileJoinMode == nil { profileJoinMode = duplicate.profileJoinMode }
@@ -1537,7 +1560,8 @@ final class RexController {
             selectedGateway: selectedGateway ? true : nil,
             gatewayTerminalUUID: gatewayTerminal?.uuid,
             sessionJoinMode: profileJoinMode,
-            hostLabel: hostLabel
+            hostLabel: hostLabel,
+            fontSizes: fontSizesForPersistence
         )
     }
 }

@@ -134,6 +134,7 @@ extension RexController {
         view.setOverlayOwnsKeyboard(tabsModel.overlayOwnsKeyboard)
         view.rexPaneBinding = binding
         view.rexPaneLabel = block.paneLabel
+        view.fontSizeOverride = restoredFontSizes.removeValue(forKey: block.blockId)
         view.containingTabID = tab.id
         view.setOcclusion(tabsModel.selectedTabID == tab.id)
         paneViews[block.blockId] = view
