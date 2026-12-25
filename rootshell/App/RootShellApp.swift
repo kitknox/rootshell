@@ -171,6 +171,11 @@ struct RootShellApp: App {
                     // fallback for launches without a successful terminal session.
                     await LaunchMaintenanceGate.shared.wait()
 
+                    #if canImport(DeclaredAgeRange) && APPSTORE && !CHINA_BUILD
+                    // Own task: a system sheet must not hold up the work below.
+                    Task { await AgeSignalRequester.requestIfRequired() }
+                    #endif
+
                     // Check current authorization status without requesting
                     await NotificationManager.shared.updateAuthorizationStatus()
                     // Log diagnostic info

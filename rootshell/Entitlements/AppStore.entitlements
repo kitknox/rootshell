@@ -50,5 +50,7 @@
 	<true/>
 	<key>com.apple.developer.networking.wifi-info</key>
 	<true/>
+	<key>com.apple.developer.declared-age-range</key>
+	<true/>
 </dict>
 </plist>

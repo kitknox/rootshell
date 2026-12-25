@@ -38,5 +38,7 @@
 	<array>
 		<string>webcredentials:beta.rootshell.com</string>
 	</array>
+	<key>com.apple.developer.declared-age-range</key>
+	<true/>
 </dict>
 </plist>
