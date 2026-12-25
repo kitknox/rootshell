@@ -216,12 +216,10 @@ extension LocalShellSession {
 
     // MARK: - Path Resolution & Glob Expansion
 
-    /// Resolve a path relative to a directory, expanding tilde
+    /// Resolve a path relative to a directory. The shell has already expanded
+    /// `~`; one that remains was quoted.
     private func resolvePath(_ path: String, relativeTo dir: String) -> String {
-        if path.hasPrefix("/") || path.hasPrefix("~") {
-            return (path as NSString).expandingTildeInPath
-        }
-        return (dir as NSString).appendingPathComponent(path)
+        path.hasPrefix("/") ? path : (dir as NSString).appendingPathComponent(path)
     }
 
     /// Expand a shell glob pattern into matching file paths using POSIX `glob()`
@@ -237,7 +235,7 @@ extension LocalShellSession {
         var gt = Darwin.glob_t()
         defer { globfree(&gt) }
 
-        let result = Darwin.glob(resolvedPattern, GLOB_TILDE | GLOB_BRACE, nil, &gt)
+        let result = Darwin.glob(resolvedPattern, GLOB_BRACE, nil, &gt)
         guard result == 0 else { return [] }
 
         var paths: [String] = []

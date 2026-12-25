@@ -153,7 +153,8 @@ nonisolated final class CrocClient: @unchecked Sendable {
             hashAlgorithm: options.hashAlgorithm,
             zipFolder: options.zipFolder,
             gitIgnore: options.gitIgnore,
-            exclude: options.exclude
+            exclude: options.exclude,
+            workingDirectory: options.workingDirectory
         )
         filesToTransfer = files
         emptyFoldersToTransfer = emptyFolders

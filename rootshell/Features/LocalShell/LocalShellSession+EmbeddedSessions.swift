@@ -845,7 +845,8 @@ extension LocalShellSession {
             lastAttemptedSCPConfig = resolvedConfig
 
             // Create the SCP transfer
-            let transfer = SCPTransfer(command: command, config: resolvedConfig)
+            let transfer = SCPTransfer(
+                command: command, config: resolvedConfig, localWorkingDirectory: sessionCurrentDirectory)
             startSCPTransferInternal(transfer: transfer)
         }
     }
@@ -996,10 +997,10 @@ extension LocalShellSession {
 
     /// Handle successful SCP transfer completion
     private func handleSCPComplete() {
+        embeddedSCPTransfer = nil
         // Guard against double-handling (e.g., if already cancelled via Ctrl-C)
         guard case .scpTransfer = sessionMode else { return }
 
-        embeddedSCPTransfer = nil
         sessionMode = .localShell
         lastCommandSucceeded = true
         scriptCommandExitCode = 0
@@ -1021,11 +1022,11 @@ extension LocalShellSession {
 
     /// Handle SCP transfer error
     private func handleSCPError(_ error: Error) {
+        // Always cleared: one left behind blocks every later scp in this pane.
+        embeddedSCPTransfer = nil
         // Guard against double-handling (e.g., if already cancelled via Ctrl-C)
         guard inlineFailureAnimator == nil else { return }
         guard case .scpTransfer = sessionMode else { return }
-
-        embeddedSCPTransfer = nil
 
         // Check if this is a cancelled transfer (no animation needed)
         if let scpError = error as? SCPError, !scpError.showsFailureAnimation {
@@ -1502,9 +1503,9 @@ extension LocalShellSession {
 
     /// Handle successful ssh-copy-id completion
     private func handleSSHCopyIDComplete(result: SSHCopyIDResult) {
+        embeddedSSHCopyID = nil
         guard case .sshCopyIDTransfer = sessionMode else { return }
 
-        embeddedSSHCopyID = nil
         sessionMode = .localShell
 
         lastAttemptedSSHCopyIDCommand = nil
@@ -1535,10 +1536,9 @@ extension LocalShellSession {
 
     /// Handle ssh-copy-id error
     private func handleSSHCopyIDError(_ error: Error) {
+        embeddedSSHCopyID = nil
         guard inlineFailureAnimator == nil else { return }
         guard case .sshCopyIDTransfer = sessionMode else { return }
-
-        embeddedSSHCopyID = nil
 
         // Check for "all keys already installed" - not really an error
         if let copyError = error as? SSHCopyIDError, case .allKeysAlreadyInstalled = copyError {

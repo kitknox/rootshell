@@ -322,9 +322,17 @@ extension LocalShellSession {
         hostKeyResponseBuffer = ""
 
         // Wait for user input using a continuation
-        return await withCheckedContinuation { continuation in
+        let interruptedMode = sessionMode
+        let result = await withCheckedContinuation { continuation in
             sessionMode = .hostKeyPrompt(continuation)
         }
+        // An answer leaves .sshSession, but these report their result only in
+        // their own mode. Ctrl-C leaves .localShell, which stays.
+        switch (interruptedMode, sessionMode) {
+        case (.scpTransfer, .sshSession), (.sshCopyIDTransfer, .sshSession): sessionMode = interruptedMode
+        default: break
+        }
+        return result
     }
 
     // MARK: - Keyboard-Interactive (RFC 4256) Prompt

@@ -130,6 +130,8 @@ final class SCPTransfer {
 
     let command: SCPParsedCommand
     let config: SSHConfig
+    /// Relative local paths resolve here. The process cwd is not the pane's.
+    let localWorkingDirectory: String
 
     private var sshClient: SSHClient?
     private var jumpClient: SSHClient?
@@ -150,9 +152,10 @@ final class SCPTransfer {
     /// Keyboard-interactive (RFC 4256) challenge callback (2FA/OTP/PAM). nil = cancel.
     var onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)?
 
-    init(command: SCPParsedCommand, config: SSHConfig) {
+    init(command: SCPParsedCommand, config: SSHConfig, localWorkingDirectory: String) {
         self.command = command
         self.config = config
+        self.localWorkingDirectory = localWorkingDirectory
     }
 
     /// Start the file transfer with terminal callbacks.
@@ -275,7 +278,7 @@ final class SCPTransfer {
         for source in command.sources {
             guard case .local(let localPath) = source else { continue }
 
-            let expandedPath = expandLocalPath(localPath)
+            let expandedPath = Self.expandLocalPath(localPath, relativeTo: localWorkingDirectory)
             let fileManager = FileManager.default
 
             // Check if source exists
@@ -288,11 +291,14 @@ final class SCPTransfer {
                 guard command.recursive else {
                     throw SCPError.recursiveRequiredForDirectory(path: localPath)
                 }
-                // Enumerate directory recursively
-                let files = try Self.enumerateLocalDirectory(expandedPath, validate: validateLocalPath)
-                let baseName = (expandedPath as NSString).lastPathComponent
+                // Enumerate directory recursively. Members have one slash after
+                // the root, so `dir/` must lose its own to keep `dir/file`.
+                var root = expandedPath
+                while root.count > 1, root.hasSuffix("/") { root.removeLast() }
+                let files = try Self.enumerateLocalDirectory(root, validate: validateLocalPath)
+                let baseName = (root as NSString).lastPathComponent
                 for file in files {
-                    let relativePath = String(file.dropFirst(expandedPath.count))
+                    let relativePath = String(file.dropFirst(root.count))
                     let destPath = joinRemotePath(remotePath, baseName + relativePath)
                     filesToUpload.append((file, destPath))
                 }
@@ -341,7 +347,7 @@ final class SCPTransfer {
             throw SCPError.invalidPath("Destination must be local for download")
         }
 
-        let expandedLocalPath = expandLocalPath(localPath)
+        let expandedLocalPath = Self.expandLocalPath(localPath, relativeTo: localWorkingDirectory)
 
         var isDir: ObjCBool = false
         let destinationIsDirectory = FileManager.default.fileExists(atPath: expandedLocalPath, isDirectory: &isDir) && isDir.boolValue
@@ -673,15 +679,10 @@ final class SCPTransfer {
         return path
     }
 
-    private func expandLocalPath(_ path: String) -> String {
-        if path.hasPrefix("~") {
-            return (path as NSString).expandingTildeInPath
-        }
-        if path.hasPrefix("/") {
-            return path
-        }
-        // Relative path - expand from current directory
-        return FileManager.default.currentDirectoryPath + "/" + path
+    /// The shell has already expanded `~`; one that remains was quoted. Keeps a
+    /// trailing slash, which makes a download destination a folder.
+    static func expandLocalPath(_ path: String, relativeTo directory: String) -> String {
+        path.hasPrefix("/") ? path : directory + "/" + path
     }
 
     private func joinLocalPath(_ base: String, _ component: String) -> String {

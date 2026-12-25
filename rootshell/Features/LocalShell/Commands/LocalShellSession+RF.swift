@@ -138,6 +138,7 @@ extension LocalShellSession {
     private func launchCrocSendThenResumeRF(paths: [String]) {
         var options = CrocOptions()
         options.isSender = true
+        options.workingDirectory = sessionCurrentDirectory
         let parseResult = CrocCommandParser.ParseResult.send(options, paths: paths)
 
         let outputCb = self.onOutput ?? { _ in }

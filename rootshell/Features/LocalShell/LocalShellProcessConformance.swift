@@ -201,6 +201,31 @@ nonisolated enum LocalShellProcessConformance {
             return false
         }
         check("SCP attached options and delimiter", scpParsed)
+        let scpPaths = await MainActor.run {
+            SCPTransfer.expandLocalPath("a.log", relativeTo: "/w/d") == "/w/d/a.log"
+                && SCPTransfer.expandLocalPath("/x/a.log", relativeTo: "/w/d") == "/x/a.log"
+                && SCPTransfer.expandLocalPath("new/", relativeTo: "/w/d") == "/w/d/new/"
+        }
+        check("SCP paths use the shell directory", scpPaths)
+        let crocPaths = await MainActor.run {
+            func folder(_ command: String) -> String? {
+                guard case .receive(let options) = CrocCommandParser.parse(command: command, workingDirectory: "/w/d")
+                else { return nil }
+                return options.outputFolder
+            }
+            guard case .send(let options, let paths) = CrocCommandParser.parse(
+                command: "croc send a.log /x/b.log", workingDirectory: "/w/d") else { return false }
+            return paths == ["/w/d/a.log", "/x/b.log"] && options.workingDirectory == "/w/d"
+                && folder("croc 1-a-b-c") == "/w/d" && folder("croc --out in 1-a-b-c") == "/w/d/in"
+        }
+        check("croc paths use the shell directory", crocPaths)
+        let homeRouting = await MainActor.run {
+            ["scp ~/a h:", "scp h:a ~", "imgcat ~/a.png", "croc send ~/a", "git -C ~/r commit"]
+                .allSatisfy(LocalShellSession.commandHasShellExpansion)
+                && !["ssh h ls ~/a", "scp '~/a' h:", "scp \"~/a\" h:", "scp a h:~/b", "ls ~/a"]
+                .contains(where: LocalShellSession.commandHasShellExpansion)
+        }
+        check("home expands for native commands with local paths", homeRouting)
         let destinations = await MainActor.run {
             do {
                 try SCPTransfer.requireDirectory(sourceCount: 1, isDirectory: false)

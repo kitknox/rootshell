@@ -44,8 +44,8 @@ enum RexCopyRunner {
                 let expanded: String
                 if path.hasPrefix("/") {
                     expanded = path
-                } else if source.expandsTilde {
-                    expanded = (path as NSString).expandingTildeInPath
+                } else if source.expandsTilde, let home = ShellTilde.expand(path, home: ShellTilde.defaultHome) {
+                    expanded = home
                 } else {
                     expanded = (directory as NSString).appendingPathComponent(path)
                 }
@@ -53,10 +53,14 @@ enum RexCopyRunner {
             }
             // The folder a relative pattern sits in is literal, wildcards and all.
             func globPattern(_ pattern: String) -> String {
-                if pattern.hasPrefix("/") || pattern.hasPrefix("~") { return pattern }
-                let folder = resolver.resolve(directory).replacingOccurrences(
-                    of: #"[\\*?\[\]]"#, with: #"\\$0"#, options: .regularExpression)
-                return folder + "/" + pattern
+                if pattern.hasPrefix("/") { return pattern }
+                func literal(_ folder: String) -> String {
+                    folder.replacingOccurrences(
+                        of: #"[\\*?\[\]]"#, with: #"\\$0"#, options: .regularExpression)
+                }
+                // Its own `~` is unquoted: the parser escapes a literal one.
+                if let expanded = ShellTilde.expand(pattern, home: literal(ShellTilde.defaultHome)) { return expanded }
+                return literal(resolver.resolve(directory)) + "/" + pattern
             }
             switch copy.direction {
             case .upload(let sources, let remote):
@@ -138,7 +142,7 @@ enum RexCopyRunner {
     private static func expandLocal(_ pattern: String) -> [String] {
         var matches = glob_t()
         defer { globfree(&matches) }
-        guard glob(pattern, GLOB_TILDE, nil, &matches) == 0 else { return [] }
+        guard glob(pattern, 0, nil, &matches) == 0 else { return [] }
         return (0..<Int(matches.gl_matchc)).compactMap { matches.gl_pathv[$0].map { String(cString: $0) } }
     }
 }

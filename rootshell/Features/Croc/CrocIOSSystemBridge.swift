@@ -25,7 +25,9 @@ func croc_main(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<
         }
     }
     let parseResult = crocPrepareParseResult(
-        CrocCommandParser.parse(command: commandString),
+        // ios_system holds the process cwd at the session's for this call.
+        CrocCommandParser.parse(
+            command: commandString, workingDirectory: FileManager.default.currentDirectoryPath),
         stdinData: try? stdinResult.get(),
         cleanupPaths: &cleanupPaths
     )

@@ -98,6 +98,9 @@ nonisolated struct CrocOptions: Sendable {
     /// Copy full command with env variable to clipboard.
     var extendedClipboard: Bool = false
 
+    /// The invoking shell's directory. The process cwd is not the pane's.
+    var workingDirectory: String = ""
+
     /// Output folder for received files.
     var outputFolder: String = "."
 

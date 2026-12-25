@@ -1130,7 +1130,7 @@ extension LocalShellSession {
 
     /// Detect POSIX command substitution (`$(...)`, backticks) or parameter
     /// expansion (`$VAR`, `${VAR}`, `$@`, `$?`, etc.) that ios_system won't
-    /// expand, or a `~name` bookmark tilde that native handlers can't resolve.
+    /// expand, or a tilde that the command's native handler can't resolve.
     /// Honours single-quote, double-quote, and backslash context so
     /// that `echo '$(date)'`, `echo '$VAR'`, and `echo \$VAR` are treated as
     /// literal.
@@ -1140,6 +1140,7 @@ extension LocalShellSession {
         // `sh -c … ~work` needs the expansion too: the plain sh route passes it literally.
         let nativeRouted = nativeRoutedCommandNames.contains(firstWord.lowercased())
             || firstWord == "sh" || firstWord == "bash"
+        let expandsHome = homeExpandedCommandNames.contains(firstWord.lowercased())
         var i = 0
         var inSingleQuote = false
         var inDoubleQuote = false
@@ -1166,14 +1167,16 @@ extension LocalShellSession {
             }
             if c == "`" { return true }
             // ~name (a bookmark): ios_system expands it itself, but native
-            // handlers resolve ~ through Foundation, and ios_system splits
-            // ~"My Folder" at the space. Only those two need the interpreter;
-            // bare ~ and ~/ work everywhere.
-            if c == "~", !inDoubleQuote, i + 1 < scalars.count,
-               !"/ \t;|&)<>".unicodeScalars.contains(scalars[i + 1]),
-               i == 0 || scalars[i - 1] == " " || scalars[i - 1] == "\t",
-               nativeRouted || scalars[i + 1] == "\"" || scalars[i + 1] == "'" {
-                return true
+            // handlers don't, and ios_system splits ~"My Folder" at the space.
+            // Bare ~ and ~/ only matter to the native commands that take local
+            // paths; ssh must pass them to the server.
+            if c == "~", !inDoubleQuote,
+               i == 0 || scalars[i - 1] == " " || scalars[i - 1] == "\t" {
+                let next = i + 1 < scalars.count ? scalars[i + 1] : " "
+                let isHome = "/ \t;|&)<>".unicodeScalars.contains(next)
+                if isHome ? expandsHome : (nativeRouted || next == "\"" || next == "'") {
+                    return true
+                }
             }
             if c == "$", i + 1 < scalars.count {
                 let next = scalars[i + 1]
@@ -1536,6 +1539,9 @@ extension LocalShellSession {
         "croc",
         "rex"
     ]).union(vpnCommandNames)
+
+    /// Native commands that take local paths and leave `~` to the shell.
+    nonisolated static let homeExpandedCommandNames: Set<String> = ["scp", "croc", "imgcat", "git"]
 
     /// China builds exclude the vpn command source file.
     #if CHINA_BUILD

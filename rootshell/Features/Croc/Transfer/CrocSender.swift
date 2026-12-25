@@ -16,14 +16,17 @@ nonisolated enum CrocSender {
         hashAlgorithm: String,
         zipFolder: Bool,
         gitIgnore: Bool,
-        exclude: [String]
+        exclude: [String],
+        workingDirectory: String
     ) throws -> (files: [CrocFileInfo], emptyFolders: [CrocFileInfo], totalFolders: Int) {
         var files: [CrocFileInfo] = []
         var emptyFolders: [CrocFileInfo] = []
         var totalFolders = 0
         let fm = FileManager.default
         let lowerExcludes = exclude.map { $0.lowercased() }
-        let rootGitignorePatterns = gitIgnore ? CrocFileUtils.loadGitignore(at: fm.currentDirectoryPath) : []
+        let rootGitignorePatterns = gitIgnore ? CrocFileUtils.loadGitignore(at: workingDirectory) : []
+        // Standardized like the paths it is stripped from (/private/var is /var).
+        let workingPrefix = URL(fileURLWithPath: workingDirectory).standardizedFileURL.path + "/"
         var nestedGitignoreCache: [String: [String]] = [:]
 
         func shouldExclude(_ relativePath: String) -> Bool {
@@ -45,7 +48,7 @@ nonisolated enum CrocSender {
 
             let absolutePath = URL(fileURLWithPath: path).standardizedFileURL.path
             let rootAbsolutePath = URL(fileURLWithPath: rootPath).standardizedFileURL.path
-            let cwdRelative = absolutePath.replacingOccurrences(of: fm.currentDirectoryPath + "/", with: "")
+            let cwdRelative = absolutePath.replacingOccurrences(of: workingPrefix, with: "")
             if CrocFileUtils.matchesGitignore(path: cwdRelative, patterns: rootGitignorePatterns) {
                 return true
             }
@@ -198,7 +201,12 @@ nonisolated enum CrocSender {
                 if isGitIgnored(path: path, rootPath: (path as NSString).deletingLastPathComponent) {
                     continue
                 }
-                if shouldExclude(path) { continue }
+                // Folders above the working directory must not match an exclude.
+                let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+                let excludePath = standardized.hasPrefix(workingPrefix)
+                    ? String(standardized.dropFirst(workingPrefix.count))
+                    : (path as NSString).lastPathComponent
+                if shouldExclude(excludePath) { continue }
                 var info = CrocFileInfo()
                 info.name = (path as NSString).lastPathComponent
                 info.folderSource = (path as NSString).deletingLastPathComponent

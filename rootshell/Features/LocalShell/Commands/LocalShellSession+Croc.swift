@@ -6,7 +6,7 @@ extension LocalShellSession {
 
     /// Handle a croc command (send, receive, or relay).
     func handleCrocCommand(_ command: String) {
-        let result = CrocCommandParser.parse(command: command)
+        let result = CrocCommandParser.parse(command: command, workingDirectory: sessionCurrentDirectory)
 
         switch result {
         case .send, .receive, .relay:

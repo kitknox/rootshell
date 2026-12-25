@@ -112,8 +112,7 @@ extension LocalShellProcess {
                     throw ShellError.ioError("No matching rootshell identity for -i")
                 }
                 guard (1...65535).contains(config.port) else { throw ShellError.ioError("Invalid port") }
-                // SCPTransfer normally resolves relative paths against the app's
-                // physical cwd, which can belong to a different pane.
+                // Local paths must be absolute before their roots are checked.
                 func resolveFile(_ file: SCPParsedCommand.FileSpec) throws -> SCPParsedCommand.FileSpec {
                     switch file {
                     case .local(let path):
@@ -131,7 +130,8 @@ extension LocalShellProcess {
                 }
                 command.sources = try command.sources.map(resolveFile)
                 command.destination = try resolveFile(command.destination)
-                let transfer = SCPTransfer(command: command, config: try await resolve(config))
+                let transfer = SCPTransfer(
+                    command: command, config: try await resolve(config), localWorkingDirectory: cwd)
                 let downloading = command.direction == .download
                 transfer.validateLocalPath = { try validateSCPPath($0, sessionID: sessionID, download: downloading) }
                 // No prompt callbacks. The existing SSH validator rejects an

@@ -18,8 +18,26 @@ nonisolated enum CrocCommandParser {
     /// Parse a croc command string.
     /// Global flags may appear before the subcommand, e.g.:
     /// `croc --relay 1.2.3.4:9009 send file.txt`
-    static func parse(command: String) -> ParseResult {
-        let tokens = tokenize(command)
+    /// Local paths come back absolute, resolved against `workingDirectory`.
+    static func parse(command: String, workingDirectory: String) -> ParseResult {
+        func absolute(_ path: String) -> String {
+            if path.hasPrefix("/") { return path }
+            return path == "." ? workingDirectory : (workingDirectory as NSString).appendingPathComponent(path)
+        }
+        switch parseTokens(tokenize(command)) {
+        case .send(var options, let paths):
+            options.workingDirectory = workingDirectory
+            return .send(options, paths: paths.map(absolute))
+        case .receive(var options):
+            options.workingDirectory = workingDirectory
+            options.outputFolder = absolute(options.outputFolder)
+            return .receive(options)
+        case let other:
+            return other
+        }
+    }
+
+    private static func parseTokens(_ tokens: [String]) -> ParseResult {
         guard !tokens.isEmpty else { return .help }
 
         // Skip the "croc" command name
