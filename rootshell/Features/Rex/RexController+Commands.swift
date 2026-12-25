@@ -386,11 +386,14 @@ extension RexController {
 
     /// Zooms a block to fill its window (true), restores the layout
     /// (false), or switches between the two (nil). Zoom is the server's
-    /// state: its next view sets the tab's zoomed pane.
-    func requestZoom(_ binding: Ghostty.TerminalView.RexPaneBinding, zoom: Bool? = nil) {
-        guard isActive, let channel else { return }
+    /// state: its next view sets the tab's zoomed pane. False when there is
+    /// no connection to send it on.
+    @discardableResult
+    func requestZoom(_ binding: Ghostty.TerminalView.RexPaneBinding, zoom: Bool? = nil) -> Bool {
+        guard isActive, let channel else { return false }
         report(channel.send("session.zoom_block", RexZoomBlock(
             sessionId: binding.sessionID, blockId: binding.blockID, zoom: zoom)))
+        return true
     }
 
     func requestZoom(of view: Ghostty.TerminalView, zoom: Bool? = nil) {

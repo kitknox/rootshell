@@ -74,7 +74,8 @@ enum SwipeGestureBinding: Codable, Hashable, Sendable {
         return preset.isPaneCycle
     }
 
-    /// Pane presets drive the tab slide on single-pane tabs.
+    /// Bindings that follow the finger. Pane presets drive the tab slide on
+    /// single-pane tabs.
     var drivesAppTabSwipe: Bool {
         isAppTabNavigation || isPaneCycle
     }
@@ -148,9 +149,9 @@ enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, 
         case .previousTab:
             return String(localized: "Previous Tab", comment: "Swipe preset: switch to previous app tab")
         case .nextPane:
-            return String(localized: "Next Pane", comment: "Swipe preset: zoom the next split pane, then return to all panes")
+            return String(localized: "Next Pane", comment: "Swipe preset: move the focus to the next split pane")
         case .previousPane:
-            return String(localized: "Previous Pane", comment: "Swipe preset: zoom the previous split pane, then return to all panes")
+            return String(localized: "Previous Pane", comment: "Swipe preset: move the focus to the previous split pane")
         case .tmuxNextWindow:
             return String(localized: "Tmux: Next Window", comment: "Swipe preset: send tmux next-window prefix sequence")
         case .tmuxPreviousWindow:
@@ -190,8 +191,6 @@ enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, 
         switch self {
         case .nextTab: return .nextTab
         case .previousTab: return .previousTab
-        case .nextPane: return .nextPaneZoom
-        case .previousPane: return .previousPaneZoom
         default: return nil
         }
     }

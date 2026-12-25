@@ -39,6 +39,12 @@ class SplitPaneView: UIView, Identifiable {
     /// out (but retains its container) so exit re-attaches via normal layout.
     var isDetachedForFullScreen: Bool = false
 
+    /// This pane's gesture began as a pane swipe and stays one until it ends,
+    /// even if the swipe is dropped or its host replaced: the rest of the
+    /// movement must not turn into a tab swipe.
+    fileprivate var drivesPaneSwipe = false
+    fileprivate weak var drivenPaneSwipe: PaneSwipeController?
+
     init(uuid: UUID = UUID(), frame: CGRect = .zero) {
         self.uuid = uuid
         self.presentation = PanePresentationState(paneID: uuid)
@@ -213,6 +219,16 @@ extension SplitTree where ViewType == SplitPaneView {
         shownLeaves.compactMap { $0.asTerminal }
     }
 
+    /// A zoom only the server that owns the layout can move: one in the
+    /// layout, or a floating pane filling the window.
+    var holdsServerZoom: Bool {
+        (zoomed != nil || floating.contains(where: \.fillsWindow)) && !shownServerTerminals.isEmpty
+    }
+
+    var shownServerTerminals: [Ghostty.TerminalView] {
+        shownTerminalLeaves.filter { $0.isMultiplexerPane || $0.isRexPane || $0.isHerdrCorePane }
+    }
+
     /// Shows or occludes the tab's panes; minimized panes stay occluded.
     func setOcclusion(visible: Bool) {
         let shown = visible ? Set(shownLeaves.map(ObjectIdentifier.init)) : []
@@ -225,16 +241,16 @@ extension SplitTree where ViewType == SplitPaneView {
 /// Shared by every pane type that can drive the interactive app-tab swipe
 /// (terminal scroll-mode pan, trackpad swipe, VNC 3-finger pan). MainView
 /// filters on `notification.object as? SplitPaneView` belonging to its
-/// window, so any pane in the tree may post these.
+/// window, so any pane in the tree may post these. A pane preset takes the
+/// same calls, but its split host tracks it instead of MainView.
 extension SplitPaneView {
 
-    /// The tab preset `binding` drives from this pane. A pane preset falls back
-    /// to its tab preset when the tab has fewer than two panes.
-    func appTabPreset(for binding: SwipeGestureBinding) -> SwipeGesturePreset? {
-        if let preset = binding.appTabPreset { return preset }
-        guard case .preset(let preset) = binding, let fallback = preset.tabFallback,
-              (enclosingSplitHost?.paneCount ?? 0) < 2 else { return nil }
-        return fallback
+    /// The tab or pane preset `binding` drives with the finger. A pane preset
+    /// becomes its tab preset when the tab shows fewer than two panes.
+    func interactivePreset(for binding: SwipeGestureBinding) -> SwipeGesturePreset? {
+        guard case .preset(let preset) = binding, binding.drivesAppTabSwipe else { return nil }
+        guard let fallback = preset.tabFallback else { return preset }
+        return (enclosingSplitHost?.swipeablePanes.count ?? 0) < 2 ? fallback : preset
     }
 
     /// The half where `pan` started, matching the terminal's area-specific swipes.
@@ -242,27 +258,24 @@ extension SplitPaneView {
         pan.location(in: self).y - pan.translation(in: self).y < bounds.midY ? .top : .bottom
     }
 
-    /// Ends a remote-screen pane's 3-finger pan bound to a pane preset; fires
-    /// once when it travelled or flicked far enough in `direction`.
-    func finishPaneCycleSwipe(_ preset: SwipeGesturePreset, direction: SwipeDirection,
-                              translationX: CGFloat, velocityX: CGFloat) {
-        let sign: CGFloat = direction == .left ? -1 : 1
-        guard translationX * sign > 40 || velocityX * sign > 500,
-              preset.isPaneCycle, let name = preset.notificationName else { return }
-        #if !os(visionOS)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        #endif
-        NotificationCenter.default.post(name: name, object: self)
-    }
-
     /// Ask the owning MainView to begin an app-tab swipe. Returns whether it
     /// accepted (a target tab exists and no swipe is settling). A nil `preset`
-    /// means the shared binding for `direction`.
+    /// means the shared binding for `direction`. A pane preset starts a pane
+    /// swipe in this pane's split host.
     func requestAppTabSwipeBegin(
         direction: SwipeDirection,
         velocityX: CGFloat,
         preset: SwipeGesturePreset? = nil
     ) -> Bool {
+        drivesPaneSwipe = false
+        drivenPaneSwipe = nil
+        if let preset, preset.isPaneCycle {
+            guard let swipe = enclosingSplitHost?.paneSwipe,
+                  swipe.begin(forward: preset == .nextPane, direction: direction, from: self) else { return false }
+            drivesPaneSwipe = true
+            drivenPaneSwipe = swipe
+            return true
+        }
         var accepted = false
         postAppTabSwipeNotification(
             .appTabSwipeBegan,
@@ -283,6 +296,18 @@ extension SplitPaneView {
         preset: SwipeGesturePreset? = nil,
         accept: ((Bool) -> Void)? = nil
     ) {
+        if drivesPaneSwipe {
+            let ended = name == .appTabSwipeEnded
+            if let swipe = drivenPaneSwipe, swipe.isTracking(self) {
+                if ended {
+                    swipe.end(translationX: translationX, velocityX: velocityX)
+                } else {
+                    swipe.update(translationX: translationX)
+                }
+            }
+            if ended { drivesPaneSwipe = false }
+            return
+        }
         var userInfo: [String: Any] = [
             "direction": direction,
             "translationX": translationX,
@@ -303,9 +328,10 @@ extension SplitPaneView {
     }
 
     /// Clamp a raw pan translation to the committed direction (a swipe can't
-    /// overshoot past its origin or beyond one pane width).
+    /// overshoot past its origin or beyond one pane width). A pane swipe's
+    /// travel doesn't depend on how narrow the pane under the finger is.
     func normalizedAppTabSwipeTranslation(_ translationX: CGFloat, direction: SwipeDirection) -> CGFloat {
-        let width = max(bounds.width, 1)
+        let width = drivesPaneSwipe ? .greatestFiniteMagnitude : max(bounds.width, 1)
         switch direction {
         case .left:
             return min(0, max(-width, translationX))

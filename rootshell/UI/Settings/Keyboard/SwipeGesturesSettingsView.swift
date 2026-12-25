@@ -48,7 +48,7 @@ struct SwipeGesturesSettingsView: View {
         ),
         .init(
             id: "panes",
-            title: String(localized: "Panes", comment: "Quick setup pair: zoom split panes one at a time"),
+            title: String(localized: "Panes", comment: "Quick setup pair: move the focus between split panes"),
             icon: "rectangle.split.2x1",
             left: .preset(.nextPane),
             right: .preset(.previousPane)
@@ -347,7 +347,7 @@ private struct SwipeBindingPickerView: View {
         } header: {
             Text("Panes")
         } footer: {
-            Text("Zooms each split pane in turn, then shows all panes again. On a tab with one pane, switches tabs instead. Includes tmux and herdr control mode panes.")
+            Text("Moves the focus from the current split pane to the next one as you swipe, with a small map of the tab’s panes. If a pane is zoomed, the next pane is zoomed instead. On a tab with one pane, switches tabs.")
         }
     }
 

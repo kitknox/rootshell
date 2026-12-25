@@ -102,7 +102,7 @@ extension SplitTreeHostingView {
         let named = focused ?? panes.first
         card.holdsFocus = focusedPane.map { layer.node.contains($0) } ?? false
         let borderStyle = SettingsStore.shared.value(Settings.Window.splitFocusBorderStyle)
-        card.focusBorder = card.holdsFocus && borderStyle != .none
+        card.focusBorder = card.holdsFocus && borderStyle != .none && !focusBorderIsSliding
             ? .init(color: resolvedBorderColor().withAlphaComponent(borderStyle.opacity), width: borderStyle.borderWidth)
             : nil
         card.rounded = roundsPanes

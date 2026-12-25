@@ -192,6 +192,18 @@ extension SplitTree {
         floating.first { $0.node.contains(view) }
     }
 
+    /// The pane a swipe leaves from: the focused one, unless a zoom hides it.
+    /// Then it is the pane the zoom shows. Floating groups in front of the
+    /// zoom are not hidden.
+    func swipeSource(focused: ViewType?) -> ViewType? {
+        let full = floating.lastIndex(where: \.fillsWindow)
+        let inFront = floating[(full.map { $0 + 1 } ?? 0)...]
+        if let focused, inFront.contains(where: { $0.node.contains(focused) }) { return focused }
+        guard let shown = full.map({ floating[$0].node }) ?? zoomed else { return focused }
+        if let focused, shown.contains(focused) { return focused }
+        return shown.leftmostLeaf()
+    }
+
     /// The node holding `view`, wherever it is: the layout, a floating
     /// group, or a minimized local group.
     func node(view: ViewType) -> Node? {

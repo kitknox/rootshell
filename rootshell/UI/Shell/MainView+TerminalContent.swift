@@ -1140,7 +1140,8 @@ extension MainView {
                     onZoom: { pane in
                         guard tab.isSelectedInWindow else { return }
                         togglePaneZoom(of: pane)
-                    }
+                    },
+                    onFocusPane: { pane in focusSwipedPane(pane, in: tab) }
                 )
                 .equatable()
             }
@@ -1906,6 +1907,7 @@ private struct TerminalTabSlotView: View, Equatable {
     let onMove: (SplitPaneView, SplitPaneView, PaneDropZone) -> Void
     let tabMove: PaneTabMove
     let onZoom: (SplitPaneView) -> Void
+    let onFocusPane: (SplitPaneView) -> Bool
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.tab === rhs.tab
@@ -1974,6 +1976,7 @@ private struct TerminalTabSlotView: View, Equatable {
                         onMove: onMove,
                         tabMove: tabMove,
                         onZoom: onZoom,
+                        onFocusPane: onFocusPane,
                         allowsPaneRearrangement: allowsPaneRearrangement,
                         isActive: isSelected,
                         focusedPane: tab.focusedPane,

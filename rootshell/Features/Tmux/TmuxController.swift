@@ -1290,7 +1290,9 @@ final class TmuxController {
     }
 
     /// Commit a picker selection, using stable pane IDs from its frozen layout.
-    func requestZoomPane(windowID: Int, paneID: Int, expectedPaneIDs: Set<Int>) {
+    /// False when it was turned down on the spot, as while the window's last
+    /// one is still waiting for its answer.
+    func requestZoomPane(windowID: Int, paneID: Int, expectedPaneIDs: Set<Int>) -> Bool {
         requestPaneSelection(windowID: windowID, paneID: paneID, sourcePaneID: nil, expectedPaneIDs: expectedPaneIDs)
     }
 
@@ -1300,7 +1302,8 @@ final class TmuxController {
                              expectedPaneIDs: expectedPaneIDs)
     }
 
-    private func requestPaneSelection(windowID: Int, paneID: Int, sourcePaneID: Int?, expectedPaneIDs: Set<Int>) {
+    @discardableResult
+    private func requestPaneSelection(windowID: Int, paneID: Int, sourcePaneID: Int?, expectedPaneIDs: Set<Int>) -> Bool {
         guard isActive, !paneZoomSelectionWindows.contains(windowID),
               let tab = windowTabs[windowID], !tab.paneMove.isPending,
               let layout = appliedLayout(for: windowID),
@@ -1312,8 +1315,12 @@ final class TmuxController {
               paneViews[paneID]?.tmuxPaneBinding?.windowId == windowID,
               let pane = paneViews[sourcePaneID ?? paneID], pane.tmuxPaneBinding?.windowId == windowID,
               sourcePaneID == nil || tab.focusedTerminal === pane
-        else { return }
+        else { return false }
         paneZoomSelectionWindows.insert(windowID)
+        let focusRevision = (modelContainingTab(id: tab.id) ?? tabsModel).userPaneFocusRevision
+        // A local pane gives up the focus now, so that going back to it before
+        // the answer counts as a newer choice.
+        if tab.hasFocusedLocalPane { focusPane(pane, in: tab) }
         Task { @MainActor [weak self, weak tab, weak pane] in
             guard let self else { return }
             defer { self.paneZoomSelectionWindows.remove(windowID) }
@@ -1343,16 +1350,19 @@ final class TmuxController {
                 } else {
                     try await TmuxPaneZoomCommand.zoom(windowID: windowID, paneID: paneID, send: send)
                 }
+                // A pane chosen while this was on its way keeps the focus.
+                let model = self.modelContainingTab(id: tab.id) ?? self.tabsModel
                 guard self.isActive, self.windowTabs[windowID] === tab,
                       pane.tmuxPaneBinding?.windowId == windowID,
                       sourcePaneID == nil || tab.focusedTerminal === pane,
-                      (self.modelContainingTab(id: tab.id) ?? self.tabsModel).selectedTabID == tab.id
+                      model.selectedTabID == tab.id, model.userPaneFocusRevision == focusRevision
                 else { return }
                 self.focusPane(pane, in: tab)
             } catch {
                 TmuxDebugLogger.shared.event("LAYOUT", "pane selection failed: \(error)")
             }
         }
+        return true
     }
 
     /// Resolves against server topology; if the boundary vanished mid-gesture,

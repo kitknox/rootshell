@@ -563,7 +563,7 @@ extension Ghostty.TerminalView {
         trackpadTabSwipePhase.reset()
         trackpadScrollAxis = .horizontal
 
-        if let preset = appTabPreset(for: binding) {
+        if let preset = interactivePreset(for: binding) {
             guard requestAppTabSwipeBegin(direction: direction, velocityX: velocity.x, preset: preset) else {
                 tabSwipeTriggered = false
                 trackpadAppTabSwipeDirection = nil
@@ -654,13 +654,13 @@ extension Ghostty.TerminalView {
             postAppTabSwipeNotification(
                 .appTabSwipeChanged,
                 direction: activeDirection,
-                translationX: normalizedTrackpadAppTabSwipeTranslation(tabSwipeCumulativeX, direction: activeDirection),
+                translationX: normalizedAppTabSwipeTranslation(tabSwipeCumulativeX, direction: activeDirection),
                 velocityX: 0
             )
             return true
         }
 
-        if let preset = appTabPreset(for: SwipeGestureManager.shared.binding(for: direction)) {
+        if let preset = interactivePreset(for: SwipeGestureManager.shared.binding(for: direction)) {
             guard requestAppTabSwipeBegin(direction: direction, velocityX: 0, preset: preset) else {
                 return false
             }
@@ -669,7 +669,7 @@ extension Ghostty.TerminalView {
             postAppTabSwipeNotification(
                 .appTabSwipeChanged,
                 direction: direction,
-                translationX: normalizedTrackpadAppTabSwipeTranslation(tabSwipeCumulativeX, direction: direction),
+                translationX: normalizedAppTabSwipeTranslation(tabSwipeCumulativeX, direction: direction),
                 velocityX: 0,
                 preset: preset
             )
@@ -691,8 +691,10 @@ extension Ghostty.TerminalView {
     /// End the trackpad swipe now (fast path on a real `.ended`, or a swipe that
     /// curved into a vertical scroll). The inactivity timer is the backstop that
     /// guarantees an end even when the recognizer fails before any movement.
-    private func finishTrackpadTabSwipe(zeroVelocity: Bool = false) {
-        trackpadTabSwipePhase.finish(zeroVelocity: zeroVelocity)
+    /// A cancelled swipe snaps back however far it got.
+    private func finishTrackpadTabSwipe(cancelled: Bool = false) {
+        if cancelled { tabSwipeCumulativeX = 0 }
+        trackpadTabSwipePhase.finish(zeroVelocity: cancelled)
     }
 
     /// `onEnd` of `trackpadTabSwipePhase`: deliver the Ended and reset swipe state.
@@ -701,7 +703,7 @@ extension Ghostty.TerminalView {
             postAppTabSwipeNotification(
                 .appTabSwipeEnded,
                 direction: direction,
-                translationX: normalizedTrackpadAppTabSwipeTranslation(tabSwipeCumulativeX, direction: direction),
+                translationX: normalizedAppTabSwipeTranslation(tabSwipeCumulativeX, direction: direction),
                 velocityX: trackpadTabSwipePhase.velocity
             )
         }
@@ -722,8 +724,8 @@ extension Ghostty.TerminalView {
         guard absY > 6, absY > absX * 1.25 else { return false }
 
         // A swipe that curved into a vertical scroll should snap back, not
-        // flick-commit on stale horizontal velocity.
-        finishTrackpadTabSwipe(zeroVelocity: true)
+        // commit on the horizontal movement before it.
+        finishTrackpadTabSwipe(cancelled: true)
         return true
     }
 
@@ -756,16 +758,6 @@ extension Ghostty.TerminalView {
         }
     }
 
-    private func normalizedTrackpadAppTabSwipeTranslation(_ translationX: CGFloat, direction: SwipeDirection) -> CGFloat {
-        let width = max(bounds.width, 1)
-        switch direction {
-        case .left:
-            return min(0, max(-width, translationX))
-        case .right:
-            return max(0, min(width, translationX))
-        }
-    }
-
     // MARK: - Gesture Handler
 
     /// Dedicated gesture handler for trackpad horizontal swipe.
@@ -778,7 +770,7 @@ extension Ghostty.TerminalView {
         switch gesture.state {
         case .ended, .cancelled, .failed:
             if trackpadAppTabSwipeDirection != nil {
-                finishTrackpadTabSwipe()
+                finishTrackpadTabSwipe(cancelled: gesture.state != .ended)
             }
             return
         default:
@@ -1081,7 +1073,7 @@ extension Ghostty.TerminalView {
         switch gesture.state {
         case .ended, .cancelled, .failed:
             if trackpadAppTabSwipeDirection != nil {
-                finishTrackpadTabSwipe()
+                finishTrackpadTabSwipe(cancelled: gesture.state != .ended)
                 return
             }
         default:

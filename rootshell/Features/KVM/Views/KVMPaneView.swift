@@ -120,7 +120,6 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
     private var tabSwipePanGesture: RemoteScreenNavigationPan?
     private var activeAppTabSwipeDirection: SwipeDirection?
     private var activeAppTabSwipeAccepted = false
-    private var activePaneCycle: (direction: SwipeDirection, preset: SwipeGesturePreset)?
 
     /// Video state last seen by `observeSession`, to spot moments a login
     /// screen is likely.
@@ -863,14 +862,9 @@ extension KVMPaneView: UIGestureRecognizerDelegate {
         let direction: SwipeDirection = x < 0 ? .left : .right
         guard !pan.yieldsToRemoteSwipe(direction) else { return false }
         let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartArea(of: pan))
-        activePaneCycle = nil
-        guard let preset = appTabPreset(for: binding) else {
-            // Multi-pane tab with a pane preset: fire on release.
-            guard case .preset(let panePreset) = binding, panePreset.isPaneCycle else { return false }
-            activePaneCycle = (direction, panePreset)
-            return true
-        }
-        guard UIDevice.current.userInterfaceIdiom == .phone,
+        // Tabs swipe on iPhone only; panes also on iPad.
+        guard let preset = interactivePreset(for: binding),
+              preset.isPaneCycle || UIDevice.current.userInterfaceIdiom == .phone,
               requestAppTabSwipeBegin(direction: direction, velocityX: velocity.x, preset: preset) else {
             activeAppTabSwipeDirection = nil
             activeAppTabSwipeAccepted = false
@@ -890,21 +884,6 @@ extension KVMPaneView: UIGestureRecognizerDelegate {
     }
 
     @objc private func handleAppTabSwipePan(_ gesture: UIPanGestureRecognizer) {
-        if let paneCycle = activePaneCycle {
-            switch gesture.state {
-            case .ended:
-                activePaneCycle = nil
-                finishPaneCycleSwipe(paneCycle.preset, direction: paneCycle.direction,
-                                     translationX: gesture.translation(in: self).x,
-                                     velocityX: gesture.velocity(in: self).x)
-            case .cancelled, .failed:
-                activePaneCycle = nil
-            default:
-                break
-            }
-            return
-        }
-
         let direction: SwipeDirection
         if let active = activeAppTabSwipeDirection {
             direction = active

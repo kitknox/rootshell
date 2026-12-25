@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// A frozen, display-ordered mapping. Numbers are picker labels, not mutable
@@ -43,15 +44,44 @@ struct PaneZoomSelection<PaneID: Hashable> {
     }
 }
 
-/// Swipe stepping: all panes, then each pane zoomed in tree order, then all again.
-enum PaneZoomCycle {
-    /// The pane index to zoom next, or nil to unzoom.
-    static func target(zoomedIndex: Int?, count: Int, forward: Bool) -> Int? {
-        guard count > 0 else { return nil }
-        guard let zoomedIndex, (0..<count).contains(zoomedIndex) else {
-            return forward ? 0 : count - 1
+/// Where a pane swipe goes and when letting go commits it.
+enum PaneSwipeMotion {
+    /// The pane after (or before) `index` in keyboard order, around the ends.
+    static func target(from index: Int, count: Int, forward: Bool) -> Int? {
+        guard count > 1, (0..<count).contains(index) else { return nil }
+        return (index + (forward ? 1 : count - 1)) % count
+    }
+
+    /// Finger travel that carries the focus highlight all the way across.
+    static func travel(width: CGFloat) -> CGFloat {
+        min(max(width * 0.5, 140), 280)
+    }
+
+    /// How far along the highlight is. `sign` is the swipe's direction, so
+    /// dragging back past the start holds it at the current pane.
+    static func progress(translation: CGFloat, sign: CGFloat, width: CGFloat) -> CGFloat {
+        min(max(translation * sign / travel(width: width), 0), 1)
+    }
+
+    /// `frame`, a pane's in a host `size` big, drawn inside `map`: finite, not
+    /// empty and never outside, however thin or far off the pane is.
+    static func miniature(of frame: CGRect, in size: CGSize, map: CGRect) -> CGRect {
+        func span(_ start: CGFloat, _ length: CGFloat, of total: CGFloat, from origin: CGFloat, over extent: CGFloat)
+            -> (start: CGFloat, length: CGFloat) {
+            guard start.isFinite, length.isFinite, total > 0 else { return (origin, extent) }
+            let scale = extent / total, gap: CGFloat = 1.5
+            let length = min(max(length * scale - gap * 2, 4), extent)
+            return (min(max(origin + start * scale + gap, origin), origin + extent - length), length)
         }
-        let next = zoomedIndex + (forward ? 1 : -1)
-        return (0..<count).contains(next) ? next : nil
+        let x = span(frame.origin.x, frame.size.width, of: size.width, from: map.minX, over: map.width)
+        let y = span(frame.origin.y, frame.size.height, of: size.height, from: map.minY, over: map.height)
+        return CGRect(x: x.start, y: y.start, width: x.length, height: y.length)
+    }
+
+    /// Past halfway or a flick commits; a flick back always cancels.
+    static func commits(progress: CGFloat, velocity: CGFloat, sign: CGFloat) -> Bool {
+        let along = velocity * sign
+        if along < -500 { return false }
+        return progress >= 0.5 || (progress > 0 && along > 500)
     }
 }

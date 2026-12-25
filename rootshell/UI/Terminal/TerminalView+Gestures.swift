@@ -696,9 +696,9 @@ extension Ghostty.TerminalView {
         }
     }
 
-    /// The tab preset bound to `direction` in the area where the touch began.
+    /// The tab or pane preset bound to `direction` in the area where the touch began.
     func appTabSwipePreset(for direction: SwipeDirection, gesture: UIGestureRecognizer) -> SwipeGesturePreset? {
-        appTabPreset(for: SwipeGestureManager.shared.binding(for: direction, area: swipeStartAreas[ObjectIdentifier(gesture)]))
+        interactivePreset(for: SwipeGestureManager.shared.binding(for: direction, area: swipeStartAreas[ObjectIdentifier(gesture)]))
     }
 
     // normalizedAppTabSwipeTranslation lives on SplitPaneView (shared with
@@ -3457,7 +3457,7 @@ final class TerminalNavigationGestures {
 
     func update(scrollMode: Bool) {
         let bindings = SwipeGestureManager.shared.activeTouchBindings
-        let discrete = scrollMode && bindings.contains { !$0.isDisabled && !$0.isAppTabNavigation }
+        let discrete = scrollMode && bindings.contains { !$0.isDisabled && !$0.drivesAppTabSwipe }
         left.isEnabled = discrete
         right.isEnabled = discrete
         tabPan.isEnabled = scrollMode && bindings.contains { $0.drivesAppTabSwipe }
@@ -3645,7 +3645,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         if gestureRecognizer === navigation.left || gestureRecognizer === navigation.right {
             let direction: SwipeDirection = gestureRecognizer === navigation.left ? .left : .right
             let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartAreas[ObjectIdentifier(gestureRecognizer)])
-            return !binding.isDisabled && appTabPreset(for: binding) == nil
+            return !binding.isDisabled && interactivePreset(for: binding) == nil
         }
 
         if gestureRecognizer === navigation.tabPan,
@@ -3664,7 +3664,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
 
             // Preserve the window-level tab-sidebar edge pan. A left-edge
             // rightward drag should open the drawer, not switch app tabs.
-            if direction == .right, panGesture.location(in: self).x <= 32 {
+            if direction == .right, panGesture.location(in: nil).x <= 32 {
                 return false
             }
 

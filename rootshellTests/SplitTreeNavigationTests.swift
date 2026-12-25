@@ -42,6 +42,31 @@ final class SplitTreeNavigationTests: XCTestCase {
         return tree.focusTarget(for: .spatial(direction), from: pane)?.name
     }
 
+    private func source(focused: Node?, zoomed: Node? = nil, floating: [Tree.Floating] = []) -> String? {
+        var tree = Tree(root: columns(0.5, a, b), zoomed: zoomed)
+        tree.floating = floating
+        return tree.swipeSource(focused: focused?.leftmostLeaf())?.name
+    }
+
+    func testSwipeLeavesFromThePaneOnScreen() {
+        XCTAssertEqual(source(focused: b), "B")
+        XCTAssertEqual(source(focused: b, zoomed: b), "B")
+        XCTAssertEqual(source(focused: b, zoomed: a), "A")
+        XCTAssertEqual(source(focused: nil, zoomed: a), "A")
+        XCTAssertNil(source(focused: nil))
+    }
+
+    func testSwipeLeavesFromFloatingPanesAZoomDoesNotHide() {
+        let card = Tree.Floating(id: "1", frame: CGRect(x: 0, y: 0, width: 0.5, height: 0.5), node: c)
+        var full = Tree.Floating(id: "2", frame: CGRect(x: 0, y: 0, width: 1, height: 1), node: d)
+        full.fillsWindow = true
+        XCTAssertEqual(source(focused: c, zoomed: a, floating: [card]), "C")
+        XCTAssertEqual(source(focused: a, floating: [card, full]), "D")
+        XCTAssertEqual(source(focused: c, floating: [card, full]), "D")
+        XCTAssertEqual(source(focused: c, floating: [full, card]), "C")
+        XCTAssertEqual(source(focused: a, floating: [full, card]), "D")
+    }
+
     func testNestedSplitsReachTheTouchingPane() {
         let stack = rows(0.5, rows(0.2, a, b), c)
         XCTAssertEqual(move(.down, from: b, in: stack), "C")

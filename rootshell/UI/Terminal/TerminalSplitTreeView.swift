@@ -26,6 +26,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
     var onMove: ((SplitPaneView, SplitPaneView, PaneDropZone) -> Void)?
     var tabMove: PaneTabMove?
     var onZoom: ((SplitPaneView) -> Void)?
+    var onFocusPane: ((SplitPaneView) -> Bool)?
     var allowsPaneRearrangement: Bool = true
     /// Whether this tab is the visible one. Only the active tab drives the tmux
     /// client size.
@@ -74,6 +75,7 @@ struct TerminalSplitTreeView: UIViewRepresentable {
         uiView.onMove = onMove
         uiView.tabMove = tabMove
         uiView.onZoom = onZoom
+        uiView.onFocusPane = onFocusPane
         uiView.allowsPaneRearrangement = allowsPaneRearrangement
         let animateFocus = uiView.isActiveTab && isActive && !tracksSwipe
         uiView.isActiveTab = isActive
@@ -212,8 +214,16 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var tabMove: PaneTabMove?
     /// Zooms a pane of the layout, or ends the zoom.
     var onZoom: ((SplitPaneView) -> Void)?
+    /// Moves the focus, and the zoom if there is one, to a swipe's pane.
+    /// False when the move can't be made now.
+    var onFocusPane: ((SplitPaneView) -> Bool)?
     var allowsPaneRearrangement = true
     private(set) lazy var paneRearrangement = SplitPaneRearrangementController(host: self)
+    private(set) lazy var paneSwipe = PaneSwipeController(host: self)
+    /// A pane swipe is drawing the focus border, on its way between panes.
+    var focusBorderIsSliding = false {
+        didSet { if oldValue != focusBorderIsSliding { updateFocusAppearance() } }
+    }
     private var paneZoomPicker: PaneZoomPickerView?
     private var paneZoomPickerPanes: [Ghostty.TerminalView] = []
     private var paneSwapSourceViewID: UUID?
@@ -295,15 +305,31 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
-    /// Panes a pane-cycle swipe steps through.
-    var paneCount: Int {
-        tree?.count ?? 0
+    /// Panes a pane swipe steps through, in keyboard order.
+    var swipeablePanes: [SplitPaneView] {
+        guard let tree else { return [] }
+        // A server's zoom only moves between its own terminals.
+        return tree.holdsServerZoom ? tree.shownServerTerminals : tree.shownLeaves
+    }
+
+    /// Where the focus border sits while `pane` has the focus, in this view.
+    /// nil when it draws none.
+    func focusBorderFrame(for pane: SplitPaneView) -> CGRect? {
+        guard SettingsStore.shared.value(Settings.Window.splitFocusBorderStyle) != .none else { return nil }
+        if let layer = tree?.floatingLayer(containing: pane) {
+            return layer.fillsWindow ? nil : mirroredFloatingGroup(id: layer.id)?.contentFrame
+        }
+        let identifier = ObjectIdentifier(pane)
+        guard borderEligibility[identifier] == true, let container = attachedContainers[identifier],
+              container.superview === self, !container.isHidden, !pane.isDetachedForFullScreen else { return nil }
+        return decoratedFrame(container)
     }
 
     /// Capture server IDs separately from the view IDs used by the picker.
     /// herdr can rebind an existing terminal view when a pane moves.
-    /// nil unless every pane belongs to one tmux or herdr window.
-    static func paneZoomRequest(for panes: [Ghostty.TerminalView]) -> ((UUID) -> Void)? {
+    /// nil unless every pane belongs to one server window. The request says
+    /// whether its controller took it.
+    static func paneZoomRequest(for panes: [Ghostty.TerminalView]) -> ((UUID) -> Bool)? {
         if let binding = panes.first?.tmuxPaneBinding,
            let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
            controller.isActive,
@@ -315,14 +341,14 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                 pane.tmuxPaneBinding.map { (pane.uuid, $0.paneId) }
             })
             return { [weak controller] viewID in
-                guard let paneID = ids[viewID] else { return }
-                controller?.requestZoomPane(windowID: binding.windowId, paneID: paneID,
-                                            expectedPaneIDs: Set(ids.values))
+                guard let controller, let paneID = ids[viewID] else { return false }
+                return controller.requestZoomPane(windowID: binding.windowId, paneID: paneID,
+                                                  expectedPaneIDs: Set(ids.values))
             }
         }
         if let binding = panes.first?.herdrPaneBinding,
            let controller = HerdrController.controller(forGateway: binding.gatewayUUID),
-           controller.canChoosePaneToZoom(tabID: binding.tabId),
+           controller.canZoomPane(tabID: binding.tabId),
            panes.allSatisfy({
                $0.herdrPaneBinding?.gatewayUUID == binding.gatewayUUID &&
                $0.herdrPaneBinding?.tabId == binding.tabId
@@ -331,15 +357,15 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                 pane.herdrPaneBinding.map { (pane.uuid, $0) }
             })
             return { [weak controller] viewID in
-                guard let selected = bindings[viewID] else { return }
-                controller?.requestZoomPane(binding: selected,
-                                            expectedPaneIDs: Set(bindings.values.map(\.paneId)))
+                guard let controller, let selected = bindings[viewID] else { return false }
+                return controller.requestZoomPane(binding: selected,
+                                                  expectedPaneIDs: Set(bindings.values.map(\.paneId)))
             }
         }
         if let (controller, bindings) = rexPaneBindings(for: panes) {
             return { [weak controller] viewID in
-                guard let selected = bindings[viewID] else { return }
-                controller?.requestZoom(selected, zoom: true)
+                guard let controller, let selected = bindings[viewID] else { return false }
+                return controller.requestZoom(selected, zoom: true)
             }
         }
         return nil
@@ -409,7 +435,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         let source: Ghostty.TerminalView?
         switch action {
         case .zoom:
-            request = Self.paneZoomRequest(for: panes)
+            request = Self.paneZoomRequest(for: panes).map { zoom in { _ = zoom($0) } }
             source = nil
         case .swap:
             request = paneSwapRequest(for: panes)
@@ -521,7 +547,10 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     var isActiveTab: Bool = false {
         didSet {
             guard isActiveTab != oldValue else { return }
-            if !isActiveTab { dismissPaneZoomPicker(restoreFocus: false) }
+            if !isActiveTab {
+                dismissPaneZoomPicker(restoreFocus: false)
+                paneSwipe.finish()
+            }
             refreshProgressBarRouting()
             if isActiveTab {
                 pushTmuxClientSizeIfNeeded()
@@ -832,6 +861,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         focusRestorationGeneration &+= 1
         updateTerminalEffectsEligibility()
         recomputeBorderEligibility()
+        paneSwipe.hostDidUpdate()
         refreshProgressBarRouting()
         setNeedsLayout()
         updateFocusAppearance()
@@ -1060,6 +1090,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         needsFocusRestoration = false
         focusRestorationGeneration &+= 1
         paneRearrangement.detach()
+        paneSwipe.finish()
         for (_, container) in attachedContainers where container.superview === self {
             (container as? Ghostty.TerminalScrollView)?
                 .setProgressBarPresentationSuppressed(false)
@@ -1184,6 +1215,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // Overlay chrome follows actual pane frames, including tmux's dead margin.
         paneRearrangement.update(tree: tree, enabled: isActiveTab && allowsPaneRearrangement && onMove != nil)
         paneRearrangement.layout()
+        paneSwipe.layout()
         layoutPaneZoomPicker()
         restoreFocusAfterLayoutIfNeeded()
     }
@@ -2213,7 +2245,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         } else {
             border = container
         }
-        if showBorder && isFocused && style != .none {
+        if showBorder && isFocused && style != .none && !focusBorderIsSliding {
             border.layer.borderWidth = style.borderWidth
             border.layer.borderColor = resolvedBorderColor().withAlphaComponent(style.opacity).cgColor
         } else {
@@ -2431,7 +2463,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             let identifier = ObjectIdentifier(pane)
             guard let container = attachedContainers[identifier],
                   container.superview === self, !container.isHidden else { continue }
-            let bordered = pane === focusedPane && borderStyle != .none
+            let bordered = pane === focusedPane && borderStyle != .none && !focusBorderIsSliding
                 && (borderEligibility[identifier] ?? false)
             cards.append((container, !bordered))
         }
@@ -2887,8 +2919,6 @@ extension Notification.Name {
     static let sshHealthProbeIntervalChanged = Notification.Name("com.rootshell.sshHealthProbeIntervalChanged")
     static let closeSplit = Notification.Name("com.rootshell.closeSplit")
     static let toggleSplitZoom = Notification.Name("com.rootshell.toggleSplitZoom")
-    static let nextPaneZoom = Notification.Name("com.rootshell.nextPaneZoom")
-    static let previousPaneZoom = Notification.Name("com.rootshell.previousPaneZoom")
     static let equalizeSplits = Notification.Name("com.rootshell.equalizeSplits")
     static let choosePaneToZoom = Notification.Name("com.rootshell.choosePaneToZoom")
     static let togglePaneZoom = Notification.Name("com.rootshell.togglePaneZoom")
