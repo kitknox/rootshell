@@ -74,7 +74,8 @@ final class RexInputQueue {
 
     /// What was sent and not yet answered is dropped: the server may have
     /// run it. So are waiting bytes: a paste comes in many reads, and its
-    /// tail must not be typed without its head. Keys wait for `attach`.
+    /// tail must not be typed without its head. Only keyboard input waits
+    /// for `attach`. A wheel step belongs to the old channel's bindings.
     func channelClosed() {
         channel = nil
         epoch += 1
@@ -83,7 +84,7 @@ final class RexInputQueue {
         queue.removeAll {
             switch $0.item {
             case .write, .paste: true
-            case .key, .sequenceKey: false
+            case .key(let key), .sequenceKey(let key, _): RexKeymap.wheelKeys.contains(key.key)
             }
         }
     }

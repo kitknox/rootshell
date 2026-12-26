@@ -3513,6 +3513,9 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         if isTrackpadTabSwipeGesture(gestureRecognizer) || isTrackpadTabSwipeGesture(otherGestureRecognizer) {
             return false
         }
+        if gestureRecognizer is RexWheelGestureRecognizer || otherGestureRecognizer is RexWheelGestureRecognizer {
+            return false
+        }
 
         // The native scroll view, keyboard proxies and mouse-capture pans
         // can all move the keyboard. Only one gesture may own these touches.
@@ -3566,6 +3569,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             if !cursor.allows(gestureRecognizer) { return false }
         }
         #endif
+        if let pan = gestureRecognizer as? UIPanGestureRecognizer, isRexBoundScroll(pan) { return false }
         if let shouldBegin = shouldBeginTrackpadTabSwipeGesture(gestureRecognizer) {
             return shouldBegin
         }

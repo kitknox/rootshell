@@ -79,7 +79,7 @@ final class iPadVisorController {
               window.windowScene?.activationState == .foregroundActive,
               !modalPresented, !Self.hasPresentation(window.rootViewController) else { return }
         if visible { hide() } else {
-            previousResponder = Self.firstResponder(in: window)
+            previousResponder = Ghostty.TerminalView.firstResponder(in: window)
             if let terminal = previousResponder as? Ghostty.TerminalView {
                 terminal.focusDidChange(false)
             } else { previousResponder?.resignFirstResponder() }
@@ -130,11 +130,6 @@ final class iPadVisorController {
         guard let controller else { return false }
         if controller.presentedViewController != nil { return true }
         return controller.children.contains { hasPresentation($0) }
-    }
-
-    private static func firstResponder(in view: UIView) -> UIView? {
-        if view.isFirstResponder { return view }
-        return view.subviews.lazy.compactMap { firstResponder(in: $0) }.first
     }
 }
 

@@ -10,6 +10,7 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import CoreGraphics
 import Foundation
 
 /// One resolved binding from `client.keymap`.
@@ -32,6 +33,20 @@ nonisolated struct RexKeyStroke: Hashable, Sendable {
         static let alt = Mods(rawValue: 1 << 1)
         static let shift = Mods(rawValue: 1 << 2)
         static let cmd = Mods(rawValue: 1 << 3)
+
+        static func fromWire(_ wire: String) -> Self {
+            var mods: Self = []
+            for part in wire.split(separator: "+") {
+                switch part {
+                case "ctrl": mods.insert(.ctrl)
+                case "alt": mods.insert(.alt)
+                case "shift": mods.insert(.shift)
+                case "super": mods.insert(.cmd)
+                default: break
+                }
+            }
+            return mods
+        }
     }
 
     enum Key: Hashable, Sendable {
@@ -43,6 +58,11 @@ nonisolated struct RexKeyStroke: Hashable, Sendable {
 
     var mods: Mods
     var key: Key
+
+    var isWheel: Bool {
+        guard case .physical(let name) = key else { return false }
+        return RexKeymap.wheelKeys.contains(name)
+    }
 
     /// Nil for a spelling this client cannot read; its binding never runs.
     init?(_ spelling: String) {
@@ -102,6 +122,7 @@ nonisolated struct RexKeyStroke: Hashable, Sendable {
         "esc": "escape", "enter": "enter", "space": "space", "tab": "tab", "backspace": "backspace",
         "delete": "delete", "insert": "insert", "home": "home", "end": "end",
         "pageup": "page_up", "pagedown": "page_down",
+        "wheelup": "wheel_up", "wheeldown": "wheel_down", "wheelleft": "wheel_left", "wheelright": "wheel_right",
         "left": "arrow_left", "right": "arrow_right", "up": "arrow_up", "down": "arrow_down",
     ]
 
@@ -153,16 +174,7 @@ nonisolated struct RexKeyPress: Equatable, Sendable {
     /// a composition, or text longer than one key could type.
     init?(_ key: RexKey) {
         guard key.action != "release", !key.composing, !Self.modifierKeys.contains(key.key) else { return nil }
-        var mods: RexKeyStroke.Mods = []
-        for part in key.mods.split(separator: "+") {
-            switch part {
-            case "ctrl": mods.insert(.ctrl)
-            case "alt": mods.insert(.alt)
-            case "shift": mods.insert(.shift)
-            case "super": mods.insert(.cmd)
-            default: break
-            }
-        }
+        let mods = RexKeyStroke.Mods.fromWire(key.mods)
         guard key.key == "unidentified" else {
             self.init(key: key.key, mods: mods, codepoint: key.unshiftedCodepoint)
             return
@@ -225,6 +237,8 @@ nonisolated struct RexKeymap: Sendable {
 
     /// In the order to try them: the first that matches wins its key.
     private let entries: [Entry]
+    private let wheelEntries: [Entry]
+    var hasWheelBindings: Bool { !wheelEntries.isEmpty }
     private var pending: [RexKeyStroke] = []
 
     var isEmpty: Bool { entries.isEmpty }
@@ -238,8 +252,13 @@ nonisolated struct RexKeymap: Sendable {
             guard binding.mode?.isEmpty != false, !binding.keys.isEmpty else { return nil }
             let strokes = binding.keys.compactMap(RexKeyStroke.init)
             guard strokes.count == binding.keys.count else { return nil }
+            // A wheel step cannot complete a sequence. Reject the entire
+            // binding here so its keyboard prefix never takes a key either.
+            if strokes.count > 1 || strokes[0].mods.isEmpty,
+               strokes.contains(where: \.isWheel) { return nil }
             return Entry(binding: binding, strokes: strokes, action: RexBoundAction.resolve(binding).action)
         }
+        wheelEntries = entries.filter { $0.strokes[0].isWheel }
     }
 
     /// `isAvailable` says whether this client can run an action now. A
@@ -279,6 +298,84 @@ nonisolated struct RexKeymap: Sendable {
 
     mutating func cancel() {
         pending = []
+    }
+
+    static let wheelKeys: Set<String> = ["wheel_up", "wheel_down", "wheel_left", "wheel_right"]
+
+    /// Whether a wheel step, or this one of them, is bound on its own under
+    /// these modifiers. A scroll without any always scrolls.
+    func bindsWheel(_ key: String? = nil, mods: RexKeyStroke.Mods, supported: Set<String>,
+                    isAvailable: (String) -> Bool = { _ in true }) -> Bool {
+        guard !mods.isEmpty, !supported.isEmpty, !isWaiting else { return false }
+        return wheelEntries.contains { entry in
+            guard entry.strokes[0].mods == mods,
+                  case .physical(let name) = entry.strokes[0].key,
+                  supported.contains(name), key == nil || key == name else { return false }
+            return isAvailable(entry.action)
+        }
+    }
+}
+
+/// Snapshot the normalized keyboard state once. Matching ignores side and
+/// lock bits, but forwarded keys still carry them for the Lua handler.
+nonisolated struct RexWheelModifiers: Sendable {
+    let wire: String
+    let mods: RexKeyStroke.Mods
+
+    init(_ normalized: RexKeyMods) {
+        wire = normalized.wire
+        mods = .fromWire(wire)
+    }
+}
+
+/// Turns scroll distance into wheel steps along the axis the scroll started on.
+nonisolated struct RexWheelSteps: Sendable {
+    /// Points of scrolling per step.
+    static let stepLength: CGFloat = 24
+    /// Each step is a request to the server: a hard flick must not queue
+    /// dozens of them.
+    static let maximumPerEvent = 3
+
+    private enum Axis: Sendable { case horizontal, vertical }
+    private var axis: Axis?
+    private var remainder: CGFloat = 0
+    private let shifted: Bool
+
+    init(mods: RexKeyStroke.Mods = []) {
+        shifted = mods.contains(.shift)
+    }
+
+    /// The keys to press for one scroll event, named as `client.key` names
+    /// keys. `isBound` says which have a binding under the modifiers held.
+    mutating func keys(for translation: CGPoint, velocity: @autoclosure () -> CGPoint = .zero,
+                       isBound: (String) -> Bool) -> [String] {
+        if axis == nil {
+            // UIKit can report velocity before any distance. Use it only
+            // to choose the first step, never as points of scroll travel.
+            let initial = translation == .zero ? velocity() : translation
+            guard initial != .zero else { return [] }
+            axis = abs(initial.x) > abs(initial.y) ? .horizontal : .vertical
+            // One notch of a wheel is a step, however short its scroll.
+            let first = axis == .horizontal ? initial.x : initial.y
+            remainder = first < 0 ? -Self.stepLength : Self.stepLength
+        } else if let axis {
+            remainder += axis == .horizontal ? translation.x : translation.y
+        }
+        guard let axis else { return [] }
+        let steps = Int(remainder / Self.stepLength)
+        guard steps != 0 else { return [] }
+        remainder = abs(steps) > Self.maximumPerEvent ? 0 : remainder - CGFloat(steps) * Self.stepLength
+        var key = steps > 0 ? "wheel_up" : "wheel_down"
+        if axis == .horizontal {
+            // macOS can turn Shift+wheel sideways. An explicit horizontal
+            // binding takes precedence over the original vertical direction.
+            let horizontal = steps > 0 ? "wheel_left" : "wheel_right"
+            if isBound(horizontal) { key = horizontal }
+            else if !shifted || !isBound(key) { return [] }
+        } else if !isBound(key) {
+            return []
+        }
+        return Array(repeating: key, count: min(abs(steps), Self.maximumPerEvent))
     }
 }
 

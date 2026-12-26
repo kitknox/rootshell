@@ -984,6 +984,108 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertNil(RexKeyStroke("ctrl+b>c"))
     }
 
+    func testWheelStepsAreBoundOnlyUnderTheirModifiers() {
+        XCTAssertEqual(RexKeyStroke("ctrl+wheelup")?.key, .physical("wheel_up"))
+        XCTAssertEqual(RexKeyStroke("ctrl+[WheelUp]")?.key, .physical("wheel_up"))
+        func binding(_ keys: [String], _ action: String) -> RexBinding {
+            RexBinding(keys: keys, action: action, args: nil, mode: nil)
+        }
+        let grow = binding(["ctrl+wheelup"], "grow")
+        var keymap = RexKeymap(bindings: [grow, binding(["wheeldown"], "bare"), binding(["alt+k", "alt+wheelup"], "sequence")])
+        let supported = RexKeymap.wheelKeys
+        XCTAssertTrue(keymap.hasWheelBindings)
+        XCTAssertTrue(keymap.bindsWheel(mods: .ctrl, supported: supported))
+        XCTAssertTrue(keymap.bindsWheel("wheel_up", mods: .ctrl, supported: supported))
+        XCTAssertFalse(keymap.bindsWheel("wheel_down", mods: .ctrl, supported: supported))
+        XCTAssertFalse(keymap.bindsWheel(mods: [.ctrl, .shift], supported: supported))
+        XCTAssertFalse(keymap.bindsWheel(mods: .ctrl, supported: supported) { $0 != "grow" })
+        XCTAssertFalse(keymap.bindsWheel(mods: .ctrl, supported: []))
+        XCTAssertFalse(keymap.bindsWheel(mods: .ctrl, supported: ["wheel_down"]))
+        XCTAssertTrue(keymap.bindsWheel(mods: .ctrl, supported: ["wheel_up"]))
+        // A plain scroll always scrolls, and a sequence never claims one.
+        XCTAssertFalse(keymap.bindsWheel(mods: [], supported: supported))
+        XCTAssertFalse(keymap.bindsWheel(mods: .alt, supported: supported))
+        let press = RexKeyPress(.named("wheel_up", mods: "ctrl"))
+        XCTAssertEqual(press.map { keymap.press($0) }, .run(grow, prefix: []))
+    }
+
+    func testWheelSequencesNeverTakeAKeyboardPrefixOrShadowASingleStep() throws {
+        func binding(_ keys: [String]) -> RexBinding { RexBinding(keys: keys, action: RexBoundAction.forward) }
+        let sequences = [binding(["alt+k", "alt+wheelup"]), binding(["ctrl+[WheelUp]", "a"])]
+        var keymap = RexKeymap(bindings: sequences + [binding(["wheelright"])])
+        XCTAssertFalse(keymap.hasWheelBindings)
+        XCTAssertEqual(keymap.press(try XCTUnwrap(RexKeyPress(.named("key_k", mods: "alt")))), .unbound)
+        XCTAssertFalse(keymap.isWaiting)
+        XCTAssertEqual(keymap.press(try XCTUnwrap(RexKeyPress(.named("key_a")))), .unbound)
+
+        let single = binding(["ctrl+wheelup"])
+        keymap = RexKeymap(bindings: sequences + [single, binding(["ctrl+s", "k"])])
+        XCTAssertEqual(keymap.press(try XCTUnwrap(RexKeyPress(.named("wheel_up", mods: "ctrl")))), .run(single, prefix: []))
+        XCTAssertEqual(keymap.press(try XCTUnwrap(RexKeyPress(.named("key_s", mods: "ctrl")))), .swallowed)
+        XCTAssertFalse(keymap.bindsWheel(mods: .ctrl, supported: RexKeymap.wheelKeys))
+        XCTAssertTrue(keymap.isWaiting)
+    }
+
+    func testWheelMatchesAndDispatchesTheSameNormalizedModifiers() throws {
+        let alt = RexBinding(keys: ["alt+wheelup"], action: "alt")
+        let ctrlAlt = RexBinding(keys: ["ctrl+alt+wheelup"], action: "both")
+        // Right Option after removal of an iPad layout's synthetic Control.
+        var held = RexKeyMods(alt: true, capsLock: true, altRight: true)
+        let snapshot = RexWheelModifiers(held)
+        held.ctrl = true
+        let both = RexWheelModifiers(held)
+        var keymap = RexKeymap(bindings: [ctrlAlt])
+        XCTAssertFalse(keymap.bindsWheel(mods: snapshot.mods, supported: RexKeymap.wheelKeys))
+        XCTAssertTrue(keymap.bindsWheel(mods: both.mods, supported: RexKeymap.wheelKeys))
+        keymap = RexKeymap(bindings: [ctrlAlt, alt])
+        XCTAssertEqual(snapshot.wire, "alt+caps_lock+alt_side")
+        for (modifiers, expected) in [(snapshot, alt), (both, ctrlAlt)] {
+            XCTAssertTrue(keymap.bindsWheel("wheel_up", mods: modifiers.mods, supported: RexKeymap.wheelKeys))
+            let press = try XCTUnwrap(RexKeyPress(.named("wheel_up", mods: modifiers.wire)))
+            XCTAssertEqual(keymap.press(press), .run(expected, prefix: []))
+        }
+    }
+
+    func testWheelVelocityOnlySuppliesTheFirstDirection() {
+        var steps = RexWheelSteps(mods: .ctrl)
+        let velocity = CGPoint(x: 0, y: 900)
+        XCTAssertEqual(steps.keys(for: .zero, velocity: velocity) { _ in true }, ["wheel_up"])
+        XCTAssertEqual(steps.keys(for: .zero, velocity: velocity) { _ in true }, [])
+        let down = CGPoint(x: 0, y: -RexWheelSteps.stepLength)
+        XCTAssertEqual(steps.keys(for: down, velocity: velocity) { _ in true }, ["wheel_down"])
+    }
+
+    func testScrollingBecomesWheelSteps() {
+        let all: (String) -> Bool = { _ in true }
+        let step = RexWheelSteps.stepLength
+        var steps = RexWheelSteps()
+        XCTAssertEqual(steps.keys(for: .zero, isBound: all), [])
+        // The first movement is a step however short; then distance counts.
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: 2), isBound: all), ["wheel_up"])
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: step / 2), isBound: all), [])
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: step / 2), isBound: all), ["wheel_up"])
+        // The axis holds for the whole scroll, and it can turn back.
+        XCTAssertEqual(steps.keys(for: CGPoint(x: step * 5, y: 0), isBound: all), [])
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: -step * 2), isBound: all), ["wheel_down", "wheel_down"])
+        // A flick is capped, and what it scrolled past the cap is dropped.
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: step * 40), isBound: all).count, RexWheelSteps.maximumPerEvent)
+        XCTAssertEqual(steps.keys(for: CGPoint(x: 0, y: 1), isBound: all), [])
+
+        var sideways = RexWheelSteps()
+        XCTAssertEqual(sideways.keys(for: CGPoint(x: -2, y: 0), isBound: all), ["wheel_right"])
+        // Only Shift may turn an unbound horizontal scroll into a vertical step.
+        let left = CGPoint(x: 2, y: 0)
+        let verticalOnly: (String) -> Bool = { $0 == "wheel_up" }
+        var control = RexWheelSteps(mods: .ctrl)
+        XCTAssertEqual(control.keys(for: left, isBound: verticalOnly), [])
+        var turned = RexWheelSteps(mods: [.ctrl, .shift])
+        XCTAssertEqual(turned.keys(for: left, isBound: verticalOnly), ["wheel_up"])
+        var explicit = RexWheelSteps(mods: .shift)
+        XCTAssertEqual(explicit.keys(for: left, isBound: all), ["wheel_left"])
+        var unbound = RexWheelSteps()
+        XCTAssertEqual(unbound.keys(for: CGPoint(x: 0, y: 2)) { $0 == "wheel_down" }, [])
+    }
+
     func testKeyPressesAreNamedForBindings() {
         var typed = RexKey.named("key_h", mods: "shift+ctrl+super+caps_lock+ctrl_side")
         typed.unshiftedCodepoint = 72
@@ -2370,6 +2472,37 @@ final class RexDiscoveryTests: XCTestCase {
 @MainActor
 final class RexInputQueueTests: XCTestCase {
 
+    func testWheelDiscoveryIsScopedToEachConnection() async throws {
+        let partial = #"""
+        "payload":{"methods":[
+          {"name":"other","input_schema":{"properties":{"key":{"properties":{"key":{"enum":[1]}}}}}},
+          {"name":"client.key","input_schema":{"properties":{"key":{"properties":{"key":{"enum":["key_a","wheel_up","wheel_left","wheel_extra"]}}}}}}
+        ]}
+        """#
+        // Identical revisions can have different support for wheel input.
+        let cases: [(String, Set<String>)] = [
+            (partial, ["wheel_up", "wheel_left"]),
+            (#""payload":{"methods":[]}"#, []),
+            (#""payload":{"methods":[{"name":"client.key","input_schema":{}}]}"#, []),
+            (#""error":{"code":"unknown","message":"no help","status":404}"#, [])
+        ]
+        for (response, expected) in cases {
+            let (pipe, channel, offset) = try await openControlChannel(revision: 57)
+            defer { channel.close() }
+            XCTAssertNil(channel.supportedWheelKeys)
+            let discovery = Task { await channel.discoverWheelKeys() }
+            try await pipe.waitForWritten(offset + 1)
+            XCTAssertEqual(channel.supportedWheelKeys, [])
+            await channel.discoverWheelKeys() // A refresh while the first request is pending.
+            await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1",\#(response)}"#.utf8)))
+            await discovery.value
+            XCTAssertEqual(channel.supportedWheelKeys, expected, response)
+            await channel.discoverWheelKeys()
+            let requests = try await sentRequests(pipe, from: offset)
+            XCTAssertEqual(requests.map { $0["method"] as? String }, ["help.all"])
+        }
+    }
+
     func testEachAnsweredKeyReportsWhenItWasTyped() async throws {
         let (pipe, channel, offset) = try await openControlChannel()
         defer { channel.close() }
@@ -2556,10 +2689,10 @@ final class RexInputQueueTests: XCTestCase {
         let queue = RexInputQueue()
         let first = try await openControlChannel()
         queue.attach(first.channel)
-        // The key goes out and is never answered; the bytes and the key
-        // after them wait behind it.
+        // The key goes out and is never answered. A wheel step and a
+        // keyboard press both wait behind bytes that require its answer.
         queue.enqueue(
-            [.key(.text("a")), .write(Data("paste".utf8)), .key(.text("c"))],
+            [.key(.text("a")), .write(Data("paste".utf8)), .key(.named("wheel_up", mods: "ctrl")), .key(.text("c"))],
             sessionID: "session:s", blockID: "block:b")
         try await first.pipe.waitForWritten(first.offset + 1)
         try await Task.sleep(for: .milliseconds(50))
@@ -2575,8 +2708,8 @@ final class RexInputQueueTests: XCTestCase {
         try await second.pipe.waitForWritten(second.offset + 1)
         try await Task.sleep(for: .milliseconds(50))
         let sent = try await sentRequests(second.pipe, from: second.offset)
-        // The unanswered key and the waiting bytes are gone; the keys that
-        // never went out follow in order.
+        // Pending wheel steps expire with the connection. The keyboard
+        // presses that never went out follow in order.
         XCTAssertEqual(sent.map { $0["method"] as? String }, ["client.key", "client.key"])
         let texts = sent.map { (($0["payload"] as? [String: Any])?["key"] as? [String: Any])?["text"] as? String }
         XCTAssertEqual(texts, ["c", "b"])

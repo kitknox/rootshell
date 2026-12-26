@@ -66,6 +66,33 @@ nonisolated final class RexPendingResponse: @unchecked Sendable {
 
 nonisolated struct RexEmptyPayload: Codable, Sendable {}
 
+/// Only client.key's key enum matters. Other methods may have unrelated
+/// schema shapes, including enums whose members are not strings.
+private nonisolated struct RexWheelCatalog: Decodable, Sendable {
+    private struct Method: Decodable, Sendable {
+        private enum Field: String, CodingKey { case name, inputSchema, properties, key, `enum` }
+        let wheelKeys: Set<String>?
+
+        init(from decoder: Decoder) throws {
+            let method = try decoder.container(keyedBy: Field.self)
+            guard try method.decode(String.self, forKey: .name) == "client.key" else {
+                wheelKeys = nil
+                return
+            }
+            var schema = try method.nestedContainer(keyedBy: Field.self, forKey: .inputSchema)
+            // input_schema.properties.key.properties.key.enum
+            for _ in 0..<2 {
+                let properties = try schema.nestedContainer(keyedBy: Field.self, forKey: .properties)
+                schema = try properties.nestedContainer(keyedBy: Field.self, forKey: .key)
+            }
+            wheelKeys = try RexKeymap.wheelKeys.intersection(schema.decode([String].self, forKey: .enum))
+        }
+    }
+
+    private let methods: [Method]
+    var wheelKeys: Set<String> { methods.first { $0.wheelKeys != nil }?.wheelKeys ?? [] }
+}
+
 nonisolated final class RexControlChannel: @unchecked Sendable {
     private struct State {
         var nextID = 1
@@ -81,6 +108,20 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
     let welcome: RexWelcome
     /// Chosen anew on every connection, including a resumed client.
     var revision: Int { welcome.apiRevision ?? 0 }
+
+    /// A keymap can contain physical names unknown to client.key. Discover
+    /// support once on this connection, even when resuming the same client.
+    @MainActor private(set) var supportedWheelKeys: Set<String>?
+
+    @MainActor func discoverWheelKeys() async {
+        guard supportedWheelKeys == nil else { return }
+        // While discovery is pending or if it fails, keep normal scrolling.
+        supportedWheelKeys = []
+        if let reply = try? await request("help.all", RexEmptyPayload(), as: RexWheelCatalog.self) {
+            supportedWheelKeys = reply.value.wheelKeys
+        }
+    }
+
     private var reader: Task<Void, Never>?
     private var pinger: RexPinger?
     private let onClose: @Sendable (Error) -> Void

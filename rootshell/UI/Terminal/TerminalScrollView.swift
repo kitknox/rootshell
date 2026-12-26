@@ -945,6 +945,12 @@ extension Ghostty {
 
     private func setupTerminalView() {
         terminalView.translatesAutoresizingMaskIntoConstraints = false
+        // Here, above both the scroll view and the terminal, it sees scrolls
+        // whether or not the program in the pane has captured the mouse.
+        addGestureRecognizer(RexWheelGestureRecognizer(terminal: terminalView))
+        (scrollView as? LayoutAwareScrollView)?.yieldsToWheelBinding = { [weak terminalView] pan in
+            terminalView?.isRexBoundScroll(pan) ?? false
+        }
         // Let SplitTreeHostingView.attach find this wrapper instead of building a
         // second one around the same terminal (both platforms — the Catalyst branch
         // below doesn't set enclosingScrollView).
@@ -4273,6 +4279,18 @@ extension Ghostty.TerminalScrollView: UIDropInteractionDelegate {
 /// `bounds.origin`, leaving `isAdjustingLayoutGeometry == false`.
 class LayoutAwareScrollView: UIScrollView {
     private(set) var isAdjustingLayoutGeometry = false
+
+    /// Set where a scroll with modifiers held may belong to a key binding.
+    /// The built-in pan ignores `require(toFail:)` for scroll-type events, so
+    /// it has to stand aside here.
+    var yieldsToWheelBinding: ((UIPanGestureRecognizer) -> Bool)?
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === panGestureRecognizer, yieldsToWheelBinding?(panGestureRecognizer) == true {
+            return false
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
 
     override var frame: CGRect {
         get { super.frame }

@@ -29,13 +29,14 @@ extension RexController {
         Task { [weak self] in
             let request = RexKeymapRequest()
             guard let reply = try? await channel.send("client.keymap", request).value(),
-                  let self, self.generation == generation else { return }
+                  let self, self.generation == generation, self.channel === channel else { return }
             let result = RexKeymapResult(raw: reply.value)
             if result.usesRootplexConfig { self.recognizeRootplex() }
             self.serverActions = result.actions.filter { $0.kind == "lua" }
             self.bindableServerActions = Set(result.actions.map(\.name))
             self.keymap = RexKeymap(bindings: result.bindings)
             self.keySequencePane = nil
+            if self.keymap.hasWheelBindings { await channel.discoverWheelKeys() }
         }
     }
 
@@ -89,6 +90,12 @@ extension RexController {
             }
             return taken()
         }
+    }
+
+    /// Whether a scroll with these modifiers belongs to a binding.
+    func bindsWheel(_ key: String?, mods: RexKeyStroke.Mods) -> Bool {
+        guard isActive, let supported = channel?.supportedWheelKeys else { return false }
+        return keymap.bindsWheel(key, mods: mods, supported: supported, isAvailable: bindingMayRun)
     }
 
     /// Whether a binding's action can run now. One that cannot leaves its

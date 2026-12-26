@@ -234,6 +234,46 @@ extension Ghostty.TerminalView {
         return controller.takeBoundKey(key, from: pane)
     }
 
+    func rexWheelModifiers(for flags: UIKeyModifierFlags) -> RexWheelModifiers? {
+        guard session is RexPaneSession, !flags.isEmpty,
+              let controller = RexController.controller(for: self), controller.keymap.hasWheelBindings else { return nil }
+        // Only the keyboard's first responder tracks physical modifier
+        // sides (including Right Option's synthetic Control on iPad).
+        // The hovered pane still owns the binding and its action.
+        let keyboard = KeyboardTracker.shared.focusedTerminalView() ?? self
+        let logical = ModTapManager.shared.logicalFlags(flags)
+        let snapshot = RexWheelModifiers(Self.rexMods(keyboard.ghosttyInputMods(from: logical)))
+        return controller.bindsWheel(nil, mods: snapshot.mods) ? snapshot : nil
+    }
+
+    func rexWheelKeys(for pan: UIPanGestureRecognizer, modifiers: RexWheelModifiers, steps: inout RexWheelSteps) -> [String] {
+        guard session is RexPaneSession, let controller = RexController.controller(for: self) else { return [] }
+        return steps.keys(for: pan.translation(in: self), velocity: pan.velocity(in: self)) {
+            controller.bindsWheel($0, mods: modifiers.mods)
+        }
+    }
+
+    /// Whether a pan is a wheel or trackpad scroll that belongs to a binding.
+    /// Fingers on the screen never do, whatever a keyboard holds down.
+    func isRexBoundScroll(_ pan: UIPanGestureRecognizer, modifiers: RexWheelModifiers? = nil) -> Bool {
+        guard pan.numberOfTouches == 0, let modifiers = modifiers ?? rexWheelModifiers(for: pan.modifierFlags) else {
+            return false
+        }
+        // Both recognizers must yield an unsupported direction to normal
+        // scrolling, even when the opposite direction uses the same chord.
+        var first = RexWheelSteps(mods: modifiers.mods)
+        return !rexWheelKeys(for: pan, modifiers: modifiers, steps: &first).isEmpty
+    }
+
+    /// One wheel step over this pane, as a key pressed and let go.
+    func takeRexWheelStep(_ name: String, modifiers: RexWheelModifiers) {
+        guard let pane = session as? RexPaneSession, let controller = RexController.controller(for: self) else { return }
+        var key = RexKey.named(name, mods: modifiers.wire)
+        _ = controller.takeBoundKey(key, from: pane, beforeShortcuts: true)
+        key.action = "release"
+        _ = controller.takeBoundKey(key, from: pane)
+    }
+
     /// A key going up ends its hold, however its press was taken.
     func releaseRexBoundKey(_ keyCode: UIKeyboardHIDUsage) {
         RexController.controller(for: self)?.boundKeysDown.remove(RexKeyNames.name(hidUsage: keyCode.rawValue))
