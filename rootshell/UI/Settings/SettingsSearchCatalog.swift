@@ -77,6 +77,11 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case uploads
     case sshTransport
     case multiplexers
+    case multiplexerTmux
+    case multiplexerZellij
+    case multiplexerHerdr
+    case multiplexerZmx
+    case multiplexerRex
     case codingAgents
     case taskDetection
     case pushNotifications
@@ -375,7 +380,22 @@ extension SettingsSearchDestination {
                  keywords: ["ssh", "transport", "health", "probe", "post-quantum", "kex"])
         case .multiplexers:
             Meta(section: .connections, title: String(localized: "Multiplexers"), systemImage: "rectangle.split.2x1",
-                 keywords: ["session manager", "multiplexer", "tmux", "zellij"])
+                 keywords: ["session manager", "multiplexer", "tmux", "zellij", "herdr", "zmx", "rex", "rootplex"])
+        case .multiplexerTmux:
+            Meta(section: .connections, title: "tmux", systemImage: MultiplexerType.tmux.iconName,
+                 keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
+        case .multiplexerZellij:
+            Meta(section: .connections, title: "zellij", systemImage: MultiplexerType.zellij.iconName,
+                 keywords: ["multiplexer", "discover sessions", "discovery"])
+        case .multiplexerHerdr:
+            Meta(section: .connections, title: "herdr", systemImage: MultiplexerType.herdr.iconName,
+                 keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
+        case .multiplexerZmx:
+            Meta(section: .connections, title: "zmx", systemImage: MultiplexerType.zmx.iconName,
+                 keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
+        case .multiplexerRex:
+            Meta(section: .connections, title: "rootplex & Rex", systemImage: "macwindow.on.rectangle",
+                 keywords: ["multiplexer", "discover sessions", "discovery"])
         case .codingAgents:
             Meta(section: .terminal, title: String(localized: "Coding Agents"), systemImage: "sparkles.rectangle.stack",
                  keywords: ["agent", "claude code", "codex", "copilot", "cursor", "opencode", "detect", "inbox", "attention", "badge"])
@@ -998,28 +1018,30 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["wifi", "ssid", "location permission"], available: !isCatalyst),
 
             // MARK: Multiplexers
-            row("mux-discover-tmux", String(localized: "Discover tmux Sessions"), in: .multiplexers,
-                keywords: ["tmux", "discovery"]),
-            row("mux-discover-zellij", String(localized: "Discover zellij Sessions"), in: .multiplexers,
-                keywords: ["zellij", "discovery"]),
-            row("mux-discover-herdr", String(localized: "Discover herdr Sessions"), in: .multiplexers,
-                keywords: ["herdr", "discovery"]),
-            row("mux-discover-zmx", String(localized: "Discover zmx Sessions"), in: .multiplexers,
-                keywords: ["zmx", "discovery"]),
-            row("mux-discover-local", String(localized: "Discover Local Sessions"), in: .multiplexers, icon: "desktopcomputer",
-                keywords: ["local", "discovery"], available: isCatalyst),
+            row("mux-auto-discovery", String(localized: "Automatic Discovery"), in: .multiplexers, icon: "network",
+                keywords: ["discover sessions", "ssh", "remote", "local"]),
             row("mux-sort-order", String(localized: "Sort Order"), in: .multiplexers, icon: "arrow.up.arrow.down",
                 keywords: ["sort", "sessions"]),
-            row("mux-show-tabs", String(localized: "Show Multiplexer Tabs"), in: .multiplexers, icon: "rectangle.grid.2x2",
+            row("mux-show-tabs", String(localized: "Show in Tab Exposé"), in: .multiplexers, icon: "rectangle.grid.2x2",
                 keywords: ["tab exposé", "multiplexer tabs"]),
-            row("mux-detach-banner", String(localized: "Show Detach Banner"), in: .multiplexers, icon: "eject.circle",
+            row("mux-detach-banner", String(localized: "Detach Banner"), in: .multiplexers, icon: "eject.circle",
                 keywords: ["detach", "banner", "reconnect", "notification"]),
-            row("mux-auto-hide-gateway", String(localized: "Auto-hide Gateway on Attach"), in: .multiplexers, icon: "eye.slash",
+            row("mux-auto-start-tmux", String(localized: "Auto-Start"), in: .multiplexerTmux, icon: "play.rectangle",
+                keywords: ["custom command", "session name", "attach"]),
+            row("mux-auto-start-herdr", String(localized: "Auto-Start"), in: .multiplexerHerdr, icon: "play.rectangle",
+                keywords: ["custom command", "session name", "attach"]),
+            row("mux-auto-start-zmx", String(localized: "Auto-Start"), in: .multiplexerZmx, icon: "play.rectangle",
+                keywords: ["custom command", "session name", "attach"]),
+            row("mux-auto-hide-gateway", String(localized: "Auto-hide Gateway"), in: .multiplexerTmux, icon: "eye.slash",
                 keywords: ["control mode", "gateway", "attach"]),
-            row("mux-auto-hide-rex-server", String(localized: "Auto-hide Server Tab"), in: .multiplexers, icon: "eye.slash",
-                keywords: ["rex", "rootplex", "server", "status", "gateway"]),
-            row("mux-auto-start", String(localized: "Auto-Start Command"), in: .multiplexers, icon: "play.rectangle",
-                keywords: ["tmux", "herdr", "zmx", "auto start", "attach"]),
+            row("mux-auto-hide-gateway-herdr", String(localized: "Auto-hide Gateway"), in: .multiplexerHerdr, icon: "eye.slash",
+                keywords: ["control mode", "gateway", "attach"]),
+            row("mux-auto-hide-rex-server", String(localized: "Auto-hide Server Tab"), in: .multiplexerRex, icon: "eye.slash",
+                keywords: ["server", "status", "gateway"]),
+            row("mux-rex-remote-control", String(localized: "Remote Control"), in: .multiplexerRex, icon: "dot.radiowaves.left.and.right",
+                keywords: ["server", "programs", "trust"]),
+            row("mux-rex-minimized", String(localized: "Minimized Panes"), in: .multiplexerRex, icon: "rectangle.bottomhalf.inset.filled",
+                keywords: ["corner", "minimize", "floating"]),
             row("mux-tips", String(localized: "Multiplexer Tips"), in: .multiplexers, icon: "questionmark.circle",
                 keywords: ["guide", "tips", "help"]),
 
@@ -1500,6 +1522,16 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         SSHTransportSettingsView()
     case .multiplexers:
         MultiplexerSettingsView()
+    case .multiplexerTmux:
+        MultiplexerDetailSettingsView(page: .tmux)
+    case .multiplexerZellij:
+        MultiplexerDetailSettingsView(page: .zellij)
+    case .multiplexerHerdr:
+        MultiplexerDetailSettingsView(page: .herdr)
+    case .multiplexerZmx:
+        MultiplexerDetailSettingsView(page: .zmx)
+    case .multiplexerRex:
+        MultiplexerDetailSettingsView(page: .rex)
     case .codingAgents:
         CodingAgentSettingsView()
     case .taskDetection:

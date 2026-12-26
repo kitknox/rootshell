@@ -103,37 +103,15 @@ struct AgentNotificationPolicyPickerView: View {
         List {
             Section {
                 ForEach(AgentNotificationPolicy.allCases, id: \.rawValue) { option in
-                    Button {
+                    SettingsOptionRow(icon: option.iconName, title: option.displayName, detail: option.detail,
+                                      isSelected: policy == option) {
                         policy = option
                         // Selecting a live policy is the consent moment;
                         // without authorization nothing would ever fire.
                         if option != .off {
                             Task { _ = await NotificationManager.shared.requestPermissions() }
                         }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: option.iconName)
-                                .foregroundColor(.accentColor)
-                                .frame(width: 26)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(option.displayName)
-                                    .foregroundColor(.primary)
-                                Text(option.detail)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer()
-                            if policy == option {
-                                Image(systemName: "checkmark")
-                                    .foregroundColor(.accentColor)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .themedRow()
                 }
             } footer: {
                 Text("Notifications fire once per confirmed agent event, only for tabs you aren't looking at. Each tab keeps a single notification: a newer status replaces the older one, and opening the tab clears it. Bells never notify and never mark a tab.")

@@ -2,17 +2,15 @@
 //  TmuxGuideView.swift
 //  rootshell
 //
-//  Explains tmux -CC control mode (gateway tab, auto-hide, tab shortcuts)
-//  and zmx's detach key and attach-or-create behaviour, and shows the
-//  recommended ~/.tmux.conf lines, so the Multiplexers screen can keep its
-//  footers short.
+//  Explains session discovery, control mode (gateway tab, auto-hide, tab
+//  shortcuts), Tab Exposé and zmx's detach key and attach-or-create
+//  behaviour, and shows the recommended ~/.tmux.conf lines, so the
+//  Multiplexers screens can stay short.
 //
 
 import SwiftUI
 
 struct TmuxGuideView: View {
-    @State private var configCopied = false
-
     private static let recommendedConfig = """
         set -g mouse on
         set -g set-titles on
@@ -21,13 +19,44 @@ struct TmuxGuideView: View {
 
     var body: some View {
         List {
+            // MARK: - Session Discovery
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    GuideRow(
+                        icon: "network",
+                        title: "Automatic",
+                        description: "rootshell looks for sessions after an SSH connection opens. It skips connections that start a multiplexer, run a launch or remote command, or resume a session."
+                    )
+
+                    Divider()
+
+                    GuideRow(
+                        icon: "magnifyingglass",
+                        title: "Any Time",
+                        description: "Discover Sessions in the terminal's context menu works even when automatic discovery is off. It checks every multiplexer that has Discover Sessions on."
+                    )
+
+                    Divider()
+
+                    GuideRow(
+                        icon: "rectangle.grid.2x2",
+                        title: "Tab Exposé",
+                        description: "On a tab attached to tmux, zellij or herdr, Tab Exposé shows that session's tabs with live previews, read over the tab's own connection. Swipe sideways for your app tabs."
+                    )
+                }
+                .padding(.vertical, 4)
+                .themedRow()
+            } header: {
+                Text("Sessions")
+            }
+
             // MARK: - Control Mode
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     GuideRow(
                         icon: "rectangle.stack",
                         title: "Gateway Tab",
-                        description: "Attaching with tmux -CC keeps a gateway tab for the tmux client itself. Each tmux window opens as its own tab."
+                        description: "Attaching with tmux -CC keeps a gateway tab for the tmux client itself. Each tmux window opens as its own tab. herdr control mode keeps your shell in the gateway tab and shows agent status in the sidebar."
                     )
 
                     Divider()
@@ -90,26 +119,7 @@ struct TmuxGuideView: View {
                     .foregroundStyle(.secondary)
                     .themedRow()
 
-                HStack(alignment: .top) {
-                    Text(Self.recommendedConfig)
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Button {
-                        UIPasteboard.general.string = Self.recommendedConfig
-                        configCopied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                            configCopied = false
-                        }
-                    } label: {
-                        Image(systemName: configCopied ? "checkmark" : "doc.on.doc")
-                            .foregroundStyle(configCopied ? .green : .accentColor)
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(.borderless)
-                }
+                GuideCodeBlock(title: "~/.tmux.conf", code: Self.recommendedConfig)
                 .themedRow()
             } header: {
                 Text("Recommended Configuration")

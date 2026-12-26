@@ -39,6 +39,43 @@ extension SettingsHubLabel where Trailing == SettingsSummaryText {
     }
 }
 
+/// One choice in a pushed picker: icon, title, explanation and a checkmark.
+struct SettingsOptionRow: View {
+    let icon: String
+    let title: String
+    let detail: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundColor(.accentColor)
+                    .frame(width: 26)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .foregroundColor(.primary)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .foregroundColor(.accentColor)
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .themedRow()
+    }
+}
+
 /// The secondary value at the trailing edge of a hub row.
 struct SettingsSummaryText: View {
     let value: String
