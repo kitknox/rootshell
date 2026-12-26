@@ -2299,6 +2299,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         stopAskpassForwarding()
         let server = RemoteAskpassServer(
             remoteHost: config.sshConfig.host,
+            remotePort: config.sshConfig.port,
             remoteUser: config.sshConfig.username,
             sessionName: config.displayName,
             onRequest: { [weak self] request in

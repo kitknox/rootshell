@@ -69,6 +69,7 @@ extension MainView {
             showConnectionSidebar ||
             showPasswordPromptSheet ||
             showKeyboardInteractivePrompt ||
+            !askpassQueue.isEmpty ||
             showKeyResolutionSheet ||
             showYubiKeyPINPrompt ||
             showThemePickerOverlay ||
@@ -156,10 +157,24 @@ extension MainView {
         }
     }
 
+    private func applyAskpassSheet<V: View>(_ view: V, sheetTheme: ResolvedSheetTheme) -> some View {
+        view.sheet(item: presentedAskpassRequest) { request in
+            RemoteAskpassPromptView(
+                request: request,
+                onSubmit: { value in respondToAskpass(id: request.id, value: value) },
+                onCancel: { respondToAskpass(id: request.id, value: nil) }
+            )
+            // Explicit Send/Cancel so the remote helper always gets an answer.
+            .interactiveDismissDisabled()
+            .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
+            .id(request.id)
+        }
+    }
+
     @ViewBuilder
     func applySheetModifiers<V: View>(_ view: V, sheetTheme: ResolvedSheetTheme) -> some View {
-        let dashboardHost = applyHerdrDashboard(view)
-        dashboardHost
+        let sheetHost = applyAskpassSheet(applyHerdrDashboard(view), sheetTheme: sheetTheme)
+        sheetHost
             .modifier(SettingsSheetModifier(
                 showSettings: $showSettings,
                 settingsDestination: settingsDestination,
@@ -422,19 +437,6 @@ extension MainView {
                     .interactiveDismissDisabled()
                     .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
                     .id(entry.id)
-                }
-            }
-            .sheet(isPresented: $showAskpassPrompt) {
-                if let request = askpassQueue.first {
-                    RemoteAskpassPromptView(
-                        request: request,
-                        onSubmit: { value in respondToAskpass(id: request.id, value: value) },
-                        onCancel: { respondToAskpass(id: request.id, value: nil) }
-                    )
-                    // Explicit Send/Cancel so the remote helper always gets an answer.
-                    .interactiveDismissDisabled()
-                    .themedSheet(themeColors: sheetTheme.themeColors, accentColor: sheetTheme.accentColor, colorScheme: sheetTheme.colorScheme)
-                    .id(request.id)
                 }
             }
             #if !CHINA_BUILD

@@ -36,6 +36,7 @@ nonisolated struct RemoteAskpassConfig: Codable, Hashable, Sendable {
 struct RemoteAskpassRequest: Identifiable, Sendable {
     let id: UUID
     let remoteHost: String
+    let remotePort: Int
     let remoteUser: String
     let sessionName: String
     /// Prompt text supplied by the remote helper (sanitized).

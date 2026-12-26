@@ -21,6 +21,7 @@ final class RemoteAskpassServer {
     nonisolated static let answerTimeout: Duration = .seconds(120)
 
     let remoteHost: String
+    let remotePort: Int
     let remoteUser: String
     let sessionName: String
 
@@ -34,12 +35,14 @@ final class RemoteAskpassServer {
 
     init(
         remoteHost: String,
+        remotePort: Int,
         remoteUser: String,
         sessionName: String,
         onRequest: @escaping @MainActor (RemoteAskpassRequest) -> Void,
         onWithdrawal: @escaping @MainActor (UUID) -> Void
     ) {
         self.remoteHost = remoteHost
+        self.remotePort = remotePort
         self.remoteUser = remoteUser
         self.sessionName = sessionName
         self.onRequest = onRequest
@@ -122,6 +125,7 @@ final class RemoteAskpassServer {
             onRequest(RemoteAskpassRequest(
                 id: id,
                 remoteHost: remoteHost,
+                remotePort: remotePort,
                 remoteUser: remoteUser,
                 sessionName: sessionName,
                 prompt: request.prompt,
