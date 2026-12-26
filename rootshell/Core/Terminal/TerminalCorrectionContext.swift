@@ -126,6 +126,14 @@ nonisolated struct TerminalCorrectionContext {
         }
     }
 
+    /// Only the final IME candidate can name a toolbar key. Never trim or
+    /// split it: a separator or another letter makes the whole commit text.
+    func isToolbarChordCommit(_ text: String, hasShortcutModifier: Bool, dictationDeliveryDepth: Int) -> Bool {
+        guard hasShortcutModifier, dictation == nil, dictationDeliveryDepth == 0,
+              text.utf8.count == 1, let letter = text.first else { return false }
+        return letter.isASCII && letter.isLetter
+    }
+
     /// Plain typing ends a settling session; explicit deliveries never do.
     /// Non-printable input is a boundary in either phase.
     func plainTextClosesDictation(_ text: String) -> Bool {

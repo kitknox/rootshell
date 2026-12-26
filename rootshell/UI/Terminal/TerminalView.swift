@@ -4947,10 +4947,14 @@ extension Ghostty {
             }
             commitKoreanCompositionIfNeeded(external: false)
 
-            // A typed key can be a shortcut: a toolbar Command chord, or the
-            // second key of a sequence. Dictation, in either delivery shape,
-            // and an input method's commit are text, so the key is judged
-            // before dictation phrases are rewritten.
+            // An IME can commit directly through insertText instead of
+            // unmarkText or replace. Only a confirmed toolbar chord should
+            // enter the normal typed-key path with its modifiers intact.
+            if markedTextString != nil, hasToolbarShortcutModifier,
+               TerminalCorrectionContext.isPrintable(text), !finishMarkedTextCommit(text) {
+                return
+            }
+
             let isTypedKey = text.count == 1 && dictationDeliveryDepth == 0 && correctionContext.dictation == nil
                 && markedTextString == nil
             if isTypedKey {
