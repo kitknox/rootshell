@@ -56,7 +56,7 @@ struct YubiKeyUsagePolicySection: View {
                     Text("Anyone holding this YubiKey can use the key without its PIN.")
                         .themedForeground(.orange)
                 case .always, .matchAlways:
-                    Text("The YubiKey checks the PIN before every signature. The PIN you enter is reused for the rest of the session.")
+                    Text("Enter the PIN for every signature, including each one a connection makes.")
                 case .matchOnce, .once, .slotDefault:
                     EmptyView()
                 }

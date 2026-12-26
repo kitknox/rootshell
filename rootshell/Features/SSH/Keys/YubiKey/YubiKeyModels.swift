@@ -288,6 +288,40 @@ nonisolated enum PIVPIN {
     }
 }
 
+/// The PIV PIN the signer may send without asking. A slot that wants the PIN for
+/// every use only gets one typed for the operation in progress.
+nonisolated struct PIVPINMemory {
+    /// Reused by later operations.
+    private var kept: String?
+    /// Typed for the operation in progress. For an every-use slot this is the
+    /// only copy, dropped once the YubiKey accepts it or the operation ends.
+    private var entered: String?
+
+    func pin(for policy: YubiKeyPINPolicy) -> String? {
+        entered ?? (policy.verifiesEachUse ? nil : kept)
+    }
+
+    mutating func enter(_ pin: String, for policy: YubiKeyPINPolicy) {
+        entered = pin
+        if !policy.verifiesEachUse { kept = pin }
+    }
+
+    /// The slot turned out to want the PIN for every use after one was typed
+    /// under a laxer saved policy.
+    mutating func stopKeepingEnteredPIN() {
+        if entered != nil { kept = nil }
+    }
+
+    mutating func dropEnteredPIN() {
+        entered = nil
+    }
+
+    mutating func forget() {
+        entered = nil
+        kept = nil
+    }
+}
+
 // MARK: - Usage Policies
 
 /// PIN policy fixed on a PIV key when it is generated or imported. Changing it

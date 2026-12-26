@@ -154,6 +154,44 @@ final class PIVHybridTests: XCTestCase {
         XCTAssertEqual(YubiKeyPINPolicy.always.resolved(for: slot, onFIPSKey: true), .always)
     }
 
+    func testEveryUsePINIsNotKept() {
+        for policy in [YubiKeyPINPolicy.always, .matchAlways] {
+            var memory = PIVPINMemory()
+            memory.enter("123456", for: policy)
+            XCTAssertEqual(memory.pin(for: policy), "123456")
+            memory.dropEnteredPIN()
+            XCTAssertNil(memory.pin(for: policy))
+            XCTAssertNil(memory.pin(for: .once))
+        }
+    }
+
+    func testOncePINIsKeptButNotUsedForEveryUseSlot() {
+        var memory = PIVPINMemory()
+        memory.enter("123456", for: .once)
+        memory.dropEnteredPIN()
+        XCTAssertEqual(memory.pin(for: .once), "123456")
+        XCTAssertNil(memory.pin(for: .always))
+
+        // Using the every-use slot leaves the other slot's PIN in place.
+        memory.enter("123456", for: .always)
+        memory.dropEnteredPIN()
+        XCTAssertNil(memory.pin(for: .always))
+        XCTAssertEqual(memory.pin(for: .once), "123456")
+
+        memory.forget()
+        XCTAssertNil(memory.pin(for: .once))
+    }
+
+    func testPINTypedUnderStalePolicyIsNotKept() {
+        var memory = PIVPINMemory()
+        memory.enter("123456", for: .once)
+        memory.stopKeepingEnteredPIN()
+        XCTAssertEqual(memory.pin(for: .always), "123456")
+        memory.dropEnteredPIN()
+        XCTAssertNil(memory.pin(for: .once))
+        XCTAssertNil(memory.pin(for: .always))
+    }
+
     private func replacementFixture() throws -> (X509Cert, PIVHybridStorage, Data) {
         let hardware = try XCTUnwrap(Ed25519.PublicKey(keyData: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation))
         let seed = Data(0..<32)
