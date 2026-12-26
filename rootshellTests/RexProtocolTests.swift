@@ -347,6 +347,10 @@ final class RexSessionManagementTests: XCTestCase {
         }
         XCTAssertTrue(names.contains("client.tab.move_to_previous_session"))
         XCTAssertTrue(names.contains("client.tab.move_to_next_session"))
+        for action in ["increase", "decrease", "reset"] {
+            XCTAssertTrue(names.contains("client.font." + action), action)
+            XCTAssertFalse(RexBoundAction.needsRemoteControl("client.font." + action))
+        }
         XCTAssertEqual(RexClientAction.selectSession.info.args?.required, ["session_id"])
         XCTAssertNotNil(RexClientAction.selectSession.info.args?.properties["window_id"])
         XCTAssertEqual(RexClientAction.collapseOthers.info.args?.required, [])
@@ -1289,6 +1293,24 @@ final class RexProtocolTests: XCTestCase {
             let item = try XCTUnwrap(RexRunActionResult(raw: raw).queued(sessionID: nil).first)
             XCTAssertThrowsError(try RexLocalPaneAction.close.arguments(item.args))
         }
+    }
+
+    func testQueuedFontActionsKeepOriginatingBlockAcrossFocusChanges() {
+        let raw = Data(#"""
+        {"client_actions":[
+            {"action":"client.font.increase"},
+            {"action":"pane.focus","args":{"direction":"right"}},
+            {"action":"client.font.decrease"},
+            {"action":"client.font.reset"}
+        ]}
+        """#.utf8)
+        let result = RexRunActionResult(raw: raw)
+        let queued = result.queued(sessionID: "session:s", blockID: "block:a")
+        XCTAssertEqual(queued.map(\.blockID), ["block:a", nil, "block:a", "block:a"])
+
+        let withoutBlock = result.queued(sessionID: "session:s")
+        XCTAssertEqual(withoutBlock.map(\.action), queued.map(\.action))
+        XCTAssertTrue(withoutBlock.allSatisfy { $0.blockID == nil && $0.sessionID == "session:s" })
     }
 
     func testLuaBrowserQueueKeepsOriginatingBlock() throws {

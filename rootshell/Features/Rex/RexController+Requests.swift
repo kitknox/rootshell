@@ -306,6 +306,10 @@ extension RexController {
             try await toggleMinimized(in: try requireTab(), from: pane)
         case .minimizeAllFloating:
             try await toggleAllMinimized(in: try requireTab())
+        case .increaseFontSize, .decreaseFontSize:
+            try requirePane().stepFontSize(larger: action == .increaseFontSize)
+        case .resetFontSize:
+            try requirePane().resetPaneFontSize()
         }
     }
 

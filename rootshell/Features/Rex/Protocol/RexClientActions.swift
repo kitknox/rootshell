@@ -91,6 +91,9 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
     case newFloatingPane = "pane.new_floating"
     case minimizeFloating = "pane.minimize_floating"
     case minimizeAllFloating = "pane.minimize_all_floating"
+    case increaseFontSize = "client.font.increase"
+    case decreaseFontSize = "client.font.decrease"
+    case resetFontSize = "client.font.reset"
 
     var info: RexClientActionInfo {
         var info = RexClientActionInfo(name: rawValue, title: title, description: summary, category: category)
@@ -138,6 +141,9 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
         case .newFloatingPane: return "New Floating Pane"
         case .minimizeFloating: return "Minimize or Show Floating Pane"
         case .minimizeAllFloating: return "Minimize or Show All Floating Panes"
+        case .increaseFontSize: return "Increase Font Size"
+        case .decreaseFontSize: return "Decrease Font Size"
+        case .resetFontSize: return "Reset Font Size"
         }
     }
 
@@ -159,6 +165,7 @@ nonisolated enum RexClientAction: String, CaseIterable, Sendable {
              .collapseOthers: return "Session"
         case .newTab, .closeTab, .nextTab, .previousTab, .gotoTab,
              .moveTabToPreviousSession, .moveTabToNextSession: return "Tabs"
+        case .increaseFontSize, .decreaseFontSize, .resetFontSize: return "View"
         default: return "Pane"
         }
     }
@@ -437,10 +444,14 @@ nonisolated struct RexRunActionResult: Sendable {
         return items.enumerated().compactMap { index, item in
             guard let action = item["action"] as? String else { return nil }
             let args = item["args"].flatMap { $0 is NSNull ? nil : try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
-            // A menu action may finish after the user has switched windows.
-            let localPane = RexLocalPaneAction(rawValue: action) != nil
+            // Focus can change while Lua runs or an earlier queued action executes.
+            // Keep font changes on the original pane and local panes in its window.
+            let keepOrigin = switch RexClientAction(rawValue: action) {
+            case .increaseFontSize, .decreaseFontSize, .resetFontSize: true
+            default: RexLocalPaneAction(rawValue: action) != nil
+            }
             return RexPerformRequest(callID: "queued-\(index)", action: action, args: args, origin: "script",
-                                     sessionID: sessionID, blockID: localPane ? blockID : nil, requesterName: nil)
+                                     sessionID: sessionID, blockID: keepOrigin ? blockID : nil, requesterName: nil)
         }
     }
 }
