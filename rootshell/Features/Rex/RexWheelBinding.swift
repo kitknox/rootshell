@@ -14,27 +14,38 @@ import UIKit
 
 /// A scroll-only pan that sees an event only when its modifiers have a wheel
 /// binding, so every other scroll reaches the terminal undelayed.
-final class RexWheelGestureRecognizer: UIPanGestureRecognizer {
+final class RexWheelGestureRecognizer: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
     private weak var terminal: Ghostty.TerminalView?
     private var steps = RexWheelSteps()
     /// Held for the whole scroll, so letting go of a modifier halfway does
     /// not turn the rest of it into scrolling.
-    private var heldModifiers: UIKeyModifierFlags = []
+    private var heldModifiers: RexWheelModifiers?
 
     init(terminal: Ghostty.TerminalView) {
         self.terminal = terminal
         super.init(target: nil, action: nil)
         allowedScrollTypesMask = [.continuous, .discrete]
         maximumNumberOfTouches = 0
+        delegate = self
         addTarget(self, action: #selector(scrolled))
     }
 
     override func shouldReceive(_ event: UIEvent) -> Bool {
         guard event.type == .scroll else { return false }
         if state == .began || state == .changed { return super.shouldReceive(event) }
-        guard terminal?.hasRexWheelBinding(modifiers: event.modifierFlags) == true else { return false }
-        heldModifiers = event.modifierFlags
+        guard let modifiers = terminal?.rexWheelModifiers(for: event.modifierFlags) else { return false }
+        heldModifiers = modifiers
         return super.shouldReceive(event)
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let heldModifiers else { return false }
+        return terminal?.isRexBoundScroll(self, modifiers: heldModifiers) == true
+    }
+
+    override func reset() {
+        super.reset()
+        heldModifiers = nil
     }
 
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -46,26 +57,15 @@ final class RexWheelGestureRecognizer: UIPanGestureRecognizer {
     @objc private func scrolled() {
         switch state {
         case .began, .changed:
-            if state == .began { steps = RexWheelSteps() }
-            let translation = translation(in: view)
+            guard let terminal, let modifiers = heldModifiers else { return }
+            if state == .began { steps = RexWheelSteps(mods: modifiers.mods) }
+            let keys = terminal.rexWheelKeys(for: self, modifiers: modifiers, steps: &steps)
             setTranslation(.zero, in: view)
-            guard let terminal else { return }
-            let modifiers = heldModifiers
-            for key in steps.keys(for: translation, isBound: { terminal.hasRexWheelBinding($0, modifiers: modifiers) }) {
+            for key in keys {
                 terminal.takeRexWheelStep(key, modifiers: modifiers)
             }
         default:
             break
         }
-    }
-}
-
-extension RexKeyStroke.Mods {
-    init(_ flags: UIKeyModifierFlags) {
-        self = []
-        if flags.contains(.control) { insert(.ctrl) }
-        if flags.contains(.alternate) { insert(.alt) }
-        if flags.contains(.shift) { insert(.shift) }
-        if flags.contains(.command) { insert(.cmd) }
     }
 }

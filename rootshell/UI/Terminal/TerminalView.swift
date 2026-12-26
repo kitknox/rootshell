@@ -3769,7 +3769,12 @@ extension Ghostty {
 
         static func firstResponder(in view: UIView) -> UIView? {
             if view.isFirstResponder { return view }
-            return view.subviews.lazy.compactMap { firstResponder(in: $0) }.first
+            // A lazy compactMap followed by first can evaluate the matching
+            // subtree twice at every level. Visit each view at most once.
+            for child in view.subviews {
+                if let responder = firstResponder(in: child) { return responder }
+            }
+            return nil
         }
 
         private func syncFocusForWindowStateChange(sceneIsDeactivating: Bool = false) {
