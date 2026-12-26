@@ -862,9 +862,9 @@ extension KVMPaneView: UIGestureRecognizerDelegate {
         let direction: SwipeDirection = x < 0 ? .left : .right
         guard !pan.yieldsToRemoteSwipe(direction) else { return false }
         let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartArea(of: pan))
-        // Tabs swipe on iPhone only; panes also on iPad.
+        // Tabs swipe on iPhone only; panes, and tabs with Shift, also on iPad.
         guard let preset = interactivePreset(for: binding),
-              preset.isPaneCycle || UIDevice.current.userInterfaceIdiom == .phone,
+              preset.isPaneCycle || swipesTabsWithShift || UIDevice.current.userInterfaceIdiom == .phone,
               requestAppTabSwipeBegin(direction: direction, velocityX: velocity.x, preset: preset) else {
             activeAppTabSwipeDirection = nil
             activeAppTabSwipeAccepted = false

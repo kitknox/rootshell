@@ -347,7 +347,12 @@ private struct SwipeBindingPickerView: View {
         } header: {
             Text("Panes")
         } footer: {
-            Text("Moves the focus from the current split pane to the next one as you swipe, with a small map of the tab’s panes. If a pane is zoomed, the next pane is zoomed instead. On a tab with one pane, switches tabs.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Moves the focus from the current split pane to the next one as you swipe, with a small map of the tab’s panes. If a pane is zoomed, the next pane is zoomed instead. On a tab with one pane, switches tabs.")
+                #if !os(visionOS)
+                Text("Hold Shift on a hardware keyboard while swiping to switch tabs instead.")
+                #endif
+            }
         }
     }
 

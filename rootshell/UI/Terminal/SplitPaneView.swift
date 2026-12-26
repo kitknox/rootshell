@@ -246,11 +246,18 @@ extension SplitTree where ViewType == SplitPaneView {
 extension SplitPaneView {
 
     /// The tab or pane preset `binding` drives with the finger. A pane preset
-    /// becomes its tab preset when the tab shows fewer than two panes.
+    /// becomes its tab preset when the tab shows fewer than two panes or Shift
+    /// is held. Read at the start of a swipe; the choice then holds to its end.
     func interactivePreset(for binding: SwipeGestureBinding) -> SwipeGesturePreset? {
         guard case .preset(let preset) = binding, binding.drivesAppTabSwipe else { return nil }
         guard let fallback = preset.tabFallback else { return preset }
-        return (enclosingSplitHost?.swipeablePanes.count ?? 0) < 2 ? fallback : preset
+        let staysInTab = !swipesTabsWithShift && (enclosingSplitHost?.swipeablePanes.count ?? 0) > 1
+        return staysInTab ? preset : fallback
+    }
+
+    /// Shift on a hardware keyboard turns a pane swipe into a tab swipe.
+    var swipesTabsWithShift: Bool {
+        KeyboardTracker.previewModifierFlags.contains(.shift)
     }
 
     /// The half where `pan` started, matching the terminal's area-specific swipes.
