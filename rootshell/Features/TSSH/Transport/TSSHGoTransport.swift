@@ -73,9 +73,21 @@ final class TrzszGoTransport: NSObject {
         }
     }
 
+    private nonisolated struct ReportedHealth: Sendable {
+        var isLost = false
+        /// Counts what Go pushed, so that a poll begun earlier cannot undo it.
+        var generation: UInt64 = 0
+
+        mutating func push(isLost: Bool) {
+            self.isLost = isLost
+            generation &+= 1
+        }
+    }
+
     struct ActivitySnapshot: Equatable, Sendable {
         let lastActiveMs: Int64
         let observedAtMs: Int64
+        let isReportedLost: Bool
 
         var secondsSinceActivity: Int {
             guard lastActiveMs > 0 else { return 0 }
@@ -83,6 +95,7 @@ final class TrzszGoTransport: NSObject {
         }
 
         var isTimeout: Bool {
+            if isReportedLost { return true }
             guard lastActiveMs > 0 else { return false }
             return (observedAtMs - lastActiveMs) > 3000
         }
@@ -138,8 +151,12 @@ final class TrzszGoTransport: NSObject {
         return delta > 0 && delta < 5000 ? delta : nil
     }
 
-    /// Whether the transport is currently in a timeout state (no activity for longer than heartbeat timeout)
+    /// Whether the transport is reconnecting or had no activity for longer than the heartbeat timeout
     nonisolated var isTimeout: Bool {
+        reportedHealth.withLock { $0.isLost } || isActivityStale
+    }
+
+    private nonisolated var isActivityStale: Bool {
         let lastActive = activityCache.withLock { $0 }
         guard lastActive > 0 else { return false }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -159,6 +176,10 @@ final class TrzszGoTransport: NSObject {
     /// Swift-observed events such as connect, output, and queued input. Zero
     /// means "no value yet".
     private nonisolated let activityCache = OSAllocatedUnfairLock<Int64>(initialState: 0)
+
+    /// Go's own word that it is reconnecting. A path given up after a network
+    /// change is lost while its last activity is still recent.
+    private nonisolated let reportedHealth = OSAllocatedUnfairLock(initialState: ReportedHealth())
 
     /// Ensures health polling into Go is async and bounded. If a Go call stalls,
     /// this stays true and future polls are skipped instead of piling up.
@@ -249,6 +270,7 @@ final class TrzszGoTransport: NSObject {
 
     private func clearActivityCache() {
         activityCache.withLock { $0 = 0 }
+        reportedHealth.withLock { $0.push(isLost: false) }
     }
 
     nonisolated var activitySnapshot: ActivitySnapshot? {
@@ -256,7 +278,8 @@ final class TrzszGoTransport: NSObject {
         guard lastActive > 0 else { return nil }
         return ActivitySnapshot(
             lastActiveMs: lastActive,
-            observedAtMs: Int64(Date().timeIntervalSince1970 * 1000)
+            observedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
+            isReportedLost: reportedHealth.withLock { $0.isLost }
         )
     }
 
@@ -273,8 +296,9 @@ final class TrzszGoTransport: NSObject {
         }
     }
 
-    /// Refresh activity timestamp from Go and return whether the transport is
-    /// currently timed out (`nil` if no fresh sample could be obtained, e.g.
+    /// Refresh activity timestamp from Go and return whether it is too old. A
+    /// tunnel is torn down on this, so a reconnect that only just began does
+    /// not count (`nil` if no fresh sample could be obtained, e.g.
     /// while backgrounded when `allowWhileBackgrounded` is false, or when another
     /// poll is already in flight).
     func refreshActivityAndCheckTimeout(allowWhileBackgrounded: Bool = false) async -> Bool? {
@@ -295,7 +319,7 @@ final class TrzszGoTransport: NSObject {
         healthPollInFlight.withLock { $0 = false }
 
         guard allowWhileBackgrounded || !Ghostty.isAppBackgroundedAtomic else { return nil }
-        return isTimeout
+        return isActivityStale
     }
 
     @discardableResult
@@ -312,9 +336,12 @@ final class TrzszGoTransport: NSObject {
 
         let cache = activityCache
         let inFlight = healthPollInFlight
+        let reportedHealth = reportedHealth
+        let generation = reportedHealth.withLock { $0.generation }
 
         Task { [weak self, tRef] in
-            let lastActive = await TSSHCallGate.shared.lastActiveTimeMs(tRef)
+            let (lastActive, isLost) = await TSSHCallGate.shared.health(tRef)
+            reportedHealth.withLock { if $0.generation == generation { $0.isLost = isLost } }
             // Monotonic: never regress past a more recent Swift-observed
             // activity stamp. Go's getLastActiveTime() can lag behind
             // markRemoteActivityObserved() during backlog drain; clobbering
@@ -368,6 +395,7 @@ final class TrzszGoTransport: NSObject {
     /// the foreground resume path calls `requestActivityRefresh()`, which
     /// reconciles from Go's authoritative state.
     nonisolated func handleHealthTransitionFromGoCallback(isTimeout: Bool, lastActiveMs: Int64) {
+        reportedHealth.withLock { $0.push(isLost: isTimeout) }
         if lastActiveMs > 0 {
             activityCache.withLock { current in
                 if lastActiveMs > current { current = lastActiveMs }
@@ -375,7 +403,8 @@ final class TrzszGoTransport: NSObject {
         }
         guard !Ghostty.isAppBackgroundedAtomic else { return }
         Task { @MainActor [weak self] in
-            guard let self, !Ghostty.isAppBackgroundedAtomic else { return }
+            guard let self, !Ghostty.isAppBackgroundedAtomic,
+                  self.reportedHealth.withLock({ $0.isLost }) == isTimeout else { return }
             self.delegate?.transport(self, didChangeHealthTimeout: isTimeout)
         }
     }
@@ -726,6 +755,7 @@ final class TrzszGoTransport: NSObject {
         // Wire Go tsshd debug output to file-based logger when enabled.
         let logger = ResumeDebugLogger.shared.isEnabled ? TrzszGoDebugLoggerBridge() : nil
         await TSSHCallGate.shared.setDebugLogger(logger)
+        TSSHTransportWaker.shared.start()
         #if targetEnvironment(macCatalyst)
         await TSSHCallGate.shared.setReconnectPauser(TrzszGoDarkWakePauser.shared)
         #endif

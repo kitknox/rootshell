@@ -379,6 +379,23 @@ actor TSSHCallGate {
         return transport.getLastActiveTime()
     }
 
+    /// The last activity, and whether Go is reconnecting: it can be long before
+    /// the timestamp is old enough to say so.
+    func health(_ ref: TSSHTransportRef) -> (lastActiveMs: Int64, isLost: Bool) {
+        guard let transport = registry.withLock({ $0.transports[ref] }) else { return (0, false) }
+        return (transport.getLastActiveTime(), transport.isConnectionLost())
+    }
+
+    /// Has every transport check its path now, headless ones and relays
+    /// included. Never waits: a return to the app must not depend on Go.
+    nonisolated func wakeTransports(pathChanged: Bool) {
+        let transports = registry.withLock { Array($0.transports.values) }
+        for transport in transports {
+            nonisolated(unsafe) let t = transport
+            workerQueue.async { t.wake(pathChanged) }
+        }
+    }
+
     /// Snapshot of live transport statistics, or nil when the transport is
     /// gone/closed. Never throws — a stale ref (e.g. after a reconnect
     /// replaced the transport) just yields nil. The gomobile call is cheap

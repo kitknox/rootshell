@@ -863,6 +863,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
 
             if relayRebuildRequested {
                 relayRebuildRequested = false
+                let wakeGenBeforeRebuild = TSSHTransportWaker.shared.generation
                 #if !CHINA_BUILD
                 let tailnetGenBeforeRebuild = TailnetInAppEngine.shared.runningGeneration
                 let tailnetWasDownBeforeRebuild = wakeOnTailnet && !TailnetGo.isRunning
@@ -896,6 +897,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
                     publishRoamBannerState(.connectionLost(reason: error.localizedDescription))
                     let wokeEarly = await sleepCancellable(
                         seconds: backoff,
+                        wakeGenBeforeAttempt: wakeGenBeforeRebuild,
                         wakeOnTailnetReady: wakeOnTailnet,
                         tailnetRunningGenBeforeAttempt: tailnetGenBeforeRebuild,
                         tailnetWasDownBeforeAttempt: tailnetWasDownBeforeRebuild
@@ -980,6 +982,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
             // (fired inside connectGoTransport) sees it and skips the launch command.
             wasResumed = true
 
+            let wakeGenBeforeAttempt = TSSHTransportWaker.shared.generation
             #if !CHINA_BUILD
             let tailnetRunningGenBeforeAttempt = TailnetInAppEngine.shared.runningGeneration
             let tailnetWasDownBeforeAttempt = wakeOnTailnet && !TailnetGo.isRunning
@@ -1065,12 +1068,13 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
 
                 let wokeEarly = await sleepCancellable(
                     seconds: backoff,
+                    wakeGenBeforeAttempt: wakeGenBeforeAttempt,
                     wakeOnTailnetReady: wakeOnTailnet,
                     tailnetRunningGenBeforeAttempt: tailnetRunningGenBeforeAttempt,
                     tailnetWasDownBeforeAttempt: tailnetWasDownBeforeAttempt
                 )
                 if wokeEarly {
-                    ResumeDebugLogger.shared.log("[\(debugPrefix)] RETRY woken early: in-app Tailscale became Running")
+                    ResumeDebugLogger.shared.log("[\(debugPrefix)] RETRY woken early")
                     backoff = Self.resumeInitialBackoff
                 } else {
                     backoff = min(backoff * 2, Self.resumeMaxBackoff)
@@ -1080,16 +1084,19 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     }
 
     /// Sleeps for the given duration in 500ms slices, returning early when
-    /// the user closes the tab, the enclosing task is cancelled, or (when
-    /// `wakeOnTailnetReady` is set) in-app Tailscale transitions to `Running`.
-    /// Returns `true` when woken early by Tailscale becoming ready.
+    /// the user closes the tab, the enclosing task is cancelled, the app comes
+    /// back, the network changes, or (when `wakeOnTailnetReady` is set) in-app
+    /// Tailscale transitions to `Running`. Returns `true` when one of the last
+    /// three ended it, or happened during the attempt before it.
     @discardableResult
     private func sleepCancellable(
         seconds: TimeInterval,
+        wakeGenBeforeAttempt: UInt64,
         wakeOnTailnetReady: Bool = false,
         tailnetRunningGenBeforeAttempt: UInt64 = 0,
         tailnetWasDownBeforeAttempt: Bool = false
     ) async -> Bool {
+        if TSSHTransportWaker.shared.generation != wakeGenBeforeAttempt { return true }
         #if !CHINA_BUILD
         if wakeOnTailnetReady,
            TailnetInAppEngine.shared.runningGeneration != tailnetRunningGenBeforeAttempt
@@ -1109,23 +1116,19 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
                 remainingNs -= chunk
             }
         }
+        var wakeNames = [TSSHTransportWaker.didWakeNotification]
         #if !CHINA_BUILD
-        let observer: NSObjectProtocol? = wakeOnTailnetReady
-            ? NotificationCenter.default.addObserver(
-                forName: TailnetInAppEngine.didBecomeRunningNotification,
-                object: nil,
-                queue: .main
-            ) { _ in
+        if wakeOnTailnetReady { wakeNames.append(TailnetInAppEngine.didBecomeRunningNotification) }
+        #endif
+        let observers = wakeNames.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
                     wakeFlag.woken = true
                     sleepTask.cancel()
                 }
             }
-            : nil
-        defer {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
         }
-        #endif
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
         await withTaskCancellationHandler {
             await sleepTask.value
         } onCancel: {
@@ -1936,8 +1939,8 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
                 Self.logger.info("Network connectivity restored for Trzsz session")
                 // A path is not contact: the banner stays until the server
                 // answers, which this refresh or Go's recovery reports.
+                // `TSSHTransportWaker` has the transport check its path.
                 self.requestHealthRefresh()
-                // Let transport handle reconnection; no forced reconnect on idle.
             }
             .store(in: &networkChangeCancellables)
 
@@ -1951,7 +1954,6 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
                 if self.state.isConnected, !Ghostty.isAppBackgroundedAtomic, !self.isForegroundStateHeld {
                     self.state = .roaming(previousNetwork: "network change")
                 }
-                // Let transport handle reconnection; no forced reconnect on idle.
             }
             .store(in: &networkChangeCancellables)
     }
@@ -1960,8 +1962,6 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
         networkChangeCancellables.forEach { $0.cancel() }
         networkChangeCancellables.removeAll()
     }
-
-    // No forced recovery on connectivity events; transport handles reconnection internally.
 
     private func handleTransportDisconnect(reason: ReconnectionManager.DisconnectReason, error: Error) {
         guard !didSignalDisconnect, !userInitiatedDisconnect else { return }

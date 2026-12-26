@@ -418,8 +418,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/trzsz-ssh-rootshell.git",
       "state" : {
-        "revision" : "8e957cd85c0366f69f8f073d1141ca144739e69d",
-        "version" : "0.2.36"
+        "revision" : "c7e67f6d7875bf3d5091a1bac59239698a16a40a",
+        "version" : "0.2.37"
       }
     },
     {
